@@ -184,6 +184,7 @@ object HelpSubCommand : SubCommand {
             GiveSubCommand,
             PouchSubCommand,
             SoundFollowSubCommand,
+            RadioSubCommand,
             SchedulesSubCommand,
         ).filter { it.isAvailable() && sender.checkPermission(it.permission) }
     }

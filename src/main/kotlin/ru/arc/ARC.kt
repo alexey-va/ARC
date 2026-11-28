@@ -106,6 +106,7 @@ import ru.arc.travelanchors.TravelAnchorsModule
 import ru.arc.rtp.RtpPlayerRegistry
 import ru.arc.scheduled.ScheduledCommandsModule
 import ru.arc.spy.CrossServerSpyModule
+import ru.arc.radio.ArcRadioModule
 import ru.arc.sidebar.ArcBaseSidebar
 import ru.arc.util.HeadTextureCache
 import ru.arc.util.Logging
@@ -471,6 +472,7 @@ open class ARC : JavaPlugin() {
             moduleDrains += ru.arc.investigation.InvestigationModule.storageDrained()
             nativeDrains += ru.arc.investigation.InvestigationModule.drained()
             nativeDrains += HooksModule.drained()
+            nativeDrains += ArcRadioModule.drained()
             nativeDrains += ru.arc.backwings.BackWingsModule.drained()
             nativeDrains += ru.arc.enchanting.EnchantingModule.drained()
             moduleDrains += ru.arc.scheduled.ScheduledCommandsManager.drained()
@@ -660,6 +662,7 @@ open class ARC : JavaPlugin() {
             JoinMessagesModule,
             ChatModeModule,
             CrossServerSpyModule,
+            ArcRadioModule,
             ArcParkourModule,
             ItemsCatalogModule,
             ItemLoreModule,
@@ -1026,6 +1029,7 @@ open class ARC : JavaPlugin() {
                 "modules/command-hide.yml",
                 "modules/chat-mode.yml",
                 "modules/cross-server-spy.yml",
+                "modules/radio.yml",
                 "modules/investigations.yml",
                 "modules/investigation-cases.yml",
                 "modules/auction.yml",

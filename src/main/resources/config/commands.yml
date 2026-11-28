@@ -285,7 +285,16 @@ commands:
     aliases: [sound-follow]
     permission: arc.sound.follow
     usage: /arc soundfollow <player> <namespace:sound>
+  radio:
+    name: radio
+    aliases: []
+    permission: ''
+    player-only: false
+    description: Слушать радио через Simple Voice Chat
+    usage: /arc radio
 messages:
+  radio:
+    feedback: '<#92bed8>Радио <dark_gray>· <white><message>'
   invlist:
     title: '<white>Сохранённые инвентари'
     loading: '<gray>Загружаем сохранения…'

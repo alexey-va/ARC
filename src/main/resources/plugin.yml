@@ -5,6 +5,7 @@ api-version: 1.20
 libraries:
   - com.google.code.gson:gson:2.10.1
   - redis.clients:jedis:5.2.0-beta4
+  - javazoom:jlayer:1.0.1
 depend:
   - ArcCore
   - packetevents
@@ -56,6 +57,7 @@ softdepend:
   - LuckPerms
   - Vault
   - CoreProtect
+  - voicechat
 commands:
   graves:
     description: Open your graves across the network
@@ -104,6 +106,9 @@ commands:
     description: Materialize one exact physical ARC case reward
     usage: /arc-reward-issue <player> <case> <entry>
 permissions:
+  arc.radio.control:
+    description: Start and stop ArcRadio broadcasts and list the local music catalog
+    default: op
   arc.graves.admin:
     description: Inspect active graves without withdrawing items and manage your decorative graves
     default: op
@@ -136,6 +141,7 @@ permissions:
     default: op
     children:
       arc.invlist: true
+      arc.radio.control: true
       arc.dungeon.admin.extract: true
       arc.dungeon.admin.classgrant: true
       arc.investigations.cooldown.bypass: true

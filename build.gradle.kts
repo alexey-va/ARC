@@ -76,7 +76,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.561"
+version = "1.4.562"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion = "2.7.87"
@@ -133,6 +133,9 @@ repositories {
         content { includeGroup("dev.esophose") }
     }
     maven("https://repo.rus-crafting.ru/grocermc/")
+    maven("https://maven.maxhenkel.de/repository/public") {
+        content { includeGroup("de.maxhenkel.voicechat") }
+    }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://oss.sonatype.org/content/groups/public/")
     maven("https://repo.alessiodp.com/releases/")
@@ -210,6 +213,10 @@ dependencies {
     compileOnly(crateApiDependency)
     compileOnly("ru.ruscrafting.arc:arc-ranks-api:0.1.4")
     compileOnly(libs.io.papermc.paper.paper.api)
+    compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.20")
+    implementation("com.squareup.okhttp3:okhttp:5.4.0")
+    compileOnly("javazoom:jlayer:1.0.1")
+    testImplementation("javazoom:jlayer:1.0.1")
     // Exact GravesX 2026.4.9.2 release API. Runtime is server-provided; never shade this GPL-3.0 JAR.
     compileOnly(files("libs/gravesx-api-2026.4.9.2.jar"))
     testImplementation(files("libs/gravesx-api-2026.4.9.2.jar"))

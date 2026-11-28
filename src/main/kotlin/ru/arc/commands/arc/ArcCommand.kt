@@ -47,6 +47,7 @@ import ru.arc.commands.arc.subcommands.LoggerSubCommand
 import ru.arc.commands.arc.subcommands.PouchSubCommand
 import ru.arc.commands.arc.subcommands.ProductPathSubCommand
 import ru.arc.commands.arc.subcommands.QuitMessageSubCommand
+import ru.arc.commands.arc.subcommands.RadioSubCommand
 import ru.arc.commands.arc.subcommands.ReloadSubCommand
 import ru.arc.commands.arc.subcommands.RepoSubCommand
 import ru.arc.commands.arc.subcommands.RespawnOnRtpSubCommand
@@ -134,6 +135,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
                 GiveTravelStaffSubCommand,
                 PouchSubCommand,
                 SoundFollowSubCommand,
+                RadioSubCommand,
                 SchedulesSubCommand,
                 RestartSubCommand,
             )

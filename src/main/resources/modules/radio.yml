@@ -1,0 +1,15 @@
+# The module stays idle until a staff member starts a broadcast.
+enabled: true
+
+# ARC server IDs, as configured in modules/redis.yml on each backend.
+# Match this allowlist across every backend participating in network radio.
+servers:
+  - spawn
+  - survival
+  - parkour
+
+# Upper bound for radius broadcasts, in blocks. Allowed: 1–1024.
+max-radius: 128
+
+# Playback gain before Opus encoding. Listeners can also adjust «Радио» in the voice chat menu.
+volume-percent: 35
