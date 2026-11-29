@@ -27,11 +27,12 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.util.Locale
 
-class PluginMessenger(private val networkRtpEnabled: Boolean = true) : PluginMessageListener {
+class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageListener {
+    private val launcherPrivateMessages = if (fullProfile) LauncherPrivateMessageChannel(ARC.instance) { ARC.serverName } else null
 
     init {
         Bukkit.getServer().messenger.registerOutgoingPluginChannel(ARC.instance, "BungeeCord")
-        if (networkRtpEnabled) {
+        if (fullProfile) {
             Bukkit.getServer().messenger.registerOutgoingPluginChannel(
                 ARC.instance,
                 BackendRtpRequest.CHANNEL,
@@ -202,7 +203,8 @@ class PluginMessenger(private val networkRtpEnabled: Boolean = true) : PluginMes
     }
 
     fun shutdown() {
-        if (networkRtpEnabled) {
+        launcherPrivateMessages?.close()
+        if (fullProfile) {
             Bukkit.getServer().messenger.unregisterIncomingPluginChannel(
                 ARC.instance,
                 NetworkRtpRequest.CHANNEL,

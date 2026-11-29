@@ -351,7 +351,7 @@ open class ARC : JavaPlugin() {
         materialTranslations = config.translations
         if (runtimeProfile == ArcRuntimeProfile.FULL) GuiDefaults.init(dataPath)
         if ((runtimeProfile == ArcRuntimeProfile.FULL || runtimeProfile == ArcRuntimeProfile.SLIMEFUN) && pluginMessenger == null) {
-            pluginMessenger = PluginMessenger(networkRtpEnabled = runtimeProfile == ArcRuntimeProfile.FULL)
+            pluginMessenger = PluginMessenger(fullProfile = runtimeProfile == ArcRuntimeProfile.FULL)
         }
         if (runtimeProfile == ArcRuntimeProfile.FULL) {
             ArcMenus.initialize(this, dataPath, requireNotNull(config.menus))
