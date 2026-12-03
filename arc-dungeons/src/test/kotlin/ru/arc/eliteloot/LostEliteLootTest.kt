@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.world.EntitiesLoadEvent
 import org.bukkit.event.world.EntitiesUnloadEvent
+import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.event.world.WorldUnloadEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
@@ -261,6 +262,63 @@ class LostEliteLootTest : FreeSpec({
         }
         allowed shouldBe true
         LostLootStore(root).get(drop.uniqueId.toString())?.owner shouldBe player.uniqueId.toString()
+    }
+
+    "world unload waits for entities queued after the initial scan" {
+        val player = paper.addPlayer("late-entity-load")
+        val world = player.world
+        val (loot, _) = service()
+        ready(loot)
+
+        fun unloadAllowed(): Boolean = WorldUnloadEvent(world).also(loot::worldUnloading).let { !it.isCancelled }
+        unloadAllowed() shouldBe false
+        tickUntil(::unloadAllowed)
+
+        val drop = entity(player)
+        loot.loaded(EntitiesLoadEvent(chunk(player), listOf(drop)))
+        unloadAllowed() shouldBe false
+        tickUntil { drop.isDead }
+        LostLootStore(root).get(drop.uniqueId.toString())?.owner shouldBe player.uniqueId.toString()
+        unloadAllowed() shouldBe true
+    }
+
+    "successful world unload releases its state and fences queued work across a reload" {
+        val player = paper.addPlayer("unload-and-reload")
+        val world = player.world
+        val (loot, outbox) = service()
+        ready(loot)
+
+        val first = WorldUnloadEvent(world)
+        loot.worldUnloading(first)
+        first.isCancelled shouldBe true
+        tickUntil {
+            val retry = WorldUnloadEvent(world)
+            loot.worldUnloading(retry)
+            !retry.isCancelled
+        }
+
+        val stale = entity(player)
+        loot.loaded(EntitiesLoadEvent(chunk(player), listOf(stale)))
+        loot.worldUnloaded(WorldUnloadEvent(world))
+        loot.entitiesUnloading(EntitiesUnloadEvent(chunk(player), listOf(stale)))
+
+        // Inspect the ownership boundary even though the fixture still has the world loaded.
+        val retiredKeys = LostEliteLoot::class.java.declaredFields
+            .filter { Map::class.java.isAssignableFrom(it.type) }
+            .flatMap { field ->
+                field.isAccessible = true
+                (field.get(loot) as Map<*, *>).keys
+            }
+            .filter { key -> key == world.uid || (key is PaperChunkKey && key.worldId == world.uid) }
+        retiredKeys shouldBe emptyList<Any>()
+
+        loot.worldLoaded(WorldLoadEvent(world))
+        val fresh = entity(player)
+        loot.loaded(EntitiesLoadEvent(chunk(player), listOf(fresh)))
+        loot.capture(fresh)
+        tickUntil { fresh.isDead }
+        verify(exactly = 0) { stale.itemStack; stale.remove() }
+        outbox.entry(stale.uniqueId.toString()) shouldBe null
     }
 
     "large stale entity loads share a native budget and close cancels partial reconciliation" {

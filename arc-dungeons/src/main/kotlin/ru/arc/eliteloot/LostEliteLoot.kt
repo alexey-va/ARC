@@ -52,7 +52,7 @@ internal class LostEliteLoot(
     private val now: () -> Long = System::currentTimeMillis,
 ) : Listener, AutoCloseable {
     private class Tracked(
-        val item: Item, val key: PaperChunkKey, val chunkEpoch: Long, val worldEpoch: Long,
+        val item: Item, val key: PaperChunkKey, val chunk: ChunkVisit, val world: WorldVisit,
         var requested: Boolean = false,
     ) {
         var lease: PaperChunkTicketLease? = null
@@ -60,13 +60,22 @@ internal class LostEliteLoot(
         var retryAt = 0L
     }
     private class WorldCapture { var scanned = false; var scan: CompletableFuture<Unit>? = null }
+
+    // Identity distinguishes visits even when Paper reloads the same world UUID and chunk coordinates.
+    private class ChunkVisit
+    private class WorldVisit {
+        val chunks = mutableMapOf<PaperChunkKey, ChunkVisit>()
+        var capture: WorldCapture? = null
+        var itemCount = 0
+        var pendingEntityLoads = 0
+
+        fun chunk(key: PaperChunkKey): ChunkVisit = chunks.getOrPut(key, ::ChunkVisit)
+    }
+
     private val tasks = LifecycleTaskScope()
     private var tracked = ConcurrentHashMap<UUID, Tracked>()
     private var quick = ConcurrentHashMap<UUID, Tracked>()
-    private val chunkEpochs = mutableMapOf<PaperChunkKey, Long>()
-    private val worldEpochs = mutableMapOf<UUID, Long>()
-    private val worldCounts = mutableMapOf<UUID, Int>()
-    private val worldCaptures = mutableMapOf<UUID, WorldCapture>()
+    private val worlds = mutableMapOf<UUID, WorldVisit>()
     private val departed = mutableSetOf<UUID>()
     private val incidents = mutableSetOf<String>()
     private var ticketFailure: Throwable? = null
@@ -143,23 +152,24 @@ internal class LostEliteLoot(
     private fun track(
         item: Item,
         key: PaperChunkKey = item.location.let { PaperChunkKey(item.world.uid, it.blockX shr 4, it.blockZ shr 4) },
-        epoch: Long = chunkEpochs[key] ?: 0,
         requested: Boolean = false,
     ): Tracked? {
         if (closed) return null
+        val world = worlds.getOrPut(key.worldId, ::WorldVisit)
+        val chunk = world.chunk(key)
         val id = item.uniqueId
         tracked[id]?.let { old ->
-            if (old.item === item && old.chunkEpoch == epoch && old.worldEpoch == (worldEpochs[key.worldId] ?: 0L)) {
+            if (old.item === item && old.key == key && old.world === world && old.chunk === chunk) {
                 old.requested = old.requested || requested
                 quick[id] = old
                 return old
             }
             forget(id, old)
         }
-        val value = Tracked(item, key, epoch, worldEpochs[key.worldId] ?: 0, requested)
+        val value = Tracked(item, key, chunk, world, requested)
         tracked[id] = value
         quick[id] = value
-        worldCounts[key.worldId] = (worldCounts[key.worldId] ?: 0) + 1
+        world.itemCount++
         return value
     }
 
@@ -179,12 +189,11 @@ internal class LostEliteLoot(
     }
 
     private fun current(id: UUID, entry: Tracked): Boolean = tracked[id] === entry &&
-        (chunkEpochs[entry.key] ?: 0) == entry.chunkEpoch &&
-        (worldEpochs[entry.key.worldId] ?: 0) == entry.worldEpoch
+        worlds[entry.key.worldId] === entry.world && entry.world.chunks[entry.key] === entry.chunk
 
     private fun process(id: UUID, entry: Tracked) {
         if (tracked[id] !== entry) return
-        // The unload callback invalidates the epoch without retaining/reading its old entity list.
+        // The unload callback invalidates the visit without retaining its old entity list.
         if (!current(id, entry)) { forget(id, entry); return }
         val world = server.getWorld(entry.key.worldId)
         if (world == null || !world.isChunkLoaded(entry.key.x, entry.key.z)) { forget(id, entry); return }
@@ -233,7 +242,7 @@ internal class LostEliteLoot(
         val player = server.getPlayer(owner)
         val abandoned = owner in departed || player == null || !player.isOnline || player.world.uid != entry.key.worldId ||
             player.location.distanceSquared(item.location) > 64.0 * 64.0
-        if (!entry.requested && entry.key.worldId !in worldCaptures && !abandoned) { quick.remove(id, entry); return }
+        if (!entry.requested && entry.world.capture == null && !abandoned) { quick.remove(id, entry); return }
         try {
             freeze(item)
             val stack = item.itemStack.clone()
@@ -255,7 +264,7 @@ internal class LostEliteLoot(
     private fun forget(id: UUID, entry: Tracked) {
         if (!tracked.remove(id, entry)) return
         quick.remove(id, entry)
-        worldCounts.compute(entry.key.worldId) { _, count -> ((count ?: 1) - 1).takeIf { it > 0 } }
+        entry.world.itemCount--
         try { entry.lease?.close() } catch (failure: Throwable) {
             if (ticketFailure == null) ticketFailure = failure
             incident("ticket-release:$id", failure)
@@ -264,16 +273,19 @@ internal class LostEliteLoot(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun loaded(event: EntitiesLoadEvent) {
-        if (closed) return
-        val key = PaperChunkKey(event.world.uid, event.chunk.x, event.chunk.z)
-        val epoch = (chunkEpochs[key] ?: 0) + 1
-        chunkEpochs[key] = epoch
-        val worldEpoch = worldEpochs[key.worldId] ?: 0
+        val nativeWorld = event.world
+        if (closed || server.getWorld(nativeWorld.name) !== nativeWorld) return
+        val key = PaperChunkKey(nativeWorld.uid, event.chunk.x, event.chunk.z)
+        val world = worlds.getOrPut(key.worldId, ::WorldVisit)
+        val chunk = ChunkVisit()
+        world.chunks[key] = chunk
         val cursor = event.entities.iterator()
-        nativeWork.submit({ !closed && chunkEpochs[key] == epoch && (worldEpochs[key.worldId] ?: 0) == worldEpoch }) {
-            if (!cursor.hasNext() || !event.world.isChunkLoaded(key.x, key.z)) true
-            else { val entity = cursor.next(); if (entity is Item) track(entity, key, epoch); false }
+        world.pendingEntityLoads++
+        nativeWork.submit({ !closed && worlds[key.worldId] === world && world.chunks[key] === chunk }) {
+            if (!cursor.hasNext() || !nativeWorld.isChunkLoaded(key.x, key.z)) true
+            else { val entity = cursor.next(); if (entity is Item) track(entity, key); false }
         }.whenComplete { _, failure ->
+            world.pendingEntityLoads--
             if (failure != null && failure !is CancellationException && !closed)
                 Logging.error("LostEliteLoot loaded-entity reconciliation was not admitted", failure)
         }
@@ -281,9 +293,10 @@ internal class LostEliteLoot(
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun entitiesUnloading(event: EntitiesUnloadEvent) {
-        if (closed) return
-        val key = PaperChunkKey(event.world.uid, event.chunk.x, event.chunk.z)
-        chunkEpochs[key] = (chunkEpochs[key] ?: 0) + 1
+        val nativeWorld = event.world
+        if (closed || server.getWorld(nativeWorld.name) !== nativeWorld) return
+        val key = PaperChunkKey(nativeWorld.uid, event.chunk.x, event.chunk.z)
+        worlds[key.worldId]?.chunks?.remove(key)
         // Paper emits this after entities become inaccessible, before ChunkUnloadEvent (which
         // is not cancellable). Never serialize/capture or retain that stale list asynchronously.
         // Vanilla retains the physical copy; the UUID index suppresses it on a later load.
@@ -291,16 +304,18 @@ internal class LostEliteLoot(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun worldUnloading(event: WorldUnloadEvent) {
-        if (closed) return
-        val id = event.world.uid
-        val barrier = worldCaptures.getOrPut(id) { WorldCapture() }
-        if (barrier.scanned && (worldCounts[id] ?: 0) == 0) return
+        val nativeWorld = event.world
+        if (closed || server.getWorld(nativeWorld.name) !== nativeWorld) return
+        val id = nativeWorld.uid
+        val world = worlds.getOrPut(id, ::WorldVisit)
+        val barrier = world.capture ?: WorldCapture().also { world.capture = it }
+        if (barrier.scanned && world.pendingEntityLoads == 0 && world.itemCount == 0) return
         event.isCancelled = true
         if (barrier.scan == null || barrier.scan?.isCompletedExceptionally == true) {
-            val epoch = worldEpochs[id] ?: 0
-            barrier.scan = scanWorld(event.world, force = true)
-            barrier.scan!!.whenCompleteSync(tasks) { _, failure ->
-                if (!closed && worldCaptures[id] === barrier && (worldEpochs[id] ?: 0) == epoch) {
+            val scan = scanWorld(nativeWorld, force = true)
+            barrier.scan = scan
+            scan.whenCompleteSync(tasks) { _, failure ->
+                if (!closed && worlds[id] === world && world.capture === barrier) {
                     if (failure == null) { barrier.scanned = true; scheduleSweep(false) }
                     else incident("world:$id", failure)
                 }
@@ -310,9 +325,19 @@ internal class LostEliteLoot(
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    fun worldUnloaded(event: WorldUnloadEvent) { worldEpochs[event.world.uid] = (worldEpochs[event.world.uid] ?: 0) + 1 }
+    fun worldUnloaded(event: WorldUnloadEvent) {
+        val world = event.world
+        if (closed || server.getWorld(world.name) !== world) return
+        val retired = worlds.remove(world.uid) ?: return
+        incidents.remove("world:${world.uid}")
+        if (retired.itemCount != 0) scheduleSweep(false)
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
-    fun worldLoaded(event: WorldLoadEvent) { worldCaptures.remove(event.world.uid) }
+    fun worldLoaded(event: WorldLoadEvent) {
+        val world = event.world
+        if (server.getWorld(world.name) === world) worlds[world.uid]?.capture = null
+    }
 
     private fun scanLoadedWorlds() {
         val worlds = server.worlds.iterator()
@@ -323,26 +348,28 @@ internal class LostEliteLoot(
     }
 
     private fun scanWorld(world: World, force: Boolean = false): CompletableFuture<Unit> {
-        val worldEpoch = worldEpochs[world.uid] ?: 0
+        if (server.getWorld(world.name) !== world) return CompletableFuture.completedFuture(Unit)
+        val worldId = world.uid
+        val visit = worlds.getOrPut(worldId, ::WorldVisit)
         val steps = sequence {
             // These two Paper getters create native snapshots atomically; each is one quantum.
             // All classification, metadata inspection and reconciliation after them is sliced.
             val chunks = world.loadedChunks
             yield(Unit)
             for (chunk in chunks) {
-                val key = PaperChunkKey(world.uid, chunk.x, chunk.z)
+                val key = PaperChunkKey(worldId, chunk.x, chunk.z)
                 if (!world.isChunkLoaded(key.x, key.z) || !chunk.isEntitiesLoaded) { yield(Unit); continue }
-                val epoch = chunkEpochs[key] ?: 0
+                val chunkVisit = visit.chunk(key)
                 val entities = chunk.entities
                 yield(Unit)
                 for (entity in entities) {
-                    if ((chunkEpochs[key] ?: 0) != epoch || !world.isChunkLoaded(key.x, key.z)) break
-                    if (entity is Item) track(entity, key, epoch, force)
+                    if (visit.chunks[key] !== chunkVisit || !world.isChunkLoaded(key.x, key.z)) break
+                    if (entity is Item) track(entity, key, requested = force)
                     yield(Unit)
                 }
             }
         }.iterator()
-        return nativeWork.submit({ !closed && (worldEpochs[world.uid] ?: 0) == worldEpoch }) {
+        return nativeWork.submit({ !closed && worlds[worldId] === visit }) {
             if (!steps.hasNext()) true else { steps.next(); false }
         }
     }
@@ -370,6 +397,7 @@ internal class LostEliteLoot(
         tasks.close()
         val old = tracked.values.iterator()
         tracked = ConcurrentHashMap(); quick = ConcurrentHashMap()
+        worlds.clear()
         val storage = outbox.closeAsync(finalizer)
         storageCompletion = storage
         var releaseFailure: Throwable? = ticketFailure
