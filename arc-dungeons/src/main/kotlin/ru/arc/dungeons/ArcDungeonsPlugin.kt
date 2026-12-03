@@ -117,7 +117,6 @@ open class ArcDungeonsPlugin : JavaPlugin() {
                 PaperArcRuntime.installScheduling(this)
                 installedGlobals = true
                 nativeWork = BudgetedTaskQueue(lifecycle.tasks)
-                lifecycle.registerHealth("modules") { health }
                 prepareHost(host, initial = true)
             } catch (startupFailure: Throwable) {
                 logger.log(Level.SEVERE, "Could not start ArcDungeons", startupFailure)
@@ -177,6 +176,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
             ConfigManager.of(legacyDataPath, "modules/logging.yml")
         })
         metrics = PaperArcMetrics.open(this, "arc-dungeons")
+        registerModuleHealth(lifecycle)
         DungeonsMenus.initialize(this, legacyDataPath, menus)
         if (server.pluginManager.isPluginEnabled("EliteMobs")) {
             nativeInitializationListener = EliteMobsLifecycleListener {
@@ -227,6 +227,16 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         awaitingSync = null
         val host = requireNotNull(server.servicesManager.load(ArcDungeonConfiguration::class.java))
         prepareHost(host, initial = false)
+    }
+
+    private fun registerModuleHealth(lifecycle: PaperPluginRuntime) {
+        val trackedTasks = metrics?.gauge(
+            "arc_dungeons_lifecycle_tracked_tasks", "Scheduled tasks owned by the ArcDungeons lifecycle scope", emptyMap(),
+        )
+        lifecycle.registerHealth("modules") {
+            trackedTasks?.set(lifecycle.tasks.trackedTaskCount().toDouble())
+            health
+        }
     }
 
     private fun publishModuleMetrics() {

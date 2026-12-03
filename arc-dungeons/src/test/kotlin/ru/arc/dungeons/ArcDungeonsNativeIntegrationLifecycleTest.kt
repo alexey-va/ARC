@@ -11,6 +11,7 @@ import io.mockk.verify
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.junit.jupiter.api.Test
+import ru.arc.core.TestTaskScheduler
 import ru.arc.hooks.elitemobs.EMDungeonQol
 import ru.arc.hooks.elitemobs.EMHook
 import ru.arc.hooks.elitemobs.DungeonSharedSkillXp
@@ -18,6 +19,9 @@ import ru.arc.hooks.elitemobs.EliteMobsLifecycleListener
 import ru.arc.hooks.elitemobs.PassiveClassCompatibility
 import ru.arc.hooks.elitemobs.PrimisEncounterGuard
 import ru.arc.hooks.elitemobs.arena.NativeArenaLevels
+import ru.arc.paper.api.ArcMetricGauge
+import ru.arc.paper.api.ArcMetricsScope
+import ru.arc.paper.runtime.PaperPluginRuntime
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.sync.EmSync
 import java.util.logging.Handler
@@ -25,6 +29,44 @@ import java.util.logging.LogRecord
 import java.util.logging.Level
 
 class ArcDungeonsNativeIntegrationLifecycleTest {
+    @Test
+    fun `existing health reports sample current tracked tasks across cancellation and reload`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.loadSimplePlugin(ArcDungeonsPlugin::class.java)
+            val scope = mockk<ArcMetricsScope>()
+            val gauge = mockk<ArcMetricGauge>()
+            val samples = mutableListOf<Double>()
+            every { scope.gauge("arc_dungeons_lifecycle_tracked_tasks", any(), emptyMap()) } returns gauge
+            every { gauge.set(any()) } answers { samples += firstArg<Double>() }
+            setField(plugin, "metrics", scope)
+
+            val scheduler = TestTaskScheduler()
+            PaperPluginRuntime(plugin, scheduler = scheduler).use { lifecycle ->
+                lifecycle.start()
+                ArcDungeonsPlugin::class.java
+                    .getDeclaredMethod("registerModuleHealth", PaperPluginRuntime::class.java)
+                    .apply { isAccessible = true }
+                    .invoke(plugin, lifecycle)
+                scheduler.timerCount() shouldBe 0
+                lifecycle.reportHealthEvery(2L)
+                val effect = checkNotNull(lifecycle.tasks.runTimer(100L, 100L) {})
+                scheduler.tick(2)
+                samples shouldBe listOf(2.0)
+                effect.cancel()
+                scheduler.tick(2)
+                samples shouldBe listOf(2.0, 1.0)
+
+                lifecycle.reload()
+                lifecycle.reportHealthEvery(2L)
+                scheduler.tick(2)
+                samples shouldBe listOf(2.0, 1.0, 1.0)
+                verify(exactly = 1) { scope.gauge("arc_dungeons_lifecycle_tracked_tasks", any(), emptyMap()) }
+            }
+            scheduler.tick(2)
+            samples shouldBe listOf(2.0, 1.0, 1.0)
+        }
+    }
+
     @Test
     fun `native construction and reload failures are contained and cleanup clears every handle`() {
         MockBukkitTestRuntime.open().use { paper ->
