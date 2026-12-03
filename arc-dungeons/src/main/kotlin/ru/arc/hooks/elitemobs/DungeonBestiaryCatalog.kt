@@ -166,19 +166,37 @@ internal object NativeDungeonBestiaryCatalog {
         val idsByContent = LinkedHashMap<String, List<String>>()
         val packagesByContent = LinkedHashMap<String, ContentPackagesConfigFields>()
 
+        val bossesByFolder = sortedMapOf<String, MutableSet<String>>(String.CASE_INSENSITIVE_ORDER)
+        val bossesByWorld = sortedMapOf<String, MutableSet<String>>(String.CASE_INSENSITIVE_ORDER)
+        for ((id, fields) in configs) {
+            if (fields.isReinforcement || fields.bossType == BossType.REINFORCEMENT) continue
+            for (folder in pathUnderCustomBosses(fields.file)) {
+                bossesByFolder.getOrPut(folder, ::linkedSetOf).add(id)
+            }
+            for (location in fields.spawnLocations.orEmpty()) {
+                val world = location.substringBefore(',').trim()
+                if (world.isNotEmpty()) bossesByWorld.getOrPut(world, ::linkedSetOf).add(id)
+            }
+        }
+
+        val displayNames = HashMap<String, String>()
+        val byDisplayName = compareBy<String>(
+            { id -> displayNames.getOrPut(id) { displayName(configs.getValue(id)) } },
+            { id -> id },
+        )
         for (content in packages) {
-            val seedIds = configs.values.asSequence()
-                .filter { isOwnedByContent(it, content) }
-                .filterNot { it.isReinforcement || it.bossType == BossType.REINFORCEMENT }
-                .map { normalizeBossId(it.filename) }
-                .toCollection(linkedSetOf())
+            val seedIds = buildSet {
+                bossesByFolder[content.dungeonConfigFolderName?.trim().orEmpty()]?.let(::addAll)
+                bossesByWorld[content.worldName.orEmpty()]?.let(::addAll)
+                bossesByWorld[content.wormholeWorldName.orEmpty()]?.let(::addAll)
+            }
             val includedIds = expandRoster(seedIds, configs)
             // Phase configs are one encounter. Fold each uniquely-linked phase into its phase-one entry.
             val entryIds = includedIds.asSequence()
                 .map { phaseRootByFile[it] ?: it }
                 .distinct()
                 .filter { it in configs }
-                .sortedWith(compareBy({ displayName(configs.getValue(it)) }, { it }))
+                .sortedWith(byDisplayName)
                 .toList()
             val contentId = normalizeContentId(content.filename)
             idsByContent[contentId] = entryIds
@@ -201,20 +219,9 @@ internal object NativeDungeonBestiaryCatalog {
         )
     }
 
-    private fun isOwnedByContent(fields: CustomBossesConfigFields, content: ContentPackagesConfigFields): Boolean {
-        val folder = content.dungeonConfigFolderName?.trim().orEmpty()
-        val pathMatch = folder.isNotEmpty() && pathUnderCustomBosses(fields.file).any { it.equals(folder, ignoreCase = true) }
-        if (pathMatch) return true
-        val worlds = setOfNotNull(content.worldName, content.wormholeWorldName).filter(String::isNotBlank)
-        return fields.spawnLocations.orEmpty().any { location ->
-            val world = location.substringBefore(',').trim()
-            worlds.any { it.equals(world, ignoreCase = true) }
-        }
-    }
-
     /** Only path metadata is read from the loaded config object; this performs no filesystem operation. */
     private fun pathUnderCustomBosses(file: File?): List<String> {
-        val segments = file?.toPath()?.normalize()?.map { it.toString() }?.toList().orEmpty()
+        val segments = file?.toPath()?.normalize()?.map { it.toString() }.orEmpty()
         val base = segments.indexOfLast { it.equals("custombosses", ignoreCase = true) }
         if (base < 0 || base >= segments.lastIndex) return emptyList()
         return segments.subList(base + 1, segments.lastIndex)

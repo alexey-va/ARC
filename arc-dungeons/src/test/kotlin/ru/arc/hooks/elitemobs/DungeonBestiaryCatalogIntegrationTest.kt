@@ -25,10 +25,47 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import org.bukkit.Material
 import java.io.File
 
 class DungeonBestiaryCatalogIntegrationTest : FreeSpec({
+    "a cold discovery reads each boss path and spawn list once across dungeon packages" {
+        mockkStatic(ContentPackagesConfig::class, CustomBossesConfig::class)
+        NativeDungeonBestiaryCatalog.invalidate()
+        try {
+            val folder = contentFields("by_folder.yml", "  TaRgEt  ")
+            val regular = contentFields("by_world.yml", "other")
+            val wormhole = contentFields("by_wormhole.yml", "other")
+            val outside = contentFields("outside.yml", "outer")
+            every { regular.worldName } returns "shared_world"
+            every { wormhole.wormholeWorldName } returns "SHARED_WORLD"
+            every { outside.worldName } returns " shared_world "
+            val boss = bossFields("keeper.yml", "outer/custombosses/target/nested", "Keeper",
+                spawnLocations = listOf(" Shared_World ,1,64,1", "shared_world,2,64,2"))
+            val orphan = bossFields("orphan.yml", "target", "Unused", bossType = BossType.REINFORCEMENT)
+            every { ContentPackagesConfig.getDungeonPackages() } returns
+                listOf(folder, regular, outside).associateBy { it.filename }
+            every { ContentPackagesConfig.getEnchantedChallengeDungeonPackages() } returns
+                mapOf(wormhole.filename to wormhole)
+            every { CustomBossesConfig.getCustomBosses() } returns hashMapOf(boss.filename to boss, orphan.filename to orphan)
+            every { CustomBossesConfig.getCustomBoss(boss.filename) } returns boss
+
+            NativeDungeonBestiaryCatalog.discoveryId(boss.filename) shouldBe boss.filename
+            for (content in listOf(folder, regular, wormhole)) {
+                NativeDungeonBestiaryCatalog.entries(content.filename, refresh = false).map { it.id } shouldBe listOf(boss.filename)
+            }
+            NativeDungeonBestiaryCatalog.entries(outside.filename, refresh = false) shouldBe emptyList()
+            NativeDungeonBestiaryCatalog.contains(orphan.filename) shouldBe false
+            NativeDungeonBestiaryCatalog.discoveryId(boss.filename) shouldBe boss.filename
+            verify(exactly = 1) { boss.file }
+            verify(exactly = 1) { boss.spawnLocations }
+        } finally {
+            NativeDungeonBestiaryCatalog.invalidate()
+            unmockkStatic(ContentPackagesConfig::class, CustomBossesConfig::class)
+        }
+    }
+
     "loaded registries build a dungeon roster from folder ownership, phases, and summons" {
         mockkStatic(ContentPackagesConfig::class, CustomBossesConfig::class, ItemSettingsConfig::class)
         NativeDungeonBestiaryCatalog.invalidate()
