@@ -1,4 +1,7 @@
 enabled: true
+hotkeys:
+  # Personal bindings only. Dungeon, claim block, firearm and editor controls retain their own behavior.
+  enabled: true
 presentation:
   # Empty keeps portable native labels. Set only when this font is installed in the server pack.
   font: ''
@@ -24,6 +27,46 @@ actions:
 
 # All player-visible copy is configurable. ARC merges new defaults on reload.
 text:
+  hotkeys-title: "<#f3a2c9>Горячие клавиши"
+  hotkeys-label: "<#ffffff>Горячие клавиши ›"
+  hotkeys-tooltip: "<#e8dfd2>Назначьте действия сочетаниям смены рук и выбора ячейки. Выбор сохраняется между серверами."
+  hotkeys-body: "<#e8dfd2>Выберите сочетание и назначьте действие. Ячейки панели можно выбирать клавишей или колесом мыши. Срабатывает только переход на другую ячейку."
+  hotkeys-server-off: "<#f4bd6a>На этом сервере личные сочетания выключены. Здесь можно изменить назначения для других серверов."
+  hotkeys-paused: "<#f4bd6a>Ваши сочетания приостановлены. Все назначения сохранены."
+  hotkeys-pause: "<#ffffff>Приостановить все сочетания"
+  hotkeys-resume: "<#9bd48d>Включить мои сочетания"
+  hotkeys-toggle-tooltip: "<#e8dfd2>Назначения сохранятся. Управление в данжах и специальные действия предметов останутся доступны."
+  hotkey-sneak-swap: "Приседание + смена рук"
+  hotkey-jump-swap: "Прыжок + смена рук"
+  hotkey-sprint-swap: "Бег + смена рук"
+  hotkey-slot: "Приседание + ячейка <slot>"
+  hotkey-free: "<#ffffff><gesture> <#e8dfd2>· свободно"
+  hotkey-bound: "<#ffffff><gesture> <#b1aa9e>· <#9bd48d><action>"
+  hotkey-travel-summary: "путешествия"
+  hotkey-sneak-swap-help: "<#e8dfd2>Зажмите приседание (<key:key.sneak>) и нажмите смену рук (<key:key.swapOffhand>). В данжах, с блоком привата, с огнестрельным оружием или в редакторе действует их собственное управление."
+  hotkey-jump-swap-help: "<#e8dfd2>Удерживайте прыжок (<key:key.jump>) и нажмите смену рук (<key:key.swapOffhand>). Клавиши бега и приседания должны быть отпущены."
+  hotkey-sprint-swap-help: "<#e8dfd2>Удерживайте клавишу бега (<key:key.sprint>) и нажмите смену рук (<key:key.swapOffhand>). Клавиши прыжка и приседания должны быть отпущены."
+  hotkey-slot-help: "<#e8dfd2>Зажмите приседание (<key:key.sneak>) и выберите ячейку <slot> клавишей <slotkey> или колесом. Если она уже выбрана, сочетание не сработает. При назначенном действии предмет в руке не меняется."
+  my-backpack-label: "<#ffffff>Рюкзак ›"
+  hotkey-action-main: "<#ffffff>Открыть главное меню"
+  hotkey-action-mount: "<#ffffff>Призвать любимого маунта"
+  hotkey-action-backpack: "<#ffffff>Открыть надетый рюкзак"
+  hotkey-action-travel: "<#ffffff>Открыть телепортацию и дома"
+  hotkey-action-profile: "<#ffffff>Открыть мой профиль"
+  hotkey-action-players: "<#ffffff>Найти игрока"
+  hotkey-action-requests: "<#ffffff>Посмотреть входящие запросы"
+  hotkey-action-activities: "<#ffffff>Открыть занятия"
+  hotkey-action-search: "<#ffffff>Открыть поиск по серверу"
+  hotkey-action-guide: "<#ffffff>Открыть справочник"
+  hotkey-action-settings: "<#ffffff>Открыть настройки"
+  hotkey-action-disabled: "<#ffffff>Оставить обычное управление"
+  shortcut-state-backpack: "рюкзак"
+  shortcut-state-profile: "мой профиль"
+  shortcut-state-players: "поиск игрока"
+  shortcut-state-requests: "запросы"
+  shortcut-state-activities: "занятия"
+  shortcut-state-search: "поиск"
+  shortcut-state-guide: "справочник"
   search-guide-label: "<#f4bd6a><label> · справка"
   guide-catalog-label: "<#f4bd6a>Справочник возможностей ›"
   guide-catalog-tooltip: "<#e8dfd2>Что есть на сервере, как начать и где найти нужные действия."
@@ -1047,6 +1090,7 @@ commands:
   enchanter: { label: 'Зачарователь', description: 'Магазин особых зачарований', keywords: 'купить чары энчанты' }
   builder: { label: 'Инструменты строителя', description: 'Справка по инструментам и строительным книгам', keywords: 'стройка билдер блоки' }
   mounts: { label: 'Маунты', description: 'Коллекция ездовых существ', keywords: 'маунты транспорт питомцы' }
+  backpack: { label: 'Рюкзак', description: 'Надеть, открыть или снять рюкзак', keywords: 'рюкзак рюкзаки сумка снаряжение надеть вещи backpack' }
   lands-borders: { label: 'Границы поселения', description: 'Показать границы участка', keywords: 'чанки границы приват' }
   trails-on: { label: 'Протаптывать тропинки', description: 'Создавать тропинки частой ходьбой по земле', keywords: 'trails тропа тропинки дорожки земля ходьба' }
   trails-off: { label: 'Не протаптывать тропинки', description: 'Отключить создание тропинок от своих шагов', keywords: 'trails тропа тропинки дорожки земля ходьба' }
@@ -1080,6 +1124,7 @@ intents:
     description: "Закреплённые и последние действия."
     keywords: "избранное недавнее закрепить быстрый доступ любимое"
   my: { label: 'Про меня', description: 'Открыть личный профиль, дома, поселения и прогресс', keywords: 'мой профиль баланс деньги координаты где я мои данные' }
+  hotkeys: { label: 'Горячие клавиши', description: 'Назначить или отключить сочетания во время игры', keywords: 'горячие клавиши сочетания управление клавиатура shift f колесо hotkeys' }
   player-find: { label: 'Найти игрока', description: 'Открыть действия с игроками онлайн на всей сети', keywords: 'игрок друг написать другу личка лс msg телепорт сообщение перевод дуэль пригласить' }
   recovery: { label: 'Что случилось?', description: 'Быстрые действия, если вы застряли или потерялись', keywords: 'застрял потерялся умер не работает проблема помощь' }
   home-create: {"label": "Создать дом", "description": "Сохранить текущую точку как новый дом", "keywords": "поставить дом создать хом sethome сохранить точку запомнить место возвращаться домой"}
@@ -1109,6 +1154,11 @@ guides:
     description: "Монеты, жетоны, ранг, дома и текущий мир."
     body: "В профиле собраны ваш ранг, отдельные балансы монет и жетонов, дома, приваты и координаты. Это удобная проверка перед покупкой, путешествием или расширением территории.\n\nДом сохраняет точку телепортации, а приват защищает территорию: одно не заменяет другое."
     keywords: "мой профиль про меня баланс деньги жетоны координаты где я"
+  backpack:
+    title: "Рюкзак"
+    description: "Надеть рюкзак и открыть его содержимое."
+    body: "Откройте «Мой профиль» → «Рюкзак» или введите /arc backpack. Здесь можно надеть или снять рюкзак.\n\nЧтобы открывать надетый рюкзак прямо во время игры, назначьте ему сочетание в разделе «Горячие клавиши»."
+    keywords: "рюкзак сумка надеть снять открыть вещи вместимость backpack"
   recovery:
     title: "Если что-то не работает"
     description: "Проверить телепортацию, приват, игрока или пропавшие вещи."
@@ -1366,8 +1416,8 @@ guides:
     keywords: "маунт маунты mount mounts транспорт ездовые существа питомец конь летать коллекция"
   controls:
     title: "Управление меню"
-    description: "Настроить Shift + F, Escape и взаимодействия."
-    body: "В настройках управления выберите действие сочетания Shift + F и поведение Escape. Возврат ведёт к предыдущему экрану; закрытие завершает весь поток меню.\n\nТам же настраиваются доступные взаимодействия с табличками и ступеньками. Выбранный режим подписан словами рядом с настройкой."
+    description: "Назначить горячие клавиши и настроить Escape."
+    body: "Откройте «Настройки» → «Горячие клавиши». Выберите сочетание и назначьте действие. По умолчанию приседание и смена рук (Shift + F) открывают главное меню. Свободные сочетания сохраняют обычное управление.\n\nВ разделе «Управление» можно изменить поведение Escape, редактирование табличек и посадку на ступеньки."
     keywords: "настройки управление shift f escape esc горячая клавиша закрыть назад таблички сидеть ступеньки"
   interface:
     title: "Интерфейс и ресурспак"

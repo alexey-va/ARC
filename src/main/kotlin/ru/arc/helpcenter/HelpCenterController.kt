@@ -191,6 +191,7 @@ internal class HelpCenterController(
             HelpCenterPage.TECHNOLOGY -> openCategory(player, HelpCenterCategory.TECHNOLOGY, returnToRoot = true)
             HelpCenterPage.ENCHANTMENTS -> enchantments.open(player) { openRoot(player) }
             HelpCenterPage.SETTINGS -> openSettings(player)
+            HelpCenterPage.HOTKEYS -> personalSettings.openHotkeys(player)
             HelpCenterPage.RECOVERY -> openRecovery(player)
             HelpCenterPage.GOALS -> hub.openGoals(player)
             HelpCenterPage.ITEM -> hub.openItem(player)
@@ -427,9 +428,12 @@ internal class HelpCenterController(
         )
     }
 
-    private fun nowButtons(player: Player): List<PaperDialogButton> = listOf(
+    private fun nowButtons(player: Player): List<PaperDialogButton> = listOfNotNull(
         button("now_homes", text("my-homes-label"), text("my-homes-tooltip")) { openTravel(player) },
         button("now_lands", text("my-lands-label"), text("my-lands-tooltip")) { open(player, HelpCenterPage.PRIVAT) },
+        if (HelpCenterFeature.BACKPACKS in gateway.features()) contextButton("now_backpack", text("my-backpack-label"), commandTooltip("backpack")) {
+            executeCatalog(player, "backpack", it)
+        } else null,
     ).map { it.copy(width = 230) }
 
     private fun openGuide(player: Player, returnTo: () -> Unit = { openRoot(player) }) {
@@ -1349,12 +1353,22 @@ internal class HelpCenterController(
         if (command == null) {
             context.reportOutcome("rejected", "catalog_unavailable", target)
             player.sendMessage(text("action-unavailable"))
+            if (id == "backpack") navigation.returnTarget(player)?.invoke()
             return
         }
         if (id == "rules") {
             openRules(player)
         } else if (id == "warps") {
             openWarps(player, context = context)
+        } else if (id == "backpack") {
+            if (gateway.openBackpack(player)) {
+                markNavigation(player)
+                context.reportOutcome("requested", null, target)
+            } else {
+                context.reportOutcome("rejected", "backpack_unavailable", target)
+                player.sendMessage(text("action-unavailable"))
+                navigation.returnTarget(player)?.invoke()
+            }
         } else if (id == "builder") {
             openBuilder(player)
         } else if (id == "dungeons") {
@@ -1459,7 +1473,7 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "builder", "warps", "enchants", "slimefun", "resource-contracts")
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "builder", "warps", "enchants", "slimefun", "resource-contracts", "backpack")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val PUBLIC_HOMES_PAGE_SIZE = 10
@@ -1472,6 +1486,7 @@ internal class HelpCenterController(
         private val DEFINITIONS = listOf(
             CommandDefinition("menu", HelpCenterCategory.START, "menu"),
             CommandDefinition("kit", HelpCenterCategory.START, "kit start"),
+            CommandDefinition("backpack", HelpCenterCategory.START, "arc backpack", HelpCenterFeature.BACKPACKS),
             CommandDefinition("rules", HelpCenterCategory.START, "rules"),
             CommandDefinition("warps", HelpCenterCategory.TRAVEL, "warps", HelpCenterFeature.PLAYER_WARPS, "pw.warp"),
             CommandDefinition("spawn", HelpCenterCategory.TRAVEL, "spawn"),
@@ -1590,6 +1605,7 @@ internal class HelpCenterController(
             IntentDefinition("requests", HelpCenterSearchAction.OpenPage(HelpCenterPage.REQUESTS)),
             IntentDefinition("context", HelpCenterSearchAction.OpenPage(HelpCenterPage.CONTEXT)),
             IntentDefinition("my", HelpCenterSearchAction.OpenPage(HelpCenterPage.MY)),
+            IntentDefinition("hotkeys", HelpCenterSearchAction.OpenPage(HelpCenterPage.HOTKEYS)),
             IntentDefinition("player-find", HelpCenterSearchAction.OpenPage(HelpCenterPage.PLAYERS)),
             IntentDefinition("recovery", HelpCenterSearchAction.OpenPage(HelpCenterPage.RECOVERY)),
             IntentDefinition("home-create", HelpCenterSearchAction.CreateHome),

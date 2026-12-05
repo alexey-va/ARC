@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.bukkit.entity.Player
+import ru.arc.gui.MenuShortcutAction
+import ru.arc.gui.MenuShortcutGesture
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -214,6 +216,30 @@ class HelpCenterLegacySettingsTest {
         assertTrue(ItemInfoMode.META_KEY in backend.metadata)
         assertTrue(ItemInfoPreferences.SHOW_ID_META_KEY in backend.metadata)
         assertTrue(ItemInfoPreferences.LAYOUT_META_KEY in backend.metadata)
+    }
+
+    @Test
+    fun `each gesture has its own persistent key and pausing preserves legacy and new assignments`() {
+        val player = mockPlayer()
+        val backend = FakeBackend()
+        val original = HelpCenterLegacySettings(backend)
+        val gestures = MenuShortcutGesture.entries
+        gestures.map { it.metaKey }.distinct().size shouldBe gestures.size
+        gestures.filter { original.shortcut(player, it) != MenuShortcutAction.DISABLED } shouldBe listOf(MenuShortcutGesture.SNEAK_SWAP)
+        (0..8).map { MenuShortcutGesture.forSlot(it)?.slot } shouldBe (0..8).toList()
+        MenuShortcutGesture.JUMP_SWAP.action("unknown") shouldBe MenuShortcutAction.DISABLED
+        backend.metadata["arc-shift-f-action"] = "mount"
+        original.setShortcut(player, MenuShortcutGesture.SNEAK_SLOT_4, MenuShortcutAction.BACKPACK).join() shouldBe true
+        original.setPersonalHotkeysEnabled(player, false).join() shouldBe true
+        val reopened = HelpCenterLegacySettings(backend)
+        reopened.personalHotkeysEnabled(player) shouldBe false
+        reopened.shortcut(player, MenuShortcutGesture.SNEAK_SWAP) shouldBe MenuShortcutAction.MOUNT
+        reopened.shortcut(player, MenuShortcutGesture.SNEAK_SLOT_4) shouldBe MenuShortcutAction.BACKPACK
+        reopened.shortcut(player, MenuShortcutGesture.SNEAK_SLOT_5) shouldBe MenuShortcutAction.DISABLED
+        reopened.setPersonalHotkeysEnabled(player, true).join() shouldBe true
+        reopened.setShortcut(player, MenuShortcutGesture.SNEAK_SWAP, MenuShortcutAction.PROFILE).join() shouldBe true
+        backend.metadata["arc-shift-f-action"] shouldBe "profile"
+        reopened.shortcut(player, MenuShortcutGesture.SNEAK_SLOT_4) shouldBe MenuShortcutAction.BACKPACK
     }
 
     @Test

@@ -13,18 +13,31 @@ import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
 import ru.arc.gui.ArcMenus
+import ru.arc.gui.MenuShortcutAction
+import ru.arc.gui.MenuShortcutGesture
 import net.kyori.adventure.text.minimessage.MiniMessage
 import io.kotest.matchers.string.shouldContain
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.KeybindComponent
+import net.kyori.adventure.text.flattener.ComponentFlattener
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
+import org.bukkit.Material
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.config.ConfigManager
+import ru.arc.backpacks.BackpackDesign
+import ru.arc.backpacks.BackpackKind
+import ru.arc.backpacks.BackpackScreens
+import ru.arc.backpacks.BackpackSlots
+import ru.arc.backpacks.BackpackTier
+import ru.arc.backpacks.BackpacksRuntime
 import ru.arc.sidebar.SidebarSection
 import ru.arc.tablist.TablistCapacity
 import ru.arc.tablist.TablistSection
@@ -135,13 +148,9 @@ class HelpCenterScreensTest {
         return HelpCenterController(
             settings, gateway, { landsOpenCalls++ }, inventoryReturn,
             { _, _ -> }, HelpCenterNavigation(plugin, inventoryReturn::cancel), { _, value ->
-                screen = ArcMenus.prepareDialog(value, !closeEscape,
-                    PaperDialogButton(PaperDialogActionId.of("close_menu"),
-                        MiniMessage.miniMessage().deserialize(settings.text("menu-close-label")),
-                        width = 200, closeDialogBeforeAction = true, onClick = { }),
+                presentDialog(value, closeEscape, MiniMessage.miniMessage().deserialize(settings.text("menu-close-label")),
                     preferBackFooter = value.id == "help.now" || value.id == "help.now.failure",
                 )
-                screenCount++
             }, legacy,
             closeDialog = { dialogCloses++ },
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
@@ -151,6 +160,13 @@ class HelpCenterScreensTest {
             searchService = HelpCenterSearchService(options = HelpCenterSearchOptions(enabled = ai),
                 complete = { model, tokens, system, request -> searchCompletion(model, tokens, system, request) }),
         )
+    }
+
+    private fun presentDialog(value: PaperDialogScreen, closeEscape: Boolean, closeLabel: Component, preferBackFooter: Boolean = false) {
+        val close = PaperDialogButton(PaperDialogActionId.of("close_menu"), closeLabel,
+            tooltip = closeLabel, width = 200, closeDialogBeforeAction = true, onClick = { })
+        screen = ArcMenus.prepareDialog(value, !closeEscape, close, preferBackFooter)
+        screenCount++
     }
 
     @AfterEach
@@ -228,7 +244,7 @@ class HelpCenterScreensTest {
         for (value in listOf("Viewer", "Игрок", "67.7M", "3", "1 / 3", "124", "Другой мир", "1, 65, 2", "локальный")) {
             withClue("All nine profile fields remain visible: $value") { body().contains(value) shouldBe true }
         }
-        screen.buttons.map { it.id.value } shouldBe listOf("now_homes", "now_lands")
+        screen.buttons.map { it.id.value } shouldBe listOf("now_homes", "now_lands", "now_backpack")
         val profileFooter = requireNotNull(screen.exitButton)
         profileFooter.id.value shouldBe "root"
         profileFooter.width shouldBe 200
@@ -304,6 +320,23 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.SETTINGS)
         click("settings_controls")
         screens["controls"] = screen
+        open(HelpCenterPage.HOTKEYS)
+        screens["hotkeys"] = screen
+        click("hotkey_slot_9")
+        screens["hotkey-slot"] = screen
+        val backpacks = mockk<BackpacksRuntime>(relaxed = true)
+        val equipped = BackpackSlots(worn = ItemStack(Material.PAPER))
+        every { backpacks.wornKind(equipped) } returns BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+        every { backpacks.availableDesigns() } returns BackpackDesign.entries.toList()
+        val backpackScreens = BackpackScreens(backpacks) { _, value, _ ->
+            presentDialog(value, closeEscape = true, closeLabel = Component.text("Закрыть", NamedTextColor.WHITE))
+        }
+        every { gateway.openBackpack(player) } answers { backpackScreens.open(player, equipped); true }
+        open(HelpCenterPage.MY)
+        click("now_backpack")
+        screens["backpack-equipped"] = screen
+        click("appearance")
+        screens["backpack-appearance"] = screen
         open(HelpCenterPage.SETTINGS)
         click("settings_social")
         screens["social"] = screen
@@ -405,7 +438,13 @@ class HelpCenterScreensTest {
             value.contains("💰") shouldBe true
             value.contains("") shouldBe true
         }
-        val serializer = LegacyComponentSerializer.builder().character('&').hexColors().build()
+        // The text preview models a Russian client with default controls. The component export retains live keybinds.
+        val defaultKeys = (1..9).associate { "key.hotbar.$it" to it.toString() } + mapOf(
+            "key.sneak" to "Shift слева", "key.sprint" to "Ctrl слева", "key.jump" to "Пробел", "key.swapOffhand" to "F",
+        )
+        val previewFlattener = ComponentFlattener.basic().toBuilder()
+            .mapper(KeybindComponent::class.java) { key -> defaultKeys.getValue(key.keybind()) }.build()
+        val serializer = LegacyComponentSerializer.builder().character('&').hexColors().flattener(previewFlattener).build()
         fun serialize(component: Component) = serializer.serialize(component)
         val export = screens.mapValues { (_, view) -> mapOf(
             "title" to serialize(view.title), "columns" to view.columns,
@@ -1052,7 +1091,9 @@ class HelpCenterScreensTest {
             every { ru.arc.misc.JoinMessageGuiFactory.show(player, true, 0) } returns Unit
             open(HelpCenterPage.SETTINGS)
             assertEquals(2, screen.columns)
-            assertEquals(5, screen.buttons.map { it.label.color() }.distinct().size)
+            assertEquals(setOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_hotkeys", "settings_grave"),
+                screen.buttons.map { it.id.value }.toSet())
+            assertEquals(screen.buttons.size, screen.buttons.map { it.label.color() }.distinct().size)
             click("settings_social")
             val join = screen.buttons.single { it.id.value == "settings_join_messages" }
             assertEquals("Сообщения при входе ›", plain(join.label))
@@ -1122,11 +1163,83 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `settings show every gesture and persist assignment removal and pause without losing bindings`() {
+        val saved = mutableMapOf<MenuShortcutGesture, MenuShortcutAction>()
+        var enabled = true
+        every { legacy.shortcut(player, any()) } answers {
+            val gesture = secondArg<MenuShortcutGesture>()
+            saved[gesture] ?: gesture.action(null)
+        }
+        every { legacy.setShortcut(player, any(), any()) } answers {
+            saved[secondArg()] = thirdArg()
+            CompletableFuture.completedFuture(true)
+        }
+        every { legacy.personalHotkeysEnabled(player) } answers { enabled }
+        every { legacy.setPersonalHotkeysEnabled(player, any()) } answers {
+            enabled = secondArg()
+            CompletableFuture.completedFuture(true)
+        }
+        open(HelpCenterPage.SETTINGS)
+        click("settings_hotkeys")
+        val gestures = MenuShortcutGesture.entries.map { "hotkey_${it.id.replace('-', '_')}" }
+        assertEquals(gestures + "hotkeys_toggle", screen.buttons.map { it.id.value })
+        assertTrue(plain(screen.buttons.first().label).contains("главное меню"))
+        assertTrue(body().contains("колесо"))
+        click("hotkey_slot_9")
+        assertTrue(body().contains("уже выбрана"))
+        val instructions = GsonComponentSerializer.gson().serialize(screen.body.single().text)
+        assertTrue(instructions.contains("\"keybind\":\"key.sneak\""))
+        assertTrue(instructions.contains("\"keybind\":\"key.hotbar.9\""))
+        assertEquals(MenuShortcutAction.entries.map { "assign_${it.id}" }, screen.buttons.map { it.id.value })
+        click("assign_backpack")
+        assertTrue(plain(screen.buttons.single { it.id.value == "assign_backpack" }.label).contains("выбрано"))
+        click("back")
+        assertTrue(plain(screen.buttons.single { it.id.value == "hotkey_slot_9" }.label).contains("рюкзак"))
+        click("hotkeys_toggle")
+        assertFalse(enabled)
+        assertTrue(body().contains("приостановлены"))
+        click("hotkeys_toggle")
+        assertTrue(enabled)
+        assertEquals(MenuShortcutAction.BACKPACK, saved[MenuShortcutGesture.SNEAK_SLOT_9])
+        click("hotkey_slot_9")
+        click("assign_disabled")
+        click("back")
+        assertTrue(plain(screen.buttons.single { it.id.value == "hotkey_slot_9" }.label).contains("свободно"))
+        click("back")
+        assertEquals("help.category.settings", screen.id)
+        click("settings_controls")
+        click("legacy_shortcut")
+        assertEquals("help.settings.hotkeys.sneak-swap", screen.id)
+        click("back")
+        assertEquals("help.settings.section.controls", screen.id)
+        assertEquals(HelpCenterPage.HOTKEYS, HelpCenterPage.from("hotkeys"))
+    }
+
+    @Test
+    fun `profile backpack opens management only while the module is available`() {
+        every { gateway.openBackpack(player) } returns true
+        open(HelpCenterPage.MY)
+        click("now_backpack")
+        verify(exactly = 1) { gateway.openBackpack(player) }
+        open(HelpCenterPage.MY)
+        every { gateway.openBackpack(player) } returns false
+        val beforeRejection = screenCount
+        click("now_backpack")
+        verify(exactly = 2) { gateway.openBackpack(player) }
+        assertTrue(screenCount > beforeRejection)
+        assertEquals("help.now", screen.id)
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.BACKPACKS
+        click("now_backpack")
+        verify(exactly = 2) { gateway.openBackpack(player) }
+        assertTrue(screen.buttons.none { it.id.value == "now_backpack" })
+    }
+
+    @Test
     fun `personal grave settings are a direct child of main menu settings`() {
         open(HelpCenterPage.ROOT)
         click("settings")
         assertEquals("help.category.settings", screen.id)
-        assertEquals(listOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_grave"),
+        assertEquals(listOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_hotkeys", "settings_grave"),
             screen.buttons.map { it.id.value })
         click("settings_grave")
         assertEquals("help.settings.grave", screen.id)
@@ -1233,7 +1346,7 @@ class HelpCenterScreensTest {
         )
         expected.forEach { (group, ids) ->
             open(HelpCenterPage.SETTINGS)
-            assertEquals(5, screen.buttons.size)
+            assertEquals(6, screen.buttons.size)
             click("settings_$group")
             assertEquals(ids, screen.buttons.map { it.id.value })
             assertTrue(screen.buttons.all { it.width == 230 && !it.closeDialogBeforeAction })

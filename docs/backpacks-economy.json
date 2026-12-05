@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "title": "ARC backpacks: material costs and storage progression",
+  "assumptions": [
+    "Low/base/high are scenario counts for launch-day adoption, not telemetry; one bag per participant, no recurring payments.",
+    "Resource item flows below are inputs removed except backpack, the one crafted output. Upgrade replaces the same bag.",
+    "Vault and tokens have zero direct flows. The canonical inventory records SELL disabled and BUY retained. The change leaves both flows and the contract plan intact.",
+    "9/18/27 usable slots, one worn and one temporarily placed at a time; no nested backpacks or bundles/shulker boxes."
+  ],
+  "participants": [
+    1,
+    10,
+    30
+  ],
+  "currencies": {
+    "vault": {
+      "minor_per_unit": 100,
+      "flows": []
+    },
+    "tokens": {
+      "minor_per_unit": 100,
+      "flows": []
+    },
+    "leather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "craft_tier_one",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "7",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "id": "upgrade_tier_two",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "8",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "id": "upgrade_tier_three",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "16",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    "string": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "craft_tier_one",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    "chest": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "craft_tier_one",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    "backpack": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "craft_tier_one",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              1,
+              1
+            ]
+          }
+        }
+      ]
+    },
+    "iron_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "upgrade_tier_two",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "4",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "id": "upgrade_tier_three",
+          "kind": "item",
+          "source": "ARC backpack crafting or upgrade",
+          "basis": "one backpack advanced through a tier",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              0
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "8",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "prices": []
+}

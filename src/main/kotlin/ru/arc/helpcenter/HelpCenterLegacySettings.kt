@@ -25,6 +25,7 @@ import ru.arc.PortalVisualStyle
 import ru.arc.config.ConfigManager
 import ru.arc.hooks.HookRegistry
 import ru.arc.gui.MenuShortcutAction
+import ru.arc.gui.MenuShortcutGesture
 import ru.arc.gui.MenuEscapeBehavior
 import ru.arc.graves.GravePreferences
 import ru.arc.chestpreview.ChestPreviewPreferences
@@ -86,7 +87,7 @@ class HelpCenterLegacySettings(
     enum class ConsoleCommand { OPEN_ADMIN_SETTINGS }
 
     fun entries(player: Player): List<HelpCenterLegacySettingEntry> = listOf(
-        entry("shortcut", "legacy-settings-shortcut", MenuShortcutAction.from(backend.meta(player, MenuShortcutAction.META_KEY)).id, "legacy-settings-shortcut-tooltip"),
+        entry("shortcut", "legacy-settings-shortcut", shortcut(player, MenuShortcutGesture.SNEAK_SWAP).id, "legacy-settings-shortcut-tooltip"),
         entry("escape", "legacy-settings-escape", if (MenuEscapeBehavior.goesBack(backend.meta(player, MenuEscapeBehavior.META_KEY))) "back" else "close", "legacy-settings-escape-tooltip"),
         entry("scoreboard", "legacy-settings-scoreboard", if (scoreboardEnabled(player)) "on" else "off", "legacy-settings-scoreboard-tooltip"),
         entry("tablist", "legacy-settings-tablist", if (tablistEnabled(player)) "on" else "off", "legacy-settings-tablist-tooltip"),
@@ -112,6 +113,16 @@ class HelpCenterLegacySettings(
     )
 
     fun flightSnapshot(player: Player): HelpCenterFlightSnapshot? = backend.flightSnapshot(player)
+
+    fun shortcut(player: Player, gesture: MenuShortcutGesture) = gesture.action(backend.meta(player, gesture.metaKey))
+
+    fun setShortcut(player: Player, gesture: MenuShortcutGesture, action: MenuShortcutAction) =
+        backend.setMeta(player, gesture.metaKey, action.id)
+
+    fun personalHotkeysEnabled(player: Player) = MenuShortcutGesture.enabled(backend.meta(player, MenuShortcutGesture.ENABLED_META_KEY))
+
+    fun setPersonalHotkeysEnabled(player: Player, enabled: Boolean) =
+        backend.setMeta(player, MenuShortcutGesture.ENABLED_META_KEY, enabled.toString())
 
     fun itemInfoPreferences(player: Player): ItemInfoPreferences =
         ItemInfoPreferences.fromStored { key -> backend.meta(player, key) }
@@ -241,7 +252,7 @@ class HelpCenterLegacySettings(
             return toggleTablistSection(player, it)
         }
         MenuShortcutAction.entries.firstOrNull { "shortcut-${it.id}" == id }?.let {
-            return backend.setMeta(player, MenuShortcutAction.META_KEY, it.id)
+            return setShortcut(player, MenuShortcutGesture.SNEAK_SWAP, it)
         }
         id.removePrefix("portal-style-").takeIf { id.startsWith("portal-style-") && it in PORTAL_STYLES }?.let {
             return backend.setMeta(player, PORTAL_STYLE_META, it)

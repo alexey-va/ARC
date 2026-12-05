@@ -52,6 +52,8 @@ interface HelpCenterGateway {
 
     fun openDungeons(player: Player): Boolean
 
+    fun openBackpack(player: Player): Boolean
+
     fun canOpenSlimefunMenu(): Boolean = false
 
     fun openSlimefunMenu(player: Player): Boolean = false
@@ -245,6 +247,8 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
     override fun canOpenSlimefunMenu(): Boolean =
         ARC.instance.isEnabled && ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN
 
+    override fun openBackpack(player: Player): Boolean = ru.arc.backpacks.BackpacksModule.openManagement(player)
+
     override fun openSlimefunMenu(player: Player): Boolean {
         if (!player.isOnline || !canOpenSlimefunMenu()) return false
         SlimefunMenuModule.open(player)
@@ -256,6 +260,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
             (feature.pluginName == null || Bukkit.getPluginManager().isPluginEnabled(feature.pluginName)) &&
                 when (feature) {
                     HelpCenterFeature.PARKOUR -> ru.arc.parkour.ArcParkourModule.isAvailable()
+                    HelpCenterFeature.BACKPACKS -> ru.arc.backpacks.BackpacksModule.isAvailable()
                     HelpCenterFeature.MINE_LIFT -> Bukkit.getPluginCommand("arcfarms:minelift")?.let { command ->
                         command.executor !== command.plugin
                     } == true

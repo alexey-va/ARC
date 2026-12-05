@@ -10,6 +10,7 @@ import org.bukkit.entity.ItemDisplay
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.gui.MenuShortcutAction
+import ru.arc.gui.MenuShortcutGesture
 import ru.arc.misc.JoinMessageGuiFactory
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
@@ -30,6 +31,7 @@ import ru.arc.tablist.TablistCapacity
 import ru.arc.tablist.TablistSection
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 
 /** Personal settings own their child routes and async refreshes, sharing the hub's visit generation. */
 internal class HelpCenterSettingsController(
@@ -65,6 +67,8 @@ internal class HelpCenterSettingsController(
             button("settings_${section.key}", text("settings-${section.key}-label"), text("settings-${section.key}-tooltip")) {
                 openSection(player, section)
             }
+        } + button("settings_hotkeys", text("hotkeys-label"), text("hotkeys-tooltip")) {
+            openHotkeys(player)
         } + button("settings_grave", text("settings-grave-label"), text("settings-grave-tooltip")) {
             graves.open(player)
         } + if (player.hasPermission("tab.group.admin")) listOf(
@@ -75,7 +79,8 @@ internal class HelpCenterSettingsController(
         showDialog(player, PaperDialogScreen(
             id = "help.category.settings", title = text("category-settings-title"),
             body = listOf(presentation.compactFacts(listOf(
-                text("settings-shortcut-label") to state(entries.getValue("shortcut")),
+                text("settings-shortcut-label") to if (settings.personalHotkeysEnabled && legacy.personalHotkeysEnabled(player))
+                    state(entries.getValue("shortcut")) else text("legacy-state-off"),
                 text("settings-escape-label") to state(entries.getValue("escape")),
                 text("table-chat-label") to text(if (gateway.settings(player).chatMode == HelpCenterChatMode.GLOBAL) "chat-global-state" else "chat-local-state"),
             ), 380, DialogTables.PanelSkin.NAVY)),
@@ -153,7 +158,7 @@ internal class HelpCenterSettingsController(
     private fun legacyButton(player: Player, entry: HelpCenterLegacySettingEntry, section: Section): PaperDialogButton =
         button("legacy_${entry.id}", text(entry.labelKey, "state" to state(entry)), text(entry.tooltipKey)) {
             when (entry.id) {
-                "shortcut" -> openOptions(player, entry.id, MenuShortcutAction.entries.map { "shortcut-${it.id}" }, section)
+                "shortcut" -> openShortcut(player, MenuShortcutGesture.SNEAK_SWAP) { openSection(player, section) }
                 "escape" -> openOptions(player, entry.id, listOf("escape-close", "escape-back"), section)
                 "scoreboard" -> openScoreboard(player, section)
                 "tablist" -> openTablist(player, section)
@@ -188,7 +193,7 @@ internal class HelpCenterSettingsController(
                     else text("legacy-action-$id")
                 val label = if (id == "$group-${entry.state}") text("settings-selected-option", "label" to Component.text(plain.serialize(name))) else name
                 val tooltip = when {
-                    group in setOf("shortcut", "escape", "flight") -> text("legacy-action-$id-tooltip")
+                    group in setOf("escape", "flight") -> text("legacy-action-$id-tooltip")
                     group == "portal-style" -> text("settings-portal-style-option-tooltip", "state" to name)
                     else -> text("settings-options-$group-body")
                 }
@@ -201,6 +206,60 @@ internal class HelpCenterSettingsController(
             }, columns = 2,
         ))
     }
+
+    fun openHotkeys(player: Player) {
+        navigation.visit(player) { openHotkeys(player) }
+        val enabled = legacy.personalHotkeysEnabled(player)
+        showDialog(player, PaperDialogScreen(
+            id = "help.settings.hotkeys", title = text("hotkeys-title"),
+            body = listOfNotNull(
+                PaperDialogBody(text("hotkeys-body"), 468),
+                if (!settings.personalHotkeysEnabled) PaperDialogBody(text("hotkeys-server-off"), 468)
+                else if (!enabled) PaperDialogBody(text("hotkeys-paused"), 468) else null,
+            ),
+            buttons = MenuShortcutGesture.entries.map { gesture ->
+                val action = legacy.shortcut(player, gesture)
+                val summary = text(if (action == MenuShortcutAction.TRAVEL) "hotkey-travel-summary" else "shortcut-state-${action.id}")
+                val label = text(if (action == MenuShortcutAction.DISABLED) "hotkey-free" else "hotkey-bound",
+                    "gesture" to gestureName(gesture), "action" to summary)
+                button("hotkey_${gesture.id}", label, gestureInstructions(gesture)) {
+                    openShortcut(player, gesture) { openHotkeys(player) }
+                }
+            } + button("hotkeys_toggle", text(if (enabled) "hotkeys-pause" else "hotkeys-resume"), text("hotkeys-toggle-tooltip")) {
+                update(player, { legacy.setPersonalHotkeysEnabled(player, !enabled) }) { openHotkeys(player) }
+            },
+            exitButton = button("back", text("settings-back-label")) { open(player) }, columns = 2,
+        ))
+    }
+
+    private fun openShortcut(player: Player, gesture: MenuShortcutGesture, back: () -> Unit) {
+        navigation.visit(player) { openShortcut(player, gesture, back) }
+        val current = legacy.shortcut(player, gesture)
+        showDialog(player, PaperDialogScreen(
+            id = "help.settings.hotkeys.${gesture.id}", title = gestureName(gesture),
+            body = listOf(PaperDialogBody(gestureInstructions(gesture), 468)),
+            buttons = MenuShortcutAction.entries.map { action ->
+                val name = text("hotkey-action-${action.id}")
+                val label = if (action == current) text("settings-selected-option",
+                    "label" to Component.text(plain.serialize(name))) else name
+                button("assign_${action.id}", label) {
+                    if (action == current) openShortcut(player, gesture, back)
+                    else update(player, { legacy.setShortcut(player, gesture, action) }) {
+                        openShortcut(player, gesture, back)
+                    }
+                }
+            },
+            exitButton = button("back", text("settings-back-label"), action = back), columns = 2,
+        ))
+    }
+
+    private fun gestureName(gesture: MenuShortcutGesture): Component =
+        gesture.slot?.let { text("hotkey-slot", "slot" to Component.text(it + 1)) } ?: text("hotkey-${gesture.id}")
+
+    private fun gestureInstructions(gesture: MenuShortcutGesture): Component =
+        gesture.slot?.let { slot ->
+            text("hotkey-slot-help", "slot" to Component.text(slot + 1), "slotkey" to Component.keybind("key.hotbar.${slot + 1}"))
+        } ?: text("hotkey-${gesture.id}-help")
 
     private fun openScoreboard(player: Player, section: Section) {
         navigation.visit(player) { openScoreboard(player, section) }
@@ -701,9 +760,12 @@ internal class HelpCenterSettingsController(
         ))
     }
 
-    private fun apply(player: Player, id: String, onRejected: (() -> Unit)? = null, refresh: () -> Unit) {
+    private fun apply(player: Player, id: String, onRejected: (() -> Unit)? = null, refresh: () -> Unit) =
+        update(player, { legacy.execute(player, id) }, onRejected, refresh)
+
+    private fun update(player: Player, save: () -> CompletableFuture<Boolean>, onRejected: (() -> Unit)? = null, refresh: () -> Unit) {
         val token = navigation.visit(player, refresh)
-        legacy.execute(player, id).whenCompleteSync(tasks) { accepted, failure ->
+        save().whenCompleteSync(tasks) { accepted, failure ->
             if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
             if (failure != null || accepted != true) {
                 if (onRejected == null) player.sendMessage(text("action-failed")) else onRejected()

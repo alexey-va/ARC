@@ -3,17 +3,21 @@ package ru.arc.gui
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.just
+import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.verify
 import org.bukkit.GameMode
+import org.bukkit.Input
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.metadata.FixedMetadataValue
@@ -27,6 +31,106 @@ import ru.arc.helpcenter.HelpCenterPage
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class MenuShortcutControllerTest {
+    @Test
+    fun `extra chords use the client input and only consume an assigned gameplay gesture`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = mockk<Player>(relaxed = true)
+            val input = mockk<Input>(relaxed = true)
+            every { player.isOnline } returns true
+            every { player.gameMode } returns GameMode.SURVIVAL
+            every { player.openInventory.type } returns InventoryType.CRAFTING
+            every { player.currentInput } returns input
+            every { player.getMetadata("arcbuilder-display-editor") } returns emptyList()
+            val bindings = mutableMapOf(
+                MenuShortcutGesture.JUMP_SWAP to MenuShortcutAction.BACKPACK,
+                MenuShortcutGesture.SPRINT_SWAP to MenuShortcutAction.MOUNT,
+                MenuShortcutGesture.SNEAK_SLOT_9 to MenuShortcutAction.PROFILE,
+            )
+            var enabled = true
+            val opened = mutableListOf<String>()
+            MenuShortcutController(
+                paper.createSimplePlugin("personal-hotkeys"),
+                openMenu = { _, page -> opened.add(page.name) },
+                summonMount = { opened.add("mount") }, openBackpack = { opened.add("backpack") },
+                personalEnabled = { enabled },
+                additionalBinding = { _, gesture -> bindings[gesture] ?: MenuShortcutAction.DISABLED },
+            ).use { shortcuts ->
+                fun swap(cancelled: Boolean = false) = PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty()).also {
+                    it.isCancelled = cancelled
+                    shortcuts.onModifiedSwap(it)
+                }.isCancelled
+                fun slot(from: Int, to: Int, cancelled: Boolean = false) = PlayerItemHeldEvent(player, from, to).also {
+                    it.isCancelled = cancelled
+                    shortcuts.onHotbarChange(it)
+                }.isCancelled
+
+                swap() shouldBe false
+                // Sprint/jump state in the world is independent of the corresponding input.
+                every { player.isSprinting } returns true
+                every { player.isOnGround } returns false
+                swap() shouldBe false
+                every { input.isJump } returns true
+                swap() shouldBe true
+                every { input.isSprint } returns true
+                swap() shouldBe false
+                every { input.isJump } returns false
+                swap() shouldBe true
+                opened shouldBe listOf("backpack", "mount")
+                swap(cancelled = true) shouldBe true
+                every { input.isSneak } returns true
+                swap() shouldBe false
+                slot(0, 7) shouldBe false
+                slot(8, 8) shouldBe false
+                slot(0, 8) shouldBe true
+                slot(0, 8, cancelled = true) shouldBe true
+                every { input.isSneak } returns false
+                slot(0, 8) shouldBe false
+
+                every { input.isSneak } returns true
+                enabled = false
+                slot(0, 8) shouldBe false
+                enabled = true
+                every { player.openInventory.type } returns InventoryType.CHEST
+                slot(0, 8) shouldBe false
+                every { player.openInventory.type } returns InventoryType.CRAFTING
+                every { player.gameMode } returns GameMode.SPECTATOR
+                slot(0, 8) shouldBe false
+                every { player.gameMode } returns GameMode.SURVIVAL
+                every { player.isDead } returns true
+                slot(0, 8) shouldBe false
+                every { player.isDead } returns false
+                val editor = paper.createSimplePlugin("ArcBuilder")
+                every { player.getMetadata("arcbuilder-display-editor") } returns listOf(FixedMetadataValue(editor, true))
+                slot(0, 8) shouldBe false
+                every { player.getMetadata("arcbuilder-display-editor") } returns emptyList()
+                bindings.remove(MenuShortcutGesture.SNEAK_SLOT_9)
+                slot(0, 8) shouldBe false
+                opened shouldBe listOf("backpack", "mount", "MY")
+            }
+        }
+    }
+
+    @Test
+    fun `pausing personal bindings leaves contextual shift F active`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("paused-shortcut")
+            var inDungeon = false
+            var opens = 0
+            MenuShortcutController(
+                paper.createSimplePlugin("paused-hotkeys"),
+                selection = { error("Disabled personal controls must not dispatch") }, personalEnabled = { false },
+                inDungeon = { inDungeon }, openDungeonMenu = { opens++ },
+            ).use { shortcuts ->
+                fun swap() = PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty()).also(shortcuts::onSwapHands).isCancelled
+                player.isSneaking = true
+                swap() shouldBe false
+                inDungeon = true
+                swap() shouldBe true
+                opens shouldBe 1
+            }
+        }
+    }
+
     @Test
     fun `held firearm claims shift F before the personal binding and after protected routes`() {
         MockBukkitTestRuntime.open().use { paper ->

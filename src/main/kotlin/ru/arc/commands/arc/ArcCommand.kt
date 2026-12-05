@@ -15,6 +15,7 @@ import ru.arc.commands.arc.subcommands.UnbindSubCommand
 import ru.arc.commands.arc.subcommands.AuditSubCommand
 import ru.arc.commands.arc.subcommands.AuctionPedestalSubCommand
 import ru.arc.commands.arc.subcommands.BaltopSubCommand
+import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.commands.arc.subcommands.BrewerySubCommand
 import ru.arc.commands.arc.subcommands.BuySubCommand
@@ -120,6 +121,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
                 ru.arc.commands.arc.subcommands.StaffTestSubCommand,
                 EliteLootSubCommand,
                 StoreSubCommand,
+                BackpackSubCommand,
                 ItemsCatalogSubCommand,
                 LandsSubCommand,
                 PlayerTransferSubCommand,

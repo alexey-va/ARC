@@ -58,6 +58,16 @@ internal object HelpCenterGuideCatalog {
             listOf(HelpCenterGuideAction.Page(HelpCenterPage.MY, "now-label"), HelpCenterGuideAction.Topic("money")),
         ),
         HelpCenterGuideTopic(
+            "backpack", HelpCenterCategory.START,
+            HelpCenterGuideText(
+                "Рюкзак", "Надеть рюкзак и открыть его содержимое.",
+                "Откройте «Мой профиль» → «Рюкзак» или введите /arc backpack. Здесь можно надеть или снять рюкзак.\n\nЧтобы открывать надетый рюкзак прямо во время игры, назначьте ему сочетание в разделе «Горячие клавиши».",
+                "рюкзак сумка надеть снять открыть вещи вместимость backpack",
+            ),
+            listOf(HelpCenterGuideAction.Command("backpack"), HelpCenterGuideAction.Page(HelpCenterPage.HOTKEYS, "hotkeys-label")),
+            setOf("backpack"),
+        ),
+        HelpCenterGuideTopic(
             "recovery", HelpCenterCategory.START,
             HelpCenterGuideText(
                 "Если что-то не работает",
@@ -601,11 +611,11 @@ internal object HelpCenterGuideCatalog {
             "controls", HelpCenterCategory.SETTINGS,
             HelpCenterGuideText(
                 "Управление меню",
-                "Настроить Shift + F, Escape и взаимодействия.",
-                "В настройках управления выберите действие сочетания Shift + F и поведение Escape. Возврат ведёт к предыдущему экрану; закрытие завершает весь поток меню.\n\nТам же настраиваются доступные взаимодействия с табличками и ступеньками. Выбранный режим подписан словами рядом с настройкой.",
+                "Назначить горячие клавиши и настроить Escape.",
+                "Откройте «Настройки» → «Горячие клавиши». Выберите сочетание и назначьте действие. По умолчанию приседание и смена рук (Shift + F) открывают главное меню. Свободные сочетания сохраняют обычное управление.\n\nВ разделе «Управление» можно изменить поведение Escape, редактирование табличек и посадку на ступеньки.",
                 "настройки управление shift f escape esc горячая клавиша закрыть назад таблички сидеть ступеньки",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label")),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.HOTKEYS, "hotkeys-label"), HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label")),
         ),
         HelpCenterGuideTopic(
             "interface", HelpCenterCategory.SETTINGS,

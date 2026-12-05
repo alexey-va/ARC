@@ -474,6 +474,9 @@ open class ARC : JavaPlugin() {
             nativeDrains += HooksModule.drained()
             nativeDrains += ArcRadioModule.drained()
             nativeDrains += ru.arc.backwings.BackWingsModule.drained()
+            nativeDrains += ru.arc.backpacks.BackpacksModule.drained()
+            moduleDrains += ru.arc.backpacks.BackpacksModule.storageDrained()
+            moduleDrains += RedisModule.drained()
             nativeDrains += ru.arc.enchanting.EnchantingModule.drained()
             moduleDrains += ru.arc.scheduled.ScheduledCommandsManager.drained()
             nativeDrains += ru.arc.graves.GravesModule.drained()
@@ -674,6 +677,7 @@ open class ARC : JavaPlugin() {
             ru.arc.playerseat.PlayerSeatModule,
             ru.arc.barrierremover.BarrierRemoverModule,
             ru.arc.backwings.BackWingsModule,
+            ru.arc.backpacks.BackpacksModule,
             HelpCenterModule,
             ru.arc.homemarkers.HomeMarkersModule,
             ru.arc.graves.GravesModule,

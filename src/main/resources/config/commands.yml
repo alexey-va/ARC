@@ -246,6 +246,12 @@ commands:
     name: store
     aliases: [ ]
     permission: arc.store
+  backpack:
+    name: backpack
+    aliases: [рюкзак]
+    player-only: true
+    description: Открыть снаряжение рюкзака
+    usage: /arc backpack [open]
   giveboost:
     name: giveboost
     aliases: [ ]

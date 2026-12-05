@@ -71,6 +71,9 @@ object RedisModule : PluginModule {
 
     private data class Prepared(val connection: RedisConnection?, val origin: String, val client: PaperRedisClient?)
     @Volatile private var prepared: Prepared? = null
+    private var retirement = java.util.concurrent.CompletableFuture.completedFuture<Void>(null)
+
+    internal fun drained() = retirement.copy()
 
     /** Fresh detached read: a rejected transport edit must not alter the active config cache. */
     internal fun requireReloadCompatible(root: java.nio.file.Path) {
@@ -138,7 +141,8 @@ object RedisModule : PluginModule {
 
     override fun shutdown() {
         if (activeConnection != null) bindingGeneration++
-        ARC.redisManager?.let { old -> ARC.instance.retireInBackground { old.close() } }
+        retirement = ARC.redisManager?.closeAfter(ru.arc.backpacks.BackpacksModule.storageDrained())
+            ?: java.util.concurrent.CompletableFuture.completedFuture(null)
         ARC.redisManager = null
         activeConnection = null
         activeOrigin = null

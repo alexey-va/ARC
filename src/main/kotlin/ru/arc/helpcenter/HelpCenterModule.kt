@@ -2,6 +2,7 @@ package ru.arc.helpcenter
 
 import org.bukkit.entity.Player
 import ru.arc.ARC
+import ru.arc.config.ArcRuntimeProfile
 import ru.arc.core.PluginModule
 import ru.arc.gui.ArcMenus
 import ru.arc.landsui.LandsUiModule
@@ -13,6 +14,8 @@ object HelpCenterModule : PluginModule {
     override val priority = 86
 
     @Volatile private var controller: HelpCenterController? = null
+    @Volatile var personalHotkeysEnabled: Boolean = true
+        private set
     @Volatile internal var enchantmentAcquisitionNetwork: HelpCenterEnchantmentAcquisitionNetwork? = null
         private set
 
@@ -62,7 +65,10 @@ object HelpCenterModule : PluginModule {
             .isSuccess
     }
 
-    private fun start(settings: HelpCenterSettings) {
+    private fun start(configured: HelpCenterSettings) {
+        val settings = if (ARC.instance.runtimeProfile == ArcRuntimeProfile.FULL) configured
+            else configured.copy(personalHotkeysEnabled = false)
+        personalHotkeysEnabled = settings.personalHotkeysEnabled
         HelpCenterAeNativeSources.start(org.bukkit.Bukkit.getPluginManager().getPlugin("AdvancedEnchantments"))
         controller?.close()
         controller = null
