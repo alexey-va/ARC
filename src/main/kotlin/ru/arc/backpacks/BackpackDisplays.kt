@@ -57,11 +57,13 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         val model = items.model(kind.design) ?: return
         val location = player.location.apply { yaw = 0f; pitch = 0f }
         val display = displays.spawnItem(location, model)
+        display.hideFrom(player)
         display.interpolationDuration = 2
         val trail = if (position == BackpackPosition.TRAIL) {
             display.teleportDuration = 2
             val rope = Material.STRIPPED_SPRUCE_WOOD.createBlockData()
             Trail(List(2) { displays.spawnBlock(location, rope).apply {
+                hideFrom(player)
                 teleportDuration = 2
                 interpolationDuration = 2
             } })
