@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import org.bukkit.Bukkit
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
 import ru.arc.commands.arc.ArcCommand
@@ -28,8 +29,13 @@ class IsolatedRuntimeProfileTest : FreeSpec({
         Logging.quietMode = true
         Logging.bootstrapForTests()
         ConfigManager.clear()
+        val closedOnMain = CompletableFuture<Boolean>()
         val redis = mockk<PaperRedisClient>(relaxed = true) {
             every { loadMap(any()) } returns CompletableFuture.completedFuture(emptyMap())
+            every { close() } answers {
+                closedOnMain.complete(Bukkit.isPrimaryThread())
+                Unit
+            }
         }
         mockkObject(RedisModule)
         every { RedisModule.prepareOnWorker(any(), any(), any()) } returns Unit
@@ -60,6 +66,7 @@ class IsolatedRuntimeProfileTest : FreeSpec({
                     runtime.server.pluginManager.disablePlugin(plugin)
                     awaitMainThreadFuture(runtime.server, plugin.closeCompletion())
                 }
+                closedOnMain.getNow(true) shouldBe false
             }
         } finally {
             try {

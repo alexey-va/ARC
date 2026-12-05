@@ -141,8 +141,13 @@ object RedisModule : PluginModule {
 
     override fun shutdown() {
         if (activeConnection != null) bindingGeneration++
-        retirement = ARC.redisManager?.closeAfter(ru.arc.backpacks.BackpacksModule.storageDrained())
-            ?: java.util.concurrent.CompletableFuture.completedFuture(null)
+        retirement = ARC.redisManager?.let { client ->
+            val backpacks = ru.arc.backpacks.BackpacksModule.storageDrained()
+            // closeAfter runs inline for a settled stage. Retire that client on ARC's cleanup worker.
+            if (backpacks.isDone) {
+                java.util.concurrent.CompletableFuture.allOf(backpacks, ARC.instance.retireInBackground(client::close))
+            } else client.closeAfter(backpacks)
+        } ?: java.util.concurrent.CompletableFuture.completedFuture(null)
         ARC.redisManager = null
         activeConnection = null
         activeOrigin = null
