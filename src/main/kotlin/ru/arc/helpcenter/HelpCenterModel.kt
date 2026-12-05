@@ -307,20 +307,36 @@ object HelpCenterPlanner {
         return (direct + fuzzy).distinctBy { it.id }.take(limit)
     }
 
+    internal fun exactMatches(entries: List<HelpCenterSearchEntry>, query: String, limit: Int): List<HelpCenterSearchEntry> {
+        val needle = normalize(query).removePrefix("/")
+        if (needle.isBlank()) return emptyList()
+        return entries.mapNotNull { entry ->
+            exactScore(entry.command?.let(::normalize)?.removePrefix("/"), normalize(entry.label), needle)
+                ?.let { entry to it }
+        }.sortedWith(compareBy<Pair<HelpCenterSearchEntry, Int>> { it.second }.thenBy { it.first.id })
+            .take(limit)
+            .map { it.first }
+    }
+
+    private fun exactScore(command: String?, label: String, needle: String): Int? = when (needle) {
+        command -> 0
+        label -> 1
+        else -> null
+    }
+
     private fun directScore(entry: HelpCenterSearchEntry, needle: String, compactNeedle: String): Int {
         val command = entry.command?.let(::normalize)?.removePrefix("/")
         val label = normalize(entry.label)
+        exactScore(command, label, needle)?.let { return it }
+        if (command?.startsWith(needle) == true) return 2
+        if (label.contains(needle)) return 3
         val description = normalize(entry.description)
         val keywords = normalize(entry.keywords)
-        val haystack = "$label $description $keywords"
-        if (command == needle) return 0
-        if (label == needle) return 1
-        if (command?.startsWith(needle) == true) return 2
-        if (haystack.contains(needle)) return 3
+        if (description.contains(needle) || keywords.contains(needle)) return 4
         // Plugin names and configured phrases remain searchable with or without spaces.
         if (compactNeedle.length >= 4 && listOf(command.orEmpty(), label, description, keywords).any { field ->
                 HelpCenterLexicon.terms(field).joinToString("") { it.surface }.contains(compactNeedle)
-            }) return 3
+            }) return 5
         return Int.MAX_VALUE
     }
 
@@ -399,8 +415,10 @@ object HelpCenterPlanner {
     private fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT)
         .replace('ё', 'е')
+        .replace(WHITESPACE, " ")
         .trim()
 
+    private val WHITESPACE = Regex("[\\p{Z}\\s]+")
     private val STOP_WORDS = setOf(
         "как", "где", "что", "мне", "я", "хочу", "нужно", "надо", "можно", "пожалуйста",
         "команда", "команды", "для", "это", "свой", "свою", "свои", "свое", "мой", "моя",

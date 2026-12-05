@@ -45,6 +45,19 @@ class HelpCenterLocalSearchTest : StringSpec({
         }
     }
 
+    "a title phrase ranks above the same phrase in other entries' descriptions" {
+        val mention = HelpCenterSearchEntry(
+            "a-related", "Управление приватом", "Настройте сообщение при входе", "",
+            HelpCenterSearchAction.OpenPage(HelpCenterPage.PRIVAT),
+        )
+        val guide = HelpCenterSearchEntry(
+            "guide-join", "Сообщение при входе и выходе", "Выберите фразы", "",
+            HelpCenterSearchAction.OpenGuide("join-messages"),
+        )
+        HelpCenterPlanner.search(listOf(mention, guide), "сообщение  при входе", 2)
+            .shouldContainExactly(guide, mention)
+    }
+
     "joined and split configured names outrank a partial matching word" {
         val generic = HelpCenterSearchEntry(
             "slime", "Слайм Slime", "Обычный моб", "моб слизь", HelpCenterSearchAction.OpenPage(HelpCenterPage.ROOT),

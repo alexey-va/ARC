@@ -805,13 +805,39 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `join message instructions are first in menu search and readable without the rank`() {
+        assertFalse(player.hasPermission("arc.join.message.gui"))
+        var semanticCalls = 0
+        searchCompletion = { _, _, _, _ ->
+            semanticCalls++
+            CompletableFuture.completedFuture("[]")
+        }
+        open(HelpCenterPage.ROOT)
+        click("search")
+        val query = "Сообщения  при входе"
+        click("search", query)
+        assertEquals("help.search", screen.id)
+        assertEquals("result_guide_join_messages", screen.buttons.first().id.value)
+        assertEquals(0, semanticCalls)
+        click("result_guide_join_messages")
+        assertEquals("help.guide.join-messages", screen.id)
+        listOf("«Граф»", "«Князь»", "/arc joinmessage", "/arc quitmessage", "%player_name%", "Сохранить и включить")
+            .forEach { assertTrue(body().contains(it), it) }
+        assertTrue(executed.isEmpty())
+        click("back")
+        assertEquals(query, screen.inputs.single().initial)
+    }
+
+    @Test
     fun `local guides remain readable without local providers and never execute a search phrase`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("LocalFeatureGuides"), ai = false)
         searchCompletion = { _, _, _, _ -> error("Local guide search must not contact AI") }
         every { gateway.features() } returns emptySet()
         for ((query, id) in listOf("слайм фан" to "slimefun", "заработок" to "earning", "деньги" to "money",
-            "банк" to "bank", "быстрая продажа" to "sell", "подработки" to "odd-jobs")) {
+            "банк" to "bank", "быстрая продажа" to "sell", "подработки" to "odd-jobs",
+            "сообщение при выходе" to "join-messages", "приветствие в чате" to "join-messages",
+            "сообшения при входе" to "join-messages")) {
             controller.search(player, query)
             paper.performTicks(2)
             assertTrue(screen.buttons.any { it.id.value == "result_guide_${id.replace('-', '_')}" }, query)
@@ -888,7 +914,7 @@ class HelpCenterScreensTest {
 
         access.setPermission("arcjustteams.use", true)
         searchCompletion = { _, _, _, _ -> CompletableFuture.completedFuture("[\"teams\"]") }
-        controller.search(player, "кланы")
+        controller.search(player, "где найти клан")
         paper.performTicks(2)
         click("result_teams")
         access.setPermission("arcjustteams.use", false)

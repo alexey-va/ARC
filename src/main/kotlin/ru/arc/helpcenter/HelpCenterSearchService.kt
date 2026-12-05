@@ -75,6 +75,10 @@ internal class HelpCenterSearchService(
         if (!options.enabled && (playerId == null || playerId !in options.enabledPlayerUuids)) {
             return CompletableFuture.completedFuture(local(HelpCenterSearchMode.LOCAL))
         }
+        val exact = HelpCenterPlanner.exactMatches(catalog, query, limit)
+        if (exact.isNotEmpty()) {
+            return CompletableFuture.completedFuture(HelpCenterSearchResult(exact, HelpCenterSearchMode.LOCAL))
+        }
         val byId = catalog.associateBy { it.id }
         require(byId.size == catalog.size) { "Help search catalog IDs must be unique" }
         val aiLimit = minOf(limit, 6, options.maxOutputTokens / 16)

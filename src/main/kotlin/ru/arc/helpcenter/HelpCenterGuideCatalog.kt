@@ -635,8 +635,28 @@ internal object HelpCenterGuideCatalog {
                 "В группе общения выберите локальный или глобальный чат, настройте объявления и входящие запросы телепортации. Фразы входа и выхода меняются в отдельном пункте.\n\nЕсли друг не может прислать запрос, сначала проверьте этот переключатель. Список игроков позволяет открыть личное сообщение отдельно от общего чата.",
                 "настройки чат сообщения объявления уведомления вход выход фразы tpignore запросы игнор",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label"), HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label")),
+            listOf(
+                HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label"),
+                HelpCenterGuideAction.Topic("join-messages"),
+                HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label"),
+            ),
             setOf("tpa-ignore"),
+        ),
+        HelpCenterGuideTopic(
+            "join-messages", HelpCenterCategory.SETTINGS,
+            HelpCenterGuideText(
+                "Сообщения при входе",
+                "Готовые фразы доступны с ранга «Граф», свои фразы — с ранга «Князь».",
+                """
+                    Откройте /mm → «Настройки» → «Общение» → «Сообщения при входе» или введите /arc joinmessage. Для выхода выберите «Сообщения при выходе» или введите /arc quitmessage.
+
+                    Нажмите на готовую фразу, чтобы включить или выключить её. Галочка отмечает включённую фразу. Из включённых фраз игра выбирает одну случайно.
+
+                    Чтобы написать свою, откройте «Мои фразы» → «Добавить свою фразу». Вставьте %player_name% один раз на месте ника. Например, «%player_name% снова в деле!» Нажмите «Предпросмотр» → «Сохранить и включить».
+                """.trimIndent(),
+                "сообщение при входе сообщение о входе сообщения при выходе сообщение при выходе приветствие в чате фраза при заходе фразы входа и выхода свой текст при входе настроить приветствие прощание joinmessage quitmessage",
+            ),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label")),
         ),
         HelpCenterGuideTopic(
             "world-settings", HelpCenterCategory.SETTINGS,
