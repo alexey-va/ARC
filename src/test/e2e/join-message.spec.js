@@ -105,7 +105,8 @@ test('native join editor replaces and removes the full prefix and persists the s
   try {
     player.chat('/menu');
     await ready('settings');
-    await click('settings', 'settings_join_messages');
+    await click('settings', 'settings_social');
+    await click('settings_social', 'settings_join_messages');
     assert.equal(dialog.columns ?? 2, 2);
     assert.match(plain(button('settings_join_messages').label), /Сообщения при входе/);
     await click('settings_join_messages', 'own_0');
