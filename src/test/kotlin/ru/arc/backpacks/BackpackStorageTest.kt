@@ -30,7 +30,10 @@ class BackpackStorageTest : FunSpec({
                 val ordinary = ItemStack(Material.STONE, 4)
                 val restricted = ItemStack(Material.SHULKER_BOX)
                 BackpackStorage(paper.createSimplePlugin("BackpackStorageTest")).use { storage ->
-                    storage.open(player, TITLE, 9, arrayOfNulls(9), { true }, { it.type == Material.STONE }, {}) shouldBe true
+                    storage.open(player, TITLE, 9, arrayOfNulls(9), { true }, {
+                        it.type == Material.STONE ||
+                            (it.itemMeta as? BundleMeta)?.items?.all { content -> content.type == Material.STONE } == true
+                    }, {}) shouldBe true
                     val view = player.openInventory
                     val bottom = view.topInventory.size
                     view.topInventory.type shouldBe InventoryType.CHEST
@@ -70,9 +73,15 @@ class BackpackStorageTest : FunSpec({
                     }
                     player.setItemOnCursor(bundle)
                     paper.click(view, InventoryAction.PLACE_FROM_BUNDLE, kind = ClickType.RIGHT).isCancelled shouldBe false
-                    paper.click(view, InventoryAction.PLACE_ALL).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.PLACE_ALL).isCancelled shouldBe false
                     paper.click(view, InventoryAction.PLACE_ALL_INTO_BUNDLE).isCancelled shouldBe true
                     paper.click(view, InventoryAction.PICKUP_ALL_INTO_BUNDLE).isCancelled shouldBe false
+                    view.topInventory.setItem(0, bundle)
+                    player.setItemOnCursor(ordinary)
+                    paper.click(view, InventoryAction.PLACE_ALL_INTO_BUNDLE).isCancelled shouldBe false
+                    player.setItemOnCursor(restricted)
+                    paper.click(view, InventoryAction.PLACE_ALL_INTO_BUNDLE).isCancelled shouldBe true
+                    view.topInventory.clear(0)
 
                     paper.click(view, InventoryAction.UNKNOWN, kind = ClickType.UNKNOWN).isCancelled shouldBe true
                     paper.callEvent(InventoryCreativeEvent(view, InventoryType.SlotType.CONTAINER, 0, ordinary)).isCancelled shouldBe true

@@ -1,12 +1,15 @@
 package ru.arc.helpcenter
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import org.bukkit.entity.ItemDisplay
+import ru.arc.backpacks.BackpackPosition
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.gui.MenuShortcutAction
@@ -31,6 +34,7 @@ import ru.arc.tablist.TablistCapacity
 import ru.arc.tablist.TablistSection
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 /** Personal settings own their child routes and async refreshes, sharing the hub's visit generation. */
@@ -59,23 +63,29 @@ internal class HelpCenterSettingsController(
     private val itemInfoVerticalInput = PaperDialogInputId.of("item_info_vertical")
     private val itemInfoHorizontalInput = PaperDialogInputId.of("item_info_horizontal")
     private val graves = HelpCenterGraveSettings(settings, legacy, navigation, showDialog, ::open)
+    private val backpackSaves = mutableMapOf<UUID, CompletableFuture<Boolean>>()
 
     fun open(player: Player) {
         navigation.visit(player) { open(player) }
         val entries = legacy.entries(player).associateBy { it.id }
-        val buttons = Section.entries.map { section ->
-            button("settings_${section.key}", text("settings-${section.key}-label"), text("settings-${section.key}-tooltip")) {
-                openSection(player, section)
+        val buttons = buildList {
+            Section.entries.forEach { section ->
+                add(button("settings_${section.key}", text("settings-${section.key}-label"), text("settings-${section.key}-tooltip")) {
+                    openSection(player, section)
+                })
             }
-        } + button("settings_hotkeys", text("hotkeys-label"), text("hotkeys-tooltip")) {
-            openHotkeys(player)
-        } + button("settings_grave", text("settings-grave-label"), text("settings-grave-tooltip")) {
-            graves.open(player)
-        } + if (player.hasPermission("tab.group.admin")) listOf(
-            button("legacy_admin", text("legacy-settings-admin", "state" to state(entries.getValue("admin"))), text("legacy-settings-admin-tooltip")) {
+            add(button("settings_hotkeys", text("hotkeys-label"), text("hotkeys-tooltip")) { openHotkeys(player) })
+            add(button("settings_grave", text("settings-grave-label"), text("settings-grave-tooltip")) { graves.open(player) })
+            if (HelpCenterFeature.BACKPACKS in gateway.features()) add(
+                button("settings_backpack_position", text("settings-backpack-label"), text("settings-backpack-tooltip")) {
+                    openBackpackPosition(player)
+                },
+            )
+            if (player.hasPermission("tab.group.admin")) add(button("legacy_admin",
+                text("legacy-settings-admin", "state" to state(entries.getValue("admin"))), text("legacy-settings-admin-tooltip")) {
                 legacy.execute(player, "admin")
-            },
-        ) else emptyList()
+            })
+        }
         showDialog(player, PaperDialogScreen(
             id = "help.category.settings", title = text("category-settings-title"),
             body = listOf(presentation.compactFacts(listOf(
@@ -86,6 +96,45 @@ internal class HelpCenterSettingsController(
             ), 380, DialogTables.PanelSkin.NAVY)),
             buttons = buttons, exitButton = button("root", text("root-label")) { openRoot(player) }, columns = 2,
         ))
+    }
+
+    private fun openBackpackPosition(
+        player: Player,
+        pending: CompletableFuture<Boolean>? = backpackSaves[player.uniqueId]?.takeUnless { it.isDone },
+    ) {
+        val reopen = { openBackpackPosition(player) }
+        val choices = if (pending == null) {
+            navigation.visit(player, reopen)
+            val current = legacy.backpackPosition(player)
+            BackpackPosition.entries.map { position ->
+                val name = text("settings-backpack-${position.id}")
+                val label = if (position == current) text("settings-backpack-selected", "label" to name)
+                    else name.colorIfAbsent(NamedTextColor.WHITE)
+                button("backpack_position_${position.id}", label) {
+                    if (position == current) reopen() else saveBackpackPosition(player, position)
+                }
+            }
+        } else {
+            update(player, { pending }, onRejected = { player.sendMessage(text("settings-backpack-save-failed")) }, refresh = reopen)
+            emptyList()
+        }
+        showDialog(player, PaperDialogScreen(
+            id = "help.settings.backpack-position", title = text("settings-backpack-title"),
+            body = listOf(PaperDialogBody(text(if (pending == null) "settings-backpack-body" else "settings-backpack-saving"), 468)),
+            buttons = choices, columns = 2,
+            exitButton = button("back", text("settings-back-label")) { open(player) },
+        ))
+    }
+
+    private fun saveBackpackPosition(player: Player, position: BackpackPosition) {
+        val id = player.uniqueId
+        val save = runCatching { legacy.setBackpackPosition(player, position) }.getOrElse { CompletableFuture.failedFuture(it) }
+        backpackSaves[id] = save
+        save.whenCompleteSync(tasks) { accepted, failure ->
+            backpackSaves.remove(id, save)
+            if (failure == null && accepted == true) player.server.getPlayer(id)?.let(BackpacksModule::refreshPosition)
+        }
+        openBackpackPosition(player, save)
     }
 
     private fun openSection(player: Player, section: Section) {

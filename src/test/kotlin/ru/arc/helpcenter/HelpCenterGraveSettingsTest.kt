@@ -224,6 +224,7 @@ private fun graveSettingsJourney(block: (GraveSettingsJourney) -> Unit) {
         ArcMenus.configureDialogDecoration(settings.decorationFont)
         val gateway = mockk<HelpCenterGateway> {
             every { this@mockk.settings(player) } returns HelpCenterSettingSnapshot(HelpCenterChatMode.LOCAL, false, true)
+            every { features() } returns emptySet()
         }
         val connection = mockk<PlayerGameConnection> { every { this@mockk.player } returns player }
         PaperDialogRuntime(plugin) { _, screen, registered ->

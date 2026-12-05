@@ -5,6 +5,7 @@ import io.mockk.mockk
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
+import ru.arc.backpacks.BackpackPosition
 import ru.arc.chestpreview.ChestPreviewPreferences
 import ru.arc.iteminfo.ItemInfoMode
 import ru.arc.iteminfo.ItemInfoPreferences
@@ -22,10 +23,45 @@ import org.junit.jupiter.api.Test
 import org.bukkit.entity.Player
 import ru.arc.gui.MenuShortcutAction
 import ru.arc.gui.MenuShortcutGesture
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.luckperms.LuckPermsHook
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class HelpCenterLegacySettingsTest {
+    @Test
+    fun `backpack settings and wearer share persistent player metadata and safely default to back`() {
+        val player = mockPlayer()
+        val other = mockPlayer()
+        val meta = mutableMapOf<Pair<UUID, String>, String>()
+        val hook = mockk<LuckPermsHook> {
+            every { getCachedMeta(any(), any()) } answers { meta[firstArg<UUID>() to secondArg<String>()] }
+            every { setMeta(any(), any(), any()) } answers {
+                meta[firstArg<UUID>() to secondArg<String>()] = thirdArg()
+                CompletableFuture.completedFuture(null)
+            }
+        }
+        val previous = HookRegistry.luckPermsHook
+        try {
+            HookRegistry.luckPermsHook = hook
+            val settings = HelpCenterLegacySettings()
+            val key = player.uniqueId to "arc-backpack-position"
+            BackpackPosition.forPlayer(player) shouldBe BackpackPosition.BACK
+            for ((position, id) in BackpackPosition.entries.zip(listOf("back", "front", "head", "trail"))) {
+                settings.setBackpackPosition(player, position).join() shouldBe true
+                meta[key] shouldBe id
+                HelpCenterLegacySettings().backpackPosition(player) shouldBe position
+                BackpackPosition.forPlayer(player) shouldBe position
+                BackpackPosition.forPlayer(other) shouldBe BackpackPosition.BACK
+            }
+            meta[key] = "unknown"
+            settings.backpackPosition(player) shouldBe BackpackPosition.BACK
+            BackpackPosition.forPlayer(player) shouldBe BackpackPosition.BACK
+        } finally {
+            HookRegistry.luckPermsHook = previous
+        }
+    }
+
     @Test
     fun `scoreboard section preferences persist across reopen without changing the tablist`() {
         val player = mockPlayer()

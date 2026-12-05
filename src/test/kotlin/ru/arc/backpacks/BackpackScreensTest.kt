@@ -46,6 +46,7 @@ class BackpackScreensTest {
 
             screens.open(player, BackpackSlots())
             ids() shouldBe emptyList()
+            body() shouldContain "Слот рюкзака свободен"
             body() shouldContain "семь ячеек"
             held = BackpackKind(BackpackDesign.CAT, BackpackTier.ONE)
             screens.open(player, BackpackSlots())
@@ -55,7 +56,12 @@ class BackpackScreensTest {
 
             held = null
             worn = BackpackKind(BackpackDesign.CAT, BackpackTier.ONE)
+            screens.open(player, BackpackSlots(worn = bag))
+            body() shouldContain "Надет"
+            body() shouldContain "освободите основную руку"
+            body() shouldContain "Shift + ПКМ по верхней грани блока"
             screens.open(player, occupied)
+            body().contains("Shift + ПКМ") shouldBe false
             body() shouldContain "Котёнок"
             body() shouldContain "9 ячеек"
             body() shouldContain "до 18 ячеек"

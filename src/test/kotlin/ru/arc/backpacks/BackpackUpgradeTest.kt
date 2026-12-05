@@ -2,6 +2,8 @@ package ru.arc.backpacks
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.spyk
 import net.kyori.adventure.text.Component
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
@@ -36,9 +38,23 @@ class BackpackUpgradeTest : FunSpec({
                     items.kind(stack) shouldBe kind
                     stack.maxStackSize shouldBe 1
                     items.contents(stack, kind).size shouldBe tier.size
-                    items.canDeposit(stack) shouldBe false
                 }
             }
+        }
+    }
+
+    test("only shulker boxes are excluded by item type") {
+        MockBukkitTestRuntime.open().use {
+            val items = BackpackItems { ItemStack(Material.PAPER) }
+            val nested = checkNotNull(items.create(BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)))
+            val ordinary = listOf(ItemStack(Material.CHEST), ItemStack(Material.BARREL), ItemStack(Material.BUNDLE), nested)
+            for (stack in ordinary) {
+                val serializable = spyk(stack)
+                every { serializable.serializeAsBytes() } returns byteArrayOf(1)
+                items.canDeposit(serializable) shouldBe true
+            }
+            items.canDeposit(ItemStack(Material.SHULKER_BOX)) shouldBe false
+            items.canDeposit(ItemStack(Material.BLUE_SHULKER_BOX)) shouldBe false
         }
     }
 })

@@ -3,6 +3,7 @@ package ru.arc.backpacks
 import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -74,6 +75,12 @@ object BackpacksModule : PluginModule {
     fun isAvailable(): Boolean = runtime != null
     fun openEquipped(player: Player): Boolean = runtime?.openEquipped(player) ?: false
     fun openManagement(player: Player): Boolean = runtime?.openManagement(player) ?: false
+
+    fun refreshPosition(player: Player) {
+        val active = runtime ?: return
+        check(Bukkit.isPrimaryThread()) { "Refresh backpack position on the Paper thread" }
+        active.refreshWorn(player)
+    }
 }
 
 internal data class BackpackDrain(
@@ -240,29 +247,49 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return true
     }
 
-    private fun place(player: Player, block: Block) {
+    private fun stowFromWorn(player: Player, kind: BackpackKind): Boolean {
+        if (!canUse(player)) return false
+        storage.close(player)
+        if (!player.inventory.itemInMainHand.isEmpty) return false
+        val current = slots.get(player) ?: return false
+        val equipped = current.worn ?: return false
+        if (current.ground != null || items.kind(equipped) != kind) return false
+        slots.replace(player, current.copy(worn = null, ground = equipped))
+        return true
+    }
+
+    private fun place(player: Player, block: Block, fromWorn: Boolean) {
         val current = slots.get(player) ?: run { unavailable(player); return }
         if (current.ground != null) {
             notice(player, "Сначала заберите предыдущий рюкзак.")
             return
         }
-        val kind = heldKind(player) ?: return
-        val surface = BackpackDisplays.groundSurface(block)
+        val kind = (if (fromWorn) items.kind(current.worn) else heldKind(player)) ?: return
+        val surface = BackpackDisplays.groundSurface(block, kind)
         if (surface == null || placed.values.any { it.support == block } ||
             !protection.allows(player, block.getRelative(BlockFace.UP))) {
             notice(player, "Поставьте рюкзак на свободную ровную поверхность, где можно открывать сундуки.")
             return
         }
-        val anchor = runCatching { displays.place(block, surface, kind.design, player.location.yaw) }.getOrElse {
+        val anchor = runCatching { displays.place(block, surface, kind, player.location.yaw) }.getOrElse {
             unreadable(player, it)
             return
         } ?: run { notice(player, "Эта модель рюкзака сейчас недоступна."); return }
-        if (!stowFromHand(player, ground = true)) {
-            anchor.remove()
+
+        var stored = false
+        try {
+            if (!anchor.stillSupported()) return
+            stored = if (fromWorn) stowFromWorn(player, kind) else stowFromHand(player, ground = true)
+        } catch (failure: Exception) {
+            unreadable(player, failure)
             return
+        } finally {
+            if (!stored) anchor.remove()
         }
+        if (!stored) return
         placed[player.uniqueId] = anchor
         targets[anchor.hitbox.entityId] = player.uniqueId
+        if (fromWorn) refreshWorn(player)
         notice(player, "ПКМ — открыть · Shift + ПКМ — забрать", NamedTextColor.GRAY)
     }
 
@@ -296,18 +323,22 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onHandUse(event: PlayerInteractEvent) {
-        if (event.hand != EquipmentSlot.HAND || !canUse(event.player) || heldKind(event.player) == null) return
+        val player = event.player
+        if (event.hand != EquipmentSlot.HAND || !canUse(player)) return
         if (event.action == Action.RIGHT_CLICK_AIR) {
+            if (heldKind(player) == null) return
             event.setUseItemInHand(Event.Result.DENY)
-            ArcMenus.beginDialogFlow(event.player)
-            openManagement(event.player)
+            ArcMenus.beginDialogFlow(player)
+            openManagement(player)
             return
         }
-        if (event.action != Action.RIGHT_CLICK_BLOCK || !event.player.isSneaking || event.blockFace != BlockFace.UP ||
-            event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return
+        val fromWorn = player.inventory.itemInMainHand.isEmpty
+        if (!event.acceptsBackpackPlacement(fromWorn)) return
+        val hasBackpack = if (fromWorn) slots.get(player)?.worn != null else heldKind(player) != null
+        if (!hasBackpack) return
         event.setUseItemInHand(Event.Result.DENY)
         event.setUseInteractedBlock(Event.Result.DENY)
-        place(event.player, requireNotNull(event.clickedBlock))
+        place(player, requireNotNull(event.clickedBlock), fromWorn)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -358,14 +389,14 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     fun onQuit(event: PlayerQuitEvent) {
         storage.close(event.player)
         removePlacement(event.player.uniqueId)
-        displays.wear(event.player, null)
+        displays.wear(event.player, null, BackpackPosition.BACK)
         slots.quit(event.player)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onDeath(event: PlayerDeathEvent) {
         removePlacement(event.entity.uniqueId)
-        displays.wear(event.entity, null)
+        displays.wear(event.entity, null, BackpackPosition.BACK)
     }
 
     @EventHandler fun onRespawn(event: PlayerRespawnEvent) {
@@ -405,8 +436,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return BackpackDrain(displays.close(), slots.close())
     }
 
-    private fun refreshWorn(player: Player) {
-        displays.wear(player, if (canUse(player)) items.kind(slots.get(player)?.worn)?.design else null)
+    internal fun refreshWorn(player: Player) {
+        val kind = if (canUse(player)) items.kind(slots.get(player)?.worn) else null
+        displays.wear(player, kind, if (kind == null) BackpackPosition.BACK else BackpackPosition.forPlayer(player))
     }
 
     private fun removePlacement(owner: UUID) {
@@ -432,3 +464,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         player.sendActionBar(Component.text(text, color))
     }
 }
+
+internal fun PlayerInteractEvent.acceptsBackpackPlacement(fromWorn: Boolean): Boolean =
+    hand == EquipmentSlot.HAND && action == Action.RIGHT_CLICK_BLOCK && player.isSneaking && blockFace == BlockFace.UP &&
+        useInteractedBlock() != Event.Result.DENY &&
+        // An empty-hand event may already deny item use. Its block-use result still gates placement.
+        (if (fromWorn) item?.isEmpty != false else useItemInHand() != Event.Result.DENY)

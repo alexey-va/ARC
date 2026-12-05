@@ -34,12 +34,15 @@ internal class BackpackScreens(
         val body = buildList {
             add(PaperDialogBody(when {
                 worn != null -> text(worn.design.label, GOLD).appendNewline()
-                    .append(text("На спине  ·  Уровень ${worn.tier.label}  ·  ${worn.tier.size} ячеек"))
-                state.worn != null -> text("Слот на спине занят. Снимите рюкзак, чтобы проверить предмет.", GOLD)
-                held != null -> text("Слот на спине свободен", GOLD).appendNewline()
+                    .append(text("Надет  ·  Уровень ${worn.tier.label}  ·  ${worn.tier.size} ячеек"))
+                state.worn != null -> text("Слот рюкзака занят. Снимите предмет, чтобы проверить его.", GOLD)
+                held != null -> text("Слот рюкзака свободен", GOLD).appendNewline()
                     .append(text("В руке — ${held.design.label}, уровень ${held.tier.label}, ${held.tier.size} ячеек."))
-                else -> text("Слот на спине свободен", GOLD)
+                else -> text("Слот рюкзака свободен", GOLD)
             }, WIDTH))
+            if (worn != null && state.ground == null) add(PaperDialogBody(
+                text("Чтобы поставить рюкзак, освободите основную руку и нажмите Shift + ПКМ по верхней грани блока."), WIDTH,
+            ))
             if (state.worn == null && held == null && state.ground == null) {
                 add(PaperDialogBody(text("На верстаке положите сундук в центр, нить над ним, а в остальные семь ячеек — кожу. ")
                     .append(text("Возьмите готовый рюкзак в руку, чтобы надеть.", WHITE)), WIDTH))

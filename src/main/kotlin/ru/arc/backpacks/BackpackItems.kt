@@ -1,7 +1,6 @@
 package ru.arc.backpacks
 
 import dev.lone.itemsadder.api.CustomStack
-import io.papermc.paper.datacomponent.DataComponentTypes
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -96,9 +95,7 @@ internal class BackpackItems(
     }
 
     fun canDeposit(item: ItemStack): Boolean {
-        if (item.isEmpty || item.amount !in 1..item.maxStackSize || isBackpack(item)) return false
-        if (item.type.name.endsWith("SHULKER_BOX") || item.type.name.endsWith("BUNDLE")) return false
-        if (item.hasData(DataComponentTypes.CONTAINER) || item.hasData(DataComponentTypes.BUNDLE_CONTENTS)) return false
+        if (item.isEmpty || item.amount !in 1..item.maxStackSize || item.type.name.endsWith("SHULKER_BOX")) return false
         return runCatching { item.serializeAsBytes().size <= MAX_ITEM_BYTES }.getOrDefault(false)
     }
 

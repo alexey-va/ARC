@@ -212,7 +212,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
             // On the cursor a bundle unloads its first stack into the empty slot on right-click.
             InventoryAction.PLACE_FROM_BUNDLE -> !top || (event.cursor.itemMeta as? BundleMeta)?.items
                 ?.firstOrNull()?.let(::permits) == true
-            InventoryAction.PLACE_ALL_INTO_BUNDLE, InventoryAction.PLACE_SOME_INTO_BUNDLE -> !top
+            InventoryAction.PLACE_ALL_INTO_BUNDLE, InventoryAction.PLACE_SOME_INTO_BUNDLE -> !top || permitsBundleInsert(event)
             // All remaining known actions are withdrawals, cursor drops or no-ops.
             InventoryAction.NOTHING, InventoryAction.PICKUP_ALL, InventoryAction.PICKUP_SOME,
             InventoryAction.PICKUP_HALF, InventoryAction.PICKUP_ONE, InventoryAction.DROP_ALL_CURSOR,
@@ -220,6 +220,14 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
             InventoryAction.COLLECT_TO_CURSOR, InventoryAction.PICKUP_FROM_BUNDLE,
             InventoryAction.PICKUP_ALL_INTO_BUNDLE, InventoryAction.PICKUP_SOME_INTO_BUNDLE -> true
             InventoryAction.CLONE_STACK, InventoryAction.UNKNOWN -> false
+        }
+
+        private fun permitsBundleInsert(event: InventoryClickEvent): Boolean {
+            val bundle = event.currentItem?.clone() ?: return false
+            val incoming = event.cursor
+            return !incoming.isEmpty && permits(incoming) &&
+                bundle.editMeta(BundleMeta::class.java) { it.addItem(incoming.clone()) } &&
+                permits(bundle)
         }
 
         fun permits(item: ItemStack?): Boolean = item == null || item.isEmpty || canDeposit(item)
