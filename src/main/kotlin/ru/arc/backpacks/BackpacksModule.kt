@@ -3,7 +3,6 @@ package ru.arc.backpacks
 import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
-import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -37,7 +36,6 @@ import ru.arc.ARC
 import ru.arc.config.ArcRedisConfig
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
-import ru.arc.dungeons.dungeonService
 import ru.arc.gui.ArcMenus
 import ru.arc.protection.ContainerProtection
 import java.util.UUID
@@ -418,9 +416,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     }
 
     private fun canUse(player: Player): Boolean =
-        !closed && player.isOnline && !player.isDead &&
-            (player.gameMode == GameMode.SURVIVAL || player.gameMode == GameMode.ADVENTURE) &&
-            dungeonService()?.usesMenuShortcut(player) != true
+        !closed && player.isOnline && !player.isDead
 
     private fun unavailable(player: Player): Boolean {
         notice(player, "Рюкзак ещё синхронизируется. Повторите через несколько секунд.")

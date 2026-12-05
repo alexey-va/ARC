@@ -159,8 +159,11 @@ class BackpackStorageTest : FunSpec({
                     open() shouldBe false
 
                     unlocked = true
-                    player.gameMode = GameMode.CREATIVE
-                    open() shouldBe false
+                    for (mode in GameMode.entries) {
+                        player.gameMode = mode
+                        open() shouldBe true
+                        storage.close(player)
+                    }
                     player.gameMode = GameMode.SURVIVAL
                     player.health = 0.0
                     player.isDead shouldBe true

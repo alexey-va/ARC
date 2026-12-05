@@ -2,7 +2,6 @@ package ru.arc.backpacks
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
-import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -238,7 +237,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
     }
 
     private fun Player.canAccessBackpack(): Boolean =
-        isOnline && !isDead && (gameMode == GameMode.SURVIVAL || gameMode == GameMode.ADVENTURE)
+        isOnline && !isDead
 
     private companion object {
         val DEPOSIT_DENIED = Component.text("Этот предмет нельзя положить в рюкзак.", NamedTextColor.RED)
