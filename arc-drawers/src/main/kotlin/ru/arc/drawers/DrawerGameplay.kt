@@ -1,10 +1,13 @@
 package ru.arc.drawers
 
+import io.papermc.paper.event.player.PlayerPickBlockEvent
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.data.type.Barrel
 import org.bukkit.entity.Player
@@ -29,6 +32,8 @@ internal class DrawerGameplay(
     private val store: DrawerStore,
     private val items: DrawerItems,
     private val visuals: DrawerVisuals,
+    private val guidance: DrawerGuidance,
+    private val placement: DrawerPlacement,
 ) : Listener {
     private data class Click(val block: Block, val slot: Int, val tick: Int)
     private val clicks = HashMap<UUID, Click>()
@@ -54,6 +59,17 @@ internal class DrawerGameplay(
         visuals.refresh(block, drawer)
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun pick(event: PlayerPickBlockEvent) {
+        if (event.block.type != Material.BARREL || event.player.gameMode == GameMode.SPECTATOR) return
+        val target = guidance.target(event.player) ?: return
+        if (target.block != event.block) return
+        guidance.recordClick(event.player)
+        clicks.remove(event.player.uniqueId)
+        val sample = target.drawer.slots[target.slot].sample
+        if (sample == null) event.isCancelled = true else pickDrawerSample(event, sample.item)
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     fun interact(event: PlayerInteractEvent) {
         val block = event.clickedBlock ?: return
@@ -68,21 +84,36 @@ internal class DrawerGameplay(
             if (event.hand != EquipmentSlot.HAND) return
             val drawer = record.drawer ?: return player.tell("damaged")
             val hit = block.rayTrace(player.eyeLocation, player.eyeLocation.direction, 8.0, FluidCollisionMode.NEVER) ?: return
-            if (hit.hitBlockFace == front) take(player, block, drawer, slotAt(block, front, hit.hitPosition, drawer.layout))
+            if (hit.hitBlockFace == front) {
+                guidance.recordClick(player)
+                take(player, block, drawer, slotAt(block, front, hit.hitPosition, drawer.layout))
+            }
             return
         }
         if (event.action != Action.RIGHT_CLICK_BLOCK) return
-        // Other faces also accept normal block placement against the barrel.
+        val hand = event.hand ?: return
+        val held = player.inventory.getItem(hand)
+        if (items.identify(held)?.layout != null) {
+            clicks.remove(player.uniqueId)
+            if (event.useItemInHand() == Event.Result.DENY || player.isSneaking || player.gameMode == GameMode.SPECTATOR) return
+            val point = event.interactionPoint?.toVector() ?: return
+            event.isCancelled = true
+            placement.place(player, block, event.blockFace, point, hand)
+            return
+        }
         event.setUseInteractedBlock(Event.Result.DENY)
         val service = player.isSneaking && player.inventory.itemInMainHand.isEmpty
         if (!isFront && !service) return
         event.setUseItemInHand(Event.Result.DENY)
         if (event.hand != EquipmentSlot.HAND) return
         val drawer = record.drawer ?: return player.tell("damaged")
-        if (!isFront) return removeUpgrades(player, block, drawer)
+        if (!isFront) {
+            guidance.recordClick(player)
+            return removeUpgrades(player, block, drawer)
+        }
         val hit = event.interactionPoint?.toVector() ?: return
+        guidance.recordClick(player)
         val index = slotAt(block, front, hit, drawer.layout)
-        val held = player.inventory.itemInMainHand
         when (val tool = items.identify(held)) {
             DrawerItem.LOCK -> {
                 val next = drawer.toggleLock()
@@ -160,6 +191,7 @@ internal class DrawerGameplay(
         val moved = wanted - remaining
         if (moved == 0) return player.tell("no_space")
         change(block, drawer, drawer.take(index, moved), index)
+        playTransferSound(player, block, Sound.BLOCK_BARREL_OPEN)
     }
 
     private fun depositOrInspect(player: Player, block: Block, drawer: Drawer, index: Int, held: ItemStack) {
@@ -184,7 +216,7 @@ internal class DrawerGameplay(
         change(block, drawer, result.drawer, index)
         debitHand(player, held, result.consumed)
         clicks[player.uniqueId] = Click(block, index, tick)
-        reportDiscard(player, result)
+        reportDeposit(player, block, result)
     }
 
     private fun depositInventory(player: Player, block: Block, drawer: Drawer, index: Int, sample: DrawerSample) {
@@ -202,7 +234,7 @@ internal class DrawerGameplay(
             player.inventory.setItem(inventorySlot, item.remainder(consumed))
             remaining -= consumed
         }
-        reportDiscard(player, result)
+        reportDeposit(player, block, result)
     }
 
     private fun upgrade(player: Player, block: Block, drawer: Drawer, held: ItemStack, tool: DrawerItem) {
@@ -262,8 +294,13 @@ internal class DrawerGameplay(
         if (index == null) visuals.refresh(block, next) else visuals.refresh(block, next, index)
     }
 
-    private fun reportDiscard(player: Player, result: Drawer.Deposit) {
+    private fun reportDeposit(player: Player, block: Block, result: Drawer.Deposit) {
+        if (result.consumed > result.discarded) playTransferSound(player, block, Sound.BLOCK_BARREL_CLOSE)
         if (result.discarded > 0) player.tell("discarded", "count" to Component.text(result.discarded))
+    }
+
+    private fun playTransferSound(player: Player, block: Block, sound: Sound) {
+        player.playSound(block.location.toCenterLocation(), sound, SoundCategory.BLOCKS, 0.55f, 1.15f)
     }
 
     private fun debitHand(player: Player, held: ItemStack, amount: Int) {

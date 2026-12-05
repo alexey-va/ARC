@@ -54,11 +54,14 @@ class ArcDrawersPlugin : JavaPlugin() {
         val items = lifecycle.own(DrawerItems(this))
         items.register()
         val discovery = DrawerDiscovery(store, visuals, work, controllers)
+        val guidance = DrawerGuidance(this, store, DrawerFocusVisuals(displays))
         server.pluginManager.registerEvents(discovery, this)
-        server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals), this)
+        server.pluginManager.registerEvents(guidance, this)
+        server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, DrawerPlacement(this)), this)
         server.pluginManager.registerEvents(ControllerGameplay(store, items, controllers), this)
         server.pluginManager.registerEvents(DrawerHoppers(store, visuals, controllers), this)
         lifecycle.tasks.runSync { server.worlds.forEach { world -> world.loadedChunks.forEach(discovery::discover) } }
+        lifecycle.tasks.runTimer(1L, 2L) { server.onlinePlayers.forEach(guidance::refresh) }
         val command = requireNotNull(getCommand("arcdrawers"))
         command.setExecutor { sender, _, _, args ->
             if (args.firstOrNull() == "give" && sender.hasPermission("arcdrawers.admin")) {

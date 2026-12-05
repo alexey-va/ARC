@@ -1,6 +1,7 @@
 package ru.arc.drawers
 
 import org.bukkit.Chunk
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -85,6 +86,17 @@ internal class DrawerStore(private val plugin: Plugin) {
 
     fun cachedBlocks(chunk: Chunk): List<Block> =
         cached.remove(address(chunk))?.keys?.map { blockAt(chunk, it) }.orEmpty()
+
+    fun hasDrawersNear(eye: Location, reach: Double): Boolean {
+        val world = eye.world.uid
+        val minX = Location.locToBlock(eye.x - reach) shr 4
+        val maxX = Location.locToBlock(eye.x + reach) shr 4
+        val minZ = Location.locToBlock(eye.z - reach) shr 4
+        val maxZ = Location.locToBlock(eye.z + reach) shr 4
+        return (minX..maxX).any { x ->
+            (minZ..maxZ).any { z -> !cached[ChunkAddress(world, Chunk.getChunkKey(x, z))].isNullOrEmpty() }
+        }
+    }
 
     fun blockAt(chunk: Chunk, position: Int): Block =
         chunk.getBlock(position and 15, position shr 8, (position shr 4) and 15)

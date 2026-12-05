@@ -1,9 +1,11 @@
 package ru.arc.drawers
 
+import io.papermc.paper.event.player.PlayerPickBlockEvent
 import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.Component
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -70,6 +72,47 @@ class DrawerTest : FunSpec({
             val drawer = Drawer(DrawerLayout.FOUR)
             drawer.limit(ItemStack.of(Material.DIAMOND_SWORD)) shouldBe 8
             drawer.limit(ItemStack.of(Material.ENDER_PEARL)) shouldBe 128
+        }
+    }
+
+    test("middle pick redirects Paper to the exact sample in survival storage") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("drawer-pick")
+            val player = paper.addPlayer("DrawerPick")
+            val sample = ItemStack.of(Material.STONE).apply {
+                itemMeta = itemMeta.apply { displayName(Component.text("Образец")) }
+            }
+            player.inventory.setItem(0, ItemStack.of(Material.BARREL))
+            player.inventory.setItem(1, ItemStack.of(Material.STONE, 32))
+            val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), false, 0, 0)
+            pickDrawerSample(pick, sample)
+            pick.isCancelled shouldBe true
+            player.inventory.getItem(0)?.type shouldBe Material.BARREL
+
+            player.inventory.setItem(10, sample.asQuantity(4))
+            val matchingPick = PlayerPickBlockEvent(player, pick.block, false, 0, 0)
+            pickDrawerSample(matchingPick, sample)
+            matchingPick.isCancelled shouldBe false
+            matchingPick.sourceSlot shouldBe 10
+            matchingPick.targetSlot shouldBe 2
+            player.inventory.getItem(10)?.amount shouldBe 4
+        }
+    }
+
+    test("creative middle pick copies one sample and saves the displaced stack") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("drawer-creative")
+            val player = paper.addPlayer("DrawerCreative")
+            player.gameMode = GameMode.CREATIVE
+            val displaced = ItemStack.of(Material.ENDER_PEARL, 7)
+            player.inventory.setItem(0, displaced)
+            val sample = ItemStack.of(Material.STONE)
+            val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), false, 0, -1)
+            pickDrawerSample(pick, sample)
+            pick.isCancelled shouldBe true
+            player.inventory.heldItemSlot shouldBe 0
+            player.inventory.getItem(0) shouldBe sample
+            player.inventory.getItem(1) shouldBe displaced
         }
     }
 })
