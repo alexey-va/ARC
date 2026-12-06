@@ -97,22 +97,34 @@ internal class BackpackScreens(
             fact("Уровень ${kind.tier.label}", "${kind.tier.size} ячеек", DialogDecoration.FieldIcon.RANK),
         ))
         val reopen = { if (!runtime.openPlacedSettings(player, anchor)) reopenEquipment(player) }
+        val columns = if (canWear) 3 else 2
+        val width = if (canWear) 150 else 196
         val actions = buildList {
-            add(button("open", "Открыть рюкзак ›", close = true) { runtime.openPlacedContents(player, anchor) })
+            if (canWear) add(button("equip", "Надеть", close = true) {
+                runtime.reclaimPlaced(player, anchor, wear = true)
+            }.placedStyle(width, GREEN, EQUIP_FRAME, EQUIP_ICON))
+            val open = button("open", "Открыть рюкзак ›", close = true) { runtime.openPlacedContents(player, anchor) }
+            add(if (canWear) open.placedStyle(width, WHITE) else open.placedStyle(width, 0x85dfc4, OPEN_FRAME))
             add(button("recover", "Забрать в инвентарь", "Рюкзак займёт одну свободную ячейку.", close = true) {
                 runtime.reclaimPlaced(player, anchor, wear = false)
-            })
-            if (canWear) add(button("equip", "Надеть", color = GREEN, close = true) {
-                runtime.reclaimPlaced(player, anchor, wear = true)
-            })
-            appearanceButton(player, kind.design) { runtime.changePlacedDesign(player, anchor, it) }?.let(::add)
-            add(positionButton(player))
-            add(controlsButton(player, reopen))
+            }.placedStyle(width, GOLD))
+            appearanceButton(player, kind.design) { runtime.changePlacedDesign(player, anchor, it) }
+                ?.let { add(it.placedStyle(width, VIOLET, SETTINGS_FRAME)) }
+            add(positionButton(player).placedStyle(width, 0x92bed8, SETTINGS_FRAME))
+            add(controlsButton(player, reopen).placedStyle(width, WHITE, SETTINGS_FRAME, SETTINGS_ICON))
         }
         show(player, PaperDialogScreen(
             id = "backpacks.placed", title = text("Рюкзак на земле", GOLD), body = listOf(details),
-            buttons = actions, columns = 2,
+            buttons = actions, columns = columns,
         ), reopen, {})
+    }
+
+    private fun PaperDialogButton.placedStyle(
+        width: Int, color: Int, frame: DialogDecoration.ButtonFrame? = null, icon: DialogDecoration.Glyph? = null,
+    ): PaperDialogButton {
+        val caption = label.color(TextColor.color(color))
+        val decorated = frame?.let { ArcMenus.dialogDecoration?.buttonLabel(caption, width, it, icon) }
+        return copy(label = decorated ?: caption, width = width)
     }
 
     private fun reopenEquipment(player: Player) {
@@ -250,6 +262,16 @@ internal class BackpackScreens(
         Component.text(value, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
 
     private companion object {
+        // arc:dialog_ui confirmation, double-corner and Settings frames from the Dialogue library.
+        val EQUIP_FRAME = frame(0xF9000)
+        val EQUIP_ICON = DialogDecoration.Glyph(0xF9060, 11)
+        val OPEN_FRAME = frame(0xF9080)
+        val SETTINGS_FRAME = frame(0xF9024)
+        val SETTINGS_ICON = DialogDecoration.Glyph(0xF9069, 11)
+        fun frame(base: Int) = DialogDecoration.ButtonFrame(
+            DialogDecoration.Glyph(base, 16), DialogDecoration.Glyph(base + 1, 17), DialogDecoration.Glyph(base + 3, 15),
+        )
+
         const val WIDTH = 396
         const val WHITE = 0xffffff
         const val PROSE = 0xe8dfd2

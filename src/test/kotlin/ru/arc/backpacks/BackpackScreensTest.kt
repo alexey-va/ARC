@@ -4,6 +4,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -11,6 +12,8 @@ import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Test
+import ru.arc.gui.ArcDialogPresentation
+import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.PaperDialogClickContext
@@ -142,9 +145,10 @@ class BackpackScreensTest {
             plain(screen.title) shouldBe "Рюкзак на земле"
             val details = plain(screen.body.single().text)
             for (value in listOf("Тыква со сладостями", "Уровень II", "18 ячеек")) details shouldContain value
-            ids() shouldBe listOf("open", "recover", "equip", "position", "controls")
+            ids() shouldBe listOf("equip", "open", "recover", "position", "controls")
+            screen.columns shouldBe 3
             plain(screen.buttons.single { it.id.value == "recover" }.label) shouldBe "Забрать в инвентарь"
-            screen.buttons.filter { it.closeDialogBeforeAction }.map { it.id.value } shouldBe listOf("open", "recover", "equip")
+            screen.buttons.filter { it.closeDialogBeforeAction }.map { it.id.value } shouldBe listOf("equip", "open", "recover")
             val restoreGround = reopen
             click("open")
             click("recover")
@@ -163,6 +167,7 @@ class BackpackScreensTest {
             finishSave(true)
             screen.id shouldBe "backpacks.placed"
             ids() shouldBe listOf("open", "recover", "position", "controls")
+            screen.columns shouldBe 2
 
             click("position")
             present = false
@@ -170,6 +175,53 @@ class BackpackScreensTest {
             screen.id shouldBe "backpacks.equipment"
             verify(exactly = 2) { runtime.openPlacedSettings(player, ground) }
             verify(exactly = 1) { runtime.openManagement(player) }
+        }
+    }
+
+    @Test
+    fun `placed button frames keep native captions actions and a plain fallback`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PlacedStyle")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            every { runtime.availableDesigns() } returns BackpackDesign.entries.toList()
+            val ground = mockk<BackpackDisplays.Placed>()
+            val kind = BackpackKind(BackpackDesign.CAT, BackpackTier.TWO)
+            lateinit var screen: PaperDialogScreen
+            val screens = BackpackScreens(runtime) { _, value, _, _ -> screen = value }
+            val plain = PlainTextComponentSerializer.plainText()
+            mockkObject(ArcMenus) {
+                val settingsFrames = mapOf("appearance" to 0xF9024, "position" to 0xF9024, "controls" to 0xF9024)
+                for (canWear in listOf(true, false)) {
+                    val primary = if (canWear) "equip" to 0xF9000 else "open" to 0xF9080
+                    every { ArcMenus.dialogDecoration } returns null
+                    screens.placed(player, kind, ground, canWear)
+                    screen.buttons.first().id.value shouldBe primary.first
+                    val fallback = screen.buttons.associateBy { it.id.value }
+                    fallback.containsKey("equip") shouldBe canWear
+                    fallback.values.all { plain.serialize(it.label).codePoints().allMatch { cp -> cp < 0xf0000 } } shouldBe true
+                    every { ArcMenus.dialogDecoration } returns ArcDialogPresentation("arc:dialog_ui").decoration
+                    screens.placed(player, kind, ground, canWear)
+                    screen.exitButton shouldBe null
+                    screen.buttons.first().id.value shouldBe primary.first
+                    val framed = settingsFrames + primary
+                    for (button in screen.buttons) {
+                        val original = fallback.getValue(button.id.value)
+                        val rich = plain.serialize(button.label)
+                        val expected = framed[button.id.value]
+                        rich.codePoints().anyMatch { it in 0xF9000..0xF908F } shouldBe (expected != null)
+                        if (expected != null) rich.codePoints().anyMatch { it == expected } shouldBe true
+                        rich shouldContain plain.serialize(original.label)
+                        button.width shouldBe original.width
+                        button.closeDialogBeforeAction shouldBe original.closeDialogBeforeAction
+                    }
+                    screen.buttons.first().onClick.handle(mockk<PaperDialogClickContext>())
+                }
+                verify(exactly = 1) { runtime.reclaimPlaced(player, ground, wear = true) }
+                verify(exactly = 1) { runtime.openPlacedContents(player, ground) }
+                screen.buttons.single { it.id.value == "controls" }.onClick.handle(mockk<PaperDialogClickContext>())
+                screen.id shouldBe "backpacks.controls"
+                screen.exitButton!!.id.value shouldBe "back"
+            }
         }
     }
 

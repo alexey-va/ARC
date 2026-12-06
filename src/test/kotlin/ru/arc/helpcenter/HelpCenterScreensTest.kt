@@ -371,11 +371,13 @@ class HelpCenterScreensTest {
         screens["backpack-ground-entry"] = screen
         click("placed_settings")
         screen.id shouldBe "backpacks.placed"
+        screen.buttons.first().id.value shouldBe "equip"
         screens["backpack-placed"] = screen
         click("appearance")
         screens["backpack-placed-appearance"] = screen
         plain(screen.buttons.single { it.id.value == "design_pumpkin" }.label) shouldBe "✔ Тыква со сладостями"
         backpackScreens.placed(player, placedKind, placedAnchor, canWear = false)
+        screen.buttons.first().id.value shouldBe "open"
         screens["backpack-placed-occupied"] = screen
         open(HelpCenterPage.SETTINGS)
         click("settings_social")
@@ -536,11 +538,15 @@ class HelpCenterScreensTest {
         Files.writeString(output.parent.resolve("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(components))
         val checkedScreens = screens.filterKeys { !it.endsWith("-plain") }
         val highlightedActions = setOf("graves", "search", "settings")
+        val highlightedBackpackSettings = setOf("appearance", "position", "controls")
         for ((name, view) in checkedScreens) {
+            val framedActions = if (view.id == "backpacks.placed") {
+                highlightedActions + highlightedBackpackSettings + view.buttons.first().id.value
+            } else highlightedActions
             for (button in view.buttons + listOfNotNull(view.exitButton)) {
                 withClue("$name/${button.id.value}: ${plain(button.label)}") {
                     plain(button.label).codePoints().anyMatch { it in 0xF9000..0xF908F } shouldBe
-                        (button.id.value in highlightedActions || button === view.exitButton && !button.closeDialogBeforeAction)
+                        (button.id.value in framedActions || button === view.exitButton && !button.closeDialogBeforeAction)
                 }
             }
         }
@@ -931,7 +937,10 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$topic", screen.id)
             assertFalse(body().contains("<color:"), topic)
             if (topic == "drawers") assertTrue(body().contains("ломает бочку с любой грани"))
-            if (topic == "drawer-controller") assertTrue(body().contains("только вы видите контур"))
+            if (topic == "drawer-controller") {
+                assertTrue(body().contains("только вы видите контур"))
+                assertTrue(body().contains("на лицевой панели контроллера"))
+            }
             val (label, color) = accents.getValue(topic)
             val components = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(components.any { it.color()?.value() == color && plain(it).contains(label) }, topic)
