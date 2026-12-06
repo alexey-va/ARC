@@ -36,6 +36,38 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "persisted bundled backpack help gets the new controls while authored text survives" {
+        val root = Files.createTempDirectory("help-backpack-guide-update")
+        try {
+            ConfigManager.clear()
+            val file = root.resolve("help-center.yml")
+            Files.writeString(file, """
+                guides:
+                  backpack:
+                    title: 'Походное снаряжение'
+                    description: 'Надеть рюкзак и открыть его содержимое.'
+                    body: |-
+                      Откройте «Мой профиль» → «Рюкзак» или введите /arc backpack. Здесь можно надеть или снять рюкзак.
+
+                      Чтобы открывать надетый рюкзак прямо во время игры, назначьте ему сочетание в разделе «Горячие клавиши».
+                    keywords: 'рюкзак сумка надеть снять открыть вещи вместимость backpack'
+            """.trimIndent())
+            val defaults = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
+            val settings = HelpCenterConfig.load(root).snapshot()
+            settings.guide("backpack") shouldBe defaults.copy(title = "Походное снаряжение")
+            Files.readString(file).contains("семь кож") shouldBe true
+
+            val source = ConfigManager.ofModule(root, "help-center.yml")
+            source.setString("guides.backpack.body", "Местная памятка о рюкзаках.")
+            source.saveStrict()
+            ConfigManager.clear()
+            HelpCenterConfig.load(root).snapshot().guide("backpack").body shouldBe "Местная памятка о рюкзаках."
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "feature explanations can be overridden without changing their action authority" {
         val root = Files.createTempDirectory("help-guide-override")
         try {

@@ -121,7 +121,34 @@ class HelpCenterConfig(private val config: Config) {
         fun load(dataPath: Path): HelpCenterConfig {
             val source = ConfigManager.ofModule(dataPath, RESOURCE)
             source.mergeMissingFromBundled("modules/$RESOURCE")
+            refreshBackpackGuideDefaults(source)
             return HelpCenterConfig(source)
+        }
+
+        private fun refreshBackpackGuideDefaults(config: Config) {
+            val defaults = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
+            var changed = false
+            fun replaceDefault(field: String, replacement: String, vararg previous: String) {
+                val path = "guides.backpack.$field"
+                if (config.string(path) !in previous) return
+                config.setString(path, replacement)
+                changed = true
+            }
+            replaceDefault("description", defaults.description, "Надеть рюкзак и открыть его содержимое.")
+            replaceDefault("body", defaults.body,
+                "Откройте «Мой профиль» → «Рюкзак» или введите /arc backpack. Здесь можно надеть или снять рюкзак.\n\n" +
+                    "Чтобы открывать надетый рюкзак прямо во время игры, назначьте ему сочетание в разделе «Горячие клавиши».",
+                "На верстаке положите сундук в центр, нить над ним и семь кож в остальные ячейки. " +
+                    "Возьмите рюкзак в руку и откройте «Мой профиль» → «Рюкзак» или введите /arc backpack.\n\n" +
+                    "Чтобы поставить надетый рюкзак, нажмите Shift + ПКМ пустой основной рукой по верхней стороне блока. " +
+                    "В меню рюкзака откройте «Положение рюкзака», чтобы выбрать способ носки. " +
+                    "Для открытия можно назначить сочетание в разделе «Горячие клавиши».",
+            )
+            replaceDefault("keywords", defaults.keywords,
+                "рюкзак сумка надеть снять открыть вещи вместимость backpack",
+                "рюкзак сумка рецепт крафт надеть снять открыть поставить вещи вместимость backpack",
+            )
+            if (changed) config.saveStrict()
         }
 
         private val DEFAULT_TEXT = linkedMapOf(
