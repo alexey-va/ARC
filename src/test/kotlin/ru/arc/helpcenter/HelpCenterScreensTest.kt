@@ -882,6 +882,27 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `drawer guides open from common storage and crafting searches`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("DrawerGuideSearch"), ai = false)
+        open(HelpCenterPage.ROOT)
+        click("search")
+        for ((query, topic) in listOf(
+            "шкаф" to "drawers", "бочка" to "drawers", "ящик" to "drawers",
+            "крафт" to "drawer-recipes", "как скрафтить бочку" to "drawer-recipes",
+            "контроллер" to "drawer-controller", "утилизация" to "drawer-upgrades",
+        )) {
+            click("search", query)
+            val result = "result_guide_${topic.replace('-', '_')}"
+            assertTrue(screen.buttons.any { it.id.value == result }, query)
+            click(result)
+            assertEquals("help.guide.$topic", screen.id)
+            click("back")
+            assertEquals(query, screen.inputs.single().initial)
+        }
+    }
+
+    @Test
     fun `local guides remain readable without local providers and never execute a search phrase`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("LocalFeatureGuides"), ai = false)
