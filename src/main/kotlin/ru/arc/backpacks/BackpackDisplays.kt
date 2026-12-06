@@ -2,6 +2,7 @@ package ru.arc.backpacks
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.Location
@@ -121,7 +122,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             hint.backgroundColor = Color.fromARGB(184, 28, 23, 21)
             hint.isShadowed = true
             hint.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(0.55f), Quaternionf())
-            Placed(support, surface, kind, hitbox, display, hint)
+            Placed(support, surface, kind, facing, hitbox, display, hint)
         } catch (failure: Exception) {
             hint?.remove()
             display?.remove()
@@ -140,6 +141,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         val support: Block,
         private val surface: Location,
         private val kind: BackpackKind,
+        val facing: Float,
         val hitbox: Interaction,
         private val display: PacketItemDisplay,
         private val hint: PacketTextDisplay,
@@ -258,7 +260,10 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
 
     companion object {
         private const val BASE_HITBOX = 0.96f
-        private val GROUND_HINT = Component.text("ПКМ — открыть\nShift + ПКМ — надеть\nShift + ЛКМ — настройки", NamedTextColor.WHITE)
+        private val GROUND_HINT = Component.text("ПКМ", TextColor.color(0x85dfc4))
+            .append(Component.text(" — открыть\n", NamedTextColor.WHITE))
+            .append(Component.text("ЛКМ", TextColor.color(0x85dfc4)))
+            .append(Component.text(" — настройки", NamedTextColor.WHITE))
 
         fun groundSurface(support: Block, kind: BackpackKind): Location? {
             if (!support.getRelative(BlockFace.UP).isEmpty) return null

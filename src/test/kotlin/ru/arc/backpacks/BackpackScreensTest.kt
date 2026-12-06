@@ -66,8 +66,7 @@ class BackpackScreensTest {
             screens.open(player, BackpackSlots(worn = bag))
             body() shouldContain "Положение"
             body() shouldContain "На спине"
-            body() shouldContain "освободите основную руку"
-            body() shouldContain "Shift + ПКМ по верхней грани блока"
+            body().contains("Shift + ПКМ") shouldBe false
             screens.open(player, occupied)
             body().contains("Shift + ПКМ") shouldBe false
             body() shouldContain "Котёнок"
@@ -84,6 +83,9 @@ class BackpackScreensTest {
             verify { runtime.upgrade(player, BackpackTier.ONE) }
             click("open")
             verify { runtime.openEquipped(player) }
+            click("settings")
+            screen.id shouldBe "backpacks.settings"
+            ids() shouldBe listOf("appearance", "position", "controls")
             click("appearance")
             ids() shouldBe BackpackDesign.entries.map { "design_${it.id}" }
             plain.serialize(screen.buttons[1].label) shouldBe "✔ Котёнок"
@@ -97,7 +99,7 @@ class BackpackScreensTest {
             placed = true
             screens.open(player, occupied)
             body() shouldContain "27 ячеек"
-            body() shouldContain "Shift + ЛКМ по нему откроет настройки"
+            body() shouldContain "Рюкзак стоит на земле."
             ids().contains("upgrade") shouldBe false
             ids().contains("recover") shouldBe false
             plain.serialize(screen.buttons.single { it.id.value == "placed_settings" }.label) shouldBe "Настройки рюкзака на земле ›"
@@ -140,7 +142,7 @@ class BackpackScreensTest {
             plain(screen.title) shouldBe "Рюкзак на земле"
             val details = plain(screen.body.single().text)
             for (value in listOf("Тыква со сладостями", "Уровень II", "18 ячеек")) details shouldContain value
-            ids() shouldBe listOf("open", "recover", "equip", "settings")
+            ids() shouldBe listOf("open", "recover", "equip", "position", "controls")
             plain(screen.buttons.single { it.id.value == "recover" }.label) shouldBe "Забрать в инвентарь"
             screen.buttons.filter { it.closeDialogBeforeAction }.map { it.id.value } shouldBe listOf("open", "recover", "equip")
             val restoreGround = reopen
@@ -152,7 +154,7 @@ class BackpackScreensTest {
             verify(exactly = 1) { runtime.reclaimPlaced(player, ground, wear = true) }
             verify(exactly = 0) { runtime.openManagement(player) }
 
-            click("settings")
+            click("position")
             screen.id shouldBe "backpacks.position"
             screen.exitButton!!.closeDialogBeforeAction shouldBe false
             click("backpack_position_head")
@@ -160,14 +162,103 @@ class BackpackScreensTest {
             restoreGround()
             finishSave(true)
             screen.id shouldBe "backpacks.placed"
-            ids() shouldBe listOf("open", "recover", "settings")
+            ids() shouldBe listOf("open", "recover", "position", "controls")
 
-            click("settings")
+            click("position")
             present = false
             restoreGround()
             screen.id shouldBe "backpacks.equipment"
             verify(exactly = 2) { runtime.openPlacedSettings(player, ground) }
             verify(exactly = 1) { runtime.openManagement(player) }
+        }
+    }
+
+    @Test
+    fun `placed appearance keeps its anchor when reopening and never changes the worn bag`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PlacedStyle")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            val anchor = mockk<BackpackDisplays.Placed>()
+            val replacement = mockk<BackpackDisplays.Placed>()
+            val current = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+            every { runtime.availableDesigns() } returns listOf(BackpackDesign.BEAR, BackpackDesign.CAT)
+            lateinit var screen: PaperDialogScreen
+            lateinit var reopen: () -> Unit
+            val screens = BackpackScreens(runtime) { _, value, restore, _ -> screen = value; reopen = restore }
+            every { runtime.openPlacedSettings(player, anchor) } answers {
+                screens.placed(player, current, anchor, canWear = false)
+                true
+            }
+            every { runtime.changePlacedDesign(player, anchor, BackpackDesign.CAT) } answers {
+                screens.placed(player, current.copy(design = BackpackDesign.CAT), replacement, canWear = false)
+            }
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+
+            screens.placed(player, current, anchor, canWear = false)
+            screen.buttons.single { it.id.value == "appearance" }.label.color()?.value() shouldBe 0xc4a7e7
+            val returnToGround = reopen
+            click("appearance")
+            screen.id shouldBe "backpacks.appearance"
+            screen.exitButton!!.id.value shouldBe "back"
+            screen.exitButton!!.closeDialogBeforeAction shouldBe false
+            click("design_bear")
+            verify(exactly = 0) { runtime.changePlacedDesign(any(), any(), any()) }
+            returnToGround()
+            screen.id shouldBe "backpacks.placed"
+            click("appearance")
+            reopen()
+            click("design_cat")
+            screen.id shouldBe "backpacks.placed"
+            click("open")
+            verify { runtime.openPlacedSettings(player, anchor); runtime.openPlacedContents(player, replacement) }
+            verify(exactly = 1) { runtime.changePlacedDesign(player, anchor, BackpackDesign.CAT) }
+            verify(exactly = 0) { runtime.changeDesign(any(), any()); runtime.openManagement(any()) }
+        }
+    }
+
+    @Test
+    fun `controls and hotkey editor return to the same equipment or placed settings`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PackKeys")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+            val anchor = mockk<BackpackDisplays.Placed>()
+            lateinit var screen: PaperDialogScreen
+            lateinit var leaveEditor: () -> Unit
+            var editorAvailable = true
+            val screens = BackpackScreens(runtime, openHotkeys = { viewer, returnTo ->
+                viewer shouldBe player
+                leaveEditor = returnTo
+                editorAvailable
+            }) { _, value, _, _ -> screen = value }
+            every { runtime.openPlacedSettings(player, anchor) } answers {
+                screens.placed(player, kind, anchor, canWear = true)
+                true
+            }
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+            fun body() = screen.body.joinToString("\n") { PlainTextComponentSerializer.plainText().serialize(it.text) }
+            for (parent in listOf("backpacks.settings", "backpacks.placed")) {
+                if (parent == "backpacks.placed") screens.placed(player, kind, anchor, canWear = true)
+                else {
+                    screens.open(player, BackpackSlots())
+                    click("settings")
+                }
+                click("controls")
+                screen.id shouldBe "backpacks.controls"
+                for (line in listOf("Shift + ПКМ в воздухе", "по верху блока", "С пустой рукой", "в том числе в присяде", "ЛКМ по рюкзаку")) {
+                    body() shouldContain line
+                }
+                body().contains("Shift + ЛКМ") shouldBe false
+                click("hotkey")
+                leaveEditor()
+                screen.id shouldBe "backpacks.controls"
+                screen.exitButton!!.onClick.handle(mockk<PaperDialogClickContext>())
+                screen.id shouldBe parent
+            }
+            click("controls")
+            editorAvailable = false
+            click("hotkey")
+            body() shouldContain "Выбор сочетания сейчас недоступен."
         }
     }
 
@@ -206,6 +297,7 @@ class BackpackScreensTest {
                 HookRegistry.luckPermsHook = hook
                 openEquipment()
                 click("settings")
+                click("position")
                 screen.id shouldBe "backpacks.position"
                 labels() shouldBe listOf("✔ На спине", "Спереди", "На голове", "На верёвке")
                 click("backpack_position_back")
@@ -215,6 +307,7 @@ class BackpackScreensTest {
                 dismissed()
                 openEquipment()
                 click("settings")
+                click("position")
                 screen.buttons shouldBe emptyList()
                 // A direct return to a same-owner ancestor uses Core's refresh path without onDismiss.
                 openEquipment()
@@ -224,6 +317,7 @@ class BackpackScreensTest {
                 verify(exactly = 1) { hook.setMeta(player.uniqueId, "arc-backpack-position", "trail") }
                 BackpackPosition.forPlayer(other) shouldBe BackpackPosition.BACK
                 click("settings")
+                click("position")
                 labels().last() shouldBe "✔ На верёвке"
                 write = CompletableFuture()
                 click("backpack_position_front")

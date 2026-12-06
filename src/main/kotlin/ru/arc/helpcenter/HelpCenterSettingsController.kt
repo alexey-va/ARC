@@ -232,18 +232,57 @@ internal class HelpCenterSettingsController(
         ))
     }
 
+    fun openBackpackHotkeys(player: Player, returnTo: () -> Unit) {
+        navigation.visit(player) { openBackpackHotkeys(player, returnTo) }
+        showDialog(player, PaperDialogScreen(
+            id = "backpacks.controls.hotkeys", title = text("hotkey-action-backpack"),
+            body = listOfNotNull(when {
+                !settings.personalHotkeysEnabled -> PaperDialogBody(text("hotkeys-server-off"), 468)
+                !legacy.personalHotkeysEnabled(player) -> PaperDialogBody(text("hotkeys-paused"), 468)
+                else -> null
+            }),
+            buttons = MenuShortcutGesture.entries.map { gesture ->
+                val current = legacy.shortcut(player, gesture)
+                val name = gestureName(gesture)
+                val label = when (current) {
+                    MenuShortcutAction.BACKPACK -> text("settings-selected-option", "label" to name)
+                    MenuShortcutAction.DISABLED -> text("hotkey-free", "gesture" to name)
+                    else -> text("hotkey-bound", "gesture" to name, "action" to text("shortcut-state-${current.id}"))
+                }
+                val hint = when (current) {
+                    MenuShortcutAction.BACKPACK -> text("backpack-hotkey-remove")
+                    MenuShortcutAction.DISABLED -> text("backpack-hotkey-assign")
+                    else -> text("backpack-hotkey-replace", "action" to text("hotkey-action-${current.id}"))
+                }
+                val next = if (current == MenuShortcutAction.BACKPACK) MenuShortcutAction.DISABLED else MenuShortcutAction.BACKPACK
+                button("backpack_hotkey_${gesture.id}", label, hint.append(Component.newline()).append(gestureInstructions(gesture))) {
+                    if (legacy.shortcut(player, gesture) == current) {
+                        update(player, { legacy.setShortcut(player, gesture, next) }) { openBackpackHotkeys(player, returnTo) }
+                    } else {
+                        openBackpackHotkeys(player, returnTo)
+                    }
+                }
+            },
+            exitButton = button("back", text("settings-back-label")) {
+                navigation.visit(player)
+                returnTo()
+            }, columns = 2,
+        ))
+    }
+
     private fun openShortcut(player: Player, gesture: MenuShortcutGesture, back: () -> Unit) {
         navigation.visit(player) { openShortcut(player, gesture, back) }
         val current = legacy.shortcut(player, gesture)
+        val ownedByBackpack = current == MenuShortcutAction.BACKPACK
         showDialog(player, PaperDialogScreen(
             id = "help.settings.hotkeys.${gesture.id}", title = gestureName(gesture),
-            body = listOf(PaperDialogBody(gestureInstructions(gesture), 468)),
-            buttons = MenuShortcutAction.entries.map { action ->
+            body = listOf(PaperDialogBody(if (ownedByBackpack) text("backpack-hotkey-local") else gestureInstructions(gesture), 468)),
+            buttons = if (ownedByBackpack) emptyList() else MenuShortcutAction.entries.filter { it != MenuShortcutAction.BACKPACK }.map { action ->
                 val name = text("hotkey-action-${action.id}")
                 val label = if (action == current) text("settings-selected-option",
                     "label" to Component.text(plain.serialize(name))) else name
                 button("assign_${action.id}", label) {
-                    if (action == current) openShortcut(player, gesture, back)
+                    if (action == current || legacy.shortcut(player, gesture) == MenuShortcutAction.BACKPACK) openShortcut(player, gesture, back)
                     else update(player, { legacy.setShortcut(player, gesture, action) }) {
                         openShortcut(player, gesture, back)
                     }

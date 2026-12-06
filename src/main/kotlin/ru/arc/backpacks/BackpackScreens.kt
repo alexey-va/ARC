@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.entity.Player
 import ru.arc.gui.ArcMenus
+import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
@@ -16,6 +17,7 @@ import java.util.UUID
 
 internal class BackpackScreens(
     private val runtime: BackpacksRuntime,
+    private val openHotkeys: (Player, () -> Unit) -> Boolean = HelpCenterModule::openBackpackHotkeys,
     private val show: (Player, PaperDialogScreen, () -> Unit, () -> Unit) -> Unit = { player, screen, reopen, dismiss ->
         ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss)
     },
@@ -28,7 +30,7 @@ internal class BackpackScreens(
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD),
             body = listOf(prose("Рюкзак ещё синхронизируется. Повторите через несколько секунд.")),
-            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, positionButton(player)), columns = 2,
+            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, settingsButton(player, null)), columns = 2,
         ), { runtime.openManagement(player) }, {})
     }
 
@@ -48,14 +50,12 @@ internal class BackpackScreens(
                             "Улучшение до ${next.size} ячеек", "Кожа ×${next.leather}  ·  Железные слитки ×${next.iron}",
                         ))
                     }))
-                    if (state.ground == null) add(prose("Чтобы поставить рюкзак, освободите основную руку.\nНажмите Shift + ПКМ по верхней грани блока."))
                 }
                 state.worn != null -> add(prose("Слот рюкзака занят. Снимите предмет, чтобы проверить его."))
                 held != null -> {
                     add(card(held.design.label, listOf(
                         fact("В руке", "Уровень ${held.tier.label}  ·  ${held.tier.size} ячеек", DialogDecoration.FieldIcon.PLAYER),
                     )))
-                    add(prose("Слот рюкзака свободен. Рюкзак можно надеть из руки."))
                 }
                 state.ground == null -> {
                     add(card("Рецепт рюкзака", listOf(
@@ -64,7 +64,7 @@ internal class BackpackScreens(
                     add(prose("Слот рюкзака свободен. Возьмите готовый рюкзак в руку, чтобы надеть."))
                 }
             }
-            if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле.\nShift + ЛКМ по нему откроет настройки."
+            if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле."
                 else "Поставленный ранее рюкзак сохранён. Его можно вернуть в инвентарь."))
         }
         val buttons = buildList {
@@ -74,9 +74,6 @@ internal class BackpackScreens(
                 runtime.openManagement(player)
             })
             if (state.worn == null && held != null) add(button("equip", "Надеть из руки", color = GREEN) { runtime.equip(player) })
-            if (worn != null && runtime.availableDesigns().any { it != worn.design }) {
-                add(button("appearance", "Внешний вид ›", color = VIOLET) { openDesigns(player, worn.design) })
-            }
             if (worn != null && next != null) add(button("upgrade", "Улучшить до ${next.size} ячеек",
                 "Будут израсходованы кожа ×${next.leather} и железные слитки ×${next.iron}.", color = VIOLET) {
                 runtime.upgrade(player, worn.tier)
@@ -87,7 +84,7 @@ internal class BackpackScreens(
                 runtime.take(player, ground = true)
                 runtime.openManagement(player)
             })
-            add(positionButton(player))
+            add(settingsButton(player, worn?.design))
         }
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD), body = body, buttons = buttons, columns = 2,
@@ -99,6 +96,7 @@ internal class BackpackScreens(
         val details = card(kind.design.label, listOf(
             fact("Уровень ${kind.tier.label}", "${kind.tier.size} ячеек", DialogDecoration.FieldIcon.RANK),
         ))
+        val reopen = { if (!runtime.openPlacedSettings(player, anchor)) reopenEquipment(player) }
         val actions = buildList {
             add(button("open", "Открыть рюкзак ›", close = true) { runtime.openPlacedContents(player, anchor) })
             add(button("recover", "Забрать в инвентарь", "Рюкзак займёт одну свободную ячейку.", close = true) {
@@ -107,21 +105,71 @@ internal class BackpackScreens(
             if (canWear) add(button("equip", "Надеть", color = GREEN, close = true) {
                 runtime.reclaimPlaced(player, anchor, wear = true)
             })
+            appearanceButton(player, kind.design) { runtime.changePlacedDesign(player, anchor, it) }?.let(::add)
             add(positionButton(player))
+            add(controlsButton(player, reopen))
         }
         show(player, PaperDialogScreen(
             id = "backpacks.placed", title = text("Рюкзак на земле", GOLD), body = listOf(details),
             buttons = actions, columns = 2,
-        ), {
-            if (!runtime.openPlacedSettings(player, anchor)) reopenEquipment(player)
-        }, {})
+        ), reopen, {})
     }
 
     private fun reopenEquipment(player: Player) {
         if (!runtime.openManagement(player)) ArcMenus.closeDialog(player)
     }
 
-    private fun openDesigns(player: Player, current: BackpackDesign) {
+    private fun settingsButton(player: Player, worn: BackpackDesign?) =
+        button("settings", "Настройки ›") { openSettings(player, worn) }
+
+    private fun openSettings(player: Player, worn: BackpackDesign?) {
+        val reopen = { openSettings(player, worn) }
+        val actions = buildList {
+            if (worn != null) appearanceButton(player, worn) { runtime.changeDesign(player, it) }?.let(::add)
+            add(positionButton(player))
+            add(controlsButton(player, reopen))
+        }
+        show(player, PaperDialogScreen(
+            id = "backpacks.settings", title = text("Настройки рюкзака", GOLD), buttons = actions,
+            columns = 2, exitButton = back { reopenEquipment(player) },
+        ), reopen, {})
+    }
+
+    private fun controlsButton(player: Player, parent: () -> Unit) =
+        button("controls", "Управление ›") { openControls(player, parent) }
+
+    private fun openControls(player: Player, parent: () -> Unit, unavailable: Boolean = false) {
+        val reopen = { openControls(player, parent) }
+        val hints = Component.join(JoinConfiguration.newlines(), listOf(
+            text("С рюкзаком в руке", GOLD),
+            backpackGesture("ПКМ в воздухе", "— снаряжение"),
+            backpackGesture("Shift + ПКМ в воздухе", "— открыть вещи"),
+            Component.empty(),
+            text("На земле", GOLD),
+            backpackGesture("Shift + ПКМ по верху блока", "— поставить рюкзак из руки"),
+            text("С пустой рукой ставится надетый рюкзак."),
+            backpackGesture("ПКМ по рюкзаку", "— открыть вещи, в том числе в присяде"),
+            backpackGesture("ЛКМ по рюкзаку", "— настройки"),
+        ))
+        val body = buildList {
+            add(if (ArcMenus.dialogDecoration == null) PaperDialogBody(hints, WIDTH)
+                else DialogTables.filledBody(listOf(listOf(hints)), null, WIDTH, listOf(1), DialogTables.PanelSkin.COCOA))
+            if (unavailable) add(PaperDialogBody(text("Выбор сочетания сейчас недоступен.", RED), WIDTH))
+        }
+        show(player, PaperDialogScreen(
+            id = "backpacks.controls", title = text("Управление рюкзаком", GOLD), body = body,
+            buttons = listOf(button("hotkey", "Сочетание для надетого рюкзака ›", color = VIOLET) {
+                if (!openHotkeys(player, reopen)) openControls(player, parent, unavailable = true)
+            }), columns = 1, exitButton = back(parent),
+        ), reopen, {})
+    }
+
+    private fun appearanceButton(player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit): PaperDialogButton? {
+        if (runtime.availableDesigns().none { it != current }) return null
+        return button("appearance", "Внешний вид ›", color = VIOLET) { openDesigns(player, current, change) }
+    }
+
+    private fun openDesigns(player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit) {
         val name = text(current.label, GOLD)
         val model = ArcMenus.dialogDecoration?.headingBody(name, 242, DialogDecoration.HeadingStyle.DIAMOND)
             ?: PaperDialogBody(name, 242)
@@ -130,14 +178,14 @@ internal class BackpackScreens(
             body = listOf(model, prose("После смены модели вещи и вместимость сохранятся.")),
             buttons = runtime.availableDesigns().map { design ->
                 choice("design_${design.id}", design.label, design == current) {
-                    if (design == current) openDesigns(player, current) else runtime.changeDesign(player, design)
+                    if (design == current) openDesigns(player, current, change) else change(design)
                 }
             }, columns = 2, exitButton = back(),
-        ), { openDesigns(player, current) }, {})
+        ), { openDesigns(player, current, change) }, {})
     }
 
     private fun positionButton(player: Player) =
-        button("settings", "Положение рюкзака ›", "Выберите, как носить рюкзак.") { openPosition(player) }
+        button("position", "Положение рюкзака ›", "Выберите, как носить рюкзак.") { openPosition(player) }
 
     private fun openPosition(player: Player, failed: Boolean = false) {
         val pending = positionSaves[player.uniqueId]
@@ -189,7 +237,7 @@ internal class BackpackScreens(
         return field to text(value, WHITE)
     }
 
-    private fun back() = button("back", "‹ Назад", "Вернуться к рюкзаку.") {}
+    private fun back(action: () -> Unit = {}) = button("back", "‹ Назад", "Вернуться к рюкзаку.", action = action)
     private fun prose(value: String) = PaperDialogBody(text(value), WIDTH)
     private fun choice(id: String, label: String, selected: Boolean, action: () -> Unit) =
         button(id, if (selected) "✔ $label" else label, color = if (selected) GREEN else WHITE, action = action)

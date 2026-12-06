@@ -121,21 +121,30 @@ class HelpCenterConfig(private val config: Config) {
         fun load(dataPath: Path): HelpCenterConfig {
             val source = ConfigManager.ofModule(dataPath, RESOURCE)
             source.mergeMissingFromBundled("modules/$RESOURCE")
-            refreshBackpackGuideDefaults(source)
+            refreshGuideDefaults(source)
             return HelpCenterConfig(source)
         }
 
-        private fun refreshBackpackGuideDefaults(config: Config) {
+        private fun refreshGuideDefaults(config: Config) {
             val defaults = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
             var changed = false
-            fun replaceDefault(field: String, replacement: String, vararg previous: String) {
-                val path = "guides.backpack.$field"
+            fun replaceDefault(path: String, replacement: String, vararg previous: String) {
                 if (config.string(path) !in previous) return
                 config.setString(path, replacement)
                 changed = true
             }
-            replaceDefault("description", defaults.description, "Надеть рюкзак и открыть его содержимое.")
-            replaceDefault("body", defaults.body,
+            replaceDefault("guides.backpack.description", defaults.description, "Надеть рюкзак и открыть его содержимое.")
+            replaceDefault("guides.backpack.body", defaults.body,
+                """
+                На верстаке положите сундук в центр, нить над ним и семь кож в остальные ячейки. Возьмите рюкзак в основную руку и нажмите ПКМ в воздухе, чтобы открыть меню снаряжения. Оно также доступно по /arc backpack.
+
+                Shift + ЛКМ в воздухе открывает сначала рюкзак в основной руке, а если там его нет — надетый. С рюкзаком в руке работает и Shift + ПКМ.
+
+                Чтобы поставить рюкзак, нажмите Shift + ПКМ по верхней грани блока. С рюкзаком в руке поставится он, с пустой рукой — надетый.
+                ПКМ по рюкзаку откроет его содержимое. Shift + ПКМ наденет его, если слот свободен. Shift + ЛКМ откроет настройки, где можно забрать рюкзак в инвентарь.
+
+                В /arc backpack можно сменить внешний вид, положение и увеличить вместимость с 9 до 18 или 27 ячеек. Для надетого рюкзака можно назначить сочетание в «Горячих клавишах».
+                """.trimIndent(),
                 "Откройте «Мой профиль» → «Рюкзак» или введите /arc backpack. Здесь можно надеть или снять рюкзак.\n\n" +
                     "Чтобы открывать надетый рюкзак прямо во время игры, назначьте ему сочетание в разделе «Горячие клавиши».",
                 "На верстаке положите сундук в центр, нить над ним и семь кож в остальные ячейки. " +
@@ -144,9 +153,31 @@ class HelpCenterConfig(private val config: Config) {
                     "В меню рюкзака откройте «Положение рюкзака», чтобы выбрать способ носки. " +
                     "Для открытия можно назначить сочетание в разделе «Горячие клавиши».",
             )
-            replaceDefault("keywords", defaults.keywords,
+            replaceDefault("guides.backpack.keywords", defaults.keywords,
                 "рюкзак сумка надеть снять открыть вещи вместимость backpack",
                 "рюкзак сумка рецепт крафт надеть снять открыть поставить вещи вместимость backpack",
+            )
+            replaceDefault("guides.drawers.body", HelpCenterGuideCatalog.byId.getValue("drawers").defaults.body,
+                """
+                <color:#85dfc4>ПКМ</color> — положить стопку из руки. <color:#85dfc4>Двойной ПКМ</color> — все такие предметы.
+                <color:#85dfc4>ПКМ пустой рукой</color> — узнать количество и вместимость.
+                <color:#85dfc4>ЛКМ</color> — взять один предмет, <color:#85dfc4>в присяде</color> — стопку. Остаток выпадет у ног, если места мало.
+                <color:#85dfc4>СКМ</color> по значку выбирает предмет из инвентаря, по корпусу — такую же бочку.
+
+                <color:#85dfc4>ПКМ бочкой</color> по грани бочки или контроллера ставит её вплотную.
+                В выживании держите <color:#85dfc4>ЛКМ</color>, чтобы сломать бочку. Первый удар по фасаду берёт предмет, при поломке остальное выпадает. В творческом ломайте сбоку.
+                """.trimIndent(),
+            )
+            replaceDefault("guides.drawer-controller.body", HelpCenterGuideCatalog.byId.getValue("drawer-controller").defaults.body,
+                """
+                Рецепт — <color:#f4bd6a>плавильная печь + редстоуновый компаратор + медный слиток</color>.
+                Соедините контроллер и бочки грань к грани. Радиус — <color:#f4bd6a>12 шагов</color> по цепочке в загруженных чанках.
+
+                Положите в отделения образцы для сортировки.
+                <color:#85dfc4>ПКМ</color> по фасаду — разложить стопку из руки.
+                <color:#85dfc4>Двойной ПКМ</color> — разложить всё подходящее из инвентаря.
+                Для загрузки направьте воронку в контроллер, для выгрузки поставьте её под бочкой.
+                """.trimIndent(),
             )
             if (changed) config.saveStrict()
         }
@@ -176,6 +207,10 @@ class HelpCenterConfig(private val config: Config) {
             "hotkey-action-main" to "<#ffffff>Открыть главное меню",
             "hotkey-action-mount" to "<#ffffff>Призвать любимого маунта",
             "hotkey-action-backpack" to "<#ffffff>Открыть надетый рюкзак",
+            "backpack-hotkey-assign" to "<#e8dfd2>Назначить это сочетание рюкзаку.",
+            "backpack-hotkey-remove" to "<#e8dfd2>Освободить это сочетание.",
+            "backpack-hotkey-replace" to "<#e8dfd2>Заменить действие «<action>» на открытие рюкзака.",
+            "backpack-hotkey-local" to "<#e8dfd2>Это сочетание открывает рюкзак. Оно меняется в разделе «Управление» в настройках рюкзака.",
             "hotkey-action-travel" to "<#ffffff>Открыть телепортацию и дома",
             "hotkey-action-profile" to "<#ffffff>Открыть мой профиль",
             "hotkey-action-players" to "<#ffffff>Найти игрока",

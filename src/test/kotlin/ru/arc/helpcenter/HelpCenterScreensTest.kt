@@ -340,12 +340,22 @@ class HelpCenterScreensTest {
         backpackBody.any { it in 0x106000..0x107834 } shouldBe true
         (0x10A000 in backpackBody && 0x10A001 in backpackBody) shouldBe true
         click("settings")
+        screen.id shouldBe "backpacks.settings"
+        screens["backpack-settings"] = screen
+        click("position")
         screen.id shouldBe "backpacks.position"
         screens["backpack-position"] = screen
         open(HelpCenterPage.MY)
         click("now_backpack")
+        click("settings")
         click("appearance")
         screens["backpack-appearance"] = screen
+        open(HelpCenterPage.MY)
+        click("now_backpack")
+        click("settings")
+        click("controls")
+        screen.id shouldBe "backpacks.controls"
+        screens["backpack-controls"] = screen
         val placedKind = BackpackKind(BackpackDesign.PUMPKIN, BackpackTier.TWO)
         val placedAnchor = mockk<BackpackDisplays.Placed>()
         val groundOnly = BackpackSlots(ground = ItemStack(Material.PAPER))
@@ -362,6 +372,9 @@ class HelpCenterScreensTest {
         click("placed_settings")
         screen.id shouldBe "backpacks.placed"
         screens["backpack-placed"] = screen
+        click("appearance")
+        screens["backpack-placed-appearance"] = screen
+        plain(screen.buttons.single { it.id.value == "design_pumpkin" }.label) shouldBe "✔ Тыква со сладостями"
         backpackScreens.placed(player, placedKind, placedAnchor, canWear = false)
         screens["backpack-placed-occupied"] = screen
         open(HelpCenterPage.SETTINGS)
@@ -436,7 +449,14 @@ class HelpCenterScreensTest {
         click("now_backpack")
         screens["backpack-equipped-plain"] = screen
         click("settings")
+        screens["backpack-settings-plain"] = screen
+        click("position")
         screens["backpack-position-plain"] = screen
+        open(HelpCenterPage.NOW)
+        click("now_backpack")
+        click("settings")
+        click("controls")
+        screens["backpack-controls-plain"] = screen
         backpackScreens.placed(player, placedKind, placedAnchor, canWear = true)
         screens["backpack-placed-plain"] = screen
         val pendingPlainProfile = CompletableFuture<HelpCenterProfile>()
@@ -460,6 +480,7 @@ class HelpCenterScreensTest {
         screens["diagnostic-plain"] = screen
         for ((decorated, fallback) in listOf("root" to "root-plain", "profile" to "profile-plain", "commands" to "commands-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
+            "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
             "backpack-placed" to "backpack-placed-plain")) {
             screens.getValue(fallback).buttons.map { it.id to it.width } shouldBe
                 screens.getValue(decorated).buttons.map { it.id to it.width }
@@ -871,10 +892,15 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "семь кож", "Shift + ЛКМ", "Shift + ПКМ", "27 ячеек", "/arc backpack").forEach {
+            listOf("сундук в центр", "семь кож", "Shift + ПКМ", "даже в присяде", "ЛКМ открывает настройки",
+                "сменить внешний вид", "выбор сочетания", "«Настройки» → «Управление»", "27 ячеек", "/arc backpack").forEach {
                 assertTrue(body().contains(it), it)
             }
-            assertTrue(screen.buttons.any { it.id.value == "command_backpack" })
+            assertFalse(body().contains("Shift + ЛКМ"))
+            val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+            assertTrue(parts.any { it.color()?.value() == 0x85dfc4 && plain(it).startsWith("Shift + ПКМ") })
+            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "семь кож" })
+            assertEquals(listOf("command_backpack"), screen.buttons.map { it.id.value })
             assertTrue(executed.isEmpty())
             click("back")
             assertEquals(query, screen.inputs.single().initial)
@@ -903,7 +929,9 @@ class HelpCenterScreensTest {
             assertTrue(screen.buttons.any { it.id.value == result }, query)
             click(result)
             assertEquals("help.guide.$topic", screen.id)
-            assertFalse(body().contains("<#"), topic)
+            assertFalse(body().contains("<color:"), topic)
+            if (topic == "drawers") assertTrue(body().contains("ломает бочку с любой грани"))
+            if (topic == "drawer-controller") assertTrue(body().contains("только вы видите контур"))
             val (label, color) = accents.getValue(topic)
             val components = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(components.any { it.color()?.value() == color && plain(it).contains(label) }, topic)
@@ -1305,17 +1333,18 @@ class HelpCenterScreensTest {
         val instructions = GsonComponentSerializer.gson().serialize(screen.body.single().text)
         assertTrue(instructions.contains("\"keybind\":\"key.sneak\""))
         assertTrue(instructions.contains("\"keybind\":\"key.hotbar.9\""))
-        assertEquals(MenuShortcutAction.entries.map { "assign_${it.id}" }, screen.buttons.map { it.id.value })
-        click("assign_backpack")
-        assertTrue(plain(screen.buttons.single { it.id.value == "assign_backpack" }.label).contains("выбрано"))
+        assertEquals(MenuShortcutAction.entries.filter { it != MenuShortcutAction.BACKPACK }.map { "assign_${it.id}" },
+            screen.buttons.map { it.id.value })
+        click("assign_mount")
+        assertTrue(plain(screen.buttons.single { it.id.value == "assign_mount" }.label).contains("выбрано"))
         click("back")
-        assertTrue(plain(screen.buttons.single { it.id.value == "hotkey_slot_9" }.label).contains("рюкзак"))
+        assertEquals(MenuShortcutAction.MOUNT, saved[MenuShortcutGesture.SNEAK_SLOT_9])
         click("hotkeys_toggle")
         assertFalse(enabled)
         assertTrue(body().contains("приостановлены"))
         click("hotkeys_toggle")
         assertTrue(enabled)
-        assertEquals(MenuShortcutAction.BACKPACK, saved[MenuShortcutGesture.SNEAK_SLOT_9])
+        assertEquals(MenuShortcutAction.MOUNT, saved[MenuShortcutGesture.SNEAK_SLOT_9])
         click("hotkey_slot_9")
         click("assign_disabled")
         click("back")
@@ -1328,6 +1357,38 @@ class HelpCenterScreensTest {
         click("back")
         assertEquals("help.settings.section.controls", screen.id)
         assertEquals(HelpCenterPage.HOTKEYS, HelpCenterPage.from("hotkeys"))
+    }
+
+    @Test
+    fun `backpack settings edit existing bindings and return to owner`() {
+        val saved = mutableMapOf(
+            MenuShortcutGesture.SNEAK_SLOT_4 to MenuShortcutAction.BACKPACK,
+            MenuShortcutGesture.SNEAK_SLOT_5 to MenuShortcutAction.TRAVEL,
+        )
+        every { legacy.shortcut(player, any()) } answers {
+            val gesture = secondArg<MenuShortcutGesture>()
+            saved[gesture] ?: gesture.action(null)
+        }
+        every { legacy.setShortcut(player, any(), any()) } answers {
+            saved[secondArg()] = thirdArg()
+            CompletableFuture.completedFuture(true)
+        }
+        var returned = false
+        controller.openBackpackHotkeys(player) { returned = true }
+        assertEquals("backpacks.controls.hotkeys", screen.id)
+        assertTrue(plain(screen.buttons.single { it.id.value == "backpack_hotkey_slot_4" }.label).contains("выбрано"))
+        assertTrue(plain(screen.buttons.single { it.id.value == "backpack_hotkey_slot_5" }.tooltip).contains("Заменить"))
+        click("backpack_hotkey_slot_9")
+        assertEquals(MenuShortcutAction.BACKPACK, saved[MenuShortcutGesture.SNEAK_SLOT_9])
+        click("backpack_hotkey_slot_4")
+        assertEquals(MenuShortcutAction.DISABLED, saved[MenuShortcutGesture.SNEAK_SLOT_4])
+        assertEquals(MenuShortcutAction.TRAVEL, saved[MenuShortcutGesture.SNEAK_SLOT_5])
+        click("back")
+        assertTrue(returned)
+        open(HelpCenterPage.HOTKEYS)
+        click("hotkey_slot_9")
+        assertTrue(body().contains("в настройках рюкзака"))
+        assertTrue(screen.buttons.isEmpty())
     }
 
     @Test

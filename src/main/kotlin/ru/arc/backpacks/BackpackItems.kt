@@ -3,6 +3,7 @@ package ru.arc.backpacks
 import dev.lone.itemsadder.api.CustomStack
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -26,6 +27,10 @@ internal enum class BackpackTier(val label: String, val size: Int, val leather: 
 }
 
 internal data class BackpackKind(val design: BackpackDesign, val tier: BackpackTier)
+
+internal fun backpackGesture(keys: String, action: String): Component =
+    Component.text(keys, TextColor.color(0x85dfc4)).append(Component.text(" $action", TextColor.color(0xe8dfd2)))
+        .decoration(TextDecoration.ITALIC, false)
 
 /** Only the functional copy has these tags. A model or cosmetic with the same ItemsAdder ID stays cosmetic. */
 internal class BackpackItems(
@@ -56,9 +61,9 @@ internal class BackpackItems(
                     .append(Component.text("${kind.tier.size} ячеек", NamedTextColor.AQUA))
                     .decoration(TextDecoration.ITALIC, false),
                 Component.empty().decoration(TextDecoration.ITALIC, false),
-                Component.text("ПКМ в воздухе — снаряжение", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("Shift + ПКМ по земле — поставить", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                backpackGesture("ПКМ", "в воздухе — снаряжение"),
+                OPEN_HELD,
+                backpackGesture("Shift + ПКМ", "по верху блока — поставить"),
             ))
         })
         check(item.editPersistentDataContainer { data ->
@@ -71,6 +76,18 @@ internal class BackpackItems(
     fun name(kind: BackpackKind): Component =
         Component.text("Рюкзак ${kind.tier.label} · ${kind.design.label}", NamedTextColor.WHITE)
             .decoration(TextDecoration.ITALIC, false)
+
+    fun refreshControls(stack: ItemStack): Boolean {
+        if (kind(stack) == null) return false
+        val meta = stack.itemMeta ?: return false
+        val lore = meta.lore() ?: return false
+        val index = lore.indexOf(LEGACY_OPEN_HELD)
+        if (index < 0) return false
+        val updated = lore.toMutableList()
+        updated[index] = OPEN_HELD
+        meta.lore(updated)
+        return stack.setItemMeta(meta)
+    }
 
     fun contents(item: ItemStack, kind: BackpackKind): Array<ItemStack?> {
         val data = item.persistentDataContainer
@@ -102,6 +119,9 @@ internal class BackpackItems(
     }
 
     companion object {
+        private val LEGACY_OPEN_HELD = Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY)
+            .decoration(TextDecoration.ITALIC, false)
+        private val OPEN_HELD = backpackGesture("Shift + ПКМ", "в воздухе — открыть")
         private val DESIGN = NamespacedKey("arc", "wearable_backpack_design")
         private val TIER = NamespacedKey("arc", "wearable_backpack_tier")
         private val CONTENTS = NamespacedKey("arc", "wearable_backpack_contents_v1")

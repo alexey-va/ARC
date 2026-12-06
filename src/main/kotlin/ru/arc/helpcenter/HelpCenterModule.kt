@@ -65,6 +65,12 @@ object HelpCenterModule : PluginModule {
             .isSuccess
     }
 
+    internal fun openBackpackHotkeys(player: Player, returnTo: () -> Unit): Boolean {
+        val current = controller ?: return false
+        current.openBackpackHotkeys(player, returnTo)
+        return true
+    }
+
     private fun start(configured: HelpCenterSettings) {
         val settings = if (ARC.instance.runtimeProfile == ArcRuntimeProfile.FULL) configured
             else configured.copy(personalHotkeysEnabled = false)

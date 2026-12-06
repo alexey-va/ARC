@@ -349,6 +349,8 @@ internal class HelpCenterController(
         dungeons.openGuide(player, returnTo)
     }
 
+    internal fun openBackpackHotkeys(player: Player, returnTo: () -> Unit) = personalSettings.openBackpackHotkeys(player, returnTo)
+
     private fun openNow(player: Player) {
         val token = markNavigation(player) { openNow(player) }
         present(
