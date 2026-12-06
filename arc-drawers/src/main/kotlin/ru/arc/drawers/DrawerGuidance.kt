@@ -4,7 +4,6 @@ import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
-import org.bukkit.attribute.Attribute
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.type.Barrel
@@ -19,36 +18,35 @@ import org.bukkit.plugin.Plugin
 internal class DrawerGuidance(
     plugin: Plugin,
     private val store: DrawerStore,
-    private val visuals: DrawerFocusVisuals,
+    private val visuals: DrawerGuideVisuals,
 ) : Listener {
-    data class Target(val block: Block, val front: BlockFace, val drawer: Drawer, val slot: Int)
-
     private val clicksKey = NamespacedKey(plugin, "guide_clicks")
 
-    fun target(player: Player, nearbyOnly: Boolean = false): Target? {
+    private fun target(player: Player): Pair<Block, BlockFace>? {
         if (player.isDead || player.gameMode == GameMode.SPECTATOR) return null
-        val reach = player.getAttribute(Attribute.BLOCK_INTERACTION_RANGE)?.value ?: return null
+        val reach = player.drawerReach()
         val eye = player.eyeLocation
-        if (reach <= 0.0 || (nearbyOnly && !store.hasDrawersNear(eye, reach))) return null
+        if (reach <= 0.0 || !store.hasDrawersNear(eye, reach)) return null
         val hit = eye.world.rayTraceBlocks(eye, eye.direction, reach, FluidCollisionMode.NEVER) ?: return null
         val block = hit.hitBlock ?: return null
         if (block.type != Material.BARREL) return null
         val front = (block.blockData as Barrel).facing
         if (front != hit.hitBlockFace || front.modY != 0) return null
-        val drawer = store.find(block)?.drawer ?: return null
-        return Target(block, front, drawer, slotAt(block, front, hit.hitPosition, drawer.layout))
+        if (store.find(block)?.drawer == null) return null
+        return block to front
     }
 
     fun refresh(player: Player) {
-        val target = target(player, nearbyOnly = true) ?: return visuals.clear(player.uniqueId)
-        visuals.show(player.uniqueId, target.block, target.front, target.drawer.layout, target.slot, clicks(player) < GUIDE_CLICKS)
+        val target = if (clicks(player) < GUIDE_CLICKS) target(player) else null
+        val (block, front) = target ?: return visuals.clear(player.uniqueId)
+        visuals.show(player.uniqueId, block, front)
     }
 
     fun recordClick(player: Player) {
         val next = clicks(player) + 1
         if (next > GUIDE_CLICKS) return
         player.persistentDataContainer.set(clicksKey, PersistentDataType.INTEGER, next)
-        if (next == GUIDE_CLICKS) refresh(player)
+        if (next == GUIDE_CLICKS) visuals.clear(player.uniqueId)
     }
 
     @EventHandler

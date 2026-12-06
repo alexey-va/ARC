@@ -62,12 +62,16 @@ internal class DrawerGameplay(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun pick(event: PlayerPickBlockEvent) {
         if (event.block.type != Material.BARREL || event.player.gameMode == GameMode.SPECTATOR) return
-        val target = guidance.target(event.player) ?: return
-        if (target.block != event.block) return
+        val drawer = store.find(event.block)?.drawer ?: return
         guidance.recordClick(event.player)
         clicks.remove(event.player.uniqueId)
-        val sample = target.drawer.slots[target.slot].sample
-        if (sample == null) event.isCancelled = true else pickDrawerSample(event, sample.item)
+        val sample = drawer.itemUnderCrosshair(event.player, event.block)
+        if (sample != null) {
+            pickDrawerItem(event, sample)
+        } else {
+            val type = DrawerItem.forLayout(drawer.layout)
+            pickDrawerItem(event, items.create(type)) { items.identify(it) == type }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

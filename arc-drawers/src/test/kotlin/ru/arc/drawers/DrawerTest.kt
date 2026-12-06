@@ -7,7 +7,9 @@ import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.block.BlockFace
 import org.bukkit.inventory.ItemStack
+import org.bukkit.util.Vector
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class DrawerTest : FunSpec({
@@ -85,13 +87,13 @@ class DrawerTest : FunSpec({
             player.inventory.setItem(0, ItemStack.of(Material.BARREL))
             player.inventory.setItem(1, ItemStack.of(Material.STONE, 32))
             val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), false, 0, 0)
-            pickDrawerSample(pick, sample)
+            pickDrawerItem(pick, sample)
             pick.isCancelled shouldBe true
             player.inventory.getItem(0)?.type shouldBe Material.BARREL
 
             player.inventory.setItem(10, sample.asQuantity(4))
             val matchingPick = PlayerPickBlockEvent(player, pick.block, false, 0, 0)
-            pickDrawerSample(matchingPick, sample)
+            pickDrawerItem(matchingPick, sample)
             matchingPick.isCancelled shouldBe false
             matchingPick.sourceSlot shouldBe 10
             matchingPick.targetSlot shouldBe 2
@@ -108,11 +110,71 @@ class DrawerTest : FunSpec({
             player.inventory.setItem(0, displaced)
             val sample = ItemStack.of(Material.STONE)
             val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), false, 0, -1)
-            pickDrawerSample(pick, sample)
+            pickDrawerItem(pick, sample)
             pick.isCancelled shouldBe true
             player.inventory.heldItemSlot shouldBe 0
             player.inventory.getItem(0) shouldBe sample
             player.inventory.getItem(1) shouldBe displaced
+        }
+    }
+
+    test("middle pick distinguishes the displayed icon from the panel at an angle on every facing") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val block = paper.addSimpleWorld("drawer-icon").getBlockAt(8, 64, -3)
+            val sample = ItemStack.of(Material.DIAMOND)
+            val drawer = Drawer(DrawerLayout.FOUR).insert(1, sample, 1)!!.drawer
+            val iconX = drawer.layout.slotCenterX(1).toDouble()
+            val iconY = drawer.iconCenterY(1).toDouble()
+            for (front in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) {
+                fun hit(x: Double, y: Double) = Vector(
+                    block.x + 0.5 + front.modX * 0.5 + front.modZ * x,
+                    block.y + y,
+                    block.z + 0.5 + front.modZ * 0.5 - front.modX * x,
+                )
+                val straight = front.direction.multiply(-1)
+                val diagonal = straight.clone().add(Vector(front.modZ, 0, -front.modX))
+                drawer.itemAtFront(block, front, hit(iconX, iconY), straight) shouldBe sample
+                drawer.itemAtFront(block, front, hit(iconX + 0.19, iconY), diagonal) shouldBe sample
+                drawer.itemAtFront(block, front, hit(iconX + 0.19, iconY), straight) shouldBe null
+                drawer.itemAtFront(block, front, hit(iconX, iconY - 0.19), straight) shouldBe null
+                drawer.itemAtFront(block, front, hit(-iconX, iconY), straight) shouldBe null
+            }
+        }
+    }
+
+    test("middle pick of the body selects or creates a drawer of the same layout") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("drawer-body")
+            val player = paper.addPlayer("DrawerBody")
+            val items = DrawerItems(paper.createSimplePlugin("ArcDrawers"))
+            val block = world.getBlockAt(0, 64, 0)
+            val type = DrawerItem.FOUR
+            val wanted = items.create(type)
+            player.inventory.setItem(0, ItemStack.of(Material.BARREL))
+            player.inventory.setItem(1, items.create(DrawerItem.ONE))
+
+            val missing = PlayerPickBlockEvent(player, block, false, 0, 0)
+            pickDrawerItem(missing, wanted) { items.identify(it) == type }
+            missing.isCancelled shouldBe true
+            player.inventory.getItem(2) shouldBe null
+
+            player.inventory.setItem(10, wanted.asQuantity(2).apply {
+                editMeta { it.displayName(Component.text("Мой шкаф")) }
+            })
+            val survival = PlayerPickBlockEvent(player, block, false, 0, 0)
+            pickDrawerItem(survival, wanted) { items.identify(it) == type }
+            survival.isCancelled shouldBe false
+            survival.sourceSlot shouldBe 10
+            survival.targetSlot shouldBe 2
+
+            player.gameMode = GameMode.CREATIVE
+            player.inventory.setItem(10, null)
+            val creative = PlayerPickBlockEvent(player, block, false, 0, 0)
+            pickDrawerItem(creative, wanted) { items.identify(it) == type }
+            creative.isCancelled shouldBe true
+            player.inventory.heldItemSlot shouldBe 2
+            items.identify(player.inventory.getItem(2)) shouldBe type
+            player.inventory.getItem(2)?.amount shouldBe 1
         }
     }
 })

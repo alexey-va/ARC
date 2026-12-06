@@ -109,17 +109,16 @@ internal class DrawerVisuals(
                 val after = drawer.slots[i]
                 val item = after.sample?.item
                 // Center the contents in the usable opening between the rim and the middle divider.
-                val x = layout.slotCenterX(i) * 0.90625f
-                val y = 0.5f + (layout.slotCenterY(i) - 0.5f) * 0.90625f
+                val x = layout.slotCenterX(i)
+                val y = layout.slotCenterY(i)
                 val large = layout == DrawerLayout.ONE
                 if (before?.sample?.item != item || item != null && old?.showCounts != drawer.showCounts) {
                     if (item == null) {
                         parts.remove("item-$i")
                     } else {
-                        val size = if (large) 0.49f else 0.30f
-                        val offset = if (!drawer.showCounts) 0f else if (large) 0.09f else 0.055f
+                        val size = layout.iconSize
                         // Undo the ItemDisplay renderer's native half-turn to show the authored GUI face.
-                        val icon = pose(x, y + offset, 0.050f, size, size, 0.028f, Quaternionf(0f, 1f, 0f, 0f))
+                        val icon = pose(x, drawer.iconCenterY(i), DRAWER_ICON_DEPTH, size, size, 0.028f, Quaternionf(0f, 1f, 0f, 0f))
                         parts["item-$i"] = ScenePart.Item("item-$i", icon, style, item, ItemDisplay.ItemDisplayTransform.GUI)
                     }
                     changed = true

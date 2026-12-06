@@ -54,7 +54,7 @@ class ArcDrawersPlugin : JavaPlugin() {
         val items = lifecycle.own(DrawerItems(this))
         items.register()
         val discovery = DrawerDiscovery(store, visuals, work, controllers)
-        val guidance = DrawerGuidance(this, store, DrawerFocusVisuals(displays))
+        val guidance = DrawerGuidance(this, store, DrawerGuideVisuals(displays))
         server.pluginManager.registerEvents(discovery, this)
         server.pluginManager.registerEvents(guidance, this)
         server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, DrawerPlacement(this)), this)
