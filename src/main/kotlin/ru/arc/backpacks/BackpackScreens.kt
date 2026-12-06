@@ -28,9 +28,7 @@ internal class BackpackScreens(
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD),
             body = listOf(prose("Рюкзак ещё синхронизируется. Повторите через несколько секунд.")),
-            buttons = listOf(button("retry", "Повторить") {
-                if (!runtime.openManagement(player)) ArcMenus.closeDialog(player)
-            }, positionButton(player)), columns = 2,
+            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, positionButton(player)), columns = 2,
         ), { runtime.openManagement(player) }, {})
     }
 
@@ -66,7 +64,7 @@ internal class BackpackScreens(
                     add(prose("Слот рюкзака свободен. Возьмите готовый рюкзак в руку, чтобы надеть."))
                 }
             }
-            if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле. Подойдите к нему, чтобы забрать."
+            if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле.\nShift + ЛКМ по нему откроет настройки."
                 else "Поставленный ранее рюкзак сохранён. Его можно вернуть в инвентарь."))
         }
         val buttons = buildList {
@@ -83,7 +81,9 @@ internal class BackpackScreens(
                 "Будут израсходованы кожа ×${next.leather} и железные слитки ×${next.iron}.", color = VIOLET) {
                 runtime.upgrade(player, worn.tier)
             })
-            if (state.ground != null) add(button("recover", if (placed) "Забрать с земли" else "Вернуть в инвентарь") {
+            if (placed) add(button("placed_settings", "Настройки рюкзака на земле ›") {
+                if (!runtime.openCurrentPlacedSettings(player)) reopenEquipment(player)
+            }) else if (state.ground != null) add(button("recover", "Вернуть в инвентарь") {
                 runtime.take(player, ground = true)
                 runtime.openManagement(player)
             })
@@ -92,6 +92,33 @@ internal class BackpackScreens(
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD), body = body, buttons = buttons, columns = 2,
         ), { runtime.openManagement(player) }, {})
+    }
+
+    fun placed(player: Player, kind: BackpackKind, anchor: BackpackDisplays.Placed, canWear: Boolean) {
+        positionSaves[player.uniqueId]?.onResult = null
+        val details = card(kind.design.label, listOf(
+            fact("Уровень ${kind.tier.label}", "${kind.tier.size} ячеек", DialogDecoration.FieldIcon.RANK),
+        ))
+        val actions = buildList {
+            add(button("open", "Открыть рюкзак ›", close = true) { runtime.openPlacedContents(player, anchor) })
+            add(button("recover", "Забрать в инвентарь", "Рюкзак займёт одну свободную ячейку.", close = true) {
+                runtime.reclaimPlaced(player, anchor, wear = false)
+            })
+            if (canWear) add(button("equip", "Надеть", color = GREEN, close = true) {
+                runtime.reclaimPlaced(player, anchor, wear = true)
+            })
+            add(positionButton(player))
+        }
+        show(player, PaperDialogScreen(
+            id = "backpacks.placed", title = text("Рюкзак на земле", GOLD), body = listOf(details),
+            buttons = actions, columns = 2,
+        ), {
+            if (!runtime.openPlacedSettings(player, anchor)) reopenEquipment(player)
+        }, {})
+    }
+
+    private fun reopenEquipment(player: Player) {
+        if (!runtime.openManagement(player)) ArcMenus.closeDialog(player)
     }
 
     private fun openDesigns(player: Player, current: BackpackDesign) {
@@ -105,7 +132,7 @@ internal class BackpackScreens(
                 choice("design_${design.id}", design.label, design == current) {
                     if (design == current) openDesigns(player, current) else runtime.changeDesign(player, design)
                 }
-            }, columns = 2, exitButton = back(player),
+            }, columns = 2, exitButton = back(),
         ), { openDesigns(player, current) }, {})
     }
 
@@ -131,7 +158,7 @@ internal class BackpackScreens(
                 choice("backpack_position_${position.id}", position.label, position == current) {
                     if (position == current) openPosition(player) else savePosition(player, position)
                 }
-            }, columns = 2, exitButton = back(player),
+            }, columns = 2, exitButton = back(),
         ), { openPosition(player) }, {
             if (pending != null && pending.onResult === onResult) pending.onResult = null
         })
@@ -162,7 +189,7 @@ internal class BackpackScreens(
         return field to text(value, WHITE)
     }
 
-    private fun back(player: Player) = button("back", "‹ Назад", "Вернуться к рюкзаку.") { runtime.openManagement(player) }
+    private fun back() = button("back", "‹ Назад", "Вернуться к рюкзаку.") {}
     private fun prose(value: String) = PaperDialogBody(text(value), WIDTH)
     private fun choice(id: String, label: String, selected: Boolean, action: () -> Unit) =
         button(id, if (selected) "✔ $label" else label, color = if (selected) GREEN else WHITE, action = action)

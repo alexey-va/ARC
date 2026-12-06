@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.config.ConfigManager
 import ru.arc.backpacks.BackpackDesign
+import ru.arc.backpacks.BackpackDisplays
 import ru.arc.backpacks.BackpackKind
 import ru.arc.backpacks.BackpackScreens
 import ru.arc.backpacks.BackpackSlots
@@ -345,6 +346,24 @@ class HelpCenterScreensTest {
         click("now_backpack")
         click("appearance")
         screens["backpack-appearance"] = screen
+        val placedKind = BackpackKind(BackpackDesign.PUMPKIN, BackpackTier.TWO)
+        val placedAnchor = mockk<BackpackDisplays.Placed>()
+        val groundOnly = BackpackSlots(ground = ItemStack(Material.PAPER))
+        every { backpacks.wornKind(groundOnly) } returns null
+        every { backpacks.heldKind(player) } returns null
+        every { backpacks.groundPlaced(player) } returns true
+        every { backpacks.openCurrentPlacedSettings(player) } answers {
+            backpackScreens.placed(player, placedKind, placedAnchor, canWear = true)
+            true
+        }
+        backpackScreens.open(player, groundOnly)
+        screen.buttons.map { it.id.value } shouldBe listOf("placed_settings", "settings")
+        screens["backpack-ground-entry"] = screen
+        click("placed_settings")
+        screen.id shouldBe "backpacks.placed"
+        screens["backpack-placed"] = screen
+        backpackScreens.placed(player, placedKind, placedAnchor, canWear = false)
+        screens["backpack-placed-occupied"] = screen
         open(HelpCenterPage.SETTINGS)
         click("settings_social")
         screens["social"] = screen
@@ -418,6 +437,8 @@ class HelpCenterScreensTest {
         screens["backpack-equipped-plain"] = screen
         click("settings")
         screens["backpack-position-plain"] = screen
+        backpackScreens.placed(player, placedKind, placedAnchor, canWear = true)
+        screens["backpack-placed-plain"] = screen
         val pendingPlainProfile = CompletableFuture<HelpCenterProfile>()
         every { gateway.loadProfile(player, any()) } returns pendingPlainProfile
         open(HelpCenterPage.NOW)
@@ -438,7 +459,8 @@ class HelpCenterScreensTest {
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
         for ((decorated, fallback) in listOf("root" to "root-plain", "profile" to "profile-plain", "commands" to "commands-plain",
-            "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain")) {
+            "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
+            "backpack-placed" to "backpack-placed-plain")) {
             screens.getValue(fallback).buttons.map { it.id to it.width } shouldBe
                 screens.getValue(decorated).buttons.map { it.id to it.width }
             screens.getValue(fallback).body.forEach {
@@ -834,6 +856,29 @@ class HelpCenterScreensTest {
         assertTrue(executed.isEmpty())
         click("back")
         assertEquals(query, screen.inputs.single().initial)
+    }
+
+    @Test
+    fun `backpack search opens the guide with its recipe and controls`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("BackpackGuideSearch"), ai = false)
+        every { gateway.features() } returns setOf(HelpCenterFeature.BACKPACKS)
+        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            assertEquals("help.search", screen.id)
+            assertEquals("result_guide_backpack", screen.buttons.first().id.value, query)
+            assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
+            click("result_guide_backpack")
+            assertEquals("help.guide.backpack", screen.id)
+            listOf("сундук в центр", "семь кож", "Shift + ЛКМ", "Shift + ПКМ", "27 ячеек", "/arc backpack").forEach {
+                assertTrue(body().contains(it), it)
+            }
+            assertTrue(screen.buttons.any { it.id.value == "command_backpack" })
+            assertTrue(executed.isEmpty())
+            click("back")
+            assertEquals(query, screen.inputs.single().initial)
+        }
     }
 
     @Test

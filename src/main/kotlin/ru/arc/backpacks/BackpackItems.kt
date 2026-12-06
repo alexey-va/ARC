@@ -57,6 +57,7 @@ internal class BackpackItems(
                     .decoration(TextDecoration.ITALIC, false),
                 Component.empty().decoration(TextDecoration.ITALIC, false),
                 Component.text("ПКМ в воздухе — снаряжение", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                 Component.text("Shift + ПКМ по земле — поставить", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
             ))
         })
@@ -81,17 +82,18 @@ internal class BackpackItems(
         return Array(items.size) { slot -> items[slot].takeUnless(ItemStack::isEmpty) }
     }
 
-    fun withContents(item: ItemStack, contents: Array<ItemStack?>): ItemStack {
+    fun withContents(item: ItemStack, contents: Array<ItemStack?>): ItemStack =
+        item.clone().also { saveContents(it, contents) }
+
+    fun saveContents(item: ItemStack, contents: Array<ItemStack?>) {
         require(contents.size == kind(item)?.tier?.size) { "Backpack capacity mismatch" }
         val serialized = if (contents.any { it != null && !it.isEmpty }) {
             ItemStack.serializeItemsAsBytes(contents).also { require(it.size <= MAX_CONTENT_BYTES) }
         } else null
-        return item.clone().also { copy ->
-            check(copy.editPersistentDataContainer { data ->
-                if (serialized == null) data.remove(CONTENTS)
-                else data.set(CONTENTS, PersistentDataType.BYTE_ARRAY, serialized)
-            })
-        }
+        check(item.editPersistentDataContainer { data ->
+            if (serialized == null) data.remove(CONTENTS)
+            else data.set(CONTENTS, PersistentDataType.BYTE_ARRAY, serialized)
+        })
     }
 
     fun canDeposit(item: ItemStack): Boolean {

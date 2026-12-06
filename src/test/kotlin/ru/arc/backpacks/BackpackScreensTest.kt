@@ -5,6 +5,7 @@ import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.entity.Player
@@ -35,6 +36,7 @@ class BackpackScreensTest {
             every { runtime.groundPlaced(player) } answers { placed }
             every { runtime.availableDesigns() } returns BackpackDesign.entries.toList()
             every { runtime.take(player, any()) } returns true
+            every { runtime.openCurrentPlacedSettings(player) } returns true
             lateinit var screen: PaperDialogScreen
             val screens = BackpackScreens(runtime) { _, value, _, _ -> screen = value }
             fun ids() = screen.buttons.map { it.id.value }
@@ -74,6 +76,9 @@ class BackpackScreensTest {
             body() shouldContain "Кожа ×8"
             body() shouldContain "Железные слитки ×4"
             body() shouldContain "можно вернуть"
+            plain.serialize(screen.buttons.single { it.id.value == "recover" }.label) shouldBe "Вернуть в инвентарь"
+            click("recover")
+            verify(exactly = 1) { runtime.take(player, ground = true) }
             screen.buttons.filter { it.closeDialogBeforeAction }.map { it.id.value } shouldBe listOf("open")
             click("upgrade")
             verify { runtime.upgrade(player, BackpackTier.ONE) }
@@ -92,12 +97,77 @@ class BackpackScreensTest {
             placed = true
             screens.open(player, occupied)
             body() shouldContain "27 ячеек"
+            body() shouldContain "Shift + ЛКМ по нему откроет настройки"
             ids().contains("upgrade") shouldBe false
-            plain.serialize(screen.buttons.single { it.id.value == "recover" }.label) shouldBe "Забрать с земли"
-            click("recover")
+            ids().contains("recover") shouldBe false
+            plain.serialize(screen.buttons.single { it.id.value == "placed_settings" }.label) shouldBe "Настройки рюкзака на земле ›"
+            click("placed_settings")
+            verify(exactly = 1) { runtime.openCurrentPlacedSettings(player) }
             click("unequip")
             verify { runtime.take(player, ground = true); runtime.take(player, ground = false) }
             verify(exactly = 3) { runtime.openManagement(player) }
+            every { runtime.openCurrentPlacedSettings(player) } returns false
+            click("placed_settings")
+            verify(exactly = 4) { runtime.openManagement(player) }
+        }
+    }
+
+    @Test
+    fun `placed actions and return use the same anchor and recheck the wearable slot`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PlacedViewer")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            val ground = mockk<BackpackDisplays.Placed>()
+            val kind = BackpackKind(BackpackDesign.PUMPKIN, BackpackTier.TWO)
+            var canWear = true
+            var present = true
+            lateinit var screen: PaperDialogScreen
+            lateinit var reopen: () -> Unit
+            lateinit var finishSave: (Boolean) -> Unit
+            val screens = BackpackScreens(runtime) { _, value, restore, _ -> screen = value; reopen = restore }
+            every { runtime.openPlacedSettings(player, ground) } answers {
+                if (present) screens.placed(player, kind, ground, canWear)
+                present
+            }
+            every { runtime.openManagement(player) } answers { screens.open(player, BackpackSlots()); true }
+            every { runtime.setPosition(player, BackpackPosition.HEAD, any()) } answers { finishSave = thirdArg() }
+            fun ids() = screen.buttons.map { it.id.value }
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+            fun plain(value: Component) = PlainTextComponentSerializer.plainText().serialize(value)
+
+            screens.placed(player, kind, ground, canWear)
+            screen.id shouldBe "backpacks.placed"
+            plain(screen.title) shouldBe "Рюкзак на земле"
+            val details = plain(screen.body.single().text)
+            for (value in listOf("Тыква со сладостями", "Уровень II", "18 ячеек")) details shouldContain value
+            ids() shouldBe listOf("open", "recover", "equip", "settings")
+            plain(screen.buttons.single { it.id.value == "recover" }.label) shouldBe "Забрать в инвентарь"
+            screen.buttons.filter { it.closeDialogBeforeAction }.map { it.id.value } shouldBe listOf("open", "recover", "equip")
+            val restoreGround = reopen
+            click("open")
+            click("recover")
+            click("equip")
+            verify(exactly = 1) { runtime.openPlacedContents(player, ground) }
+            verify(exactly = 1) { runtime.reclaimPlaced(player, ground, wear = false) }
+            verify(exactly = 1) { runtime.reclaimPlaced(player, ground, wear = true) }
+            verify(exactly = 0) { runtime.openManagement(player) }
+
+            click("settings")
+            screen.id shouldBe "backpacks.position"
+            screen.exitButton!!.closeDialogBeforeAction shouldBe false
+            click("backpack_position_head")
+            canWear = false
+            restoreGround()
+            finishSave(true)
+            screen.id shouldBe "backpacks.placed"
+            ids() shouldBe listOf("open", "recover", "settings")
+
+            click("settings")
+            present = false
+            restoreGround()
+            screen.id shouldBe "backpacks.equipment"
+            verify(exactly = 2) { runtime.openPlacedSettings(player, ground) }
+            verify(exactly = 1) { runtime.openManagement(player) }
         }
     }
 

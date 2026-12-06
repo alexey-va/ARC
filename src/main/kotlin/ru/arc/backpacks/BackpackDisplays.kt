@@ -1,11 +1,16 @@
 package ru.arc.backpacks
 
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Bukkit
+import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.attribute.Attribute
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.entity.Display
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
@@ -18,6 +23,7 @@ import ru.arc.ARC
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
+import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -27,14 +33,13 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
-    private val displays = PaperPacketDisplays(plugin, "wearable-backpacks", plugin.nativeWork)
     private val work = plugin.nativeWork
     private val tasks = LifecycleTaskScope()
     private val worn = mutableMapOf<UUID, Worn>()
     private var frame: CompletableFuture<Unit>? = null
 
     init {
-        tasks.runTimer(1L, 2L) {
+        tasks.runTimer(1L, 1L) {
             if (worn.isEmpty() || frame?.isDone == false) return@runTimer
             val pending = worn.values.toList().iterator()
             frame = work.submit({ pending.hasNext() }) {
@@ -44,6 +49,9 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             }
         }
     }
+
+    // Queue poses before Core's same-tick capture drains the shared native work budget.
+    private val displays = PaperPacketDisplays(plugin, "wearable-backpacks", work)
 
     fun wear(player: Player, kind: BackpackKind?, position: BackpackPosition) {
         val previous = worn[player.uniqueId]
@@ -57,42 +65,67 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         val model = items.model(kind.design) ?: return
         val location = player.location.apply { yaw = 0f; pitch = 0f }
         val display = displays.spawnItem(location, model)
-        display.interpolationDuration = 2
+        val ownerDisplay = if (position == BackpackPosition.BACK || position == BackpackPosition.FRONT) {
+            display.hideFrom(player)
+            displays.spawnItem(location, model).apply {
+                isVisibleByDefault = false
+                showTo(player)
+                pauseWhenNotObserved = false
+                attachTo(player)
+            }
+        } else null
         val trail = if (position == BackpackPosition.TRAIL) {
             display.teleportDuration = 2
+            display.interpolationDuration = 2
             val rope = Material.STRIPPED_SPRUCE_WOOD.createBlockData()
             Trail(List(2) { displays.spawnBlock(location, rope).apply {
                 teleportDuration = 2
                 interpolationDuration = 2
             } })
         } else null
-        val wearer = Worn(player, kind, position, display, trail)
+        val wearer = Worn(player, kind, position, display, ownerDisplay, trail)
         worn[player.uniqueId] = wearer
         wearer.update()
-        if (trail == null) display.attachTo(player)
+        if (trail == null) {
+            display.pauseWhenNotObserved = false
+            display.attachTo(player)
+        }
     }
 
-    fun place(support: Block, surface: Location, kind: BackpackKind, facing: Float): Placed? {
+    fun place(support: Block, surface: Location, kind: BackpackKind, facing: Float, owner: Player): Placed? {
         val model = items.model(kind.design) ?: return null
         val fit = kind.design.fit
         val size = kind.tier.displayScale
         val at = surface.clone().apply { y += fit.groundY * size; yaw = 0f; pitch = 0f }
-        val display = displays.spawnItem(at, model)
-        display.transformation = fit.transform(Vector3f(), facing, size)
+        val hitbox = support.world.spawn(surface, Interaction::class.java) {
+            it.isPersistent = false
+            it.interactionWidth = BASE_HITBOX * size
+            it.interactionHeight = BASE_HITBOX * size
+            it.isResponsive = true
+        }
+        if (!hitbox.isValid) {
+            hitbox.remove()
+            return null
+        }
+        var display: PacketItemDisplay? = null
+        var hint: PacketTextDisplay? = null
         return try {
-            val hitbox = support.world.spawn(surface, Interaction::class.java) {
-                it.isPersistent = false
-                it.interactionWidth = BASE_HITBOX * size
-                it.interactionHeight = BASE_HITBOX * size
-                it.isResponsive = true
-            }
-            if (hitbox.isValid) Placed(support, surface, kind, hitbox, display) else {
-                hitbox.remove()
-                display.remove()
-                null
-            }
+            display = displays.spawnItem(at, model)
+            display.transformation = fit.transform(Vector3f(), facing, size)
+            hint = displays.spawnText(surface.clone().add(0.0, kind.groundHintY, 0.0), GROUND_HINT)
+            hint.isVisibleByDefault = false
+            hint.showTo(owner)
+            hint.viewRange = 6f / 64f
+            hint.billboard = Display.Billboard.CENTER
+            hint.brightness = Display.Brightness(15, 15)
+            hint.backgroundColor = Color.fromARGB(184, 28, 23, 21)
+            hint.isShadowed = true
+            hint.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(0.55f), Quaternionf())
+            Placed(support, surface, kind, hitbox, display, hint)
         } catch (failure: Exception) {
-            display.remove()
+            hint?.remove()
+            display?.remove()
+            hitbox.remove()
             throw failure
         }
     }
@@ -109,6 +142,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         private val kind: BackpackKind,
         val hitbox: Interaction,
         private val display: PacketItemDisplay,
+        private val hint: PacketTextDisplay,
     ) {
         fun stillSupported(): Boolean = hitbox.isValid && surface == groundSurface(support, kind)
 
@@ -122,14 +156,16 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         }
 
         fun remove() {
+            hint.remove()
             hitbox.remove()
             display.remove()
         }
     }
 
     private class Worn(val player: Player, var kind: BackpackKind, val position: BackpackPosition,
-                       val display: PacketItemDisplay, val trail: Trail?) {
+                       val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?) {
         private var previous: WornPose? = null
+        private var previousOwner: WornPose? = null
 
         fun update() {
             if (!player.isOnline || player.isDead) return
@@ -140,14 +176,25 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
                 return
             }
             val head = position == BackpackPosition.HEAD
-            val look = if (head) player.location else null
-            val pose = WornPose(kind.tier, look?.yaw ?: player.bodyYaw, look?.pitch ?: 0f, player.height.toFloat(), scale, crouch)
-            if (pose == previous) return
-            previous = pose
-            display.transformation = kind.wearTransform(position, pose)
+            val look = player.location
+            val pose = WornPose(kind.tier, if (head) look.yaw else player.bodyYaw, if (head) look.pitch else 0f,
+                player.height.toFloat(), scale, crouch)
+            if (pose != previous) {
+                previous = pose
+                display.transformation = kind.wearTransform(position, pose)
+            }
+            if (ownerDisplay != null) {
+                // The wearer follows their own look; other clients draw this pack against the visible torso.
+                val ownerPose = pose.copy(yaw = look.yaw)
+                if (ownerPose != previousOwner) {
+                    previousOwner = ownerPose
+                    ownerDisplay.transformation = kind.wearTransform(position, ownerPose)
+                }
+            }
         }
 
         fun remove() {
+            ownerDisplay?.remove()
             display.remove()
             trail?.remove()
         }
@@ -157,11 +204,15 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         private var previous: Location? = null
         private var lastFeet: Location? = null
         private var lastShape: Triple<BackpackTier, Float, Boolean>? = null
+        private var lastTick = 0
         private var idle = 0
 
         fun update(player: Player, kind: BackpackKind, display: PacketItemDisplay, scale: Float, crouch: Boolean) {
-            val feet = player.location.apply { yaw = player.bodyYaw; pitch = 0f }
             val shape = Triple(kind.tier, scale, crouch)
+            val tick = Bukkit.getCurrentTick()
+            if (shape == lastShape && tick - lastTick < 2) return
+            lastTick = tick
+            val feet = player.location.apply { yaw = player.bodyYaw; pitch = 0f }
             if (feet == lastFeet && shape == lastShape && ++idle < 10) return
             idle = 0
             lastShape = shape
@@ -207,6 +258,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
 
     companion object {
         private const val BASE_HITBOX = 0.96f
+        private val GROUND_HINT = Component.text("ПКМ — открыть\nShift + ПКМ — надеть\nShift + ЛКМ — настройки", NamedTextColor.WHITE)
 
         fun groundSurface(support: Block, kind: BackpackKind): Location? {
             if (!support.getRelative(BlockFace.UP).isEmpty) return null
@@ -337,6 +389,8 @@ private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.PUMPKIN -> PUMPKIN_FIT
     BackpackDesign.GOTHIC -> GOTHIC_FIT
 }
+
+internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.displayScale + 0.14
 
 internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPose): Transformation {
     val fit = design.fit

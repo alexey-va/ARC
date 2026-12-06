@@ -7,6 +7,15 @@ import org.joml.Vector3f
 import kotlin.math.abs
 
 class BackpackDisplaySizingTest : FunSpec({
+    test("the placement hint clears the measured top of every model at every tier") {
+        val tops = mapOf(BackpackDesign.BEAR to 0.916807384, BackpackDesign.CAT to 0.934334375,
+            BackpackDesign.PUMPKIN to 0.889687500, BackpackDesign.GOTHIC to 0.913667996)
+        for ((design, top) in tops) for (tier in BackpackTier.entries) {
+            val clearance = BackpackKind(design, tier).groundHintY - top * tier.displayScale
+            (abs(clearance - 0.14) < 0.000001) shouldBe true
+        }
+    }
+
     test("all four designs grow evenly in both torso positions and on the head") {
         val expected = mapOf(BackpackTier.ONE to 1f, BackpackTier.TWO to 1.15f, BackpackTier.THREE to 1.3f)
         for (design in BackpackDesign.entries) {

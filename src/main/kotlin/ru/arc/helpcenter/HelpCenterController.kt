@@ -79,7 +79,7 @@ internal class HelpCenterController(
     private val catalogById = catalog.associateBy { it.id }
     private val searchCatalog: List<HelpCenterSearchEntry> = buildList {
         // These domains have one canonical guide entry, including when their provider is absent.
-        catalog.filterNot { it.id in setOf("slimefun", "enchants") }.forEach { command ->
+        catalog.filterNot { it.id in setOf("slimefun", "enchants", "backpack") }.forEach { command ->
             add(
                 HelpCenterSearchEntry(
                     id = command.id,

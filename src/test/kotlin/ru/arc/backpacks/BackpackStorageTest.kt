@@ -7,6 +7,7 @@ import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.damage.DamageSource
+import org.bukkit.entity.Item
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
@@ -14,7 +15,9 @@ import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryType
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.BundleMeta
@@ -33,7 +36,7 @@ class BackpackStorageTest : FunSpec({
                     storage.open(player, TITLE, 9, arrayOfNulls(9), { true }, {
                         it.type == Material.STONE ||
                             (it.itemMeta as? BundleMeta)?.items?.all { content -> content.type == Material.STONE } == true
-                    }, {}) shouldBe true
+                    }) {} shouldBe true
                     val view = player.openInventory
                     val bottom = view.topInventory.size
                     view.topInventory.type shouldBe InventoryType.CHEST
@@ -177,6 +180,46 @@ class BackpackStorageTest : FunSpec({
                     player.health = 0.0
                     player.isDead shouldBe true
                     open() shouldBe false
+                }
+            }
+        }
+    }
+
+    test("a held backpack cannot move while its chest is open and other storage slots work normally") {
+        MockBukkitTestRuntime.open().use { paper ->
+            Tasks.withScheduler(TestTaskScheduler()) {
+                val player = paper.addPlayer("Backpacker")
+                val heldSlot = 2
+                val items = BackpackItems { ItemStack(Material.PAPER) }
+                val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+                val bag = checkNotNull(items.create(kind))
+                val stone = ItemStack(Material.STONE, 3)
+                player.inventory.heldItemSlot = heldSlot
+                player.inventory.setItem(heldSlot, bag)
+
+                BackpackStorage(paper.createSimplePlugin("HeldBackpackStorageTest")).use { storage ->
+                    storage.open(player, TITLE, 9, arrayOfNulls(9), { true }, { true }, heldSlot = heldSlot) {
+                        items.saveContents(checkNotNull(player.inventory.getItem(heldSlot)), it)
+                    } shouldBe true
+                    val view = player.openInventory
+                    val rawHeldSlot = (view.topInventory.size until view.countSlots()).single { view.convertSlot(it) == heldSlot }
+                    paper.click(view, InventoryAction.PICKUP_ALL, rawHeldSlot).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, rawHeldSlot, ClickType.SHIFT_LEFT).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.DROP_ALL_SLOT, rawHeldSlot, ClickType.CONTROL_DROP).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.HOTBAR_SWAP, kind = ClickType.NUMBER_KEY, button = heldSlot).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.HOTBAR_SWAP, kind = ClickType.NUMBER_KEY, button = heldSlot + 1).isCancelled shouldBe false
+                    paper.callEvent(InventoryDragEvent(view, null, stone, false, mapOf(rawHeldSlot to stone))).isCancelled shouldBe true
+                    paper.callEvent(PlayerSwapHandItemsEvent(player, ItemStack.empty(), bag)).isCancelled shouldBe true
+                    paper.callEvent(PlayerDropItemEvent(player, mockk<Item>())).isCancelled shouldBe false
+                    player.inventory.setItem(heldSlot, null)
+                    paper.callEvent(PlayerDropItemEvent(player, mockk<Item>())).isCancelled shouldBe true
+                    player.inventory.setItem(heldSlot, bag)
+
+                    player.setItemOnCursor(stone)
+                    paper.click(view, InventoryAction.PLACE_ALL).isCancelled shouldBe false
+                    view.topInventory.setItem(0, stone)
+                    player.closeInventory()
+                    items.contents(checkNotNull(player.inventory.getItem(heldSlot)), kind)[0] shouldBe stone
                 }
             }
         }

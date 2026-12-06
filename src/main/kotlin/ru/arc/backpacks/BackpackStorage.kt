@@ -15,7 +15,9 @@ import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
@@ -48,6 +50,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         contents: Array<ItemStack?>,
         valid: () -> Boolean,
         canDeposit: (ItemStack) -> Boolean,
+        heldSlot: Int? = null,
         save: (Array<ItemStack?>) -> Unit,
     ): Boolean {
         if (closed || !player.canAccessBackpack() || !valid()) return false
@@ -56,7 +59,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         if (sessions.containsKey(player.uniqueId)) return false
         val chest = plugin.server.createInventory(null, size, title)
         chest.contents = Array(size) { contents[it]?.clone() }
-        val session = Session(player, chest, valid, canDeposit, save)
+        val session = Session(player, chest, valid, canDeposit, heldSlot, save)
         chests += chest
         sessions[player.uniqueId] = session
         try {
@@ -102,6 +105,12 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
             event.isCancelled = true
             return
         }
+        if (session.heldSlot != null && (session.isHeldSlot(view, event.rawSlot) || event.hotbarButton == session.heldSlot ||
+                event.action == InventoryAction.COLLECT_TO_CURSOR &&
+                    session.player.inventory.getItem(session.heldSlot)?.isSimilar(event.cursor) == true)) {
+            event.isCancelled = true
+            return
+        }
 
         val top = event.rawSlot in 0 until session.chest.size
         if (!session.permitsClick(event, top)) {
@@ -124,11 +133,28 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
             return
         }
         val deposits = event.newItems.filterKeys { it in 0 until session.chest.size }.values
-        if (deposits.any { !session.permits(it) }) {
+        if (session.heldSlot != null && event.rawSlots.any { session.isHeldSlot(view, it) }) {
+            event.isCancelled = true
+        } else if (deposits.any { !session.permits(it) }) {
             event.isCancelled = true
             session.player.sendActionBar(DEPOSIT_DENIED)
         } else if (deposits.isNotEmpty()) {
             queueSave(session)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onSwapHands(event: PlayerSwapHandItemsEvent) {
+        if (sessions[event.player.uniqueId]?.heldSlot == event.player.inventory.heldItemSlot) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onDrop(event: PlayerDropItemEvent) {
+        val player = event.player
+        val slot = sessions[player.uniqueId]?.heldSlot ?: return
+        // The direct drop action has already emptied the selected slot. Paper restores it on cancellation.
+        if (!player.isDead && player.inventory.heldItemSlot == slot && player.inventory.getItem(slot)?.isEmpty != false) {
+            event.isCancelled = true
         }
     }
 
@@ -193,11 +219,15 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         val chest: Inventory,
         val valid: () -> Boolean,
         val canDeposit: (ItemStack) -> Boolean,
+        val heldSlot: Int?,
         val save: (Array<ItemStack?>) -> Unit,
     ) {
         var view: InventoryView? = null
         var pendingSave: ScheduledTask? = null
         private var saved = snapshot()
+
+        fun isHeldSlot(view: InventoryView, rawSlot: Int): Boolean =
+            rawSlot >= 0 && view.getInventory(rawSlot) === player.inventory && view.convertSlot(rawSlot) == heldSlot
 
         @Suppress("DEPRECATION")
         fun permitsClick(event: InventoryClickEvent, top: Boolean): Boolean = when (event.action) {
