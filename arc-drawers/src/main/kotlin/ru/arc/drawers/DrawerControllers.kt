@@ -11,8 +11,10 @@ internal data class ControllerDeposit(val consumed: Int, val discarded: Int) {
     val stored get() = consumed - discarded
 }
 
+internal data class ControllerOverview(val drawers: Set<Block>, val slots: Int, val assigned: Int)
+
 /** Main-thread index of connected drawers. Neither topology discovery nor item routing has a tick task. */
-internal class DrawerControllers(private val store: DrawerStore, private val visuals: DrawerVisuals) : AutoCloseable {
+internal class DrawerControllers(private val store: DrawerStore, private val refresh: (Block, Drawer, Int) -> Unit) : AutoCloseable {
     private data class ChunkPosition(val world: UUID, val x: Int, val z: Int)
     private data class Slot(val block: Block, val index: Int)
     private data class Candidate(val slot: Slot, val drawer: Drawer, val room: Int)
@@ -23,6 +25,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val vis
         val chunks = HashSet<ChunkPosition>()
         val writable = HashMap<ItemStack, LinkedHashSet<Slot>>()
         val voiding = HashMap<ItemStack, LinkedHashSet<Slot>>()
+        lateinit var overview: ControllerOverview
         var dirty = false
     }
 
@@ -31,6 +34,8 @@ internal class DrawerControllers(private val store: DrawerStore, private val vis
     private val watchingDrawers = HashMap<Block, MutableSet<Network>>()
 
     fun size(controller: Block): Int = current(controller)?.parents?.size ?: 0
+
+    fun overview(controller: Block): ControllerOverview? = current(controller)?.overview
 
     fun accepts(controller: Block, item: ItemStack): Boolean {
         val network = current(controller) ?: return false
@@ -55,7 +60,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val vis
             store.save(slot.block, result.drawer, drawer)
             remaining -= result.consumed
             discarded += result.discarded
-            if (result.drawer !== drawer) visuals.refresh(slot.block, result.drawer, slot.index)
+            if (result.drawer !== drawer) refresh(slot.block, result.drawer, slot.index)
         }
         return ControllerDeposit(amount - remaining, discarded)
     }
@@ -66,6 +71,11 @@ internal class DrawerControllers(private val store: DrawerStore, private val vis
             return
         }
         val watchers = watchingDrawers[block] ?: return
+        val assignedChange = next.slots.count { it.sample != null } - previous.slots.count { it.sample != null }
+        if (assignedChange != 0) for (network in watchers) {
+            val before = network.overview
+            network.overview = before.copy(assigned = before.assigned + assignedChange)
+        }
         val rulesChanged = previous.capacity != next.capacity || previous.voidOverflow != next.voidOverflow
         for (index in next.slots.indices) {
             if (!rulesChanged && previous.slots[index] === next.slots[index]) continue
@@ -145,6 +155,8 @@ internal class DrawerControllers(private val store: DrawerStore, private val vis
         val seen = HashSet<Block>().apply { add(controller) }
         val queue = ArrayDeque<Pair<Block, Int>>().apply { add(controller to 0) }
         network.chunks += chunkOf(controller)
+        var slots = 0
+        var assigned = 0
         while (queue.isNotEmpty()) {
             val (block, depth) = queue.removeFirst()
             for (face in NEIGHBORS) {
@@ -154,10 +166,13 @@ internal class DrawerControllers(private val store: DrawerStore, private val vis
                 network.chunks += chunkOf(next)
                 val drawer = drawerAt(next) ?: continue
                 network.parents[next] = block
+                slots += drawer.slots.size
+                assigned += drawer.slots.count { it.sample != null }
                 drawer.slots.indices.forEach { index -> addEntry(network, Slot(next, index), entry(drawer, index)) }
                 if (depth + 1 < RANGE) queue.addLast(next to depth + 1)
             }
         }
+        network.overview = ControllerOverview(network.parents.keys, slots, assigned)
         networks[controller] = network
         network.chunks.forEach { watchingChunks.getOrPut(it, ::HashSet).add(network) }
         network.parents.keys.forEach { watchingDrawers.getOrPut(it, ::HashSet).add(network) }

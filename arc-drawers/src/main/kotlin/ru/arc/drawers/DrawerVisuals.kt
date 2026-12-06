@@ -23,6 +23,8 @@ import ru.arc.paper.scene.ScenePart
 import ru.arc.paper.scene.ScenePose
 import ru.arc.paper.scene.SceneTextStyle
 
+internal const val DRAWER_CAPTION_DEPTH = 0.100f
+
 /** Main-thread views of loaded drawers. The plugin owns chunk discovery and the display service. */
 internal class DrawerVisuals(
     private val displays: PaperPacketDisplays,
@@ -131,7 +133,8 @@ internal class DrawerVisuals(
                         val size = if (large) 0.50f else 0.37f
                         // TextDisplay's origin is the lower edge of its line.
                         val offset = if (item == null) -0.05f else if (large) -0.27f else -0.18f
-                        val caption = pose(x, y + offset, 0.034f, size, size, size)
+                        // Keep the numbers in front of the rim and the controller's glass outline.
+                        val caption = pose(x, y + offset, DRAWER_CAPTION_DEPTH, size, size, size)
                         parts["label-$i"] = ScenePart.Text("label-$i", caption, style, Component.text(captionText, INK), LETTERING)
                     }
                     changed = true

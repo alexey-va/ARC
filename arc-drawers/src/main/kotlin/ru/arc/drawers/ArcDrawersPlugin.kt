@@ -49,14 +49,17 @@ class ArcDrawersPlugin : JavaPlugin() {
         val visuals = DrawerVisuals(displays) { logger.log(Level.WARNING, "Drawer facade update failed", it) }
         val store = DrawerStore(this)
         lifecycle.own(AutoCloseable(store::clear))
-        val controllers = lifecycle.own(DrawerControllers(store, visuals))
+        val controllers = lifecycle.own(DrawerControllers(store, visuals::refresh))
         store.onDrawerChanged = controllers::drawerChanged
         val items = lifecycle.own(DrawerItems(this))
         items.register()
         server.pluginManager.registerEvents(items, this)
         server.onlinePlayers.forEach(items::discoverFor)
         val discovery = DrawerDiscovery(store, visuals, work, controllers)
-        val guidance = DrawerGuidance(this, store, DrawerGuideVisuals(displays))
+        val controllerVisuals = lifecycle.own(ControllerVisuals(displays, work) {
+            logger.log(Level.WARNING, "Could not show controller network", it)
+        })
+        val guidance = DrawerGuidance(this, store, DrawerGuideVisuals(displays), controllers, controllerVisuals)
         val placement = DrawerPlacement(this, items)
         server.pluginManager.registerEvents(discovery, this)
         server.pluginManager.registerEvents(guidance, this)

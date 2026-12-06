@@ -20,6 +20,7 @@ internal class DrawerStore(private val plugin: Plugin) {
     private data class ChunkAddress(val world: UUID, val chunk: Long)
     internal data class Record(val drawer: Drawer?)
     private val cached = HashMap<ChunkAddress, MutableMap<Int, Record>>()
+    private val controllers = HashMap<ChunkAddress, MutableSet<Int>>()
     var onDrawerChanged: ((Block, Drawer?, Drawer?) -> Unit)? = null
 
     fun isController(block: Block): Boolean =
@@ -27,9 +28,18 @@ internal class DrawerStore(private val plugin: Plugin) {
             block.chunk.persistentDataContainer.get(controllerKey(position(block)), PersistentDataType.BYTE) == 1.toByte()
 
     fun setController(block: Block, present: Boolean) {
-        val data = block.chunk.persistentDataContainer
-        val key = controllerKey(position(block))
-        if (present) data.set(key, PersistentDataType.BYTE, 1.toByte()) else data.remove(key)
+        val chunk = block.chunk
+        val position = position(block)
+        val data = chunk.persistentDataContainer
+        val key = controllerKey(position)
+        val address = address(chunk)
+        if (present) {
+            data.set(key, PersistentDataType.BYTE, 1.toByte())
+            controllers.getOrPut(address, ::HashSet).add(position)
+        } else {
+            data.remove(key)
+            controllers[address]?.let { if (it.remove(position) && it.isEmpty()) controllers.remove(address) }
+        }
     }
 
     fun find(block: Block): Record? {
@@ -80,21 +90,39 @@ internal class DrawerStore(private val plugin: Plugin) {
         onDrawerChanged?.invoke(block, previous, null)
     }
 
-    fun positions(chunk: Chunk): List<Int> = chunk.persistentDataContainer.keys.mapNotNull {
-        if (it.namespace == namespace && it.key.startsWith("d_")) it.key.substring(2).toIntOrNull(36) else null
+    fun positions(chunk: Chunk): List<Int> {
+        val address = address(chunk)
+        controllers.remove(address)
+        return buildList {
+            for (key in chunk.persistentDataContainer.keys) {
+                if (key.namespace != namespace) continue
+                when {
+                    key.key.startsWith("d_") -> key.key.substring(2).toIntOrNull(36)?.let(::add)
+                    key.key.startsWith("c_") -> key.key.substring(2).toIntOrNull(36)?.let {
+                        controllers.getOrPut(address, ::HashSet).add(it)
+                    }
+                }
+            }
+        }
     }
 
-    fun cachedBlocks(chunk: Chunk): List<Block> =
-        cached.remove(address(chunk))?.keys?.map { blockAt(chunk, it) }.orEmpty()
+    fun cachedBlocks(chunk: Chunk): List<Block> {
+        val address = address(chunk)
+        controllers.remove(address)
+        return cached.remove(address)?.keys?.map { blockAt(chunk, it) }.orEmpty()
+    }
 
-    fun hasDrawersNear(eye: Location, reach: Double): Boolean {
+    fun hasGuidanceNear(eye: Location, reach: Double, includeDrawers: Boolean): Boolean {
         val world = eye.world.uid
         val minX = Location.locToBlock(eye.x - reach) shr 4
         val maxX = Location.locToBlock(eye.x + reach) shr 4
         val minZ = Location.locToBlock(eye.z - reach) shr 4
         val maxZ = Location.locToBlock(eye.z + reach) shr 4
         return (minX..maxX).any { x ->
-            (minZ..maxZ).any { z -> !cached[ChunkAddress(world, Chunk.getChunkKey(x, z))].isNullOrEmpty() }
+            (minZ..maxZ).any { z ->
+                val address = ChunkAddress(world, Chunk.getChunkKey(x, z))
+                address in controllers || includeDrawers && !cached[address].isNullOrEmpty()
+            }
         }
     }
 
@@ -104,6 +132,7 @@ internal class DrawerStore(private val plugin: Plugin) {
     fun clear() {
         onDrawerChanged = null
         cached.clear()
+        controllers.clear()
     }
 
     private fun position(block: Block): Int = (block.y shl 8) or ((block.z and 15) shl 4) or (block.x and 15)

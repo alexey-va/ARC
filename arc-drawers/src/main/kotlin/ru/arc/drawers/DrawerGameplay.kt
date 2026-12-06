@@ -87,10 +87,8 @@ internal class DrawerGameplay(
         if (event.action == Action.LEFT_CLICK_BLOCK) {
             if (!isFront || event.hand != EquipmentSlot.HAND || event.useItemInHand() == Event.Result.DENY) return
             if (player.gameMode == GameMode.SPECTATOR) return
-            if (player.gameMode == GameMode.CREATIVE) {
-                if (player.isSneaking && player.inventory.itemInMainHand.type.name.endsWith("_AXE")) return
-                event.isCancelled = true
-            }
+            if (player.gameMode == GameMode.CREATIVE && player.isSneaking &&
+                player.inventory.itemInMainHand.type.name.endsWith("_AXE")) return
             val drawer = record.drawer ?: return player.tell("damaged")
             val hit = block.rayTrace(player.eyeLocation, player.eyeLocation.direction, 8.0, FluidCollisionMode.NEVER) ?: return
             if (hit.hitBlockFace == front) {
