@@ -887,6 +887,12 @@ class HelpCenterScreensTest {
         controller = newController(paper.createSimplePlugin("DrawerGuideSearch"), ai = false)
         open(HelpCenterPage.ROOT)
         click("search")
+        val accents = mapOf(
+            "drawers" to ("ПКМ" to 0x85dfc4),
+            "drawer-recipes" to ("кусочек железа" to 0xf4bd6a),
+            "drawer-controller" to ("12 шагов" to 0xf4bd6a),
+            "drawer-upgrades" to ("Уничтожает излишки" to 0xff6b61),
+        )
         for ((query, topic) in listOf(
             "шкаф" to "drawers", "бочка" to "drawers", "ящик" to "drawers",
             "крафт" to "drawer-recipes", "как скрафтить бочку" to "drawer-recipes",
@@ -897,6 +903,10 @@ class HelpCenterScreensTest {
             assertTrue(screen.buttons.any { it.id.value == result }, query)
             click(result)
             assertEquals("help.guide.$topic", screen.id)
+            assertFalse(body().contains("<#"), topic)
+            val (label, color) = accents.getValue(topic)
+            val components = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+            assertTrue(components.any { it.color()?.value() == color && plain(it).contains(label) }, topic)
             click("back")
             assertEquals(query, screen.inputs.single().initial)
         }

@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.ARC
@@ -56,6 +57,7 @@ internal class HelpCenterController(
     private val presentation = HelpCenterPresentation(settings)
     private val present: (Player, PaperDialogScreen) -> Unit = showDialog
     private val miniMessage = MiniMessage.miniMessage()
+    private val guideBodyFormat = MiniMessage.builder().tags(StandardTags.color()).build()
     private val plainText = PlainTextComponentSerializer.plainText()
     private val tasks = LifecycleTaskScope()
     @Volatile private var active = true
@@ -563,7 +565,11 @@ internal class HelpCenterController(
         present(player, PaperDialogScreen(
             id = "help.guide.$id",
             title = text("guide-topic-title", "title" to guide.title),
-            body = listOf(presentation.panel(text("guide-topic-body", "description" to guide.description, "body" to guide.body), 468)),
+            body = listOf(presentation.panel(miniMessage.deserialize(
+                settings.text("guide-topic-body"),
+                Placeholder.unparsed("description", guide.description),
+                Placeholder.component("body", guideBodyFormat.deserialize(guide.body)),
+            ).decoration(TextDecoration.ITALIC, false), 468)),
             buttons = buttons.map { it.copy(width = 230) },
             exitButton = backButton("back", player, action = { returnTo() }),
             columns = 2,
