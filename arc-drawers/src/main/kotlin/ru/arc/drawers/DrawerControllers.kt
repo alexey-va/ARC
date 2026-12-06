@@ -11,7 +11,7 @@ internal data class ControllerDeposit(val consumed: Int, val discarded: Int) {
     val stored get() = consumed - discarded
 }
 
-internal data class ControllerOverview(val drawers: Set<Block>, val slots: Int, val assigned: Int)
+internal data class ControllerOverview(val drawers: Set<Block>, val slots: Int, val occupied: Int)
 
 /** Main-thread index of connected drawers. Neither topology discovery nor item routing has a tick task. */
 internal class DrawerControllers(private val store: DrawerStore, private val refresh: (Block, Drawer, Int) -> Unit) : AutoCloseable {
@@ -71,10 +71,10 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             return
         }
         val watchers = watchingDrawers[block] ?: return
-        val assignedChange = next.slots.count { it.sample != null } - previous.slots.count { it.sample != null }
-        if (assignedChange != 0) for (network in watchers) {
+        val occupiedChange = next.slots.count { it.count > 0 } - previous.slots.count { it.count > 0 }
+        if (occupiedChange != 0) for (network in watchers) {
             val before = network.overview
-            network.overview = before.copy(assigned = before.assigned + assignedChange)
+            network.overview = before.copy(occupied = before.occupied + occupiedChange)
         }
         val rulesChanged = previous.capacity != next.capacity || previous.voidOverflow != next.voidOverflow
         for (index in next.slots.indices) {
@@ -156,7 +156,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         val queue = ArrayDeque<Pair<Block, Int>>().apply { add(controller to 0) }
         network.chunks += chunkOf(controller)
         var slots = 0
-        var assigned = 0
+        var occupied = 0
         while (queue.isNotEmpty()) {
             val (block, depth) = queue.removeFirst()
             for (face in NEIGHBORS) {
@@ -167,12 +167,12 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
                 val drawer = drawerAt(next) ?: continue
                 network.parents[next] = block
                 slots += drawer.slots.size
-                assigned += drawer.slots.count { it.sample != null }
+                occupied += drawer.slots.count { it.count > 0 }
                 drawer.slots.indices.forEach { index -> addEntry(network, Slot(next, index), entry(drawer, index)) }
                 if (depth + 1 < RANGE) queue.addLast(next to depth + 1)
             }
         }
-        network.overview = ControllerOverview(network.parents.keys, slots, assigned)
+        network.overview = ControllerOverview(network.parents.keys, slots, occupied)
         networks[controller] = network
         network.chunks.forEach { watchingChunks.getOrPut(it, ::HashSet).add(network) }
         network.parents.keys.forEach { watchingDrawers.getOrPut(it, ::HashSet).add(network) }

@@ -2,9 +2,11 @@ package ru.arc.drawers
 
 import net.kyori.adventure.text.Component
 import org.bukkit.Color
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.Directional
 import org.bukkit.block.data.type.Barrel
 import org.bukkit.entity.Display
 import org.bukkit.util.Transformation
@@ -30,7 +32,7 @@ internal class ControllerVisuals(
 ) : AutoCloseable {
     private class View(val label: PacketDisplayScene<String>) {
         var overview: ControllerOverview? = null
-        var side: BlockFace? = null
+        var front: BlockFace? = null
         val outlines = HashMap<Block, PacketBlockDisplay>()
     }
 
@@ -38,17 +40,18 @@ internal class ControllerVisuals(
     private val glass = Material.GLASS.createBlockData()
     private var failureReported = false
 
-    fun show(viewer: UUID, controller: Block, side: BlockFace, overview: ControllerOverview) {
+    fun show(viewer: UUID, controller: Block, overview: ControllerOverview) {
         val view = views.getOrPut(viewer) { View(PacketDisplayScene(displays)) }
         val previous = view.overview
-        if (previous === overview && view.side == side) return
+        val front = (controller.blockData as Directional).facing
+        if (previous === overview && view.front == front) return
         try {
-            view.label.apply(labelFrame(viewer, controller, side, overview))
+            view.label.apply(labelFrame(viewer, controller, front, overview))
         } catch (failure: RuntimeException) {
             return failed(viewer, failure)
         }
         view.overview = overview
-        view.side = side
+        view.front = front
         val members = overview.drawers
         if (previous?.drawers === members) return
 
@@ -102,21 +105,23 @@ internal class ControllerVisuals(
 
     companion object {
         private val FULL_BRIGHT = Display.Brightness(15, 15)
-        private val LABEL = SceneDisplayStyle(brightness = FULL_BRIGHT, viewRange = 0.25f, displayWidth = 3f, displayHeight = 0.5f)
-        private val LETTERING = SceneTextStyle(lineWidth = 320, background = Color.fromARGB(210, 15, 23, 30), shadowed = true)
+        private val LABEL = SceneDisplayStyle(brightness = FULL_BRIGHT, viewRange = 0.25f, displayWidth = 1.1f, displayHeight = 0.4f)
+        private val LETTERING = SceneTextStyle(lineWidth = 320, background = Color.fromRGB(15, 23, 30), shadowed = true)
 
-        fun labelFrame(viewer: UUID, controller: Block, side: BlockFace, overview: ControllerOverview): SceneFrame<String> {
-            val anchor = controller.location.add(0.5, 0.0, 0.5)
-            val horizontal = side.modY == 0
-            anchor.y += if (horizontal) 1.18 else if (side == BlockFace.UP) 1.13 else -0.22
-            if (horizontal) anchor.direction = side.direction
-            val pose = ScenePose(anchor, Transformation(Vector3f(0f, 0f, if (horizontal) 0.57f else 0f),
-                Quaternionf(), Vector3f(0.4f), Quaternionf()))
-            val style = if (horizontal) LABEL else LABEL.copy(billboard = Display.Billboard.CENTER)
-            val text = if (overview.drawers.isEmpty()) DrawerText.message("controller_disconnected") else
+        fun labelFrame(viewer: UUID, controller: Block, front: BlockFace, overview: ControllerOverview): SceneFrame<String> {
+            val empty = overview.drawers.isEmpty()
+            // Default-font raster widths include the backing. Each additional digit uses six pixels.
+            val digits = overview.occupied.toString().length + overview.slots.toString().length
+            val widthPixels = if (empty) 96 else 53 + 6 * digits
+            val scale = 0.88f / (widthPixels * 0.025f)
+            val halfHeight = (if (empty) 5 else 10) * scale * 0.025
+            val anchor = Location(controller.world, controller.x + 0.5, controller.y + 0.79 - halfHeight, controller.z + 0.5)
+                .apply { direction = front.direction }
+            val pose = ScenePose(anchor, Transformation(Vector3f(0f, 0f, 0.505f), Quaternionf(), Vector3f(scale), Quaternionf()))
+            val text = if (empty) DrawerText.message("controller_disconnected") else
                 DrawerText.message("controller_overview", "barrels" to Component.text(overview.drawers.size),
-                    "assigned" to Component.text(overview.assigned), "slots" to Component.text(overview.slots))
-            return SceneFrame(listOf(ScenePart.Text("status", pose, style, text, LETTERING)), SceneAudience.Private(viewer))
+                    "occupied" to Component.text(overview.occupied), "slots" to Component.text(overview.slots))
+            return SceneFrame(listOf(ScenePart.Text("status", pose, LABEL, text, LETTERING)), SceneAudience.Private(viewer))
         }
 
         fun outlinePose(block: Block, front: BlockFace): ScenePose {

@@ -50,7 +50,7 @@ internal class DrawerGuidance(
         if (block.type == Material.BLAST_FURNACE) {
             val overview = controllers.overview(block) ?: return clear(viewer)
             visuals.clear(viewer)
-            controllerVisuals.show(viewer, block, side, overview)
+            controllerVisuals.show(viewer, block, overview)
         } else {
             controllerVisuals.clear(viewer)
             if (includeDrawers && block.type == Material.BARREL && side.modY == 0 &&

@@ -120,7 +120,7 @@ internal object DrawerText {
         "drawer_4.hint" to "<gray>8 стопок в каждом отделении",
         "controller" to "<italic:false><white>Контроллер ящиков",
         "controller.hint" to "<gray>Поставьте вплотную к бочке с отделениями.",
-        "controller.use" to "<#92bed8>ПКМ <gray>— разложить стопку по образцам.",
+        "controller.use" to "<#92bed8>ПКМ <gray>— разложить стопку по подходящим ячейкам.",
         "lock_key" to "<gold>Ключ фиксации",
         "lock_key.hint" to "<gray>ПКМ по бочке закрепляет образцы",
         "count_key" to "<gold>Ключ индикации",
@@ -151,8 +151,8 @@ internal object DrawerText {
         "discarded" to "<yellow>Утилизировано <count>",
         "controller_empty" to "<yellow>Приставьте к контроллеру бочку с отделениями",
         "controller_status" to "<gray>Бочек в сети <dark_gray>·</dark_gray> <white><count></white>",
-        "controller_overview" to "<#e8dfd2>Бочек <#9de2d2><barrels></#9de2d2> <#869792>·</#869792> Отделений с образцом <#9de2d2><assigned>/<slots>",
-        "controller_disconnected" to "<#e5ba73>Нет подключённых бочек",
+        "controller_overview" to "<#e8dfd2>Бочек <#9de2d2><barrels></#9de2d2>\nЗанято <#9de2d2><occupied>/<slots>",
+        "controller_disconnected" to "<#e5ba73>Нет бочек в сети",
         "controller_no_match" to "<yellow>Нет подходящего отделения со свободным местом",
         "controller_moved" to "<green>Сложено в бочки <count> шт.",
         "controller_discarded" to "<gray>Сложено <white><count></white> шт. <dark_gray>·</dark_gray> <yellow>утилизировано <discarded> шт.",
@@ -183,7 +183,7 @@ internal object DrawerText {
             Снять улучшения — присядьте и нажмите ПКМ
               пустой рукой по боку бочки.
             <white>Контроллер</white> принимает стопки по ПКМ и из воронки.
-            Двойной ПКМ по нему — разложить всё по образцам.
+            Двойной ПКМ по нему — разложить всё по подходящим ячейкам.
             Взгляд на контроллер покажет сеть и выделит подключённые бочки.
             Все рецепты есть в книге рецептов. Ищите «Шкафы» в /mm.</gray>
         """.trimIndent(),
