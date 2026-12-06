@@ -4,6 +4,10 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.RecipeChoice
 import org.bukkit.inventory.ShapelessRecipe
@@ -44,11 +48,16 @@ internal enum class DrawerItem(val id: String, val material: Material) {
     }
 }
 
-internal class DrawerItems(private val plugin: Plugin) : AutoCloseable {
+internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable {
     private val marker = NamespacedKey(plugin, "item")
     private val registered = mutableListOf<NamespacedKey>()
 
-    fun recipeKeys(): List<NamespacedKey> = registered.toList()
+    @EventHandler
+    fun joined(event: PlayerJoinEvent) = discoverFor(event.player)
+
+    fun discoverFor(player: Player) {
+        player.discoverRecipes(registered)
+    }
 
     fun identify(stack: ItemStack?): DrawerItem? {
         if (stack == null || stack.isEmpty) return null
@@ -130,9 +139,10 @@ internal object DrawerText {
         "counts_off" to "<gray>Количество скрыто",
         "full" to "<yellow>Отделение заполнено",
         "different" to "<yellow>Положите предмет, совпадающий с образцом",
-        "no_space" to "<yellow>В инвентаре нет места",
+        "take_drop_blocked" to "<yellow>Здесь нельзя выбросить предметы. Освободите место в инвентаре",
         "place_sneak" to "<yellow>Поставьте бочку с зажатым Shift",
         "empty_first" to "<yellow>Сначала освободите все отделения",
+        "break_drop_blocked" to "<yellow>Здесь предметы из бочки не могут выпасть",
         "damaged" to "<red>Бочку не удалось прочитать",
         "higher" to "<yellow>Уже установлено улучшение этой или большей вместимости",
         "expanded" to "<green>Вместимость увеличена до <stacks> стопок на отделение",
@@ -161,15 +171,18 @@ internal object DrawerText {
             <gray>ПКМ по отделению — положить стопку.
             Двойной ПКМ — сложить все такие предметы.
             ЛКМ — взять один предмет, в присяде — стопку.
+            Если инвентарь заполнен, остаток выпадет рядом.
+            Удерживайте ЛКМ в выживании, чтобы разобрать бочку.
+            При этом содержимое выпадет на пол.
             СКМ по иконке — выбрать предмет.
             СКМ по корпусу — выбрать бочку того же размера.
             В креативе СКМ создаст экземпляр, если его нет.
-            ПКМ с бочкой в руке — поставить её рядом или сверху.
+            ПКМ с бочкой в руке — поставить её на бочку или контроллер.
             Снять улучшения — присядьте и нажмите ПКМ
               пустой рукой по боку бочки.
             <white>Контроллер</white> принимает стопки по ПКМ и из воронки.
             Двойной ПКМ по нему — разложить всё по образцам.
-            Все рецепты есть в книге рецептов.</gray>
+            Все рецепты есть в книге рецептов. Ищите «Шкафы» в /mm.</gray>
         """.trimIndent(),
         "gave" to "<gray>Выдано: <item> ×<count>",
     )

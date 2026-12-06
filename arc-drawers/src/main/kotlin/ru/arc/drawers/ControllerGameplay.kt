@@ -27,6 +27,7 @@ internal class ControllerGameplay(
     private val store: DrawerStore,
     private val items: DrawerItems,
     private val controllers: DrawerControllers,
+    private val placement: DrawerPlacement,
 ) : Listener {
     private data class Click(val controller: Block, val tick: Int)
     private val clicks = HashMap<UUID, Click>()
@@ -49,8 +50,13 @@ internal class ControllerGameplay(
         if (event.action != Action.RIGHT_CLICK_BLOCK || event.useInteractedBlock() == Event.Result.DENY) return
         val block = event.clickedBlock ?: return
         if (block.type != Material.BLAST_FURNACE || !store.isController(block)) return
+        val isFront = (block.blockData as Directional).facing == event.blockFace
+        if (placement.handle(event, block, isFront)) {
+            clicks.remove(event.player.uniqueId)
+            return
+        }
         event.setUseInteractedBlock(Event.Result.DENY)
-        if ((block.blockData as Directional).facing != event.blockFace) return
+        if (!isFront) return
         event.setUseItemInHand(Event.Result.DENY)
         if (event.hand != EquipmentSlot.HAND) return
 

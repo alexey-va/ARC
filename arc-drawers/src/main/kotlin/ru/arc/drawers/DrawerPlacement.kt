@@ -2,21 +2,38 @@ package ru.arc.drawers
 
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
+import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
+import org.bukkit.event.Event
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Vector
 import java.lang.reflect.InvocationTargetException
 import java.util.logging.Level
 
-/** Use the native item placement path once when the clicked barrel would open its own inventory. */
-internal class DrawerPlacement(private val plugin: Plugin) {
+/** Use the native item placement path when a storage block would consume a building click. */
+internal class DrawerPlacement(private val plugin: Plugin, private val items: DrawerItems) {
     private val binding by lazy { runCatching(::NativePlacement) }
     private var reportedFailure = false
 
-    fun place(player: Player, block: Block, face: BlockFace, point: Vector, hand: EquipmentSlot) {
+    fun handle(event: PlayerInteractEvent, block: Block, isFront: Boolean): Boolean {
+        val hand = event.hand ?: return false
+        val player = event.player
+        val held = player.inventory.getItem(hand)
+        if (held.type != Material.BARREL) return false
+        if (isFront && !player.isSneaking && items.identify(held)?.layout == null) return false
+
+        if (event.useItemInHand() == Event.Result.DENY || player.isSneaking || player.gameMode == GameMode.SPECTATOR) return true
+        val point = event.interactionPoint?.toVector() ?: return true
+        event.isCancelled = true
+        place(player, block, event.blockFace, point, hand)
+        return true
+    }
+
+    private fun place(player: Player, block: Block, face: BlockFace, point: Vector, hand: EquipmentSlot) {
         runCatching { binding.getOrThrow().place(player, block, face, point, hand) }.onFailure { error ->
             if (!reportedFailure) {
                 reportedFailure = true

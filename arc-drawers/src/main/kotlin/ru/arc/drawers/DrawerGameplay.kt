@@ -5,11 +5,13 @@ import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
+import org.bukkit.GameRules
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.data.type.Barrel
+import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -83,9 +85,12 @@ internal class DrawerGameplay(
         val player = event.player
         val isFront = event.blockFace == front
         if (event.action == Action.LEFT_CLICK_BLOCK) {
-            if (!isFront || (player.isSneaking && player.inventory.itemInMainHand.type.name.endsWith("_AXE"))) return
-            event.isCancelled = true
-            if (event.hand != EquipmentSlot.HAND) return
+            if (!isFront || event.hand != EquipmentSlot.HAND || event.useItemInHand() == Event.Result.DENY) return
+            if (player.gameMode == GameMode.SPECTATOR) return
+            if (player.gameMode == GameMode.CREATIVE) {
+                if (player.isSneaking && player.inventory.itemInMainHand.type.name.endsWith("_AXE")) return
+                event.isCancelled = true
+            }
             val drawer = record.drawer ?: return player.tell("damaged")
             val hit = block.rayTrace(player.eyeLocation, player.eyeLocation.direction, 8.0, FluidCollisionMode.NEVER) ?: return
             if (hit.hitBlockFace == front) {
@@ -95,14 +100,8 @@ internal class DrawerGameplay(
             return
         }
         if (event.action != Action.RIGHT_CLICK_BLOCK) return
-        val hand = event.hand ?: return
-        val held = player.inventory.getItem(hand)
-        if (items.identify(held)?.layout != null) {
+        if (placement.handle(event, block, isFront)) {
             clicks.remove(player.uniqueId)
-            if (event.useItemInHand() == Event.Result.DENY || player.isSneaking || player.gameMode == GameMode.SPECTATOR) return
-            val point = event.interactionPoint?.toVector() ?: return
-            event.isCancelled = true
-            placement.place(player, block, event.blockFace, point, hand)
             return
         }
         event.setUseInteractedBlock(Event.Result.DENY)
@@ -118,6 +117,7 @@ internal class DrawerGameplay(
         val hit = event.interactionPoint?.toVector() ?: return
         guidance.recordClick(player)
         val index = slotAt(block, front, hit, drawer.layout)
+        val held = player.inventory.itemInMainHand
         when (val tool = items.identify(held)) {
             DrawerItem.LOCK -> {
                 val next = drawer.toggleLock()
@@ -145,9 +145,9 @@ internal class DrawerGameplay(
     fun checkBreak(event: BlockBreakEvent) {
         if (event.block.type != Material.BARREL) return
         val record = store.find(event.block) ?: return
-        if (record.drawer == null || record.drawer.slots.any { it.count != 0 }) {
+        if (record.drawer == null) {
             event.isCancelled = true
-            event.player.tell(if (record.drawer == null) "damaged" else "empty_first")
+            event.player.tell("damaged")
         }
     }
 
@@ -156,16 +156,38 @@ internal class DrawerGameplay(
         val block = event.block
         if (block.type != Material.BARREL) return
         val drawer = store.find(block)?.drawer ?: return
-        if (drawer.slots.any { it.count != 0 }) return
-        val drops = event.isDropItems && event.player.gameMode != GameMode.CREATIVE
+        val contents = drawer.contentStacks()
+        val canDrop = event.isDropItems && block.world.getGameRuleValue(GameRules.BLOCK_DROPS) == true
+        if (contents.isNotEmpty() && !canDrop) {
+            event.isCancelled = true
+            return event.player.tell("empty_first")
+        }
+        if (canDrop) {
+            val returned = if (event.player.gameMode == GameMode.CREATIVE) emptyList() else
+                listOf(items.create(DrawerItem.forLayout(drawer.layout))) + installedUpgrades(drawer)
+            if (!dropBreakItems(block, contents + returned)) {
+                event.isCancelled = true
+                return event.player.tell("break_drop_blocked")
+            }
+        }
         event.isDropItems = false
         store.remove(block)
         visuals.forget(block)
-        if (drops) {
-            val location = block.location.add(0.5, 0.5, 0.5)
-            val returned = listOf(items.create(DrawerItem.forLayout(drawer.layout))) + installedUpgrades(drawer)
-            returned.forEach { block.world.dropItemNaturally(location, it) }
+    }
+
+    private fun dropBreakItems(block: Block, stacks: List<ItemStack>): Boolean {
+        val location = block.location.toCenterLocation()
+        val spawned = ArrayList<Item>(stacks.size)
+        for (stack in stacks) {
+            val drop = block.world.dropItemNaturally(location, stack)
+            if (!drop.isValid) {
+                // Roll back before vanilla removes the block or players can pick up these drops.
+                spawned.forEach(Item::remove)
+                return false
+            }
+            spawned += drop
         }
+        return true
     }
 
     // Keep full drawers intact under vanilla damage without spilling thousands of item entities.
@@ -191,9 +213,13 @@ internal class DrawerGameplay(
         val sample = slot.sample ?: return
         if (slot.count == 0) return
         val wanted = if (player.isSneaking) minOf(slot.count, sample.item.maxStackSize) else 1
-        val remaining = player.inventory.addItem(sample.item.asQuantity(wanted)).values.sumOf(ItemStack::getAmount)
-        val moved = wanted - remaining
-        if (moved == 0) return player.tell("no_space")
+        val remaining = player.inventory.addItem(sample.item.asQuantity(wanted)).values
+        val refused = remaining.sumOf { stack ->
+            if (player.world.dropItem(player.location, stack).isValid) 0 else stack.amount
+        }
+        if (refused > 0) player.tell("take_drop_blocked")
+        val moved = wanted - refused
+        if (moved == 0) return
         change(block, drawer, drawer.take(index, moved), index)
         playTransferSound(player, block, Sound.BLOCK_BARREL_OPEN)
     }

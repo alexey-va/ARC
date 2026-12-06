@@ -48,6 +48,18 @@ internal data class Drawer(
         return withSlot(index, if (remaining == 0 && !locked) DrawerSlot() else slot.copy(count = remaining))
     }
 
+    fun contentStacks(): List<ItemStack> = buildList {
+        for (slot in slots) {
+            val sample = slot.sample?.item ?: continue
+            var remaining = slot.count
+            while (remaining > 0) {
+                val count = minOf(remaining, sample.maxStackSize)
+                add(sample.asQuantity(count))
+                remaining -= count
+            }
+        }
+    }
+
     fun insert(index: Int, item: ItemStack, amount: Int): Deposit? {
         require(amount > 0)
         val slot = slots[index]

@@ -7,6 +7,7 @@ import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.block.BlockFace
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Vector
@@ -74,6 +75,38 @@ class DrawerTest : FunSpec({
             val drawer = Drawer(DrawerLayout.FOUR)
             drawer.limit(ItemStack.of(Material.DIAMOND_SWORD)) shouldBe 8
             drawer.limit(ItemStack.of(Material.ENDER_PEARL)) shouldBe 128
+        }
+    }
+
+    test("dismantling returns stored contents in legal stacks including custom samples") {
+        MockBukkitTestRuntime.open().use {
+            val pearls = ItemStack.of(Material.ENDER_PEARL)
+            val tool = ItemStack.of(Material.WOODEN_AXE).apply {
+                editMeta { it.displayName(Component.text("Образец")) }
+            }
+            val drawer = Drawer(DrawerLayout.FOUR).insert(1, pearls, 37)!!.drawer.insert(3, tool, 2)!!.drawer
+            val stacks = drawer.contentStacks()
+            stacks.filter { it.isSimilar(pearls) }.map(ItemStack::getAmount) shouldBe listOf(16, 16, 5)
+            stacks.filter { it.isSimilar(tool) }.map(ItemStack::getAmount) shouldBe listOf(1, 1)
+            stacks.size shouldBe 5
+            drawer.toggleLock().take(1, 37).take(3, 2).contentStacks() shouldBe emptyList()
+        }
+    }
+
+    test("joining discovers every registered drawer recipe with its tagged result") {
+        MockBukkitTestRuntime.open().use { paper ->
+            paper.addSimpleWorld("drawer-recipes")
+            val plugin = paper.createSimplePlugin("ArcDrawers")
+            DrawerItems(plugin).use { items ->
+                items.register()
+                paper.server.pluginManager.registerEvents(items, plugin)
+                val player = paper.addPlayer("DrawerCrafter")
+                for (type in DrawerItem.entries) {
+                    val key = NamespacedKey(plugin, type.id)
+                    player.hasDiscoveredRecipe(key) shouldBe true
+                    items.identify(paper.server.getRecipe(key)?.result) shouldBe type
+                }
+            }
         }
     }
 

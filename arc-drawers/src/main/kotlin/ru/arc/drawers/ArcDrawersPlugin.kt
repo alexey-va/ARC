@@ -53,12 +53,15 @@ class ArcDrawersPlugin : JavaPlugin() {
         store.onDrawerChanged = controllers::drawerChanged
         val items = lifecycle.own(DrawerItems(this))
         items.register()
+        server.pluginManager.registerEvents(items, this)
+        server.onlinePlayers.forEach(items::discoverFor)
         val discovery = DrawerDiscovery(store, visuals, work, controllers)
         val guidance = DrawerGuidance(this, store, DrawerGuideVisuals(displays))
+        val placement = DrawerPlacement(this, items)
         server.pluginManager.registerEvents(discovery, this)
         server.pluginManager.registerEvents(guidance, this)
-        server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, DrawerPlacement(this)), this)
-        server.pluginManager.registerEvents(ControllerGameplay(store, items, controllers), this)
+        server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, placement), this)
+        server.pluginManager.registerEvents(ControllerGameplay(store, items, controllers, placement), this)
         server.pluginManager.registerEvents(DrawerHoppers(store, visuals, controllers), this)
         lifecycle.tasks.runSync { server.worlds.forEach { world -> world.loadedChunks.forEach(discovery::discover) } }
         lifecycle.tasks.runTimer(1L, 2L) { server.onlinePlayers.forEach(guidance::refresh) }
@@ -67,7 +70,7 @@ class ArcDrawersPlugin : JavaPlugin() {
             if (args.firstOrNull() == "give" && sender.hasPermission("arcdrawers.admin")) {
                 give(sender, args, items)
             } else {
-                if (sender is Player) sender.discoverRecipes(items.recipeKeys())
+                if (sender is Player) items.discoverFor(sender)
                 sender.sendMessage(DrawerText.message("help"))
             }
             true
