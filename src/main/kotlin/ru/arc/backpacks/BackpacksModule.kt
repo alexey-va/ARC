@@ -3,7 +3,6 @@ package ru.arc.backpacks
 import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
-import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -37,6 +36,7 @@ import ru.arc.ARC
 import ru.arc.config.ArcRedisConfig
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
+import ru.arc.core.whenCompleteSync
 import ru.arc.gui.ArcMenus
 import ru.arc.protection.ContainerProtection
 import java.util.UUID
@@ -75,12 +75,6 @@ object BackpacksModule : PluginModule {
     fun isAvailable(): Boolean = runtime != null
     fun openEquipped(player: Player): Boolean = runtime?.openEquipped(player) ?: false
     fun openManagement(player: Player): Boolean = runtime?.openManagement(player) ?: false
-
-    fun refreshPosition(player: Player) {
-        val active = runtime ?: return
-        check(Bukkit.isPrimaryThread()) { "Refresh backpack position on the Paper thread" }
-        active.refreshWorn(player)
-    }
 }
 
 internal data class BackpackDrain(
@@ -154,6 +148,17 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     internal fun heldKind(player: Player): BackpackKind? = items.kind(player.inventory.itemInMainHand)
     internal fun groundPlaced(player: Player): Boolean = player.uniqueId in placed
     internal fun availableDesigns(): List<BackpackDesign> = BackpackDesign.entries.filter { items.model(it) != null }
+
+    fun setPosition(player: Player, position: BackpackPosition, onSaved: (Boolean) -> Unit) {
+        val id = player.uniqueId
+        val save = runCatching { position.saveFor(player) }.getOrElse { CompletableFuture.failedFuture(it) }
+        save.whenCompleteSync(tasks) { accepted, failure ->
+            if (failure != null) plugin.logger.log(Level.WARNING, "Could not save backpack position for $id", failure)
+            val saved = failure == null && accepted == true
+            if (saved) plugin.server.getPlayer(id)?.let(::refreshWorn)
+            onSaved(saved)
+        }
+    }
 
     fun equip(player: Player) {
         if (stowFromHand(player, ground = false)) refreshWorn(player)
@@ -436,7 +441,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return BackpackDrain(displays.close(), slots.close())
     }
 
-    internal fun refreshWorn(player: Player) {
+    private fun refreshWorn(player: Player) {
         val kind = if (canUse(player)) items.kind(slots.get(player)?.worn) else null
         displays.wear(player, kind, if (kind == null) BackpackPosition.BACK else BackpackPosition.forPlayer(player))
     }

@@ -34,11 +34,9 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.config.ConfigManager
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackKind
-import ru.arc.backpacks.BackpackPosition
 import ru.arc.backpacks.BackpackScreens
 import ru.arc.backpacks.BackpackSlots
 import ru.arc.backpacks.BackpackTier
-import ru.arc.backpacks.BackpacksModule
 import ru.arc.backpacks.BackpacksRuntime
 import ru.arc.sidebar.SidebarSection
 import ru.arc.tablist.TablistCapacity
@@ -322,9 +320,6 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.SETTINGS)
         click("settings_controls")
         screens["controls"] = screen
-        open(HelpCenterPage.SETTINGS)
-        click("settings_backpack_position")
-        screens["backpack-position"] = screen
         open(HelpCenterPage.HOTKEYS)
         screens["hotkeys"] = screen
         click("hotkey_slot_9")
@@ -333,13 +328,21 @@ class HelpCenterScreensTest {
         val equipped = BackpackSlots(worn = ItemStack(Material.PAPER))
         every { backpacks.wornKind(equipped) } returns BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
         every { backpacks.availableDesigns() } returns BackpackDesign.entries.toList()
-        val backpackScreens = BackpackScreens(backpacks) { _, value, _ ->
+        val backpackScreens = BackpackScreens(backpacks) { _, value, _, _ ->
             presentDialog(value, closeEscape = true, closeLabel = Component.text("Закрыть", NamedTextColor.WHITE))
         }
         every { gateway.openBackpack(player) } answers { backpackScreens.open(player, equipped); true }
         open(HelpCenterPage.MY)
         click("now_backpack")
         screens["backpack-equipped"] = screen
+        val backpackBody = body().codePoints().toArray().toSet()
+        backpackBody.any { it in 0x106000..0x107834 } shouldBe true
+        (0x10A000 in backpackBody && 0x10A001 in backpackBody) shouldBe true
+        click("settings")
+        screen.id shouldBe "backpacks.position"
+        screens["backpack-position"] = screen
+        open(HelpCenterPage.MY)
+        click("now_backpack")
         click("appearance")
         screens["backpack-appearance"] = screen
         open(HelpCenterPage.SETTINGS)
@@ -411,6 +414,10 @@ class HelpCenterScreensTest {
         screens["root-plain"] = screen
         open(HelpCenterPage.NOW)
         screens["profile-plain"] = screen
+        click("now_backpack")
+        screens["backpack-equipped-plain"] = screen
+        click("settings")
+        screens["backpack-position-plain"] = screen
         val pendingPlainProfile = CompletableFuture<HelpCenterProfile>()
         every { gateway.loadProfile(player, any()) } returns pendingPlainProfile
         open(HelpCenterPage.NOW)
@@ -430,7 +437,8 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.RECOVERY)
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
-        for ((decorated, fallback) in listOf("root" to "root-plain", "profile" to "profile-plain", "commands" to "commands-plain", "diagnostic" to "diagnostic-plain")) {
+        for ((decorated, fallback) in listOf("root" to "root-plain", "profile" to "profile-plain", "commands" to "commands-plain",
+            "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain")) {
             screens.getValue(fallback).buttons.map { it.id to it.width } shouldBe
                 screens.getValue(decorated).buttons.map { it.id to it.width }
             screens.getValue(fallback).body.forEach {
@@ -1122,7 +1130,7 @@ class HelpCenterScreensTest {
             every { ru.arc.misc.JoinMessageGuiFactory.show(player, true, 0) } returns Unit
             open(HelpCenterPage.SETTINGS)
             assertEquals(2, screen.columns)
-            assertEquals(setOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_hotkeys", "settings_grave", "settings_backpack_position"),
+            assertEquals(setOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_hotkeys", "settings_grave"),
                 screen.buttons.map { it.id.value }.toSet())
             assertEquals(screen.buttons.size, screen.buttons.map { it.label.color() }.distinct().size)
             click("settings_social")
@@ -1270,7 +1278,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         click("settings")
         assertEquals("help.category.settings", screen.id)
-        assertEquals(listOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_hotkeys", "settings_grave", "settings_backpack_position"),
+        assertEquals(listOf("settings_controls", "settings_interface", "settings_social", "settings_world", "settings_hotkeys", "settings_grave"),
             screen.buttons.map { it.id.value })
         click("settings_grave")
         assertEquals("help.settings.grave", screen.id)
@@ -1301,63 +1309,6 @@ class HelpCenterScreensTest {
         later.complete(Unit)
         paper.performTicks(2)
         assertEquals("help.root", screen.id)
-    }
-
-    @Test
-    fun `backpack position remains personal and a saved choice updates the wearer after leaving settings`() {
-        var current = BackpackPosition.BACK
-        var pending = CompletableFuture<Boolean>()
-        every { legacy.backpackPosition(player) } answers { current }
-        every { legacy.setBackpackPosition(player, any()) } answers {
-            val selected = secondArg<BackpackPosition>()
-            pending.thenApply { accepted -> if (accepted) current = selected; accepted }
-        }
-        io.mockk.mockkObject(BackpacksModule)
-        try {
-            every { BackpacksModule.refreshPosition(player) } answers {
-                assertTrue(Bukkit.isPrimaryThread())
-                Unit
-            }
-            open(HelpCenterPage.SETTINGS)
-            click("settings_backpack_position")
-            assertEquals("help.settings.backpack-position", screen.id)
-            assertEquals(listOf("✔ На спине", "Спереди", "На голове", "На верёвке"), screen.buttons.map { plain(it.label) })
-            assertEquals(0x9bd48d, screen.buttons.first().label.color()?.value())
-            click("backpack_position_back")
-            verify(exactly = 0) { legacy.setBackpackPosition(any(), any()) }
-            click("backpack_position_trail")
-            assertTrue(screen.buttons.isEmpty())
-            click("back")
-            click("settings_backpack_position")
-            assertTrue(screen.buttons.isEmpty())
-            click("back")
-            val beforeSave = screenCount
-            pending.complete(true)
-            paper.performTicks(2)
-            verify(exactly = 1) { BackpacksModule.refreshPosition(player) }
-            assertEquals(beforeSave, screenCount)
-            assertEquals("help.category.settings", screen.id)
-
-            pending = CompletableFuture()
-            click("settings_backpack_position")
-            assertEquals("✔ На верёвке", plain(screen.buttons.last().label))
-            click("backpack_position_front")
-            pending.complete(false)
-            paper.performTicks(2)
-            assertEquals("✔ На верёвке", plain(screen.buttons.last().label))
-            assertTrue((player as PlayerMock).nextMessage()?.contains("Не удалось сохранить положение рюкзака") == true)
-            verify(exactly = 1) { BackpacksModule.refreshPosition(player) }
-
-            pending = CompletableFuture.completedFuture(true)
-            click("backpack_position_head")
-            assertEquals("✔ На голове", plain(screen.buttons[2].label))
-            verify(exactly = 2) { BackpacksModule.refreshPosition(player) }
-            every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.BACKPACKS
-            click("back")
-            assertFalse(screen.buttons.any { it.id.value == "settings_backpack_position" })
-        } finally {
-            io.mockk.unmockkObject(BackpacksModule)
-        }
     }
 
     @Test
@@ -1434,7 +1385,7 @@ class HelpCenterScreensTest {
         )
         expected.forEach { (group, ids) ->
             open(HelpCenterPage.SETTINGS)
-            assertEquals(7, screen.buttons.size)
+            assertEquals(6, screen.buttons.size)
             click("settings_$group")
             assertEquals(ids, screen.buttons.map { it.id.value })
             assertTrue(screen.buttons.all { it.width == 230 && !it.closeDialogBeforeAction })

@@ -7,11 +7,16 @@ import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
+import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Test
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
 
 class BackpackScreensTest {
     @Test
@@ -31,7 +36,7 @@ class BackpackScreensTest {
             every { runtime.availableDesigns() } returns BackpackDesign.entries.toList()
             every { runtime.take(player, any()) } returns true
             lateinit var screen: PaperDialogScreen
-            val screens = BackpackScreens(runtime) { _, value, _ -> screen = value }
+            val screens = BackpackScreens(runtime) { _, value, _, _ -> screen = value }
             fun ids() = screen.buttons.map { it.id.value }
             fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
             fun body() = screen.body.joinToString("\n") { plain.serialize(it.text) }
@@ -40,24 +45,25 @@ class BackpackScreensTest {
             screens.syncing(player)
             screen.id shouldBe "backpacks.equipment"
             body() shouldContain "синхронизируется"
-            ids() shouldBe listOf("retry")
+            ids() shouldBe listOf("retry", "settings")
             click("retry")
             verify(exactly = 1) { runtime.openManagement(player) }
 
             screens.open(player, BackpackSlots())
-            ids() shouldBe emptyList()
+            ids() shouldBe listOf("settings")
             body() shouldContain "Слот рюкзака свободен"
             body() shouldContain "семь ячеек"
             held = BackpackKind(BackpackDesign.CAT, BackpackTier.ONE)
             screens.open(player, BackpackSlots())
-            ids() shouldBe listOf("equip")
+            ids() shouldBe listOf("equip", "settings")
             click("equip")
             verify { runtime.equip(player) }
 
             held = null
             worn = BackpackKind(BackpackDesign.CAT, BackpackTier.ONE)
             screens.open(player, BackpackSlots(worn = bag))
-            body() shouldContain "Надет"
+            body() shouldContain "Положение"
+            body() shouldContain "На спине"
             body() shouldContain "освободите основную руку"
             body() shouldContain "Shift + ПКМ по верхней грани блока"
             screens.open(player, occupied)
@@ -92,6 +98,77 @@ class BackpackScreensTest {
             click("unequip")
             verify { runtime.take(player, ground = true); runtime.take(player, ground = false) }
             verify(exactly = 3) { runtime.openManagement(player) }
+        }
+    }
+
+    @Test
+    fun `equipment position survives leave and reopen with one write and no stale dialog`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("Wearer")
+            val other = paper.addPlayer("Other")
+            val data = mutableMapOf<Pair<UUID, String>, String>()
+            var write = CompletableFuture<Void>()
+            val hook = mockk<LuckPermsHook> {
+                every { getCachedMeta(any(), any()) } answers { data[firstArg<UUID>() to secondArg<String>()] }
+                every { setMeta(any(), any(), any()) } answers {
+                    val key = firstArg<UUID>() to secondArg<String>()
+                    val value = thirdArg<String>()
+                    write.thenRun { data[key] = value }
+                }
+            }
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            every { runtime.setPosition(any(), any(), any()) } answers {
+                val result = thirdArg<(Boolean) -> Unit>()
+                secondArg<BackpackPosition>().saveFor(firstArg<Player>()).whenComplete { ok, failure ->
+                    result(failure == null && ok == true)
+                }
+                Unit
+            }
+            lateinit var screen: PaperDialogScreen
+            lateinit var dismissed: () -> Unit
+            var shown = 0
+            val screens = BackpackScreens(runtime) { _, view, _, onDismiss -> screen = view; dismissed = onDismiss; shown++ }
+            fun openEquipment() = screens.open(player, BackpackSlots())
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+            fun labels() = screen.buttons.map { PlainTextComponentSerializer.plainText().serialize(it.label) }
+            val previous = HookRegistry.luckPermsHook
+            try {
+                HookRegistry.luckPermsHook = hook
+                openEquipment()
+                click("settings")
+                screen.id shouldBe "backpacks.position"
+                labels() shouldBe listOf("✔ На спине", "Спереди", "На голове", "На верёвке")
+                click("backpack_position_back")
+                verify(exactly = 0) { hook.setMeta(any(), any(), any()) }
+                click("backpack_position_trail")
+                screen.buttons shouldBe emptyList()
+                dismissed()
+                openEquipment()
+                click("settings")
+                screen.buttons shouldBe emptyList()
+                // A direct return to a same-owner ancestor uses Core's refresh path without onDismiss.
+                openEquipment()
+                val before = shown
+                write.complete(null)
+                shown shouldBe before
+                verify(exactly = 1) { hook.setMeta(player.uniqueId, "arc-backpack-position", "trail") }
+                BackpackPosition.forPlayer(other) shouldBe BackpackPosition.BACK
+                click("settings")
+                labels().last() shouldBe "✔ На верёвке"
+                write = CompletableFuture()
+                click("backpack_position_front")
+                write.completeExceptionally(IllegalStateException("save failed"))
+                labels().last() shouldBe "✔ На верёвке"
+                screen.body.any { PlainTextComponentSerializer.plainText().serialize(it.text).contains("Выберите его ещё раз") } shouldBe true
+                write = CompletableFuture.completedFuture(null)
+                for (choice in listOf(BackpackPosition.FRONT, BackpackPosition.HEAD, BackpackPosition.BACK)) {
+                    click("backpack_position_${choice.id}")
+                    data[player.uniqueId to "arc-backpack-position"] shouldBe choice.id
+                    BackpackPosition.forPlayer(player) shouldBe choice
+                }
+                data[player.uniqueId to "arc-backpack-position"] = "unknown"
+                BackpackPosition.forPlayer(player) shouldBe BackpackPosition.BACK
+            } finally { HookRegistry.luckPermsHook = previous }
         }
     }
 }

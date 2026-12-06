@@ -45,6 +45,7 @@ object ArcMenus {
     private var dialogRuntime: PaperDialogRuntime? = null
     private var shortcuts: MenuShortcutController? = null
     private var dialogPresentation = ArcDialogPresentation("")
+    internal val dialogDecoration get() = dialogPresentation.decoration
 
     /** The installed resource-pack font is opt-in and follows the HelpCenter configuration lifecycle. */
     fun configureDialogDecoration(font: String) {

@@ -9,7 +9,7 @@ import ru.arc.paper.menu.PaperDialogScreen
 
 /** Native paging stays quiet; the installed theme emphasizes selected actions and the history footer. */
 internal class ArcDialogPresentation(font: String) {
-    private val decoration = font.takeIf(String::isNotEmpty)?.let {
+    val decoration = font.takeIf(String::isNotEmpty)?.let {
         DialogDecoration(Key.key(it), 0xF9F00, 0xF9F10)
     }
 

@@ -22,7 +22,6 @@ import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.PortalVisualStyle
-import ru.arc.backpacks.BackpackPosition
 import ru.arc.config.ConfigManager
 import ru.arc.hooks.HookRegistry
 import ru.arc.gui.MenuShortcutAction
@@ -124,12 +123,6 @@ class HelpCenterLegacySettings(
 
     fun setPersonalHotkeysEnabled(player: Player, enabled: Boolean) =
         backend.setMeta(player, MenuShortcutGesture.ENABLED_META_KEY, enabled.toString())
-
-    internal fun backpackPosition(player: Player): BackpackPosition =
-        BackpackPosition.fromStored(backend.meta(player, BackpackPosition.META_KEY))
-
-    internal fun setBackpackPosition(player: Player, position: BackpackPosition): CompletableFuture<Boolean> =
-        backend.setMeta(player, BackpackPosition.META_KEY, position.id)
 
     fun itemInfoPreferences(player: Player): ItemInfoPreferences =
         ItemInfoPreferences.fromStored { key -> backend.meta(player, key) }
