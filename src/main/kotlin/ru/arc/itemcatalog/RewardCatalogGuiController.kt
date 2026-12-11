@@ -8,8 +8,12 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.BundleMeta
+import org.bukkit.persistence.PersistentDataType
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
@@ -378,6 +382,7 @@ class RewardCatalogGuiController internal constructor(
                 }
             }
             is RewardCatalogSource.Preset -> ItemPresets.resolveStacks(source.id, 1).getOrNull()
+            is RewardCatalogSource.DrawerBackpack -> drawerBackpack(source.contents, grant)?.let(::listOf)
             is RewardCatalogSource.Pouch -> Pouches.createStack(source.id).getOrNull()?.let(::listOf)
             is RewardCatalogSource.Seal -> sealStack(source.categoryId, entry.icon)?.let(::listOf)
             is RewardCatalogSource.ItemsAdder -> CustomStack.getInstance(source.id)?.itemStack
@@ -398,6 +403,23 @@ class RewardCatalogGuiController internal constructor(
         values?.takeIf { it.isNotEmpty() && it.size <= MAX_STACKS }
             ?.map { RewardItemPresentation.tooltip(it, entry) }?.let(::ResolvedReward)
     }.getOrNull()
+
+    /** Read one fixed template, never roll the pool or change an already prepared delivery. */
+    private fun drawerBackpack(source: RewardCatalogSource.Treasure, grant: Boolean): ItemStack? {
+        val items = BackpacksModule.activeItems ?: return null
+        val template = Treasures.getPool(source.pool)?.findById(source.id) as? Treasure.Item ?: return null
+        val bundle = template.stack
+        if (template.min != 1 || template.max != 1 || bundle.amount != 1 || bundle.type != Material.BROWN_BUNDLE ||
+            containsOneTimeIdentity(bundle)) return null
+        val contents = (bundle.itemMeta as? BundleMeta)?.items ?: return null
+        if (contents.size != DRAWER_KIT.size) return null
+        val remaining = DRAWER_KIT.toMutableMap()
+        for (stack in contents) {
+            val id = stack.persistentDataContainer.get(DRAWER_ITEM, PersistentDataType.STRING) ?: return null
+            if (stack.amount != 1 || remaining.remove(id) != stack.type || containsOneTimeIdentity(stack)) return null
+        }
+        return items.starter(contents, preview = !grant)
+    }
 
     private fun physical(entry: RewardCatalogEntry, grant: Boolean): ItemStack? =
         if (grant) physicalCreate(entry) else physicalPreview(entry)
@@ -482,6 +504,7 @@ class RewardCatalogGuiController internal constructor(
     private fun providersEnabled(entry: RewardCatalogEntry): Boolean =
         (entry.requires + when (entry.source) {
             is RewardCatalogSource.ItemsAdder -> listOf("ItemsAdder")
+            is RewardCatalogSource.DrawerBackpack -> listOf("ArcDrawers", "ItemsAdder")
             is RewardCatalogSource.NativeCrateKey -> listOf("ExcellentCrates")
             else -> emptyList()
         }).all { required ->
@@ -637,6 +660,11 @@ class RewardCatalogGuiController internal constructor(
         private const val PAGE_SIZE = 45
         private const val MAX_INTRINSIC_LORE = 24
         private const val MAX_STACKS = 64
+        private val DRAWER_ITEM = NamespacedKey("arcdrawers", "item")
+        private val DRAWER_KIT = mapOf(
+            "controller" to Material.BLAST_FURNACE, "drawer_1" to Material.BARREL,
+            "drawer_2" to Material.BARREL, "drawer_4" to Material.BARREL,
+        )
         private val TITLE = TextColor.color(0x20252B)
         private val NAME_DEFAULT = TextColor.color(0xF4BD6A)
         private val BODY = TextColor.color(0xF3EEE6)

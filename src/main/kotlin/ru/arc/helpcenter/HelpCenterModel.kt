@@ -14,6 +14,10 @@ enum class HelpCenterPage(vararg val aliases: String) {
     MY("my", "мое", "моё", "про меня"),
     GUIDE("guide", "гайд", "start", "начало"),
     FEATURES("features", "справочник", "возможности"),
+    HIGHLIGHTS("highlights", "особенности", "особенности сервера", "фишки"),
+    ANCHORS("якоря", "anchors", "путевые якоря", "путевые камни"),
+    BACKPACKS("рюкзаки", "backpacks"),
+    DRAWERS("шкафы", "drawers"),
     DUNGEONS_GUIDE("dungeons-guide", "dungeon-guide", "данжи-гайд"),
     COMMANDS("commands", "команды"),
     RTP("rtp"),
@@ -512,7 +516,8 @@ internal object HelpCenterLexicon {
 }
 
 object HelpCenterCommands {
-    private val homeName = Regex("[\\p{L}\\p{N}_-]{1,32}")
+    const val HOME_NAME_LIMIT = 16
+    private val homeName = Regex("[A-Za-zА-Яа-яЁё0-9_-]{1,$HOME_NAME_LIMIT}")
     private val executable = Regex("[a-z0-9:_-]+(?: [a-z0-9:_-]+)*")
 
     fun home(name: String): String = "home ${safeHome(name)}"

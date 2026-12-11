@@ -4,6 +4,7 @@ import net.william278.huskhomes.api.HuskHomesAPI
 import net.william278.huskhomes.position.Home
 import net.william278.huskhomes.position.Position
 import net.william278.huskhomes.event.HomeCreateEvent
+import net.william278.huskhomes.event.HomeEditEvent
 import net.william278.huskhomes.event.RandomTeleportEvent
 import net.william278.huskhomes.event.TeleportBackEvent
 import net.william278.huskhomes.event.TeleportEvent
@@ -101,14 +102,25 @@ class HuskHomesHook internal constructor(
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun homeCreate(event: HomeCreateEvent) {
-        val ownerId = event.owner.uuid
+        confirmHome(event.owner.uuid, event.name, HomePositionSnapshot.from(event.position))
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun homeEdit(event: HomeEditEvent) {
+        val home = event.home
+        val expected = HomePositionSnapshot.from(home)
+        if (expected.matches(event.originalHome) || (event.editor as? OnlineUser)?.uuid != home.owner.uuid) return
+        confirmHome(home.owner.uuid, home.name, expected, relocatedHomeId = home.uuid)
+    }
+
+    private fun confirmHome(ownerId: UUID, homeName: String, expected: HomePositionSnapshot, relocatedHomeId: UUID? = null) {
         val questRun = OnboardingService.currentRunId(ownerId)
-        val homeName = event.name
-        val expected = HomePositionSnapshot.from(event.position)
-        val setRespawn = homeName.endsWith("home")
+        if (relocatedHomeId != null && questRun == null) return
+        val setRespawn = relocatedHomeId == null && homeName.endsWith("home")
 
         // HuskHomes 4.9.10 starts its async save after this event; one next-tick read can precede it.
         homeConfirmations.observe(ownerId, homeName, expected, questRun) { player, home ->
+            if (relocatedHomeId != null && home.uuid != relocatedHomeId) return@observe
             val world = Bukkit.getWorld(home.world.name) ?: return@observe
             val location = Location(world, home.x, home.y, home.z, home.yaw, home.pitch)
             if (setRespawn) {
@@ -118,12 +130,12 @@ class HuskHomesHook internal constructor(
             val verifiedFoothold =
                 runCatching { HookRegistry.landsHook?.isProtectedFor(player, location) == true }
                     .onFailure { hookFailure ->
-                        error("Could not verify Lands protection for new HuskHomes home of {}", player.name, hookFailure)
+                        error("Could not verify Lands protection for HuskHomes home of {}", player.name, hookFailure)
                     }.getOrDefault(false)
             // The service fences the captured run; independent legacy respawn does not require a quest.
-            OnboardingService.recordHomeCreated(
+            OnboardingService.recordHomeSaved(
                 player, home.world.name, location.blockX, location.blockZ, verifiedFoothold,
-                expectedRunId = questRun,
+                expectedRunId = questRun, created = relocatedHomeId == null,
             )
         }
     }

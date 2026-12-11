@@ -1,8 +1,8 @@
 package ru.arc.chestpreview
 
 import net.kyori.adventure.text.Component
-import org.bukkit.block.BlockState
 import org.bukkit.block.Block
+import org.bukkit.block.BlockState
 import org.bukkit.block.Chest
 import org.bukkit.block.Container
 import org.bukkit.block.EnderChest
@@ -33,26 +33,50 @@ internal data class ChestPreviewFrame(
     val counts: List<Int> = items.map { it.amount },
 )
 
-/** Keeps icon selection in the shared inspector's priority arbitration. */
+private const val MAX_SLOTS = 54
+
+/** Keeps icon selection in the shared inspector's priority arbitration. Runs on the Paper thread. */
 internal class ChestPreviewProvider(
     private val settings: ChestPreviewSettings,
     private val resolveTarget: (Player, Double) -> ChestPreviewTarget?,
     private val settingsFor: (Player) -> ChestPreviewSettings = { settings },
     private val personalLootPreview: (UUID, UUID?, List<Block>) -> PersonalLootPreview = PersonalLootModule::preview,
-) : ArcInspectionProvider {
-    private var capture: ((Player, ChestPreviewFrame) -> Unit)? = null
+) : ArcInspectionProvider, AutoCloseable {
+    private class Capture(val viewerId: UUID) {
+        var frame: ChestPreviewFrame? = null
+    }
+
+    private class PreparedItems(
+        val anchor: InspectionHologramAnchor,
+        val maxItems: Int,
+        val templateUuid: UUID?,
+        val slots: List<ItemStack?>,
+        val preview: Pair<List<ItemStack>, List<Int>>,
+    )
+
+    private var capture: Capture? = null
+    private val prepared = mutableMapOf<UUID, PreparedItems>()
 
     /** A higher-priority winner, OFF mode or suppression leaves no captured icon scene. */
     fun selectedFrame(player: Player, arbitrate: () -> Unit): ChestPreviewFrame? {
-        var selected: ChestPreviewFrame? = null
+        val selected = Capture(player.uniqueId)
         val previous = capture
-        capture = { viewer, frame -> if (viewer.uniqueId == player.uniqueId) selected = frame }
+        capture = selected
         return try {
             arbitrate()
-            selected
+            selected.frame
         } finally {
             capture = previous
+            if (selected.frame == null) prepared.remove(selected.viewerId)
         }
+    }
+
+    fun clear(player: Player) {
+        prepared.remove(player.uniqueId)
+    }
+
+    override fun close() {
+        prepared.clear()
     }
 
     override fun resolve(player: Player): ArcInspectionFrame? {
@@ -69,7 +93,7 @@ internal class ChestPreviewProvider(
                 containerBounds = target.containerBounds?.clone(),
                 counts = counts,
             )
-            capture?.invoke(player, frame)
+            capture?.takeIf { it.viewerId == player.uniqueId }?.frame = frame
             // Occupy this source without emitting a text card or a bossbar. The host
             // renders the captured icons only when this provider wins arbitration.
             ArcInspectionFrame(Component.empty(), Component.empty(), null)
@@ -88,39 +112,42 @@ internal class ChestPreviewProvider(
         target: ChestPreviewTarget,
         maxItems: Int,
     ): Pair<List<ItemStack>, List<Int>>? {
-        val contents = personalLootPreview(player.uniqueId, target.personalLootChestUuid, target.blocks)
-        return when (contents) {
-            PersonalLootPreview.NotPersonal -> aggregateItems(player, target.states, maxItems)
-            PersonalLootPreview.Unavailable -> null
-            is PersonalLootPreview.Contents -> {
-                val items = if (contents.usePhysicalTemplate) {
-                    if (target.personalLootChestUuid == null) return null
-                    val physical = readItems(player, target.states) ?: return null
-                    // processChestOpen uses extractItems(), which removes empty slots before
-                    // persisting the BetterStructures template. An entirely empty template
-                    // becomes exhausted on first open, so it receives no debris.
-                    val template = physical.filterNotNull()
-                    if (template.isEmpty()) emptyList()
-                    else personalLootWithDebris(template, player.uniqueId, target.personalLootChestUuid)
-                } else {
-                    contents.items
-                }
-                aggregateItems(items, maxItems)
-            }
-        }
-    }
+        val viewerId = player.uniqueId
+        val loot = personalLootPreview(viewerId, target.personalLootChestUuid, target.blocks)
+        val templateUuid = if (loot is PersonalLootPreview.Contents && loot.usePhysicalTemplate) {
+            target.personalLootChestUuid ?: return null
+        } else null
+        val contents = when (loot) {
+            PersonalLootPreview.NotPersonal -> readItems(player, target.states)
+            PersonalLootPreview.Unavailable -> return null
+            is PersonalLootPreview.Contents -> if (templateUuid != null) readItems(player, target.states) else loot.items
+        } ?: return null
+        val slots = if (contents.size > MAX_SLOTS) contents.subList(0, MAX_SLOTS) else contents
 
-    private fun aggregateItems(player: Player, states: List<BlockState>, maxItems: Int): Pair<List<ItemStack>, List<Int>>? {
-        val contents = readItems(player, states) ?: return null
-        return aggregateItems(contents, maxItems)
+        val isSelectedViewer = capture?.viewerId == viewerId
+        val previous = if (isSelectedViewer) prepared[viewerId] else null
+        // Access and the current viewer's inventory are resolved before reusing any grouping.
+        if (previous != null && previous.anchor == target.anchor && previous.maxItems == maxItems &&
+            previous.templateUuid == templateUuid && previous.slots == slots) return previous.preview
+
+        val items = if (templateUuid == null) slots else {
+            // The grant removes empty slots from the template and adds no debris to an empty chest.
+            val template = slots.filterNotNull()
+            if (template.isEmpty()) emptyList() else personalLootWithDebris(template, viewerId, templateUuid)
+        }
+        val preview = aggregateItems(items, maxItems)
+        if (isSelectedViewer) {
+            // A live inventory stack can change in place, so retain detached copies only on a miss.
+            prepared[viewerId] = PreparedItems(target.anchor, maxItems, templateUuid, slots.map { it?.clone() }, preview)
+        }
+        return preview
     }
 
     /** Shared bounded inventory reader for ordinary containers and personal templates. */
     private fun readItems(player: Player, states: List<BlockState>): List<ItemStack?>? {
         val contents = mutableListOf<ItemStack?>()
-        var inspectedSlots = 0
         for (state in states) {
-            if (inspectedSlots >= 54) break
+            if (contents.size == MAX_SLOTS) break
             // Ender-chest block states are access points; only the viewer's own
             // private inventory may be inspected.
             val inventory = when (state) {
@@ -130,9 +157,8 @@ internal class ChestPreviewProvider(
                 else -> return null
             }
             val inventoryContents = inventory.contents
-            val slots = minOf(inventoryContents.size, 54 - inspectedSlots)
-            for (slot in 0 until slots) contents += inventoryContents[slot]?.clone()
-            inspectedSlots += slots
+            val slots = minOf(inventoryContents.size, MAX_SLOTS - contents.size)
+            for (slot in 0 until slots) contents += inventoryContents[slot]
         }
         return contents
     }
@@ -140,7 +166,7 @@ internal class ChestPreviewProvider(
     private fun aggregateItems(contents: List<ItemStack?>, maxItems: Int): Pair<List<ItemStack>, List<Int>> {
         val icons = mutableListOf<ItemStack>()
         val counts = mutableListOf<Int>()
-        for (stack in contents.take(54)) {
+        for (stack in contents) {
             if (stack == null || stack.type.isAir || stack.amount <= 0) continue
             val index = icons.indexOfFirst { it.isSimilar(stack) }
             if (index >= 0) {

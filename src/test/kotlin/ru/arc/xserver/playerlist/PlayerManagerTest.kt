@@ -99,6 +99,51 @@ class PlayerManagerTest : DescribeSpec({
         }
     }
 
+    describe("online counts") {
+        it("matches server IDs ignoring case and only falls back on the current server") {
+            val empty = PlayerManager.onlineCounts()
+            empty.total(3) shouldBe 3
+            empty.onServer("SPAWN", "spawn", 3) shouldBe 3
+            empty.onServer("survival", "spawn", 3) shouldBe 0
+
+            PlayerManager.readMessage(buildPlayerJson(listOf(
+                Triple("Alice", "SpAwN", UUID.randomUUID()),
+                Triple("Bob", "spawn", UUID.randomUUID()),
+                Triple("Casey", "Survival", UUID.randomUUID()),
+            )))
+
+            val online = PlayerManager.onlineCounts()
+            online.total(1) shouldBe 3
+            online.total(4) shouldBe 4
+            online.onServer("SPAWN", "spawn", 4) shouldBe 2
+            online.onServer("survival", "spawn", 4) shouldBe 1
+            online.onServer("parkour", "spawn", 4) shouldBe 0
+            empty.onServer("spawn", "survival", 4) shouldBe 0
+
+            PlayerManager.readMessage("[]")
+            PlayerManager.onlineCounts().onServer("spawn", "spawn", 4) shouldBe 4
+        }
+
+        it("keeps last UUID records and the existing case-sensitive username total") {
+            val moved = UUID.randomUUID()
+            PlayerManager.readMessage(buildPlayerJson(listOf(
+                Triple("Moved", "spawn", moved),
+                Triple("Moved", "survival", moved),
+                Triple("Alice", "spawn", UUID.randomUUID()),
+                Triple("Alice", "parkour", UUID.randomUUID()),
+                Triple("ALICE", "parkour", UUID.randomUUID()),
+            )))
+
+            val online = PlayerManager.onlineCounts()
+            online.total(0) shouldBe 3
+            for (backend in listOf("spawn", "survival", "parkour")) {
+                online.onServer(backend, "other", 0) shouldBe PlayerManager.getPlayerNames().count { name ->
+                    PlayerManager.findByName(name)?.server.equals(backend, ignoreCase = true)
+                }
+            }
+        }
+    }
+
     describe("getPlayerData") {
 
         it("should return null for unknown UUID") {

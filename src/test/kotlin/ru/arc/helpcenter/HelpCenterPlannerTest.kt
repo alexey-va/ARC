@@ -151,6 +151,13 @@ class HelpCenterPlannerTest : StringSpec({
     "builds only bounded player commands" {
         HelpCenterCommands.home("base_2") shouldBe "home base_2"
         HelpCenterCommands.createHome("Дом-2") shouldBe "sethome Дом-2"
+        listOf("База", "ё", "Ёж_A-9", "а".repeat(16)).forEach { name ->
+            HelpCenterCommands.createHome(name) shouldBe "sethome $name"
+            HelpCenterCommands.relocateHome(name) shouldBe "edithome $name relocate"
+        }
+        listOf("", "a".repeat(17), "Б аза", "家", "١", "А.", "дом\n").forEach { name ->
+            runCatching { HelpCenterCommands.createHome(name) }.isFailure shouldBe true
+        }
         HelpCenterCommands.deleteHome("Дом-2") shouldBe "delhome Дом-2"
         HelpCenterCommands.relocateHome("Дом-2") shouldBe "edithome Дом-2 relocate"
         HelpCenterCommands.setHomePublic("Дом-2", true) shouldBe "huskhomes:edithome Дом-2 privacy public"

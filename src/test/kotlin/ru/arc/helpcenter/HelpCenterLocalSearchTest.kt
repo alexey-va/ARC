@@ -29,10 +29,15 @@ class HelpCenterLocalSearchTest : StringSpec({
                 }
 
                 search("банк").first() shouldBe "bank"
-                search("быстрая продажа").first() shouldBe "sell"
+                search("кедровый двор").first() shouldBe "farms"
+                search("лесопилка").first() shouldBe "farms"
+                for (query in listOf("быстрая продажа", "/sell", "автопродажа", "autosell")) {
+                    search(query).first() shouldBe "resource-contracts"
+                }
+                search("заказы по предмету").first() shouldBe "contracts-hand"
                 search("заработок") shouldContainAll listOf("jobs")
                 search("заработать") shouldContainAll listOf("jobs", "goals")
-                search("деньги") shouldContainAll listOf("bank", "jobs", "my", "sell")
+                search("деньги") shouldContainAll listOf("bank", "jobs", "my", "resource-contracts")
                 search("подработки").contains("dungeons") shouldBe false
                 search("/op") shouldBe emptyList()
             }

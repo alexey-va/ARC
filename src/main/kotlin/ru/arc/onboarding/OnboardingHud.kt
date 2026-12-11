@@ -76,17 +76,17 @@ internal fun onboardingHudTitle(
 ): Component? {
     if (guide.remainingTicks <= 0) return null
     val goal = guide.quest.goal ?: return null
-    val building = goal == OnboardingQuestGoal.BUILD && OnboardingMilestone.AUTOBUILD_STARTED in guide.quest.milestones
-    if (worldHint != null && goal != OnboardingQuestGoal.TRAVEL && !building) return worldHint
+    val construction = guide.quest.construction
+    if (worldHint != null && goal != OnboardingQuestGoal.TRAVEL && construction == null) return worldHint
     val (action, explanation) = when (goal) {
         OnboardingQuestGoal.TRAVEL -> "Выберите мир" to " у Проводника"
-        OnboardingQuestGoal.HOME -> "/sethome" to if (OnboardingMilestone.HOME_CREATED in guide.quest.milestones)
-            " — перенести точку в свой приват" else " — сохранить точку дома"
+        OnboardingQuestGoal.HOME -> if (OnboardingMilestone.HOME_CREATED in guide.quest.milestones)
+            "Мои дома" to " — перенесите точку в свой приват" else "/sethome" to " — сохранить точку дома"
         OnboardingQuestGoal.CLAIM -> if (hasClaimBlock)
             "ПКМ блоком привата по земле" to " — защитить участок"
         else "/kit start" to " — получить блок привата"
         OnboardingQuestGoal.BUILD -> when {
-            OnboardingMilestone.AUTOBUILD_STARTED in guide.quest.milestones -> "Дом строится" to " — дождитесь завершения"
+            construction != null -> construction.heading to " — ${construction.instruction}"
             hasBuildBook -> "ПКМ книгой строительства" to " по земле"
             else -> "/kit start" to " — получить книгу дома"
         }

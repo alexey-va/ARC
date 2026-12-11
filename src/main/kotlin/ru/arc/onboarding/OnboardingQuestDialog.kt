@@ -13,6 +13,7 @@ import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
@@ -22,8 +23,22 @@ internal data class OnboardingQuestView(
     val accepted: Boolean,
     val milestones: Set<OnboardingMilestone>,
     val notice: String? = null,
+    val buildState: State? = null,
 ) {
     val completed: Boolean get() = OnboardingMilestone.AUTOBUILD_COMPLETE in milestones
+
+    val construction: ConstructionHint?
+        get() = if (goal != OnboardingQuestGoal.BUILD || OnboardingMilestone.AUTOBUILD_STARTED !in milestones) null
+        else when (buildState) {
+            State.ACTIVE -> ConstructionHint("goal-building", "Дом строится", "прогресс в /builder projects")
+            State.WAITING_MATERIALS -> ConstructionHint("goal-building-materials", "Добавьте материалы", "в сундук у стройки")
+            State.WAITING_OUTPUT_SPACE -> ConstructionHint("goal-building-space", "Освободите место", "для снятых блоков")
+            State.PAUSED -> ConstructionHint("goal-building-paused", "Возобновите стройку", "через /builder projects")
+            State.RECOVERY_REQUIRED -> ConstructionHint("goal-building-recovery", "Нужна проверка", "позовите администратора")
+            State.CANCELLED -> ConstructionHint("goal-building-cancelled", "Начните заново", "откройте новую книгу")
+            State.COMPLETED -> ConstructionHint("goal-building-confirming", "Дом построен", "подтверждаем результат")
+            null -> ConstructionHint("goal-building-unavailable", "Проверьте стройку", "в мире своего дома")
+        }
 
     val goal: OnboardingQuestGoal?
         get() = when {
@@ -36,6 +51,8 @@ internal data class OnboardingQuestView(
         }
 }
 
+internal data class ConstructionHint(val key: String, val heading: String, val instruction: String)
+
 internal enum class OnboardingQuestGoal { TRAVEL, HOME, CLAIM, BUILD }
 
 /** Presentation only: cached progress and every domain action remain owned by OnboardingService. */
@@ -43,6 +60,8 @@ internal class OnboardingQuestDialog(
     private val view: (Player) -> OnboardingQuestView?,
     private val accept: (Player, String) -> Unit,
     private val openGoal: (Player, OnboardingQuestGoal) -> Unit,
+    private val openProjects: (Player) -> Unit,
+    private val openWorlds: (Player) -> Unit,
     private val text: (String) -> Component = { MiniMessage.miniMessage().deserialize(DEFAULT_TEXT.getValue(it)) },
     private val showDialog: (Player, PaperDialogScreen, () -> Unit, () -> Unit) -> Unit = { player, screen, reopen, dismiss ->
         ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss)
@@ -124,12 +143,19 @@ internal class OnboardingQuestDialog(
             add(button("accept", "accept", snapshot) { player, current ->
                 if (!current.accepted) accept(player, snapshot.runId) else open(player)
             })
+        } else if (snapshot.projectsAvailable) {
+            add(button("projects", "action-projects", snapshot, closes = true) { player, current ->
+                if (current.projectsAvailable) openProjects(player) else open(player)
+            })
         } else actionGoal(snapshot)?.let { goal ->
             add(button("goal", "action-${goal.name.lowercase()}", snapshot,
                 closes = goal == OnboardingQuestGoal.BUILD,
             ) { player, current ->
                 if (actionGoal(current) == goal) openGoal(player, goal) else open(player)
             })
+        }
+        if (snapshot.goal != OnboardingQuestGoal.TRAVEL) {
+            add(button("worlds", "action-worlds", snapshot) { player, _ -> openWorlds(player) })
         }
         if (snapshot.accepted && !snapshot.completed) add(button("track", if (tracked) "tracked" else "track", snapshot) { player, current ->
             if (current.accepted && !current.completed) toggleTracking(player) else open(player)
@@ -147,8 +173,11 @@ internal class OnboardingQuestDialog(
             }
     }
 
+    private val OnboardingQuestView.projectsAvailable: Boolean
+        get() = construction != null && buildState != null && buildState != State.CANCELLED && buildState != State.COMPLETED
+
     private fun actionGoal(snapshot: OnboardingQuestView): OnboardingQuestGoal? = snapshot.goal?.takeUnless {
-        it == OnboardingQuestGoal.BUILD && OnboardingMilestone.AUTOBUILD_STARTED in snapshot.milestones
+        snapshot.construction != null && snapshot.buildState != State.CANCELLED
     }
 
     private fun button(
@@ -173,11 +202,8 @@ internal class OnboardingQuestDialog(
         OnboardingQuestGoal.TRAVEL -> "goal-travel"
         OnboardingQuestGoal.HOME -> if (OnboardingMilestone.HOME_CREATED in snapshot.milestones) "goal-match" else "goal-home"
         OnboardingQuestGoal.CLAIM -> "goal-claim"
-        OnboardingQuestGoal.BUILD -> when {
-            OnboardingMilestone.AUTOBUILD_STARTED in snapshot.milestones -> "goal-building"
-            OnboardingMilestone.BUILD_BOOK_OPENED in snapshot.milestones -> "goal-build-start"
-            else -> "goal-build-book"
-        }
+        OnboardingQuestGoal.BUILD -> snapshot.construction?.key ?:
+            if (OnboardingMilestone.BUILD_BOOK_OPENED in snapshot.milestones) "goal-build-start" else "goal-build-book"
         null -> "complete"
     }
 
@@ -209,11 +235,20 @@ internal class OnboardingQuestDialog(
             "tracking-failed" to "Не удалось сохранить отслеживание. Попробуйте ещё раз.",
             "goal-travel" to "<#c4abff>1 / 4 · Найдите место<newline><#e8dfd2>Выберите мир выживания.",
             "goal-home" to "<#c4abff>2 / 4 · Точка дома<newline><#e8dfd2>Встаньте на месте базы и сохраните дом.",
-            "goal-match" to "<#c4abff>2 / 4 · Точка дома<newline><#e8dfd2>Сохраните дом внутри своего привата.",
+            "goal-match" to "<#c4abff>2 / 4 · Точка дома<newline><#e8dfd2>Перенесите точку дома в свой приват через «Перенести сюда».",
             "goal-claim" to "<#c4abff>3 / 4 · Защитите участок<newline><#e8dfd2>Поставьте блок привата в чанке с точкой дома.",
             "goal-build-book" to "<#c4abff>4 / 4 · Постройте дом<newline><#e8dfd2>Откройте книгу «Первый дом» на своём участке.",
             "goal-build-start" to "<#c4abff>4 / 4 · Постройте дом<newline><#e8dfd2>Выберите место в книге и начните стройку.",
-            "goal-building" to "<#c4abff>4 / 4 · Дом строится<newline><#e8dfd2>Дождитесь окончания постройки.",
+            "goal-building" to "<#c4abff>4 / 4 · Дом строится<newline><#e8dfd2>Откройте «Моя стройка», чтобы проверить ход работ.",
+            "goal-building-materials" to "<#c4abff>4 / 4 · Нужны материалы<newline><#e8dfd2>Проверьте список на стройке. Положите материалы в инвентарь или сундук рядом со стройкой.",
+            "goal-building-space" to "<#c4abff>4 / 4 · Некуда сложить блоки<newline><#e8dfd2>Освободите место в инвентаре или сундуке рядом со стройкой.",
+            "goal-building-paused" to "<#c4abff>4 / 4 · Стройка на паузе<newline><#e8dfd2>Нажмите ПКМ по проекту и выберите «Продолжить строительство».",
+            "goal-building-recovery" to "<#c4abff>4 / 4 · Нужна проверка<newline><#e8dfd2>Попросите администратора проверить стройку.",
+            "goal-building-cancelled" to "<#c4abff>4 / 4 · Стройка отменена<newline><#e8dfd2>Откройте новую книгу строительства на своём участке. Поставленные блоки остались на месте.",
+            "goal-building-confirming" to "<#c4abff>4 / 4 · Дом построен<newline><#e8dfd2>Проверяем завершение стройки.",
+            "goal-building-unavailable" to "<#c4abff>4 / 4 · Статус стройки неизвестен<newline><#e8dfd2>Вернитесь в мир своего дома и проверьте проект через /builder projects.",
+            "action-projects" to "<#c4a7e7>Моя стройка ›",
+            "action-worlds" to "<#92bed8>Выбрать мир ›",
             "accept" to "<#9bd48d>Начать",
             "action-travel" to "<#9bd48d>Выбрать мир",
             "action-home" to "<#9bd48d>Мои дома",

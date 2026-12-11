@@ -21,6 +21,7 @@ internal class HelpCenterHubController(
     private val settings: HelpCenterSettings,
     private val gateway: HelpCenterGateway,
     private val availableCatalog: (Player) -> List<HelpCenterCommand>,
+    private val guideButton: (Player, String, () -> Unit) -> PaperDialogButton,
     private val executeCatalog: (Player, String, PaperDialogClickContext) -> Unit,
     private val executeRaw: (Player, String) -> Unit,
     private val openPage: (Player, HelpCenterPage) -> Unit,
@@ -280,21 +281,30 @@ internal class HelpCenterHubController(
     private fun openGoal(player: Player, goal: HelpCenterGoal, returnTo: HelpCenterPage) {
         navigation.visit(player) { openGoal(player, goal, returnTo) }
         val catalog = availableCatalog(player).associateBy { it.id }
-        val commands = HelpCenterHubPlanner.goalActions(goal).mapNotNull(catalog::get)
+        val bodyKey = if (goal == HelpCenterGoal.EARN && "resource-contracts" !in catalog) {
+            "goal-earn-limited-body"
+        } else "goal-${goal.name.lowercase()}-body"
+        val buttons = buildList {
+            if (goal == HelpCenterGoal.TOGETHER) {
+                add(button("goal_players", text("players-label")) { openPage(player, HelpCenterPage.PLAYERS) })
+            }
+            HelpCenterHubPlanner.goalActions(goal).mapNotNull(catalog::get).forEach { command ->
+                add(contextButton("goal_action_${command.id}", text("command-label", "label" to command.label)) {
+                    if (command.id == "privat") openPage(player, HelpCenterPage.PRIVAT) else executeCatalog(player, command.id, it)
+                }.let { if (command.id == "privat" || command.opensInventory || command.opensDialog) it else it.closing() })
+            }
+            if (goal == HelpCenterGoal.EARN) {
+                add(guideButton(player, "odd-jobs") { openGoal(player, goal, returnTo) }.copy(width = 230))
+            }
+        }
         showDialog(
             player,
             PaperDialogScreen(
                 id = "help.goal",
                 title = text("goal-title", "goal" to plain("goal-${goal.name.lowercase()}-label")),
-                body = listOf(presentation.panel(text("goal-${goal.name.lowercase()}-body"), 468)) +
-                    if (commands.isEmpty() && goal != HelpCenterGoal.TOGETHER) listOf(PaperDialogBody(text("category-empty"))) else emptyList(),
-                buttons = ((if (goal == HelpCenterGoal.TOGETHER) listOf(
-                    button("goal_players", text("players-label")) { openPage(player, HelpCenterPage.PLAYERS) },
-                ) else emptyList()) + commands.map { command ->
-                    contextButton("goal_action_${command.id}", text("command-label", "label" to command.label)) {
-                        if (command.id == "privat") openPage(player, HelpCenterPage.PRIVAT) else executeCatalog(player, command.id, it)
-                    }.let { if (command.id == "privat" || command.opensInventory || command.opensDialog) it else it.closing() }
-                }).ifEmpty { listOf(button("empty_search", text("commands-label")) { openPage(player, HelpCenterPage.COMMANDS) }) },
+                body = listOf(presentation.panel(text(bodyKey), 468)) +
+                    if (buttons.isEmpty()) listOf(PaperDialogBody(text("category-empty"))) else emptyList(),
+                buttons = buttons.ifEmpty { listOf(button("empty_search", text("commands-label")) { openPage(player, HelpCenterPage.COMMANDS) }) },
                 exitButton = button("back", text("back-label")) { openGoals(player, returnTo) },
                 columns = 2,
             ),

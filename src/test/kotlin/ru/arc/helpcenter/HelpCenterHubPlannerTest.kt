@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test
 class HelpCenterHubPlannerTest {
     @Test
     fun `goal routes are small ordered catalog selections`() {
-        assertEquals(listOf("jobs", "sell", "shops", "auction", "bank"), HelpCenterHubPlanner.goalActions(HelpCenterGoal.EARN))
+        assertEquals(listOf("resource-contracts", "contracts-hand", "jobs"), HelpCenterHubPlanner.goalActions(HelpCenterGoal.EARN))
         assertEquals(listOf("events", "duels", "dungeons"), HelpCenterHubPlanner.goalActions(HelpCenterGoal.FIGHT))
         assertTrue(HelpCenterHubPlanner.goalActions(HelpCenterGoal.EXPLORE).size <= 5)
     }
@@ -20,6 +20,11 @@ class HelpCenterHubPlannerTest {
 
         assertEquals("iarecipe ruscrafting:cobalt_pickaxe", HelpCenterHubPlanner.itemRecipeCommand(custom))
         assertEquals(null, HelpCenterHubPlanner.itemRecipeCommand(vanilla))
+        val features = setOf(HelpCenterFeature.CONTRACTS, HelpCenterFeature.ITEMS)
+        assertEquals(listOf("contracts-hand", "auction"), HelpCenterHubPlanner.itemActions(vanilla, features))
+        assertEquals(listOf("item-recipe", "resource-contracts", "auction"), HelpCenterHubPlanner.itemActions(custom, features))
+        assertEquals(listOf("resource-contracts", "auction"), HelpCenterHubPlanner.itemActions(null, features))
+        assertEquals(listOf("auction"), HelpCenterHubPlanner.itemActions(vanilla, emptySet()))
     }
 
     @Test

@@ -11,6 +11,8 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.william278.huskhomes.event.HomeCreateEvent
+import net.william278.huskhomes.event.HomeEditEvent
+import net.william278.huskhomes.user.BukkitUser
 import net.william278.huskhomes.position.Home
 import net.william278.huskhomes.position.World as HuskWorld
 import org.bukkit.Bukkit
@@ -122,6 +124,50 @@ class HuskHomeCreationConfirmationTest : FreeSpec({
         }
     }
 
+    "only a relocated own home reaches the captured quest run after HuskHomes persists the new coordinates" {
+        mockkStatic(Bukkit::class)
+        mockkObject(OnboardingService)
+        try {
+            HomeConfirmationFixture().use { f ->
+                val world = mockk<World> { every { name } returns "vanilla" }
+                every { Bukkit.getWorld("vanilla") } returns world
+                val run = UUID.randomUUID().toString()
+                every { OnboardingService.currentRunId(f.playerId) } returns run
+                justRun { OnboardingService.recordHomeSaved(f.player, "vanilla", 32, 48, any(), run, false) }
+                val homeId = UUID.randomUUID()
+                val original = f.home(f.expected.copy(x = 15.0))
+                val moved = f.home()
+                every { moved.owner.uuid } returns f.playerId
+                every { moved.name } returns "База"
+                every { moved.uuid } returns homeId
+                val editor = mockk<BukkitUser> { every { uuid } returns f.playerId }
+                val other = mockk<BukkitUser> { every { uuid } returns UUID.randomUUID() }
+                HuskHomesHook(f.confirmation) { _, _ -> }.use { hook ->
+                    hook.homeEdit(HomeEditEvent(moved, f.home(), editor)) // rename or privacy only
+                    hook.homeEdit(HomeEditEvent(moved, original, other))
+                    f.scheduler.tick()
+                    f.reads.size shouldBe 0
+
+                    hook.homeEdit(HomeEditEvent(moved, original, editor))
+                    f.scheduler.tick()
+                    f.complete(original)
+                    verify(exactly = 0) { OnboardingService.recordHomeSaved(any(), any(), any(), any(), any(), any(), any()) }
+                    every { OnboardingService.currentRunId(f.playerId) } returns UUID.randomUUID().toString()
+                    f.scheduler.tick(10)
+                    f.complete(moved)
+                    hook.homeEdit(HomeEditEvent(moved, original, editor))
+                    f.scheduler.tick()
+                    f.complete(f.home().also { every { it.uuid } returns UUID.randomUUID() })
+                    verify(exactly = 1) { OnboardingService.recordHomeSaved(f.player, "vanilla", 32, 48, any(), run, false) }
+                    verify(exactly = 0) { f.player.setRespawnLocation(any<Location>(), true) }
+                }
+            }
+        } finally {
+            unmockkObject(OnboardingService)
+            unmockkStatic(Bukkit::class)
+        }
+    }
+
     "the event keeps legacy respawn without a quest and forwards the original run after a delayed confirmation" {
         mockkStatic(Bukkit::class)
         mockkObject(OnboardingService)
@@ -133,7 +179,7 @@ class HuskHomeCreationConfirmationTest : FreeSpec({
                     val world = mockk<World> { every { name } returns "vanilla" }
                     every { Bukkit.getWorld("vanilla") } returns world
                     every { OnboardingService.currentRunId(fixture.playerId) } answers { currentRun }
-                    every { OnboardingService.recordHomeCreated(fixture.player, "vanilla", 32, 48, any(), any()) } answers {
+                    every { OnboardingService.recordHomeSaved(fixture.player, "vanilla", 32, 48, any(), any(), true) } answers {
                         recordedRuns += arg<String?>(5)
                     }
                     justRun { fixture.player.setRespawnLocation(any<Location>(), true) }

@@ -121,6 +121,7 @@ class RewardCatalogModuleConfig(private val config: Config) {
         val source =
             when (val key = sourceKeys.single()) {
                 "treasure" -> parseTreasure(map.getValue(key), "$path.treasure")
+                "drawer-backpack" -> RewardCatalogSource.DrawerBackpack(parseTreasure(map.getValue(key), "$path.$key"))
                 "preset" -> RewardCatalogSource.Preset(requiredId(map.getValue(key), "$path.preset", PRESET_ID))
                 "particle-preset" -> RewardCatalogSource.ParticlePreset(particlePresetId(map.getValue(key), "$path.particle-preset"))
                 "veinminer-access" -> RewardCatalogSource.VeinMinerAccess(integer(map.getValue(key), "$path.veinminer-access"))
@@ -524,7 +525,7 @@ class RewardCatalogModuleConfig(private val config: Config) {
         private val PLUGIN_ID = Regex("[A-Za-z0-9._-]{1,64}")
         private val SOURCE_KEYS = setOf(
             "treasure", "preset", "particle-preset", "pouch", "seal", "itemsadder", "planned", "mount", "package", "dungeon-case",
-            "travel-anchors", "veinminer-access", "choice", "personal-map", "native-crate-key",
+            "travel-anchors", "veinminer-access", "choice", "personal-map", "native-crate-key", "drawer-backpack",
         )
 
         fun load(dataPath: Path): RewardCatalogModuleConfig =

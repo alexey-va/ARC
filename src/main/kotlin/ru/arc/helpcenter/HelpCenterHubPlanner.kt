@@ -30,7 +30,7 @@ data class HelpCenterDiagnosticFact(val id: String, val positive: Boolean)
 
 object HelpCenterHubPlanner {
     fun goalActions(goal: HelpCenterGoal): List<String> = when (goal) {
-        HelpCenterGoal.EARN -> listOf("jobs", "sell", "shops", "auction", "bank")
+        HelpCenterGoal.EARN -> listOf("resource-contracts", "contracts-hand", "jobs")
         HelpCenterGoal.BUILD -> listOf("builder", "slimefun", "enchants", "privat")
         HelpCenterGoal.EXPLORE -> listOf("rtp", "warps", "dungeons")
         HelpCenterGoal.FIGHT -> listOf("events", "duels", "dungeons")
@@ -45,8 +45,10 @@ object HelpCenterHubPlanner {
 
     fun itemActions(item: HelpCenterHeldItem?, features: Set<HelpCenterFeature>): List<String> = buildList {
         if (item?.itemsAdderId != null && HelpCenterFeature.ITEMS in features) add("item-recipe")
+        if (HelpCenterFeature.CONTRACTS in features) {
+            add(if (item != null && item.itemsAdderId == null) "contracts-hand" else "resource-contracts")
+        }
         add("auction")
-        add("sell")
         if (HelpCenterFeature.ENCHANTMENTS in features) add("enchants")
     }
 

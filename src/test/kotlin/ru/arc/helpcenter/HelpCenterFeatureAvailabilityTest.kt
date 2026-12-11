@@ -1,14 +1,34 @@
 package ru.arc.helpcenter
 
+import io.mockk.every
+import io.mockk.mockk
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.PluginCommand
 import org.bukkit.plugin.Plugin
+import org.bukkit.plugin.ServicePriority
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import ru.arc.ARC
+import ru.arc.contracts.api.ArcContractsService
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class HelpCenterFeatureAvailabilityTest {
+    @Test
+    fun `orders require a ready contracts service even when the plugin is enabled`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val gateway = BukkitHelpCenterGateway()
+            val plugin = paper.createSimplePlugin("ArcContracts")
+            assertFalse(HelpCenterFeature.CONTRACTS in gateway.features())
+            val service = mockk<ArcContractsService>()
+            every { service.isAvailable } returns false
+            paper.server.servicesManager.register(ArcContractsService::class.java, service, plugin, ServicePriority.Normal)
+            assertFalse(HelpCenterFeature.CONTRACTS in gateway.features())
+            every { service.isAvailable } returns true
+            assertTrue(HelpCenterFeature.CONTRACTS in gateway.features())
+        }
+    }
+
     @Test
     fun `settlements require an enabled ArcCivs provider`() {
         MockBukkitTestRuntime.open().use { paper ->
@@ -18,6 +38,28 @@ class HelpCenterFeatureAvailabilityTest {
             assertTrue(HelpCenterFeature.CIVS in gateway.features())
             paper.server.pluginManager.disablePlugin(plugin)
             assertFalse(HelpCenterFeature.CIVS in gateway.features())
+        }
+    }
+
+    @Test
+    fun `worksite menu is local to spawn and requires its own executor`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("ArcFarms")
+            val gateway = BukkitHelpCenterGateway()
+            val command = PluginCommand::class.java.getDeclaredConstructor(String::class.java, Plugin::class.java)
+                .apply { isAccessible = true }.newInstance("arcfarms", plugin)
+            paper.server.commandMap.register("arcfarms", command)
+            val previous = ARC.serverName
+            try {
+                ARC.serverName = "spawn"
+                assertFalse(HelpCenterFeature.FARMS in gateway.features())
+                command.setExecutor(CommandExecutor { _, _, _, _ -> true })
+                assertTrue(HelpCenterFeature.FARMS in gateway.features())
+                ARC.serverName = "survival"
+                assertFalse(HelpCenterFeature.FARMS in gateway.features())
+            } finally {
+                ARC.serverName = previous
+            }
         }
     }
 

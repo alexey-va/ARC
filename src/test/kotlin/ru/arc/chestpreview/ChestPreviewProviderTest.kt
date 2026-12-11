@@ -65,11 +65,13 @@ class ChestPreviewProviderTest : StringSpec({
             blocks = listOf(mockk<Block>()),
             personalLootChestUuid = chestUuid,
         )
+        var available = true
         val provider = ChestPreviewProvider(
             settings = ChestPreviewSettings(),
             resolveTarget = { _, _ -> target },
             personalLootPreview = { viewer, _, _ ->
-                PersonalLootPreview.Contents(
+                if (!available) PersonalLootPreview.Unavailable
+                else PersonalLootPreview.Contents(
                     listOf(ItemStack(if (viewer == firstViewer.uniqueId) Material.DIAMOND else Material.EMERALD)),
                 )
             },
@@ -79,6 +81,8 @@ class ChestPreviewProviderTest : StringSpec({
             listOf(Material.DIAMOND)
         provider.selectedFrame(secondViewer) { provider.resolve(secondViewer) }!!.items.map { it.type } shouldBe
             listOf(Material.EMERALD)
+        available = false
+        provider.selectedFrame(firstViewer) { provider.resolve(firstViewer) } shouldBe null
         verify(exactly = 0) { physical.blockInventory }
     }
 
@@ -196,22 +200,52 @@ class ChestPreviewProviderTest : StringSpec({
         verify(exactly = 1) { second.blockInventory }
     }
 
-    "the default preview includes all fifty-four distinct item groups in slot order" {
-        val world = world(); val player = player(world)
+    "an unchanged double chest reuses all fifty-four groups after fresh checks of both halves" {
+        val fixture = PreviewChestFixture()
+        val player = fixture.player
+        every { player.uniqueId } returns UUID.randomUUID()
+        every { player.hasPermission("arc.chest-preview") } returns true
+        val (left, right) = fixture.double()
+        val first = fixture.states.getValue(right) as Chest
+        val second = fixture.states.getValue(left) as Chest
         val items = List(54) { index ->
             ItemStack(Material.PAPER, index + 1).apply {
                 editMeta { it.displayName(Component.text("Item $index")) }
             }
         }
-        val first = chest(items.take(27).toTypedArray())
-        val second = chest(items.drop(27).toTypedArray())
-        val provider = ChestPreviewProvider(ChestPreviewSettings(), { _, _ ->
-            ChestPreviewTarget(listOf(first, second), InspectionHologramAnchor(world.uid, 0.5, 64.0, 0.5))
-        })
-        val frame = provider.selectedFrame(player) { provider.resolve(player) }!!
+        every { first.blockInventory } returns inventory(items.take(27).toTypedArray())
+        every { second.blockInventory } returns inventory(items.drop(27).toTypedArray())
+        var denied: Block? = null
+        var aimed = left
+        var settings = ChestPreviewSettings()
+        val access = ChestPreviewAccess({ _, block -> block !== denied }, { PersonalLootChestMarker.Unmarked })
+        val provider = ChestPreviewProvider(settings, { viewer, _ -> access.resolveBlock(viewer, aimed) }, { settings })
+        fun inspect() = provider.selectedFrame(player) { provider.resolve(player) }
+
+        val frame = inspect()!!
         frame.items.size shouldBe 54
         frame.counts shouldBe (1..54).toList()
         frame.items.zip(items).all { (icon, original) -> icon.isSimilar(original) && icon.amount == 1 } shouldBe true
+
+        aimed = right
+        (inspect()!!.items === frame.items) shouldBe true
+        denied = left
+        inspect() shouldBe null
+        verify(exactly = 2) { first.blockInventory }
+        verify(exactly = 2) { second.blockInventory }
+
+        denied = null
+        (inspect()!!.items === frame.items) shouldBe false
+        items.last().amount = 64
+        inspect()!!.counts.last() shouldBe 64
+        items.last().editMeta { it.displayName(Component.text("Replacement")) }
+        inspect()!!.items.last().isSimilar(items.last()) shouldBe true
+
+        settings = settings.copy(maxItems = 2)
+        val capped = inspect()!!
+        capped.items.size shouldBe 2
+        provider.clear(player)
+        (inspect()!!.items === capped.items) shouldBe false
     }
 
     "two-container scans stop at 54 physical slots" {
@@ -266,7 +300,8 @@ class ChestPreviewProviderTest : StringSpec({
         val enderChest = mockk<EnderChest>()
         val viewerInventory = mockk<Inventory>()
         val otherInventory = mockk<Inventory>()
-        every { viewerInventory.contents } returns arrayOf(ItemStack(Material.ENDER_PEARL, 3))
+        val viewerStack = ItemStack(Material.ENDER_PEARL, 3)
+        every { viewerInventory.contents } returns arrayOf(viewerStack)
         every { otherInventory.contents } returns arrayOf(ItemStack(Material.DIAMOND, 2))
         every { viewer.enderChest } returns viewerInventory
         every { other.enderChest } returns otherInventory
@@ -282,9 +317,10 @@ class ChestPreviewProviderTest : StringSpec({
             frame.items.map { it.type } shouldBe listOf(Material.DIAMOND)
             frame.counts shouldBe listOf(2)
         }
+        viewerStack.amount = 7
         provider.selectedFrame(viewer) { provider.resolve(viewer) }!!.let { frame ->
             frame.items.map { it.type } shouldBe listOf(Material.ENDER_PEARL)
-            frame.counts shouldBe listOf(3)
+            frame.counts shouldBe listOf(7)
         }
         verify(exactly = 2) { viewer.enderChest }
         verify(exactly = 1) { other.enderChest }
@@ -314,8 +350,11 @@ class ChestPreviewProviderTest : StringSpec({
         val provider = ChestPreviewProvider(settings = ChestPreviewSettings(), resolveTarget = { _, _ ->
             ChestPreviewTarget(listOf(inventory), InspectionHologramAnchor(world.uid, 0.5, 64.0, 0.5))
         })
-        provider.selectedFrame(player) { provider.resolve(player) }!!.items.size shouldBe 1
+        val original = provider.selectedFrame(player) { provider.resolve(player) }!!
+        original.items.size shouldBe 1
         provider.selectedFrame(player) { /* shared inspector did not select this provider */ } shouldBe null
+        val next = provider.selectedFrame(player) { provider.resolve(player) }!!
+        (next.items === original.items) shouldBe false
         provider.resolve(player) // Out-of-cycle registration resolution must not cache a scene.
         provider.selectedFrame(player) {} shouldBe null
     }
@@ -347,7 +386,9 @@ private fun player(world: World): Player = mockk<Player>().also {
     every { it.uniqueId } returns UUID.randomUUID()
 }
 private fun chest(contents: Array<out ItemStack?>): Chest = mockk<Chest>().also {
-    val inventory = mockk<Inventory>()
-    every { inventory.contents } returns Array<ItemStack?>(contents.size) { contents[it] }
-    every { it.blockInventory } returns inventory
+    every { it.blockInventory } returns inventory(contents)
+}
+
+private fun inventory(contents: Array<out ItemStack?>): Inventory = mockk<Inventory>().also {
+    every { it.contents } returns Array<ItemStack?>(contents.size) { contents[it] }
 }

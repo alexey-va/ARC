@@ -52,6 +52,7 @@ class ItemInfoControllerTest : StringSpec({
         val player = player()
         val inspection = mockk<PaperArcInspectionService>(relaxed = true)
         val provider = mockk<ChestPreviewProvider>()
+        every { provider.clear(player) } returns Unit
         val icons = mockk<ChestPreviewIcons>(relaxed = true)
         val frame = ChestPreviewFrame(InspectionHologramAnchor(UUID.randomUUID(), 0.5, 64.0, 0.5), emptyList())
         every { provider.selectedFrame(player, any()) } answers {
@@ -77,6 +78,7 @@ class ItemInfoControllerTest : StringSpec({
         suppressed = true
         controller.update(player)
         controller.reset(player)
+        verify(exactly = 2) { provider.clear(player) }
         verify(exactly = 2) { icons.clear(player) }
         verify(exactly = 3) { inspection.clear(player) }
     }

@@ -75,6 +75,7 @@ object BackpacksModule : PluginModule {
     fun drained(): CompletableFuture<Void> = drain.displays.copy()
     fun storageDrained(): CompletableFuture<Void> = drain.slots.copy()
     fun isAvailable(): Boolean = runtime != null
+    internal val activeItems: BackpackItems? get() = runtime?.items
     fun openEquipped(player: Player): Boolean = runtime?.openEquipped(player) ?: false
     fun openManagement(player: Player): Boolean = runtime?.openManagement(player) ?: false
 }
@@ -85,7 +86,7 @@ internal data class BackpackDrain(
 )
 
 internal class BackpacksRuntime(private val plugin: ARC) : Listener {
-    private val items = BackpackItems()
+    val items = BackpackItems()
     private val tasks = LifecycleTaskScope()
     private val displays = BackpackDisplays(plugin, items)
     private val storage = BackpackStorage(plugin)
@@ -111,7 +112,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     fun reloadModels() {
         if (closed) return
-        val starter = items.create(BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)) ?: return
+        val starter = items.starter() ?: return
         plugin.server.removeRecipe(recipeKey)
         plugin.server.addRecipe(ShapedRecipe(recipeKey, starter).apply {
             shape("LSL", "LCL", "LLL")

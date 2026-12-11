@@ -6,6 +6,7 @@ import org.bukkit.Statistic
 import org.bukkit.entity.Player
 import org.bukkit.plugin.ServicePriority
 import ru.ruscrafting.onboarding.api.OnboardingBuildProgressService
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService
 import java.util.concurrent.CompletionStage
 import org.bukkit.configuration.file.YamlConfiguration
 import ru.arc.ARC
@@ -49,6 +50,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val played = mutableMapOf<UUID, Pair<String, OnboardingPlaytime>>()
         val playtimeTails = ConcurrentHashMap<String, CompletableFuture<OnboardingPlaytime>>()
         val playtimeFailures = mutableSetOf<UUID>()
+        val buildLookupFailures = mutableSetOf<UUID>()
         val invalidPlaytimes = mutableMapOf<UUID, String>()
         val expiring = mutableSetOf<String>()
         val hud = OnboardingHud(config)
@@ -109,6 +111,10 @@ object OnboardingService : OnboardingBuildProgressService {
             view = ::questView,
             accept = ::accept,
             openGoal = ::openGoal,
+            openProjects = { it.performCommand("builder projects") },
+            openWorlds = { player ->
+                if (!HelpCenterModule.open(player, HelpCenterPage.RTP)) open(player, beginFlow = false)
+            },
             text = config::questText,
         )
         if (Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
@@ -125,7 +131,10 @@ object OnboardingService : OnboardingBuildProgressService {
             Bukkit.getOnlinePlayers().forEach { player ->
                 samplePlaytime(current, player)
                 refreshHud(current, player)
-                current.players[player.uniqueId]?.let { reconcileRewards(current, player, it) }
+                current.players[player.uniqueId]?.let {
+                    reconcileBuild(current, player, it)
+                    reconcileRewards(current, player, it)
+                }
             }
         }
         current.ready.complete(null)
@@ -160,12 +169,13 @@ object OnboardingService : OnboardingBuildProgressService {
 
     internal fun questView(player: Player): OnboardingQuestView? {
         if (!canAccess(player)) return null
-        val progress = runtime?.players?.get(player.uniqueId)
-        if (progress?.status == OnboardingStatus.STOPPED) return null
+        val current = runtime ?: return null
+        val progress = current.players[player.uniqueId]
         return OnboardingQuestView(
             runId = progress?.runId ?: "new",
             accepted = progress?.status == OnboardingStatus.ACTIVE || progress?.status == OnboardingStatus.COMPLETED,
             milestones = progress?.milestones.orEmpty(),
+            buildState = progress?.let { buildSnapshot(current, player.uniqueId, it)?.state() },
         )
     }
 
@@ -178,7 +188,7 @@ object OnboardingService : OnboardingBuildProgressService {
             ?: if (awaitsBuild(progress)) OnboardingPlaytime.BUILD_SUGGESTION_TICKS else OnboardingPlaytime.LIMIT_TICKS
         if (remainingTicks <= 0) return null
         return OnboardingGuideView(
-            OnboardingQuestView(progress.runId, true, progress.milestones),
+            questView(player) ?: return null,
             remainingTicks,
             OnboardingGuideReward(current.config.coinsPerStep, current.config.tokensPerStep),
         )
@@ -200,7 +210,34 @@ object OnboardingService : OnboardingBuildProgressService {
         request(player, { store, id -> store.load(id) }) { current, progress ->
             current.npc?.refresh(player)
             confirmArrival(player, progress)
+            if (progress != null) reconcileBuild(current, player, progress)
         }
+    }
+
+    /** Read ArcBuilder's local index only. An absent provider or project is not a cancellation. */
+    private fun buildSnapshot(current: Runtime, id: UUID, progress: OnboardingProgress): OnboardingBuildStatusService.Snapshot? {
+        val operation = progress.buildOperationId ?: return null
+        if (progress.status != OnboardingStatus.ACTIVE || current.invalidPlaytimes[id] == progress.runId) return null
+        return runCatching {
+            val provider = Bukkit.getServicesManager().load(OnboardingBuildStatusService::class.java)
+            provider?.lookup(id, UUID.fromString(operation))?.takeIf { project ->
+                current.config.allowsQuestWorld(project.world()) &&
+                    progress.isFoothold(OnboardingPlace.fromBlock(project.world(), project.blockX(), project.blockZ()))
+            }
+        }.onSuccess { current.buildLookupFailures.remove(id) }.onFailure { failure ->
+            if (current.buildLookupFailures.add(id)) warn("Could not check initial quest build {} for {}", operation, id, failure)
+        }.getOrNull()
+    }
+
+    /** Recover a missed completion with the same run, operation and foothold checks as a live event. */
+    private fun reconcileBuild(current: Runtime, player: Player, progress: OnboardingProgress) {
+        if (current.tails[player.uniqueId]?.isDone == false) return
+        val project = buildSnapshot(current, player.uniqueId, progress) ?: return
+        if (project.state() != OnboardingBuildStatusService.State.COMPLETED) return
+        val place = OnboardingPlace.fromBlock(project.world(), project.blockX(), project.blockZ())
+        request(player, { store, id ->
+            store.observe(id, progress.runId, OnboardingMilestone.AUTOBUILD_COMPLETE, place, operationId = progress.buildOperationId)
+        }, refreshOnReject = true) { active, _ -> active.npc?.refresh(player) }
     }
 
     internal fun refreshAfterTeleport(player: Player) {
@@ -216,6 +253,7 @@ object OnboardingService : OnboardingBuildProgressService {
         current.loaded.remove(playerId)
         current.played.remove(playerId)
         current.playtimeFailures.remove(playerId)
+        current.buildLookupFailures.remove(playerId)
         current.invalidPlaytimes.remove(playerId)
         current.menu.forget(playerId)
         current.hud.clear(playerId)
@@ -411,15 +449,16 @@ object OnboardingService : OnboardingBuildProgressService {
         observe(player, OnboardingMilestone.FIRST_RTP, place)
     }
 
-    fun recordHomeCreated(
+    fun recordHomeSaved(
         player: Player,
         worldName: String,
         blockX: Int,
         blockZ: Int,
         verifiedFoothold: Boolean,
-        expectedRunId: String? = currentRunId(player.uniqueId),
+        expectedRunId: String?,
+        created: Boolean,
     ) {
-        MetricsModule.recordProductOutcome(
+        if (created) MetricsModule.recordProductOutcome(
             player,
             ProductOutcome.HOME_CREATED,
             ProductFeature.HOMES,

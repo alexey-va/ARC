@@ -46,6 +46,11 @@ internal class HelpCenterPresentation(settings: HelpCenterSettings) {
         else DialogTables.factsBody(facts.map { (label, value) -> label.append(Component.text(":")) to value },
             DialogTables.FactsLayout.ROWS, DialogTables.PanelSpec(skin, width, 1, true))
 
+    fun highlights(facts: List<Pair<Component, Component>>, width: Int): PaperDialogBody =
+        if (decoration == null) PaperDialogBody(lines(facts.map(::field)), width)
+        else DialogTables.factsBody(facts, DialogTables.FactsLayout.METRICS,
+            DialogTables.PanelSpec(DialogTables.PanelSkin.NAVY, width, facts.size, false))
+
     fun groupedFacts(groups: List<DialogTables.FactsGroup>, width: Int, skin: DialogTables.PanelSkin): PaperDialogBody =
         if (decoration == null) PaperDialogBody(lines(groups.flatMap { listOf(it.title) + it.facts.map(::field) }), width)
         else DialogTables.groupedFactsBody(groups.map { group -> group.copy(facts = group.facts.map { (label, value) ->

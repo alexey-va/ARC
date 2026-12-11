@@ -40,6 +40,13 @@ internal class BackpackItems(
 
     fun isBackpack(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(DESIGN) == true
 
+    fun starter(contents: List<ItemStack> = emptyList(), preview: Boolean = false): ItemStack? {
+        val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+        if (contents.size > kind.tier.size || !contents.all(::canDeposit)) return null
+        if (preview) return model(kind.design)?.takeIf { it.type == Material.PAPER && !isBackpack(it) }
+        return create(kind, Array(kind.tier.size) { contents.getOrNull(it) })
+    }
+
     fun kind(item: ItemStack?): BackpackKind? {
         if (item == null || item.amount != 1 || item.type != Material.PAPER) return null
         val data = item.persistentDataContainer

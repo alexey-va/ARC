@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.player.PlayerJumpEvent
 import com.jeff_media.customblockdata.CustomBlockData
 import dev.lone.itemsadder.api.CustomStack
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Bukkit
@@ -71,6 +72,10 @@ import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.paper.menu.PaperDialogClickContext
+import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.DialogTables
@@ -391,9 +396,10 @@ internal fun normalizeTravelAnchorName(raw: String): String? {
 }
 
 internal fun normalizeTravelAnchorAccessNames(raw: String): List<String>? {
+    if (raw.length > MAX_ACCESS_INPUT_LENGTH) return null
     if (raw.isBlank()) return emptyList()
     val names = raw.split(',', '\n', ' ', '\t').filter(String::isNotBlank).distinctBy { it.lowercase() }
-    return names.takeIf { it.all { name -> name.matches(Regex("[A-Za-z0-9_]{3,16}")) } }
+    return names.takeIf { it.isNotEmpty() && it.all { name -> name.matches(Regex("[A-Za-z0-9_]{3,16}")) } }
 }
 
 internal data class TravelAnchorNameEntry(val x: Int, val y: Int, val z: Int, val name: String)
@@ -733,31 +739,9 @@ private data class TravelAnchorSettings(
             .decoration(TextDecoration.ITALIC, false)
     }
 
-    fun namingText(key: String, vararg replacements: Pair<String, String>): Component {
-        var text = TextUtil.mm(source.string("naming.dialog.$key", ""), true)
-        replacements.forEach { (placeholder, value) ->
-            text = text.replaceText { it.matchLiteral(placeholder).replacement(Component.text(value)) }
-        }
-        return text.decoration(TextDecoration.ITALIC, false)
-    }
-
-    fun namingTextSafe(key: String, vararg replacements: Pair<String, Component>): Component {
-        var text = TextUtil.mm(source.string("naming.dialog.$key", ""), true)
-        replacements.forEach { (placeholder, value) ->
-            text = text.replaceText { it.matchLiteral(placeholder).replacement(value) }
-        }
-        return text.decoration(TextDecoration.ITALIC, false)
-    }
+    val dialogs = TravelAnchorDialogs(source)
 
     fun defaultAnchorName(): String = source.string("naming.default-name", "Путевой якорь")
-
-    fun displayMaterialName(material: Material): String =
-        source.string("naming.dialog.material-names.${material.name}", material.name.lowercase().replace('_', ' '))
-
-    fun displayMaterialButton(material: Material, selected: Boolean): Component = namingTextSafe(
-        if (selected) "material-selected" else "material-unselected",
-        "%material%" to Component.text(displayMaterialName(material)),
-    )
 
     private fun ItemStackDslBuilder.configuredItem(key: String, modelData: Int, ownerName: String? = null) {
         display(source.string("items.$key.name", ""))
@@ -768,6 +752,204 @@ private data class TravelAnchorSettings(
         })
         if (modelData > 0) modelData(modelData)
         hideAll()
+    }
+}
+
+internal class TravelAnchorDialogs(private val source: Config) {
+    private fun text(key: String, vararg replacements: Pair<String, String>): Component {
+        var text = TextUtil.mm(source.string("naming.dialog.$key", ""), true)
+        replacements.forEach { (placeholder, value) ->
+            text = text.replaceText { it.matchLiteral(placeholder).replacement(Component.text(value)) }
+        }
+        return text.decoration(TextDecoration.ITALIC, false)
+    }
+
+    fun materialName(material: Material): String =
+        source.string("naming.dialog.material-names.${material.name}", material.name.lowercase().replace('_', ' '))
+
+    private fun panel(content: Component, width: Int = 380): PaperDialogBody =
+        if (ArcMenus.dialogDecoration == null) PaperDialogBody(content, width)
+        else DialogTables.filledBody(listOf(listOf(content)), null, width, listOf(1), DialogTables.PanelSkin.NAVY)
+
+    private fun button(
+        id: String,
+        label: Component,
+        width: Int = 210,
+        close: Boolean = false,
+        tooltip: Component = Component.empty(),
+        action: (PaperDialogClickContext) -> Unit = {},
+    ) = PaperDialogButton(PaperDialogActionId.of(id), label, tooltip, width, close, action)
+
+    private fun back(page: String) = button("back_from_anchor_$page", text("back"))
+    private fun close(page: String) = button("close_anchor_$page", text("close"), close = true)
+
+    fun settings(
+        anchor: TravelAnchorNetworkEntry,
+        material: Material,
+        guests: Int,
+        portals: Boolean?,
+        rename: () -> Unit,
+        appearance: () -> Unit,
+        access: () -> Unit,
+        sharing: () -> Unit,
+        effects: () -> Unit,
+        network: () -> Unit,
+    ): PaperDialogScreen {
+        val decorated = ArcMenus.dialogDecoration != null
+        fun label(key: String, icon: DialogDecoration.FieldIcon) =
+            if (decorated) DialogDecoration.fieldLabel(icon, text(key)) else text(key)
+        fun value(s: String) = Component.text(s, TextColor.color(0xffffff)).decoration(TextDecoration.ITALIC, false)
+        val groups = listOf(
+            DialogTables.FactsGroup(text("overview-name", "%name%" to anchor.name), listOf(
+                label("owner-label", DialogDecoration.FieldIcon.PLAYER) to
+                    if (anchor.shared) text("owner-none") else value(anchor.owner),
+                label("world-label", DialogDecoration.FieldIcon.WORLD) to
+                    value(listOf(anchor.server, anchor.world).filter(String::isNotBlank).joinToString(" / ")),
+                label("coords-label", DialogDecoration.FieldIcon.COORDINATES) to value("${anchor.x}, ${anchor.y}, ${anchor.z}"),
+            )),
+            DialogTables.FactsGroup(text("overview-settings"), buildList {
+                add(text("block-label") to value(materialName(material)))
+                add(text("access-label") to text(when {
+                    anchor.shared -> "shared-state"
+                    anchor.public -> "public-state"
+                    else -> "private-state"
+                }))
+                if (!anchor.shared && portals != null) add(text("portals-label") to text(if (portals) "portals-on" else "portals-off"))
+            }),
+        )
+        val summary = if (decorated) {
+            DialogTables.groupedFactsBody(groups, DialogTables.PanelSpec(DialogTables.PanelSkin.NAVY, 432, 2, true))
+        } else {
+            PaperDialogBody(Component.join(JoinConfiguration.newlines(), groups.flatMap { group ->
+                listOf(group.title) + group.facts.map { (key, value) -> key.append(Component.text("  ")).append(value) }
+            }), 420)
+        }
+        return PaperDialogScreen(
+            id = "travel-anchors.settings",
+            title = text("title"),
+            body = listOf(summary),
+            buttons = buildList {
+                add(button("edit_name", text("name-button")) { rename() })
+                add(button("edit_material", text("material-button")) { appearance() })
+                if (!anchor.shared) {
+                    add(button("edit_access", text("access-button", "%count%" to guests.toString())) { access() })
+                    add(button("edit_public", text("public-button")) { sharing() })
+                    if (portals != null) add(button("edit_portals", text("portals-button")) { effects() })
+                }
+                add(button("view_network", text("network-button")) { network() })
+            },
+            exitButton = close("menu"),
+            columns = 2,
+        )
+    }
+
+    fun name(value: String, invalid: Boolean, save: (String?) -> Unit): PaperDialogScreen {
+        val limit = "%limit%" to MAX_ANCHOR_NAME_LENGTH.toString()
+        // The native input counts UTF-16 units. Existing names may contain supplementary characters.
+        val draft = value.take(MAX_ANCHOR_NAME_LENGTH * 2)
+        return PaperDialogScreen(
+            id = "travel-anchors.name",
+            title = text("name-title"),
+            body = buildList {
+                add(panel(text("name-body", limit), 320))
+                if (invalid) add(PaperDialogBody(text("invalid", limit), 320))
+            },
+            inputs = listOf(PaperDialogTextInput(NAME_INPUT, text("input"), draft, 320, maxOf(MAX_ANCHOR_NAME_LENGTH, draft.length))),
+            buttons = listOf(button("save_anchor_name", text("save")) { save(it.text(NAME_INPUT)) }),
+            exitButton = back("name"),
+        )
+    }
+
+    fun material(
+        selected: Material,
+        options: List<Material>,
+        refresh: () -> Unit,
+        change: (Material) -> Unit,
+    ) = PaperDialogScreen(
+        id = "travel-anchors.material",
+        title = text("material-title"),
+        body = listOf(panel(text("material-body", "%material%" to materialName(selected)), 384)),
+        buttons = options.map { material ->
+            val active = material == selected
+            val label = text(if (active) "material-selected" else "material-unselected", "%material%" to materialName(material))
+            button("anchor_material_${material.name.lowercase()}", label, width = 186) {
+                if (active) refresh() else change(material)
+            }
+        },
+        exitButton = back("material"),
+        columns = 2,
+    )
+
+    fun access(value: String, invalid: Boolean, public: Boolean, save: (String?) -> Unit): PaperDialogScreen {
+        val fits = value.length <= MAX_ACCESS_INPUT_LENGTH
+        return PaperDialogScreen(
+            id = "travel-anchors.access",
+            title = text("access-title"),
+            body = buildList {
+                val warning = if (public) Component.newline().append(text("access-public")) else Component.empty()
+                add(panel(text("access-body").append(warning), 430))
+                if (!fits || invalid) add(PaperDialogBody(text(if (fits) "access-invalid" else "access-too-long"), 420))
+            },
+            inputs = if (!fits) emptyList() else listOf(PaperDialogTextInput(ACCESS_INPUT, text("access"), value, 420, MAX_ACCESS_INPUT_LENGTH)),
+            buttons = if (!fits) emptyList() else listOf(button("save_anchor_access", text("save")) { save(it.text(ACCESS_INPUT)) }),
+            exitButton = back("access"),
+        )
+    }
+
+    fun sharing(enabled: Boolean, toggle: () -> Unit) = PaperDialogScreen(
+        id = "travel-anchors.public",
+        title = text("public-title"),
+        body = listOf(panel(text(if (enabled) "public-body-on" else "public-body-off"))),
+        buttons = listOf(button("toggle_anchor_public", text(if (enabled) "make-private" else "make-public")) { toggle() }),
+        exitButton = back("public"),
+    )
+
+    fun portals(enabled: Boolean, toggle: () -> Unit) = PaperDialogScreen(
+        id = "travel-anchors.portals",
+        title = text("portals-title"),
+        body = listOf(panel(text(if (enabled) "portals-body-on" else "portals-body-off"))),
+        buttons = listOf(button("toggle_anchor_portals", text(if (enabled) "portals-enabled" else "portals-disabled")) { toggle() }),
+        exitButton = back("portals"),
+    )
+
+    fun saving(screen: PaperDialogScreen) =
+        screen.copy(body = listOf(PaperDialogBody(text("saving"))), inputs = emptyList(), buttons = emptyList())
+
+    fun network(
+        owner: String,
+        entries: List<TravelAnchorNetworkEntry>,
+        page: Int,
+        fromSettings: Boolean,
+        navigate: (Int) -> Unit,
+        teleport: (TravelAnchorNetworkEntry) -> Unit,
+    ): PaperDialogScreen {
+        val pageCount = maxOf(1, (entries.size + NETWORK_PAGE_SIZE - 1) / NETWORK_PAGE_SIZE)
+        val currentPage = page.coerceIn(0, pageCount - 1)
+        val pageEntries = entries.drop(currentPage * NETWORK_PAGE_SIZE).take(NETWORK_PAGE_SIZE)
+        val screen = PaperDialogScreen(
+            id = "travel-anchors.network",
+            title = text("network-title"),
+            body = listOf(panel(text(
+                if (entries.isEmpty()) "network-empty" else "network-body",
+                "%owner%" to owner, "%count%" to entries.size.toString(),
+                "%page%" to (currentPage + 1).toString(), "%pages%" to pageCount.toString(),
+            ), 436)),
+            buttons = pageEntries.mapIndexed { index, entry ->
+                val name = entry.name.ifBlank { source.string("naming.default-name", "Путевой якорь") }
+                val long = text("network-target", "%world%" to entry.world, "%name%" to name)
+                val label = if ((DialogTextLayout.naturalWidth(long) ?: Int.MAX_VALUE) <= 236) long
+                    else Component.text(name, TextColor.color(0xffffff)).decoration(TextDecoration.ITALIC, false)
+                val tip = text("network-tooltip", "%server%" to entry.server, "%world%" to entry.world,
+                    "%coords%" to "${entry.x}, ${entry.y}, ${entry.z}", "%name%" to name)
+                button("network_anchor_${currentPage}_$index", label, 248, close = true, tooltip = tip) { teleport(entry) }
+            },
+            exitButton = if (fromSettings) back("network") else close("network"),
+            columns = 2,
+        )
+        return PaperDialogNavigation.bottom(screen,
+            if (currentPage > 0) button("network_previous", text("previous-page"), 248) { navigate(currentPage - 1) } else null,
+            if (currentPage + 1 < pageCount) button("network_next", text("next-page"), 248) { navigate(currentPage + 1) } else null,
+        )
     }
 }
 
@@ -1515,266 +1697,162 @@ object TravelAnchorsModule : PluginModule, Listener {
     private fun openAnchorMenu(player: Player, position: TravelAnchorPosition) {
         val current = settings ?: return
         val block = editableAnchor(player, position) ?: return
-        val shared = position in sharedAnchors
         val owner = anchorOwners[position] ?: player.name
-        val world = block.world.name
-        val state = current.namingText(
-            when {
-                shared -> "shared-state"
-                position in publicAnchors -> "public-state"
-                else -> "private-state"
-            },
+        val entry = TravelAnchorNetworkEntry(
+            ARC.serverName.orEmpty(), block.world.name, position.x, position.y, position.z,
+            displayName(owner), anchorNames[position] ?: current.defaultAnchorName(),
+            public = position in publicAnchors, shared = position in sharedAnchors,
         )
-        ArcMenus.openDialog(
-            player,
-            PaperDialogScreen(
-                id = "travel-anchors.settings",
-                title = current.namingText("title"),
-                body = listOf(DialogTables.filledBody(listOf(listOf(current.namingTextSafe(
-                    "overview",
-                    "%name%" to Component.text(anchorNames[position] ?: current.defaultAnchorName()),
-                    "%owner%" to Component.text(if (shared) "Общий" else displayName(owner)),
-                    "%server%" to Component.text(ARC.serverName.orEmpty()),
-                    "%world%" to Component.text(world),
-                    "%coords%" to Component.text("${position.x}, ${position.y}, ${position.z}"),
-                    "%state%" to state,
-                    "%material%" to Component.text(current.displayMaterialName(anchorMaterials[position] ?: current.displayMaterial)),
-                ))), null, 420, listOf(1))),
-                buttons = buildList {
-                    add(anchorDialogButton("edit_name", current.namingText("name-button")) { openNameDialog(it.player, position) })
-                    add(anchorDialogButton("edit_material", current.namingText("material-button")) { openMaterialDialog(it.player, position) })
-                    if (!shared) {
-                        add(anchorDialogButton("edit_access", current.namingText("access-button")) { openAccessDialog(it.player, position) })
-                        add(anchorDialogButton("edit_public", current.namingText("public-button")) { openPublicDialog(it.player, position) })
-                        add(anchorDialogButton("edit_portals", current.namingText("portals-button")) { openPortalsDialog(it.player, position) })
-                    }
-                    add(anchorDialogButton("view_network", current.namingText("network-button")) { openNetworkDialog(it.player, owner, position) })
-                },
-                exitButton = anchorDialogButton("close_anchor_menu", current.namingText("close"), close = true) {},
-                columns = 2,
-            ),
+        val screen = current.dialogs.settings(
+            entry, anchorMaterials[position] ?: current.displayMaterial, accessFor(owner).size,
+            portals = portalsEnabled(owner).takeIf { current.teleportPortal != null && networkStore != null },
+            rename = { openNameDialog(player, position) },
+            appearance = { openMaterialDialog(player, position) },
+            access = { openAccessDialog(player, position) },
+            sharing = { openPublicDialog(player, position) },
+            effects = { openPortalsDialog(player, position) },
+            network = { openNetworkDialog(player, owner, position) },
         )
+        ArcMenus.openDialog(player, screen, reopen = { openAnchorMenu(player, position) })
     }
 
     private fun openNameDialog(player: Player, position: TravelAnchorPosition, invalid: Boolean = false, initial: String? = null) {
         val current = settings ?: return
         if (editableAnchor(player, position) == null) return
         val value = initial ?: anchorNames[position].orEmpty()
-        ArcMenus.openDialog(player, PaperDialogScreen(
-            id = "travel-anchors.name",
-            title = current.namingText("name-title"),
-            body = listOf(PaperDialogBody(current.namingText("name-body"), 380)) +
-                if (invalid) listOf(PaperDialogBody(current.namingText("invalid", "%limit%" to MAX_ANCHOR_NAME_LENGTH.toString()), 380)) else emptyList(),
-            inputs = listOf(PaperDialogTextInput(NAME_INPUT, current.namingText("input"), value, 380, MAX_ANCHOR_NAME_LENGTH)),
-            buttons = listOf(anchorDialogButton("save_anchor_name", current.namingText("save")) { context ->
-                val name = normalizeTravelAnchorName(context.text(NAME_INPUT).orEmpty())
-                if (name == null) {
-                    openNameDialog(context.player, position, invalid = true, initial = context.text(NAME_INPUT).orEmpty())
-                    return@anchorDialogButton
-                }
-                val block = editableAnchor(context.player, position) ?: return@anchorDialogButton
-                setAnchorName(block, name)
-                context.player.sendActionBar(current.message("renamed"))
-                openAnchorMenu(context.player, position)
-            }),
-            exitButton = anchorDialogButton("back_from_anchor_name", current.namingText("back")) { openAnchorMenu(it.player, position) },
-        ))
+        ArcMenus.openDialog(player, current.dialogs.name(value, invalid) { raw ->
+            val name = raw?.let(::normalizeTravelAnchorName)
+            if (name == null) {
+                openNameDialog(player, position, invalid = true, initial = raw)
+                return@name
+            }
+            val block = editableAnchor(player, position) ?: return@name
+            setAnchorName(block, name)
+            player.sendActionBar(current.message("renamed"))
+            openAnchorMenu(player, position)
+        })
     }
 
     private fun openMaterialDialog(player: Player, position: TravelAnchorPosition) {
         val current = settings ?: return
         if (editableAnchor(player, position) == null) return
         val selected = anchorMaterials[position] ?: current.displayMaterial
-        ArcMenus.openDialog(player, PaperDialogScreen(
-            id = "travel-anchors.material",
-            title = current.namingText("material-title"),
-            body = listOf(PaperDialogBody(current.namingText("material-body"), 420)),
-            buttons = current.displayMaterials.map { material ->
-                anchorDialogButton(
-                    "anchor_material_${material.name.lowercase()}",
-                    current.displayMaterialButton(material, material == selected),
-                ) { context ->
-                    val block = editableAnchor(context.player, position) ?: return@anchorDialogButton
-                    setAnchorMaterial(block, material)
-                    context.player.sendActionBar(current.message(
-                        "material-changed",
-                        "%material%" to current.displayMaterialName(material),
-                    ))
-                    openMaterialDialog(context.player, position)
-                }
-            },
-            exitButton = anchorDialogButton("back_from_anchor_material", current.namingText("back")) {
-                openAnchorMenu(it.player, position)
-            },
-            columns = 2,
-        ))
+        val refresh = { openMaterialDialog(player, position) }
+        ArcMenus.openDialog(player, current.dialogs.material(selected, current.displayMaterials, refresh) { material ->
+            val block = editableAnchor(player, position) ?: return@material
+            if (material != (anchorMaterials[position] ?: current.displayMaterial)) {
+                setAnchorMaterial(block, material)
+                player.sendActionBar(current.message("material-changed", "%material%" to current.dialogs.materialName(material)))
+            }
+            refresh()
+        })
     }
 
     private fun openAccessDialog(player: Player, position: TravelAnchorPosition, invalid: Boolean = false, initial: String? = null) {
         val current = settings ?: return
         if (editableAnchor(player, position) == null) return
+        if (position in sharedAnchors) return openAnchorMenu(player, position)
         val owner = anchorOwners[position] ?: player.name
         val value = initial ?: accessFor(owner).map(::displayName).sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString(", ")
-        ArcMenus.openDialog(player, PaperDialogScreen(
-            id = "travel-anchors.access",
-            title = current.namingText("access-title"),
-            body = listOf(PaperDialogBody(current.namingText("access-body"), 420)) +
-                if (invalid) {
-                    listOf(PaperDialogBody(current.namingTextSafe(
-                        "access-invalid",
-                        "%players%" to Component.text(value.take(128)),
-                    ), 420))
-                } else {
-                    emptyList()
-                },
-            inputs = listOf(PaperDialogTextInput(ACCESS_INPUT, current.namingText("access"), value, 420, MAX_ACCESS_INPUT_LENGTH)),
-            buttons = listOf(anchorDialogButton("save_anchor_access", current.namingText("save")) { context ->
-                val raw = context.text(ACCESS_INPUT).orEmpty()
-                val players = normalizeTravelAnchorAccessNames(raw)
-                if (players == null) {
-                    openAccessDialog(context.player, position, invalid = true, initial = raw)
-                    return@anchorDialogButton
-                }
-                if (editableAnchor(context.player, position) == null) return@anchorDialogButton
-                val editor = context.player
-                setSharedAccess(owner, players.mapTo(linkedSetOf()) { it.lowercase() }).whenComplete { synced, failure ->
-                    if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
-                    Tasks.scheduler.runSync(Runnable {
-                        if (!ARC.instance.isEnabled || settings !== current || !editor.isOnline) return@Runnable
-                        if (failure != null) {
-                            warn(
-                                "TRAVEL_ANCHORS phase=REDIS reason=access-save-failed owner={} editor={}",
-                                owner,
-                                editor.name,
-                                failure,
-                            )
-                            editor.sendActionBar(current.message("network-unavailable"))
-                        } else {
-                            editor.sendActionBar(current.message(if (synced) "access-saved" else "access-saved-local"))
-                        }
-                        openAnchorMenu(editor, position)
-                    })
-                }
-            }),
-            exitButton = anchorDialogButton("back_from_anchor_access", current.namingText("back")) { openAnchorMenu(it.player, position) },
-        ))
+        lateinit var screen: PaperDialogScreen
+        screen = current.dialogs.access(value, invalid, position in publicAnchors) { raw ->
+            val players = raw?.let(::normalizeTravelAnchorAccessNames)
+            if (players == null) {
+                openAccessDialog(player, position, invalid = true, initial = raw)
+                return@access
+            }
+            if (editableAnchor(player, position) == null) return@access
+            if (position in sharedAnchors || anchorOwners[position] != owner) {
+                openAnchorMenu(player, position)
+                return@access
+            }
+            var visible = true
+            ArcMenus.openDialog(player, current.dialogs.saving(screen), onDismiss = { visible = false })
+            setSharedAccess(owner, players.mapTo(linkedSetOf()) { it.lowercase() }).whenComplete { synced, failure ->
+                if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
+                Tasks.scheduler.runSync(Runnable {
+                    if (!ARC.instance.isEnabled || settings !== current || !player.isOnline) return@Runnable
+                    if (failure != null) {
+                        warn(
+                            "TRAVEL_ANCHORS phase=REDIS reason=access-save-failed owner={} editor={}",
+                            owner, player.name, failure,
+                        )
+                        player.sendActionBar(current.message("network-unavailable"))
+                    } else {
+                        player.sendActionBar(current.message(if (synced) "access-saved" else "access-saved-local"))
+                    }
+                    if (visible) openAnchorMenu(player, position)
+                })
+            }
+        }
+        ArcMenus.openDialog(player, screen)
     }
 
     private fun openPublicDialog(player: Player, position: TravelAnchorPosition) {
         val current = settings ?: return
         if (editableAnchor(player, position) == null) return
+        if (position in sharedAnchors) return openAnchorMenu(player, position)
         val isPublic = position in publicAnchors
-        ArcMenus.openDialog(player, PaperDialogScreen(
-            id = "travel-anchors.public",
-            title = current.namingText("public-title"),
-            body = listOf(PaperDialogBody(current.namingText(if (isPublic) "public-body-on" else "public-body-off"), 420)),
-            buttons = listOf(anchorDialogButton(
-                "toggle_anchor_public",
-                current.namingText(if (isPublic) "make-private" else "make-public"),
-            ) { context ->
-                val block = editableAnchor(context.player, position) ?: return@anchorDialogButton
+        val owner = anchorOwners[position]
+        ArcMenus.openDialog(player, current.dialogs.sharing(isPublic) {
+            val block = editableAnchor(player, position) ?: return@sharing
+            if (position in sharedAnchors || anchorOwners[position] != owner) {
+                openAnchorMenu(player, position)
+                return@sharing
+            }
+            if ((position in publicAnchors) == isPublic) {
                 setAnchorPublic(block, !isPublic)
-                context.player.sendActionBar(current.message(if (isPublic) "made-private" else "made-public"))
-                openPublicDialog(context.player, position)
-            }),
-            exitButton = anchorDialogButton("back_from_anchor_public", current.namingText("back")) { openAnchorMenu(it.player, position) },
-        ))
+                player.sendActionBar(current.message(if (isPublic) "made-private" else "made-public"))
+            }
+            openPublicDialog(player, position)
+        })
     }
 
     private fun openPortalsDialog(player: Player, position: TravelAnchorPosition) {
         val current = settings ?: return
-        if (editableAnchor(player, position) == null || position in sharedAnchors) return
+        if (editableAnchor(player, position) == null) return
+        if (position in sharedAnchors || networkStore == null || current.teleportPortal == null) return openAnchorMenu(player, position)
         val owner = anchorOwners[position] ?: player.name
         val enabled = portalsEnabled(owner)
-        ArcMenus.openDialog(player, PaperDialogScreen(
-            id = "travel-anchors.portals",
-            title = current.namingText("portals-title"),
-            body = listOf(PaperDialogBody(
-                current.namingText(if (enabled) "portals-body-on" else "portals-body-off"),
-                420,
-            )),
-            buttons = listOf(anchorDialogButton(
-                "toggle_anchor_portals",
-                current.namingText(if (enabled) "portals-enabled" else "portals-disabled"),
-            ) { context ->
-                if (editableAnchor(context.player, position) == null || position in sharedAnchors) return@anchorDialogButton
-                val editor = context.player
-                setNetworkPortalsEnabled(owner, !enabled).whenComplete { savedEnabled, failure ->
-                    if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
-                    Tasks.scheduler.runSync(Runnable {
-                        if (!ARC.instance.isEnabled || settings !== current || !editor.isOnline) return@Runnable
-                        if (failure != null) {
-                            warn(
-                                "TRAVEL_ANCHORS phase=REDIS reason=portal-preference-save-failed owner={} editor={} enabled={}",
-                                owner,
-                                editor.name,
-                                !enabled,
-                                failure,
-                            )
-                            editor.sendActionBar(current.message("portals-save-failed"))
-                        } else {
-                            setPortalsEnabledLocal(owner, savedEnabled)
-                            editor.sendActionBar(current.message(
-                                if (savedEnabled) "portals-turned-on" else "portals-turned-off",
-                            ))
-                        }
-                        openPortalsDialog(editor, position)
-                    })
-                }
-            }),
-            exitButton = anchorDialogButton("back_from_anchor_portals", current.namingText("back")) {
-                openAnchorMenu(it.player, position)
-            },
-        ))
+        lateinit var screen: PaperDialogScreen
+        screen = current.dialogs.portals(enabled) {
+            if (editableAnchor(player, position) == null) return@portals
+            if (position in sharedAnchors || anchorOwners[position] != owner) {
+                openAnchorMenu(player, position)
+                return@portals
+            }
+            var visible = true
+            ArcMenus.openDialog(player, current.dialogs.saving(screen), onDismiss = { visible = false })
+            setNetworkPortalsEnabled(owner, !enabled).whenComplete { savedEnabled, failure ->
+                if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
+                Tasks.scheduler.runSync(Runnable {
+                    if (!ARC.instance.isEnabled || settings !== current || !player.isOnline) return@Runnable
+                    if (failure != null) {
+                        warn(
+                            "TRAVEL_ANCHORS phase=REDIS reason=portal-preference-save-failed owner={} editor={} enabled={}",
+                            owner, player.name, !enabled, failure,
+                        )
+                        player.sendActionBar(current.message("portals-save-failed"))
+                    } else {
+                        setPortalsEnabledLocal(owner, savedEnabled)
+                        player.sendActionBar(current.message(if (savedEnabled) "portals-turned-on" else "portals-turned-off"))
+                    }
+                    if (visible) openPortalsDialog(player, position)
+                })
+            }
+        }
+        ArcMenus.openDialog(player, screen)
     }
 
     private fun openNetworkDialog(player: Player, owner: String, returnTo: TravelAnchorPosition?, page: Int = 0) {
         val current = settings ?: return
-        val entries = networkEntriesFor(owner)
-        val pageCount = maxOf(1, (entries.size + NETWORK_PAGE_SIZE - 1) / NETWORK_PAGE_SIZE)
-        val currentPage = page.coerceIn(0, pageCount - 1)
-        val pageEntries = entries.drop(currentPage * NETWORK_PAGE_SIZE).take(NETWORK_PAGE_SIZE)
-        val buttons = pageEntries.mapIndexed { index, entry ->
-            val label = Component.text(entry.name.ifBlank(current::defaultAnchorName))
-                .color(TextColor.color(0xFFD166))
-                .append(Component.text(" · ${entry.server}/${entry.world}").color(TextColor.color(0xE8DFD2)))
-            anchorDialogButton("network_anchor_${currentPage}_$index", label, close = true) { teleportNetwork(it.player, entry) }
-        } + buildList {
-            if (currentPage > 0) {
-                add(anchorDialogButton("network_previous", current.namingText("previous-page")) {
-                    openNetworkDialog(it.player, owner, returnTo, currentPage - 1)
-                })
-            }
-            if (currentPage + 1 < pageCount) {
-                add(anchorDialogButton("network_next", current.namingText("next-page")) {
-                    openNetworkDialog(it.player, owner, returnTo, currentPage + 1)
-                })
-            }
-        }
-        ArcMenus.openDialog(player, PaperDialogScreen(
-            id = "travel-anchors.network",
-            title = current.namingText("network-title"),
-            body = listOf(PaperDialogBody(current.namingText(
-                if (entries.isEmpty()) "network-empty" else "network-body",
-                "%owner%" to displayName(owner),
-                "%count%" to entries.size.toString(),
-                "%page%" to (currentPage + 1).toString(),
-                "%pages%" to pageCount.toString(),
-            ), 500)),
-            buttons = buttons,
-            exitButton = returnTo?.let { position ->
-                anchorDialogButton("back_from_anchor_network", current.namingText("back")) { openAnchorMenu(it.player, position) }
-            } ?: anchorDialogButton("close_anchor_network", current.namingText("close"), close = true) {},
-            columns = 2,
-        ))
+        val screen = current.dialogs.network(
+            displayName(owner), networkEntriesFor(owner), page, returnTo != null,
+            navigate = { openNetworkDialog(player, owner, returnTo, it) },
+            teleport = { teleportNetwork(player, it) },
+        )
+        ArcMenus.openDialog(player, screen)
     }
-
-    private fun anchorDialogButton(
-        id: String,
-        label: Component,
-        close: Boolean = false,
-        action: (ru.arc.paper.menu.PaperDialogClickContext) -> Unit,
-    ) = PaperDialogButton(PaperDialogActionId.of(id), label, width = 210, closeDialogBeforeAction = close, onClick = action)
 
     private fun editableAnchor(player: Player, position: TravelAnchorPosition): Block? {
         val current = settings ?: return null

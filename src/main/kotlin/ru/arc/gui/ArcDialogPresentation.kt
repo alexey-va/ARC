@@ -3,11 +3,13 @@ package ru.arc.gui
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogDecoration.HeadingStyle
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 
-/** Native paging stays quiet; the installed theme emphasizes selected actions and the history footer. */
+/** Opt-in headings, selected actions and the history footer. Native paging stays quiet. */
 internal class ArcDialogPresentation(font: String) {
     val decoration = font.takeIf(String::isNotEmpty)?.let {
         DialogDecoration(Key.key(it), 0xF9F00, 0xF9F10)
@@ -21,10 +23,34 @@ internal class ArcDialogPresentation(font: String) {
         }
         if (decoration == null) return ordered
         return ordered.copy(
+            title = heading(ordered, decoration),
             buttons = ordered.buttons.map(::button),
             // Core supplies a missing footer using actual history, so a root cannot acquire a false Back.
             exitButton = ordered.exitButton?.let { if (footerIsBack) decorateButton(it, 24, back = true) else it },
         )
+    }
+
+    // Only authored screen families. Player names, custom phrases and unknown screens keep their native titles.
+    private fun heading(screen: PaperDialogScreen, theme: DialogDecoration): Component {
+        val style = when (val id = screen.id) {
+            "help.category.settings", "help.commands", "help.search", "help.travel", "help.travel.rtp",
+            "help.travel.rtp.mode", "help.players" -> HeadingStyle.PLAIN
+            "help.root", "help.highlights", "help.help", "help.catalog", "help.guide", "help.rules",
+            "help.goals", "help.goal", "lands.home", "lands.guide", "onboarding.quest" -> HeadingStyle.DIAMOND
+            else -> when {
+                id.startsWith("help.settings.") || id.startsWith("backpacks.") ||
+                    id.startsWith("travel-anchors.") -> HeadingStyle.PLAIN
+                id.startsWith("help.category.") || id.startsWith("help.guide.") ||
+                    id.startsWith("help.guides.") || id.startsWith("lands.guide-") -> HeadingStyle.DIAMOND
+                else -> return screen.title
+            }
+        }
+        val width = DialogTextLayout.naturalWidth(screen.title) ?: return screen.title
+        // 36px mint or 48px diamond arms, 12px gaps/insets and the helper's 8px body allowance.
+        // Leave the native warning control and margins room even at a 320px GUI width.
+        val extra = if (style == HeadingStyle.DIAMOND) 152 else 128
+        if (width !in 1..(280 - extra)) return screen.title
+        return theme.headingBody(screen.title, width + extra, style).text
     }
 
     fun button(button: PaperDialogButton): PaperDialogButton {

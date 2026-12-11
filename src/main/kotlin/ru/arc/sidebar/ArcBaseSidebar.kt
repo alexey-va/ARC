@@ -140,11 +140,10 @@ internal class ArcBaseSidebar(
         private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
         internal fun replaceNativePlaceholders(template: String, player: Player, serverId: String): String {
-            val networkPlayers = PlayerManager.getPlayerNames()
-            val networkTotal = networkPlayers.size.coerceAtLeast(Bukkit.getOnlinePlayers().size)
-            fun serverOnline(id: String): Int = networkPlayers.count { name ->
-                PlayerManager.findByName(name)?.server.equals(id, ignoreCase = true)
-            }.let { count -> if (id.equals(serverId, true) && count == 0) Bukkit.getOnlinePlayers().size else count }
+            val online = PlayerManager.onlineCounts()
+            val localOnline = Bukkit.getOnlinePlayers().size
+            val networkTotal = online.total(localOnline)
+            fun serverOnline(id: String): Int = online.onServer(id, serverId, localOnline)
             val now = LocalDateTime.now()
             val runtime = Runtime.getRuntime()
             val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / MEBIBYTE

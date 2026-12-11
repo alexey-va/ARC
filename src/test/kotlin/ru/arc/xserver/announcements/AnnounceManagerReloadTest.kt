@@ -10,12 +10,26 @@ import ru.arc.config.ConfigManager
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
 import ru.arc.util.Logging
+import ru.arc.xserver.XMessage
 import java.io.File
 
 class AnnounceManagerReloadTest : FreeSpec({
 
     beforeSpec { Logging.quietMode = true }
     afterSpec { Logging.quietMode = false }
+
+    "each weighted ticket selects exactly one eligible announcement without replaying recent topics" {
+        fun topic(weight: Int) = XMessage(announceData = XMessage.AnnounceData(weight))
+        val first = topic(1)
+        val second = topic(2)
+        val third = topic(1)
+        val pool = listOf(first, topic(0), second, third)
+        (0L..3L).map { ticket ->
+            AnnounceManager.pickAnnouncement(pool, emptyList()) { total -> total shouldBe 4L; ticket }
+        } shouldBe listOf(first, second, second, third)
+        AnnounceManager.pickAnnouncement(pool, listOf(first, second)) { total -> total shouldBe 1L; 0L } shouldBe third
+        AnnounceManager.pickAnnouncement(emptyList(), emptyList()) shouldBe null
+    }
 
     "AnnounceManager" - {
         "should replace rotation timer when delay-seconds changes on reload" {

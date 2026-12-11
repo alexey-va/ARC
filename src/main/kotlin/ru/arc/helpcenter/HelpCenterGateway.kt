@@ -259,8 +259,12 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         .filterTo(linkedSetOf()) { feature ->
             (feature.pluginName == null || Bukkit.getPluginManager().isPluginEnabled(feature.pluginName)) &&
                 when (feature) {
+                    HelpCenterFeature.CONTRACTS -> ru.arc.commands.arc.subcommands.ContractsSubCommand.isAvailable()
                     HelpCenterFeature.PARKOUR -> ru.arc.parkour.ArcParkourModule.isAvailable()
                     HelpCenterFeature.BACKPACKS -> ru.arc.backpacks.BackpacksModule.isAvailable()
+                    HelpCenterFeature.FARMS -> ARC.serverName == "spawn" && Bukkit.getPluginCommand("arcfarms")?.let { command ->
+                        command.plugin.name == feature.pluginName && command.executor !== command.plugin
+                    } == true
                     HelpCenterFeature.MINE_LIFT -> Bukkit.getPluginCommand("arcfarms:minelift")?.let { command ->
                         command.executor !== command.plugin
                     } == true

@@ -11,11 +11,23 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 object PlayerManager {
-    @Volatile
-    private var playerMap: Map<UUID, PlayerData> = emptyMap()
+    private class Snapshot(
+        val players: Map<UUID, PlayerData> = emptyMap(),
+        val servers: Set<String> = emptySet(),
+        val online: OnlineCounts = OnlineCounts(0, emptyMap()),
+    )
+
+    internal class OnlineCounts(private val players: Int, private val byServer: Map<String, Int>) {
+        fun total(localOnline: Int): Int = players.coerceAtLeast(localOnline)
+
+        fun onServer(id: String, localServerId: String, localOnline: Int): Int {
+            val count = byServer[id.lowercase()] ?: 0
+            return if (count == 0 && id.equals(localServerId, ignoreCase = true)) localOnline else count
+        }
+    }
 
     @Volatile
-    private var servers: Set<String> = emptySet()
+    private var snapshot = Snapshot()
 
     @JvmStatic
     fun getOnlinePlayersThreadSafe(): List<Player> {
@@ -31,13 +43,15 @@ object PlayerManager {
     }
 
     @JvmStatic
-    fun getPlayerNames(): Set<String> = playerMap.values.mapTo(HashSet()) { it.username }
+    fun getPlayerNames(): Set<String> = snapshot.players.values.mapTo(HashSet()) { it.username }
 
     @JvmStatic
-    fun getPlayerUuids(): Set<UUID> = playerMap.keys.toSet()
+    fun getPlayerUuids(): Set<UUID> = snapshot.players.keys.toSet()
 
     @JvmStatic
-    fun getServerNames(): Set<String> = servers.toSet()
+    fun getServerNames(): Set<String> = snapshot.servers.toSet()
+
+    internal fun onlineCounts(): OnlineCounts = snapshot.online
 
     @JvmStatic
     fun readMessage(json: String) {
@@ -55,15 +69,24 @@ object PlayerManager {
             }
             newMap[data.uuid] = data
         }
-        playerMap = newMap
-        servers = newServers
+        val names = HashSet<String>()
+        val firstByName = HashMap<String, PlayerData>()
+        val byServer = HashMap<String, Int>()
+        // Keep the distinct displayed names and the first case-insensitive match for each name.
+        for (data in newMap.values) {
+            val name: String? = data.username
+            if (name == null || !names.add(name)) continue
+            val server: String? = firstByName.getOrPut(name.lowercase()) { data }.server
+            if (server != null) byServer.merge(server.lowercase(), 1, Int::plus)
+        }
+        snapshot = Snapshot(newMap, newServers, OnlineCounts(names.size, byServer))
     }
 
     @JvmStatic
-    fun getPlayerData(uniqueId: UUID): PlayerData? = playerMap[uniqueId]
+    fun getPlayerData(uniqueId: UUID): PlayerData? = snapshot.players[uniqueId]
 
     @JvmStatic
-    fun findByName(name: String): PlayerData? = playerMap.values.firstOrNull { it.username.equals(name, ignoreCase = true) }
+    fun findByName(name: String): PlayerData? = snapshot.players.values.firstOrNull { it.username.equals(name, ignoreCase = true) }
 
     data class PlayerData(
         val username: String,

@@ -136,6 +136,7 @@ internal class ItemInfoRuntime(
         furnitureHitboxHint?.close()
         itemInfoProvider.close()
         chestPreviewRegistration.close()
+        chestPreview.close()
         chestIcons.close()
         providerRegistration.close()
         failedViewers.clear()

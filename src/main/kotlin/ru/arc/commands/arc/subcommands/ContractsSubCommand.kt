@@ -12,7 +12,7 @@ object ContractsSubCommand : SubCommand {
     override val defaultPermission: String? = null
     override val defaultDescription = "Открыть доску ресурсных контрактов"
     override val defaultUsage =
-        "/arc contracts [status|donate <этап> <сумма>|pass <данж>|launch <данж>|trophy <количество>]"
+        "/arc contracts [hand|status|open <группа>|donate <этап> <сумма>|pass <данж>|launch <данж>|trophy <количество>]"
     override val defaultPlayerOnly = false
 
     override fun isAvailable(): Boolean = contractsService()?.isAvailable == true

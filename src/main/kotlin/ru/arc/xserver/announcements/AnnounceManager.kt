@@ -23,8 +23,7 @@ import ru.arc.util.Logging.debug
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.warn
 import java.util.ArrayDeque
-import java.util.Random
-import java.util.TreeMap
+import kotlin.random.Random
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedDeque
 import ru.arc.config.material
@@ -34,14 +33,13 @@ import ru.arc.config.sound
 
 object AnnounceManager {
 
-    private var recentlyUsed = ArrayDeque<XMessage>(2)
+    private val recentlyUsed = ArrayDeque<XMessage>(2)
     private var rotationTask: ScheduledTask? = null
     private var messageTask: ScheduledTask? = null
     private var taskGeneration = 0
-    private var totalWeight: Int = 0
     private val config get() = ConfigManager.ofModule(ARC.instance.dataPath, "announce.yml")
 
-    private val announcements = TreeMap<Int, XMessage>()
+    private val announcements = mutableListOf<XMessage>()
     private val queue = ConcurrentLinkedDeque<XMessage>()
 
     @JvmStatic
@@ -64,7 +62,7 @@ object AnnounceManager {
             config.load()
             val delaySeconds = config.integer("config.delay-seconds", 600)
             announcements.clear()
-            totalWeight = 0
+            recentlyUsed.clear()
 
             val mainServer = ArcRedisConfig.get().mainServer
             val configuredMessageKeys = config.keys("messages")
@@ -80,7 +78,7 @@ object AnnounceManager {
                 loadXMessages()
             }
 
-            val eligible = announcements.values.count { it.appliesToServer(node) }
+            val eligible = announcements.count { it.appliesToServer(node) }
             Logging.info(
                 "Announce config loaded node={} main-server={} delay-seconds={} messages={} eligibleOnNode={}",
                 node,
@@ -290,31 +288,32 @@ object AnnounceManager {
 
     @JvmStatic
     fun addAnnouncement(data: XMessage) {
-        totalWeight += data.announceData?.weight ?: 1
-        announcements[totalWeight] = data
+        if ((data.announceData?.weight ?: 1) > 0) announcements.add(data)
     }
 
     private fun getRandom(serverName: String? = XConditionContext.currentServerName()): XMessage? {
-        val pool = announcements.values.filter { it.appliesToServer(serverName) }
-        if (pool.isEmpty()) return null
+        val pool = announcements.filter { it.appliesToServer(serverName) }
+        while (recentlyUsed.size > queueSize(pool.size)) recentlyUsed.pollLast()
+        val picked = pickAnnouncement(pool, recentlyUsed) ?: return null
+        recentlyUsed.offerFirst(picked)
+        return picked
+    }
 
-        val weighted = TreeMap<Int, XMessage>()
-        var weightSum = 0
-        for (message in pool) {
-            weightSum += message.announceData?.weight ?: 1
-            weighted[weightSum] = message
+    /** Each eligible message owns exactly its weight in the half-open ticket range. */
+    internal fun pickAnnouncement(
+        pool: List<XMessage>,
+        recent: Collection<XMessage>,
+        draw: (Long) -> Long = Random.Default::nextLong,
+    ): XMessage? {
+        val choices = pool.filterNot { it in recent }
+        fun weight(message: XMessage) = (message.announceData?.weight ?: 1).coerceAtLeast(0).toLong()
+        val total = choices.sumOf(::weight)
+        if (total == 0L) return null
+        var ticket = draw(total)
+        return choices.first { message ->
+            ticket -= weight(message)
+            ticket < 0
         }
-
-        val rng = { Random().nextInt(weightSum + 1) }
-        var data = weighted.ceilingEntry(rng())!!.value
-        repeat(10) {
-            if (recentlyUsed.contains(data)) {
-                data = weighted.ceilingEntry(rng())!!.value
-            }
-        }
-        recentlyUsed.offerFirst(data)
-        if (recentlyUsed.size > queueSize(weighted.size)) recentlyUsed.pollLast()
-        return data
     }
 
     private fun queueSize(poolSize: Int) = minOf(poolSize - 1, 3).coerceAtLeast(0)

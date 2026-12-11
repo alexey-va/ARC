@@ -26,11 +26,9 @@ internal fun onboardingGuideLines(view: OnboardingGuideView): List<Component> {
             Triple(2, "Перенесите точку дома", "внутрь своего привата")
         else Triple(2, "Сохраните точку дома", "на месте будущей базы")
         OnboardingQuestGoal.CLAIM -> Triple(3, "Защитите участок", "поставьте блок привата")
-        OnboardingQuestGoal.BUILD -> when {
-            OnboardingMilestone.AUTOBUILD_STARTED in quest.milestones -> Triple(4, "Дом строится", "дождитесь постройки")
-            OnboardingMilestone.BUILD_BOOK_OPENED in quest.milestones -> Triple(4, "Начните постройку", "выберите место в книге")
-            else -> Triple(4, "Постройте дом", "книга в стартовом наборе")
-        }
+        OnboardingQuestGoal.BUILD -> quest.construction?.let { Triple(4, it.heading, it.instruction) }
+            ?: if (OnboardingMilestone.BUILD_BOOK_OPENED in quest.milestones) Triple(4, "Начните постройку", "выберите место в книге")
+            else Triple(4, "Постройте дом", "книга в стартовом наборе")
     }
     val reward = view.reward?.takeIf { it.coins > 0 || it.tokens > 0 }
     return listOf(

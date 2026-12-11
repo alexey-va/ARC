@@ -38,6 +38,7 @@ import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.scene.SceneAudience
 import ru.arc.paper.scene.ScenePart
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -60,6 +61,8 @@ class OnboardingQuestDialogTest : FreeSpec({
         view = { current },
         accept = { _, run -> actions += "accept:$run" },
         openGoal = { _, goal -> actions += "goal:$goal" },
+        openProjects = { actions += "projects" },
+        openWorlds = { actions += "worlds" },
         showDialog = { _, screen, _, onDismiss -> shown = screen; dismiss = onDismiss },
         isTracked = { _, _ -> tracked },
         track = { _, id -> trackingSave.thenApply { tracked = id != null; null } },
@@ -86,14 +89,16 @@ class OnboardingQuestDialogTest : FreeSpec({
     "offer shows the full four-step route and one accept action for the exact run" {
         val screen = dialog.screen(current)
         screen.id shouldBe "onboarding.quest"
-        screen.buttons.map { it.id.value } shouldContainExactly listOf("accept")
+        screen.buttons.map { it.id.value } shouldContainExactly listOf("accept", "worlds")
         screen.buttons.all { !it.closeDialogBeforeAction } shouldBe true
         screen.body.size shouldBe 2
         plain(screen.body.first().text) shouldContain "первый дом"
         plain(screen.body.first().text).codePoints().anyMatch { it in 0xFA300..0xFAF1B } shouldBe true
         plain(screen.body.last().text) shouldContain "Защита участка"
+        click(screen, "worlds")
+        actions shouldContainExactly listOf("worlds")
         click(screen, "accept")
-        actions shouldContainExactly listOf("accept:$runId")
+        actions shouldContainExactly listOf("worlds", "accept:$runId")
     }
 
     "a stale run or withdrawn access refreshes the journal without dispatching its old action" {
@@ -112,16 +117,20 @@ class OnboardingQuestDialogTest : FreeSpec({
         current = OnboardingQuestView(runId, true, base - OnboardingMilestone.FOOTHOLD_COMPLETE)
         current!!.goal shouldBe OnboardingQuestGoal.HOME
         val screen = dialog.screen(current)
-        screen.body.joinToString("\n") { plain(it.text) } shouldContain "внутри своего привата"
+        screen.body.joinToString("\n") { plain(it.text) } shouldContain "в свой приват"
         click(screen, "goal")
         actions shouldContainExactly listOf("goal:HOME")
     }
 
     "construction in progress and completion hide the unnecessary kit action" {
-        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED)
+        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.ACTIVE)
         val complete = building.copy(milestones = building.milestones + OnboardingMilestone.AUTOBUILD_COMPLETE)
-        dialog.screen(building).buttons.map { it.id.value } shouldContainExactly listOf("track")
-        dialog.screen(complete).buttons shouldBe emptyList()
+        dialog.screen(building).buttons.map { it.id.value } shouldContainExactly listOf("projects", "worlds", "track")
+        dialog.screen(complete).buttons.map { it.id.value } shouldContainExactly listOf("worlds")
+        current = complete
+        click(dialog.screen(current), "worlds")
+        actions shouldContainExactly listOf("worlds")
+        actions.clear()
         plain(dialog.screen(building).body.first().text) shouldContain "Дом строится"
         plain(dialog.screen(complete).body.first().text) shouldContain "Дом готов"
         current = OnboardingQuestView(runId, true, base)
@@ -129,6 +138,36 @@ class OnboardingQuestDialogTest : FreeSpec({
         current = building
         click(beforeConstruction, "goal")
         actions shouldBe emptyList()
+    }
+
+    "stalled projects give a specific action and only a cancellation restores the starting kit" {
+        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED)
+        for ((state, hint) in listOf(
+            State.WAITING_MATERIALS to "Нужны материалы",
+            State.WAITING_OUTPUT_SPACE to "Освободите место",
+            State.PAUSED to "на паузе",
+            State.RECOVERY_REQUIRED to "администратора",
+        )) {
+            current = building.copy(buildState = state)
+            val screen = dialog.screen(current)
+            plain(screen.body.first().text) shouldContain hint
+            screen.buttons.single { it.id.value == "projects" }.closeDialogBeforeAction shouldBe true
+            click(screen, "projects")
+            actions.last() shouldBe "projects"
+        }
+        val stale = dialog.screen(current)
+        current = building.copy(buildState = State.CANCELLED)
+        actions.clear()
+        click(stale, "projects")
+        actions shouldBe emptyList()
+        val cancelled = dialog.screen(current)
+        plain(cancelled.body.first().text) shouldContain "Стройка отменена"
+        click(cancelled, "goal")
+        actions shouldContainExactly listOf("goal:BUILD")
+        current = building
+        val unknown = dialog.screen(current)
+        unknown.buttons.map { it.id.value } shouldContainExactly listOf("worlds", "track")
+        plain(unknown.body.first().text) shouldContain "Статус стройки неизвестен"
     }
 
     "only the current goal is actionable and an older goal cannot dispatch after progress changes" {
@@ -142,7 +181,8 @@ class OnboardingQuestDialogTest : FreeSpec({
             current = OnboardingQuestView(runId, true, milestones)
             val screen = dialog.screen(current)
             screen.body.size shouldBe 2
-            screen.buttons.map { it.id.value } shouldContainExactly listOf("goal", "track")
+            val expected = if (goal == OnboardingQuestGoal.TRAVEL) listOf("goal", "track") else listOf("goal", "worlds", "track")
+            screen.buttons.map { it.id.value } shouldContainExactly expected
             click(screen, "goal")
             actions.last() shouldBe "goal:$goal"
         }
@@ -168,7 +208,7 @@ class OnboardingQuestDialogTest : FreeSpec({
         dialog.isCurrent(player, second) shouldBe true
         dialog.finish(player, second, "Не удалось сохранить квест. Попробуйте ещё раз.")
         plain(shown!!.body.first().text) shouldContain "Не удалось сохранить"
-        shown!!.buttons.map { it.id.value } shouldContainExactly listOf("accept")
+        shown!!.buttons.map { it.id.value } shouldContainExactly listOf("accept", "worlds")
         dialog.isCurrent(player, second) shouldBe false
     }
 
@@ -319,7 +359,10 @@ class OnboardingQuestDialogTest : FreeSpec({
             "home" to OnboardingQuestView(runId, true, setOf(OnboardingMilestone.FIRST_RTP)),
             "claim" to OnboardingQuestView(runId, true, setOf(OnboardingMilestone.FIRST_RTP, OnboardingMilestone.HOME_CREATED)),
             "mismatch" to OnboardingQuestView(runId, true, base - OnboardingMilestone.FOOTHOLD_COMPLETE),
-            "building" to OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED),
+            "building" to OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.ACTIVE),
+            "materials" to OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.WAITING_MATERIALS),
+            "paused" to OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.PAUSED),
+            "cancelled" to OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.CANCELLED),
             "complete" to OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED + OnboardingMilestone.AUTOBUILD_COMPLETE),
         )
         val serializer = LegacyComponentSerializer.builder().character('&').hexColors().build()

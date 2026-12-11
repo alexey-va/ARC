@@ -8,6 +8,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import org.bukkit.plugin.ServicePriority
 import ru.arc.ARC
 import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.core.LifecycleTaskScope
@@ -16,7 +17,11 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.redis.InMemoryRedis
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.Snapshot
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class OnboardingRestartTest : FunSpec({
@@ -37,13 +42,76 @@ class OnboardingRestartTest : FunSpec({
             f.store.load(f.player.uniqueId).join()!!.runId shouldBe before.runId
 
             f.trackingReset.complete(null)
-            f.awaitReplacement()
+            f.await { f.replacements == 1 }
             val after = f.store.load(f.player.uniqueId).join()!!
             (after.runId == before.runId) shouldBe false
             after.status shouldBe OnboardingStatus.OFFERED
             after.milestones shouldBe emptySet()
             f.replacements shouldBe 1
             f.assertNoDialog()
+        }
+    }
+
+    test("a confirmed move credits only its original run and the project is reconciled on rejoin") {
+        RestartFixture().use { f ->
+            val owner = f.player.uniqueId
+            val run = f.store.enroll(owner).join().runId
+            f.store.accept(owner, run).join()
+            val home = OnboardingPlace.fromBlock("survival", 32, 48)
+            f.store.observe(owner, run, OnboardingMilestone.FIRST_RTP).join()
+            f.store.observe(owner, run, OnboardingMilestone.HOME_CREATED, OnboardingPlace.fromBlock("survival", 15, 48)).join()
+            f.seed(f.store.observe(owner, run, OnboardingMilestone.LAND_CLAIMED, home).join()!!)
+            fun relocate(capturedRun: String) {
+                OnboardingService.recordHomeSaved(f.player, "survival", 32, 48, true, capturedRun, created = false)
+                f.scheduler.executeImmediate()
+            }
+            relocate(UUID.randomUUID().toString())
+            f.store.load(owner).join()!!.footholdPlaces shouldBe emptySet()
+            relocate(run)
+            f.await { OnboardingService.questView(f.player)?.goal == OnboardingQuestGoal.BUILD }
+            f.store.load(owner).join()!!.footholdPlaces shouldBe setOf(home)
+
+            val cancelled = UUID.randomUUID()
+            val replacement = UUID.randomUUID()
+            fun start(operation: UUID) = f.store.observe(owner, run, OnboardingMilestone.AUTOBUILD_STARTED,
+                home, operationId = operation.toString()).join()!!
+            fun rejoin(completed: Boolean = false) {
+                OnboardingService.leave(owner)
+                OnboardingService.resume(f.player)
+                f.await { OnboardingService.journalReady(owner) && (!completed || OnboardingService.questView(f.player)?.completed == true) }
+            }
+            val first = start(cancelled)
+            rejoin()
+            f.store.load(owner).join() shouldBe first
+            OnboardingService.questView(f.player)!!.buildState shouldBe null
+            var latest = Snapshot(State.PAUSED, "survival", 32, 48)
+            val requested = mutableListOf<Pair<UUID, UUID>>()
+            f.builder { id, operation ->
+                requested += id to operation
+                latest
+            }
+            rejoin()
+            OnboardingService.questView(f.player)!!.buildState shouldBe State.PAUSED
+            requested.toSet() shouldBe setOf(owner to cancelled)
+            latest = Snapshot(State.CANCELLED, "survival", 32, 48)
+            rejoin()
+            OnboardingService.questView(f.player)!!.buildState shouldBe State.CANCELLED
+            f.store.load(owner).join()!!.status shouldBe OnboardingStatus.ACTIVE
+
+            val started = start(replacement)
+            latest = Snapshot(State.COMPLETED, "survival", 0, 0)
+            rejoin()
+            f.store.load(owner).join() shouldBe started
+            requested.last() shouldBe (owner to replacement)
+            latest = Snapshot(State.COMPLETED, "survival", 32, 48)
+            rejoin(completed = true)
+            val done = f.store.load(owner).join()!!
+            done.status shouldBe OnboardingStatus.COMPLETED
+            done.buildOperationId shouldBe replacement.toString()
+            requested.clear()
+            rejoin()
+            requested shouldBe emptyList()
+            f.store.load(owner).join() shouldBe done
         }
     }
 
@@ -90,7 +158,9 @@ private class RestartFixture : AutoCloseable {
         ARC.plugin = plugin
         val type = OnboardingService.javaClass.declaredClasses.single { it.simpleName == "Runtime" }
         runtime = type.declaredConstructors.single().apply { isAccessible = true }
-            .newInstance(mockk<OnboardingConfig>(relaxed = true), store)
+            .newInstance(mockk<OnboardingConfig>(relaxed = true) {
+                every { allowsQuestWorld("survival") } returns true
+            }, store)
         fun field(name: String, value: Any) = type.getDeclaredField(name).apply { isAccessible = true }.set(runtime, value)
         field("menu", menu)
         field("starterInventory", inventory)
@@ -111,6 +181,11 @@ private class RestartFixture : AutoCloseable {
       }
     }
 
+    fun builder(service: OnboardingBuildStatusService) {
+        paper.server.servicesManager.register(OnboardingBuildStatusService::class.java, service,
+            paper.createSimplePlugin("ArcBuilder"), ServicePriority.Normal)
+    }
+
     fun seed(progress: OnboardingProgress) {
         @Suppress("UNCHECKED_CAST")
         val players = runtime.javaClass.getDeclaredField("players").apply { isAccessible = true }.get(runtime)
@@ -124,13 +199,13 @@ private class RestartFixture : AutoCloseable {
         verify(exactly = 0) { ArcMenus.beginDialogFlow(any()) }
     }
 
-    fun awaitReplacement() {
+    fun await(ready: () -> Boolean) {
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
-        while (replacements == 0 && System.nanoTime() < deadline) {
+        while (!ready() && System.nanoTime() < deadline) {
             scheduler.executeImmediate()
             Thread.sleep(1)
         }
-        replacements shouldBe 1
+        ready() shouldBe true
         scheduler.executeImmediate()
     }
 

@@ -7,6 +7,9 @@ import java.math.RoundingMode
 sealed interface RewardCatalogSource {
     data class Treasure(val pool: String, val id: String) : RewardCatalogSource
 
+    /** A functional tier-I backpack containing the four items from an ArcDrawers starter bundle. */
+    data class DrawerBackpack(val contents: Treasure) : RewardCatalogSource
+
     data class Preset(val id: String) : RewardCatalogSource
 
     /** A transferable certificate that permanently unlocks one named particle preset. */

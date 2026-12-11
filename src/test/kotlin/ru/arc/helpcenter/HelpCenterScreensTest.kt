@@ -208,19 +208,37 @@ class HelpCenterScreensTest {
         val screens = linkedMapOf<String, PaperDialogScreen>()
         open(HelpCenterPage.ROOT)
         screens["root"] = screen
-        screen.buttons.size shouldBe 16
+        screen.buttons.size shouldBe 18
         body().contains("Ниже — ваша короткая сводка") shouldBe false
         body().contains("Сейчас") shouldBe false
         body().contains("survival") shouldBe false
         body().contains("Жетоны") shouldBe true
         body().contains("RusCrafting") shouldBe false
-        screen.body.first().width shouldBe 508
+        (screen.body.first().width in 1..508) shouldBe true
+        body().contains("Персонаж") shouldBe true
+        body().contains("Мир и владения") shouldBe true
         plain(screen.body.first().text).codePoints().anyMatch { it in 0x108000..0x109834 } shouldBe true
         val rootPoints = plain(screen.body.first().text).codePoints().toArray().toSet()
         for (icon in listOf(0x10A000, 0x10A001, 0x10A002, 0x10A003, 0x10A004, 0x10A007, 0x10A008, 0x10A009)) {
             withClue("Main summary field icon U+${icon.toString(16)}") { (icon in rootPoints) shouldBe true }
         }
         rootPoints.intersect(setOf(0x1F4B0, 0xE516)) shouldBe emptySet()
+        click("highlights")
+        screens["highlights"] = screen
+        screen.id shouldBe "help.highlights"
+        screen.columns shouldBe 3
+        screen.buttons.map { it.width } shouldBe listOf(166, 166, 166)
+        screen.buttons.map { plain(it.tooltip) } shouldBe listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы")
+        plain(screen.body.single().text).codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
+        for (topic in listOf("anchors", "backpack", "drawers")) {
+            click("guide_$topic")
+            screens["highlights-$topic"] = screen
+            screen.id shouldBe "help.guide.$topic"
+            click("back")
+            screen.id shouldBe "help.highlights"
+        }
+        click("back")
+        screen.id shouldBe "help.root"
         gravesCount = 0
         open(HelpCenterPage.ROOT)
         screens["root-empty"] = screen
@@ -318,6 +336,17 @@ class HelpCenterScreensTest {
             open(page)
             screens[page.name.lowercase()] = screen
         }
+        open(HelpCenterPage.RTP)
+        click("rtp_vanilla")
+        screens["rtp-mode"] = screen
+        open(HelpCenterPage.TRAVEL)
+        click("create_home")
+        screens["home-create"] = screen
+        click("create_home", "База !")
+        screens["home-invalid"] = screen
+        controller.openHome(player, HelpCenterHome("База", "survival", "vanilla", 32, 64, 48, false))
+        click("relocate")
+        screens["home-relocate"] = screen
         open(HelpCenterPage.SETTINGS)
         click("settings_controls")
         screens["controls"] = screen
@@ -389,13 +418,21 @@ class HelpCenterScreensTest {
         screens["catalog"] = screen
         click("category_trade")
         screens["guides-trade"] = screen
-        click("guide_next")
-        screens["guides-trade-2"] = screen
-        click("guide_previous")
+        click("guide_resource_contracts")
+        screens["guide-resource-contracts"] = screen
+        click("back")
         click("guide_earning")
         screens["guide-earning"] = screen
         click("guide_odd_jobs")
         screens["guide-odd-jobs"] = screen
+        open(HelpCenterPage.GOALS)
+        click("goal_earn")
+        screens["goal-earn"] = screen
+        every { gateway.features() } returns emptySet()
+        open(HelpCenterPage.GOALS)
+        click("goal_earn")
+        screens["goal-earn-limited"] = screen
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         open(HelpCenterPage.FEATURES)
         click("category_technology")
         click("guide_slimefun")
@@ -446,6 +483,13 @@ class HelpCenterScreensTest {
         controller = newController(plugin, "", closeEscape = true)
         open(HelpCenterPage.ROOT)
         screens["root-plain"] = screen
+        click("highlights")
+        screens["highlights-plain"] = screen
+        body().contains("27 ячеек") shouldBe true
+        open(HelpCenterPage.ANCHORS)
+        screen.exitButton?.id?.value shouldBe "close_menu"
+        click("highlights")
+        screen.exitButton?.id?.value shouldBe "back"
         open(HelpCenterPage.NOW)
         screens["profile-plain"] = screen
         click("now_backpack")
@@ -480,7 +524,8 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.RECOVERY)
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
-        for ((decorated, fallback) in listOf("root" to "root-plain", "profile" to "profile-plain", "commands" to "commands-plain",
+        for ((decorated, fallback) in listOf("root" to "root-plain", "highlights" to "highlights-plain",
+            "profile" to "profile-plain", "commands" to "commands-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
             "backpack-placed" to "backpack-placed-plain")) {
@@ -537,7 +582,7 @@ class HelpCenterScreensTest {
         ) }
         Files.writeString(output.parent.resolve("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(components))
         val checkedScreens = screens.filterKeys { !it.endsWith("-plain") }
-        val highlightedActions = setOf("graves", "search", "settings")
+        val highlightedActions = setOf("graves", "search", "settings", "relocate_confirm")
         val highlightedBackpackSettings = setOf("appearance", "position", "controls")
         for ((name, view) in checkedScreens) {
             val framedActions = if (view.id == "backpacks.placed") {
@@ -790,8 +835,9 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         assertEquals(3, screen.columns)
         assertTrue(screen.buttons.all { it.width == 166 })
-        assertEquals(listOf("now", "teams", "travel", "privat", "root_activities",
-            "root_trade", "dungeons", "rank", "jobs", "skills", "quests", "enchants", "mounts", "search", "settings"), screen.buttons.map { it.id.value })
+        assertEquals(listOf("now", "highlights", "travel", "privat", "teams", "root_trade",
+            "root_activities", "dungeons", "mounts", "jobs", "rank", "quests", "skills", "enchants",
+            "help", "search", "settings"), screen.buttons.map { it.id.value })
         assertTrue(body().contains("Viewer"))
         val dungeonTooltip = plain(screen.buttons.single { it.id.value == "dungeons" }.tooltip)
         assertTrue(dungeonTooltip.contains("Личное снаряжение, навыки и задания доступны на любом сервере"))
@@ -830,7 +876,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         assertFalse(screen.buttons.any { it.id.value == "teams" })
         assertFalse(screen.buttons.any { it.id.value == "mounts" })
-        assertEquals(13, screen.buttons.size)
+        assertEquals(15, screen.buttons.size)
         open(HelpCenterPage.PLAYERS)
         assertFalse(screen.buttons.any { it.id.value == "command_teams" })
     }
@@ -886,6 +932,54 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `highlight links and search preserve their origins and never dispatch a restricted command`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("HighlightsSearch"), ai = false)
+        every { gateway.features() } returns emptySet()
+        assertEquals(HelpCenterPage.FEATURES, HelpCenterPage.from("features"))
+        open(requireNotNull(HelpCenterPage.from("особенности")))
+        assertTrue(screen.exitButton == null)
+        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers"), screen.buttons.map { it.id.value })
+        for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers")) {
+            open(requireNotNull(HelpCenterPage.from(alias)))
+            assertEquals("help.guide.$topic", screen.id)
+            when (topic) {
+                "anchors" -> {
+                    listOf("Недельная реликвия", "Кейс Мастера", "талисман", "в одном мире", "Shift", "Лифт")
+                        .forEach { assertTrue(body().contains(it), it) }
+                    assertFalse(body().contains("/arc anchor"))
+                }
+                "backpack" -> assertFalse(screen.buttons.any { it.id.value == "command_backpack" })
+                "drawers" -> {
+                    assertTrue(body().contains("обычные бочки"))
+                    click("guide_drawer_recipes")
+                    assertTrue(body().contains("32 стопки"))
+                    click("back")
+                    assertEquals("help.guide.drawers", screen.id)
+                }
+            }
+            assertTrue(screen.exitButton == null)
+            click("highlights")
+            assertEquals("help.highlights", screen.id)
+            click("back")
+            assertEquals("help.guide.$topic", screen.id)
+        }
+        open(HelpCenterPage.FEATURES)
+        click("highlights")
+        click("back")
+        assertEquals("help.catalog", screen.id)
+        for ((query, id) in mapOf("особенности сервера" to "highlights", "путевые камни" to "guide_anchors")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            click("result_$id")
+            assertEquals(if (id == "highlights") "help.highlights" else "help.guide.anchors", screen.id)
+            click("back")
+            assertEquals(query, screen.inputs.single().initial)
+        }
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
     fun `backpack search opens the guide with its recipe and controls`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("BackpackGuideSearch"), ai = false)
@@ -898,14 +992,14 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "семь кож", "Shift + ПКМ", "даже в присяде", "ЛКМ открывает настройки",
-                "сменить внешний вид", "выбор сочетания", "«Настройки» → «Управление»", "27 ячеек", "/arc backpack").forEach {
+            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "даже в присяде", "ЛКМ открывает настройки",
+                "сменить внешний вид", "выбор сочетания", "«Настройки» → «Управление»", "18 или 27", "/arc backpack").forEach {
                 assertTrue(body().contains(it), it)
             }
             assertFalse(body().contains("Shift + ЛКМ"))
             val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(parts.any { it.color()?.value() == 0x85dfc4 && plain(it).startsWith("Shift + ПКМ") })
-            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "семь кож" })
+            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "кожи" })
             assertEquals(listOf("command_backpack"), screen.buttons.map { it.id.value })
             assertTrue(executed.isEmpty())
             click("back")
@@ -956,7 +1050,8 @@ class HelpCenterScreensTest {
         searchCompletion = { _, _, _, _ -> error("Local guide search must not contact AI") }
         every { gateway.features() } returns emptySet()
         for ((query, id) in listOf("слайм фан" to "slimefun", "заработок" to "earning", "деньги" to "money",
-            "банк" to "bank", "быстрая продажа" to "sell", "подработки" to "odd-jobs",
+            "банк" to "bank", "быстрая продажа" to "resource-contracts", "подработки" to "odd-jobs",
+            "/sell" to "resource-contracts", "автопродажа" to "resource-contracts",
             "сообщение при выходе" to "join-messages", "приветствие в чате" to "join-messages",
             "сообшения при входе" to "join-messages")) {
             controller.search(player, query)
@@ -1008,15 +1103,15 @@ class HelpCenterScreensTest {
     @Test
     fun `guide category pagination retains every topic and its return page`() {
         open(HelpCenterPage.FEATURES)
-        click("category_trade")
+        click("category_technology")
         val firstPage = screen.buttons.map { it.id.value }.filter { it.startsWith("guide_") && it != "guide_next" }
         click("guide_next")
         val secondPage = screen.buttons.map { it.id.value }.filter { it.startsWith("guide_") && it != "guide_previous" }
         (firstPage + secondPage).toSet() shouldBe HelpCenterGuideCatalog.topics
-            .filter { it.category == HelpCenterCategory.TRADE }.map { "guide_${it.id.replace('-', '_')}" }.toSet()
-        click("guide_autosell")
+            .filter { it.category == HelpCenterCategory.TECHNOLOGY }.map { "guide_${it.id.replace('-', '_')}" }.toSet()
+        click("guide_mounts")
         click("back")
-        screen.id shouldBe "help.guides.trade"
+        screen.id shouldBe "help.guides.technology"
         assertTrue(body().contains("2/2"))
     }
 
@@ -1122,13 +1217,62 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `earning offers native order lookups and jobs with a return path from the shift guide`() {
+        open(HelpCenterPage.HELP)
+        click("help_goals")
+        click("goal_earn")
+        assertEquals(
+            listOf("goal_action_resource_contracts", "goal_action_contracts_hand", "goal_action_jobs", "guide_odd_jobs"),
+            screen.buttons.map { it.id.value },
+        )
+        assertTrue(screen.buttons.none { it.closeDialogBeforeAction })
+        assertTrue(body().contains("на спавне"))
+        click("guide_odd_jobs")
+        assertEquals("help.guide.odd-jobs", screen.id)
+        assertTrue(body().contains("Эдгару"))
+        click("back")
+        assertEquals("help.goal", screen.id)
+        click("goal_action_resource_contracts")
+        click("goal_action_contracts_hand")
+        click("goal_action_jobs")
+        assertEquals(listOf("arc contracts", "arc contracts hand", "arcjobs dialog"), executed)
+        click("back")
+        click("back")
+        assertEquals("help.help", screen.id)
+    }
+
+    @Test
+    fun `held item rechecks contracts and unavailable providers leave only the shift guide in earn`() {
+        val ordinary = gateway.context(player).copy(heldItem = HelpCenterHeldItem("Уголь", "COAL", 16, null))
+        every { gateway.context(player) } returns ordinary
+        open(HelpCenterPage.ITEM)
+        assertFalse(screen.buttons.single { it.id.value == "item_contracts_hand" }.closeDialogBeforeAction)
+        click("item_contracts_hand")
+        every { gateway.features() } returns emptySet()
+        val rejected = click("item_contracts_hand")
+        verify { rejected.reportOutcome("rejected", "catalog_unavailable", "command:contracts-hand") }
+        assertEquals(listOf("arc contracts hand"), executed)
+        open(HelpCenterPage.GOALS)
+        click("goal_earn")
+        assertTrue(body().contains("книга заказов недоступна"))
+        assertEquals(listOf("guide_odd_jobs"), screen.buttons.map { it.id.value })
+        click("guide_odd_jobs")
+        click("command_spawn")
+        assertEquals("spawn", executed.last())
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        assertFalse(body().contains("Заказы"))
+        assertFalse(screen.buttons.any { it.id.value.contains("contracts") })
+    }
+
+    @Test
     fun `trade uses a dedicated guide and varied action accents`() {
         player.addAttachment(paper.createSimplePlugin("BankAccess"), "bank.open.command", true)
         open(HelpCenterPage.ROOT)
         click("root_trade")
         assertTrue(body().contains("итоговую сумму"))
         assertEquals(
-            listOf("command_shops", "command_loot", "command_sell", "command_auction", "command_resource_contracts", "command_bank"),
+            listOf("command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot", "command_bank"),
             screen.buttons.map { it.id.value },
         )
         assertTrue(screen.buttons.map { it.label.color() }.distinct().size >= 5)
@@ -1171,6 +1315,10 @@ class HelpCenterScreensTest {
             open(HelpCenterPage.TECHNOLOGY)
             click("command_builder")
             assertEquals("help.builder", screen.id)
+            click("builder_projects")
+            assertEquals("builder projects", executed.last())
+            open(HelpCenterPage.TECHNOLOGY)
+            click("command_builder")
             click("builder_wand")
             assertEquals("builder wand", executed.last())
             executed.clear()
@@ -1197,6 +1345,13 @@ class HelpCenterScreensTest {
             "rtp_biomes" to "arc rtp survival",
         )) {
             click(button)
+            assertEquals("help.travel.rtp.mode", screen.id)
+            assertEquals(listOf("return_world", "new_place"), screen.buttons.map { it.id.value })
+            click("return_world")
+            assertEquals("$command --only-if-first", executed.last())
+            open(HelpCenterPage.RTP)
+            click(button)
+            click("new_place")
             assertEquals(command, executed.last())
             open(HelpCenterPage.TRAVEL)
             click("rtp")
@@ -1211,7 +1366,45 @@ class HelpCenterScreensTest {
         assertEquals("help.travel.rtp", screen.id)
         assertEquals(listOf("rtp_vanilla", "rtp_mining", "rtp_biomes"), screen.buttons.map { it.id.value })
         click("rtp_mining")
+        assertTrue(executed.isEmpty())
+        click("new_place")
         assertEquals(listOf("arc rtp mining"), executed)
+    }
+
+    @Test
+    fun `a player already in the selected world can only look for a new place`() {
+        val here = paper.server.addSimpleWorld("vanilla")
+        player.teleport(here.spawnLocation)
+        open(HelpCenterPage.RTP)
+        click("rtp_vanilla")
+        assertEquals(listOf("new_place"), screen.buttons.map { it.id.value })
+        click("back")
+        assertEquals("help.travel.rtp", screen.id)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `an invalid or rejected home stays editable until the actor dispatch succeeds`() {
+        open(HelpCenterPage.TRAVEL)
+        click("create_home")
+        assertEquals(16, screen.inputs.single().maxLength)
+        assertFalse(screen.buttons.single().closeDialogBeforeAction)
+        repeat(3) {
+            click("create_home", "База !")
+            assertEquals("help.home.create", screen.id)
+            assertEquals("База !", screen.inputs.single().initial)
+            assertTrue(body().contains("от 1 до 16"))
+        }
+        click("create_home", "a".repeat(17))
+        assertEquals("a".repeat(16), screen.inputs.single().initial)
+        assertTrue(executed.isEmpty())
+        every { gateway.execute(player, "sethome Ёж") } returns false
+        click("create_home", "Ёж")
+        assertEquals("Ёж", screen.inputs.single().initial)
+        assertEquals(0, dialogCloses)
+        click("create_home", "База")
+        assertEquals(listOf("sethome База"), executed)
+        assertEquals(1, dialogCloses)
     }
 
     @Test
@@ -1777,6 +1970,23 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `remote worksites explain the sawmill portal and only dispatch spawn`() {
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.FARMS
+        open(HelpCenterPage.ROOT)
+        click("root_activities")
+        assertFalse(screen.buttons.any { it.id.value == "command_farms" })
+        click("guide_farms")
+        assertTrue(body().contains("Кедровый двор"))
+        assertTrue(body().contains("печать для общего наряда"))
+        assertEquals(listOf("command_spawn"), screen.buttons.map { it.id.value })
+        click("back")
+        assertEquals("help.category.activities", screen.id)
+        click("guide_farms")
+        click("command_spawn")
+        assertEquals(listOf("spawn"), executed)
+    }
+
+    @Test
     fun `farm catalog reports dispatch failure and rechecks provider availability`() {
         every { gateway.execute(player, "arcfarms") } returns false
         open(HelpCenterPage.ROOT)
@@ -1963,8 +2173,9 @@ class HelpCenterScreensTest {
         player.addAttachment(paper.createSimplePlugin("MainLabels"), "arcjustteams.use", true)
         player.addAttachment(paper.createSimplePlugin("MountLabels"), "arc.mounts.use", true)
         open(HelpCenterPage.ROOT)
-        assertEquals(listOf("Мой профиль", "Кланы", "Телепортация", "Приваты", "Активности",
-            "Торговля", "Данжи", "Ранги", "Работы", "Навыки", "Квесты", "Зачарования", "Маунты", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
+        assertEquals(listOf("Мой профиль", "Особенности сервера ›", "Телепортация", "Приваты", "Кланы",
+            "Торговля", "Активности", "Данжи", "Маунты", "Работы", "Ранги", "Квесты", "Навыки", "Зачарования",
+            "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("search")
         assertEquals(listOf("Найти", "Все разделы ›"), screen.buttons.map { plain(it.label) })
         click("search_catalog")

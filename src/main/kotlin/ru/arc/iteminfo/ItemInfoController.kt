@@ -35,6 +35,7 @@ internal class ItemInfoController(
                 chestIcons?.update(player, frame.takeIf { options.enabled }, options.scale, options)
             }
         } catch (failure: Exception) {
+            chestPreview?.clear(player)
             chestIcons?.clear(player)
             throw failure
         }
@@ -44,6 +45,7 @@ internal class ItemInfoController(
 
     fun reset(player: Player) {
         clearPreparation(player)
+        chestPreview?.clear(player)
         chestIcons?.clear(player)
         inspection.clear(player)
     }

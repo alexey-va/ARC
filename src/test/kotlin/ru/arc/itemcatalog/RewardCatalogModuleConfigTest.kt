@@ -5,6 +5,37 @@ import io.kotest.matchers.shouldBe
 import java.nio.file.Files
 
 class RewardCatalogModuleConfigTest : StringSpec({
+    "drawer backpacks require exactly one explicit, bounded treasure reference" {
+        val root = Files.createTempDirectory("arc-drawer-backpack")
+        try {
+            val document = """
+                enabled: true
+                categories:
+                  case_weekly:
+                    rolls: 1
+                    entries:
+                      arcdrawers_backpack:
+                        drawer-backpack: {pool: lootbox_drawers, id: starter_pack}
+                        weight: 210
+                      other:
+                        planned: other
+                        weight: 9790
+            """.trimIndent()
+            writeConfig(root, document)
+            val category = RewardCatalogModuleConfig.load(root).snapshot().categories.single()
+            val kit = category.entries.first()
+            kit.source shouldBe RewardCatalogSource.DrawerBackpack(RewardCatalogSource.Treasure("lootbox_drawers", "starter_pack"))
+            category.chance(kit) shouldBe "2,1%"
+            for (bad in listOf(document.replace(", id: starter_pack", ""), document.replace("starter_pack}", "starter_pack, amount: 2}"),
+                document.replace("weight: 210", "preset: other\n        weight: 210"))) {
+                writeConfig(root, bad)
+                runCatching { RewardCatalogModuleConfig.load(root).snapshot() }.isFailure shouldBe true
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "native crate keys are explicit display outcomes restricted to cases" {
         val root = Files.createTempDirectory("arc-native-crate-key")
         try {

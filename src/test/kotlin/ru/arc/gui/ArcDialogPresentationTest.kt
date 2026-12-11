@@ -9,6 +9,7 @@ import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.paper.menu.PaperDialogActionId
+import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 
@@ -29,6 +30,38 @@ class ArcDialogPresentationTest : FreeSpec({
         decorated.buttons.single().tooltip shouldBe screen.buttons.single().tooltip
         decorated.buttons.single().closeDialogBeforeAction shouldBe screen.buttons.single().closeDialogBeforeAction
         decorated.exitButton!!.width shouldBe 150
+    }
+
+    "authored headings frame the native component without changing the externally listed title or content" {
+        val theme = presentation("arc:dialog_ui")
+        val title = Component.text("Мой ", NamedTextColor.AQUA).append(Component.text("раздел", NamedTextColor.GOLD))
+        val original = screen.copy(title = title, externalTitle = Component.text("Открыть"),
+            body = listOf(PaperDialogBody(Component.text("Строка игрока"))), buttons = listOf(button("item", 150)))
+        for (id in listOf("help.root", "help.guide.earning", "help.category.trade", "lands.home",
+            "help.category.settings", "help.settings.section.world", "backpacks.equipment", "travel-anchors.network")) {
+            val source = original.copy(id = id)
+            val shown = theme.screen(source, false)
+            shown.copy(title = title) shouldBe source
+            shown.title.children().contains(title) shouldBe true
+            val points = PlainTextComponentSerializer.plainText().serialize(shown.title).codePoints().toArray()
+            val diamond = id in listOf("help.root", "help.guide.earning", "help.category.trade", "lands.home")
+            points.count { it == '◆'.code } shouldBe if (diamond) 2 else 0
+            points.count { it == 0xF9104 } shouldBe if (diamond) 0 else 2
+            points.count { it == 0xF9105 } shouldBe if (diamond) 0 else 2
+            points.none { it == '\n'.code } shouldBe true
+        }
+    }
+
+    "title decoration skips unmeasurable, oversized, player-owned and anonymous history titles" {
+        val theme = presentation("arc:dialog_ui")
+        val source = screen.copy(id = "help.root")
+        presentation("").screen(source, true) shouldBe source
+        for (title in listOf(Component.translatable("menu.options"), Component.text("W".repeat(32)), Component.empty())) {
+            theme.screen(source.copy(title = title), false).title shouldBe title
+        }
+        for (id in listOf("dialog", "help.player", "help.home", "messages.catalog.join", "lands.details", "other")) {
+            theme.screen(source.copy(id = id), false).title shouldBe source.title
+        }
     }
 
     "configured Back retains its frame while Close stays native and missing footers stay Core-owned" {

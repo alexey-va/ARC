@@ -10,6 +10,7 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.configuration.file.YamlConfiguration
 import ru.arc.sidebar.SidebarSection
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
 import ru.arc.sidebar.composeBaseSidebarSections
 import ru.arc.sidebar.composeSidebarSections
 import ru.arc.sidebar.resolveServerSidebarLine
@@ -26,7 +27,7 @@ class OnboardingSidebarTest : FreeSpec({
     val home = firstRtp + OnboardingMilestone.HOME_CREATED
     val foothold = home + setOf(OnboardingMilestone.LAND_CLAIMED, OnboardingMilestone.FOOTHOLD_COMPLETE)
     fun view(milestones: Set<OnboardingMilestone> = emptySet()) = OnboardingGuideView(
-        OnboardingQuestView(run, true, milestones), OnboardingPlaytime.LIMIT_TICKS, OnboardingGuideReward(200, 1),
+        OnboardingQuestView(run, true, milestones, buildState = State.ACTIVE), OnboardingPlaytime.LIMIT_TICKS, OnboardingGuideReward(200, 1),
     )
 
     "every current goal fits four short rows with one starred action and aligned supporting text" {

@@ -63,7 +63,7 @@ categories:
 
 Each entry has exactly one source: `treasure` (`pool` + `id`), `preset`,
 `pouch`, `seal`, `itemsadder`, `mount`, `package`, `dungeon-case`,
-`travel-anchors`, `particle-preset`, `veinminer-access`, `choice`, `personal-map`, or inert `planned`.
+`travel-anchors`, `drawer-backpack`, `particle-preset`, `veinminer-access`, `choice`, `personal-map`, or inert `planned`.
 Categories are capped at 64, entries at 512 per category and 2,000 in total.
 Names, descriptions and rarity retain authored MiniMessage colors. Stories and
 native equipment metadata are preserved on actual prizes, including seal choices.
@@ -90,6 +90,13 @@ Focused frame checks use `RewardItemPresentationTest` and the native AE preparat
 test. MockBukkit 4.116.3 drops its modern component map on `ItemStack.clone()`;
 those tests prove the adapter assignment and preserved native metadata, not the
 Paper serialized-frame round trip or client rendering.
+
+`drawer-backpack: {pool: lootbox_drawers, id: starter_pack}` reads one fixed
+brown bundle with one ArcDrawers controller and one drawer of each size (1/2/4).
+The preview uses only the model. A grant freezes one functional tier-I backpack
+with those four items. Missing providers, an unavailable model or malformed
+contents leave preparation unavailable. Keep the previous bundle entry at
+weight zero under its original ID for pending crate deliveries.
 
 `parent` forms folders up to four levels deep. A case has `rolls: 1` and nonnegative
 entry `weight`, with at least one positive outcome. Weight zero retires an outcome

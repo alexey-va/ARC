@@ -58,7 +58,7 @@ commands:
     aliases: [заказы]
     permission: ''
     player-only: false
-    usage: /arc contracts [status]
+    usage: /arc contracts [hand|status|open <группа>]
   investigation:
     name: investigation
     aliases: [расследование]

@@ -27,6 +27,7 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.config.Config
 import ru.arc.paper.menu.DialogTextLayout
+import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -37,7 +38,7 @@ class OnboardingHudTest : FreeSpec({
     val foothold = home + setOf(OnboardingMilestone.LAND_CLAIMED, OnboardingMilestone.FOOTHOLD_COMPLETE)
     val config = hudConfig()
     fun view(milestones: Set<OnboardingMilestone> = emptySet()) = OnboardingGuideView(
-        OnboardingQuestView("run", true, milestones), OnboardingPlaytime.LIMIT_TICKS,
+        OnboardingQuestView("run", true, milestones, buildState = State.ACTIVE), OnboardingPlaytime.LIMIT_TICKS,
     )
     fun plain(text: Component) = PlainTextComponentSerializer.plainText().serialize(text)
 
@@ -46,20 +47,20 @@ class OnboardingHudTest : FreeSpec({
         val cases = listOf(
             Case("travel", view(), false, false, "Выберите мир у Проводника"),
             Case("home", view(firstRtp), false, false, "/sethome — сохранить точку дома"),
-            Case("move-home", view(home + OnboardingMilestone.LAND_CLAIMED), false, false, "/sethome — перенести точку в свой приват"),
+            Case("move-home", view(home + OnboardingMilestone.LAND_CLAIMED), false, false, "Мои дома — перенесите точку в свой приват"),
             Case("claim-kit", view(home), false, false, "/kit start — получить блок привата"),
             Case("claim", view(home), true, false, "ПКМ блоком привата по земле — защитить участок"),
             Case("build-kit", view(foothold), false, false, "/kit start — получить книгу дома"),
             Case("build-book", view(foothold), false, true, "ПКМ книгой строительства по земле"),
             Case("build-preview-no-book", view(foothold + OnboardingMilestone.BUILD_BOOK_OPENED), false, false, "/kit start — получить книгу дома"),
             Case("build-preview-book", view(foothold + OnboardingMilestone.BUILD_BOOK_OPENED), false, true, "ПКМ книгой строительства по земле"),
-            Case("building", view(foothold + OnboardingMilestone.AUTOBUILD_STARTED), false, false, "Дом строится — дождитесь завершения"),
+            Case("building", view(foothold + OnboardingMilestone.AUTOBUILD_STARTED), false, false, "Дом строится — прогресс в /builder projects"),
             Case("home-vanilla", view(firstRtp), false, false, "/sethome — сохранить точку дома", "vanilla"),
             Case("home-mining", view(firstRtp), false, false, "Перейдите из Мира добычи в Мир выживания", "mining"),
             Case("move-home-mining", view(home + OnboardingMilestone.LAND_CLAIMED), false, false, "Перейдите из Мира добычи в Мир выживания", "mining"),
             Case("claim-mining", view(home), true, false, "Перейдите из Мира добычи в Мир выживания", "mining"),
             Case("build-mining", view(foothold), false, true, "Перейдите из Мира добычи в Мир выживания", "mining"),
-            Case("building-mining", view(foothold + OnboardingMilestone.AUTOBUILD_STARTED), false, false, "Дом строится — дождитесь завершения", "mining"),
+            Case("building-mining", view(foothold + OnboardingMilestone.AUTOBUILD_STARTED), false, false, "Дом строится — прогресс в /builder projects", "mining"),
             Case("travel-spawn", view(), false, false, "Выберите мир у Проводника", "spawn"),
         ) + listOf("spawn", "rc_origin_spawn", "lobby", "world_nether", "world_the_end", "unknown_internal_world").map { world ->
             Case("home-$world", view(firstRtp), false, false, "Перейдите в Мир выживания", world)
@@ -87,6 +88,25 @@ class OnboardingHudTest : FreeSpec({
         Files.writeString(path, GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(export))
     }
 
+    "the sidebar and boss bar share the actionable construction state without another reward row" {
+        val building = view(foothold + OnboardingMilestone.AUTOBUILD_STARTED)
+        for ((state, action) in mapOf(
+            State.WAITING_MATERIALS to "Добавьте материалы",
+            State.WAITING_OUTPUT_SPACE to "Освободите место",
+            State.PAUSED to "Возобновите стройку",
+            State.CANCELLED to "Начните заново",
+            State.RECOVERY_REQUIRED to "Нужна проверка",
+        )) {
+            val guide = building.copy(quest = building.quest.copy(buildState = state))
+            val title = plain(requireNotNull(onboardingHudTitle(guide)))
+            title shouldContain action
+            (title.sumOf(DialogTextLayout::glyphWidth) <= 300) shouldBe true
+            val lines = onboardingGuideLines(guide)
+            lines.size shouldBe 4
+            plain(lines[1]) shouldBe "★ $action"
+        }
+    }
+
     "one owned bar changes its title in place and is removed on every guide exit" {
         val player = hudPlayer()
         val shown = mutableListOf<BossBar>()
@@ -100,7 +120,7 @@ class OnboardingHudTest : FreeSpec({
         shown.size shouldBe 1
         hud.refresh(player, view(foothold + OnboardingMilestone.AUTOBUILD_STARTED))
         shown.size shouldBe 1
-        plain(shown.single().name()) shouldBe "Дом строится — дождитесь завершения"
+        plain(shown.single().name()) shouldBe "Дом строится — прогресс в /builder projects"
         hud.refresh(player, view(OnboardingMilestone.entries.toSet()))
         verify(exactly = 1) { player.hideBossBar(shown[0]) }
         hud.refresh(player, view(firstRtp))
@@ -180,7 +200,7 @@ class OnboardingHudTest : FreeSpec({
             verify(exactly = 4) { player.inventory.contents }
             world = "mining"
             hud.refresh(player, view(foothold + OnboardingMilestone.AUTOBUILD_STARTED))
-            plain(shown.single().name()) shouldBe "Дом строится — дождитесь завершения"
+            plain(shown.single().name()) shouldBe "Дом строится — прогресс в /builder projects"
             hud.refresh(player, view(OnboardingMilestone.entries.toSet()))
             verify(exactly = 1) { player.hideBossBar(shown.single()) }
         }
