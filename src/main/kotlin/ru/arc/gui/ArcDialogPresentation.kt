@@ -143,12 +143,13 @@ internal class ArcDialogPresentation(font: String) {
             "now" to 0x10A000, "privat" to 0x10A003, "rank" to 0x10A001,
             "highlights" to 0x10A010, "travel" to 0x10A011, "teams" to 0x10A012,
             "root_trade" to 0x10A013, "root_activities" to 0x10A014, "dungeons" to 0x10A015,
-            "mounts" to 0x10A016, "jobs" to 0x10A017, "quests" to 0x10A018, "skills" to 0x10A019,
+            "jobs" to 0x10A017, "quests" to 0x10A018, "skills" to 0x10A019,
             "cosmetics" to 0x10A01B, "help" to 0x10A01C,
         )
         val highlightIcons = mapOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
-            "command_enchants" to 0x10A01A, "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
+            "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
+            "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
         )
     }
 }

@@ -125,7 +125,7 @@ class HelpCenterScreensTest {
             executed += command
             if (command == "g") chatMode = HelpCenterChatMode.GLOBAL
             if (command == "l") chatMode = HelpCenterChatMode.LOCAL
-            if (command in setOf("enchanter", "cmi flightcharge recharge", "elitemobs:em", "skills")) player.openInventory(Bukkit.createInventory(null, 9))
+            if (command in setOf("enchanter", "cmi flightcharge recharge", "elitemobs:em", "skills", "mount")) player.openInventory(Bukkit.createInventory(null, 9))
             true
         }
         ConfigManager.clear()
@@ -211,7 +211,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         screens["root"] = screen
         body().codePoints().anyMatch { it == 0x10A020 } shouldBe false
-        screen.buttons.size shouldBe 17
+        screen.buttons.size shouldBe 16
         body().contains("Ниже — ваша короткая сводка") shouldBe false
         body().contains("Сейчас") shouldBe false
         body().contains("survival") shouldBe false
@@ -230,7 +230,7 @@ class HelpCenterScreensTest {
         screens["highlights"] = screen
         screen.id shouldBe "help.highlights"
         screen.columns shouldBe 3
-        screen.buttons.map { it.width } shouldBe List(5) { 166 }
+        screen.buttons.map { it.width } shouldBe List(6) { 166 }
         screen.buttons.take(3).map { plain(it.tooltip) } shouldBe listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы")
         screen.body.size shouldBe 2
         val art = screen.body.first()
@@ -503,6 +503,7 @@ class HelpCenterScreensTest {
         screen.body.size shouldBe 1
         body().contains("27 ячеек") shouldBe true
         body().contains("Подберите чары") shouldBe true
+        body().contains("Выберите маунта") shouldBe true
         body().contains("Ферма, шахта и лесопилка") shouldBe true
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
@@ -549,14 +550,14 @@ class HelpCenterScreensTest {
         val expectedRootIcons = listOf(
             "now" to 0x10A000, "highlights" to 0x10A010, "travel" to 0x10A011, "privat" to 0x10A003,
             "teams" to 0x10A012, "root_trade" to 0x10A013, "root_activities" to 0x10A014,
-            "dungeons" to 0x10A015, "mounts" to 0x10A016, "jobs" to 0x10A017, "rank" to 0x10A001,
+            "dungeons" to 0x10A015, "jobs" to 0x10A017, "rank" to 0x10A001,
             "quests" to 0x10A018, "skills" to 0x10A019, "help" to 0x10A01C,
         )
         sectionIcons("root") shouldBe expectedRootIcons
         sectionIcons("root-empty") shouldBe expectedRootIcons
         sectionIcons("highlights") shouldBe listOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
-            "command_enchants" to 0x10A01A, "command_farms" to 0x10A017,
+            "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016, "command_farms" to 0x10A017,
         )
         sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").dropLast(1) + ("guide_farms" to 0x10A017)
         plain(screens.getValue("highlights").body.last().text).codePoints().anyMatch { it in 0x10A000..0x10A020 } shouldBe false
@@ -874,7 +875,7 @@ class HelpCenterScreensTest {
         assertEquals(3, screen.columns)
         assertTrue(screen.buttons.all { it.width == 166 })
         assertEquals(listOf("now", "highlights", "travel", "privat", "teams", "root_trade",
-            "root_activities", "dungeons", "mounts", "jobs", "rank", "quests", "skills",
+            "root_activities", "dungeons", "jobs", "rank", "quests", "skills",
             "help", "search", "settings"), screen.buttons.map { it.id.value })
         assertTrue(body().contains("Viewer"))
         val dungeonTooltip = plain(screen.buttons.single { it.id.value == "dungeons" }.tooltip)
@@ -2226,11 +2227,11 @@ class HelpCenterScreensTest {
         player.addAttachment(paper.createSimplePlugin("MountLabels"), "arc.mounts.use", true)
         open(HelpCenterPage.ROOT)
         assertEquals(listOf("Мой профиль", "Особенности сервера ›", "Телепортация", "Приваты", "Кланы",
-            "Торговля", "Активности", "Данжи", "Маунты", "Работы", "Ранги", "Квесты", "Навыки",
+            "Торговля", "Активности", "Данжи", "Работы", "Ранги", "Квесты", "Навыки",
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("highlights")
         assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›", "Зачарования ›",
-            "Смены на спавне ›"), screen.buttons.map { plain(it.label) })
+            "Маунты ›", "Рабочие смены ›"), screen.buttons.map { plain(it.label) })
         click("back")
         click("search")
         assertEquals(listOf("Найти", "Все разделы ›"), screen.buttons.map { plain(it.label) })
@@ -2240,27 +2241,32 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `root mounts uses the existing provider action and rechecks access`() {
-        val access = player.addAttachment(paper.createSimplePlugin("RootMounts"))
+    fun `highlight mounts open the collection, return on close and recheck access`() {
+        val access = player.addAttachment(paper.createSimplePlugin("HighlightMounts"))
         access.setPermission("arc.mounts.use", true)
         open(HelpCenterPage.ROOT)
-        assertFalse(screen.buttons.any { it.id.value == "root_technology" })
-        assertEquals("Маунты", plain(screen.buttons.single { it.id.value == "mounts" }.label))
-        click("mounts")
+        assertFalse(screen.buttons.any { it.id.value in setOf("mounts", "command_mounts") })
+        click("highlights")
+        assertEquals("Маунты ›", plain(screen.buttons.single { it.id.value == "command_mounts" }.label))
+        click("command_mounts")
         assertEquals(listOf("mount"), executed)
+        player.closeInventory()
+        paper.performTicks(3)
+        assertEquals("help.highlights", screen.id)
         executed.clear()
 
-        open(HelpCenterPage.ROOT)
         access.setPermission("arc.mounts.use", false)
-        click("mounts")
+        click("command_mounts")
         assertTrue(executed.isEmpty())
-        open(HelpCenterPage.ROOT)
-        assertFalse(screen.buttons.any { it.id.value == "mounts" })
+        open(HelpCenterPage.HIGHLIGHTS)
+        assertFalse(screen.buttons.any { it.id.value == "command_mounts" })
+        assertFalse(body().contains("Выберите маунта"))
 
         access.setPermission("arc.mounts.use", true)
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.MOUNTS
-        open(HelpCenterPage.ROOT)
-        assertFalse(screen.buttons.any { it.id.value == "mounts" })
+        open(HelpCenterPage.HIGHLIGHTS)
+        assertFalse(screen.buttons.any { it.id.value == "command_mounts" })
+        assertFalse(body().contains("Выберите маунта"))
     }
 
     @Test

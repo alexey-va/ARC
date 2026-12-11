@@ -276,7 +276,7 @@ internal class HelpCenterController(
                     if ("dungeons" in available) {
                         add(button("dungeons", text("main-dungeons-label"), text("dungeons-menu-tooltip")) { openDungeonMenu(player) })
                     }
-                    for (id in listOf("mounts", "jobs", "rank", "quests", "skills")) {
+                    for (id in listOf("jobs", "rank", "quests", "skills")) {
                         if (id in available) {
                             add(contextButton(id, text("main-$id-label"), commandTooltip(id)) { executeCatalog(player, id, it) })
                         }
@@ -318,7 +318,9 @@ internal class HelpCenterController(
                     openFeatureGuide(player, id, reopen)
                 })
             }
-            available["enchants"]?.let { add("enchants" to commandButton(player, it)) }
+            for (id in listOf("enchants", "mounts")) {
+                available[id]?.let { add(id to commandButton(player, it)) }
+            }
             val farms = available["farms"]?.let { commandButton(player, it) } ?: guideButton(player, "farms", reopen)
             add("farms" to farms.copy(label = text("highlights-farms-label")))
         }
