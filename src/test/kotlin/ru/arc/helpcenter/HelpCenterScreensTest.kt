@@ -501,10 +501,14 @@ class HelpCenterScreensTest {
         click("highlights")
         screens["highlights-plain"] = screen
         screen.body.size shouldBe 1
-        body().contains("27 ячеек") shouldBe true
+        for (button in screen.buttons) {
+            val heading = plain(button.label).removeSuffix(" ›")
+            body().contains("$heading:") shouldBe true
+        }
+        body().contains("с 9 до 27 ячеек") shouldBe true
         body().contains("Подберите чары") shouldBe true
-        body().contains("Выберите маунта") shouldBe true
-        body().contains("Ферма, шахта и лесопилка") shouldBe true
+        body().contains("свистком") shouldBe true
+        body().contains("ферму, шахту или лесопилку") shouldBe true
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
         click("highlights")
@@ -2260,13 +2264,13 @@ class HelpCenterScreensTest {
         assertTrue(executed.isEmpty())
         open(HelpCenterPage.HIGHLIGHTS)
         assertFalse(screen.buttons.any { it.id.value == "command_mounts" })
-        assertFalse(body().contains("Выберите маунта"))
+        assertFalse(body().contains("свистком"))
 
         access.setPermission("arc.mounts.use", true)
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.MOUNTS
         open(HelpCenterPage.HIGHLIGHTS)
         assertFalse(screen.buttons.any { it.id.value == "command_mounts" })
-        assertFalse(body().contains("Выберите маунта"))
+        assertFalse(body().contains("свистком"))
     }
 
     @Test
