@@ -211,7 +211,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         screens["root"] = screen
         body().codePoints().anyMatch { it == 0x10A020 } shouldBe false
-        screen.buttons.size shouldBe 18
+        screen.buttons.size shouldBe 17
         body().contains("Ниже — ваша короткая сводка") shouldBe false
         body().contains("Сейчас") shouldBe false
         body().contains("survival") shouldBe false
@@ -230,8 +230,8 @@ class HelpCenterScreensTest {
         screens["highlights"] = screen
         screen.id shouldBe "help.highlights"
         screen.columns shouldBe 3
-        screen.buttons.map { it.width } shouldBe listOf(166, 166, 166)
-        screen.buttons.map { plain(it.tooltip) } shouldBe listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы")
+        screen.buttons.map { it.width } shouldBe List(5) { 166 }
+        screen.buttons.take(3).map { plain(it.tooltip) } shouldBe listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы")
         screen.body.size shouldBe 2
         val art = screen.body.first()
         (art.width - 8 >= 129) shouldBe true
@@ -250,6 +250,10 @@ class HelpCenterScreensTest {
         }
         click("back")
         screen.id shouldBe "help.root"
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.FARMS
+        click("highlights")
+        screens["highlights-survival"] = screen
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         gravesCount = 0
         open(HelpCenterPage.ROOT)
         screens["root-empty"] = screen
@@ -498,6 +502,8 @@ class HelpCenterScreensTest {
         screens["highlights-plain"] = screen
         screen.body.size shouldBe 1
         body().contains("27 ячеек") shouldBe true
+        body().contains("Подберите чары") shouldBe true
+        body().contains("Ферма, шахта и лесопилка") shouldBe true
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
         click("highlights")
@@ -544,13 +550,15 @@ class HelpCenterScreensTest {
             "now" to 0x10A000, "highlights" to 0x10A010, "travel" to 0x10A011, "privat" to 0x10A003,
             "teams" to 0x10A012, "root_trade" to 0x10A013, "root_activities" to 0x10A014,
             "dungeons" to 0x10A015, "mounts" to 0x10A016, "jobs" to 0x10A017, "rank" to 0x10A001,
-            "quests" to 0x10A018, "skills" to 0x10A019, "enchants" to 0x10A01A, "help" to 0x10A01C,
+            "quests" to 0x10A018, "skills" to 0x10A019, "help" to 0x10A01C,
         )
         sectionIcons("root") shouldBe expectedRootIcons
         sectionIcons("root-empty") shouldBe expectedRootIcons
         sectionIcons("highlights") shouldBe listOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
+            "command_enchants" to 0x10A01A, "command_farms" to 0x10A017,
         )
+        sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").dropLast(1) + ("guide_farms" to 0x10A017)
         plain(screens.getValue("highlights").body.last().text).codePoints().anyMatch { it in 0x10A000..0x10A020 } shouldBe false
         sectionIcons("root-plain") shouldBe emptyList()
         sectionIcons("highlights-plain") shouldBe emptyList()
@@ -866,7 +874,7 @@ class HelpCenterScreensTest {
         assertEquals(3, screen.columns)
         assertTrue(screen.buttons.all { it.width == 166 })
         assertEquals(listOf("now", "highlights", "travel", "privat", "teams", "root_trade",
-            "root_activities", "dungeons", "mounts", "jobs", "rank", "quests", "skills", "enchants",
+            "root_activities", "dungeons", "mounts", "jobs", "rank", "quests", "skills",
             "help", "search", "settings"), screen.buttons.map { it.id.value })
         assertTrue(body().contains("Viewer"))
         val dungeonTooltip = plain(screen.buttons.single { it.id.value == "dungeons" }.tooltip)
@@ -906,7 +914,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         assertFalse(screen.buttons.any { it.id.value == "teams" })
         assertFalse(screen.buttons.any { it.id.value == "mounts" })
-        assertEquals(15, screen.buttons.size)
+        assertEquals(14, screen.buttons.size)
         open(HelpCenterPage.PLAYERS)
         assertFalse(screen.buttons.any { it.id.value == "command_teams" })
     }
@@ -969,7 +977,7 @@ class HelpCenterScreensTest {
         assertEquals(HelpCenterPage.FEATURES, HelpCenterPage.from("features"))
         open(requireNotNull(HelpCenterPage.from("особенности")))
         assertTrue(screen.exitButton == null)
-        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers"), screen.buttons.map { it.id.value })
+        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_farms"), screen.buttons.map { it.id.value })
         for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers")) {
             open(requireNotNull(HelpCenterPage.from(alias)))
             assertEquals("help.guide.$topic", screen.id)
@@ -1978,6 +1986,7 @@ class HelpCenterScreensTest {
         val destinations = listOf(
             Triple("root_activities", "events", "arcevents"),
             Triple("root_activities", "farms", "arcfarms"),
+            Triple("highlights", "farms", "arcfarms"),
             Triple("root_activities", "giveaways", "giveaway"),
             Triple("", "jobs", "arcjobs dialog"),
             Triple("", "rank", "rank dialog"),
@@ -2003,6 +2012,15 @@ class HelpCenterScreensTest {
     fun `remote worksites explain the sawmill portal and only dispatch spawn`() {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.FARMS
         open(HelpCenterPage.ROOT)
+        click("highlights")
+        assertFalse(screen.buttons.any { it.id.value == "command_farms" })
+        click("guide_farms")
+        assertEquals("help.guide.farms", screen.id)
+        assertEquals(listOf("command_spawn"), screen.buttons.map { it.id.value })
+        click("back")
+        assertEquals("help.highlights", screen.id)
+        click("back")
+        assertEquals("help.root", screen.id)
         click("root_activities")
         assertFalse(screen.buttons.any { it.id.value == "command_farms" })
         click("guide_farms")
@@ -2063,9 +2081,13 @@ class HelpCenterScreensTest {
     fun `enchantments open natively and return to the actual entry screen`() {
         repeat(3) {
             open(HelpCenterPage.ROOT)
-            assertFalse(screen.buttons.single { button -> button.id.value == "enchants" }.closeDialogBeforeAction)
-            click("enchants")
+            assertFalse(screen.buttons.any { it.id.value in setOf("enchants", "command_enchants") })
+            click("highlights")
+            assertFalse(screen.buttons.single { it.id.value == "command_enchants" }.closeDialogBeforeAction)
+            click("command_enchants")
             assertEquals("help.enchantments", screen.id)
+            click("back")
+            assertEquals("help.highlights", screen.id)
             click("back")
             assertEquals("help.root", screen.id)
         }
@@ -2204,8 +2226,12 @@ class HelpCenterScreensTest {
         player.addAttachment(paper.createSimplePlugin("MountLabels"), "arc.mounts.use", true)
         open(HelpCenterPage.ROOT)
         assertEquals(listOf("Мой профиль", "Особенности сервера ›", "Телепортация", "Приваты", "Кланы",
-            "Торговля", "Активности", "Данжи", "Маунты", "Работы", "Ранги", "Квесты", "Навыки", "Зачарования",
+            "Торговля", "Активности", "Данжи", "Маунты", "Работы", "Ранги", "Квесты", "Навыки",
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
+        click("highlights")
+        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›", "Зачарования ›",
+            "Смены на спавне ›"), screen.buttons.map { plain(it.label) })
+        click("back")
         click("search")
         assertEquals(listOf("Найти", "Все разделы ›"), screen.buttons.map { plain(it.label) })
         click("search_catalog")

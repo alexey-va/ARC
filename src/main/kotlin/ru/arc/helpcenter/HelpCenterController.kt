@@ -276,7 +276,7 @@ internal class HelpCenterController(
                     if ("dungeons" in available) {
                         add(button("dungeons", text("main-dungeons-label"), text("dungeons-menu-tooltip")) { openDungeonMenu(player) })
                     }
-                    for (id in listOf("mounts", "jobs", "rank", "quests", "skills", "enchants")) {
+                    for (id in listOf("mounts", "jobs", "rank", "quests", "skills")) {
                         if (id in available) {
                             add(contextButton(id, text("main-$id-label"), commandTooltip(id)) { executeCatalog(player, id, it) })
                         }
@@ -305,25 +305,32 @@ internal class HelpCenterController(
     private fun openHighlights(player: Player, returnTo: (() -> Unit)? = null) {
         val reopen = { openHighlights(player, returnTo) }
         markNavigation(player, reopen)
-        val topics = listOf(
-            "anchors" to HelpCenterPage.ANCHORS,
-            "backpack" to HelpCenterPage.BACKPACKS,
-            "drawers" to HelpCenterPage.DRAWERS,
-        )
+        val available = availableCatalog(player).associateBy { it.id }
+        val columns = 3
+        val topics = buildList {
+            for ((id, page) in listOf(
+                "anchors" to HelpCenterPage.ANCHORS,
+                "backpack" to HelpCenterPage.BACKPACKS,
+                "drawers" to HelpCenterPage.DRAWERS,
+            )) {
+                val shortcut = Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
+                add(id to button("guide_$id", text("highlights-$id-label"), shortcut) {
+                    openFeatureGuide(player, id, reopen)
+                })
+            }
+            available["enchants"]?.let { add("enchants" to commandButton(player, it)) }
+            val farms = available["farms"]?.let { commandButton(player, it) } ?: guideButton(player, "farms", reopen)
+            add("farms" to farms.copy(label = text("highlights-farms-label")))
+        }
         present(player, PaperDialogScreen(
             id = "help.highlights",
             title = text("highlights-title"),
             body = listOf(presentation.highlights(topics.map { (id) ->
                 text("highlights-$id-heading") to text("highlights-$id-body")
-            }, 508)),
-            buttons = topics.map { (id, page) ->
-                val shortcut = Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
-                button("guide_$id", text("highlights-$id-label"), shortcut) {
-                    openFeatureGuide(player, id, reopen)
-                }.copy(width = 166)
-            },
+            }, 508, columns)),
+            buttons = topics.map { (_, action) -> action.copy(width = 166) },
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
-            columns = 3,
+            columns = columns,
         ))
     }
 

@@ -113,7 +113,6 @@ text:
   main-rank-label: '<#c4abff>Ранги'
   main-jobs-label: '<#c4abff>Работы'
   main-skills-label: '<#c4abff>Навыки'
-  main-enchants-label: '<#d6a5ff>Зачарования'
   main-quests-label: '<#c4abff>Квесты'
   main-trade-label: '<#f4d87a>Торговля'
   main-mounts-label: '<#86dcf1>Маунты'
@@ -631,7 +630,7 @@ text:
   main-help-label: "<#e6fff3>Помощь"
   main-help-tooltip: "<#e8dfd2>Справочник, правила и помощь с игровыми ситуациями."
   highlights-title: "<italic:false><#f4d87a>Особенности сервера"
-  highlights-tooltip: "<#e8dfd2>Где взять путевые якоря, как сшить рюкзак<newline>и собрать шкаф для запасов."
+  highlights-tooltip: "<#e8dfd2>Путевые якоря, рюкзаки, шкафы и зачарования.<newline>Ферма, шахта и лесопилка на спавне."
   highlights-anchors-heading: "<#86dcf1>Переходы"
   highlights-anchors-body: "<#ffffff>Свяжите дом и шахту парой якорей."
   highlights-anchors-label: "<#86dcf1>Путевые якоря ›"
@@ -641,6 +640,11 @@ text:
   highlights-drawers-heading: "<#f4d87a>На складе"
   highlights-drawers-body: "<#ffffff>Разложите запасы по бочкам в два клика."
   highlights-drawers-label: "<#f4d87a>Шкафы для хранения ›"
+  highlights-enchants-heading: "<#c4abff>Чары"
+  highlights-enchants-body: "<#ffffff>Подберите чары для брони и инструментов."
+  highlights-farms-heading: "<#9bd48d>Промыслы"
+  highlights-farms-body: "<#ffffff>Ферма, шахта и лесопилка. Выберите площадку."
+  highlights-farms-label: "<#9bd48d>Смены на спавне ›"
   root-sections-heading: '<italic:false><#86dcf1>Разделы сервера'
   my-resources-heading: '<italic:false><#e6fff3>Ресурсы и территория'
   my-wallet-heading: '<italic:false><#f4d87a>Кошелёк'
@@ -1139,7 +1143,7 @@ intents:
     keywords: "входящие запросы принять отклонить награды приглашения"
   highlights:
     label: "Особенности сервера"
-    description: "Путевые якоря, рюкзаки и шкафы для хранения."
+    description: "Путевые якоря, рюкзаки, шкафы, зачарования и смены на спавне."
     keywords: "особенности сервера фишки сервера уникальные механики"
   held-item:
     label: "Предмет в руке"

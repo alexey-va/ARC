@@ -143,7 +143,7 @@ messages:
     weight: 1
     personal: false
   '17':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#C69BED>Улучшайте своё снаряжение</#C69BED></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Главное меню → Зачарования.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#E1BCFF>/mm</#E1BCFF></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/arc help особенности"><hover:show_text:"Нажмите, чтобы открыть раздел «Особенности сервера»."><#C69BED>Улучшайте своё снаряжение</#C69BED></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/arc help особенности"><hover:show_text:"Нажмите, чтобы открыть раздел «Особенности сервера»."><#E8DFD2>Особенности сервера → Зачарования.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/arc help особенности"><hover:show_text:"Нажмите, чтобы открыть раздел «Особенности сервера»."><#E8DFD2>Открыть — </#E8DFD2><#E1BCFF>/arc help особенности</#E1BCFF></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
