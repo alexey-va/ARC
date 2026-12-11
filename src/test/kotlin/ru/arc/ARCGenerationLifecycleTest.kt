@@ -1,8 +1,15 @@
 package ru.arc
 
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.verify
+import org.bukkit.Bukkit
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import ru.arc.audit.AuditManager
 import ru.arc.core.Tasks
+import ru.arc.core.modules.LocationPoolModule
+import ru.arc.core.modules.RedisModule
 import ru.arc.dungeons.api.ArcDungeonConfiguration
 import ru.arc.mounts.api.ArcMountConfiguration
 import ru.arc.origin.api.ArcOriginConfiguration
@@ -55,6 +62,33 @@ class ARCGenerationLifecycleTest : TestBase() {
             plugin.readiness().join()
             assertTrue(plugin.isEnabled)
         } finally { release.countDown() }
+    }
+
+    @Test
+    fun `partial bootstrap discards attempted candidates in reverse order on the worker`() {
+        server.pluginManager.disablePlugin(plugin)
+        awaitMainThreadFuture(server, plugin.closeCompletion())
+        val closed = mutableListOf<String>()
+        mockkObject(RedisModule, LocationPoolModule, AuditManager) {
+            every { RedisModule.prepareOnWorker(any(), any(), any()) } returns Unit
+            every { RedisModule.preparedClient() } returns null
+            every { LocationPoolModule.prepareOnWorker(any()) } throws IllegalStateException("partial location pool")
+            every { LocationPoolModule.discardPreparedOnWorker() } answers {
+                check(!Bukkit.isPrimaryThread())
+                closed += "location"
+            }
+            every { RedisModule.discardPreparedOnWorker() } answers {
+                check(!Bukkit.isPrimaryThread())
+                closed += "redis"
+            }
+
+            server.pluginManager.enablePlugin(plugin)
+            awaitMainThreadFuture(server, plugin.closeCompletion())
+
+            assertFalse(plugin.isEnabled)
+            assertEquals(listOf("location", "redis"), closed)
+            verify(exactly = 0) { AuditManager.discardPreparedOnWorker() }
+        }
     }
 
     @Test

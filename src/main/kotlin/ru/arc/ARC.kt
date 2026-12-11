@@ -175,6 +175,8 @@ open class ARC : JavaPlugin() {
     private var pendingReload: CompletableFuture<Void>? = null
     private val cleanupMonitor = Any()
     private val pendingCleanup = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
+    // Only the serial worker touches this stack. Bind owners before prepare, never after Paper closes the JAR.
+    private val preparedCleanup = java.util.ArrayDeque<() -> Unit>()
     private var cleanupSealed = false
     private var cleanupFailure: Throwable? = null
     internal var materialTranslations: Map<String, String> = emptyMap()
@@ -216,13 +218,13 @@ open class ARC : JavaPlugin() {
             }
         }
         // A rejected ordinary wake-up leaves the accepted cleanup for the reserved terminal drain.
-        checkNotNull(background).submit(::drainCleanupOnWorker)
+        checkNotNull(background).submit { drainCleanupOnWorker(pendingCleanup) }
         return result
     }
 
-    private fun drainCleanupOnWorker() {
+    private fun drainCleanupOnWorker(queue: java.util.Queue<() -> Unit>) {
         while (true) {
-            val close = pendingCleanup.poll() ?: break
+            val close = queue.poll() ?: break
             try { close() } catch (failure: Throwable) {
                 recordCleanupFailure(failure)
             }
@@ -331,7 +333,7 @@ open class ARC : JavaPlugin() {
         val config = checkNotNull(background).submit {
             val loaded = prepareConfiguration(root, javaClass.classLoader, initial = true)
             if (loaded.profile != ArcRuntimeProfile.ISOLATED || ChatModeConfig.load(root).isolatedGlyphProtectionEnabled) {
-                RedisModule.prepareOnWorker(root, redisApi, owner)
+                prepareRedisOnWorker(root, redisApi, owner)
             }
             prepareRepositoriesOnWorker(loaded.profile, root, scheduler, jobsAvailable)
             loaded
@@ -508,8 +510,8 @@ open class ARC : JavaPlugin() {
         val oldWorker = background
         background = null
         val storageDrain = oldWorker?.closeAsync {
-            drainCleanupOnWorker()
-            try { discardPreparedRepositoriesOnWorker() } catch (failure: Throwable) { recordCleanupFailure(failure) }
+            drainCleanupOnWorker(pendingCleanup)
+            drainCleanupOnWorker(preparedCleanup)
             cleanupFailure?.let { throw it }
         } ?: CompletableFuture.completedFuture(Unit)
         moduleDrains += storageDrain
@@ -563,7 +565,7 @@ open class ARC : JavaPlugin() {
                 if (activeProfile == ArcRuntimeProfile.FULL) ru.arc.audit.AuditManager.requireReloadCompatible(root)
                 val loaded = prepareConfiguration(root, resources, initial = false, activeProfile = activeProfile)
                 if (activeProfile != ArcRuntimeProfile.ISOLATED || ChatModeConfig.load(root).isolatedGlyphProtectionEnabled) {
-                    RedisModule.prepareOnWorker(root, redisApi, owner)
+                    prepareRedisOnWorker(root, redisApi, owner)
                 }
                 loaded
             }.join()
@@ -882,6 +884,12 @@ open class ARC : JavaPlugin() {
 
     // ==================== Configuration ====================
 
+    private fun prepareRedisOnWorker(root: Path, service: ru.arc.paper.api.ArcRedisService, owner: String) {
+        // Redis is prepared first and is the only candidate that can be prepared again on reload.
+        if (preparedCleanup.isEmpty()) preparedCleanup.push(RedisModule::discardPreparedOnWorker)
+        RedisModule.prepareOnWorker(root, service, owner)
+    }
+
     private fun prepareRepositoriesOnWorker(
         profile: ArcRuntimeProfile,
         root: Path,
@@ -891,41 +899,31 @@ open class ARC : JavaPlugin() {
         val redis = RedisModule.preparedClient()
         if (profile == ArcRuntimeProfile.ISOLATED) return
         if (redis != null) {
+            preparedCleanup.push(ru.arc.chat.ChatModeService::discardPreparedOnWorker)
             ru.arc.chat.ChatModeService.prepareOnWorker(redis)
-            if (jobsAvailable) ru.arc.jobs.JobsModule.prepareOnWorker(redis, root)
+            if (jobsAvailable) {
+                preparedCleanup.push(ru.arc.jobs.JobsModule::discardPreparedOnWorker)
+                ru.arc.jobs.JobsModule.prepareOnWorker(redis, root)
+            }
         }
         if (profile != ArcRuntimeProfile.FULL) return
+        preparedCleanup.push(LocationPoolModule::discardPreparedOnWorker)
         LocationPoolModule.prepareOnWorker(root)
         val origin = RedisModule.preparedOrigin()
         if (redis != null) {
+            preparedCleanup.push(ru.arc.board.BoardManager::discardPreparedOnWorker)
             ru.arc.board.BoardManager.prepareOnWorker(redis)
+            preparedCleanup.push(ru.arc.store.StoreManager::discardPreparedOnWorker)
             ru.arc.store.StoreManager.prepareOnWorker(redis)
+            preparedCleanup.push(ru.arc.misc.JoinMessagesManager::discardPreparedOnWorker)
             ru.arc.misc.JoinMessagesManager.prepareOnWorker(redis)
+            preparedCleanup.push(ru.arc.misc.JoinMessageCatalogManager::discardPreparedOnWorker)
             ru.arc.misc.JoinMessageCatalogManager.prepareOnWorker(redis)
+            preparedCleanup.push(ru.arc.bschests.PersonalLootModule::discardPreparedOnWorker)
             ru.arc.bschests.PersonalLootModule.prepareOnWorker(redis, origin)
         }
+        preparedCleanup.push(ru.arc.audit.AuditManager::discardPreparedOnWorker)
         ru.arc.audit.AuditManager.prepareOnWorker(root, scheduler, redis, origin)
-    }
-
-    /** Also releases candidates when bootstrap failed before ModuleRegistry attached them. */
-    private fun discardPreparedRepositoriesOnWorker() {
-        val cleanup = listOf<() -> Unit>(
-            LocationPoolModule::discardPreparedOnWorker,
-            ru.arc.audit.AuditManager::discardPreparedOnWorker,
-            ru.arc.bschests.PersonalLootModule::discardPreparedOnWorker,
-            ru.arc.misc.JoinMessageCatalogManager::discardPreparedOnWorker,
-            ru.arc.misc.JoinMessagesManager::discardPreparedOnWorker,
-            ru.arc.store.StoreManager::discardPreparedOnWorker,
-            ru.arc.board.BoardManager::discardPreparedOnWorker,
-            ru.arc.jobs.JobsModule::discardPreparedOnWorker,
-            ru.arc.chat.ChatModeService::discardPreparedOnWorker,
-            RedisModule::discardPreparedOnWorker,
-        )
-        var failure: Throwable? = null
-        for (close in cleanup) try { close() } catch (problem: Throwable) {
-            if (failure == null) failure = problem else failure.addSuppressed(problem)
-        }
-        failure?.let { throw it }
     }
 
     /** Worker-only resource/config phase; no Bukkit registry or native object is touched here. */

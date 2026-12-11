@@ -6,9 +6,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.mockk.verify
 import org.bukkit.Bukkit
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import ru.arc.audit.AuditManager
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.config.ConfigManager
@@ -67,6 +69,7 @@ class IsolatedRuntimeProfileTest : FreeSpec({
                     awaitMainThreadFuture(runtime.server, plugin.closeCompletion())
                 }
                 closedOnMain.getNow(true) shouldBe false
+                verify(exactly = 1) { RedisModule.discardPreparedOnWorker() }
             }
         } finally {
             try {
@@ -110,6 +113,12 @@ class IsolatedRuntimeProfileTest : FreeSpec({
             ModuleRegistry.getRuntimeStatuses().all { it.ready && it.failures == 0L } shouldBe true
             ARC.redisManager shouldBe null
             ARC.hookRegistry shouldBe null
+            mockkObject(AuditManager, RedisModule) {
+                runtime.server.pluginManager.disablePlugin(plugin)
+                awaitMainThreadFuture(runtime.server, plugin.closeCompletion())
+                verify(exactly = 0) { AuditManager.discardPreparedOnWorker() }
+                verify(exactly = 0) { RedisModule.discardPreparedOnWorker() }
+            }
         }
         ARC.plugin = null
         ConfigManager.clear()
