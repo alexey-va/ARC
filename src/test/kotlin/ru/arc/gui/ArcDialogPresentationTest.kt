@@ -5,9 +5,11 @@ import io.kotest.matchers.shouldBe
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
-import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.Style
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -120,6 +122,46 @@ class ArcDialogPresentationTest : FreeSpec({
             val presented = theme.screen(screen.copy(buttons = listOf(original)), true).buttons.single()
             (presented === original) shouldBe true
         }
+    }
+
+    "section icons retain the native widget, caption and callbacks with a fixed left inset" {
+        val theme = presentation("arc:dialog_ui")
+        for ((id, point, caption) in listOf(
+            Triple("cosmetics", 0x10A01B, "Косметика"),
+            Triple("highlights", 0x10A010, "Особенности сервера ›"),
+        )) {
+            val label = Component.text(caption, NamedTextColor.GOLD)
+            val source = button(id, 166).copy(label = label)
+            val view = screen.copy(id = "help.root", buttons = listOf(source))
+            val shown = theme.screen(view, false).buttons.single()
+            shown.copy(label = label) shouldBe source
+            val parts = shown.label.children()
+            val icon = parts.single { it.font() == Key.key("arc:dialog_field_icons") } as TextComponent
+            icon.content().codePoints().toArray().single() shouldBe point
+            icon.color() shouldBe NamedTextColor.WHITE
+            TextDecoration.values().forEach { icon.decoration(it) shouldBe TextDecoration.State.FALSE }
+            fun advance(span: Component) = if (span === icon) 9 else requireNotNull(DialogTextLayout.naturalWidth(span))
+            parts.takeWhile { it !== icon }.sumOf(::advance) shouldBe 14
+            parts.takeWhile { it != label }.sumOf(::advance) shouldBe maxOf(30, (162 - advance(label)) / 2)
+            parts.sumOf(::advance) shouldBe 162
+            presentation("").screen(view, false) shouldBe view
+        }
+    }
+
+    "unrecognised routes, narrow buttons and unsupported captions retain the original button" {
+        val theme = presentation("arc:dialog_ui")
+        val item = button("travel", 166)
+        for (original in listOf(
+            button("unknown", 166), button("guide_anchors", 166), button("travel", 52),
+            item.copy(label = Component.text("W".repeat(23))),
+            item.copy(label = Component.translatable("menu.options")),
+            item.copy(label = Component.text("First").append(Component.newline()).append(Component.text("Second"))),
+        )) {
+            val view = screen.copy(id = "help.root", buttons = listOf(original))
+            (theme.screen(view, false).buttons.single() === original) shouldBe true
+        }
+        val other = screen.copy(id = "help.highlights", buttons = listOf(item))
+        (theme.screen(other, false).buttons.single() === item) shouldBe true
     }
 
     "technical controls replace their known ornaments without touching catalog captions" {

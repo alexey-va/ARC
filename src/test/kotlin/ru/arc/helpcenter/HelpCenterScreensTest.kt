@@ -21,6 +21,8 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.KeybindComponent
 import net.kyori.adventure.text.flattener.ComponentFlattener
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Material
@@ -208,6 +210,7 @@ class HelpCenterScreensTest {
         val screens = linkedMapOf<String, PaperDialogScreen>()
         open(HelpCenterPage.ROOT)
         screens["root"] = screen
+        body().codePoints().anyMatch { it == 0x10A020 } shouldBe false
         screen.buttons.size shouldBe 18
         body().contains("Ниже — ваша короткая сводка") shouldBe false
         body().contains("Сейчас") shouldBe false
@@ -229,7 +232,15 @@ class HelpCenterScreensTest {
         screen.columns shouldBe 3
         screen.buttons.map { it.width } shouldBe listOf(166, 166, 166)
         screen.buttons.map { plain(it.tooltip) } shouldBe listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы")
-        plain(screen.body.single().text).codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
+        screen.body.size shouldBe 2
+        val art = screen.body.first()
+        (art.width - 8 >= 129) shouldBe true
+        plain(art.text) shouldBe "\n\n" + String(Character.toChars(0x10A020))
+        art.text.font()?.asString() shouldBe "arc:dialog_field_icons"
+        art.text.color() shouldBe NamedTextColor.WHITE
+        art.text.shadowColor() shouldBe ShadowColor.none()
+        TextDecoration.values().forEach { art.text.decoration(it) shouldBe TextDecoration.State.FALSE }
+        plain(screen.body.last().text).codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
         for (topic in listOf("anchors", "backpack", "drawers")) {
             click("guide_$topic")
             screens["highlights-$topic"] = screen
@@ -485,6 +496,7 @@ class HelpCenterScreensTest {
         screens["root-plain"] = screen
         click("highlights")
         screens["highlights-plain"] = screen
+        screen.body.size shouldBe 1
         body().contains("27 ячеек") shouldBe true
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
@@ -524,6 +536,24 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.RECOVERY)
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
+        fun sectionIcons(name: String) = screens.getValue(name).buttons.mapNotNull { button ->
+            val points = plain(button.label).codePoints().filter { it in 0x10A000..0x10A01F }.toArray()
+            if (points.isEmpty()) null else button.id.value to points.single()
+        }
+        val expectedRootIcons = listOf(
+            "now" to 0x10A000, "highlights" to 0x10A010, "travel" to 0x10A011, "privat" to 0x10A003,
+            "teams" to 0x10A012, "root_trade" to 0x10A013, "root_activities" to 0x10A014,
+            "dungeons" to 0x10A015, "mounts" to 0x10A016, "jobs" to 0x10A017, "rank" to 0x10A001,
+            "quests" to 0x10A018, "skills" to 0x10A019, "enchants" to 0x10A01A, "help" to 0x10A01C,
+        )
+        sectionIcons("root") shouldBe expectedRootIcons
+        sectionIcons("root-empty") shouldBe expectedRootIcons
+        sectionIcons("highlights") shouldBe listOf(
+            "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
+        )
+        plain(screens.getValue("highlights").body.last().text).codePoints().anyMatch { it in 0x10A000..0x10A020 } shouldBe false
+        sectionIcons("root-plain") shouldBe emptyList()
+        sectionIcons("highlights-plain") shouldBe emptyList()
         for ((decorated, fallback) in listOf("root" to "root-plain", "highlights" to "highlights-plain",
             "profile" to "profile-plain", "commands" to "commands-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
@@ -532,7 +562,7 @@ class HelpCenterScreensTest {
             screens.getValue(fallback).buttons.map { it.id to it.width } shouldBe
                 screens.getValue(decorated).buttons.map { it.id to it.width }
             screens.getValue(fallback).body.forEach {
-                plain(it.text).codePoints().anyMatch { point -> point in 0xF9000..0xF9FFF || point in 0xFA300..0xFAF1B || point in 0x100000..0x10A009 } shouldBe false
+                plain(it.text).codePoints().anyMatch { point -> point in 0xF9000..0xF9FFF || point in 0xFA300..0xFAF1B || point in 0x100000..0x10A020 } shouldBe false
             }
         }
         for (name in listOf("root-plain", "profile-plain")) {

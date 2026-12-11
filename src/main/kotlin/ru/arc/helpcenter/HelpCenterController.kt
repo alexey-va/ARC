@@ -306,17 +306,17 @@ internal class HelpCenterController(
         val reopen = { openHighlights(player, returnTo) }
         markNavigation(player, reopen)
         val topics = listOf(
-            Triple("anchors", DialogDecoration.FieldIcon.WORLD, HelpCenterPage.ANCHORS),
-            Triple("backpack", DialogDecoration.FieldIcon.PLAYER, HelpCenterPage.BACKPACKS),
-            Triple("drawers", DialogDecoration.FieldIcon.HOMES, HelpCenterPage.DRAWERS),
+            "anchors" to HelpCenterPage.ANCHORS,
+            "backpack" to HelpCenterPage.BACKPACKS,
+            "drawers" to HelpCenterPage.DRAWERS,
         )
         present(player, PaperDialogScreen(
             id = "help.highlights",
             title = text("highlights-title"),
-            body = listOf(presentation.highlights(topics.map { (id, icon) ->
-                presentation.fieldLabel(icon, text("highlights-$id-heading")) to text("highlights-$id-body")
+            body = listOf(presentation.highlights(topics.map { (id) ->
+                text("highlights-$id-heading") to text("highlights-$id-body")
             }, 508)),
-            buttons = topics.map { (id, _, page) ->
+            buttons = topics.map { (id, page) ->
                 val shortcut = Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
                 button("guide_$id", text("highlights-$id-label"), shortcut) {
                     openFeatureGuide(player, id, reopen)

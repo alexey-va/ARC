@@ -2,14 +2,20 @@ package ru.arc.gui
 
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
+import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogDecoration.HeadingStyle
 import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 
-/** Opt-in headings, selected actions and the history footer. Native paging stays quiet. */
+/** Opt-in headings, section icons, selected actions and the history footer. Native paging stays quiet. */
 internal class ArcDialogPresentation(font: String) {
     val decoration = font.takeIf(String::isNotEmpty)?.let {
         DialogDecoration(Key.key(it), 0xF9F00, 0xF9F10)
@@ -22,9 +28,17 @@ internal class ArcDialogPresentation(font: String) {
                 current.buttons.firstOrNull { it.id.value == next })
         }
         if (decoration == null) return ordered
+        val icons = when (ordered.id) {
+            "help.root" -> rootIcons
+            "help.highlights" -> highlightIcons
+            else -> emptyMap()
+        }
         return ordered.copy(
             title = heading(ordered, decoration),
-            buttons = ordered.buttons.map(::button),
+            body = if (ordered.id == "help.highlights") listOf(highlightArt) + ordered.body else ordered.body,
+            buttons = ordered.buttons.map { item ->
+                icons[item.id.value]?.let { sectionButton(item, it) } ?: button(item)
+            },
             // Core supplies a missing footer using actual history, so a root cannot acquire a false Back.
             exitButton = ordered.exitButton?.let { if (footerIsBack) decorateButton(it, 24, back = true) else it },
         )
@@ -51,6 +65,26 @@ internal class ArcDialogPresentation(font: String) {
         val extra = if (style == HeadingStyle.DIAMOND) 152 else 128
         if (width !in 1..(280 - extra)) return screen.title
         return theme.headingBody(screen.title, width + extra, style).text
+    }
+
+    /** Match framed controls' icon inset. Keep the native caption centred unless it needs more room. */
+    private fun sectionButton(button: PaperDialogButton, point: Int): PaperDialogButton {
+        if (button.width !in 64..1024) return button
+        val width = button.width - 4
+        val iconInset = 14
+        val minStart = iconInset + 16
+        val textWidth = DialogTextLayout.naturalWidth(button.label) ?: return button
+        if (textWidth !in 1..(width - minStart)) return button
+        val spans = button.label.iterable(ComponentIteratorType.DEPTH_FIRST)
+        if (spans.any { it is TextComponent && '\n' in it.content() }) return button
+        val start = maxOf(minStart, (width - textWidth) / 2)
+        val icon = Component.text(String(Character.toChars(point)), NamedTextColor.WHITE)
+            .font(fieldFont).decorations(undecorated)
+        // These field glyphs have a measured 9px advance, including their trailing pixel.
+        val spacing = DialogTextLayout.spacing
+        return button.copy(label = Component.empty()
+            .append(spacing.padding(iconInset)).append(icon).append(spacing.padding(start - iconInset - 9))
+            .append(button.label).append(spacing.padding(width - start - textWidth)))
     }
 
     fun button(button: PaperDialogButton): PaperDialogButton {
@@ -95,4 +129,23 @@ internal class ArcDialogPresentation(font: String) {
     )
 
     private fun glyph(point: Int, advance: Int) = DialogDecoration.Glyph(point, advance)
+
+    private companion object {
+        val fieldFont: Key = Key.key("arc:dialog_field_icons")
+        val undecorated = TextDecoration.values().associateWith { TextDecoration.State.FALSE }
+        // A 27px illustration with ascent 26 occupies three native 9px rows, drawn on the last baseline.
+        val highlightArt = PaperDialogBody(
+            Component.text("\n\n" + String(Character.toChars(0x10A020)), NamedTextColor.WHITE)
+                .font(fieldFont).decorations(undecorated).shadowColor(ShadowColor.none()),
+            width = 140,
+        )
+        val rootIcons = mapOf(
+            "now" to 0x10A000, "privat" to 0x10A003, "rank" to 0x10A001,
+            "highlights" to 0x10A010, "travel" to 0x10A011, "teams" to 0x10A012,
+            "root_trade" to 0x10A013, "root_activities" to 0x10A014, "dungeons" to 0x10A015,
+            "mounts" to 0x10A016, "jobs" to 0x10A017, "quests" to 0x10A018, "skills" to 0x10A019,
+            "enchants" to 0x10A01A, "cosmetics" to 0x10A01B, "help" to 0x10A01C,
+        )
+        val highlightIcons = mapOf("guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F)
+    }
 }
