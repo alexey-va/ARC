@@ -12,6 +12,7 @@ internal sealed interface HelpCenterGuideAction {
     data class Command(val id: String) : HelpCenterGuideAction
     data class Page(val page: HelpCenterPage, val labelKey: String) : HelpCenterGuideAction
     data class Topic(val id: String) : HelpCenterGuideAction
+    data object FurnitureRecipes : HelpCenterGuideAction
     data object SlimefunMenu : HelpCenterGuideAction
 }
 
@@ -569,6 +570,27 @@ internal object HelpCenterGuideCatalog {
                 "skyblock sky block скайблок скай блок остров острова island sb slimefun",
             ),
             listOf(HelpCenterGuideAction.SlimefunMenu, HelpCenterGuideAction.Topic("slimefun")),
+        ),
+        HelpCenterGuideTopic(
+            "furniture", HelpCenterCategory.TECHNOLOGY,
+            HelpCenterGuideText(
+                "Мебель и ткани",
+                "На ткацком станке делают ткань для кресел и диванов.",
+                """
+                В мастерской на спавне нажмите <color:#85dfc4>ПКМ</color> по обивщице <color:#f4bd6a>Милене</color>.
+                В меню «Мебель» купите <color:#f4bd6a>ткацкий станок</color> за <color:#f4bd6a>25 000</color><white>💰</white>.
+                Поставьте его дома на выживании. Нужна площадка <color:#f4bd6a>3×1</color> и <color:#f4bd6a>2 блока</color> в высоту.
+
+                На отрез нужно <color:#f4bd6a>24 нити</color> и <color:#f4bd6a>2 красителя</color>.
+                Для аметистовой ткани вместо краски нужны <color:#f4bd6a>2 осколка аметиста</color>.
+                С красителем или осколком в руке нажмите <color:#85dfc4>ПКМ по основанию</color> станка.
+
+                Нажимайте <color:#85dfc4>ПКМ</color> по основанию, когда челнок в подсвеченной зоне.
+                Наберите <color:#f4bd6a>5 попаданий</color>. Промах снимает одно. <color:#85dfc4>Shift + ПКМ</color> — отмена.
+                """.trimIndent(),
+                "мебель рецепты мебели ткацкий станок ткачество ткань ткани соткать обивка нити нитки краситель аметист челнок кресло диван мастерская обивщица милена furniture loom",
+            ),
+            listOf(HelpCenterGuideAction.FurnitureRecipes, HelpCenterGuideAction.Command("spawn")),
         ),
         HelpCenterGuideTopic(
             "drawers", HelpCenterCategory.TECHNOLOGY,

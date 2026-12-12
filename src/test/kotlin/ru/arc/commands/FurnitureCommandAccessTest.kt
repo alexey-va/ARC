@@ -42,7 +42,7 @@ class FurnitureCommandAccessTest : TestBase() {
     @Test
     fun `only exact public furniture actions bypass admin permission`() {
         val visitor = server.addPlayer("FurnitureVisitor")
-        listOf("guide", "gallery").forEach { action ->
+        listOf("guide", "gallery", "recipes").forEach { action ->
             arcCommand.onCommand(visitor, command, "arc", arrayOf("furniture", action)) shouldBe true
         }
         val cleanup = arcCommand.onCommand(visitor, command, "arc", arrayOf("furniture", "cleanup", "4"))
@@ -50,7 +50,8 @@ class FurnitureCommandAccessTest : TestBase() {
 
         cleanup shouldBe true
         guideWithExtraArg shouldBe true
-        verify(exactly = 2) { FurnitureSubCommand.execute(any<CommandSender>(), any<Array<String>>()) }
+        arcCommand.onCommand(visitor, command, "arc", arrayOf("furniture", "recipes", "extra")) shouldBe true
+        verify(exactly = 3) { FurnitureSubCommand.execute(any<CommandSender>(), any<Array<String>>()) }
     }
 
 }

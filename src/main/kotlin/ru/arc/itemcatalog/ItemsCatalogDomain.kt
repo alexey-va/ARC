@@ -68,6 +68,7 @@ data class ItemsCatalogSnapshot(
     val groups: List<CatalogGroup>,
     val ungroupedCategories: List<CatalogCategory>,
     val issues: List<CatalogBuildIssue>,
+    val furnitureRecipes: Map<String, FurnitureRecipe> = emptyMap(),
 ) {
     val categoryCount: Int = groups.sumOf { it.categories.size } + ungroupedCategories.size
 }

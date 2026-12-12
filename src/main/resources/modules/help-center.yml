@@ -82,6 +82,7 @@ text:
   guide-topic-body: "<#ffffff><description><newline><newline><#e8dfd2><body>"
   guide-previous-label: "<#ffffff>‹ Предыдущая страница"
   guide-next-label: "<#ffffff>Следующая страница ›"
+  guide-furniture-recipes-label: "<#85dfc4>Рецепты мебели ›"
   guide-slimefun-menu-label: "<#85dfc4>Меню Slimefun ›"
   action-open-label: "<italic:false><#ffffff>Открыть ›"
   settings-toggle-off: "<italic:false><#ffffff><label>: выключено"
@@ -629,7 +630,7 @@ text:
   main-help-label: "<#e6fff3>Помощь"
   main-help-tooltip: "<#e8dfd2>Справочник, правила и помощь с игровыми ситуациями."
   highlights-title: "<italic:false><#f4d87a>Особенности сервера"
-  highlights-tooltip: "<#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены на спавне."
+  highlights-tooltip: "<#e8dfd2>Путевые якоря, рюкзаки, шкафы и мебель.<newline>Зачарования, маунты и рабочие смены на спавне."
   highlights-anchors-heading: "<#86dcf1>Путевые якоря"
   highlights-anchors-body: "<#ffffff>Свяжите дом и шахту парой якорей."
   highlights-anchors-label: "<#86dcf1>Путевые якоря ›"
@@ -639,6 +640,9 @@ text:
   highlights-drawers-heading: "<#f4d87a>Шкафы для хранения"
   highlights-drawers-body: "<#ffffff>Сортируйте вещи по бочкам в два клика."
   highlights-drawers-label: "<#f4d87a>Шкафы для хранения ›"
+  highlights-furniture-heading: "<#ffb277>Мебель и ткани"
+  highlights-furniture-body: "<#ffffff>Сотките обивку для кресла или дивана."
+  highlights-furniture-label: "<#ffb277>Мебель и ткани ›"
   highlights-enchants-heading: "<#c4abff>Зачарования"
   highlights-enchants-body: "<#ffffff>Подберите чары для брони и инструментов."
   highlights-mounts-heading: "<#86dcf1>Маунты"
@@ -1144,7 +1148,7 @@ intents:
     keywords: "входящие запросы принять отклонить награды приглашения"
   highlights:
     label: "Особенности сервера"
-    description: "Путевые якоря, рюкзаки, шкафы, зачарования, маунты и рабочие смены."
+    description: "Путевые якоря, рюкзаки, шкафы, мебель, зачарования, маунты и рабочие смены."
     keywords: "особенности сервера фишки сервера уникальные механики"
   held-item:
     label: "Предмет в руке"
@@ -1419,6 +1423,21 @@ guides:
     description: "Создать остров и управлять его развитием."
     body: "Сначала перейдите через портал Slimefun на спавне. На сервере технологий откройте местное меню /skyblock: выберите создание острова или управление существующим.\n\nГости, участники и сервисы острова настраиваются в местном меню. Перед крупными действиями прочитайте условия; остров не является приватом обычного выживания."
     keywords: "skyblock sky block скайблок скай блок остров острова island sb slimefun"
+  furniture:
+    title: "Мебель и ткани"
+    description: "На ткацком станке делают ткань для кресел и диванов."
+    body: |-
+      В мастерской на спавне нажмите <color:#85dfc4>ПКМ</color> по обивщице <color:#f4bd6a>Милене</color>.
+      В меню «Мебель» купите <color:#f4bd6a>ткацкий станок</color> за <color:#f4bd6a>25 000</color><white>💰</white>.
+      Поставьте его дома на выживании. Нужна площадка <color:#f4bd6a>3×1</color> и <color:#f4bd6a>2 блока</color> в высоту.
+
+      На отрез нужно <color:#f4bd6a>24 нити</color> и <color:#f4bd6a>2 красителя</color>.
+      Для аметистовой ткани вместо краски нужны <color:#f4bd6a>2 осколка аметиста</color>.
+      С красителем или осколком в руке нажмите <color:#85dfc4>ПКМ по основанию</color> станка.
+
+      Нажимайте <color:#85dfc4>ПКМ</color> по основанию, когда челнок в подсвеченной зоне.
+      Наберите <color:#f4bd6a>5 попаданий</color>. Промах снимает одно. <color:#85dfc4>Shift + ПКМ</color> — отмена.
+    keywords: "мебель рецепты мебели ткацкий станок ткачество ткань ткани соткать обивка нити нитки краситель аметист челнок кресло диван мастерская обивщица милена furniture loom"
   drawers:
     title: "Шкафы для хранения"
     description: "Соберите шкаф из бочек. Каждое отделение хранит один вид предметов."

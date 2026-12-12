@@ -7,6 +7,18 @@ available through the `/arc items rewards` direct shortcut, separate from the
 `/arc items` root menu. The shortcut stays available while the ItemsAdder index
 is loading; backend case reward issuance continues to use the same catalogue.
 
+## Furniture and weaving
+
+`/arc furniture recipes` is a read-only book even for catalog administrators.
+The configured home and garden namespaces select the recipes shown in each tab. The book reads the real crafting grids and ARC's `weaving` exchanges from
+ItemsAdder configs. Hidden items and results absent from the registry are omitted.
+The furniture article in server highlights links to the same book.
+
+On Spawn, `furniture-recipes.vendor-npc` opens EconomyShopGUI's Furniture shop as
+the player. On Survival, `home-loom` animates the existing real ItemsAdder block.
+ItemsAdder owns placement and drops. ARC stores its facing in chunk data and
+rechecks the recipe, site and inventory before committing a completed weave.
+
 ## Contract
 
 - `ItemsCatalogService` rebuilds an immutable snapshot off the Paper main

@@ -16,6 +16,7 @@ import ru.arc.chat.ChatModeService
 import ru.arc.core.modules.EconomyModule
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.CachedPlayerWarps
+import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.lands.currentLands
 import ru.arc.slimefunmenu.SlimefunMenuModule
 import ru.arc.util.TextUtil
@@ -53,6 +54,10 @@ interface HelpCenterGateway {
     fun openDungeons(player: Player): Boolean
 
     fun openBackpack(player: Player): Boolean
+
+    fun canOpenFurnitureRecipes(): Boolean
+
+    fun openFurnitureRecipes(player: Player, back: () -> Unit)
 
     fun canOpenSlimefunMenu(): Boolean = false
 
@@ -243,6 +248,10 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         service.dungeonAction(player, "menu", emptyList())
         return true
     }
+
+    override fun canOpenFurnitureRecipes(): Boolean = ItemsCatalogModule.furnitureRecipesEnabled()
+
+    override fun openFurnitureRecipes(player: Player, back: () -> Unit) = ItemsCatalogModule.openFurnitureRecipes(player, back)
 
     override fun canOpenSlimefunMenu(): Boolean =
         ARC.instance.isEnabled && ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN

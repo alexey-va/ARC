@@ -1,6 +1,7 @@
 package ru.arc.itemcatalog
 
 import org.bukkit.Material
+import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.InvalidConfigurationException
 import org.bukkit.configuration.file.YamlConfiguration
 import java.io.IOException
@@ -15,6 +16,7 @@ data class CategoryScanResult(
     val recipeResultItemIds: Set<String>,
     val issues: List<CatalogBuildIssue>,
     val scannedFiles: Int,
+    val furnitureRecipes: Map<String, FurnitureRecipe> = emptyMap(),
 )
 
 class ItemsAdderCategoryScanner(
@@ -25,8 +27,9 @@ class ItemsAdderCategoryScanner(
     private val maxPatternsPerCategory: Int = 5_000,
     private val maxTotalPatterns: Int = 10_000,
     private val maxRecipeResults: Int = 20_000,
+    private val maxFurnitureRecipes: Int = 1_000,
 ) {
-    fun scan(contentsRoot: Path): CategoryScanResult {
+    fun scan(contentsRoot: Path, furnitureNamespaces: Set<String> = emptySet()): CategoryScanResult {
         if (!Files.isDirectory(contentsRoot)) {
             return CategoryScanResult(emptyList(), emptySet(), listOf(CatalogBuildIssue("contents_missing", "contents")), 0)
         }
@@ -45,6 +48,7 @@ class ItemsAdderCategoryScanner(
 
         val categories = mutableListOf<RawItemsAdderCategory>()
         val recipeResults = linkedSetOf<String>()
+        val furnitureRecipes = linkedMapOf<String, FurnitureRecipe>()
         var scannedFiles = 0
         var scannedBytes = 0L
         var acceptedPatterns = 0
@@ -79,6 +83,19 @@ class ItemsAdderCategoryScanner(
             scannedFiles++
             scannedBytes += size
             collectRecipeResults(yaml, recipeResults, issues)
+            if (furnitureNamespaces.isNotEmpty()) {
+                val namespace = yaml.getString("info.namespace")?.trim()?.lowercase(Locale.ROOT)?.takeIf(::validNamespace)
+                if (namespace != null && namespace in furnitureNamespaces) {
+                    for ((result, recipe) in readFurnitureRecipes(yaml, namespace)) {
+                        if (result in furnitureRecipes) continue
+                        if (furnitureRecipes.size >= maxFurnitureRecipes) {
+                            issues += CatalogBuildIssue("furniture_recipe_limit_reached", maxFurnitureRecipes.toString())
+                            break
+                        }
+                        furnitureRecipes[result] = recipe
+                    }
+                }
+            }
 
             val section = yaml.getConfigurationSection("categories")
             if (section != null) {
@@ -114,7 +131,7 @@ class ItemsAdderCategoryScanner(
                 }
             }
         }
-        return CategoryScanResult(categories, recipeResults, issues.distinct(), scannedFiles)
+        return CategoryScanResult(categories, recipeResults, issues.distinct(), scannedFiles, furnitureRecipes)
     }
 
     private fun collectRecipeResults(
@@ -151,6 +168,77 @@ class ItemsAdderCategoryScanner(
             }
         return namespaced.takeIf(::validNamespacedId)
     }
+
+    private fun readFurnitureRecipes(yaml: YamlConfiguration, namespace: String): Sequence<Pair<String, FurnitureRecipe>> =
+        sequence {
+            for (recipe in yaml.sections("recipes.crafting_table")) {
+                val (item, amount) = furnitureResult(recipe, namespace) ?: continue
+                val slots = craftingSlots(recipe, namespace) ?: continue
+                val rawPermission = recipe.get("permission", "") as? String ?: continue
+                val permission = rawPermission.trim().takeIf(String::isNotEmpty)?.let { "ia.user.recipe.$it" }
+                if (permission != null && (permission.length > 160 || permission.any { !it.isLetterOrDigit() && it !in "._-*" })) continue
+                yield(item to FurnitureRecipe(slots, amount, permission))
+            }
+            for (weaving in yaml.sections("weaving")) {
+                if (weaving.get("enabled", true) != true) continue
+                val machine = "$namespace:${weaving.name}"
+                if (!validNamespacedId(machine)) continue
+                for (trade in weaving.sections("trades_list")) {
+                    weavingRecipe(trade, namespace, machine)?.let { yield(it) }
+                }
+            }
+        }
+
+    private fun furnitureResult(section: ConfigurationSection, namespace: String, defaultAmount: Int? = 1): Pair<String, Int>? {
+        if (section.get("enabled", true) != true) return null
+        val item = (section.get("result.item") as? String)?.trim()?.takeIf { it.length in 1..160 } ?: return null
+        val result = normalizeRecipeResult(item, namespace)?.takeIf { it.startsWith("$namespace:") && !it.endsWith(':') } ?: return null
+        val amount = furnitureAmount(section.get("result.amount", defaultAmount)) ?: return null
+        return result to amount
+    }
+
+    private fun craftingSlots(recipe: ConfigurationSection, namespace: String): List<String?>? {
+        val rows = recipe.getList("pattern") ?: return null
+        if (rows.size !in 1..3) return null
+        val ingredients = recipe.getConfigurationSection("ingredients")?.getValues(false) ?: return null
+        val slots = MutableList<String?>(9) { null }
+        for ((rowIndex, value) in rows.withIndex()) {
+            val row = value as? String ?: return null
+            if (row.length !in 1..3) return null
+            for ((column, symbol) in row.withIndex()) {
+                if (symbol == 'X' || symbol == ' ') continue
+                slots[rowIndex * 3 + column] = furnitureIngredient(ingredients[symbol.toString()], namespace) ?: return null
+            }
+        }
+        return slots.takeIf { it.any { slot -> slot != null } }
+    }
+
+    private fun weavingRecipe(trade: ConfigurationSection, namespace: String, machine: String): Pair<String, FurnitureRecipe>? {
+        val (result, amount) = furnitureResult(trade, namespace, defaultAmount = null) ?: return null
+        val ingredients = trade.getConfigurationSection("ingredients") ?: return null
+        val slotNames = setOf("slot1", "slot2")
+        if (ingredients.getKeys(false) != slotNames) return null
+        val slots = mutableListOf<String>()
+        val costs = mutableListOf<Int>()
+        for (slotName in slotNames) {
+            val slot = ingredients.getConfigurationSection(slotName) ?: return null
+            slots += furnitureIngredient(slot.get("item"), namespace) ?: return null
+            costs += furnitureAmount(slot.get("amount")) ?: return null
+        }
+        return result to FurnitureRecipe(slots, amount, permission = null, machine = machine, costs = costs)
+    }
+
+    private fun furnitureIngredient(value: Any?, namespace: String): String? {
+        val item = (value as? String)?.trim()?.takeIf { it.length in 1..160 } ?: return null
+        if (item.startsWith("minecraft:", ignoreCase = true)) return Material.matchMaterial(item.substringAfter(':'))?.name
+        if (':' !in item) Material.matchMaterial(item)?.let { return it.name }
+        return normalizeRecipeResult(item, namespace)
+    }
+
+    private fun furnitureAmount(value: Any?): Int? = (value as? Int)?.takeIf { it in 1..64 }
+
+    private fun ConfigurationSection.sections(path: String): Sequence<ConfigurationSection> =
+        getConfigurationSection(path)?.getValues(false).orEmpty().values.asSequence().filterIsInstance<ConfigurationSection>()
 
     private fun safeRelative(root: Path, path: Path): String =
         runCatching { root.relativize(path).toString().take(240) }.getOrDefault("unknown")

@@ -14,6 +14,9 @@ class ItemsCatalogModuleConfigTest : StringSpec({
             val settings = ItemsCatalogModuleConfig.load(root).snapshot()
 
             settings.enabled shouldBe false
+            settings.furnitureNamespaces shouldBe emptySet()
+            settings.homeLoom shouldBe false
+            settings.furnitureVendor shouldBe 0
             settings.groups.map { it.id } shouldContainExactly
                 listOf("furniture", "sets", "food", "alchemy", "gui-icons", "technical")
             settings.groups.first().categoryPatterns.toSet().contains("*furniture*") shouldBe true

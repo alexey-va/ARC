@@ -28,6 +28,10 @@ data class ItemsCatalogSettings(
     val inventoryFullMessage: String,
     val noActionMessage: String,
     val actionFailedMessage: String,
+    val furnitureNamespaces: Set<String> = emptySet(),
+    val gardenNamespace: String = "",
+    val homeLoom: Boolean = false,
+    val furnitureVendor: Int = 0,
 )
 
 class ItemsCatalogModuleConfig(private val config: Config) {
@@ -83,7 +87,17 @@ class ItemsCatalogModuleConfig(private val config: Config) {
         hiddenItems.forEach { ItemsCatalogPlanner.matchesPattern(it, "validation:probe", hiddenItemIssues, "hidden-items") }
         require(hiddenItemIssues.isEmpty()) { "Items catalog has an invalid hidden item pattern" }
 
+        val home = config.stringList("furniture-recipes.home-namespaces")
+        val garden = config.string("furniture-recipes.garden-namespace", "").trim()
+        val furniture = if (garden.isEmpty()) home else home + garden
+        require(furniture.size <= 32 && furniture.distinct().size == furniture.size && furniture.all(::validId)) {
+            "Furniture recipe namespaces must be valid and distinct"
+        }
         return ItemsCatalogSettings(
+            furnitureNamespaces = furniture.toSet(),
+            gardenNamespace = garden,
+            homeLoom = config.bool("furniture-recipes.home-loom", false),
+            furnitureVendor = config.integer("furniture-recipes.vendor-npc", 0),
             enabled = config.bool("enabled", false),
             config = config,
             categoryOverrides = categoryOverrides,

@@ -187,6 +187,7 @@ internal class HelpCenterController(
             HelpCenterPage.ANCHORS -> openFeatureGuide(player, "anchors", returnTo = null)
             HelpCenterPage.BACKPACKS -> openFeatureGuide(player, "backpack", returnTo = null)
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
+            HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
             HelpCenterPage.DUNGEONS_GUIDE -> openDungeonsGuide(player)
             HelpCenterPage.COMMANDS -> openCommands(player)
             HelpCenterPage.RTP -> openRtp(player)
@@ -353,12 +354,12 @@ internal class HelpCenterController(
         val reopen = { openHighlights(player, returnTo) }
         markNavigation(player, reopen)
         val available = availableCatalog(player).associateBy { it.id }
-        val columns = 3
         val topics = buildList {
             for ((id, page) in listOf(
                 "anchors" to HelpCenterPage.ANCHORS,
                 "backpack" to HelpCenterPage.BACKPACKS,
                 "drawers" to HelpCenterPage.DRAWERS,
+                "furniture" to HelpCenterPage.FURNITURE,
             )) {
                 val shortcut = Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
                 add(id to button("guide_$id", text("highlights-$id-label"), shortcut) {
@@ -371,13 +372,15 @@ internal class HelpCenterController(
             val farms = available["farms"]?.let { commandButton(player, it) } ?: guideButton(player, "farms", reopen)
             add("farms" to farms.copy(label = text("highlights-farms-label")))
         }
+        // Fit all seven cards and their buttons below the landscape without a third row.
+        val columns = if (topics.size > 6) 4 else 3
         present(player, PaperDialogScreen(
             id = "help.highlights",
             title = text("highlights-title"),
             body = listOf(presentation.highlights(topics.map { (id) ->
                 text("highlights-$id-heading") to text("highlights-$id-body")
-            }, 508, columns)),
-            buttons = topics.map { (_, action) -> action.copy(width = 166) },
+            }, if (columns == 4) 606 else 508, columns)),
+            buttons = topics.map { (_, action) -> action.copy(width = if (columns == 4) 150 else 166) },
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
             columns = columns,
         ))
@@ -643,6 +646,14 @@ internal class HelpCenterController(
                             HelpCenterPage.DUNGEONS_GUIDE -> if (availableCatalog(player).any { it.id == "dungeons" }) open(player, action.page)
                             else -> open(player, action.page)
                         }
+                    }
+                }
+                HelpCenterGuideAction.FurnitureRecipes -> if (!gateway.canOpenFurnitureRecipes()) null else {
+                    button("guide_furniture_recipes", text("guide-furniture-recipes-label")) {
+                        if (gateway.canOpenFurnitureRecipes()) {
+                            markNavigation(player)
+                            gateway.openFurnitureRecipes(player, reopen)
+                        } else reopen()
                     }
                 }
                 HelpCenterGuideAction.SlimefunMenu -> if (!gateway.canOpenSlimefunMenu()) null else {

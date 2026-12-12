@@ -13,6 +13,7 @@ import ru.arc.paper.api.ArcItemMaterializationReference
 import ru.arc.paper.api.ArcItemMaterializationRequest
 import ru.arc.paper.api.ArcItemMaterializerCapabilitySnapshot
 import ru.arc.util.Logging.info
+import ru.arc.weaving.HomeLoom
 import ru.arc.util.Logging.warn
 import ru.arc.util.TextUtil
 import java.util.concurrent.CompletableFuture
@@ -30,6 +31,8 @@ object ItemsCatalogModule : PluginModule {
     @Volatile private var rewardController: RewardCatalogGuiController? = null
     @Volatile private var collectionSeals: CollectionSealController? = null
     @Volatile private var physicalRewards: PhysicalRewardController? = null
+    private var homeLoom: HomeLoom? = null
+    private var furnitureVendor: FurnitureVendor? = null
     private var rewardLedger: OneTimeUseLedger? = null
     @Volatile private var physicalArchiveRepository: SharedPhysicalRewardArchiveRepository? = null
     private val archivePublishResult = AtomicReference(PhysicalRewardArchivePublishResult(0, 0, 0, "not_started"))
@@ -67,6 +70,20 @@ object ItemsCatalogModule : PluginModule {
             return
         }
         player.sendMessage(TextUtil.mm(settings?.unavailableMessage ?: "<red>Каталог предметов сейчас недоступен.", true))
+    }
+
+    fun furnitureRecipesEnabled(): Boolean =
+        controller != null && settings?.let { it.recipeClicksEnabled && it.furnitureNamespaces.isNotEmpty() } == true
+
+    fun openFurnitureRecipes(player: Player, back: (() -> Unit)? = null) {
+        val catalog = service
+        val loaded = settings
+        if (catalog == null || loaded == null || !furnitureRecipesEnabled()) {
+            player.sendMessage(TextUtil.mm("<gray>Рецепты мебели сейчас недоступны.", true))
+            back?.invoke()
+            return
+        }
+        FurnitureRecipeBook(loaded, catalog::currentSnapshot, catalog.gateway::itemStack, back).open(player)
     }
 
     fun openRewards(player: Player) {
@@ -240,11 +257,24 @@ object ItemsCatalogModule : PluginModule {
         service = activeService
         controller = ItemsCatalogGuiController(loaded, activeService)
         activeService.start()
+        if (loaded.homeLoom && loaded.furnitureNamespaces.isNotEmpty()) {
+            homeLoom = HomeLoom(ARC.instance) { activeService.currentSnapshot()?.furnitureRecipes.orEmpty() }
+            homeLoom?.start()
+        }
+        if (loaded.furnitureVendor > 0 && Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
+            furnitureVendor = FurnitureVendor(loaded.furnitureVendor).also {
+                Bukkit.getPluginManager().registerEvents(it, ARC.instance)
+            }
+        }
         info("Items catalog module initialized and is waiting for the ItemsAdder index")
     }
 
     private fun shutdownRuntime() {
         val closingBackfill = invalidateArchiveWarmup()
+        homeLoom?.close()
+        homeLoom = null
+        furnitureVendor?.close()
+        furnitureVendor = null
         controller?.shutdown()
         controller = null
         rewardController?.shutdown()

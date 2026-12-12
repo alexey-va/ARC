@@ -25,6 +25,9 @@ object ArcMenuSchema {
     val PARKOUR_ROOT = MenuId.of("parkour-root")
     val PARKOUR_CATEGORY = MenuId.of("parkour-category")
     val ITEM_CATALOG = MenuId.of("item-catalog")
+    val FURNITURE_BOOK = MenuId.of("furniture-book")
+    val FURNITURE_RECIPE = MenuId.of("furniture-recipe")
+    val RECIPE_GRID = MenuRegionId.of("recipe-grid")
     val GRAVE_CONTENTS = MenuId.of("grave-contents")
     val INVENTORY_SNAPSHOT = MenuId.of("inventory-snapshot")
     val SCHEDULED_EDIT = MenuId.of("scheduled-edit")
@@ -89,6 +92,14 @@ object ArcMenuSchema {
         ITEM_CATALOG to MenuContract(
             requiredElements = elements("back", "previous", "page", "next"),
             requiredRegions = setOf(CATALOG_ITEMS),
+        ),
+        FURNITURE_BOOK to MenuContract(
+            requiredElements = elements("home", "garden", "fabric", "back", "previous", "page", "next"),
+            requiredRegions = setOf(CATALOG_ITEMS),
+        ),
+        FURNITURE_RECIPE to MenuContract(
+            requiredElements = elements("station", "result", "arrow", "back"),
+            requiredRegions = setOf(RECIPE_GRID),
         ),
         GRAVE_CONTENTS to MenuContract(
             requiredElements = elements("summary", "claim", "previous", "next"),
@@ -221,6 +232,16 @@ object ArcMenuSchema {
             repeats = mapOf("original" to setOf("line")),
         ),
         "catalog-back" to PaperMenuTextContract(),
+        "recipe-home" to PaperMenuTextContract(values = setOf("count")),
+        "recipe-garden" to PaperMenuTextContract(values = setOf("count")),
+        "recipe-fabric" to PaperMenuTextContract(values = setOf("count")),
+        "recipe-next" to PaperMenuTextContract(),
+        "recipe-previous" to PaperMenuTextContract(),
+        "recipe-arrow" to PaperMenuTextContract(),
+        "recipe-empty" to PaperMenuTextContract(),
+        "recipe-missing" to PaperMenuTextContract(),
+        "recipe-table" to PaperMenuTextContract(),
+        "recipe-loom" to PaperMenuTextContract(),
         "catalog-previous" to PaperMenuTextContract(),
         "catalog-page" to PaperMenuTextContract(values = setOf("page", "pages", "shown", "total")),
         "catalog-next" to PaperMenuTextContract(),
@@ -332,6 +353,7 @@ object ArcMenuConfiguration {
         "catalog-root-entry",
         "catalog-category",
         "catalog-preview",
+        "recipe-empty", "recipe-missing", "recipe-table", "recipe-loom",
         "scheduled-edit-value-cron",
         "scheduled-edit-value-interval",
         "scheduled-edit-value-time",
@@ -363,7 +385,7 @@ object ArcMenuConfiguration {
     }
 
     /** Worker-only disk/YAML projection. Material validation remains in [bind] on Paper. */
-    internal fun prepare(dataRoot: Path): Config = withSnapshotDefaults(filterToArcMenus(withGraveDefaults(Config(dataRoot, RESOURCE))))
+    internal fun prepare(dataRoot: Path): Config = withSnapshotDefaults(filterToArcMenus(withScreenDefaults(Config(dataRoot, RESOURCE))))
 
     internal fun bind(config: Config): PaperMenuConfiguration = parse(config)
 
@@ -406,19 +428,23 @@ object ArcMenuConfiguration {
         return config
     }
 
-    /** Older catalogs predate this screen. Overlay only its absent definition; never save the operator's file. */
-    private fun withGraveDefaults(config: Config): Config {
-        val path = "$LAYOUT_ROOT.grave-contents"
-        if (config.exists(path)) return config
+    /** Overlay missing screens in older operator catalogs without rewriting their files. */
+    private fun withScreenDefaults(config: Config): Config {
+        val missing = listOf("grave-contents", "furniture-book", "furniture-recipe")
+            .filterNot { config.exists("$LAYOUT_ROOT.$it") }
+        if (missing.isEmpty()) return config
         val bundled = requireNotNull(javaClass.classLoader.getResourceAsStream(RESOURCE)).use { stream ->
             Load(LoadSettings.builder().build()).loadFromInputStream(stream) as Map<*, *>
         }
         val menus = bundled["menus"] as Map<*, *>
-        config.setStructured(path, requireNotNull((menus["layouts"] as Map<*, *>)["grave-contents"]))
+        val layouts = menus["layouts"] as Map<*, *>
+        missing.forEach { config.setStructured("$LAYOUT_ROOT.$it", requireNotNull(layouts[it])) }
         val templates = menus["templates"] as Map<*, *>
-        listOf("summary", "claim", "previous", "next").forEach { role ->
-            val id = "graves-contents-$role"
-            if (!config.exists("$TEMPLATE_ROOT.$id")) config.setStructured("$TEMPLATE_ROOT.$id", requireNotNull(templates[id]))
+        for ((key, template) in templates) {
+            val id = key as String
+            if ((id.startsWith("graves-contents-") || id.startsWith("recipe-")) && !config.exists("$TEMPLATE_ROOT.$id")) {
+                config.setStructured("$TEMPLATE_ROOT.$id", requireNotNull(template))
+            }
         }
         return config
     }

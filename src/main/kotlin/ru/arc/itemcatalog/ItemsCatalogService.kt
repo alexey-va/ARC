@@ -19,7 +19,8 @@ class ItemsCatalogService(
     val gateway: ItemsAdderCatalogGateway,
     private val scanner: ItemsAdderCategoryScanner = ItemsAdderCategoryScanner(),
 ) {
-    private val snapshot = AtomicReference<ItemsCatalogSnapshot?>()
+    private class Edition(val catalog: ItemsCatalogSnapshot?)
+    private val edition = AtomicReference(Edition(null))
     private val refreshRequested = AtomicBoolean(false)
     private val refreshRunning = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
@@ -31,7 +32,7 @@ class ItemsCatalogService(
         requestRefresh("startup")
     }
 
-    fun currentSnapshot(): ItemsCatalogSnapshot? = snapshot.get()
+    fun currentSnapshot(): ItemsCatalogSnapshot? = edition.get().catalog
 
     fun reconfigure(newSettings: ItemsCatalogSettings) {
         settings = newSettings
@@ -40,6 +41,9 @@ class ItemsCatalogService(
 
     fun requestRefresh(reason: String) {
         if (closed.get()) return
+        // Keep ordinary browsing available, but never let a failed or superseded reload
+        // approve a weave at the previous prices. A fresh identity also protects the first scan.
+        edition.updateAndGet { Edition(it.catalog?.copy(furnitureRecipes = emptyMap())) }
         refreshRequested.set(true)
         if (!refreshRunning.compareAndSet(false, true)) return
         try {
@@ -53,7 +57,7 @@ class ItemsCatalogService(
         if (!closed.compareAndSet(false, true)) return
         HandlerList.unregisterAll(listener)
         executor.shutdownNow()
-        snapshot.set(null)
+        edition.set(Edition(null))
     }
 
     private fun drainRefreshes(initialReason: String) {
@@ -70,6 +74,7 @@ class ItemsCatalogService(
     }
 
     private fun rebuild(reason: String) {
+        val started = edition.get()
         val activeSettings = settings
         if (!activeSettings.enabled || !gateway.available) return
         val contentsRoot = gateway.contentsRoot()
@@ -85,16 +90,16 @@ class ItemsCatalogService(
                 warn("Items catalog refresh skipped because the ItemsAdder registry is not ready")
                 return
             }
-        if (registry.isEmpty() && snapshot.get() == null) {
+        if (registry.isEmpty() && started.catalog == null) {
             info("Items catalog is waiting for ItemsAdder data")
             return
         }
 
         val scan =
             try {
-                scanner.scan(contentsRoot)
+                scanner.scan(contentsRoot, activeSettings.furnitureNamespaces)
             } catch (_: Exception) {
-                warn("Items catalog refresh failed while reading ItemsAdder categories; previous snapshot retained")
+                warn("Items catalog refresh failed while reading ItemsAdder categories; previous item list retained")
                 return
             }
         val plan =
@@ -108,18 +113,22 @@ class ItemsCatalogService(
                     scan.recipeResultItemIds,
                 )
             } catch (_: Exception) {
-                warn("Items catalog refresh failed while planning categories; previous snapshot retained")
+                warn("Items catalog refresh failed while planning categories; previous item list retained")
                 return
             }
+        val published =
+            plan.snapshot.copy(
+                issues = (scan.issues + plan.snapshot.issues).distinct(),
+                furnitureRecipes = filterFurnitureRecipes(scan.furnitureRecipes, plan.snapshot.registryItemIds),
+            )
         if (closed.get() || activeSettings !== settings) return
-
-        val published = plan.snapshot.copy(issues = (scan.issues + plan.snapshot.issues).distinct())
-        snapshot.set(published)
+        if (!edition.compareAndSet(started, Edition(published))) return
         info(
-            "Items catalog refreshed from {} file(s): {} item(s), {} recipe result(s), {} category(ies), {} group(s), {} issue(s); reason={}",
+            "Items catalog refreshed from {} file(s): {} item(s), {} recipe result(s), {} furniture pattern(s), {} category(ies), {} group(s), {} issue(s); reason={}",
             scan.scannedFiles,
             published.registryItemIds.size,
             published.recipeResultItemIds.size,
+            published.furnitureRecipes.size,
             published.categoryCount,
             published.groups.size,
             published.issues.size,

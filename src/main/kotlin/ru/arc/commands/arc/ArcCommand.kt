@@ -184,7 +184,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
             subCommand === FurnitureSubCommand && FurnitureSubCommand.isPublicAction(subArgs)
         val publicOriginPortalAction =
             subCommand === OriginPortalsSubCommand && OriginPortalsSubCommand.isPublicAction(subArgs)
-        // Guide/gallery/shop are read-only player entry points; cleanup remains permission-gated.
+        // Guide/gallery/recipes are read-only player entry points; cleanup remains permission-gated.
         if (!publicFurnitureAction && !publicOriginPortalAction && !sender.checkPermission(subCommand.permission)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true

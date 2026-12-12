@@ -20,12 +20,13 @@ import ru.arc.worldcontent.FurnitureCleanupAtInput
 import ru.arc.worldcontent.FurnitureCleanupService
 import java.util.UUID
 import ru.arc.worldcontent.FurnitureDialogs
+import ru.arc.itemcatalog.ItemsCatalogModule
 
 object FurnitureSubCommand : SubCommand {
     override val configKey = "furniture"
     override val defaultPermission = "arc.furniture.admin"
     override val defaultDescription = "Памятка, выставка и безопасная очистка ItemsAdder-мебели"
-    override val defaultUsage = "/arc furniture <guide|gallery|cleanup <1-24> [confirm <token>]>"
+    override val defaultUsage = "/arc furniture <guide|gallery|recipes|cleanup <1-24> [confirm <token>]>"
     override val defaultPlayerOnly = true
 
     private val confirmations = CleanupConfirmationRegistry()
@@ -41,6 +42,10 @@ object FurnitureSubCommand : SubCommand {
         if (allowsConsole(args)) return executeConsole(sender, args)
         val player = requirePlayer(sender) ?: return true
         when (args.firstOrNull()?.lowercase()) {
+            "recipes" -> {
+                if (args.size == 1) ItemsCatalogModule.openFurnitureRecipes(player) else sendUsage(player)
+                return true
+            }
             "guide" -> {
                 if (args.size == 1) FurnitureDialogs.openGuide(player) else sendUsage(player)
                 return true
@@ -88,7 +93,7 @@ object FurnitureSubCommand : SubCommand {
 
     /** Public read-only entry points bypass the administrative cleanup permission only at exact arity. */
     internal fun isPublicAction(args: Array<String>): Boolean =
-        args.size == 1 && args[0].lowercase() in setOf("guide", "gallery")
+        args.size == 1 && args[0].lowercase() in setOf("guide", "gallery", "recipes")
 
     internal fun isLocalConsoleSender(sender: CommandSender): Boolean =
         sender is ConsoleCommandSender && sender !is RemoteConsoleCommandSender
@@ -303,7 +308,7 @@ object FurnitureSubCommand : SubCommand {
         args: Array<String>,
     ): List<String> {
         val actions = buildList {
-            if (sender is Player) addAll(listOf("guide", "gallery"))
+            if (sender is Player) addAll(listOf("guide", "gallery", "recipes"))
             if (sender.checkPermission(permission)) {
                 if (sender is Player) add("cleanup")
                 else if (isLocalConsoleSender(sender)) add("cleanup-at")

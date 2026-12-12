@@ -1,0 +1,100 @@
+package ru.arc.itemcatalog
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import org.bukkit.Material
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryAction
+import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.inventory.ItemStack
+import ru.arc.gui.ArcMenuConfiguration
+import ru.arc.gui.ArcMenus
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.nio.file.Files
+
+class FurnitureRecipeBookTest : StringSpec({
+    "walk the second page, inspect a fabric, return to that page and never grant a preview" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("FurnitureBook")
+            val player = paper.addPlayer("Weaver")
+            player.addAttachment(plugin, "arc.items.catalog.give", true)
+            val root = Files.createTempDirectory("furniture-book")
+            ArcMenus.initialize(plugin, root, ArcMenuConfiguration.prepare(root))
+            try {
+                val settings = ItemsCatalogModuleConfig.load(root).snapshot()
+                    .copy(furnitureNamespaces = setOf("home", "garden", "royal"), gardenNamespace = "garden")
+                val chair = FurnitureRecipe(
+                    listOf("OAK_PLANKS", null, null, "STICK", "home:red", "STICK", null, null, null), 2, null,
+                )
+                val fabric = FurnitureRecipe(listOf("STRING", "RED_DYE"), 1, null, "home:loom", listOf(24, 2))
+                val recipes = buildMap {
+                    put("home:hidden", chair.copy(permission = "private.recipe"))
+                    repeat(28) { put("home:chair$it", chair) }
+                    put("royal:sofa", chair)
+                    put("garden:pot", chair)
+                    put("home:red", fabric)
+                    repeat(7) { put("home:other$it", fabric) }
+                }
+                var snapshot: ItemsCatalogSnapshot? = ItemsCatalogSnapshot(
+                    emptyList(), emptySet(), emptyList(), emptyList(), emptyList(), recipes,
+                )
+                var returned = 0
+                val output = ItemStack(Material.OAK_STAIRS)
+                val screen = FurnitureRecipeBook(settings, { snapshot }, { id ->
+                    when (id) {
+                        "home:hidden" -> error("hidden preview")
+                        "home:red" -> ItemStack(Material.RED_WOOL)
+                        "garden:pot" -> ItemStack(Material.FLOWER_POT)
+                        else -> output
+                    }
+                }, { returned++ })
+                fun slot(index: Int) = player.openInventory.topInventory.getItem(index)
+                fun click(index: Int) {
+                    val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, index,
+                        ClickType.LEFT, InventoryAction.PICKUP_ALL)
+                    paper.callEvent(event)
+                    event.isCancelled shouldBe true
+                    paper.performTicks(1)
+                }
+                screen.open(player)
+                slot(10)?.type shouldBe Material.OAK_STAIRS
+                click(50)
+                slot(11)?.type shouldBe Material.GRAY_STAINED_GLASS_PANE
+                click(10)
+                slot(10)?.type shouldBe Material.OAK_PLANKS
+                slot(11)?.type shouldBe Material.PAPER
+                slot(20)?.type shouldBe Material.RED_WOOL
+                slot(25)?.amount shouldBe 2
+                click(20)
+                slot(19)?.type shouldBe Material.STRING
+                slot(19)?.amount shouldBe 24
+                slot(21)?.type shouldBe Material.RED_DYE
+                slot(21)?.amount shouldBe 2
+                slot(25)?.type shouldBe Material.RED_WOOL
+                click(25)
+                click(45)
+                slot(25)?.amount shouldBe 2
+                click(45)
+                slot(11)?.type shouldBe Material.GRAY_STAINED_GLASS_PANE
+                click(48)
+                slot(11)?.type shouldBe Material.OAK_STAIRS
+                click(4)
+                slot(10)?.type shouldBe Material.FLOWER_POT
+                click(6)
+                slot(20)?.type shouldBe Material.RED_WOOL
+                click(45)
+                returned shouldBe 1
+                snapshot = null
+                screen.open(player)
+                returned shouldBe 2
+                output.amount shouldBe 1
+                output.itemMeta.lore().isNullOrEmpty() shouldBe true
+                player.inventory.contents.filterNotNull().isEmpty() shouldBe true
+            } finally {
+                ArcMenus.close()
+                root.toFile().deleteRecursively()
+            }
+        }
+    }
+})

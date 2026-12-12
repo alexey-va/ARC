@@ -73,7 +73,7 @@ class TabCompletionContractTest : TestBase() {
             val arc = ArcCommand()
             val command = requireNotNull(plugin.getCommand("arc"))
             assertEquals(listOf("furniture"), arc.onTabComplete(player, command, "arc", arrayOf("furn")))
-            assertEquals(listOf("guide", "gallery"), arc.onTabComplete(player, command, "arc", arrayOf("furniture", "")))
+            assertEquals(listOf("guide", "gallery", "recipes"), arc.onTabComplete(player, command, "arc", arrayOf("furniture", "")))
             assertEquals(emptyList<String>(), arc.onTabComplete(player, command, "arc", arrayOf("furniture", "cleanup", "")))
             assertEquals(listOf("enter"), arc.onTabComplete(player, command, "arc", arrayOf("originportals", "e")))
             assertEquals(emptyList<String>(), arc.onTabComplete(player, command, "arc", arrayOf("originportals", "move")))

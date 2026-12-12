@@ -2,6 +2,12 @@
 # Bundled default stays disabled; enable it only on nodes that run ItemsAdder.
 enabled: false
 
+furniture-recipes:
+  home-namespaces: []
+  garden-namespace: ""
+  home-loom: false
+  vendor-npc: 0
+
 clicks:
   # Admin-style item grants are always protected by this explicit permission.
   give-permission: arc.items.catalog.give

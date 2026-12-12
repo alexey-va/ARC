@@ -98,6 +98,7 @@ class HelpCenterScreensTest {
             it.setPermission("huskhomes.command.edithome.privacy", true)
         }
         gateway = mockk()
+        every { gateway.canOpenFurnitureRecipes() } returns true
         every { gateway.canOpenSlimefunMenu() } returns false
         every { gateway.openSlimefunMenu(player) } returns true
         every { gateway.openDungeons(player) } answers { dungeonOpenCalls++; true }
@@ -232,9 +233,10 @@ class HelpCenterScreensTest {
         click("highlights")
         screens["highlights"] = screen
         screen.id shouldBe "help.highlights"
-        screen.columns shouldBe 3
-        screen.buttons.map { it.width } shouldBe List(6) { 166 }
-        screen.buttons.take(3).map { plain(it.tooltip) } shouldBe listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы")
+        screen.columns shouldBe 4
+        screen.buttons.map { it.width } shouldBe List(7) { 150 }
+        screen.buttons.take(4).map { plain(it.tooltip) } shouldBe
+            listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель")
         screen.body.size shouldBe 2
         val art = screen.body.first()
         (art.width - 8 >= 129) shouldBe true
@@ -244,7 +246,7 @@ class HelpCenterScreensTest {
         art.text.shadowColor() shouldBe ShadowColor.none()
         TextDecoration.values().forEach { art.text.decoration(it) shouldBe TextDecoration.State.FALSE }
         plain(screen.body.last().text).codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
-        for (topic in listOf("anchors", "backpack", "drawers")) {
+        for (topic in listOf("anchors", "backpack", "drawers", "furniture")) {
             click("guide_$topic")
             screens["highlights-$topic"] = screen
             screen.id shouldBe "help.guide.$topic"
@@ -580,7 +582,8 @@ class HelpCenterScreensTest {
         sectionIcons("root-empty") shouldBe expectedRootIcons
         sectionIcons("highlights") shouldBe listOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
-            "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016, "command_farms" to 0x10A017,
+            "guide_furniture" to 0x10A002, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
+            "command_farms" to 0x10A017,
         )
         sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").dropLast(1) + ("guide_farms" to 0x10A017)
         plain(screens.getValue("highlights").body.last().text).codePoints().anyMatch { it in 0x10A000..0x10A020 } shouldBe false
@@ -1075,8 +1078,11 @@ class HelpCenterScreensTest {
         assertEquals(HelpCenterPage.FEATURES, HelpCenterPage.from("features"))
         open(requireNotNull(HelpCenterPage.from("особенности")))
         assertTrue(screen.exitButton == null)
-        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_farms"), screen.buttons.map { it.id.value })
-        for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers")) {
+        assertEquals(3, screen.columns)
+        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_furniture", "guide_farms"),
+            screen.buttons.map { it.id.value })
+        every { gateway.canOpenFurnitureRecipes() } returns false
+        for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers", "мебель" to "furniture")) {
             open(requireNotNull(HelpCenterPage.from(alias)))
             assertEquals("help.guide.$topic", screen.id)
             when (topic) {
@@ -1086,6 +1092,7 @@ class HelpCenterScreensTest {
                     assertFalse(body().contains("/arc anchor"))
                 }
                 "backpack" -> assertFalse(screen.buttons.any { it.id.value == "command_backpack" })
+                "furniture" -> assertFalse(screen.buttons.any { it.id.value == "guide_furniture_recipes" })
                 "drawers" -> {
                     assertTrue(body().contains("обычные бочки"))
                     click("guide_drawer_recipes")
@@ -1112,6 +1119,43 @@ class HelpCenterScreensTest {
             click("back")
             assertEquals(query, screen.inputs.single().initial)
         }
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `furniture recipes return to the loom guide and retain the original search or highlights`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("FurnitureGuide"), ai = false)
+        val back = io.mockk.slot<() -> Unit>()
+        every { gateway.openFurnitureRecipes(player, capture(back)) } returns Unit
+        open(HelpCenterPage.ROOT)
+        click("highlights")
+        click("guide_furniture")
+        assertEquals("help.guide.furniture", screen.id)
+        listOf("ткацком станке", "Милене", "«Мебель»", "25 000💰", "3×1", "24 нити", "2 красителя", "2 осколка аметиста",
+            "ПКМ по основанию", "челнок", "5 попаданий", "Промах снимает одно", "Shift + ПКМ").forEach { assertTrue(body().contains(it), it) }
+        assertEquals("Рецепты мебели ›", plain(screen.buttons.first().label))
+        assertFalse(screen.buttons.first().closeDialogBeforeAction)
+        click("guide_furniture_recipes")
+        back.captured()
+        assertEquals("help.guide.furniture", screen.id)
+        click("back")
+        assertEquals("help.highlights", screen.id)
+
+        for (query in listOf("мебель", "рецепты мебели", "ткацкий станок", "ткань", "Милена")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            assertEquals("result_guide_furniture", screen.buttons.first().id.value, query)
+        }
+        click("result_guide_furniture")
+        click("guide_furniture_recipes")
+        back.captured()
+        every { gateway.canOpenFurnitureRecipes() } returns false
+        click("guide_furniture_recipes")
+        verify(exactly = 2) { gateway.openFurnitureRecipes(player, any()) }
+        assertFalse(screen.buttons.any { it.id.value == "guide_furniture_recipes" })
+        click("back")
+        assertEquals("Милена", screen.inputs.single().initial)
         assertTrue(executed.isEmpty())
     }
 
@@ -2327,8 +2371,8 @@ class HelpCenterScreensTest {
             "Торговля", "Активности", "Данжи", "Работы", "Ранги", "Квесты", "Навыки",
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("highlights")
-        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›", "Зачарования ›",
-            "Маунты ›", "Рабочие смены ›"), screen.buttons.map { plain(it.label) })
+        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›", "Мебель и ткани ›",
+            "Зачарования ›", "Маунты ›", "Рабочие смены ›"), screen.buttons.map { plain(it.label) })
         click("back")
         click("search")
         assertEquals(listOf("Найти", "Все разделы ›"), screen.buttons.map { plain(it.label) })

@@ -98,6 +98,31 @@ menus:
         back: { slot: 18, template: parkour-back }
       regions:
         courses: { slots: ['10-16'] }
+    furniture-book:
+      schema-version: 1
+      rows: 6
+      background: { template: background }
+      elements:
+        home: { slot: 2, template: recipe-home }
+        garden: { slot: 4, template: recipe-garden }
+        fabric: { slot: 6, template: recipe-fabric }
+        back: { slot: 45, template: catalog-back }
+        previous: { slot: 48, template: recipe-previous }
+        page: { slot: 49, template: catalog-page, kind: decoration }
+        next: { slot: 50, template: recipe-next }
+      regions:
+        catalog-items: { slots: ['10-16', '19-25', '28-34', '37-43'] }
+    furniture-recipe:
+      schema-version: 1
+      rows: 6
+      background: { template: background }
+      elements:
+        station: { slot: 4, template: recipe-table, kind: decoration }
+        arrow: { slot: 23, template: recipe-arrow, kind: decoration }
+        result: { slot: 25, template: recipe-table, kind: decoration }
+        back: { slot: 45, template: catalog-back }
+      regions:
+        recipe-grid: { slots: ['10-12', '19-21', '28-30'] }
     item-catalog:
       schema-version: 1
       rows: 6
@@ -547,6 +572,49 @@ menus:
         - ''
         - '<dark_gray>ID: <white><id>'
         - '<aqua><action>'
+    recipe-home:
+      material: CRAFTING_TABLE
+      name: '<italic:false><#f4cb83>Для дома'
+      lore: ['<italic:false><gray>Рецептов · <white><count>']
+    recipe-garden:
+      material: FLOWERING_AZALEA
+      name: '<italic:false><#aed78b>Для сада'
+      lore: ['<italic:false><gray>Рецептов · <white><count>']
+    recipe-fabric:
+      material: LOOM
+      name: '<italic:false><#9ddcdf>Ткани'
+      lore: ['<italic:false><gray>Видов ткани · <white><count>']
+    recipe-previous:
+      material: BLUE_STAINED_GLASS_PANE
+      custom-model-data: 11009
+      name: '<italic:false><gray>Предыдущая страница'
+    recipe-next:
+      material: BLUE_STAINED_GLASS_PANE
+      custom-model-data: 11008
+      name: '<italic:false><gray>Следующая страница'
+    recipe-arrow:
+      name: '<italic:false><gray>Результат'
+      material: BLUE_STAINED_GLASS_PANE
+      custom-model-data: 11008
+      hide-tooltip: true
+    recipe-empty:
+      name: '<italic:false><gray>Пустая ячейка'
+      material: PAPER
+      custom-model-data: 2
+      hide-tooltip: true
+    recipe-missing:
+      material: BARRIER
+      name: '<italic:false><gray>Предмет недоступен'
+    recipe-table:
+      material: CRAFTING_TABLE
+      name: '<italic:false><#f4cb83>Соберите на верстаке'
+    recipe-loom:
+      material: LOOM
+      name: '<italic:false><#9ddcdf>Ткацкий станок'
+      lore:
+        - '<italic:false><gray>Продаётся у Милены на спавне.'
+        - '<italic:false><gray>Нажмите ПКМ по станку с красителем'
+        - '<italic:false><gray>или осколком аметиста в руке.'
     catalog-back:
       material: BLUE_STAINED_GLASS_PANE
       custom-model-data: 11013

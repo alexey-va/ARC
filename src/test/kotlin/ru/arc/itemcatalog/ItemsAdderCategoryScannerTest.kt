@@ -6,6 +6,43 @@ import io.kotest.matchers.shouldBe
 import java.nio.file.Files
 
 class ItemsAdderCategoryScannerTest : StringSpec({
+    "an unavailable registry after reload cannot authorize an exchange using the previous price" {
+        val root = Files.createTempDirectory("arc-weave-reload")
+        val ready = java.util.concurrent.atomic.AtomicBoolean(true)
+        val gateway = object : ItemsAdderCatalogGateway {
+            override val available get() = ready.get()
+            override fun contentsRoot() = root
+            override fun registeredItemIds() = setOf("pack:loom", "pack:red")
+            override fun itemStack(namespacedId: String): org.bukkit.inventory.ItemStack? = null
+        }
+        val config = ItemsCatalogModuleConfig.load(root).snapshot().copy(enabled = true, furnitureNamespaces = setOf("pack"))
+        val service = ItemsCatalogService(io.mockk.mockk(), config, gateway)
+        try {
+            Files.writeString(root.resolve("fabric.yml"), """
+                info: {namespace: pack}
+                weaving:
+                  loom:
+                    trades_list:
+                      red:
+                        ingredients:
+                          slot1: {item: STRING, amount: 24}
+                          slot2: {item: RED_DYE, amount: 2}
+                        result: {item: red, amount: 1}
+            """.trimIndent())
+            service.requestRefresh("start")
+            io.kotest.assertions.nondeterministic.eventually(kotlin.time.Duration.parse("5s")) {
+                service.currentSnapshot()?.furnitureRecipes?.get("pack:red")?.costs shouldBe listOf(24, 2)
+            }
+            ready.set(false)
+            service.requestRefresh("reload")
+            service.currentSnapshot()?.furnitureRecipes?.isEmpty() shouldBe true
+            service.currentSnapshot()?.registryItemIds?.size shouldBe 2
+        } finally {
+            service.shutdown()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "reads enabled category metadata without scanning outside contents" {
         val root = Files.createTempDirectory("arc-items-catalog-scan")
         try {
@@ -137,5 +174,146 @@ class ItemsAdderCategoryScannerTest : StringSpec({
         } finally {
             root.toFile().deleteRecursively()
         }
+    }
+
+    "reads furniture crafting grids for selected namespaces within their own limit" {
+        val root = Files.createTempDirectory("arc-items-catalog-furniture")
+        try {
+            Files.writeString(
+                root.resolve("furniture.yml"),
+                """
+                info: {namespace: pack}
+                recipes:
+                  crafting_table:
+                    chair:
+                      permission: pack.craft
+                      ingredients: {W: pack:fabric, P: 'minecraft:oak_planks', S: string}
+                      pattern: ['WX', ' P ', 'SXS']
+                      result: {item: chair, amount: 2}
+                    invalid_pattern:
+                      ingredients: {S: STRING}
+                      pattern: ['SQX']
+                      result: {item: pack:invalid_pattern}
+                    disabled:
+                      enabled: false
+                      ingredients: {S: STRING}
+                      pattern: ['SXX']
+                      result: {item: pack:disabled}
+                    table:
+                      ingredients: {P: OAK_PLANKS}
+                      pattern: ['PPP']
+                      result: {item: pack:table}
+                """.trimIndent(),
+            )
+            Files.writeString(
+                root.resolve("other.yml"),
+                """
+                info: {namespace: other}
+                recipes:
+                  crafting_table:
+                    table:
+                      ingredients: {P: OAK_PLANKS}
+                      pattern: ['PPP']
+                      result: {item: other:table}
+                """.trimIndent(),
+            )
+
+            val scanner = ItemsAdderCategoryScanner()
+            val result = scanner.scan(root, setOf("pack"))
+            scanner.scan(root).furnitureRecipes shouldBe emptyMap()
+            result.issues shouldBe emptyList()
+            result.recipeResultItemIds shouldBe setOf("pack:chair", "pack:invalid_pattern", "pack:table", "other:table")
+            result.furnitureRecipes.keys shouldBe setOf("pack:chair", "pack:table")
+            val chair =
+                FurnitureRecipe(
+                    slots = listOf("pack:fabric", null, null, null, "OAK_PLANKS", null, "STRING", null, "STRING"),
+                    amount = 2,
+                    permission = "ia.user.recipe.pack.craft",
+                )
+            result.furnitureRecipes["pack:chair"] shouldBe chair
+
+            val capped = ItemsAdderCategoryScanner(maxFurnitureRecipes = 1).scan(root, setOf("pack"))
+            capped.furnitureRecipes shouldBe mapOf("pack:chair" to chair)
+            capped.recipeResultItemIds shouldBe result.recipeResultItemIds
+            capped.issues.map { it.code } shouldContainExactly listOf("furniture_recipe_limit_reached")
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "reads two ARC weaving ingredients with quantities independent of crafting slots" {
+        val root = Files.createTempDirectory("arc-items-catalog-weaving")
+        try {
+            Files.writeString(
+                root.resolve("weaving.yml"),
+                """
+                info: {namespace: pack}
+                weaving:
+                  loom:
+                    trades_list:
+                      cloth:
+                        ingredients:
+                          slot2: {item: RED_DYE, amount: 2}
+                          slot1: {item: STRING, amount: 16}
+                        result: {item: cloth, amount: 3}
+                      incomplete:
+                        ingredients:
+                          slot1: {item: STRING, amount: 16}
+                        result: {item: incomplete, amount: 3}
+                      missing_cost:
+                        ingredients:
+                          slot1: {item: STRING}
+                          slot2: {item: BLUE_DYE, amount: 1}
+                        result: {item: missing_cost, amount: 3}
+                      oversized:
+                        ingredients:
+                          slot1: {item: STRING, amount: 65}
+                          slot2: {item: BLUE_DYE, amount: 1}
+                        result: {item: oversized, amount: 3}
+                items:
+                  loom:
+                    behaviours:
+                      block_trade_machine:
+                        trades_list:
+                          native:
+                            ingredients:
+                              slot1: {item: STRING, amount: 3}
+                              slot2: {item: GREEN_DYE, amount: 1}
+                            result: {item: native, amount: 3}
+                """.trimIndent(),
+            )
+
+            val result = ItemsAdderCategoryScanner().scan(root, setOf("pack"))
+
+            result.recipeResultItemIds shouldBe emptySet()
+            result.furnitureRecipes shouldBe
+                mapOf("pack:cloth" to FurnitureRecipe(listOf("STRING", "RED_DYE"), 3, null, "pack:loom", listOf(16, 2)))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "keeps only recipes with visible registered results and custom inputs" {
+        val registry = setOf("pack:chair", "pack:secret_chair", "pack:fabric", "pack:stool", "pack:loom", "pack:other_fabric")
+        val visible =
+            ItemsCatalogPlanner.plan(
+                emptyList(),
+                registry,
+                emptyList(),
+                hiddenItemPatterns = listOf("pack:secret_*"),
+            ).snapshot.registryItemIds
+        val chair = FurnitureRecipe(listOf("pack:fabric") + List(8) { null }, 1, null)
+        val fabric = FurnitureRecipe(listOf("STRING", "RED_DYE"), 3, null, "pack:loom", listOf(16, 1))
+        val recipes =
+            mapOf(
+                "pack:chair" to chair,
+                "pack:secret_chair" to chair,
+                "pack:unregistered_chair" to chair,
+                "pack:stool" to chair.copy(slots = listOf("pack:secret_chair") + List(8) { null }),
+                "pack:fabric" to fabric,
+                "pack:other_fabric" to fabric.copy(machine = "pack:unregistered_loom"),
+            )
+
+        filterFurnitureRecipes(recipes, visible) shouldBe mapOf("pack:chair" to chair, "pack:fabric" to fabric)
     }
 })

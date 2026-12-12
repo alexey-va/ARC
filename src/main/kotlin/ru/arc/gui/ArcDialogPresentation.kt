@@ -149,7 +149,7 @@ internal class ArcDialogPresentation(font: String) {
         )
         val highlightIcons = mapOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
-            "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
+            "guide_furniture" to 0x10A002, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
             "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
         )
     }

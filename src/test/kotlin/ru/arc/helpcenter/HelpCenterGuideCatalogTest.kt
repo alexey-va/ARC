@@ -23,6 +23,7 @@ class HelpCenterGuideCatalogTest : StringSpec({
                         is HelpCenterGuideAction.Command -> (action.id in HelpCenterController.catalogCommandIds) shouldBe true
                         is HelpCenterGuideAction.Topic -> (action.id in HelpCenterGuideCatalog.byId) shouldBe true
                         is HelpCenterGuideAction.Page -> settings.text(action.labelKey).isNotBlank() shouldBe true
+                        HelpCenterGuideAction.FurnitureRecipes -> settings.text("guide-furniture-recipes-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.SlimefunMenu -> Unit
                     }
                 }
