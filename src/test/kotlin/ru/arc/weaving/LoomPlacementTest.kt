@@ -20,6 +20,7 @@ import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.type.Light
 import org.bukkit.entity.Player
 import org.bukkit.event.HandlerList
 import org.bukkit.event.block.Action
@@ -48,6 +49,12 @@ class LoomPlacementTest : FunSpec({
             val type = LoomType.JACQUARD
             for (block in listOf(base, old)) for (x in -3..3) for (z in -2..0) {
                 block.getRelative(x, -1, z).type = Material.STONE
+            }
+            fun light(cell: Block, level: Int = 6, wet: Boolean = false) {
+                cell.blockData = (Material.LIGHT.createBlockData() as Light).also {
+                    it.level = level
+                    it.isWaterlogged = wet
+                }
             }
             val weaver = paper.addPlayer("Weaver")
             val inv = weaver.inventory
@@ -104,16 +111,33 @@ class LoomPlacementTest : FunSpec({
                             place(base) shouldBe false
                             paper.callEvent(event)
                             verify(exactly = 0) { event.isCancelled = true }
-                            base.type = Material.MUSHROOM_STEM
+                            // ItemsAdder adds light after the placement event, before ARC's first refresh.
+                            base.type = Material.BROWN_MUSHROOM_BLOCK
+                            light(base.getRelative(BlockFace.UP))
+                            light(base.getRelative(BlockFace.WEST))
+                            light(base.getRelative(BlockFace.NORTH))
                             place(base) shouldBe false
                             place(base.getRelative(3, 3, -2)) shouldBe true
                             clock.tick(2)
                             Mockito.verify(model).show(base, BlockFace.SOUTH, type)
                             old.type = Material.RED_MUSHROOM_BLOCK
+                            val above = old.getRelative(BlockFace.UP)
+                            light(above)
                             click() shouldBe false
                             every { CustomBlock.byAlreadyPlaced(old) } returns custom
                             click(cancel = true) shouldBe true
                             anchors() shouldBe 1
+                            fun rejectLight(cell: Block, level: Int = 6, wet: Boolean = false) {
+                                val previous = cell.blockData
+                                light(cell, level, wet)
+                                click() shouldBe true
+                                anchors() shouldBe 1
+                                clock.tick(2)
+                                cell.blockData = previous
+                            }
+                            rejectLight(above, level = 10)
+                            rejectLight(above, wet = true)
+                            rejectLight(old.getRelative(1, 0, -1))
                             val floor = old.getRelative(3, -1, -2)
                             floor.type = Material.AIR
                             click() shouldBe true

@@ -15,6 +15,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.type.Light
 import org.bukkit.entity.Player
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
@@ -72,7 +73,15 @@ internal class LoomSites(
         }
 
         fun supported() = floor.all { it.isSolid }
-        fun clear() = cells.all { it == base || it.type.isAir }
+        fun clear() = cells.all { it == base || it.type.isAir || isAnchorLight(it) }
+
+        // ItemsAdder writes light_level: 6 against the REAL block after CustomBlockPlaceEvent.
+        private fun isAnchorLight(cell: Block): Boolean {
+            if (cell.type != Material.LIGHT || base.getFace(cell)?.isCartesian != true) return false
+            val light = cell.blockData as? Light ?: return false
+            return light.level == 6 && !light.isWaterlogged
+        }
+
         fun fitsHeight() = y.first > base.world.minHeight && y.last < base.world.maxHeight
         fun insideBorder() = base.world.worldBorder.let { border ->
             border.isInside(cells.first().location.toCenterLocation()) && border.isInside(cells.last().location.toCenterLocation())
