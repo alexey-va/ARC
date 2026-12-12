@@ -30,13 +30,14 @@ internal class LoomDisplay(
     constructor(plugin: Plugin, work: BudgetedTaskQueue) : this(PaperPacketDisplays(plugin, "home-looms", work), plugin.logger)
 
     private val machines = mutableMapOf<Block, Machine>()
+    private val models = LoomType.entries.associateWith(::LoomDisplayModel)
     private val blocks = mutableMapOf<Material, BlockData>()
     private var closed = false
 
-    private inner class Machine(val origin: Location, val facing: BlockFace) {
+    private inner class Machine(val origin: Location, val facing: BlockFace, val model: LoomDisplayModel) {
+        val frame = PacketDisplayScene<String>(displays)
         val body = PacketDisplayScene<String>(displays)
         val cue = PacketDisplayScene<String>(displays)
-        val frame = LoomDisplayModel.frame.map(::part)
 
         fun part(piece: LoomDisplayPart): ScenePart.Block<String> {
             val data = blocks.getOrPut(piece.material) {
@@ -46,7 +47,7 @@ internal class LoomDisplay(
             }
             // The common packet origin is inside the real, opaque ItemsAdder block.
             val style = SceneDisplayStyle(
-                viewRange = 20f / 64f, displayWidth = 3f, displayHeight = 2f,
+                viewRange = 20f / 64f, displayWidth = model.type.width.toFloat(), displayHeight = model.type.height.toFloat(),
                 brightness = if (piece.lit) Display.Brightness(15, 15) else Display.Brightness(11, 11),
                 interpolationDuration = piece.ticks,
             )
@@ -60,29 +61,39 @@ internal class LoomDisplay(
 
         fun render(parts: List<LoomDisplayPart>, playerId: UUID?) {
             val (target, motion) = parts.partition { it.key == "target" }
-            body.apply(SceneFrame(frame + motion.map(::part), SceneAudience.Public()))
+            body.apply(SceneFrame(motion.map(::part), SceneAudience.Public()))
             if (playerId != null && target.isNotEmpty()) {
                 cue.apply(SceneFrame(target.map(::part), SceneAudience.Private(playerId)))
             } else cue.reset()
         }
     }
 
-    fun show(base: Block, facing: BlockFace) {
-        if (closed || machines[base]?.facing == facing) return
+    fun show(base: Block, facing: BlockFace, type: LoomType) {
+        val current = machines[base]
+        if (closed || (current?.facing == facing && current.model.type == type)) return
         remove(base)
-        val machine = Machine(base.location.add(.5, 0.0, .5), facing)
-        machine.render(LoomDisplayModel.moving(null, 0, 0.0, 0.0, 0.0), null)
+        val machine = Machine(base.location.add(.5, 0.0, .5), facing, models.getValue(type))
         machines[base] = machine
+        try {
+            // Fixed joinery never participates in the game's two-tick motion updates.
+            machine.frame.apply(SceneFrame(machine.model.frame.map(machine::part), SceneAudience.Public()))
+            machine.render(machine.model.moving(null, 0, 0.0, 0.0, type.radius), null)
+        } catch (failure: Exception) {
+            remove(base)
+            throw failure
+        }
     }
 
     fun update(base: Block, color: DyeColor?, progress: Int, shuttle: Double, target: Double, radius: Double, playerId: UUID? = null) {
-        machines[base]?.render(LoomDisplayModel.moving(color, progress, shuttle, target, radius), playerId)
+        val machine = machines[base] ?: return
+        machine.render(machine.model.moving(color, progress, shuttle, target, radius), playerId)
     }
 
     fun remove(base: Block) {
         val machine = machines.remove(base) ?: return
         machine.cue.close()
         machine.body.close()
+        machine.frame.close()
     }
 
     override fun close() {

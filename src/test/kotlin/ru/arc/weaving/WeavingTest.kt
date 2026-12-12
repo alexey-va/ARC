@@ -29,7 +29,7 @@ class WeavingTest : FunSpec({
     test("five alternating passes finish once, including at a signed server tick wrap") {
         val start = Int.MAX_VALUE - 40
         val game = Weaving(start)
-        val travel = Weaving.TRAVEL
+        val travel = game.type.travel
         game.shuttle(start) shouldBe 0.0
         game.shuttle(start + travel) shouldBe 1.0
         game.shuttle(start + travel * 2) shouldBe 0.0
@@ -46,9 +46,9 @@ class WeavingTest : FunSpec({
 
     test("a late displayed hit counts, a miss removes one pass and holding use cannot keep the loom busy") {
         val game = Weaving(0)
-        val late = ceil((game.target + Weaving.RADIUS) * Weaving.TRAVEL).toInt() + 3
+        val late = ceil((game.target + game.type.radius) * game.type.travel).toInt() + 3
         game.click(late, 200) shouldBe Stroke.HIT
-        game.click(Weaving.TRAVEL * 2, 0) shouldBe Stroke.MISSED
+        game.click(game.type.travel * 2, 0) shouldBe Stroke.MISSED
         game.progress shouldBe 0
         val held = Weaving(0)
         for (tick in 4 until 600 step 4) held.click(tick, 200) shouldBe Stroke.IGNORED
@@ -121,20 +121,22 @@ class WeavingTest : FunSpec({
             paper.createSimplePlugin("ItemsAdder")
             val world = paper.addSimpleWorld("weaving-reload")
             val base = world.getBlockAt(8, 100, 8)
+            for (z in -1..1) base.getRelative(0, -1, z).type = Material.STONE
             val chunk = base.chunk
             val key = NamespacedKey(plugin, "home_looms")
             val model = mockk<LoomDisplay>(relaxUnitFun = true)
             val custom = mockk<CustomBlock>()
-            every { custom.namespacedID } returns LOOM_ID
+            every { custom.namespacedID } returns LoomType.HOME.id
             val clock = TestTaskScheduler()
-            mockkStatic(CustomBlock::class)
+            mockkStatic(CustomBlock::class, dev.lone.itemsadder.api.ItemsAdder::class)
             try {
-                every { CustomBlock.isInRegistry(LOOM_ID) } returns true
+                every { dev.lone.itemsadder.api.ItemsAdder.areItemsLoaded() } returns true
+                every { CustomBlock.isInRegistry(LoomType.HOME.id) } returns true
                 every { CustomBlock.byAlreadyPlaced(base) } returns custom
                 LifecycleTaskScope(clock).use { tasks ->
                     BudgetedTaskQueue(tasks).use { work ->
                         val sites = LoomSites(plugin, work, model) {}
-                        sites.place(base, BlockFace.EAST)
+                        sites.place(base, BlockFace.EAST, LoomType.HOME)
                         sites.refresh(base) shouldBe true
                         sites.occupied(base.getRelative(0, 1, -1)) shouldBe true
                         sites.unload(chunk)
@@ -142,13 +144,13 @@ class WeavingTest : FunSpec({
                         chunk.persistentDataContainer.has(key) shouldBe true
                         sites.discover(chunk)
                         clock.tick()
-                        verify(exactly = 2) { model.show(base, BlockFace.EAST) }
-                        every { CustomBlock.isInRegistry(LOOM_ID) } returns false
+                        verify(exactly = 2) { model.show(base, BlockFace.EAST, LoomType.HOME) }
+                        every { CustomBlock.isInRegistry(LoomType.HOME.id) } returns false
                         sites.inspectOne()
                         chunk.persistentDataContainer.has(key) shouldBe true
-                        every { CustomBlock.isInRegistry(LOOM_ID) } returns true
+                        every { CustomBlock.isInRegistry(LoomType.HOME.id) } returns true
                         sites.inspectOne()
-                        verify(exactly = 3) { model.show(base, BlockFace.EAST) }
+                        verify(exactly = 3) { model.show(base, BlockFace.EAST, LoomType.HOME) }
                         every { CustomBlock.byAlreadyPlaced(base) } returns null
                         sites.inspectOne()
                         (base in sites) shouldBe false
@@ -157,7 +159,7 @@ class WeavingTest : FunSpec({
                     }
                 }
             } finally {
-                unmockkStatic(CustomBlock::class)
+                unmockkStatic(CustomBlock::class, dev.lone.itemsadder.api.ItemsAdder::class)
             }
         }
     }

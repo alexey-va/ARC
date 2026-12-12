@@ -70,13 +70,14 @@ internal class HomeLoom(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun check(event: CustomBlockPlaceEvent) {
-        if (event.namespacedID != LOOM_ID) {
+        val type = LoomType.byId(event.namespacedID)
+        if (type == null) {
             if (sites.occupied(event.block)) event.isCancelled = true
             return
         }
         val player = event.player
         val issue = if (!event.isCanBuild) "Здесь нельзя поставить станок"
-            else sites.issue(player, event.block, player.facing.oppositeFace)
+            else sites.issue(player, event.block, player.facing.oppositeFace, type)
         if (issue != null) {
             event.isCancelled = true
             player.hint(issue)
@@ -85,10 +86,11 @@ internal class HomeLoom(
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun placed(event: CustomBlockPlaceEvent) {
-        if (event.namespacedID != LOOM_ID || !event.isCanBuild) return
+        val type = LoomType.byId(event.namespacedID) ?: return
+        if (!event.isCanBuild) return
         val base = event.block
         val player = event.player
-        sites.place(base, player.facing.oppositeFace)
+        sites.place(base, player.facing.oppositeFace, type)
         // The enclosing native placement can still be rolled back by another listener.
         tasks.runLater(1) {
             if (sites.refresh(base) && player.isOnline) player.hint("Нажми ПКМ по основанию станка с красителем")
@@ -128,17 +130,18 @@ internal class HomeLoom(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun interact(event: CustomBlockInteractEvent) {
-        if (event.namespacedID != LOOM_ID || event.action != Action.RIGHT_CLICK_BLOCK) return
+        if (event.action != Action.RIGHT_CLICK_BLOCK) return
+        val type = LoomType.byId(event.namespacedID) ?: return
         event.isCancelled = true
         if (event.hand != EquipmentSlot.HAND) return
         val base = event.blockClicked
         val player = event.player
         if (base !in sites) {
             // A real machine placed before ARC first recorded orientation can be adopted in place.
-            if (CustomBlock.byAlreadyPlaced(base)?.namespacedID != LOOM_ID || !player.inReach(base)) return
+            if (CustomBlock.byAlreadyPlaced(base)?.namespacedID != type.id || !player.inReach(base)) return
             val facing = player.facing.oppositeFace
-            sites.issue(player, base, facing)?.let { return player.hint(it) }
-            sites.place(base, facing)
+            sites.issue(player, base, facing, type)?.let { return player.hint(it) }
+            sites.place(base, facing, type)
         }
         interact(player, base)
     }
@@ -159,7 +162,7 @@ internal class HomeLoom(
         val now = plugin.server.currentTick
         val session = sessions[base]
         if (session != null && session.owner != id) return player.hint("Станок занят")
-        if (session?.game?.progress == Weaving.GOAL) return
+        if (session?.game?.finished == true) return
         if (player.isSneaking && session != null) {
             stop(base)
             return player.hint("Ткачество отменено")
@@ -168,15 +171,17 @@ internal class HomeLoom(
             stop(base)
             return player.hint("Станок здесь недоступен")
         }
+        val type = sites.type(base) ?: return
+        if (session != null && (sessions[base] !== session || session.game.type != type)) return stop(base)
         if (session == null) {
             if (sessions.values.any { it.owner == id }) return player.hint("Заверши работу за другим станком")
-            val pattern = LoomPattern.select(recipes(), player.inventory.itemInMainHand)
+            val pattern = LoomPattern.select(recipes(), player.inventory.itemInMainHand, type)
                 ?: return player.hint("Возьми краситель или осколок аметиста")
             plan(player, pattern) ?: return
-            val started = Session(id, pattern, Weaving(now))
+            val started = Session(id, pattern, Weaving(now, type))
             sessions[base] = started
             render(base, started, now)
-            player.progress(0)
+            player.progress(started.game)
             player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.6f, 0.9f)
             return
         }
@@ -195,17 +200,17 @@ internal class HomeLoom(
                 if (sessions[base] !== session) return
                 tasks.runLater(12) { if (sessions[base] === session) stop(base) }
                 player.inventory.storageContents = storage
-                player.hint("Ткань готова", NamedTextColor.GREEN)
+                player.hint("Ткань готова  × ${session.pattern.recipe.amount}", NamedTextColor.GREEN)
                 player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
             }
         }
         render(base, session, now)
-        if (session.game.progress < Weaving.GOAL) player.progress(session.game.progress, stroke == Weaving.Stroke.MISSED)
+        if (!session.game.finished) player.progress(session.game, stroke == Weaving.Stroke.MISSED)
     }
 
     private fun plan(player: Player, pattern: LoomPattern): Array<ItemStack?>? {
         val recipe = pattern.recipe
-        if (recipe.permission?.let { !player.hasPermission(it) } == true || recipes()[pattern.id] != recipe) {
+        if (recipe.permission?.let { !player.hasPermission(it) } == true || recipes()[pattern.id] != pattern.unit) {
             player.hint("Рецепт недоступен")
             return null
         }
@@ -227,20 +232,20 @@ internal class HomeLoom(
 
     private fun tick(now: Int) {
         for ((base, session) in sessions.toMap()) {
-            if (session.game.progress == Weaving.GOAL) continue
+            if (session.game.finished) continue
             val player = plugin.server.getPlayer(session.owner)
-            if (player == null || !player.inReach(base) || session.game.expired(now)) {
+            if (player == null || !player.inReach(base) || session.game.expired(now) || sites.type(base) != session.game.type) {
                 stop(base)
                 continue
             }
             render(base, session, now)
-            if (now % 20 < 2) player.progress(session.game.progress)
+            if (now % 20 < 2) player.progress(session.game)
         }
     }
 
     private fun render(base: Block, session: Session, now: Int) {
         val game = session.game
-        display.update(base, session.pattern.color, game.progress, game.shuttle(now), game.target, Weaving.RADIUS, session.owner)
+        display.update(base, session.pattern.color, game.progress, game.shuttle(now), game.target, game.type.radius, session.owner)
     }
 
     private fun Player.inReach(base: Block) = isOnline && !isDead && gameMode != GameMode.SPECTATOR &&
@@ -248,15 +253,16 @@ internal class HomeLoom(
 
     private fun Player.hint(text: String, color: NamedTextColor = NamedTextColor.GOLD) = sendActionBar(Component.text(text, color))
 
-    private fun Player.progress(count: Int, missed: Boolean = false) = sendActionBar(
+    private fun Player.progress(game: Weaving, missed: Boolean = false) = sendActionBar(
         Component.text(if (missed) "Мимо!  " else "", NamedTextColor.RED)
-            .append(Component.text("$count/${Weaving.GOAL}  ", NamedTextColor.GOLD))
+            .append(Component.text("${game.progress}/${game.type.goal}  ", NamedTextColor.GOLD))
             .append(Component.text("Челнок в зоне → ПКМ  ", NamedTextColor.WHITE))
             .append(Component.text("Shift+ПКМ — отмена", NamedTextColor.GRAY)),
     )
 
     private fun stop(base: Block) {
-        if (sessions.remove(base) != null) display.update(base, null, 0, 0.0, 0.0, Weaving.RADIUS)
+        val session = sessions.remove(base) ?: return
+        display.update(base, null, 0, 0.0, 0.0, session.game.type.radius)
     }
 
     private fun leave(player: Player) {

@@ -12,6 +12,8 @@ import ru.arc.gui.ArcMenus
 import ru.arc.paper.menu.PaperMenuEntry
 import ru.arc.paper.menu.PaperMenuItemRenderContext
 import ru.arc.util.TextUtil
+import ru.arc.weaving.LOOM_ID
+import ru.arc.weaving.LoomType
 
 /** Read-only even for operators. A book never shares the grant action of the admin catalog. */
 internal class FurnitureRecipeBook(
@@ -82,31 +84,29 @@ internal class FurnitureRecipeBook(
         return grid
     }
 
-    private fun detail(player: Player, id: String, back: () -> Unit) {
+    private fun detail(player: Player, id: String, loom: LoomType = LoomType.HOME, back: () -> Unit) {
         val recipes = snapshot()?.furnitureRecipes ?: return unavailable(player, settings.loadingMessage)
-        val recipe = recipes[id]?.takeIf { it.allowed(player) } ?: return back()
+        val unit = recipes[id]?.takeIf { it.allowed(player) } ?: return back()
+        val selectable = unit.machine == LOOM_ID
+        val recipe = if (selectable) loom.forBatch(unit) ?: return back() else unit
         val output = resolve(id) ?: return back()
         output.amount = recipe.amount
         val menu = ArcMenuSchema.FURNITURE_RECIPE
         val weaving = recipe.machine != null
-        val contents = List(9) { slot ->
-            // Weaving is a two-input exchange. Show two counted stacks, never a crafting pattern.
-            val index = if (!weaving) slot else when (slot) { 3 -> 0; 5 -> 1; else -> -1 }
-            val key = recipe.slots.getOrNull(index) ?: run {
-                val filler = if (weaving) ArcMenus.background(menu) else null
-                return@List ArcMenus.entry(filler ?: ArcMenus.item("recipe-empty"), enabled = false)
+        val regions = buildMap {
+            if (selectable) {
+                put(ArcMenuSchema.RECIPE_LOOMS, LoomType.entries.map { type ->
+                    loomChoice(type, type == loom, unit) { detail(it, id, type, back) }
+                })
             }
-            val stack = resolve(key) ?: return@List missing()
-            if (weaving) {
-                stack.amount = recipe.costs[index]
-                stack.editMeta { meta ->
-                    meta.lore(listOf(Component.text("Нужно · " + stack.amount, TextColor.color(0x92BED8))
-                        .decoration(TextDecoration.ITALIC, false)))
-                }
-            }
-            if (!weaving && recipes[key]?.machine != null) {
-                preview(stack, "Как соткать") { viewer -> detail(viewer, key) { detail(viewer, id, back) } }
-            } else ArcMenus.entry(stack, enabled = false)
+            put(ArcMenuSchema.RECIPE_GRID, if (weaving) weavingGrid(recipe) else List(9) { slot ->
+                val key = recipe.slots.getOrNull(slot)
+                    ?: return@List ArcMenus.entry(ArcMenus.item("recipe-empty"), enabled = false)
+                val stack = resolve(key) ?: return@List missing()
+                if (recipes[key]?.machine != null) {
+                    preview(stack, "Как соткать") { viewer -> detail(viewer, key) { detail(viewer, id, back = back) } }
+                } else ArcMenus.entry(stack, enabled = false)
+            })
         }
         val controls = mapOf(
             "back" to ArcMenus.entry(ArcMenus.item(menu, "back")) { back() },
@@ -114,8 +114,53 @@ internal class FurnitureRecipeBook(
             "arrow" to ArcMenus.entry(ArcMenus.item(menu, "arrow"), enabled = false),
             "result" to ArcMenus.entry(output, enabled = false),
         )
-        ArcMenus.open(player, menu, title(if (weaving) "Ткацкий станок" else "Верстак"), controls,
-            mapOf(ArcMenuSchema.RECIPE_GRID to contents))
+        ArcMenus.open(player, menu, title(if (weaving) loom.title else "Верстак"), controls, regions)
+    }
+
+    private fun loomChoice(type: LoomType, selected: Boolean, unit: FurnitureRecipe, action: (Player) -> Unit): PaperMenuEntry {
+        val icon = resolve(type.id) ?: return missing()
+        val batch = type.forBatch(unit) ?: return missing()
+        val text = ArcMenus.item("recipe-loom-choice", PaperMenuItemRenderContext(values = mapOf(
+            "machine" to Component.text(type.title),
+            "size" to Component.text("${type.width} × ${type.depth} × ${type.height}"),
+            "hits" to Component.text(type.goal.toString()),
+            "amount" to Component.text(batch.amount.toString()),
+            "action" to Component.text(if (selected) "Выбран" else "ЛКМ · Показать рецепт"),
+        ))).itemMeta
+        icon.editMeta {
+            it.displayName(text.displayName())
+            it.lore(text.lore())
+            it.setEnchantmentGlintOverride(selected)
+        }
+        return ArcMenus.entry(icon, enabled = !selected, acceptedClicks = setOf(ClickType.LEFT), action = action)
+    }
+
+    /** Put each material in its own column. A 72-thread batch is shown as 64 + 8. */
+    private fun weavingGrid(recipe: FurnitureRecipe): List<PaperMenuEntry> {
+        val background = ArcMenus.background(ArcMenuSchema.FURNITURE_RECIPE) ?: ArcMenus.item("recipe-empty")
+        val grid = MutableList(9) { ArcMenus.entry(background, enabled = false) }
+        for ((index, column) in listOf(0, 2).withIndex()) {
+            val key = recipe.slots.getOrNull(index)
+            val item = key?.let(::resolve)
+            val needed = recipe.costs.getOrNull(index)
+            if (item == null || needed == null || needed !in 1..(3 * item.maxStackSize)) {
+                grid[column + 3] = missing()
+                continue
+            }
+            var left = needed
+            for (row in listOf(1, 0, 2)) {
+                val stack = item.clone()
+                stack.amount = minOf(left, item.maxStackSize)
+                stack.editMeta { meta ->
+                    meta.lore(listOf(Component.text("Всего нужно · $needed", TextColor.color(0x92BED8))
+                        .decoration(TextDecoration.ITALIC, false)))
+                }
+                grid[column + 3 * row] = ArcMenus.entry(stack, enabled = false)
+                left -= stack.amount
+                if (left == 0) break
+            }
+        }
+        return grid
     }
 
     private fun resolve(id: String): ItemStack? =

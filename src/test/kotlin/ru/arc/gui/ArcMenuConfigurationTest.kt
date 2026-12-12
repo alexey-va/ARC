@@ -105,6 +105,26 @@ class ArcMenuConfigurationTest : StringSpec({
         persisted.stringOrNull("menus.templates.operator-custom.material") shouldBe "STONE"
     }
 
+    "the old furniture screen receives the loom row in memory and keeps operator choices" {
+        val root = Files.createTempDirectory("arc-menu-loom-config")
+        val target = root.resolve(ArcMenuConfiguration.RESOURCE)
+        Files.createDirectories(target.parent)
+        javaClass.classLoader.getResourceAsStream(ArcMenuConfiguration.RESOURCE).use { source ->
+            Files.copy(checkNotNull(source), target)
+        }
+        Config(root, ArcMenuConfiguration.RESOURCE).apply {
+            removeKey("menus.layouts.furniture-recipe.regions.recipe-looms")
+            removeKey("menus.templates.recipe-loom-choice")
+            setInt("menus.layouts.furniture-recipe.elements.back.slot", 46)
+            saveStrict()
+        }
+        val before = Files.readString(target)
+        val menu = ArcMenuConfiguration.load(root).catalog.require(ArcMenuSchema.FURNITURE_RECIPE)
+        menu.region(ArcMenuSchema.RECIPE_LOOMS).map { it.index } shouldContainExactly listOf(37, 39, 41, 43)
+        menu.slot("back").index shouldBe 46
+        Files.readString(target) shouldBe before
+    }
+
     "an explicitly invalid grave layout is rejected rather than replaced by bundled defaults" {
         val root = Files.createTempDirectory("arc-menu-invalid-graves")
         val target = root.resolve(ArcMenuConfiguration.RESOURCE)

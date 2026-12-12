@@ -254,6 +254,7 @@ class HelpCenterScreensTest {
             click("guide_$topic")
             screens["highlights-$topic"] = screen
             screen.id shouldBe "help.guide.$topic"
+            if (topic == "furniture") body().codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
             click("back")
             screen.id shouldBe "help.highlights"
         }
@@ -1227,8 +1228,18 @@ class HelpCenterScreensTest {
         click("highlights")
         click("guide_furniture")
         assertEquals("help.guide.furniture", screen.id)
-        listOf("ткацком станке", "Милене", "«Мебель»", "25 000💰", "3×1", "24 нити", "2 красителя", "2 осколка аметиста",
-            "ПКМ по основанию", "челнок", "5 попаданий", "Промах снимает одно", "Shift + ПКМ").forEach { assertTrue(body().contains(it), it) }
+        val article = body()
+        listOf(
+            "ткацком станке", "Милене", "«Мебель»", "ширина × глубина × высота",
+            "Настольный · 1×1×2 · 15 000💰 · 7 попаданий → 1 отрез",
+            "Ткацкий · 3×1×2 · 25 000💰 · 5 попаданий → 1 отрез",
+            "Широкий · 5×2×3 · 65 000💰 · 7 попаданий → 2 отреза",
+            "Жаккардовый · 7×3×4 · 125 000💰 · 9 попаданий → 3 отреза",
+            "по центру переднего края", "На каждый отрез нужны 24 нити и 2 красителя", "2 осколка аметиста",
+            "ПКМ по основанию", "челнок", "Промах снимает одно", "Shift + ПКМ", "В рецепте ткани нажмите ЛКМ по станку внизу",
+        ).forEach { assertTrue(article.contains(it), it) }
+        val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+        assertEquals(4, parts.count { it.color() == NamedTextColor.WHITE && plain(it) == "💰" })
         assertEquals("Рецепты мебели ›", plain(screen.buttons.first().label))
         assertFalse(screen.buttons.first().closeDialogBeforeAction)
         click("guide_furniture_recipes")
@@ -1237,7 +1248,9 @@ class HelpCenterScreensTest {
         click("back")
         assertEquals("help.highlights", screen.id)
 
-        for (query in listOf("мебель", "рецепты мебели", "ткацкий станок", "ткань", "Милена")) {
+        val queries = listOf("мебель", "рецепты мебели", "ткацкий станок", "настольный станок",
+            "широкий станок", "жаккардовый станок", "ткань", "Милена")
+        for (query in queries) {
             controller.search(player, query)
             paper.performTicks(2)
             assertEquals("result_guide_furniture", screen.buttons.first().id.value, query)

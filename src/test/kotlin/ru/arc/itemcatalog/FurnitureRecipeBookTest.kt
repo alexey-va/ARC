@@ -2,6 +2,7 @@ package ru.arc.itemcatalog
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
@@ -11,6 +12,8 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.gui.ArcMenuConfiguration
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.weaving.LOOM_ID
+import ru.arc.weaving.LoomType
 import java.nio.file.Files
 
 class FurnitureRecipeBookTest : StringSpec({
@@ -27,7 +30,7 @@ class FurnitureRecipeBookTest : StringSpec({
                 val chair = FurnitureRecipe(
                     listOf("OAK_PLANKS", null, null, "STICK", "home:red", "STICK", null, null, null), 2, null,
                 )
-                val fabric = FurnitureRecipe(listOf("STRING", "RED_DYE"), 1, null, "home:loom", listOf(24, 2))
+                val fabric = FurnitureRecipe(listOf("STRING", "RED_DYE"), 1, null, LOOM_ID, listOf(24, 2))
                 val recipes = buildMap {
                     put("home:hidden", chair.copy(permission = "private.recipe"))
                     repeat(28) { put("home:chair$it", chair) }
@@ -46,6 +49,7 @@ class FurnitureRecipeBookTest : StringSpec({
                         "home:hidden" -> error("hidden preview")
                         "home:red" -> ItemStack(Material.RED_WOOL)
                         "garden:pot" -> ItemStack(Material.FLOWER_POT)
+                        in LoomType.entries.map { it.id } -> ItemStack(Material.PAPER)
                         else -> output
                     }
                 }, { returned++ })
@@ -72,6 +76,29 @@ class FurnitureRecipeBookTest : StringSpec({
                 slot(21)?.type shouldBe Material.RED_DYE
                 slot(21)?.amount shouldBe 2
                 slot(25)?.type shouldBe Material.RED_WOOL
+                slot(39)?.itemMeta?.enchantmentGlintOverride shouldBe true
+                click(41)
+                slot(19)?.amount shouldBe 48
+                slot(21)?.amount shouldBe 4
+                slot(25)?.amount shouldBe 2
+                slot(41)?.itemMeta?.enchantmentGlintOverride shouldBe true
+                click(43)
+                slot(10)?.type shouldBe Material.STRING
+                slot(10)?.amount shouldBe 8
+                slot(19)?.amount shouldBe 64
+                slot(21)?.amount shouldBe 6
+                slot(25)?.amount shouldBe 3
+                val plain = PlainTextComponentSerializer.plainText()
+                plain.serialize(slot(19)!!.itemMeta.lore()!!.first()) shouldBe "Всего нужно · 72"
+                plain.serialize(slot(43)!!.itemMeta.displayName()!!) shouldBe "Жаккардовый станок"
+                slot(43)?.itemMeta?.enchantmentGlintOverride shouldBe true
+                slot(39)?.itemMeta?.enchantmentGlintOverride shouldBe false
+                click(37)
+                slot(37)?.itemMeta?.enchantmentGlintOverride shouldBe true
+                slot(10)?.type shouldBe Material.GRAY_STAINED_GLASS_PANE
+                slot(19)?.amount shouldBe 24
+                slot(21)?.amount shouldBe 2
+                slot(25)?.amount shouldBe 1
                 click(25)
                 click(45)
                 slot(25)?.amount shouldBe 2

@@ -28,6 +28,7 @@ object ArcMenuSchema {
     val FURNITURE_BOOK = MenuId.of("furniture-book")
     val FURNITURE_RECIPE = MenuId.of("furniture-recipe")
     val RECIPE_GRID = MenuRegionId.of("recipe-grid")
+    val RECIPE_LOOMS = MenuRegionId.of("recipe-looms")
     val GRAVE_CONTENTS = MenuId.of("grave-contents")
     val INVENTORY_SNAPSHOT = MenuId.of("inventory-snapshot")
     val SCHEDULED_EDIT = MenuId.of("scheduled-edit")
@@ -99,7 +100,7 @@ object ArcMenuSchema {
         ),
         FURNITURE_RECIPE to MenuContract(
             requiredElements = elements("station", "result", "arrow", "back"),
-            requiredRegions = setOf(RECIPE_GRID),
+            requiredRegions = setOf(RECIPE_GRID, RECIPE_LOOMS),
         ),
         GRAVE_CONTENTS to MenuContract(
             requiredElements = elements("summary", "claim", "previous", "next"),
@@ -242,6 +243,9 @@ object ArcMenuSchema {
         "recipe-missing" to PaperMenuTextContract(),
         "recipe-table" to PaperMenuTextContract(),
         "recipe-loom" to PaperMenuTextContract(),
+        "recipe-loom-choice" to PaperMenuTextContract(
+            values = setOf("machine", "size", "hits", "amount", "action"),
+        ),
         "catalog-previous" to PaperMenuTextContract(),
         "catalog-page" to PaperMenuTextContract(values = setOf("page", "pages", "shown", "total")),
         "catalog-next" to PaperMenuTextContract(),
@@ -353,7 +357,7 @@ object ArcMenuConfiguration {
         "catalog-root-entry",
         "catalog-category",
         "catalog-preview",
-        "recipe-empty", "recipe-missing", "recipe-table", "recipe-loom",
+        "recipe-empty", "recipe-missing", "recipe-table", "recipe-loom", "recipe-loom-choice",
         "scheduled-edit-value-cron",
         "scheduled-edit-value-interval",
         "scheduled-edit-value-time",
@@ -432,13 +436,18 @@ object ArcMenuConfiguration {
     private fun withScreenDefaults(config: Config): Config {
         val missing = listOf("grave-contents", "furniture-book", "furniture-recipe")
             .filterNot { config.exists("$LAYOUT_ROOT.$it") }
-        if (missing.isEmpty()) return config
+        val looms = "$LAYOUT_ROOT.furniture-recipe.regions.recipe-looms"
+        if (missing.isEmpty() && config.exists(looms) && config.exists("$TEMPLATE_ROOT.recipe-loom-choice")) return config
         val bundled = requireNotNull(javaClass.classLoader.getResourceAsStream(RESOURCE)).use { stream ->
             Load(LoadSettings.builder().build()).loadFromInputStream(stream) as Map<*, *>
         }
         val menus = bundled["menus"] as Map<*, *>
         val layouts = menus["layouts"] as Map<*, *>
         missing.forEach { config.setStructured("$LAYOUT_ROOT.$it", requireNotNull(layouts[it])) }
+        if (!config.exists(looms)) {
+            val recipe = layouts["furniture-recipe"] as Map<*, *>
+            config.setStructured(looms, requireNotNull((recipe["regions"] as Map<*, *>)["recipe-looms"]))
+        }
         val templates = menus["templates"] as Map<*, *>
         for ((key, template) in templates) {
             val id = key as String
