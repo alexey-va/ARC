@@ -90,12 +90,19 @@ dungeon-qol:
     section-notes-available: '<white>○ Примечания'
     section-notes-available-tooltip: '<#e8dfd2>Показать раздел «примечания»'
   quests:
+    here: 'Здесь'
+    here-tooltip: 'Принятые и доступные задания этой локации и связанных миров'
+    all: 'Все мои'
+    all-tooltip: 'Принятые задания из всех данжей'
+    scope-selected: '<#9bd48d>✔ <label>'
+    scope-option: '<white>○ <label>'
+    ready-label: '<name> <#9bd48d>· К сдаче'
     global-title: '<#c4a7e7>Мои задания'
     global-intro: '<#e8dfd2>Ваши принятые задания со всех данжей. Прогресс и отслеживание доступны и вне похода.'
     global-empty: '<#e8dfd2>У вас пока нет принятых заданий.'
     local-title: '<#c4a7e7>Задания здесь'
     local-intro: '<#f2eee8>Задания текущей локации. Связанные миры одного данжа показаны вместе.'
-    local-empty: '<#f2eee8>Принятых заданий для этой локации пока нет.'
+    local-empty: '<#e8dfd2>Здесь пока нет заданий.'
     local-tooltip: 'Принятые и доступные задания этого данжа'
     intro: '<#f2eee8>✔ — отслеживается, ○ — не отслеживается. Готовность к сдаче указана отдельно. Выберите задание для управления.'
     unavailable: '<#d7b486>Данные заданий ещё загружаются. Попробуйте обновить страницу.'
@@ -103,7 +110,7 @@ dungeon-qol:
     complete: '<#9bd48d>Цели выполнены — задание готово к сдаче.'
     no-progress: '<#f2eee8>Текущих целей нет.'
     page: '<#f2eee8>Страница <current> из <total>'
-    title: '<#c4a7e7>Мои задания'
+    title: '<#c4a7e7>Задания'
     detail-title: '<#c4a7e7>Задание'
     label: '<#c4a7e7>Задания ›'
     tooltip: 'Принятые задания EliteMobs и их текущий прогресс'
@@ -179,6 +186,7 @@ dungeon-qol:
     player-only: <red>Эта команда доступна только игроку.</red>
     complete: <gold>Данж</gold> <gray>·</gray> <white>Заберите добычу.</white> <click:run_command:'/dungeon quit'><green>[Выйти из данжа]</green></click>
     already-started: <gray>Этот данж уже идёт или не требует запуска. <white>Shift + F</white> → «Сохранения» — ваши места.
+    exit-failed: <red>Не удалось выйти из данжа. Попробуйте ещё раз через Shift + F.
     outside: <gray>Это действие доступно в данже. После входа нажмите <white>Shift + F</white> — откроется меню данжа.
     teleport-blocked: <white></white> <gold>Вы внутри данжа.</gold> <gray>Для выхода:</gray> <click:run_command:'/dungeon quit'><green>[Выйти из данжа]</green></click><gray>. Начало данжа и сохранения:</gray> <click:run_command:'/данж'><white>[Shift + F — меню]</white></click>
   titles:
@@ -277,7 +285,7 @@ dungeon-qol:
       point-title: '<#c4a7e7>Сохранение'
     autosave-enabled: true
     autosave-seconds: 120
-  open-exit-command: spawn
+  open-exit-command: elitemobs:em spawntp
   shops-location:
     server: spawn
     world: em_adventurers_guild
@@ -285,6 +293,11 @@ dungeon-qol:
     y: 78.0
     z: 267.5
   panel:
+    starting: '<#d7b486>Поход начинается…'
+    objective: '<#f4bd6a>Цель <#e8dfd2>· <goal>'
+    guide-label: '<white>Гайд ›'
+    guide-tooltip: 'Правила и советы по прохождению данжей'
+    guide-unavailable: '<#d7b486>Гайд сейчас недоступен. Попробуйте позже.'
     resume-label: '<#9bd48d>Продолжить с места выхода'
     resume-tooltip: Открыть личный портал к месту прошлого выхода из этого данжа
     return-label: '<#92bed8>Вернуться в данж ›'
@@ -313,7 +326,7 @@ dungeon-qol:
     start-label: <#9bd48d>Начать поход
     start-tooltip: Запустить прохождение для собранной группы
     quit-label: <#d7b486>Выйти из данжа
-    quit-tooltip: Покинуть данж штатным способом
+    quit-tooltip: 'Покинуть текущий поход'
     saves-label: '<#c4a7e7>Сохранения ›'
     saves-tooltip: Ваши ручные точки, автосохранения и место прошлого выхода
     entry-label: '<#92bed8>К началу данжа ›'
@@ -326,7 +339,7 @@ dungeon-qol:
       hard: Сложная
       mythic: Мифическая
     crystals: '<#e8dfd2>Ваши кристаллы: <#c7a0e8>💎 <value>'
-    quit-open-tooltip: Вызвать выход ко спавну. Если появился портал, войдите в него.
+    quit-open-tooltip: 'Вернуться на спавн'
     shop-label: '<#f4d87a>Припасы ›'
     shop-tooltip: Припасы, кейсы и бусты опыта за кристаллы
     scoreboard-on-label: '<#9bd48d>✔ Табло включено'
@@ -336,34 +349,20 @@ dungeon-qol:
     list-label: '<#ffb277>Выбрать данж ›'
     about-title: '<#86dcf1>О данже'
   adventure:
-    catalog-unavailable-label: '<white>Каталог недоступен'
-    catalog-unavailable: '<#e8dfd2>На этом сервере нет доступных походов. Основные данжи — на спавне: «Телепорты» → «Гильдия».'
-    party-unavailable-label: '<white>Группа недоступна'
-    party-unavailable: '<#e8dfd2>Группы данжей на этом сервере отключены.'
-    current-unavailable-label: '<white>Нет активного данжа'
-    current-unavailable: '<#e8dfd2>Войдите в данж, чтобы открыть старт, сохранения и выход. Личные разделы доступны уже сейчас.'
+    catalog-unavailable: '<#e8dfd2>На этом сервере нет доступных походов. Перейдите в «Телепорты» → «Гильдия».'
     bestiary-label: '<#c4abff>Бестиарий ›'
     bestiary-label-tooltip: 'Противники, способности и шансы добычи; записи открываются после победы'
     crystals-value: <white>💎</white> <#c7a0e8><amount>
-    intro: <#e8dfd2>Подберите поход или займитесь своим героем. Внутри данжа /данж и Shift + F открывают быстрые действия.
-    share-denied: <#e8dfd2>У вас нет доступа к отправке предметов в чат.
-    share-empty: <#e8dfd2>Возьмите предмет в основную руку.
-    share-no-description: <#e8dfd2>У этого предмета нет названия и описания для отправки в чат.
     title: <#ffb277>Данжи и приключения
-    catalog-intro: <#e8dfd2>Найдите данж по названию или описанию. На карточке — уровень, тип похода и подробности.
-    catalog-empty: <#e8dfd2>По этому запросу ничего не найдено. Измените поиск или выберите «Все данжи».
-    catalog-card: <white><name> <#ffb277>· <level> ›
-    catalog-card-tooltip: <#e8dfd2><type> · уровень <level><newline><newline><description><newline><newline><#ffb277>Открыть подробности похода
+    catalog-empty: '<#e8dfd2>Ничего не найдено. Измените запрос или снимите фильтры.'
+    catalog-card: '<white><name> <#ffb277>· ур. <level> ›'
     catalog-title: <#ffb277>Каталог данжей
     search-input: <white>Поиск по названию или описанию
-    access-ready: <#9bd48d>Открыт
-    access-locked: <white>Нет доступа
     max-players: <#e8dfd2>До <count> игроков
     enter-default: <#9bd48d>Войти в данж
     quit-label: <#e5ba73>Выйти из данжа
     quit-label-tooltip: <#e8dfd2>Покинуть наблюдение штатным способом
     enter-difficulty: <#9bd48d><difficulty> · войти
-    enter-disabled: <white>[Недоступно] <difficulty>
     level-input: <white>Уровень похода
     lobbies-intro: <#e8dfd2>Выберите собирающуюся группу. Идущий поход можно посмотреть, если наблюдение разрешено.
     lobbies-empty: <#e8dfd2>Открытых групп пока нет. Вернитесь к карточке данжа и создайте свой поход.
@@ -403,9 +402,7 @@ dungeon-qol:
     classes-label: <#c4abff>Классы ›
     classes-label-tooltip: <#e8dfd2>Выбор класса, пассивы и ветки развития
     skills-label: <#c4abff>Навыки ›
-    skills-label-tooltip: <#e8dfd2>Уровни оружия и брони, опыт до следующего уровня
-    progression-label: <#c4abff>Развитие навыков ›
-    progression-label-tooltip: <#e8dfd2>Опыт, пассивные бонусы, ближайшие способности и книги прохождений
+    skills-label-tooltip: '<#e8dfd2>Опыт, способности и книги прохождений'
     gear-label: <#86dcf1>Снаряжение ›
     gear-label-tooltip: <#e8dfd2>Вещи, боевые параметры и выбранные перки
     stats-label: <#86dcf1>Статистика ›
@@ -421,11 +418,11 @@ dungeon-qol:
     current-label: <#ffb277>Текущий данж ›
     current-label-tooltip: <#e8dfd2>Вернуться к быстрым действиям текущего похода
     search-label: <white>Найти
-    search-label-tooltip: <#e8dfd2>Применить поисковую строку
+    search-label-tooltip: '<#e8dfd2>Искать по названию и описанию'
     previous-label: <#92bed8>‹ Предыдущая страница
-    previous-label-tooltip: <#e8dfd2>Предыдущие боссы
+    previous-label-tooltip: '<#e8dfd2>Перейти на предыдущую страницу'
     next-label: <#92bed8>Следующая страница ›
-    next-label-tooltip: <#e8dfd2>Следующие боссы
+    next-label-tooltip: '<#e8dfd2>Перейти на следующую страницу'
     lobbies-label: <#e5ba73>Другие группы ›
     lobbies-label-tooltip: <#e8dfd2>Войти в собирающуюся группу или наблюдать за походом
     equipment-label: <#86dcf1><slot> ›
@@ -436,18 +433,14 @@ dungeon-qol:
     perks-label-tooltip: <#e8dfd2>Выбранные перки оружия и брони
     refresh-label: <white>Обновить
     refresh-label-tooltip: <#e8dfd2>Получить текущие данные
-    filter-all-on: <#9bd48d>✔ Все данжи
-    filter-all-off: <white>○ Все данжи
-    filter-all-on-tooltip: '<#e8dfd2>Показать: Все данжи'
-    filter-all-off-tooltip: '<#e8dfd2>Показать: Все данжи'
-    filter-open-on: <#9bd48d>✔ Открытый мир
-    filter-open-off: <white>○ Открытый мир
-    filter-open-on-tooltip: '<#e8dfd2>Показать: Открытый мир'
-    filter-open-off-tooltip: '<#e8dfd2>Показать: Открытый мир'
-    filter-instanced-on: <#9bd48d>✔ Инстансы
-    filter-instanced-off: <white>○ Инстансы
-    filter-instanced-on-tooltip: '<#e8dfd2>Показать: Инстансы'
-    filter-instanced-off-tooltip: '<#e8dfd2>Показать: Инстансы'
+    filter-open-on: '<#9bd48d>✔ Открытые миры'
+    filter-open-off: '<white>Открытые миры'
+    filter-open-on-tooltip: '<#e8dfd2>Снять фильтр «Открытые миры»'
+    filter-open-off-tooltip: '<#e8dfd2>Показать открытые миры и арены'
+    filter-instanced-on: '<#9bd48d>✔ Отдельные походы'
+    filter-instanced-off: '<white>Отдельные походы'
+    filter-instanced-on-tooltip: '<#e8dfd2>Снять фильтр «Отдельные походы»'
+    filter-instanced-off-tooltip: '<#e8dfd2>Показать отдельные походы'
     global-label: <#e5ba73>Главное меню ›
     global-tooltip: 'Каталог данжей, навыки, классы, статистика и боссы'
     close-label: <white>Закрыть
@@ -462,7 +455,7 @@ dungeon-qol:
     type-open_dungeon: <#92bed8>Открытый мир
     type-arena: <#ffb277>Арена
     type-instanced_dungeon: <#c4abff>Отдельный поход
-    type-dynamic_dungeon: <#c4abff>Гибкий уровень
+    type-dynamic_dungeon: '<#c4abff>Отдельный поход · гибкий уровень'
     join-lobby: <#9bd48d>Группа <number> · войти
     spectate-lobby: <#92bed8>Группа <number> · наблюдать
     perks-title: <#c4abff>Перки оружия и брони
@@ -483,6 +476,25 @@ dungeon-qol:
     perk-deactivated: <#e8dfd2>Перк выключен
     perk-level-required: <#e8dfd2>Ваш уровень навыка пока недостаточен для этого перка.
     perk-limit: <#e8dfd2>Достигнут лимит активных перков. Сначала выключите один из выбранных.
+    first-trip: '<#e8dfd2>Для первого похода выберите <#ffb277><name><#e8dfd2> в каталоге.'
+    share-changed: '<#e8dfd2>Предмет больше нельзя показать. Проверьте основную руку.'
+    catalog-summary: '<#e8dfd2>Ваш боевой уровень <#86dcf1><level><#e8dfd2>   ·   Найдено <white><count><#e8dfd2>   ·   Страница <white><page> / <pages>'
+    catalog-card-unrated: '<white><name> ›'
+    catalog-range: '<#e8dfd2> · ур. <level>'
+    catalog-description: '<#e8dfd2><description>'
+    reset-search: '<white>Сбросить поиск'
+    reset-search-tooltip: '<#e8dfd2>Очистить запрос и сохранить фильтры'
+    filter-all: '<white>Все данжи'
+    filter-all-tooltip: '<#e8dfd2>Сбросить поиск и все фильтры'
+    level-unavailable: '<#e8dfd2>Сейчас нет доступных уровней похода.'
+    gear-limit: '<#e8dfd2>Снаряжение до ур. <limit>'
+    relative-gear-limit: '<#e8dfd2>Снаряжение до уровня похода<bonus>'
+    open-entry: '<#e8dfd2>Перейти в открытый мир'
+    start-entry: '<#e8dfd2>Подготовить поход'
+    filter-level-on: '<#9bd48d>✔ Мой уровень'
+    filter-level-off: '<white>Мой уровень'
+    filter-level-on-tooltip: '<#e8dfd2>Снять фильтр «Мой уровень»'
+    filter-level-off-tooltip: '<#e8dfd2>Подходящие по уровню миры и походы с выбором уровня'
     fields:
       skillLevel: <#e8dfd2>Уровень навыка
       activePerks: <#e8dfd2>Активные перки
@@ -522,6 +534,8 @@ dungeon-qol:
       slot-boots: <#e8dfd2>Ботинки
       slot-mainhand: <#e8dfd2>Основная рука
       slot-offhand: <#e8dfd2>Вторая рука
+      tripLevel: '<#e8dfd2>Уровень похода'
+      recommendedLevel: '<#e8dfd2>Рекомендуемый уровень'
   progression:
     all-books: "<#e5ba73>Все книги прохождений ›"
     all-books-tooltip: "<#e8dfd2>Показать книги для всех навыков"
@@ -627,6 +641,9 @@ dungeon-qol:
       not-in-party: '<#d7b486>Вы не состоите в группе.'
       unavailable: '<#d7b486>Группы EliteMobs сейчас недоступны.'
   classes:
+    first-trainer: '<#e8dfd2>Чтобы открыть класс «<name>», пройдите испытание у наставника.<newline><#ffb277>Роуэн <#92bed8>· Гильдия · 301, 91, 217'
+    guild-label: '<#92bed8>В Гильдию'
+    guild-tooltip: 'Перейти в Гильдию к наставникам классов'
     title: '<#c4abff>Классы'
     detail-title: '<#c4abff><name>'
     label: '<#c4abff>Классы ›'
@@ -903,6 +920,7 @@ dungeon-qol:
       label: '<#9bd48d>+25% · <time> <#e8dfd2>· 💎 <price>'
       tooltip: Продлить бонус на <time>
     result:
+      refund-failed: '<#ff6b61>Бонус не включён. Возврат кристаллов не подтверждён.<newline><#e8dfd2>Не повторяйте покупку. Обратитесь к администрации.'
       bought: '<#9bd48d>✔ Бонус активирован и время добавлено.'
       no-money: '<#d7b486>Не хватает кристаллов.'
       pending: '<#d7b486>Предыдущая покупка ещё выполняется.'
@@ -910,6 +928,7 @@ dungeon-qol:
       payment-failed: '<#d7b486>Не удалось списать кристаллы. Покупка отменена.'
       grant-failed: '<#d7b486>Не удалось включить бонус. Кристаллы возвращены.'
   scoreboard:
+    starting: '<#f4bd6a>Поход начинается…'
     quest-heading: '<#c4a7e7>Задание <#aaa49a>· <#e8dfd2><name>'
     quest-goal-active: '<#f4bd6a>○ <#e8dfd2><goal>'
     quest-goal-complete: '<#9bd48d>✔ <#e8dfd2><goal>'

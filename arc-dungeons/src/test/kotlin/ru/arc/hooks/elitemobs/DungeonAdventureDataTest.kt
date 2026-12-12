@@ -1,13 +1,17 @@
 package ru.arc.hooks.elitemobs
 
+import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfigFields
 import com.magmaguy.elitemobs.config.menus.premade.PlayerStatusMenuConfig
+import com.magmaguy.elitemobs.instanced.dungeons.DungeonInstance
 import com.magmaguy.elitemobs.playerdata.ElitePlayerInventory
 import com.magmaguy.elitemobs.playerdata.database.PlayerData
 import com.magmaguy.elitemobs.skills.bonuses.SkillBonusRegistry
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import org.bukkit.attribute.Attribute
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -76,6 +80,79 @@ class DungeonAdventureDataTest : FreeSpec({
         nativeDungeonDifficulty(mapOf("name" to "Default")) shouldBe
             DungeonDifficultyInfo("Default", "Default", null)
         nativeDungeonDifficulty(mapOf("id" to "missing-name")) shouldBe null
+    }
+
+    "the native setter accepts every selected Hell Ring, Legends and Goblin mode verbatim" {
+        val fixtures = mapOf(
+            "spn_the_hell_ring.yml" to listOf(
+                Triple(0, "§6§lОбычный ", "Обычная"),
+                Triple(1, "§4§lСложный ", "Сложная"),
+                Triple(2, "§e§lИстребление ", "Истребление"),
+            ),
+            "spn_legends_of_the_guild.yml" to listOf(
+                Triple(0, "§a§lЛёгкий", "Лёгкая"),
+                Triple(1, "§3§lОбычный", "Обычная"),
+                Triple(2, "§6§lЛегендарный", "Легендарная"),
+            ),
+            "goblin_kingdom.yml" to listOf(
+                Triple("easy", "Лёгкий", "Лёгкая"),
+                Triple("medium", "Средний", "Средняя"),
+                Triple("hard", "Сложный", "Сложная"),
+            ),
+        )
+        // Exercise the real exact-name comparison and selected id without creating a world or admitting players.
+        val type = DungeonInstance::class.java
+        val setter = type.getDeclaredMethod("setDifficulty", String::class.java).apply { isAccessible = true }
+        val config = type.getDeclaredField("contentPackagesConfigFields").apply { isAccessible = true }
+        fixtures.forEach { (filename, modes) ->
+            val raw = modes.map { (id, name, _) -> mapOf<String, Any>("id" to id, "name" to name) }
+            val fields = mockk<ContentPackagesConfigFields>()
+            every { fields.filename } returns filename
+            every { fields.difficulties } returns raw
+            val choices = raw.map { nativeDungeonDifficulty(it, filename)!! }
+            modes.forEach { (id, name, label) ->
+                val choice = selectedDungeonDifficulty(choices, id.toString())!!
+                choice.nativeName shouldBe name
+                choice.name shouldBe label
+                val instance = spyk(mockk<DungeonInstance>())
+                config.set(instance, fields)
+                setter.invoke(instance, choice.nativeName)
+                instance.difficultyID shouldBe id.toString()
+            }
+        }
+    }
+
+    "stale and ambiguous selections cannot launch the first matching name" {
+        val mode = DungeonDifficultyInfo("0", "Обычная", null)
+        selectedDungeonDifficulty(listOf(mode), "1") shouldBe null
+        selectedDungeonDifficulty(listOf(mode, mode.copy(id = "1")), "1") shouldBe null
+        selectedDungeonDifficulty(listOf(mode, mode.copy(nativeName = "other")), "0") shouldBe null
+    }
+
+    "gear limits use the sign rather than changing the combat level" {
+        fun cap(raw: Any) = nativeDungeonDifficulty(mapOf("id" to 0, "name" to "normal", "levelSync" to raw))!!.gearLimitAt(5)
+        cap(190) shouldBe 190
+        cap("+5") shouldBe 10
+        cap("+0") shouldBe 5
+        cap("-5") shouldBe 1
+        cap("0") shouldBe null
+    }
+
+    "the catalog keeps combat recommendations and titles for unlisted legacy worlds" {
+        dungeonCard("primis_adventure.yml")?.levels shouldBe 1..20
+        dungeonCard("oasis_adventure")?.levels shouldBe 20..55
+        dungeonCard("iron_league_arena")?.levels shouldBe 50..100
+        dungeonCard("diamond_league_arena")?.levels shouldBe 100..150
+        dungeonCard("spn_pirate_bay")?.levels shouldBe 170..180
+        dungeonCard("binder_of_worlds_sanctum")?.levels shouldBe 100..100
+        dungeonCard("vampire_manor_lair")?.goal shouldBe "Победите Короля вампиров."
+        dungeonName("colosseum_lair.yml", null) shouldBe "Колизей"
+        dungeonName("dark_spire_minidungeon.yml", null) shouldBe "Тёмный шпиль"
+        dungeonCard("colosseum_lair.yml") shouldBe null
+        dungeonName("spn_skeleton_casttle.yml", "") shouldBe "Замок скелетов"
+        dungeonName("the_mines_dungeon", "§2[Динамическое] Подземелье Шахт") shouldBe "Шахты"
+        dungeonName(null, "&2[Dynamic] &fКрепость") shouldBe "Крепость"
+        dungeonName(null, "untranslated.yml") shouldBe "Данж"
     }
 
     "skill perk toggles check unlock level before the active state, as the native menu does" {

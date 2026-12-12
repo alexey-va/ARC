@@ -136,6 +136,55 @@ class EMDungeonQolTest : FreeSpec({
         }
     }
 
+    "open exits use the native spawn route and instances always quit through EliteMobs" {
+        withScheduler {
+            val world = paper.addSimpleWorld("primis")
+            val player = mockk<Player>(relaxed = true)
+            every { player.world } returns world
+            every { player.hasPermission("elitemobs.teleport.spawn") } returns true
+            every { player.performCommand(any()) } returns true
+            val settings = config()
+            every { settings.string("dungeon-qol.open-exit-command", any()) } answers { secondArg<String>() }
+            val audience = RecordingAudience()
+            var visit = DungeonVisit("primis")
+            val qol = EMDungeonQol(settings, resolve = { visit }, audience = audience)
+            io.mockk.mockkStatic(com.magmaguy.elitemobs.config.DefaultConfig::class) {
+                every { com.magmaguy.elitemobs.config.DefaultConfig.getDefaultSpawnLocation() } returns world.spawnLocation
+                qol.quit(player)
+                every { player.hasPermission("elitemobs.teleport.spawn") } returns false
+                qol.quit(player)
+                audience.messages.size shouldBe 1
+                visit = DungeonVisit("vampire", instanced = true)
+                qol.quit(player)
+            }
+            verify(exactly = 1) { player.performCommand("elitemobs:em spawntp") }
+            verify(exactly = 1) { player.performCommand("elitemobs:elitemobs quit") }
+            verify(exactly = 0) { player.performCommand("spawn") }
+            qol.close()
+        }
+    }
+
+    "an open league map uses native quit only while the player belongs to its arena" {
+        withScheduler {
+            val world = paper.addSimpleWorld("em_diamond_arena")
+            val player = paper.addPlayer("arena-exit")
+            player.teleport(world.spawnLocation)
+            var competing = true
+            val qol = EMDungeonQol(config(), resolve = { DungeonVisit("arena") }, inMatch = { competing })
+            qol.insideInstance(player) shouldBe true
+            qol.view(player) shouldBe null
+            val participant = mockk<Player>(relaxed = true)
+            every { participant.world } returns world
+            every { participant.performCommand(any()) } returns true
+            qol.quit(participant)
+            verify(exactly = 1) { participant.performCommand("elitemobs:elitemobs quit") }
+            competing = false
+            qol.insideInstance(player) shouldBe false
+            (qol.view(player) != null) shouldBe true
+            qol.close()
+        }
+    }
+
     "spectators and nonmembers remain inside the instance travel boundary" {
         withScheduler {
             val world = paper.addSimpleWorld("spectator-boundary")

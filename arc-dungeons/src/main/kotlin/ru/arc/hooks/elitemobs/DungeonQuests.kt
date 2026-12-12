@@ -53,6 +53,7 @@ internal fun readDungeonQuests(player: Player, currentDungeonOnly: Boolean = fal
 
 internal fun dungeonQuestInfo(quests: List<Quest>, owner: UUID, tracked: UUID?): List<DungeonQuestInfo> =
     quests.filter { it.playerUUID == owner && !it.questObjectives.isTurnedIn }
+        .distinctBy { it.questID }
         .sortedByDescending { it.questID == tracked }
         .map { quest ->
             val objectives = quest.questObjectives

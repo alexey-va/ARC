@@ -1,5 +1,6 @@
 package ru.arc.hooks.elitemobs
 
+import com.magmaguy.elitemobs.economy.EconomyHandler
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -46,6 +47,25 @@ class DungeonSkillXpBoostsTest : FreeSpec({
         balance shouldBe 500.0
     }
 
+    "native compensation reverses payment without crediting income against a gambling debt" {
+        val id = java.util.UUID.randomUUID()
+        val player = mockk<Player> { every { uniqueId } returns id }
+        val access = object : SkillXpBoostAccess {
+            override fun currentExpiry(playerId: java.util.UUID): Instant? = null
+            override fun extend(playerId: java.util.UUID, duration: Duration, complete: (Boolean) -> Unit) = complete(false)
+        }
+        io.mockk.mockkStatic(EconomyHandler::class) {
+            every { EconomyHandler.checkCurrency(id) } returns 500.0
+            every { EconomyHandler.tryWithdraw(id, 150.0) } returns true
+            every { EconomyHandler.refundPayment(id, 150.0) } returns true
+            val results = mutableListOf<SkillXpBoostResult>()
+            DungeonSkillXpBoosts(access = access).buy(player, DEFAULT_SKILL_XP_BOOSTS.first()) { results += it }
+            results shouldBe listOf(SkillXpBoostResult.GRANT_FAILED)
+            io.mockk.verify(exactly = 1) { EconomyHandler.refundPayment(id, 150.0) }
+            io.mockk.verify(exactly = 0) { EconomyHandler.addCurrency(any(), any()) }
+        }
+    }
+
     "synchronous permission failure also clears the purchase and refunds it" {
         val id = java.util.UUID.randomUUID()
         val player = mockk<Player> { every { uniqueId } returns id }
@@ -69,6 +89,36 @@ class DungeonSkillXpBoostsTest : FreeSpec({
         shop.isPending(player) shouldBe false
     }
 
+    "a refused or throwing refund is reported once, even if the provider calls back twice" {
+        for (throws in listOf(false, true)) {
+            val id = java.util.UUID.randomUUID()
+            val player = mockk<Player> { every { uniqueId } returns id }
+            var attempts = 0
+            val wallet = object : SkillXpBoostWallet {
+                override fun balance(player: Player) = 500.0
+                override fun withdraw(player: Player, amount: Double) = true
+                override fun deposit(player: Player, amount: Double): Boolean {
+                    attempts++
+                    if (throws) error("Wallet unavailable")
+                    return false
+                }
+            }
+            val access = object : SkillXpBoostAccess {
+                override fun currentExpiry(playerId: java.util.UUID): Instant? = null
+                override fun extend(playerId: java.util.UUID, duration: Duration, complete: (Boolean) -> Unit) {
+                    complete(false)
+                    complete(false)
+                }
+            }
+            val shop = DungeonSkillXpBoosts(wallet = wallet, access = access)
+            val results = mutableListOf<SkillXpBoostResult>()
+            shop.buy(player, DEFAULT_SKILL_XP_BOOSTS.first()) { results += it }
+            results shouldBe listOf(SkillXpBoostResult.REFUND_FAILED)
+            attempts shouldBe 1
+            shop.isPending(player) shouldBe false
+        }
+    }
+
     "successful permission persistence charges once" {
         val id = java.util.UUID.randomUUID()
         val player = mockk<Player> { every { uniqueId } returns id }
@@ -84,6 +134,7 @@ class DungeonSkillXpBoostsTest : FreeSpec({
             override fun extend(playerId: java.util.UUID, duration: Duration, complete: (Boolean) -> Unit) {
                 extendedBy = duration
                 complete(true)
+                complete(false)
             }
         }
         val offer = DEFAULT_SKILL_XP_BOOSTS.first()

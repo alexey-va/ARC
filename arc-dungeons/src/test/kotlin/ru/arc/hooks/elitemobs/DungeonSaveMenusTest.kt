@@ -47,6 +47,30 @@ class DungeonSaveMenusTest : FreeSpec({
         }
     }
 
+    "only a confirmed boost refund promises the crystals back" {
+        val player = paper.addPlayer("refund")
+        val dungeon = mockk<EMDungeonQol>(relaxed = true)
+        val offer = DEFAULT_SKILL_XP_BOOSTS.first()
+        every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(secondArg<String>()) }
+        every { dungeon.supplies.list() } returns emptyList()
+        every { dungeon.skillBoosts.currentExpiry(player) } returns null
+        every { dungeon.skillBoosts.list() } returns listOf(offer)
+        val shown = mutableListOf<PaperDialogScreen>()
+        val menus = DungeonSaveMenus(dungeon, crystals = { "0" }) { _, screen, _ -> shown += screen }
+        menus.shop(player)
+        shown.last().buttons.single().onClick.handle(mockk())
+        for (result in listOf(SkillXpBoostResult.GRANT_FAILED, SkillXpBoostResult.REFUND_FAILED)) {
+            every { dungeon.skillBoosts.buy(player, offer, any()) } answers {
+                thirdArg<(SkillXpBoostResult) -> Unit>()(result)
+            }
+            shown.last().buttons.single().onClick.handle(mockk())
+            val message = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(shown.last().body.last().text)
+            message.contains("Кристаллы возвращены") shouldBe (result == SkillXpBoostResult.GRANT_FAILED)
+            message.contains("Возврат кристаллов не подтверждён") shouldBe (result == SkillXpBoostResult.REFUND_FAILED)
+        }
+    }
+
     "supplies and skill boosts return safely from the global menu and the dungeon panel" {
         val world = paper.addSimpleWorld("supplies-navigation")
         for (view in listOf(null, DungeonPanelView(world.uid, DungeonVisit("run"), null))) {
@@ -114,31 +138,23 @@ class DungeonSaveMenusTest : FreeSpec({
                 listOf(DungeonQuestGoalState.NEXT)),
         )
         val shown = mutableListOf<PaperDialogScreen>()
-        val menus = DungeonSaveMenus(dungeon, readQuests = { entries }) { _, screen, _ -> shown += screen }
+        val menus = DungeonSaveMenus(dungeon, readQuests = { _, here -> here shouldBe false; entries },
+            readOffers = { error("All accepted quests do not depend on nearby offers") }) { _, screen, _ -> shown += screen }
         menus.quests(player)
         shown.last().id shouldBe "dungeon.quests"
-        shown.last().buttons.map { it.id.value } shouldBe listOf("quest_0", "quest_1", "quest_2", "quest_3", "refresh")
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all", "quest_0", "quest_1", "quest_2", "quest_3")
         val plainText = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-        plainText.serialize(shown.last().title) shouldBe "Мои задания"
-        shown.last().buttons.take(4).map { plainText.serialize(it.label) } shouldBe
-            entries!!.map { "${if (it.tracked) "✔" else "○"} ${it.name} ›" }
-        val bodyText = shown.last().body.flatMap { body ->
-            listOf(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(body.text))
-        }
+        plainText.serialize(shown.last().title) shouldBe "Задания"
+        shown.last().buttons.take(2).map { plainText.serialize(it.label) } shouldBe listOf("○ Здесь", "✔ Все мои")
+        shown.last().body.isEmpty() shouldBe true
+        val cards = shown.last().buttons.drop(2)
+        cards.map { plainText.serialize(it.label) }.take(2) shouldBe listOf("✔ В процессе и отслеживается ›", "○ В процессе без отслеживания ›")
+        cards.map { plainText.serialize(it.label).contains("· К сдаче") } shouldBe listOf(false, false, true, true)
         listOf("В процессе · Отслеживается", "В процессе · Не отслеживается",
             "Готово к сдаче · Отслеживается", "Готово к сдаче · Не отслеживается").forEachIndexed { index, status ->
             val entry = entries!![index]
-            bodyText.any { it.contains("${if (entry.tracked) "✔" else "○"} ${entry.name}\n$status") } shouldBe true
+            plainText.serialize(cards[index].tooltip) shouldBe "${entry.name}\n$status"
         }
-        shown.last().body.flatMap { body ->
-            val points = mutableListOf<Int>()
-            fun collect(component: Component) {
-                (component as? net.kyori.adventure.text.TextComponent)?.content()?.codePoints()?.forEach(points::add)
-                component.children().forEach(::collect)
-            }
-            collect(body.text)
-            points
-        }.none { it in 0xE540..0xE59E } shouldBe true
 
         shown.last().buttons.first { it.id.value == "quest_0" }.onClick.handle(mockk())
         shown.last().id shouldBe "dungeon.quest"
@@ -158,18 +174,20 @@ class DungeonSaveMenusTest : FreeSpec({
 
         entries = entries!!.map { it.copy(tracked = it.id == ids[1]) }
         menus.quests(player)
-        shown.last().buttons.take(4).map { plainText.serialize(it.label).first() } shouldBe listOf('○', '✔', '○', '○')
-        entries = entries!!.map { it.copy(tracked = false) }
+        shown.last().buttons.drop(2).map { plainText.serialize(it.label).first() } shouldBe listOf('○', '✔', '○', '○')
+        entries = entries.map { it.copy(tracked = false) }
         menus.quests(player)
-        shown.last().buttons.take(4).map { plainText.serialize(it.label).first() } shouldBe List(4) { '○' }
+        shown.last().buttons.drop(2).map { plainText.serialize(it.label).first() } shouldBe List(4) { '○' }
 
         entries = emptyList()
         menus.quests(player)
-        shown.last().buttons.map { it.id.value } shouldBe listOf("refresh")
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all")
+        plainText.serialize(shown.last().body.single().text) shouldBe "У вас пока нет принятых заданий."
         shown.last().exitButton!!.id.value shouldBe "back"
         entries = null
         menus.quests(player)
-        plainText.serialize(shown.last().body.last().text) shouldBe "Данные заданий ещё загружаются. Попробуйте обновить страницу."
+        plainText.serialize(shown.last().body.single().text) shouldBe "Данные заданий ещё загружаются. Попробуйте обновить страницу."
+        shown.last().buttons.last().id.value shouldBe "refresh"
     }
 
     "quest overview lists scoped offers in related worlds with distant NPC locations and refreshes pagination" {
@@ -191,48 +209,83 @@ class DungeonSaveMenusTest : FreeSpec({
         } + DungeonQuestOffer("castle", "Тайна замка", "Стражник",
             Location(otherWorld, 25.0, 70.0, -8.0), "Дальний замок")
         val shown = mutableListOf<PaperDialogScreen>()
-        val menus = DungeonSaveMenus(dungeon, readQuests = { emptyList() }, readOffers = { offers }) { _, screen, _ -> shown += screen }
+        val menus = DungeonSaveMenus(dungeon, readQuests = { _, here -> here shouldBe true; emptyList() },
+            readOffers = { offers + offers.take(1) }) { _, screen, _ -> shown += screen }
         val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
         fun body() = shown.last().body.joinToString("\n") { plain.serialize(it.text) }
 
-        menus.quests(player)
+        menus.quests(player, here = true)
         body().contains("Можно взять сейчас: 4") shouldBe true
         body().contains("! Поход 1\nПроводник 1 · Primis\n10001, 64, 0 · 10001 м · ! на компасе") shouldBe true
         body().contains("Тайна замка") shouldBe false
-        shown.last().buttons.map { it.id.value } shouldBe listOf("next", "refresh")
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all", "next")
         shown.last().buttons.single { it.id.value == "next" }.onClick.handle(mockk())
         body().contains("! Тайна замка\nСтражник · Дальний замок\n25, 70, -8 · в другом мире") shouldBe true
         body().contains("Поход 1") shouldBe false
 
         offers = emptyList()
-        shown.last().buttons.single { it.id.value == "refresh" }.onClick.handle(mockk())
-        body().contains("Можно взять сейчас: 0") shouldBe true
-        body().contains("Тайна замка") shouldBe false
-        shown.last().buttons.map { it.id.value } shouldBe listOf("refresh")
+        shown.last().buttons.single { it.id.value == "scope_here" }.onClick.handle(mockk())
+        body() shouldBe "Здесь пока нет заданий."
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all")
         shown.last().exitButton!!.id.value shouldBe "back"
+    }
+
+    "switching from local quests keeps foreign quest detail, history and abandonment on the selected page" {
+        val player = paper.addPlayer("scope")
+        val dungeon = mockk<EMDungeonQol>(relaxed = true)
+        every { dungeon.panelView(player) } returns DungeonPanelView(player.world.uid, DungeonVisit("open"), null)
+        every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(firstArg<String>()) }
+        var all = List(8) { DungeonQuestInfo(UUID.randomUUID(), "Задание $it", false, false, true, emptyList()) }
+        val target = all[6].id
+        val shown = mutableListOf<PaperDialogScreen>()
+        var reopenList: (() -> Unit)? = null
+        val menus = DungeonSaveMenus(dungeon,
+            readQuests = { _, here -> if (here) emptyList() else all },
+            readOffers = { emptyList() },
+            abandonQuest = { _, id ->
+                id shouldBe target
+                all = all.filterNot { it.id == id }
+                DungeonQuestAbandonChange.ABANDONED
+            },
+        ) { _, screen, reopen ->
+            shown += screen
+            if (screen.id == "dungeon.quests") reopenList = reopen
+        }
+        fun click(id: String) = shown.last().buttons.single { it.id.value == id }.onClick.handle(mockk())
+        menus.quests(player)
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all")
+        click("scope_all")
+        click("next")
+        click("scope_all")
+        click("quest_0")
+        shown.last().id shouldBe "dungeon.quest"
+        reopenList!!.invoke()
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all", "quest_0", "quest_1", "previous")
+        click("quest_0")
+        click("abandon")
+        click("confirm_abandon")
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all", "quest_0", "previous")
+        click("scope_here")
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all")
     }
 
     "opening outside a run shows the complete global menu" {
         val player = paper.addPlayer("outside-main")
         val dungeon = mockk<EMDungeonQol>(relaxed = true)
         every { dungeon.panelView(player) } returns null
+        every { dungeon.partiesAvailable() } returns true
         every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(secondArg<String>()) }
         val data = mockk<DungeonAdventureService>(relaxed = true)
         every { data.stats(player) } returns emptyList()
+        every { data.catalog(player) } returns listOf(mockk<DungeonCatalogEntry>(relaxed = true))
         val shown = mutableListOf<PaperDialogScreen>()
         DungeonSaveMenus(dungeon, adventure = data) { _, screen, _ -> shown += screen }.panel(player)
         shown.single().id shouldBe "dungeon.main"
         shown.single().columns shouldBe 3
         shown.single().buttons.map { it.id.value } shouldBe listOf(
-            "catalog", "quests", "party", "classes", "skills", "gear", "shop", "stats", "bosses", "lost_loot", "travel", "guide", "share", "current",
+            "catalog", "quests", "party", "classes", "skills", "gear", "bosses", "shop", "lost_loot", "travel", "stats", "guide",
         )
         shown.single().exitButton!!.closeDialogBeforeAction shouldBe false
-        val unavailableRun = shown.single().buttons.single { it.id.value == "current" }
-        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-        plain.serialize(unavailableRun.label).contains("Нет активного данжа") shouldBe true
-        plain.serialize(unavailableRun.tooltip).contains("Личные разделы доступны уже сейчас") shouldBe true
-        unavailableRun.onClick.handle(mockk())
-        shown.last().id shouldBe "dungeon.main"
         verify(exactly = 0) { dungeon.action(any(), any(), any()) }
     }
 
@@ -335,6 +388,7 @@ class DungeonSaveMenusTest : FreeSpec({
     "quest detail switches tracking and abandons only after confirmation" {
         val player = paper.addPlayer("quest-actions")
         val dungeon = mockk<EMDungeonQol>(relaxed = true)
+        every { dungeon.panelView(player) } returns DungeonPanelView(player.world.uid, DungeonVisit("open"), null)
         every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(secondArg<String>()) }
         val questId = UUID.randomUUID()
         var entries = listOf(DungeonQuestInfo(questId, "Поход", false, false, true, listOf("Зачистить 2 / 5")))
@@ -343,7 +397,8 @@ class DungeonSaveMenusTest : FreeSpec({
         val shown = mutableListOf<PaperDialogScreen>()
         val menus = DungeonSaveMenus(
             dungeon,
-            readQuests = { entries },
+            readQuests = { _, here -> here shouldBe true; entries },
+            readOffers = { emptyList() },
             changeTracking = { _, id, enabled -> tracked += id to enabled; DungeonQuestTrackingChange.TRACKED },
             abandonQuest = { _, id -> abandoned += id; entries = emptyList(); DungeonQuestAbandonChange.ABANDONED },
         ) { _, screen, _ -> shown += screen }
@@ -360,7 +415,40 @@ class DungeonSaveMenusTest : FreeSpec({
         shown.last().buttons.single { it.id.value == "confirm_abandon" }.onClick.handle(mockk())
         abandoned shouldBe listOf(questId)
         shown.last().id shouldBe "dungeon.quests"
-        shown.last().buttons.map { it.id.value } shouldBe listOf("refresh")
+        shown.last().buttons.map { it.id.value } shouldBe listOf("scope_here", "scope_all")
+    }
+
+    "locked classes point to the first instructor and keep navigation alive when the guide is absent" {
+        val player = paper.addPlayer("beginner")
+        val dungeon = mockk<EMDungeonQol>(relaxed = true)
+        val service = mockk<DungeonClassService>()
+        val first = dungeonClassForm("adventurer", "Приключенец").copy(unlocked = false)
+        every { service.view(player) } returns DungeonClassesView(DungeonClassAvailability.READY,
+            roots = listOf(first.id), forms = mapOf(first.id to first))
+        every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(secondArg<String>()) }
+        val shown = mutableListOf<PaperDialogScreen>()
+        val menus = DungeonSaveMenus(dungeon, classService = service) { _, screen, _ -> shown += screen }
+        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        menus.classes(player)
+        val directions = plain.serialize(shown.last().body.single().text)
+        directions.contains("Роуэн") shouldBe true
+        directions.contains("301, 91, 217") shouldBe true
+        shown.last().buttons.single { it.id.value == "guild" }.also {
+            it.closeDialogBeforeAction shouldBe true
+            it.onClick.handle(mockk())
+        }
+        verify(exactly = 1) { dungeon.action(player, "tp", emptyList()) }
+
+        every { dungeon.insideInstance(player) } returns true
+        menus.classes(player)
+        shown.last().buttons.map { it.id.value } shouldBe listOf("class_adventurer", "guide")
+        shown.last().buttons.last().onClick.handle(mockk())
+        shown.size shouldBe 3
+        shown.last().id shouldBe "dungeon.classes"
+        shown.last().body.any { plain.serialize(it.text).contains("Гайд сейчас недоступен") } shouldBe true
+        shown.last().buttons.first().onClick.handle(mockk())
+        shown.last().id shouldBe "dungeon.classes.adventurer"
+        verify(exactly = 1) { dungeon.action(player, "tp", emptyList()) }
     }
 
     "class section shows a native progression page and selects an unlocked form" {
@@ -594,6 +682,15 @@ class DungeonSaveMenusTest : FreeSpec({
         screens.last().id shouldBe "dungeon.autosaves"
         screens.last().buttons.map { it.id.value } shouldBe listOf("auto_60", "auto_120", "auto_300", "auto_0")
         screens.last().buttons.all { !it.closeDialogBeforeAction } shouldBe true
+        val initial = screens.size
+        screens.last().buttons.single { it.id.value == "auto_120" }.onClick.handle(mockk())
+        screens.size shouldBe initial + 1
+        screens.last().id shouldBe "dungeon.autosaves"
+        verify(exactly = 0) { dungeon.setAutosaveSeconds(any(), any()) }
+        screens.last().exitButton!!.onClick.handle(mockk())
+        screens.last().id shouldBe "dungeon.saves"
+        screens.last().buttons.single { it.id.value == "autosaves" }.onClick.handle(mockk())
+        screens.last().buttons.single { it.id.value == "auto_120" }.onClick.handle(mockk())
         screens.last().buttons.single { it.id.value == "auto_60" }.onClick.handle(mockk())
         verify(exactly = 1) { dungeon.setAutosaveSeconds(player, 60) }
         screens.last().id shouldBe "dungeon.autosaves"

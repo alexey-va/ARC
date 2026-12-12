@@ -51,7 +51,7 @@ class DungeonQuestsTest : FreeSpec({
             }
             val first = quest("Первый")
             val tracked = quest("Отслеживаемый")
-            val result = dungeonQuestInfo(listOf(first, quest("Чужой", UUID.randomUUID()), quest("Сдан", redeemed = true), tracked), owner, tracked.questID)
+            val result = dungeonQuestInfo(listOf(first, quest("Чужой", UUID.randomUUID()), quest("Сдан", redeemed = true), tracked, first), owner, tracked.questID)
             result.map { it.name } shouldBe listOf("Отслеживаемый", "Первый")
             result.map { it.id } shouldBe listOf(tracked.questID, first.questID)
             result.first().tracked shouldBe true

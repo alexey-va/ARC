@@ -54,17 +54,20 @@ internal class DungeonBestiaryMenus(
         dungeonName: String,
         mobs: List<BestiaryMob>,
         back: () -> Unit,
+        page: Int = 0,
     ) {
         val playerId = player.uniqueId
         val request = Request()
         pending[playerId] = request
         val token = tasks.token()
         showCatalogLoading(player, dungeonName, back, onDismiss = { cancel(playerId, request) })
+        val retry = { load(player, contentId, dungeonName, mobs, back, page) }
 
         val future = try {
             loadProgress(playerId)
         } catch (_: Exception) {
-            showCatalogError(player, contentId, dungeonName, mobs, back, request)
+            cancel(playerId, request)
+            showCatalogError(player, back, retry)
             return
         }
         future.whenComplete { unlocked, failure ->
@@ -73,9 +76,9 @@ internal class DungeonBestiaryMenus(
                 pending.remove(playerId)
                 if (!player.isOnline) return@runSync
                 if (failure != null || unlocked == null) {
-                    showCatalogError(player, contentId, dungeonName, mobs, back, request)
+                    showCatalogError(player, back, retry)
                 } else {
-                    catalog(player, contentId, dungeonName, mobs, unlocked, 0, back)
+                    catalog(player, contentId, dungeonName, mobs, unlocked, page, back)
                 }
             }
         }
@@ -100,11 +103,8 @@ internal class DungeonBestiaryMenus(
 
     private fun showCatalogError(
         player: Player,
-        contentId: String,
-        dungeonName: String,
-        catalog: List<BestiaryMob>,
         back: () -> Unit,
-        request: Request,
+        retry: () -> Unit,
     ) {
         show(
             player,
@@ -112,14 +112,12 @@ internal class DungeonBestiaryMenus(
                 id = CATALOG_SCREEN,
                 title = text("title", "<#ffb277>Бестиарий данжа"),
                 body = listOf(PaperDialogBody(text("load-error", "<#e8dfd2>Не удалось загрузить открытия. Попробуйте ещё раз."), 468)),
-                buttons = listOf(button("retry", "retry-label", "Повторить загрузку", "Заново получить список изученных противников") {
-                    load(player, contentId, dungeonName, catalog, back)
-                }),
+                buttons = listOf(button("retry", "retry-label", "Повторить загрузку", "Заново получить список изученных противников", action = retry)),
                 exitButton = exit(back),
                 columns = 2,
             ),
-            { load(player, contentId, dungeonName, catalog, back) },
-            { cancel(player.uniqueId, request) },
+            retry,
+            {},
         )
     }
 
@@ -192,7 +190,7 @@ internal class DungeonBestiaryMenus(
                 exitButton = exit(back),
                 columns = 2,
             ),
-            { load(player, contentId, dungeonName, orderedMobs, back) },
+            { load(player, contentId, dungeonName, orderedMobs, back, page) },
             {},
         )
     }
@@ -211,7 +209,7 @@ internal class DungeonBestiaryMenus(
     ) {
         // Re-check the unlock before rendering so a stale catalog callback cannot reveal a locked entry.
         if (mobs.none { it.id == mob.id } || mob.id !in unlockedIds) {
-            catalog(player, contentId, dungeonName, mobs, unlockedIds, 0, back)
+            catalog(player, contentId, dungeonName, mobs, unlockedIds, catalogPage, back)
             return
         }
 

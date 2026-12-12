@@ -69,7 +69,7 @@ class DungeonScoreboardTest : FreeSpec({
         every { qol.scoreboardView(player) } returns DungeonScoreboardView(
             DungeonVisit(
                 "run",
-                name = "&f⚔ &a[ур. на выбор] &bПодземелье Освящённого призыва",
+                name = "&f⚔ &a[ур. на выбор] &bПодземелье Освящённого призыва в долине",
                 instanced = true,
             ),
             true,
@@ -81,9 +81,41 @@ class DungeonScoreboardTest : FreeSpec({
         val board = DungeonScoreboard(qol, party = { null }) { null }
         board.refresh(listOf(player))
 
-        visibleText(board.value(id, "line_1")) shouldBe "⚔ [ур. на выбор] Подземелье"
-        visibleText(board.value(id, "line_2")) shouldBe "Освящённого призыва"
+        visibleText(board.value(id, "line_1")) shouldBe "Подземелье Освящённого призыва"
+        visibleText(board.value(id, "line_2")) shouldBe "в долине"
         visibleText(board.value(id, "line_3")) shouldBe "Отдельное прохождение"
+    }
+
+    "legacy difficulty labels are plain components even with formatted Russian text or literal tags" {
+        val qol = mockk<EMDungeonQol>()
+        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        plain.serialize(dungeonDifficulty(qol, "§a§lЛёгкий")) shouldBe "Лёгкая"
+        plain.serialize(dungeonDifficulty(qol, "&6&lЛегендарный&2")) shouldBe "Легендарная"
+        plain.serialize(dungeonDifficulty(qol, "§e&l<bold>Особый")) shouldBe "<bold>Особый"
+        plain.serialize(dungeonDisplayName(DungeonVisit("run", name = "", contentId = "spn_the_hell_ring"))) shouldBe
+            "Адское кольцо"
+    }
+
+    "the Legends sidebar survives repeated refresh during the start countdown" {
+        val player = mockk<Player>()
+        val id = UUID.randomUUID()
+        every { player.uniqueId } returns id
+        val qol = mockk<EMDungeonQol>()
+        every { qol.scoreboardView(player) } returns DungeonScoreboardView(
+            DungeonVisit("run", instanced = true, canResume = false, starting = true,
+                contentId = "spn_legends_of_the_guild", stats = DungeonVisitStats(1, "§a§lЛёгкий", 150)), true)
+        every { qol.text(any(), any(), *anyVararg()) } answers {
+            val values = thirdArg<Array<out Pair<String, net.kyori.adventure.text.Component>>>()
+            val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+            val body = values.fold(secondArg<String>()) { text, (key, value) -> text.replace("<$key>", plain.serialize(value)) }
+            net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(body)
+        }
+        val board = DungeonScoreboard(qol, party = { null }, combatClass = { null }, quest = { null }, crystals = { null })
+        repeat(2) { board.refresh(listOf(player)) }
+        val lines = scoreboardLines(board, id)
+        lines.first() shouldBe "Легенды гильдии"
+        lines[2] shouldBe "Поход начинается…"
+        lines.joinToString() shouldContain "Сложность: Лёгкая"
     }
 
     "hex colour codes survive wrapping and do not consume visible width" {

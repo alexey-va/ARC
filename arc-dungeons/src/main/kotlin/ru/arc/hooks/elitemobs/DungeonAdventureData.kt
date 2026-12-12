@@ -75,7 +75,20 @@ internal data class DungeonSkillPerkView(
     val perks: List<DungeonSkillPerkInfo>,
 )
 
-internal data class DungeonDifficultyInfo(val id: String, val name: String, val level: Int?)
+internal data class DungeonDifficultyInfo(
+    val id: String,
+    val name: String,
+    val level: Int?,
+    val gearLimit: String? = null,
+    val nativeName: String = name,
+) {
+    /** Mirrors EliteMobs parseLevelSync: unsigned 0 disables the cap, +0 follows the selected level. */
+    fun gearLimitAt(level: Int): Int? {
+        val raw = gearLimit ?: return null
+        val limit = raw.toIntOrNull() ?: return null
+        return if (raw.startsWith('+') || raw.startsWith('-')) max(1, level + limit) else limit.takeIf { it > 0 }
+    }
+}
 
 internal data class DungeonCatalogEntry(
     val id: String,
@@ -122,6 +135,7 @@ internal enum class DungeonAdventureActionResult {
 }
 
 internal interface DungeonAdventureService {
+    fun combatLevel(player: Player): Int?
     fun stats(player: Player): List<DungeonAdventureValue>?
     fun gear(player: Player): DungeonGearView?
     fun skills(player: Player): List<DungeonSkillInfo>?
@@ -152,13 +166,22 @@ internal fun dynamicDungeonAvailableLevels(combatLevel: Int): List<Int> {
 internal fun recommendedDynamicDungeonLevel(availableLevels: List<Int>, combatLevel: Int): Int? =
     availableLevels.minByOrNull { abs(it - max(1, combatLevel)) }
 
-/** Keeps the native difficulty name separate from the stable id selected by ARC's UI. */
-internal fun nativeDungeonDifficulty(raw: Map<*, *>): DungeonDifficultyInfo? {
-    val name = raw["name"]?.toString()?.trim().orEmpty()
-    if (name.isBlank()) return null
-    val id = raw["id"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: name
+/** EliteMobs setDifficulty compares the translated name by exact equality, including trailing spaces. */
+internal fun nativeDungeonDifficulty(raw: Map<*, *>, contentId: String? = null): DungeonDifficultyInfo? {
+    val nativeName = (raw["name"] as? String)?.takeIf(String::isNotBlank) ?: return null
+    val id = raw["id"]?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: nativeName
     val level = (raw["level"] as? Number)?.toInt() ?: raw["level"]?.toString()?.toIntOrNull()
-    return DungeonDifficultyInfo(id = id, name = name, level = level)
+    val name = dungeonDifficultyLabel(contentId, id, nativeName)
+    return DungeonDifficultyInfo(id, name, level, raw["levelSync"]?.toString()?.trim(), nativeName)
+}
+
+internal fun selectedDungeonDifficulty(
+    difficulties: List<DungeonDifficultyInfo>,
+    id: String?,
+): DungeonDifficultyInfo? {
+    val mode = difficulties.singleOrNull { it.id == id } ?: return null
+    // A duplicated native name would silently start the first matching mode.
+    return mode.takeIf { difficulties.count { it.nativeName == mode.nativeName } == 1 }
 }
 
 /** Mirrors SkillBonusMenu's unlock-before-toggle and per-skill-type active-slot checks. */
@@ -182,6 +205,9 @@ internal fun skillTypeFromId(skillId: String): SkillType? = try {
 }
 
 internal object NativeDungeonAdventureService : DungeonAdventureService {
+    override fun combatLevel(player: Player): Int? =
+        if (PlayerData.isDataLoaded(player.uniqueId)) CombatLevelCalculator.calculateCombatLevel(player.uniqueId) else null
+
     override fun stats(player: Player): List<DungeonAdventureValue>? {
         val playerId = player.uniqueId
         if (!PlayerData.isDataLoaded(playerId)) return null
@@ -364,11 +390,12 @@ internal object NativeDungeonAdventureService : DungeonAdventureService {
     }
 
     override fun catalog(player: Player): List<DungeonCatalogEntry> {
-        val combatLevel = CombatLevelCalculator.calculateCombatLevel(player.uniqueId)
+        val combatLevel = combatLevel(player)
         return EMPackage.getEmPackages().values.asSequence()
             .filter(::isCatalogPackage)
             .mapNotNull { pkg -> catalogEntry(player, pkg, combatLevel) }
-            .sortedWith(compareBy<DungeonCatalogEntry> { it.lowestLevel }.thenBy { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
+            .sortedWith(compareBy<DungeonCatalogEntry> { it.level.takeIf { level -> level > 0 } ?: Int.MAX_VALUE }
+                .thenBy { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
             .toList()
     }
 
@@ -404,19 +431,20 @@ internal object NativeDungeonAdventureService : DungeonAdventureService {
             return DungeonAdventureActionResult.REQUESTED
         }
 
-        val difficulties = fields.difficulties.orEmpty().mapNotNull(::nativeDungeonDifficulty)
+        val difficulties = fields.difficulties.orEmpty()
         val difficultyName = if (difficulties.isEmpty()) {
             if (!difficultyId.isNullOrBlank()) return DungeonAdventureActionResult.INVALID_SELECTION
             null
         } else {
-            difficulties.firstOrNull { it.id == difficultyId }?.name
+            selectedDungeonDifficulty(difficulties.mapNotNull { nativeDungeonDifficulty(it, id) }, difficultyId)?.nativeName
                 ?: return DungeonAdventureActionResult.INVALID_SELECTION
         }
 
         when (pkg) {
             is DynamicDungeonPackage -> {
-                val availableLevels = dynamicDungeonAvailableLevels(CombatLevelCalculator.calculateCombatLevel(player.uniqueId))
-                val selectedLevel = level ?: recommendedDynamicDungeonLevel(availableLevels, CombatLevelCalculator.calculateCombatLevel(player.uniqueId))
+                val combatLevel = combatLevel(player) ?: return DungeonAdventureActionResult.CHANGED
+                val availableLevels = dynamicDungeonAvailableLevels(combatLevel)
+                val selectedLevel = level ?: recommendedDynamicDungeonLevel(availableLevels, combatLevel)
                     ?: return DungeonAdventureActionResult.CHANGED
                 if (selectedLevel !in availableLevels) return DungeonAdventureActionResult.INVALID_SELECTION
                 DynamicDungeonInstance.setupDynamicDungeon(player, id, difficultyName, selectedLevel)
@@ -490,31 +518,26 @@ internal object NativeDungeonAdventureService : DungeonAdventureService {
         return pkg.isInstalled() && pkg is CombatContent && fields.isListedInTeleports() && !fields.isEnchantmentChallenge()
     }
 
-    private fun catalogEntry(player: Player, pkg: EMPackage, combatLevel: Int): DungeonCatalogEntry? {
+    private fun catalogEntry(player: Player, pkg: EMPackage, combatLevel: Int?): DungeonCatalogEntry? {
         val fields = pkg.contentPackagesConfigFields
         val contentType = fields.contentType ?: return null
         val dynamic = pkg is DynamicDungeonPackage
-        val levels = if (dynamic) dynamicDungeonAvailableLevels(combatLevel) else emptyList()
+        val levels = if (dynamic && combatLevel != null) dynamicDungeonAvailableLevels(combatLevel) else emptyList()
+        val card = dungeonCard(fields.filename)
+        val combat = pkg as CombatContent
+        val range = card?.levels ?: combat.lowestLevel..combat.highestLevel
         val permission = fields.permission
-        val info = fields.playerInfo?.takeIf(String::isNotBlank)
-            ?.replace("$" + "bossCount", pkg.customBossEntityList.size.toString())
-            ?.replace("$" + "lowestTier", (pkg as CombatContent).lowestLevel.toString())
-            ?.replace("$" + "highestTier", (pkg as CombatContent).highestLevel.toString())
-        val description = (info?.lineSequence()?.map(String::trim)?.filter(String::isNotBlank)?.toList()
-            ?: fields.customInfo.orEmpty().map(String::trim).filter(String::isNotBlank))
-        val difficulties = fields.difficulties.orEmpty().mapNotNull(::nativeDungeonDifficulty)
-        val baseLevel = max(1, combatLevel)
         return DungeonCatalogEntry(
             id = fields.filename,
-            name = fields.name?.takeIf(String::isNotBlank) ?: fields.filename,
+            name = dungeonName(fields.filename, fields.name),
             type = contentType.name,
-            level = if (dynamic) recommendedDynamicDungeonLevel(levels, baseLevel) ?: baseLevel else (pkg as CombatContent).lowestLevel,
-            lowestLevel = (pkg as CombatContent).lowestLevel,
-            highestLevel = (pkg as CombatContent).highestLevel,
-            description = description,
-            difficulties = difficulties,
+            level = if (dynamic) recommendedDynamicDungeonLevel(levels, combatLevel ?: 1) ?: 0 else range.first,
+            lowestLevel = range.first,
+            highestLevel = range.last,
+            description = card?.let { listOf(it.goal) } ?: fields.customInfo.orEmpty().map(::plainDungeonText).filter(String::isNotBlank),
+            difficulties = fields.difficulties.orEmpty().mapNotNull { nativeDungeonDifficulty(it, fields.filename) },
             permissionGranted = permission.isNullOrBlank() || player.hasPermission(permission),
-            maxPlayers = fields.maxPlayerCount.takeIf { it > 0 },
+            maxPlayers = fields.maxPlayerCount.takeIf { contentType != ContentType.OPEN_DUNGEON && it > 0 },
             dynamic = dynamic,
             availableLevels = levels,
         )
@@ -526,20 +549,12 @@ internal object NativeDungeonAdventureService : DungeonAdventureService {
         val spectatable = DungeonsConfig.isAllowSpectatorsInInstancedContent() &&
             instance.state in setOf(MatchInstance.InstancedRegionState.STARTING, MatchInstance.InstancedRegionState.ONGOING)
         if (!waiting && !spectatable) return null
-        val difficulty = fields.difficulties.orEmpty().mapNotNull(::nativeDungeonDifficulty)
-            .firstOrNull { it.id == instance.getDifficultyID() }?.name
-            ?: instance.getDifficultyID()?.takeIf(String::isNotBlank)
-            ?: "Без выбора"
-        val level = (instance as? DynamicDungeonInstance)?.selectedLevel
-            ?: instance.levelSync.takeIf { it > 0 }
-            ?: fields.contentLevel.takeIf { it > 0 }
-            ?: (EMPackage.getEmPackages()[fields.filename] as? CombatContent)?.lowestLevel
-            ?: 1
+        val stats = nativeDungeonStats(instance)
         return DungeonLobbyInfo(
             id = instance.runtimeId.toString(),
-            name = fields.name?.takeIf(String::isNotBlank) ?: fields.filename,
-            difficulty = difficulty,
-            level = level,
+            name = dungeonName(fields.filename, fields.name),
+            difficulty = stats.difficulty ?: "Без выбора",
+            level = stats.level ?: return null,
             players = instance.players.map(Player::getDisplayName).sortedBy { it.lowercase(Locale.ROOT) },
             waiting = waiting,
             spectatable = spectatable,

@@ -9,13 +9,14 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val ELITEMOBS_SKILL_XP_BOOST_PERMISSION = "elitemobs.perks.xp.25percentboost.all"
 
 internal data class SkillXpBoostOffer(val id: String, val duration: Duration, val price: Double)
 
 internal enum class SkillXpBoostResult(val success: Boolean = false) {
-    BOUGHT(true), CHANGED, PENDING, NO_MONEY, PAYMENT_FAILED, GRANT_FAILED,
+    BOUGHT(true), CHANGED, PENDING, NO_MONEY, PAYMENT_FAILED, GRANT_FAILED, REFUND_FAILED,
 }
 
 internal interface SkillXpBoostWallet {
@@ -27,20 +28,10 @@ internal interface SkillXpBoostWallet {
 private object NativeSkillXpBoostWallet : SkillXpBoostWallet {
     override fun balance(player: Player): Double = EconomyHandler.checkCurrency(player.uniqueId)
 
-    override fun withdraw(player: Player, amount: Double): Boolean {
-        val before = balance(player)
-        if (!before.isFinite() || before < amount) return false
-        runCatching { EconomyHandler.subtractCurrency(player.uniqueId, amount) }
-            .onFailure { Logging.error("EliteMobs skill XP boost payment failed", it) }
-        return kotlin.math.abs(balance(player) - (before - amount)) < 0.005
-    }
+    override fun withdraw(player: Player, amount: Double) = EconomyHandler.tryWithdraw(player.uniqueId, amount)
 
-    override fun deposit(player: Player, amount: Double): Boolean {
-        val before = balance(player)
-        runCatching { EconomyHandler.addCurrency(player.uniqueId, amount) }
-            .onFailure { Logging.error("EliteMobs skill XP boost refund failed", it) }
-        return kotlin.math.abs(balance(player) - (before + amount)) < 0.005
-    }
+    // Ordinary credits pay down gambling debt first. A refund must undo only this purchase.
+    override fun deposit(player: Player, amount: Double) = EconomyHandler.refundPayment(player.uniqueId, amount)
 }
 
 internal interface SkillXpBoostAccess {
@@ -91,23 +82,30 @@ internal class DungeonSkillXpBoosts(
         val balance = runCatching { wallet.balance(player) }.getOrNull()
         if (balance == null || !balance.isFinite()) return finish(player, SkillXpBoostResult.PAYMENT_FAILED, complete)
         if (balance < offer.price) return finish(player, SkillXpBoostResult.NO_MONEY, complete)
-        if (!runCatching { wallet.withdraw(player, offer.price) }.getOrDefault(false))
-            return finish(player, SkillXpBoostResult.PAYMENT_FAILED, complete)
-        runCatching {
-            access.extend(player.uniqueId, offer.duration) { granted ->
-                if (granted) finish(player, SkillXpBoostResult.BOUGHT, complete)
-                else refund(player, offer.price, complete)
-            }
-        }.onFailure {
-            Logging.error("EliteMobs skill XP boost permission grant failed", it)
-            refund(player, offer.price, complete)
+        if (!runCatching { wallet.withdraw(player, offer.price) }.getOrElse {
+            Logging.error("EliteMobs skill XP boost payment failed for {}", player.uniqueId, it)
+            false
+        }) return finish(player, SkillXpBoostResult.PAYMENT_FAILED, complete)
+        // The provider may complete synchronously. A late exception must never refund a settled purchase.
+        val settled = AtomicBoolean()
+        fun settle(granted: Boolean) {
+            if (!settled.compareAndSet(false, true)) return
+            if (granted) finish(player, SkillXpBoostResult.BOUGHT, complete)
+            else refund(player, offer.price, complete)
+        }
+        try {
+            access.extend(player.uniqueId, offer.duration, ::settle)
+        } catch (error: Exception) {
+            if (settled.get()) throw error
+            Logging.error("EliteMobs skill XP boost permission grant failed", error)
+            settle(false)
         }
     }
 
     private fun refund(player: Player, price: Double, complete: (SkillXpBoostResult) -> Unit) {
-        if (!runCatching { wallet.deposit(player, price) }.getOrDefault(false))
-            Logging.error("Could not refund {} crystals for failed EliteMobs skill XP boost to {}", price, player.uniqueId)
-        finish(player, SkillXpBoostResult.GRANT_FAILED, complete)
+        val refunded = runCatching { wallet.deposit(player, price) }.getOrDefault(false)
+        if (!refunded) Logging.error("Could not refund {} crystals for failed EliteMobs skill XP boost to {}", price, player.uniqueId)
+        finish(player, if (refunded) SkillXpBoostResult.GRANT_FAILED else SkillXpBoostResult.REFUND_FAILED, complete)
     }
 
     private fun finish(player: Player, result: SkillXpBoostResult, complete: (SkillXpBoostResult) -> Unit) {

@@ -280,6 +280,30 @@ class DungeonBestiaryMenusTest : FreeSpec({
         harness.shown.last().screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 1
     }
 
+    "history restores the last catalog page even after a failed reload and a retry" {
+        val mobs = List(13) { mob("$it.yml", "Страж $it") }
+        val ids = mobs.map(BestiaryMob::id).toSet()
+        var future = CompletableFuture.completedFuture(ids)
+        val harness = harness({ mobs }, { future })
+        val player = paper.addPlayer("bestiary-back")
+        var returned = false
+        fun click(id: String) = harness.shown.last().screen.buttons.single { it.id.value == id }.onClick.handle(mockk())
+        harness.menus.open(player, "crypt.yml", "Крипта") { returned = true }
+        harness.scheduler.executeImmediate()
+        click("next")
+        val reopenPage = harness.shown.last().reopen!!
+        click("mob_12")
+        future = CompletableFuture.failedFuture(IllegalStateException("store unavailable"))
+        reopenPage()
+        harness.scheduler.executeImmediate()
+        future = CompletableFuture.completedFuture(ids)
+        click("retry")
+        harness.scheduler.executeImmediate()
+        harness.shown.last().screen.buttons.map { it.id.value } shouldBe listOf("mob_12", "previous", "next")
+        harness.shown.last().screen.exitButton!!.onClick.handle(mockk())
+        returned shouldBe true
+    }
+
     "dismissal fences a late progress reply" {
         val mob = mob("one.yml", "Страж")
         val future = CompletableFuture<Set<String>>()

@@ -26,9 +26,7 @@ import java.util.UUID
 internal class DungeonSaveMenus(
     private val dungeon: EMDungeonQol,
     private val crystals: (Player) -> String? = ::readDungeonCrystals,
-    private val readQuests: (Player) -> List<DungeonQuestInfo>? = {
-        readDungeonQuests(it, currentDungeonOnly = dungeon.panelView(it) != null)
-    },
+    private val readQuests: (Player, Boolean) -> List<DungeonQuestInfo>? = ::readDungeonQuests,
     private val changeTracking: (Player, UUID, Boolean) -> DungeonQuestTrackingChange = ::changeDungeonQuestTracking,
     private val abandonQuest: (Player, UUID) -> DungeonQuestAbandonChange = ::abandonDungeonQuest,
     private val classService: DungeonClassService = NativeDungeonClassService,
@@ -73,6 +71,7 @@ internal class DungeonSaveMenus(
         val continuation = dungeon.continuation(player)
         val state = when {
             visit.waiting -> text("panel.waiting", "<#d7b486>Сбор группы · готовьтесь к старту")
+            visit.starting -> text("panel.starting", "<#d7b486>Поход начинается…")
             visit.canResume -> text("panel.ongoing", "<#9bd48d>Прохождение идёт")
             else -> text("panel.finished", "<#e8dfd2>Прохождение остановлено · можно выйти")
         }
@@ -80,8 +79,15 @@ internal class DungeonSaveMenus(
             PaperDialogBody(text("panel.intro", "<#ffb277><name>", "name" to dungeonDisplayName(visit)), 468),
         )
         if (visit.instanced) body += PaperDialogBody(state, 468)
+        if (visit.instanced && visit.canResume && !visit.waiting && !visit.starting) {
+            visit.objective?.takeIf(String::isNotBlank)?.let { objective ->
+                body += PaperDialogBody(text("panel.objective", "<#f4bd6a>Цель <#e8dfd2>· <goal>",
+                    "goal" to Component.text(objective)), 468)
+            }
+        }
+        val matchExit = visit.instanced || dungeon.insideInstance(player)
         val stats = buildList {
-            visit.stats?.level?.takeIf { it > 0 }?.let { add(tableLabel("level", "Уровень") to Component.text(it)) }
+            visit.stats?.levelLabel?.let { add(tableLabel("level", "Уровень") to Component.text(it)) }
             visit.stats?.difficulty?.let { add(tableLabel("difficulty", "Сложность") to dungeonDifficulty(dungeon, it)) }
             visit.stats?.playerCount?.let { add(tableLabel("party", "Участники") to Component.text(it)) }
             if (classView.availability != DungeonClassAvailability.DISABLED) {
@@ -90,7 +96,7 @@ internal class DungeonSaveMenus(
             add(tableLabel("crystals", "Ваши кристаллы") to (crystals(player)?.let {
                 text("table.crystals-value", "<white>💎</white> <#c7a0e8><value>", "value" to Component.text(it))
             } ?: text("table.unavailable-value", "Сейчас недоступно")))
-            val quests = readQuests(player)
+            val quests = readQuests(player, true)
             add(tableLabel("my-quests", "Мои задания") to when {
                 quests == null -> text("table.loading-value", "Загружается…")
                 quests.isEmpty() -> text("table.no-quests", "Нет активных")
@@ -116,8 +122,11 @@ internal class DungeonSaveMenus(
         show(player, PaperDialogScreen(
             id = "dungeon.panel", title = text("panel.title", "<#ffb277>Панель данжа"), body = body,
             buttons = listOfNotNull(
-                action("quests", "quests.label", "<#c4a7e7>Задания ›", "quests.local-tooltip", "Принятые и доступные задания этого данжа") { quests(player) },
+                if (visit.waiting) action("start", "panel.start-label", "<#9bd48d>Начать поход", "panel.start-tooltip", "Запустить прохождение для собранной группы", close = true) {
+                    dungeon.panelAction(player, view, "start")
+                } else null,
                 if (dungeon.partiesAvailable()) partyButton(player) else null,
+                action("quests", "quests.label", "<#c4a7e7>Задания ›", "quests.local-tooltip", "Принятые и доступные задания этого данжа") { quests(player, here = true) },
                 shopButton(player),
                 view.saves?.let {
                     action("saves", "panel.saves-label", "<#c4a7e7>Сохранения ›", "panel.saves-tooltip", "Ваши ручные точки, автосохранения и место прошлого выхода") { open(player) }
@@ -127,9 +136,7 @@ internal class DungeonSaveMenus(
                         dungeon.travel(player, saves, "entry")
                     }
                 },
-                if (visit.waiting) action("start", "panel.start-label", "<#9bd48d>Начать поход", "panel.start-tooltip", "Запустить прохождение для собранной группы", close = true) {
-                    dungeon.panelAction(player, view, "start")
-                } else continuation?.let { departure ->
+                continuation?.takeUnless { visit.waiting || visit.starting }?.let { departure ->
                     action("resume", "panel.resume-label", "<#92bed8>К месту выхода ›", "panel.resume-tooltip", "Открыть личный портал к месту прошлого выхода из этого данжа", close = true) {
                         dungeon.travel(player, departure, "exit")
                     }
@@ -141,44 +148,37 @@ internal class DungeonSaveMenus(
                         bestiary(player, contentId, plainDungeonQuestText(visit.name ?: "Данж")) { panel(player) }
                     }
                 },
-                if (visit.instanced) action("quit", "panel.quit-label", "<#d7b486>Выйти из данжа", "panel.quit-tooltip", "Покинуть данж штатным способом", close = true) {
+                action("quit", "panel.quit-label", "<#d7b486>Выйти из данжа",
+                    if (matchExit) "panel.quit-tooltip" else "panel.quit-open-tooltip",
+                    if (matchExit) "Покинуть текущий поход" else "Вернуться на спавн", close = true) {
                     dungeon.panelAction(player, view, "quit")
-                } else null,
+                },
                 action("global", "adventure.global-label", "<#e5ba73>Главное меню ›", "adventure.global-tooltip", "Каталог данжей, навыки, классы, статистика и боссы") { main(player) },
             ),
             exitButton = if (MenuEscapeBehavior.goesBack(player)) back {} else close(), columns = 2,
         )) { panel(player) }
     }
 
-    internal fun quests(player: Player, requestedPage: Int = 0, feedback: Component? = null) {
-        val local = dungeon.panelView(player) != null
-        val entries = readQuests(player)
-        val offers = readOffers(player)
+    internal fun quests(player: Player, here: Boolean = dungeon.panelView(player) != null, requestedPage: Int = 0, feedback: Component? = null) {
+        val entries = readQuests(player, here)
+        // Offers arrive nearest first. Keep one destination for each available quest.
+        val offers = if (here && entries != null) readOffers(player)?.distinctBy(DungeonQuestOffer::id) else emptyList()
         val offersPerPage = 3
         val pageCount = maxOf(1, (entries.orEmpty().size + questsPerPage - 1) / questsPerPage,
             (offers.orEmpty().size + offersPerPage - 1) / offersPerPage)
         val page = requestedPage.coerceIn(0, pageCount - 1)
         val listed = entries.orEmpty().drop(page * questsPerPage).take(questsPerPage)
-        val body = mutableListOf(PaperDialogBody(if (local)
-            text("quests.local-intro", "<#f2eee8>Задания текущей локации. Связанные миры одного данжа показаны вместе.")
-            else text("quests.global-intro", "<#e8dfd2>Ваши принятые задания со всех данжей. Прогресс и отслеживание доступны и вне похода."), 468))
-        if (entries.isNullOrEmpty()) {
-            body += PaperDialogBody(if (entries == null) text("quests.unavailable", "<#d7b486>Данные заданий ещё загружаются. Попробуйте обновить страницу.")
-                else if (local) text("quests.local-empty", "<#f2eee8>Принятых заданий для этой локации пока нет.")
+        val body = mutableListOf<PaperDialogBody>()
+        val loading = entries == null || offers == null
+        if (loading) {
+            body += PaperDialogBody(questsLoading(), 468)
+        } else if (entries.isNullOrEmpty() && offers.isNullOrEmpty()) {
+            body += PaperDialogBody(if (here) text("quests.local-empty", "<#e8dfd2>Здесь пока нет заданий.")
                 else text("quests.global-empty", "<#e8dfd2>У вас пока нет принятых заданий."), 468)
-        } else if (listed.isNotEmpty()) {
-            val summary = Component.empty().children(listed.flatMapIndexed { index, quest ->
-                val row = questName(quest)
-                    .append(Component.newline()).append(questStatus(quest))
-                if (index == 0) listOf(row) else listOf(Component.newline(), row)
-            })
-            body += PaperDialogBody(summary, 468)
         }
-        if (offers != null && (offers.isEmpty() || page * offersPerPage < offers.size)) {
+        if (offers != null && page * offersPerPage < offers.size) {
             body += PaperDialogBody(text("quests.available-heading", "<#c4abff>Можно взять сейчас: <count>",
                 "count" to Component.text(offers.size)), 468)
-            if (offers.isEmpty()) body += PaperDialogBody(text("quests.no-offers",
-                "<#e8dfd2>Новых доступных заданий сейчас нет."), 468)
             offers.drop(page * offersPerPage).take(offersPerPage).forEach { offer ->
                 val location = offer.location
                 val destination = "${location.blockX}, ${location.blockY}, ${location.blockZ}"
@@ -199,34 +199,45 @@ internal class DungeonSaveMenus(
         }
         if (pageCount > 1) body += PaperDialogBody(text("quests.page", "<#f2eee8>Страница <current> из <total>",
             "current" to Component.text(page + 1), "total" to Component.text(pageCount)), 468)
-        feedback?.let { body += PaperDialogBody(plain(it), 468) }
+        feedback?.takeUnless { loading && it == questsLoading() }?.let { body += PaperDialogBody(plain(it), 468) }
+        fun scope(local: Boolean, label: Component, tooltip: Component): PaperDialogButton {
+            val selected = here == local
+            return pointButton(if (local) "scope_here" else "scope_all",
+                if (selected) text("quests.scope-selected", "<#9bd48d>✔ <label>", "label" to label)
+                else text("quests.scope-option", "<white>○ <label>", "label" to label),
+                tooltip) { quests(player, local, if (selected) page else 0) }
+        }
+        val scopes = listOf(
+            scope(true, text("quests.here", "Здесь"), text("quests.here-tooltip", "Принятые и доступные задания этой локации и связанных миров")),
+            scope(false, text("quests.all", "Все мои"), text("quests.all-tooltip", "Принятые задания из всех данжей")),
+        )
         val questButtons = listed.mapIndexed { index, quest ->
-            val label = questName(quest, navigation = true)
-            pointButton("quest_$index", label, text("quests.open-tooltip", "Открыть прогресс и управление заданием")) { quest(player, quest.id) }
+            val tooltip = Component.text(plainDungeonQuestText(quest.name))
+                .append(Component.newline()).append(questStatus(quest))
+            pointButton("quest_$index", questName(quest), tooltip) { quest(player, quest.id, here, page) }
         }
         show(player, PaperDialogScreen(
-            id = "dungeon.quests", title = if (local) text("quests.local-title", "<#c4a7e7>Задания здесь")
-                else text("quests.global-title", "<#c4a7e7>Мои задания"), body = body,
-            buttons = questButtons + listOfNotNull(
-                if (page > 0) action("previous", "quests.previous", "<#92bed8>‹ Предыдущая страница", "quests.previous-tooltip", "Показать предыдущее задание") { quests(player, page - 1) } else null,
-                if (page + 1 < pageCount) action("next", "quests.next", "<#92bed8>Следующая страница ›", "quests.next-tooltip", "Показать следующие задания") { quests(player, page + 1) } else null,
-                action("refresh", "quests.refresh", "<#92bed8>Обновить", "quests.refresh-tooltip", "Прочитать текущий прогресс из EliteMobs") { quests(player, page) },
+            id = "dungeon.quests", title = text("quests.title", "<#c4a7e7>Задания"), body = body,
+            buttons = scopes + questButtons + listOfNotNull(
+                if (page > 0) action("previous", "quests.previous", "<#92bed8>‹ Предыдущая страница", "quests.previous-tooltip", "Показать предыдущие задания") { quests(player, here, page - 1) } else null,
+                if (page + 1 < pageCount) action("next", "quests.next", "<#92bed8>Следующая страница ›", "quests.next-tooltip", "Показать следующие задания") { quests(player, here, page + 1) } else null,
+                if (loading) action("refresh", "quests.refresh", "<#92bed8>Обновить", "quests.refresh-tooltip", "Прочитать текущий прогресс из EliteMobs") { quests(player, here, page) } else null,
             ), exitButton = back { panel(player) }, columns = 2,
-        )) { quests(player, page) }
+        )) { quests(player, here, page) }
     }
 
-    private fun quest(player: Player, questId: UUID, feedback: Component? = null) {
-        val entry = readQuests(player)?.firstOrNull { it.id == questId } ?: run {
-            quests(player, feedback = text("quests.changed", "<#d7b486>Задание изменилось или было завершено. Список обновлён."))
+    private fun quest(player: Player, questId: UUID, here: Boolean, page: Int, feedback: Component? = null) {
+        val entries = readQuests(player, here)
+        val entry = entries?.firstOrNull { it.id == questId } ?: run {
+            quests(player, here, page, if (entries == null) null else questChanged())
             return
         }
         val body = mutableListOf(
             PaperDialogBody(plain(readableQuestText(TextUtils.legacy(entry.name))), 468),
             PaperDialogBody(questStatus(entry), 468),
         )
-        if (entry.complete) body += PaperDialogBody(text("quests.complete", "<#9bd48d>Цели выполнены — задание готово к сдаче."), 468)
-        if (entry.lines.isEmpty()) body += PaperDialogBody(text("quests.no-progress", "<#f2eee8>Текущих целей нет."), 468)
-        else {
+        if (entry.lines.isEmpty() && !entry.complete) body += PaperDialogBody(text("quests.no-progress", "<#f2eee8>Текущих целей нет."), 468)
+        if (entry.lines.isNotEmpty()) {
             val checklist = Component.empty().children(entry.lines.flatMapIndexed { index, goal ->
                 val row = dungeonQuestChecklistLine(goal, entry.lineStates.getOrElse(index) { DungeonQuestGoalState.ACTIVE })
                 if (index == 0) listOf(row) else listOf(Component.newline(), row)
@@ -245,24 +256,25 @@ internal class DungeonSaveMenus(
             ) {
                 val result = changeTracking(player, questId, !entry.tracked)
                 if (result == DungeonQuestTrackingChange.LOADING || result == DungeonQuestTrackingChange.MISSING) {
-                    quests(player, feedback = trackingMessage(result))
+                    quests(player, here, page, trackingMessage(result))
                 } else {
-                    quest(player, questId, trackingMessage(result))
+                    quest(player, questId, here, page, trackingMessage(result))
                 }
             })
             add(action("abandon", "quests.abandon", "<#ff6b61>Отказаться от задания", "quests.abandon-tooltip", "Открыть подтверждение отказа") {
-                confirmAbandon(player, questId)
+                confirmAbandon(player, questId, here, page)
             })
         }
         show(player, PaperDialogScreen(
             id = "dungeon.quest", title = text("quests.detail-title", "<#c4a7e7>Задание"), body = body,
-            buttons = buttons, exitButton = back { quests(player) }, columns = 2,
-        )) { quest(player, questId) }
+            buttons = buttons, exitButton = back { quests(player, here, page) }, columns = 2,
+        )) { quest(player, questId, here, page) }
     }
 
-    private fun confirmAbandon(player: Player, questId: UUID) {
-        val entry = readQuests(player)?.firstOrNull { it.id == questId } ?: run {
-            quests(player, feedback = text("quests.changed", "<#d7b486>Задание изменилось или было завершено. Список обновлён."))
+    private fun confirmAbandon(player: Player, questId: UUID, here: Boolean, page: Int) {
+        val entries = readQuests(player, here)
+        val entry = entries?.firstOrNull { it.id == questId } ?: run {
+            quests(player, here, page, if (entries == null) null else questChanged())
             return
         }
         show(player, PaperDialogScreen(
@@ -273,22 +285,23 @@ internal class DungeonSaveMenus(
             ),
             buttons = listOf(action("confirm_abandon", "quests.confirm-abandon", "<#ff6b61>Отказаться", "quests.confirm-abandon-tooltip", "Удалить принятое задание и его прогресс") {
                 when (val result = abandonQuest(player, questId)) {
-                    DungeonQuestAbandonChange.ABANDONED -> quests(player, feedback = abandonMessage(result))
-                    DungeonQuestAbandonChange.LOADING, DungeonQuestAbandonChange.MISSING -> quests(player, feedback = abandonMessage(result))
-                    DungeonQuestAbandonChange.FAILED -> quest(player, questId, abandonMessage(result))
+                    DungeonQuestAbandonChange.FAILED -> quest(player, questId, here, page, abandonMessage(result))
+                    else -> quests(player, here, page, abandonMessage(result))
                 }
             }),
-            exitButton = back { quest(player, questId) }, columns = 1,
-        )) { confirmAbandon(player, questId) }
+            exitButton = back { quest(player, questId, here, page) }, columns = 1,
+        )) { confirmAbandon(player, questId, here, page) }
     }
 
-    private fun questName(quest: DungeonQuestInfo, navigation: Boolean = false): Component {
-        val surface = if (navigation) "open" else "list-name"
-        val state = if (quest.tracked) "tracked" else "untracked"
-        val label = if (quest.tracked) "<#9bd48d>✔ <name>" else "<white>○ <name>"
-        return text("quests.$surface-$state", label + if (navigation) " <#c4a7e7>›" else "",
-            "name" to Component.text(plainDungeonQuestText(quest.name)))
+    private fun questName(quest: DungeonQuestInfo): Component {
+        val name = Component.text(compactDungeonQuestText(quest.name, if (quest.complete) 21 else 30))
+        val caption = if (quest.complete) text("quests.ready-label", "<name> <#9bd48d>· К сдаче", "name" to name) else name
+        return if (quest.tracked) text("quests.open-tracked", "<#9bd48d>✔ <name> <#c4a7e7>›", "name" to caption)
+        else text("quests.open-untracked", "<white>○ <name> <#c4a7e7>›", "name" to caption)
     }
+
+    private fun questsLoading() = text("quests.unavailable", "<#d7b486>Данные заданий ещё загружаются. Попробуйте обновить страницу.")
+    private fun questChanged() = text("quests.changed", "<#d7b486>Задание изменилось или было завершено. Список обновлён.")
 
     private fun questStatus(quest: DungeonQuestInfo): Component = when {
         quest.complete && quest.tracked -> text("quests.status-complete-tracked", "<#9bd48d>Готово к сдаче · <#9bd48d>Отслеживается")
@@ -300,16 +313,16 @@ internal class DungeonSaveMenus(
     private fun trackingMessage(result: DungeonQuestTrackingChange): Component = when (result) {
         DungeonQuestTrackingChange.TRACKED -> text("quests.tracking-changed", "<#9bd48d>✔ Теперь отслеживается это задание.")
         DungeonQuestTrackingChange.UNTRACKED -> text("quests.tracking-stopped", "<#f2eee8>Отслеживание выключено.")
-        DungeonQuestTrackingChange.LOADING -> text("quests.unavailable", "<#d7b486>Данные заданий ещё загружаются. Попробуйте обновить страницу.")
-        DungeonQuestTrackingChange.MISSING -> text("quests.changed", "<#d7b486>Задание изменилось или было завершено. Список обновлён.")
+        DungeonQuestTrackingChange.LOADING -> questsLoading()
+        DungeonQuestTrackingChange.MISSING -> questChanged()
         DungeonQuestTrackingChange.UNTRACKABLE -> text("quests.not-trackable", "<#d7b486>Это задание нельзя выбрать для отслеживания.")
         DungeonQuestTrackingChange.FAILED -> text("quests.tracking-failed", "<#d7b486>Не удалось изменить отслеживание. Попробуйте ещё раз.")
     }
 
     private fun abandonMessage(result: DungeonQuestAbandonChange): Component = when (result) {
         DungeonQuestAbandonChange.ABANDONED -> text("quests.abandon-success", "<#9bd48d>✔ Вы отказались от задания.")
-        DungeonQuestAbandonChange.LOADING -> text("quests.unavailable", "<#d7b486>Данные заданий ещё загружаются. Попробуйте обновить страницу.")
-        DungeonQuestAbandonChange.MISSING -> text("quests.changed", "<#d7b486>Задание изменилось или было завершено. Список обновлён.")
+        DungeonQuestAbandonChange.LOADING -> questsLoading()
+        DungeonQuestAbandonChange.MISSING -> questChanged()
         DungeonQuestAbandonChange.FAILED -> text("quests.abandon-failed", "<#d7b486>Не удалось отказаться от задания. Оно осталось в списке.")
     }
 
@@ -318,8 +331,9 @@ internal class DungeonSaveMenus(
             val panel = dungeon.panelView(player)
             if (panel == null) unavailable(player) else {
                 show(player, PaperDialogScreen(id = "dungeon.saves.unavailable", title = text("saves.dialog.title", "<#c4a7e7>Сохранения"),
-                    body = listOf(PaperDialogBody(availability(dungeon.saveBlockReason(player, null)), 468)),
-                    buttons = listOf(autosaveSettingsButton(player), guide(player) { open(player) }), exitButton = back { panel(player) })) { open(player) }
+                    body = listOfNotNull(PaperDialogBody(availability(dungeon.saveBlockReason(player, null)), 468),
+                        feedback?.let { PaperDialogBody(it, 468) }),
+                    buttons = listOf(autosaveSettingsButton(player), guide(player) { open(player, it) }), exitButton = back { panel(player) })) { open(player) }
             }
             return
         }
@@ -358,10 +372,10 @@ internal class DungeonSaveMenus(
 
     internal fun classes(player: Player, feedback: Component? = null) {
         val view = classService.view(player)
-        val body = mutableListOf(PaperDialogBody(text(
-            "classes.body",
-            "<#e8dfd2>Сначала выберите базовый класс. Внутри вы увидите кнопку выбора и следующие ступени его развития.",
-        ), 468))
+        val firstClass = view.forms["adventurer"]?.takeIf {
+            view.availability == DungeonClassAvailability.READY && view.forms.values.none(DungeonClassForm::unlocked)
+        }
+        val body = mutableListOf<PaperDialogBody>()
         feedback?.let { body += PaperDialogBody(plain(it), 468) }
         when (view.availability) {
             DungeonClassAvailability.DISABLED -> body += PaperDialogBody(text(
@@ -382,7 +396,12 @@ internal class DungeonSaveMenus(
                     rows.add(1, text("classes.level-label", "<#e8dfd2>Уровень") to Component.text("${it.level} / ${it.cap}"))
                     rows.add(2, text("classes.path-label", "<#e8dfd2>Ветка") to Component.text(it.path.joinToString(" › ")))
                 }
-                body += classTable(rows, DialogTables.Frame.ARTIFACT)
+                if (firstClass == null) {
+                    body += PaperDialogBody(text("classes.body", "<#e8dfd2>Выберите ветку, чтобы посмотреть требования и способности."), 468)
+                    body += classTable(rows, DialogTables.Frame.ARTIFACT)
+                } else body += PaperDialogBody(text("classes.first-trainer",
+                    "<#e8dfd2>Чтобы открыть класс «<name>», пройдите испытание у наставника.<newline><#ffb277>Роуэн <#92bed8>· Гильдия · 301, 91, 217",
+                    "name" to Component.text(firstClass.name)), 468)
                 if (active != null) body += passivesTable(active)
             }
         }
@@ -407,6 +426,12 @@ internal class DungeonSaveMenus(
                     width = 230,
                     onClick = { classDetail(player, root.id) },
                 ))
+            }
+            if (firstClass != null) {
+                if (!view.canChange || dungeon.insideInstance(player)) add(guide(player) { classes(player, it) })
+                else if (player.world.name != "em_adventurers_guild") add(action(
+                    "guild", "classes.guild-label", "<#92bed8>В Гильдию", "classes.guild-tooltip", "Перейти в Гильдию к наставникам классов", close = true,
+                ) { dungeon.action(player, "tp") })
             }
             view.activeForm?.let {
                 if (view.canChange) add(action(
@@ -663,12 +688,13 @@ internal class DungeonSaveMenus(
                         if (seconds == interval) "<#9bd48d>✔ <value>" else "<white>○ <value>", "value" to autosaveIntervalLabel(interval)),
                     tooltip = text("saves.settings.option-tooltip", "Применить только к вашим автоматическим точкам"), width = 230,
                     onClick = {
-                        if (dungeon.autosaveSeconds(player) != interval) {
+                        if (dungeon.autosaveSeconds(player) == interval) autosaveSettings(player)
+                        else {
                             val result = dungeon.setAutosaveSeconds(player, interval)
                             autosaveSettings(player, result.message.takeUnless { result.success })
                         }
                     })
-            } else listOf(guide(player) { autosaveSettings(player) }),
+            } else listOf(guide(player) { autosaveSettings(player, it) }),
             exitButton = back { open(player) }, columns = 2,
         )) { autosaveSettings(player) }
     }
@@ -726,6 +752,7 @@ internal class DungeonSaveMenus(
         SkillXpBoostResult.CHANGED -> text("boosts.result.changed", "<#d7b486>Предложение изменилось. Выберите его заново.")
         SkillXpBoostResult.PAYMENT_FAILED -> text("boosts.result.payment-failed", "<#d7b486>Не удалось списать кристаллы. Покупка отменена.")
         SkillXpBoostResult.GRANT_FAILED -> text("boosts.result.grant-failed", "<#d7b486>Не удалось включить бонус. Кристаллы возвращены.")
+        SkillXpBoostResult.REFUND_FAILED -> text("boosts.result.refund-failed", "<#ff6b61>Бонус не включён. Возврат кристаллов не подтверждён.<newline><#e8dfd2>Не повторяйте покупку. Обратитесь к администрации.")
     }
 
     internal fun party(player: Player, feedback: Component? = null) {
@@ -746,7 +773,7 @@ internal class DungeonSaveMenus(
         feedback?.let { body += PaperDialogBody(plain(it), 468) }
         val inputs = if (view.available && view.inParty && view.invitableNames.isNotEmpty())
             listOf(PaperDialogTextInput(partyPlayerInput, text("party.player-input", "<#e8dfd2>Ник игрока"), maxLength = 16)) else emptyList()
-        val buttons = if (!view.available) listOf(guide(player) { party(player) }) else buildList {
+        val buttons = if (!view.available) listOf(guide(player) { party(player, it) }) else buildList {
             if (!view.inParty) {
                 add(action("create_party", "party.create-label", "<#9bd48d>Создать группу", "party.create-tooltip", "Создать новую группу EliteMobs") {
                     party(player, partyResult(dungeon.parties.create(player)))
@@ -806,10 +833,10 @@ internal class DungeonSaveMenus(
         text("saves.dialog.unavailable", "<#d7b486>Сохраниться здесь нельзя<newline><reason>", "reason" to it)
     } ?: text("saves.dialog.ready", "<#9bd48d>✔ Здесь можно сохраниться")
 
-    private fun guide(player: Player, returnTo: () -> Unit) = action("guide", "panel.guide-label", "<#86dcf1>Гайд ›", "panel.guide-tooltip", "Правила и советы по прохождению данжей") {
+    private fun guide(player: Player, returnTo: (Component?) -> Unit) = action("guide", "panel.guide-label", "<white>Гайд ›", "panel.guide-tooltip", "Правила и советы по прохождению данжей") {
         val opened = Bukkit.getServicesManager().load(ArcDungeonNavigation::class.java)
-            ?.openGuide(player, Runnable { returnTo() }) == true
-        if (!opened) player.sendMessage(text("panel.guide-unavailable", "<#d7b486>Гайд сейчас недоступен. Попробуйте позже."))
+            ?.openGuide(player, Runnable { returnTo(null) }) == true
+        if (!opened) returnTo(text("panel.guide-unavailable", "<#d7b486>Гайд сейчас недоступен. Попробуйте позже."))
     }
 
     private fun close() = action("close", "saves.dialog.close-label", "<#e8dfd2>Закрыть", "saves.dialog.close-tooltip", "Вернуться в игру", close = true) { }.copy(width = 200)

@@ -45,13 +45,14 @@ internal class DungeonScoreboard(
                 add(line(if (visit.instanced) "instanced" else "open", if (visit.instanced) "<#aaa49a>Отдельное прохождение" else "<#aaa49a>Открытый данж"))
                 add(when {
                     visit.waiting -> line("waiting", "<#f4bd6a>Сбор группы")
+                    visit.starting -> line("starting", "<#f4bd6a>Поход начинается…")
                     visit.canResume -> line("ongoing", "<#9bd48d>Прохождение идёт")
                     else -> line("finished", "<#aaa49a>Поход окончен")
                 })
                 if (!view.participant) add(line("observer", "<#ffb277>Наблюдение <#aaa49a>· <#e8dfd2>вы вне состава"))
             }
             val stats = buildList {
-                visit.stats?.level?.takeIf { it > 0 }?.let { add(line("level", "<#f4bd6a>| <#e8dfd2>Уровень: <#f4bd6a><value>", "value" to Component.text(it))) }
+                visit.stats?.levelLabel?.let { add(line("level", "<#f4bd6a>| <#e8dfd2>Уровень: <#f4bd6a><value>", "value" to Component.text(it))) }
                 visit.stats?.difficulty?.let { add(line("difficulty", "<#f4bd6a>| <#e8dfd2>Сложность: <#f4bd6a><value>", "value" to dungeonDifficulty(dungeon, it))) }
                 visit.stats?.playerCount?.let { add(line("party", "<#f4bd6a>| <#e8dfd2>Участников: <#9bd48d><value>", "value" to Component.text(it))) }
                 combatClass(player)?.let {
@@ -255,10 +256,17 @@ private fun renderLegacyGlyphs(glyphs: List<LegacyGlyph>): String = buildString 
 }
 
 internal fun dungeonDisplayName(visit: DungeonVisit): Component =
-    LegacyComponentSerializer.legacyAmpersand().deserialize((visit.name ?: "Данж").replace('§', '&'))
+    Component.text(dungeonName(visit.contentId, visit.name))
         .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false)
 
-internal fun dungeonDifficulty(dungeon: EMDungeonQol, value: String): Component = dungeon.text(
-    "panel.difficulties.${value.lowercase().replace(Regex("[^a-z0-9_-]"), "")}",
-    when (value.lowercase()) { "normal" -> "Обычная"; "hard" -> "Сложная"; "mythic" -> "Мифическая"; else -> value },
-)
+internal fun dungeonDifficulty(dungeon: EMDungeonQol, value: String): Component {
+    val label = dungeonDifficultyLabel(null, null, value)
+    val key = when (label) {
+        "Обычная" -> "normal"
+        "Сложная" -> "hard"
+        "Мифическая" -> "mythic"
+        // Never feed an EliteMobs legacy label into a MiniMessage template or a config path.
+        else -> return Component.text(label)
+    }
+    return dungeon.text("panel.difficulties.$key", label)
+}

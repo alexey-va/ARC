@@ -1,6 +1,10 @@
 package ru.arc.hooks.elitemobs
 
 import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfig
+import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfigFields
+import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfigFields.ContentType
+import com.magmaguy.elitemobs.config.custombosses.CustomBossesConfig
+import com.magmaguy.elitemobs.instanced.dungeons.DungeonKillTargetObjective
 import com.magmaguy.elitemobs.instanced.dungeons.DungeonInstance
 import com.magmaguy.elitemobs.instanced.dungeons.DynamicDungeonInstance
 import com.magmaguy.elitemobs.utils.ConfigurationLocation
@@ -25,13 +29,20 @@ internal data class DungeonVisit(
     val contentId: String? = null,
     val lore: List<String> = emptyList(),
     val permission: String? = null,
+    val objective: String? = null,
+    val starting: Boolean = false,
 )
 
 internal data class DungeonVisitStats(
     val playerCount: Int? = null,
     val difficulty: String? = null,
     val level: Int? = null,
-)
+    val levelRange: IntRange? = null,
+) {
+    val levelLabel: String?
+        get() = levelRange?.let { if (it.first == it.last) it.first.toString() else "${it.first}–${it.last}" }
+            ?: level?.takeIf { it > 0 }?.toString()
+}
 
 internal data class NativeWormholeVolume(val location: Location, val radiusSquared: Double)
 
@@ -39,10 +50,12 @@ internal data class NativeWormholeVolume(val location: Location, val radiusSquar
 internal fun nativeDungeonSkillArea(player: Player): Boolean {
     val instance = DungeonInstance.getDungeonInstances().firstOrNull { it.world == player.world }
     if (instance != null) return !instance.isCancelled && instance.state.name == "ONGOING" && player in instance.players
-    return ContentPackagesConfig.getDungeonPackages().values.any {
-        it.worldName == player.world.name && it.contentType.name == "OPEN_DUNGEON"
-    }
+    return openDungeonPackage(ContentPackagesConfig.getDungeonPackages().values, player.world.name) != null
 }
+
+// The dynamic template and a still accessible open map can share a world name.
+internal fun openDungeonPackage(packages: Collection<ContentPackagesConfigFields>, worldName: String) =
+    packages.firstOrNull { it.worldName == worldName && it.contentType == ContentType.OPEN_DUNGEON }
 
 private val ENTRY_OFFSETS = buildList {
     for (x in -8..8) for (z in -8..8) for (y in -4..4) add(Triple(x, y, z))
@@ -59,28 +72,35 @@ internal class NativeDungeonVisits(
     fun resolve(world: World): DungeonVisit? {
         val instance = DungeonInstance.getDungeonInstances().firstOrNull { it.world == world }
         if (instance != null) {
+            val fields = instance.contentPackagesConfigFields
             val state = instance.state.name
+            val starting = state == "STARTING" && !instance.isCancelled
+            val ongoing = state == "ONGOING" && !instance.isCancelled
             // Same conversion as DynamicDungeonInstance.generate: blueprint coordinates,
             // rebound to this exact clone. Never use the blueprint world as the target.
             val entry = runCatching {
-                ConfigurationLocation.serialize(instance.contentPackagesConfigFields.startLocationString)?.clone()?.also { it.world = world }
+                ConfigurationLocation.serialize(fields.startLocationString)?.clone()?.also { it.world = world }
             }.getOrNull()
             return DungeonVisit(runs.getOrPut(instance) { UUID.randomUUID().toString() },
                 waiting = state == "WAITING" && !instance.isCancelled,
-                canResume = state == "ONGOING" && !instance.isCancelled,
+                canResume = ongoing,
                 entry = cachedEntry(entry, world),
                 members = instance.players.map { it.uniqueId }.toSet(), instanced = true,
-                name = instance.contentPackagesConfigFields.name,
-                contentId = instance.contentPackagesConfigFields.filename.removeSuffix(".yml"),
-                lore = instance.contentPackagesConfigFields.customInfo.orEmpty(),
-                stats = nativeDungeonStats(instance))
+                name = dungeonName(fields.filename, fields.name),
+                contentId = fields.filename.removeSuffix(".yml"),
+                lore = fields.dungeonLore(),
+                stats = nativeDungeonStats(instance),
+                objective = if (starting || ongoing) NativeDungeonObjectives.current(instance) else null,
+                starting = starting)
         }
-        val fields = ContentPackagesConfig.getDungeonPackages().values.firstOrNull { it.worldName == world.name } ?: return null
-        return if (fields.contentType.name == "OPEN_DUNGEON") {
-            DungeonVisit("open", entry = cachedEntry(fields.teleportLocation, world),
-                name = fields.name, contentId = fields.filename.removeSuffix(".yml"), lore = fields.customInfo.orEmpty(),
-                stats = DungeonVisitStats(level = fields.contentLevel), permission = fields.permission)
-        } else null
+        val fields = openDungeonPackage(ContentPackagesConfig.getDungeonPackages().values, world.name) ?: return null
+        return DungeonVisit("open", entry = cachedEntry(fields.teleportLocation, world),
+            name = dungeonName(fields.filename, fields.name), contentId = fields.filename.removeSuffix(".yml"),
+            lore = fields.dungeonLore(), permission = fields.permission,
+            stats = DungeonVisitStats(
+                level = fields.contentLevel.takeIf { it > 0 },
+                levelRange = dungeonCard(fields.filename)?.levels,
+            ))
     }
 
     private fun cachedEntry(authored: Location?, world: World): Location? {
@@ -95,15 +115,55 @@ internal class NativeDungeonVisits(
 
 }
 
+private fun ContentPackagesConfigFields.dungeonLore(): List<String> =
+    dungeonCard(filename)?.let { listOf(it.goal) } ?: customInfo.orEmpty()
+
 internal fun nativeDungeonStats(instance: DungeonInstance): DungeonVisitStats {
     val fields = instance.contentPackagesConfigFields
-    val id = instance.difficultyID?.takeIf { it.isNotBlank() }
-    val difficulty = fields.difficulties.orEmpty().firstOrNull { it["id"]?.toString() == id }
-        ?.get("name")?.toString()?.takeIf { it.isNotBlank() }
-        ?: id?.takeUnless { it.toIntOrNull() != null }
-    // levelSync caps equipment and can include a difficulty offset; it is not the dungeon level.
-    val level = if (instance is DynamicDungeonInstance) instance.selectedLevel else fields.contentLevel
+    val id = instance.difficultyID?.trim()?.takeIf(String::isNotBlank)
+    val difficulty = id?.let { selected ->
+        val raw = fields.difficulties.orEmpty().firstOrNull { it["id"]?.toString()?.trim() == selected }
+        dungeonDifficultyLabel(fields.filename, selected, raw?.get("name")?.toString() ?: selected)
+            .takeIf { it.isNotBlank() && it.toIntOrNull() == null }
+    }
+    // levelSync caps equipment; the party fights at the selected or authored combat level.
+    val level = if (instance is DynamicDungeonInstance) instance.selectedLevel
+        else dungeonCard(fields.filename)?.levels?.first ?: fields.contentLevel
     return DungeonVisitStats(instance.players.size, difficulty, level.takeIf { it > 0 })
+}
+
+/** Only the package-private snapshot exposes live completion in EliteMobs 10.9.8–10.9.17. */
+internal object NativeDungeonObjectives {
+    private val snapshot = runCatching {
+        DungeonInstance::class.java.getDeclaredMethod("objectiveSnapshot").apply { isAccessible = true }
+    }.getOrNull()
+
+    fun current(instance: DungeonInstance): String? {
+        val id = instance.contentPackagesConfigFields.filename
+        val fallback = dungeonCard(id)?.goal
+        return runCatching {
+            val objectives = snapshot?.invoke(instance) as? List<*> ?: return fallback
+            dungeonObjectiveText(id, objectives.filterIsInstance<DungeonKillTargetObjective>())
+        }.getOrDefault(fallback)
+    }
+}
+
+private val targetLevel = Regex("""\$\w*[Ll]evel""")
+
+internal fun dungeonObjectiveText(contentId: String, objectives: List<DungeonKillTargetObjective>): String? {
+    val pending = objectives.filterNot { it.isCompleted }
+    if (pending.isEmpty()) return null
+    val goal = dungeonCard(contentId)?.goal
+    if (objectives.size == 1 && goal != null) return goal
+    val last = pending.singleOrNull()
+    if (last != null) {
+        val raw = CustomBossesConfig.getCustomBosses()[last.bossFilename]?.name
+        val name = raw?.let { plainDungeonText(it.replace(targetLevel, "")) }
+        if (name != null && name.any { it in 'А'..'я' || it == 'Ё' || it == 'ё' } && '<' !in name && '$' !in name) {
+            return if (last.targetAmount > 1) "$name · ${last.currentAmount} / ${last.targetAmount}" else name
+        }
+    }
+    return goal?.let { "${it.removeSuffix(".")} · ${objectives.size - pending.size} / ${objectives.size}" }
 }
 
 internal fun normalizeDungeonEntry(

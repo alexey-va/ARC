@@ -14,8 +14,11 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Material
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import org.bukkit.configuration.file.YamlConfiguration
+import ru.arc.dungeons.menu.DungeonsMenus
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -48,6 +51,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         }
         val data = mockk<DungeonAdventureService>(relaxed = true)
         every { data.catalog(player) } returns entries
+        every { data.combatLevel(player) } returns 40
         every { data.stats(player) } returns listOf(DungeonAdventureValue("combatLevel", "40"), DungeonAdventureValue("score", "1234"), DungeonAdventureValue("activeQuests", "2"))
         every { data.skills(player) } returns listOf("Мечи", "Топоры", "Луки", "Арбалеты", "Трезубцы", "Мотыги", "Броня", "Булавы", "Копья", "Посохи", "Жезлы")
             .mapIndexed { index, name -> DungeonSkillInfo("SKILL_$index", name, 40, 1250, 4000, 0.3125) }
@@ -67,17 +71,64 @@ class DungeonAdventureMenusTest : FreeSpec({
         menus.main(player)
         screens.last().id shouldBe "dungeon.main"
         val main = screens.last()
-        main.buttons.filter { it.id.value in setOf("catalog", "party", "current") }.forEach { button ->
-            button.closeDialogBeforeAction shouldBe false
-            plain.serialize(button.tooltip).isNotBlank() shouldBe true
-            button.onClick.handle(mockk(relaxUnitFun = true))
-            screens.last().id shouldBe "dungeon.main"
-        }
+        main.buttons.none { it.id.value in setOf("catalog", "party", "current", "share") } shouldBe true
+        main.body.any { plain.serialize(it.text).contains("Гильдия") } shouldBe true
+        menus.catalog(player)
+        screens.last().inputs.isEmpty() shouldBe true
+        screens.last().buttons.map { it.id.value } shouldBe listOf("travel")
         main.buttons.single { it.id.value == "stats" }.onClick.handle(mockk())
         screens.last().id shouldBe "dungeon.statistics"
         main.buttons.single { it.id.value == "gear" }.onClick.handle(mockk())
         screens.last().id shouldBe "dungeon.gear"
         verify(exactly = 0) { data.enter(any(), any(), any(), any()) }
+    }
+
+    "newcomers see Primis only when available and guide failure keeps the menu open" {
+        val player = paper.addPlayer("newcomer")
+        val primis = entry(1, name = "Примис").copy(id = "primis_adventure.yml", level = 1, lowestLevel = 1, highestLevel = 20)
+        val (menus, data, screens) = fixture(player, listOf(primis))
+        val plain = PlainTextComponentSerializer.plainText()
+        every { data.stats(player) } returns listOf(DungeonAdventureValue("dungeons", "0"))
+        menus.main(player)
+        val main = screens.last()
+        main.columns shouldBe 3
+        main.buttons.size shouldBe 12
+        main.buttons.all { it.width == 156 } shouldBe true
+        main.body.any { plain.serialize(it.text).contains("выберите Примис") } shouldBe true
+        main.buttons.single { it.id.value == "guide" }.onClick.handle(mockk())
+        screens.last().id shouldBe "dungeon.main"
+        plain.serialize(screens.last().body.last().text) shouldBe "Сейчас недоступно"
+        every { data.catalog(player) } returns listOf(primis.copy(permissionGranted = false))
+        menus.main(player)
+        screens.last().body.size shouldBe 1
+        every { data.catalog(player) } returns listOf(primis)
+        every { data.stats(player) } returns listOf(DungeonAdventureValue("dungeons", "1"))
+        menus.main(player)
+        screens.last().body.size shouldBe 1
+    }
+
+    "sharing belongs to gear and a stale button cannot send a different item" {
+        val player = paper.addPlayer("collector")
+        val (menus, data, screens) = fixture(player, emptyList())
+        every { data.gear(player) } returns null
+        val item = ItemStack.of(Material.DIAMOND_SWORD)
+        item.editMeta {
+            it.displayName(Component.text("Клинок"))
+            it.lore(listOf(Component.text("Сталь")))
+        }
+        player.inventory.setItemInMainHand(item)
+        menus.gear(player)
+        screens.last().buttons.none { it.id.value == "share" } shouldBe true
+        player.addAttachment(paper.createSimplePlugin("SharePermission"), "elitemobs.shareitem", true)
+        menus.main(player)
+        screens.last().buttons.none { it.id.value == "share" } shouldBe true
+        menus.gear(player)
+        val share = screens.last().buttons.single { it.id.value == "share" }
+        player.inventory.setItemInMainHand(ItemStack.of(Material.STONE))
+        share.onClick.handle(mockk())
+        screens.last().id shouldBe "dungeon.gear"
+        screens.last().buttons.none { it.id.value == "share" } shouldBe true
+        PlainTextComponentSerializer.plainText().serialize(screens.last().body.last().text).contains("основную руку") shouldBe true
     }
 
     "native spawn travel rechecks its configured destination when the button is pressed" {
@@ -117,10 +168,12 @@ class DungeonAdventureMenusTest : FreeSpec({
         every { input.text(any()) } returns "Пещера"
         screens.last().buttons.single { it.id.value == "search" }.onClick.handle(input)
         screens.last().inputs.single().initial shouldBe "Пещера"
+        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 9
+        screens.last().buttons.size % 2 shouldBe 0
         screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
         screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
-        screens.last().buttons.map { it.id.value }.takeLast(3) shouldBe listOf("refresh", "previous", "next")
-        screens.last().buttons.count { it.id.value == "refresh" } shouldBe 1
+        screens.last().buttons.map { it.id.value }.takeLast(2) shouldBe listOf("previous", "next")
+        screens.last().buttons.none { it.id.value == "refresh" } shouldBe true
         val beforeDetail = screens.last().buttons.filter { it.id.value.startsWith("dungeon_") }.map { it.label }
         screens.last().buttons.first { it.id.value.startsWith("dungeon_") }.onClick.handle(input)
         screens.last().id shouldBe "dungeon.catalog.detail"
@@ -132,7 +185,89 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().buttons.single { it.id.value == "search" }.onClick.handle(input)
         screens.last().buttons.none { it.id.value.startsWith("dungeon_") } shouldBe true
         screens.last().inputs.single().initial shouldBe "нет такого данжа"
-        screens.last().buttons.map { it.id.value } shouldBe listOf("filter_all", "filter_open", "filter_instanced", "search")
+        screens.last().buttons.map { it.id.value } shouldBe listOf("filter_open", "filter_instanced", "filter_level", "search", "reset_search")
+        screens.last().buttons.single { it.id.value == "reset_search" }.onClick.handle(input)
+        screens.last().inputs.single().initial shouldBe ""
+        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 10
+        screens.last().buttons.none { it.id.value == "reset_search" } shouldBe true
+    }
+
+    "type and level toggles preserve recommendation order and can be reset independently of search" {
+        val player = paper.addPlayer("level-search")
+        val dynamic = entry(8, "DYNAMIC_DUNGEON", "Шахты").copy(dynamic = true, lowestLevel = 5, highestLevel = 200, availableLevels = listOf(35, 40, 45))
+        val open = entry(4, name = "Оазис").copy(highestLevel = 55)
+        val (menus, _, screens) = fixture(player, listOf(open, dynamic, entry(10), dynamic.copy(id = "closed", availableLevels = emptyList())))
+        val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        val plain = PlainTextComponentSerializer.plainText()
+        fun click(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(input)
+        fun cards() = screens.last().buttons.filter { it.id.value.startsWith("dungeon_") }
+        every { input.text(any()) } returns ""
+        menus.catalog(player)
+        click("filter_level")
+        cards().map { plain.serialize(it.label) } shouldBe listOf("Оазис · ур. 20 ›", "Шахты · ур. 40 ›")
+        plain.serialize(cards().first().tooltip).contains("20–55") shouldBe true
+        plain.serialize(cards().last().tooltip).contains("35–45") shouldBe true
+        click("filter_instanced")
+        plain.serialize(cards().single().label) shouldBe "Шахты · ур. 40 ›"
+        every { input.text(any()) } returns "оазис"
+        click("search")
+        cards().isEmpty() shouldBe true
+        click("reset_search")
+        plain.serialize(cards().single().label) shouldBe "Шахты · ур. 40 ›"
+        click("search")
+        click("filter_all")
+        screens.last().inputs.single().initial shouldBe ""
+        cards().size shouldBe 4
+        every { input.text(any()) } returns ""
+        click("filter_open")
+        cards().size shouldBe 2
+        click("filter_open")
+        cards().size shouldBe 4
+    }
+
+    "the first and fourth pages of 36 separate trips pair arrows and wrap without a refresh button" {
+        val player = paper.addPlayer("paginator")
+        val (menus, _, screens) = fixture(player, (1..36).map { entry(it, "INSTANCED_DUNGEON") } + entry(37))
+        val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        every { input.text(any()) } returns ""
+        val plain = PlainTextComponentSerializer.plainText()
+        fun click(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(input)
+        fun checkPage(page: Int, count: Int) {
+            val screen = screens.last()
+            screen.buttons.count { it.id.value.startsWith("dungeon_") } shouldBe count
+            screen.buttons.size % screen.columns shouldBe 0
+            screen.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
+            screen.buttons.takeLast(2).all { plain.serialize(it.tooltip).contains("страницу") } shouldBe true
+            screen.buttons.none { it.id.value == "refresh" } shouldBe true
+            plain.serialize(screen.body.single().text) shouldBe "Ваш боевой уровень 40   ·   Найдено 36   ·   Страница $page / 4"
+        }
+        menus.catalog(player)
+        click("filter_instanced")
+        checkPage(1, 10)
+        click("previous")
+        checkPage(4, 6)
+        click("next")
+        checkPage(1, 10)
+    }
+
+    "the odd final row of 53 dungeons has one previous action and a distinct back footer" {
+        val player = paper.addPlayer("last-page")
+        val (menus, _, screens) = fixture(player, (1..53).map { entry(it) })
+        val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        every { input.text(any()) } returns ""
+        val plain = PlainTextComponentSerializer.plainText()
+        menus.catalog(player)
+        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
+        val last = screens.last()
+        last.buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 3
+        last.buttons.takeLast(2).map { it.id.value } shouldBe listOf("dungeon_2", "previous")
+        plain.serialize(last.buttons.last().label) shouldBe "‹ Предыдущая страница"
+        plain.serialize(last.exitButton!!.label) shouldBe "‹ Назад"
+        last.buttons.last().onClick.handle(input)
+        plain.serialize(screens.last().body.single().text).endsWith("Страница 5 / 6") shouldBe true
+        screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
+        screens.last().exitButton!!.onClick.handle(input)
+        screens.last().id shouldBe "dungeon.main"
     }
 
     "instance panel isolates its final global button and returns to the context without closing" {
@@ -175,10 +310,8 @@ class DungeonAdventureMenusTest : FreeSpec({
         val menus = DungeonSaveMenus(dungeon, adventure = data) { _, screen, _ -> screens += screen }
         menus.catalog(player)
         screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(mockk(relaxUnitFun = true))
-        screens.last().buttons.single { it.id.value == "enter_0" }.also {
-            it.closeDialogBeforeAction shouldBe false
-            it.onClick.handle(mockk(relaxUnitFun = true))
-        }
+        screens.last().buttons.map { it.id.value } shouldBe listOf("bestiary")
+        PlainTextComponentSerializer.plainText().serialize(screens.last().body.last().text).contains("Сначала завершите") shouldBe true
         verify(exactly = 0) { data.enter(any(), any(), any(), any()) }
         menus.travelMenu(player)
         screens.last().buttons.single { it.id.value == "spawn" }.onClick.handle(mockk())
@@ -219,18 +352,72 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().buttons.count { it.id.value.startsWith("progression_") } shouldBe 5
     }
 
+    "single native level is shown as text and passed directly while missing levels cannot start a trip" {
+        val player = paper.addPlayer("single-level")
+        val dungeon = entry(1, "DYNAMIC_DUNGEON").copy(dynamic = true, highestLevel = 200, availableLevels = listOf(5),
+            difficulties = listOf(DungeonDifficultyInfo("normal", "Обычная", null, "+5")))
+        val (menus, data, screens) = fixture(player, listOf(dungeon))
+        every { data.enter(player, dungeon.id, "normal", 5) } returns DungeonAdventureActionResult.REQUESTED
+        val click = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        val plain = PlainTextComponentSerializer.plainText()
+        menus.catalog(player)
+        screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(click)
+        screens.last().numberInputs.isEmpty() shouldBe true
+        plain.serialize(screens.last().body.first().text).contains("Уровень похода") shouldBe true
+        val enter = screens.last().buttons.single { it.id.value == "enter_0" }
+        plain.serialize(enter.tooltip) shouldBe "Снаряжение до ур. 10"
+        enter.closeDialogBeforeAction shouldBe false
+        io.mockk.mockkObject(DungeonsMenus) {
+            every { DungeonsMenus.closeDialog(player) } returns Unit
+            enter.onClick.handle(click)
+            verify(exactly = 1) { DungeonsMenus.closeDialog(player) }
+        }
+        verify(exactly = 1) { data.enter(player, dungeon.id, "normal", 5) }
+        verify(exactly = 0) { click.number(any()) }
+        every { data.catalog(player) } returns listOf(dungeon.copy(level = 0, availableLevels = emptyList()))
+        menus.catalog(player)
+        val card = screens.last().buttons.single { it.id.value == "dungeon_0" }
+        plain.serialize(card.label) shouldBe "Пещера 1 ›"
+        card.onClick.handle(click)
+        screens.last().numberInputs.isEmpty() shouldBe true
+        screens.last().buttons.map { it.id.value } shouldBe listOf("bestiary")
+    }
+
+    "a refused entry keeps the current dialog flow available for Back" {
+        val player = paper.addPlayer("stale-entry")
+        val dungeon = entry(1)
+        val (menus, data, screens) = fixture(player, listOf(dungeon))
+        every { data.enter(player, dungeon.id, null, null) } returns DungeonAdventureActionResult.NO_PERMISSION
+        val click = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        menus.catalog(player)
+        screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(click)
+        val enter = screens.last().buttons.single { it.id.value == "enter_0" }
+        enter.closeDialogBeforeAction shouldBe false
+        enter.onClick.handle(click)
+        screens.last().id shouldBe "dungeon.catalog.detail"
+        screens.last().exitButton!!.onClick.handle(click)
+        screens.last().id shouldBe "dungeon.catalog"
+    }
+
     "dynamic entry forwards the selected native level and stable difficulty id" {
         val player = paper.addPlayer("dynamic-selection")
         val dungeon = entry(8, "DYNAMIC_DUNGEON").copy(dynamic = true, availableLevels = listOf(35, 40, 45),
-            difficulties = listOf(DungeonDifficultyInfo("hard_id", "Сложная", 45)))
+            difficulties = listOf(DungeonDifficultyInfo("hard_id", "Сложная", 45, "+5")))
         val (menus, data, screens) = fixture(player, listOf(dungeon))
         every { data.enter(player, dungeon.id, "hard_id", 45) } returns DungeonAdventureActionResult.REQUESTED
         menus.catalog(player)
         screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(mockk(relaxUnitFun = true))
         screens.last().numberInputs.single().step shouldBe 5f
+        screens.last().numberInputs.single().initial shouldBe 40f
+        PlainTextComponentSerializer.plainText().serialize(screens.last().buttons.single { it.id.value == "enter_0" }.tooltip) shouldBe
+            "Снаряжение до уровня похода + 5"
         val selected = mockk<PaperDialogClickContext>(relaxUnitFun = true)
         every { selected.number(any()) } returns 45f
-        screens.last().buttons.single { it.id.value == "enter_0" }.onClick.handle(selected)
+        io.mockk.mockkObject(DungeonsMenus) {
+            every { DungeonsMenus.closeDialog(player) } returns Unit
+            screens.last().buttons.single { it.id.value == "enter_0" }.onClick.handle(selected)
+            verify(exactly = 1) { DungeonsMenus.closeDialog(player) }
+        }
         verify(exactly = 1) { data.enter(player, dungeon.id, "hard_id", 45) }
         verify(exactly = 1) { selected.reportOutcome("requested", null, "dungeon:${dungeon.id}") }
     }

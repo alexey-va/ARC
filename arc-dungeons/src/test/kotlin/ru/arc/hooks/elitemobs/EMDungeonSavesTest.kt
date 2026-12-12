@@ -244,7 +244,7 @@ class EMDungeonSavesTest : FreeSpec({
             val menus = DungeonSaveMenus(
                 service,
                 crystals = { null },
-                readQuests = { emptyList() },
+                readQuests = { _, _ -> emptyList() },
                 show = { _, screen, _ -> screens += screen },
             )
 

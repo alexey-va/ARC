@@ -44,10 +44,33 @@ class DungeonPanelTest : FreeSpec({
             ids.contains("panel_padding") shouldBe false
             ids.contains("scoreboard") shouldBe false
             ids.contains("about") shouldBe false
-            ids.contains("quit") shouldBe visit.instanced
+            ids.contains("quit") shouldBe true
             ids.contains("start") shouldBe visit.waiting
+            if (visit.waiting) ids.take(2) shouldBe listOf("start", "party")
+            shown.last().buttons.single { it.id.value == "quit" }.onClick.handle(mockk())
+            verify { dungeon.panelAction(player, DungeonPanelView(world.uid, visit, null), "quit") }
         }
         shown.first().buttons.single { it.id.value == "start" }.closeDialogBeforeAction shouldBe true
+    }
+
+    "starting and stopped runs do not expose a stale objective or another start" {
+        val player = paper.addPlayer("goal")
+        val dungeon = mockk<EMDungeonQol>(relaxed = true)
+        val run = DungeonVisit("mine", instanced = true, objective = "Король")
+        every { dungeon.continuation(player) } returns null
+        every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(firstArg<String>()) }
+        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        val menus = DungeonSaveMenus(dungeon, readQuests = { _, _ -> emptyList() }) { _, screen, _ ->
+            val visit = dungeon.panelView(player)!!.visit
+            val keys = screen.body.map { plain.serialize(it.text) }
+            ("panel.starting" in keys) shouldBe visit.starting
+            ("panel.objective" in keys) shouldBe (visit.canResume && !visit.objective.isNullOrBlank())
+            screen.buttons.none { it.id.value == "start" } shouldBe true
+        }
+        for (visit in listOf(run.copy(starting = true, canResume = false), run, run.copy(objective = null), run.copy(canResume = false))) {
+            every { dungeon.panelView(player) } returns DungeonPanelView(player.world.uid, visit, null)
+            menus.panel(player)
+        }
     }
 
     "panel table shows real quest and bestiary progress without save counts" {
@@ -73,7 +96,7 @@ class DungeonPanelTest : FreeSpec({
         )
         var discovered: Int? = 7
         val shown = mutableListOf<PaperDialogScreen>()
-        val menus = DungeonSaveMenus(dungeon, readQuests = { quests }, bestiaryProgress = { owner, content ->
+        val menus = DungeonSaveMenus(dungeon, readQuests = { _, here -> here shouldBe true; quests }, bestiaryProgress = { owner, content ->
             owner shouldBe player
             content shouldBe "crypt"
             DungeonBestiaryProgress(discovered, 12)

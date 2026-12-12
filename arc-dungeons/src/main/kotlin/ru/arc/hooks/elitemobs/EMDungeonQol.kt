@@ -1,6 +1,7 @@
 package ru.arc.hooks.elitemobs
 
 import com.magmaguy.elitemobs.api.DungeonCompleteEvent
+import com.magmaguy.elitemobs.instanced.MatchInstance
 import com.magmaguy.elitemobs.api.DungeonStartEvent
 import com.magmaguy.elitemobs.api.EliteMobDeathEvent
 import com.magmaguy.elitemobs.mobconstructor.custombosses.CustomBossEntity
@@ -40,6 +41,8 @@ import ru.arc.dungeons.menu.DungeonsMenus
 import java.time.Duration
 import java.util.UUID
 
+internal const val OPEN_EXIT_COMMAND = "elitemobs:em spawntp"
+
 /**
  * Voluntary continuation stays in an existing world/run. Native EliteMobs owns arrival,
  * match progress and exits. PDC survives ordinary-world reloads; an instance token does not.
@@ -75,6 +78,7 @@ internal class EMDungeonQol(
         ) == true
     },
     private val leaveWormholeWorld: (Player, World) -> Unit = NativeWormholeCooldowns()::leftWorld,
+    private val inMatch: (Player) -> Boolean = { MatchInstance.getAnyPlayerInstance(it) != null },
     sidebar: ArcSidebarHandle? = null,
 ) : Listener, AutoCloseable {
     private val scoreboardPreferenceKey = NamespacedKey("arc", "dungeon_scoreboard_enabled")
@@ -298,8 +302,8 @@ internal class EMDungeonQol(
         return current(player) != null || player.world.name == shopsLocation().world
     }
 
-    /** Location is the travel boundary even for spectators and players outside the roster. */
-    internal fun insideInstance(player: Player): Boolean = resolve(player.world)?.instanced == true
+    /** A league match can occupy an open map. Dungeon clones also restrict non-roster visitors. */
+    internal fun insideInstance(player: Player): Boolean = inMatch(player) || resolve(player.world)?.instanced == true
 
     internal fun scoreboardView(player: Player): DungeonScoreboardView? {
         if (!enabled || closed || !player.isOnline || player.isDead) return null
@@ -330,7 +334,7 @@ internal class EMDungeonQol(
 
     internal fun view(player: Player): DungeonSaveView? {
         val visit = current(player) ?: return null
-        if (!visit.canResume) return null
+        if (!visit.canResume || (!visit.instanced && inMatch(player))) return null
         return DungeonSaveView(player.world.uid, visit.run,
             checkpoints.list(player.persistentDataContainer, player.world.uid, visit.run, clock(), ttl),
             visit.entry?.clone(), checkpoints.destination(player.persistentDataContainer, player.world, visit.run, clock(), ttl))
@@ -464,9 +468,18 @@ internal class EMDungeonQol(
     internal fun quit(player: Player) {
         pending.remove(player.uniqueId)
         val visit = resolve(player.world)
-        if (!enabled || visit == null) { audience.sendMessage(player, outside()); return }
-        // Native quit removes membership and performs the configured safe return.
-        player.performCommand(if (visit.instanced) "elitemobs:elitemobs quit" else config.string("dungeon-qol.open-exit-command", "spawn"))
+        val match = inMatch(player)
+        if (!enabled || (visit == null && !match)) { audience.sendMessage(player, outside()); return }
+        // Native quit also removes league participants and spectators from an open arena.
+        val command = if (match || visit?.instanced == true) "elitemobs:elitemobs quit"
+            else config.string("dungeon-qol.open-exit-command", OPEN_EXIT_COMMAND)
+        if (command == OPEN_EXIT_COMMAND) spawnTeleportBlockReason(player)?.let {
+            audience.sendMessage(player, it)
+            return
+        }
+        if (!player.performCommand(command)) {
+            audience.sendMessage(player, text("messages.exit-failed", "<red>Не удалось выйти из данжа. Попробуйте ещё раз через Shift + F."))
+        }
     }
 
     private fun outside() = text("messages.outside", "<gray>Сохранения доступны во время прохождения данжа. Нажмите <white>Shift + F</white> — в меню есть старт, сохранения и выход.")
