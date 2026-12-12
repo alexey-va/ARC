@@ -32,6 +32,8 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
+private const val CONVERSION_WORLD = "elitemobs_blueprint_conversion"
+
 internal fun lostLootMobSource(source: String?, template: String): Boolean {
     val parts = template.split("\$mob", limit = 2)
     return source != null && parts.size == 2 && source.startsWith(parts[0]) && source.endsWith(parts[1]) &&
@@ -279,6 +281,7 @@ internal class LostEliteLoot(
         val world = worlds.getOrPut(key.worldId, ::WorldVisit)
         val chunk = ChunkVisit()
         world.chunks[key] = chunk
+        if (nativeWorld.name == CONVERSION_WORLD && event.entities.none { it is Item }) return
         val cursor = event.entities.iterator()
         world.pendingEntityLoads++
         nativeWork.submit({ !closed && worlds[key.worldId] === world && world.chunks[key] === chunk }) {
@@ -308,6 +311,10 @@ internal class LostEliteLoot(
         if (closed || server.getWorld(nativeWorld.name) !== nativeWorld) return
         val id = nativeWorld.uid
         val world = worlds.getOrPut(id, ::WorldVisit)
+        // EliteMobs 10.9.17 creates this scratch world and unloads it in the same tick.
+        // Cancelling that single attempt blocks every subsequent blueprint conversion.
+        if (nativeWorld.name == CONVERSION_WORLD && world.itemCount == 0 &&
+            world.pendingEntityLoads == 0 && nativeWorld.players.isEmpty()) return
         val barrier = world.capture ?: WorldCapture().also { world.capture = it }
         if (barrier.scanned && world.pendingEntityLoads == 0 && world.itemCount == 0) return
         event.isCancelled = true

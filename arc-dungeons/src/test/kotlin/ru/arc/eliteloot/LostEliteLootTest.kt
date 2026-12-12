@@ -243,6 +243,51 @@ class LostEliteLootTest : FreeSpec({
         outbox.entry(mine.uniqueId.toString())?.record?.owner shouldBe player.uniqueId.toString()
     }
 
+    "the empty EliteMobs conversion workspace can unload on its only attempt" {
+        val (loot, _) = service()
+        ready(loot)
+        val workspace = paper.server.addSimpleWorld("elitemobs_blueprint_conversion")
+        val instance = paper.server.addSimpleWorld("elitemobs_blueprint_conversion_1")
+
+        val chunk = workspace.getChunkAt(0, 0)
+        loot.loaded(EntitiesLoadEvent(chunk, emptyList()))
+        loot.loaded(EntitiesLoadEvent(chunk, listOf(mockk<org.bukkit.entity.ArmorStand>(relaxed = true))))
+        paper.callEvent(WorldUnloadEvent(workspace)).isCancelled shouldBe false
+        paper.callEvent(WorldUnloadEvent(instance)).isCancelled shouldBe true
+    }
+
+    "the conversion shortcut cannot skip queued entity loads" {
+        val player = paper.addPlayer("queued-loot")
+        val (loot, _) = service()
+        ready(loot)
+        val workspace = paper.server.addSimpleWorld("elitemobs_blueprint_conversion")
+        val home = player.location
+        player.teleport(workspace.spawnLocation)
+        val drop = entity(player)
+        every { drop.world } returns workspace
+        val loaded = EntitiesLoadEvent(workspace.getChunkAt(player.location), listOf(drop))
+        player.teleport(home)
+        loot.loaded(loaded)
+        paper.callEvent(WorldUnloadEvent(workspace)).isCancelled shouldBe true
+        tickUntil { drop.isDead }
+    }
+
+    "the conversion name never overrides an actual loot capture" {
+        val player = paper.addPlayer("loot-converter")
+        val (loot, outbox) = service()
+        ready(loot)
+        val workspace = paper.server.addSimpleWorld("elitemobs_blueprint_conversion")
+        val home = player.location
+        player.teleport(workspace.spawnLocation)
+        val drop = entity(player)
+        every { drop.world } returns workspace
+        paper.callEvent(ItemSpawnEvent(drop))
+        player.teleport(home)
+        paper.callEvent(WorldUnloadEvent(workspace)).isCancelled shouldBe true
+        tickUntil { drop.isDead }
+        outbox.entry(drop.uniqueId.toString())?.record?.owner shouldBe player.uniqueId.toString()
+    }
+
     "world unload is cancelled until sliced capture and its durable write finish" {
         val player = paper.addPlayer("world-unload")
         val (loot, _) = service()
