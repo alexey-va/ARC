@@ -1,5 +1,7 @@
 package ru.arc.hooks
 
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.william278.huskhomes.api.HuskHomesAPI
 import net.william278.huskhomes.position.Home
 import net.william278.huskhomes.position.Position
@@ -100,6 +102,38 @@ class HuskHomesHook internal constructor(
         localTeleports.close()
     }
 
+    // HuskHomes 4.9.10 fires both events synchronously before scheduling the database write.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun protectHomeCreate(event: HomeCreateEvent) {
+        val denial = homeDenial(event.owner.uuid, event.position) ?: return
+        event.isCancelled = true
+        event.creator.audience.sendMessage(denial)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun protectHomeEdit(event: HomeEditEvent) {
+        val home = event.home
+        if (HomePositionSnapshot.from(home) == HomePositionSnapshot.from(event.originalHome)) return
+        val denial = homeDenial(home.owner.uuid, home) ?: return
+        event.isCancelled = true
+        event.editor.audience.sendMessage(denial)
+    }
+
+    private fun homeDenial(ownerId: UUID, position: Position): Component? {
+        val plugin = Bukkit.getPluginManager().getPlugin("Lands") ?: return null
+        val lands = HookRegistry.landsHook ?: return CHECK_FAILED
+        if (!plugin.isEnabled) return CHECK_FAILED
+        return runCatching {
+            val api = HuskHomesAPI.getInstance()
+            if (position.server != api.server) return CHECK_FAILED
+            val location = api.getLocation(position) ?: return CHECK_FAILED
+            if (location.world == null) return CHECK_FAILED
+            if (lands.canSetHome(ownerId, location)) null else HOME_DENIED
+        }.onFailure { failure ->
+            error("Could not check Lands for HuskHomes home of {}", ownerId, failure)
+        }.getOrElse { CHECK_FAILED }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun homeCreate(event: HomeCreateEvent) {
         confirmHome(event.owner.uuid, event.name, HomePositionSnapshot.from(event.position))
@@ -187,13 +221,29 @@ class HuskHomesHook internal constructor(
             .thenApply { it.isNotEmpty() }
     }
 
-    fun createDefaultHome(player: Player, location: Location) {
+    fun createDefaultHome(player: Player, location: Location, onSaved: () -> Unit) {
+        // Unlike /sethome, the direct API writes through HomesManager without firing HomeCreateEvent.
         try {
-            info("Creating default home for player {} at {}", player.name, location)
-            val user = HuskHomesAPI.getInstance().adaptUser(player)
-            HuskHomesAPI.getInstance().createHome(user, "home", HuskHomesAPI.getInstance().adaptPosition(location))
+            val api = HuskHomesAPI.getInstance()
+            val position = api.adaptPosition(location)
+            homeDenial(player.uniqueId, position)?.let {
+                player.sendMessage(it)
+                return
+            }
+            api.createHome(api.adaptUser(player), "home", position)
+                // HuskHomes can log a failed SQL write and still complete createHome successfully.
+                .thenCompose { created -> api.getHome(created.uuid) }
+                .orTimeout(5, TimeUnit.SECONDS)
+                .whenCompleteSync(homeConfirmations.tasks) { home, failure ->
+                    if (!player.isOnline) return@whenCompleteSync
+                    if (failure != null || home?.isPresent != true) {
+                        error("Error creating default home for player {}", player.name, failure)
+                        player.sendMessage(SAVE_FAILED)
+                    } else onSaved()
+                }
         } catch (e: Exception) {
             error("Error creating default home for player {}", player.name, e)
+            player.sendMessage(SAVE_FAILED)
         }
     }
 
@@ -207,6 +257,9 @@ class HuskHomesHook internal constructor(
 
     companion object {
         private const val PORTAL_BYPASS_PERMISSION = "arc.portal.bypass"
+        private val HOME_DENIED = Component.text("В этом привате вам нельзя ставить дом.", NamedTextColor.RED)
+        private val CHECK_FAILED = Component.text("Не удалось проверить приват. Попробуйте позже.", NamedTextColor.RED)
+        private val SAVE_FAILED = Component.text("Не удалось сохранить дом. Попробуйте позже.", NamedTextColor.RED)
     }
 }
 
@@ -223,6 +276,7 @@ internal class HuskHomeCreationConfirmation(
     },
 ) : AutoCloseable {
     private val scope = lazy { LifecycleTaskScope(scheduler()) }
+    val tasks: LifecycleTaskScope get() = scope.value
     private val pending = mutableMapOf<Pair<UUID, String>, Attempt>()
     private var closed = false
 

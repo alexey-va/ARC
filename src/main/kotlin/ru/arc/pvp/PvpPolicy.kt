@@ -6,6 +6,7 @@ import org.bukkit.Location
 import org.bukkit.entity.AreaEffectCloud
 import org.bukkit.entity.Entity
 import org.bukkit.entity.EvokerFangs
+import org.bukkit.entity.Firework
 import org.bukkit.entity.Player
 import org.bukkit.entity.Projectile
 import org.bukkit.entity.TNTPrimed
@@ -62,6 +63,10 @@ internal class PvpPolicy(
     fun onDamage(event: EntityDamageEvent) {
         val victim = event.entity as? Player ?: return
         val direct = (event as? EntityDamageByEntityEvent)?.damager ?: event.damageSource.directEntity
+        if (direct is Firework && direct.attachedTo == victim && direct.shooter == victim) {
+            event.isCancelled = true
+            return
+        }
         val attacker = pvpPlayer(event.damageSource.causingEntity) ?: pvpPlayer(direct) ?: return
         val result = check(attacker, victim, direct ?: attacker)
         if (result == Result.ALLOWED) return

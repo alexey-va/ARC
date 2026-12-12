@@ -8,6 +8,7 @@ import io.mockk.verify
 import net.kyori.adventure.text.Component
 import org.bukkit.Location
 import org.bukkit.damage.DamageSource
+import org.bukkit.entity.Firework
 import org.bukkit.entity.Player
 import org.bukkit.entity.Projectile
 import org.bukkit.entity.AreaEffectCloud
@@ -69,6 +70,38 @@ class PvpPolicyTest : StringSpec({
                 verify(exactly = 1) { event.isCancelled = true }
                 verify(exactly = 0) { event.isCancelled = false }
                 attacker.nextMessage() shouldBe "TEAM"
+            }
+        }
+    }
+
+    "only the pilot is protected from their own attached firework and nearby players keep normal PvP rules" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val pilot = paper.server.addPlayer()
+            val other = paper.server.addPlayer()
+            var teamResult = Result.ALLOWED
+            PvpPolicy({ false }, { _, _, _ -> teamResult }, { Component.text(it.name) }).use { policy ->
+                fun damageCancelled(owner: Player, boosted: Player?, victim: Player): Boolean {
+                    val rocket = mockk<Firework>()
+                    every { rocket.shooter } returns owner
+                    every { rocket.attachedTo } returns boosted
+                    val event = mockk<EntityDamageByEntityEvent>(relaxed = true)
+                    every { event.entity } returns victim
+                    every { event.damager } returns rocket
+                    every { event.damageSource.causingEntity } returns owner
+                    var cancelled = false
+                    every { event.isCancelled = any() } answers { cancelled = firstArg() }
+                    policy.onDamage(event)
+                    return cancelled
+                }
+
+                damageCancelled(pilot, pilot, pilot) shouldBe true
+                damageCancelled(pilot, null, pilot) shouldBe false
+                damageCancelled(other, pilot, pilot) shouldBe false
+                damageCancelled(pilot, pilot, other) shouldBe false
+                pilot.nextMessage() shouldBe null
+                teamResult = Result.TEAM_PROJECTILE
+                damageCancelled(pilot, pilot, other) shouldBe true
+                pilot.nextMessage() shouldBe "TEAM_PROJECTILE"
             }
         }
     }

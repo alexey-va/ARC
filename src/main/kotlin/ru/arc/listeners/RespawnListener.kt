@@ -48,14 +48,16 @@ class RespawnListener : Listener {
             val bedLocation = player.location.clone()
             hook.hasHome(player).whenComplete { hasHome, failure ->
                 sync {
+                    if (!player.isOnline || HookRegistry.huskHomesHook !== hook) return@sync
                     if (failure != null) {
                         error("Error checking home for player {}", player.name, failure)
                         return@sync
                     }
                     info("Player {} has home {}", player.name, hasHome)
                     if (!hasHome) {
-                        hook.createDefaultHome(player, bedLocation)
-                        player.sendMessage(config.component("rtp-respawn.bed-create-home", "<green>Ваш <gold>/home<green> установлен здесь! <gray>Чтобы изменить его, используйте команду /sethome"))
+                        hook.createDefaultHome(player, bedLocation) {
+                            player.sendMessage(config.component("rtp-respawn.bed-create-home", "<green>Ваш <gold>/home<green> установлен здесь! <gray>Чтобы изменить его, используйте команду /sethome"))
+                        }
                     } else {
                         delayed(3.ticks) {
                             info("Setting respawn location for player {} to {}", player.name, oldRespawn)

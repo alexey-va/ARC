@@ -11,9 +11,7 @@ import ru.arc.lands.offlineLandPlayer
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
-class LandsHook {
-
-    private val integration: LandsIntegration = LandsIntegration.of(ARC.instance)
+class LandsHook(private val integration: LandsIntegration = LandsIntegration.of(ARC.instance)) {
 
     fun getSpawnLocation(playerUuid: UUID): CompletableFuture<Location?> =
         integration.offlineLandPlayer(playerUuid)
@@ -42,6 +40,10 @@ class LandsHook {
 
     fun isLandOwner(player: Player, location: Location): Boolean =
         integration.getArea(location)?.land?.ownerUID == player.uniqueId
+
+    // The chunk may have unloaded while checking for an existing bed home.
+    fun canSetHome(ownerId: UUID, location: Location): Boolean =
+        integration.getUnloadedArea(location)?.isTrusted(ownerId) != false
 
     /** True only when the exact location is inside claimed land where this player can build. */
     fun isProtectedFor(
