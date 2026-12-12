@@ -88,6 +88,9 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         worn[player.uniqueId] = wearer
         wearer.update()
         if (trail == null) {
+            // Let the client interpolate from the first complete pose, never from an identity transform.
+            display.interpolationDuration = 2
+            ownerDisplay?.interpolationDuration = 1
             display.pauseWhenNotObserved = false
             display.attachTo(player)
         }
@@ -179,7 +182,8 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             }
             val head = position == BackpackPosition.HEAD
             val look = player.location
-            val pose = WornPose(kind.tier, if (head) look.yaw else player.bodyYaw, if (head) look.pitch else 0f,
+            val yaw = followYaw(previous?.yaw, if (head) look.yaw else player.bodyYaw)
+            val pose = WornPose(kind.tier, yaw, if (head) look.pitch else 0f,
                 player.height.toFloat(), scale, crouch)
             if (pose != previous) {
                 previous = pose
@@ -187,7 +191,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             }
             if (ownerDisplay != null) {
                 // The wearer follows their own look; other clients draw this pack against the visible torso.
-                val ownerPose = pose.copy(yaw = look.yaw)
+                val ownerPose = pose.copy(yaw = followYaw(previousOwner?.yaw, look.yaw))
                 if (ownerPose != previousOwner) {
                     previousOwner = ownerPose
                     ownerDisplay.transformation = kind.wearTransform(position, ownerPose)
@@ -206,32 +210,41 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         private var previous: Location? = null
         private var lastFeet: Location? = null
         private var lastShape: Triple<BackpackTier, Float, Boolean>? = null
-        private var lastTick = 0
+        private var yaw: Float? = null
+        private var settling = false
+        private var lastTick: Int? = null
         private var idle = 0
 
         fun update(player: Player, kind: BackpackKind, display: PacketItemDisplay, scale: Float, crouch: Boolean) {
             val shape = Triple(kind.tier, scale, crouch)
             val tick = Bukkit.getCurrentTick()
-            if (shape == lastShape && tick - lastTick < 2) return
+            if (shape == lastShape && tick == lastTick) return
             lastTick = tick
             val feet = player.location.apply { yaw = player.bodyYaw; pitch = 0f }
-            if (feet == lastFeet && shape == lastShape && ++idle < 10) return
+            if (!settling && feet == lastFeet && shape == lastShape && ++idle < 20) return
             idle = 0
             lastShape = shape
             lastFeet = feet
             val anchor = previous?.takeIf { it.isWorldLoaded && it.world === feet.world && it.distanceSquared(feet) < 64.0 }
-            val candidate = trailingPoint(feet, anchor, scale)
+            val target = trailingPoint(feet, anchor, scale)
+            val candidate = pullToward(anchor, target)
             val fit = kind.design.fit
             val factor = kind.tier.displayScale
             val floor = trailFloor(candidate, feet.y, fit, factor)
             display.isVisibleByDefault = floor != null
             rope.forEach { it.isVisibleByDefault = floor != null }
             if (floor == null) {
-                previous = null
+                // Keep the tether direction across a short obstruction rather than resetting behind the player.
+                previous = candidate
+                yaw = null
+                settling = false
                 return
             }
             previous = floor
-            val yaw = Math.toDegrees(atan2(floor.x - feet.x, feet.z - floor.z)).toFloat()
+            val facing = Math.toDegrees(atan2(floor.x - feet.x, feet.z - floor.z)).toFloat()
+            val yaw = followYaw(if (anchor == null) null else this.yaw, facing)
+            this.yaw = yaw
+            settling = candidate !== target || kotlin.math.abs(Location.normalizeYaw(yaw - facing)) > .01f
             val at = floor.clone().add(0.0, fit.groundY * factor, 0.0)
             display.teleport(at)
             display.transformation = fit.transform(Vector3f(), yaw, factor)
@@ -291,9 +304,34 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
                     .maxOfOrNull { it.maxY } ?: continue
                 val point = Location(world, candidate.x, y + top, candidate.z)
                 if (point.y > playerY + 1.15) return null
+                if (hasClearance(point, fit, scale)) return point
+                // The leading edge can already be on the next tread while the centre is still below it.
+                val step = highestTread(point, fit.radius * scale) ?: return null
+                if (step <= point.y || step > point.y + 1.0 || step > playerY + 1.15) return null
+                point.y = step
                 return point.takeIf { hasClearance(it, fit, scale) }
             }
             return null
+        }
+
+        private fun highestTread(at: Location, radius: Double): Double? {
+            val world = at.world
+            var top = at.y
+            for (x in floor(at.x - radius).toInt()..floor(at.x + radius).toInt()) {
+                for (z in floor(at.z - radius).toInt()..floor(at.z + radius).toInt()) {
+                    if (!world.isChunkLoaded(x shr 4, z shr 4)) return null
+                    for (y in at.blockY..minOf(at.blockY + 1, world.maxHeight - 1)) {
+                        val block = world.getBlockAt(x, y, z)
+                        if (block.isEmpty) continue
+                        for (box in block.collisionShape.boundingBoxes) {
+                            if (box.minX + x < at.x + radius && box.maxX + x > at.x - radius &&
+                                box.minZ + z < at.z + radius && box.maxZ + z > at.z - radius &&
+                                box.minY + y < at.y + 1.0) top = maxOf(top, box.maxY + y)
+                        }
+                    }
+                }
+            }
+            return top
         }
 
         private fun hasClearance(surface: Location, fit: BackpackFit, scale: Float): Boolean {
@@ -314,6 +352,21 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             return true
         }
     }
+}
+
+/** Unwrap the angle across +/-180. Limit sharp turns so interpolation follows an arc around the torso. */
+internal fun followYaw(previous: Float?, target: Float): Float =
+    if (previous == null) target else previous + Location.normalizeYaw(target - previous).coerceIn(-36f, 36f)
+
+/** Ease into a taut rope. Bound extra slack on a sprint and settle exactly at rest. */
+internal fun pullToward(previous: Location?, target: Location): Location {
+    if (previous == null) return target
+    val dx = previous.x - target.x
+    val dz = previous.z - target.z
+    val distance = hypot(dx, dz)
+    if (distance < .005) return target
+    val remaining = min(.38, .20 / distance)
+    return Location(target.world, target.x + dx * remaining, target.y, target.z + dz * remaining)
 }
 
 internal fun trailingPoint(feet: Location, previous: Location?, scale: Float): Location {
@@ -345,14 +398,16 @@ internal val BackpackTier.displayScale: Float get() = when (this) {
 internal data class WornPose(val tier: BackpackTier, val yaw: Float, val pitch: Float, val height: Float, val scale: Float, val sneaking: Boolean)
 private const val STANDING_SHOULDER = 1.4071875f
 private const val CROUCHING_SHOULDER = 1.0946875f
-private const val HEAD_TOP = 0.498046875f
+// Head mounts sit just inside the base skin, including skins without a hat layer.
+private const val CROWN = 0.46f
+private data class HeadMount(val scale: Float, val base: Float, val z: Float)
 
 private data class Mount(val y: Float, val z: Float, val tilt: Float = 0f)
 private data class Mounts(val standing: Mount, val backCrouched: Mount, val frontCrouched: Mount)
 
 private class BackpackFit(
     val scale: Float, val yawOffset: Float, val groundY: Double, val radius: Double, val height: Double,
-    val tieX: Float, val tieY: Float, val tieZ: Float, vararg val mounts: Mounts,
+    val tieX: Float, val tieY: Float, val tieZ: Float, val head: HeadMount, vararg val mounts: Mounts,
 ) {
     fun transform(offset: Vector3f, yaw: Float, size: Float, tilt: Float = 0f, front: Boolean = false): Transformation {
         val facing = (if (front) 180f else 0f) - yawOffset
@@ -366,24 +421,28 @@ private class BackpackFit(
 
 private val BEAR_FIT = BackpackFit(
     1.17f, 180f, 0.237656250, 0.4647516, 0.9168074, -0.0182812f, 0.6946875f, 0.1416797f,
+    HeadMount(.59f, .23765625f, .135f), // feet
     Mounts(Mount(0.8266562f, -0.3030053f), Mount(0.7576563f, -0.3963063f), Mount(0.7359106f, 0.6093341f, -0.5f)),
     Mounts(Mount(0.7433047f, -0.3286807f), Mount(0.6933047f, -0.4359767f), Mount(0.6942972f, 0.6809588f, -0.5f)),
     Mounts(Mount(0.7589531f, -0.5276292f), Mount(0.6289531f, -0.5016382f), Mount(0.7726838f, 0.8317996f, -0.5f)),
 )
 private val CAT_FIT = BackpackFit(
     1.3f, 0f, 0.406209375, 0.3816372, 0.9343344, -0.0203123f, 0.6093748f, 0.08125f,
+    HeadMount(.56f, .40620938f, .08125f), // flat pocket
     Mounts(Mount(1.0362094f, -0.2130859f), Mount(0.9162094f, -0.4030079f), Mount(0.8754356f, 0.5355805f, -0.5f)),
     Mounts(Mount(0.9971408f, -0.4822264f), Mount(0.8671408f, -0.4436834f), Mount(0.9697509f, 0.6748309f, -0.5f)),
     Mounts(Mount(0.9780722f, -0.5279299f), Mount(0.8280722f, -0.4843589f), Mount(0.9540663f, 0.7353926f, -0.5f)),
 )
 private val PUMPKIN_FIT = BackpackFit(
     1.3f, 0f, 0.467187500, 0.4469489, 0.8896875, 0.0101563f, 0.6061892f, 0.154375f,
+    HeadMount(.60f, .4671875f, .121875f), // basket
     Mounts(Mount(1.1271875f, -0.3471489f), Mount(0.9871875f, -0.4933989f), Mount(1.0312721f, 0.5429953f, -0.5f)),
     Mounts(Mount(1.0672656f, -0.5896802f), Mount(0.9772656f, -0.5476332f), Mount(1.1374629f, 0.6874449f, -0.5f)),
     Mounts(Mount(1.0573438f, -0.6493984f), Mount(0.9673438f, -0.6018674f), Mount(1.1436537f, 0.7496461f, -0.5f)),
 )
 private val GOTHIC_FIT = BackpackFit(
     0.884f, 0f, 0.456833998, 0.4462678, 0.9136680, 0.0069063f, 0.6985527f, 0.0814938f,
+    HeadMount(.55f, .4372601f, 0f), // coffin base, excluding the corner of the open lid
     Mounts(Mount(1.066834f, -0.3721729f), Mount(0.976834f, -0.4011799f), Mount(1.0234642f, 0.4356675f, -0.5f)),
     Mounts(Mount(1.0553591f, -0.3637482f), Mount(0.9653591f, -0.4415812f), Mount(1.145043f, 0.4886865f, -0.35f)),
     Mounts(Mount(1.0738842f, -0.3939974f), Mount(0.9538842f, -0.4819824f), Mount(1.2205035f, 0.526817f, -0.5f)),
@@ -399,14 +458,15 @@ internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.d
 
 internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPose): Transformation {
     val fit = design.fit
-    val size = tier.displayScale
-    val front = position == BackpackPosition.FRONT || position == BackpackPosition.HEAD
+    val size = tier.displayScale * if (position == BackpackPosition.HEAD) fit.head.scale else 1f
+    val front = position == BackpackPosition.FRONT
     val tilt: Float
     val local: Vector3f
     if (position == BackpackPosition.HEAD) {
         tilt = radians(pose.pitch)
         val headPivot = if (pose.sneaking) STANDING_SHOULDER - 0.37109375f else STANDING_SHOULDER
-        local = Vector3f(0f, HEAD_TOP + (fit.groundY * size).toFloat(), 0f).rotateX(tilt).add(0f, headPivot, 0f)
+        local = Vector3f(0f, CROWN + fit.head.base * size, fit.head.z * size)
+            .rotateX(tilt).add(0f, headPivot, 0f)
     } else {
         val mounts = fit.mounts[tier.ordinal]
         val mount = when {

@@ -8,6 +8,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
 
 internal enum class BackpackDesign(val id: String, val item: String, val label: String) {
@@ -83,6 +84,16 @@ internal class BackpackItems(
     fun name(kind: BackpackKind): Component =
         Component.text("Рюкзак ${kind.tier.label} · ${kind.design.label}", NamedTextColor.WHITE)
             .decoration(TextDecoration.ITALIC, false)
+
+    /** Recheck the exact copy after the modal choice. A changed hotbar or payload invalidates the action. */
+    fun redesignHeld(inventory: PlayerInventory, slot: Int, expected: ItemStack, design: BackpackDesign): Boolean {
+        if (inventory.heldItemSlot != slot) return false
+        val stack = inventory.getItem(slot)?.takeIf { it == expected } ?: return false
+        val kind = kind(stack) ?: return false
+        val updated = create(kind.copy(design = design), contents(stack, kind)) ?: return false
+        inventory.setItem(slot, updated)
+        return true
+    }
 
     fun refreshControls(stack: ItemStack): Boolean {
         if (kind(stack) == null) return false

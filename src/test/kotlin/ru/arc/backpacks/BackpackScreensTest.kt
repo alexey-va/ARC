@@ -61,6 +61,15 @@ class BackpackScreensTest {
             held = BackpackKind(BackpackDesign.CAT, BackpackTier.ONE)
             screens.open(player, BackpackSlots())
             ids() shouldBe listOf("equip", "settings")
+            plain.serialize(screen.buttons.first().label) shouldBe "Надеть"
+            click("settings")
+            ids() shouldBe listOf("appearance", "position", "controls")
+            click("appearance")
+            plain.serialize(screen.buttons[1].label) shouldBe "✔ Котёнок"
+            click("design_gothic")
+            verify { runtime.changeHeldDesign(player, 0, any(), BackpackDesign.GOTHIC) }
+            verify(exactly = 0) { runtime.changeDesign(any(), any()) }
+            screens.open(player, BackpackSlots())
             click("equip")
             verify { runtime.equip(player) }
 

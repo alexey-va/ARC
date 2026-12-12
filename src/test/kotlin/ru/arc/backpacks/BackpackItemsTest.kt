@@ -14,6 +14,30 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackItemsTest {
     @Test
+    fun `a redesign follows only the unchanged hand and keeps the original capacity`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val inventory = paper.addPlayer("HeldAppearance").inventory
+            val items = BackpackItems { ItemStack(Material.PAPER) }
+            val kind = BackpackKind(BackpackDesign.GOTHIC, BackpackTier.TWO)
+            val bag = checkNotNull(items.create(kind))
+            val target = BackpackDesign.PUMPKIN
+            inventory.setItem(0, bag.clone())
+            inventory.setItem(1, bag.clone())
+            inventory.heldItemSlot = 1
+            items.redesignHeld(inventory, 0, bag, target) shouldBe false
+            inventory.heldItemSlot = 0
+            inventory.setItem(0, ItemStack(Material.STONE))
+            items.redesignHeld(inventory, 0, bag, target) shouldBe false
+            inventory.getItem(0)?.type shouldBe Material.STONE
+            inventory.setItem(0, bag.clone())
+            items.redesignHeld(inventory, 0, bag, target) shouldBe true
+            items.kind(inventory.getItem(0)) shouldBe kind.copy(design = target)
+            items.kind(inventory.getItem(1)) shouldBe kind
+            items.redesignHeld(inventory, 0, bag, BackpackDesign.CAT) shouldBe false
+        }
+    }
+
+    @Test
     fun `refresh replaces only the shipped controls line and preserves stored contents`() {
         MockBukkitTestRuntime.open().use {
             val items = BackpackItems { ItemStack(Material.PAPER) }

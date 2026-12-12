@@ -240,6 +240,21 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
+    fun changeHeldDesign(player: Player, slot: Int, expected: ItemStack, design: BackpackDesign) {
+        if (!canUse(player)) return
+        storage.close(player)
+        val current = slots.get(player) ?: run { unavailable(player); return }
+        try {
+            if (current.worn != null || !items.redesignHeld(player.inventory, slot, expected, design)) {
+                notice(player, "Не удалось сменить модель. Проверьте рюкзак в руке.")
+            }
+        } catch (failure: Exception) {
+            unreadable(player, failure)
+            return
+        }
+        openManagement(player)
+    }
+
     fun changePlacedDesign(player: Player, anchor: BackpackDisplays.Placed, design: BackpackDesign) {
         if (!validatePlacement(player, anchor)) return
         storage.close(player)

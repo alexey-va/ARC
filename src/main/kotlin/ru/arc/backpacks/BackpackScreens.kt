@@ -73,7 +73,7 @@ internal class BackpackScreens(
                 runtime.take(player, ground = false)
                 runtime.openManagement(player)
             })
-            if (state.worn == null && held != null) add(button("equip", "Надеть из руки", color = GREEN) { runtime.equip(player) })
+            if (state.worn == null && held != null) add(button("equip", "Надеть", color = GREEN) { runtime.equip(player) })
             if (worn != null && next != null) add(button("upgrade", "Улучшить до ${next.size} ячеек",
                 "Будут израсходованы кожа ×${next.leather} и железные слитки ×${next.iron}.", color = VIOLET) {
                 runtime.upgrade(player, worn.tier)
@@ -84,7 +84,16 @@ internal class BackpackScreens(
                 runtime.take(player, ground = true)
                 runtime.openManagement(player)
             })
-            add(settingsButton(player, worn?.design))
+            val appearance = when {
+                worn != null -> appearanceButton(player, worn.design) { runtime.changeDesign(player, it) }
+                state.worn == null && held != null -> {
+                    val slot = player.inventory.heldItemSlot
+                    val expected = player.inventory.itemInMainHand.clone()
+                    appearanceButton(player, held.design) { runtime.changeHeldDesign(player, slot, expected, it) }
+                }
+                else -> null
+            }
+            add(settingsButton(player, appearance))
         }
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD), body = body, buttons = buttons, columns = 2,
@@ -131,13 +140,13 @@ internal class BackpackScreens(
         if (!runtime.openManagement(player)) ArcMenus.closeDialog(player)
     }
 
-    private fun settingsButton(player: Player, worn: BackpackDesign?) =
-        button("settings", "Настройки ›") { openSettings(player, worn) }
+    private fun settingsButton(player: Player, appearance: PaperDialogButton?) =
+        button("settings", "Настройки ›") { openSettings(player, appearance) }
 
-    private fun openSettings(player: Player, worn: BackpackDesign?) {
-        val reopen = { openSettings(player, worn) }
+    private fun openSettings(player: Player, appearance: PaperDialogButton?) {
+        val reopen = { openSettings(player, appearance) }
         val actions = buildList {
-            if (worn != null) appearanceButton(player, worn) { runtime.changeDesign(player, it) }?.let(::add)
+            if (appearance != null) add(appearance)
             add(positionButton(player))
             add(controlsButton(player, reopen))
         }

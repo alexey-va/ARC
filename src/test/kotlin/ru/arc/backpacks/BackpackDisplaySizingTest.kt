@@ -34,19 +34,56 @@ class BackpackDisplaySizingTest : FunSpec({
         }
     }
 
-    test("the model sole touches the crown at every tier when the head pitches, turns or crouches") {
-        val localSole = mapOf(BackpackDesign.BEAR to -0.23765625f / 1.17f,
-            BackpackDesign.CAT to -0.406209375f / 1.3f, BackpackDesign.PUMPKIN to -0.4671875f / 1.3f,
-            BackpackDesign.GOTHIC to -0.456833998f / 0.884f)
-        for ((design, bottom) in localSole) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
-            val pose = WornPose(tier, 70f, 35f, if (crouch) 1.5f else 1.8f, 1f, crouch)
-            val transform = BackpackKind(design, tier).wearTransform(BackpackPosition.HEAD, pose)
-            val sole = Vector3f(0f, bottom, 0f).mul(transform.scale).rotate(transform.leftRotation)
-                .add(transform.translation).add(0f, pose.height, 0f)
-            val crown = Vector3f(0f, 0.498046875f, 0f).rotateX(Math.toRadians(35.0).toFloat())
-                .rotateY(Math.toRadians(-70.0).toFloat()).add(0f, if (crouch) 1.03609375f else 1.4071875f, 0f)
-            (sole.distance(crown) < 0.00001f) shouldBe true
+    test("each headpiece rests on its own base through turns, pitch, scale and crouching") {
+        // Base centres of the actual pack elements (after the native item Y flip), not the model origin.
+        val bases = mapOf(
+            BackpackDesign.BEAR to Vector3f(0f, -3.25f, 1.85f),
+            BackpackDesign.CAT to Vector3f(0f, -4.9995f, -1f),
+            BackpackDesign.PUMPKIN to Vector3f(0f, -5.75f, -1.5f),
+            BackpackDesign.GOTHIC to Vector3f(0f, -7.91421f, 0f),
+        )
+        for ((design, base) in bases) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
+            for (scale in listOf(.75f, 1f, 1.4f)) {
+                val pose = WornPose(tier, 70f, 35f, (if (crouch) 1.5f else 1.8f) * scale, scale, crouch)
+                val kind = BackpackKind(design, tier)
+                val transform = kind.wearTransform(BackpackPosition.HEAD, pose)
+                val sole = Vector3f(base).div(16f).mul(transform.scale).rotate(transform.leftRotation)
+                    .add(transform.translation).add(0f, pose.height, 0f)
+                val crown = Vector3f(0f, .46f, 0f).rotateX(Math.toRadians(35.0).toFloat())
+                    .rotateY(Math.toRadians(-70.0).toFloat()).add(0f, if (crouch) 1.03609375f else 1.4071875f, 0f).mul(scale)
+                (sole.distance(crown) < .002f) shouldBe true
+                val ratio = transform.scale.x / kind.wearTransform(BackpackPosition.BACK, pose).scale.x
+                (ratio in .5f.. .65f) shouldBe true
+            }
         }
+    }
+
+    test("turns cross the yaw seam without a reverse spin or jumping through the torso") {
+        followYaw(179f, -179f) shouldBe 181f
+        followYaw(-179f, 179f) shouldBe -181f
+        var yaw = followYaw(null, 0f)
+        repeat(5) {
+            val next = followYaw(yaw, 180f)
+            (abs(next - yaw) <= 36f) shouldBe true
+            yaw = next
+        }
+        abs(yaw) shouldBe 180f
+    }
+
+    test("the tether eases a sprint and settles without indefinitely resending tiny movements") {
+        val start = Location(null, 0.0, 64.0, -1.7)
+        var at = start
+        for (tick in 1..16) {
+            val feet = Location(null, 0.0, 64.0, tick * .28)
+            val target = trailingPoint(feet, at, 1f)
+            val next = pullToward(at, target)
+            (next.z > at.z && next.z <= target.z && feet.z - next.z <= 1.901) shouldBe true
+            at = next
+        }
+        val goal = trailingPoint(Location(null, 0.0, 64.0, 16 * .28), at, 1f)
+        repeat(8) { at = pullToward(at, goal) }
+        (at === goal) shouldBe true
+        (pullToward(null, goal) === goal) shouldBe true
     }
 
     test("a trailing backpack keeps its world position on a turn and pulls up to the walking wearer") {
