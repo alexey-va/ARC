@@ -82,8 +82,11 @@ class DungeonAdventureDataTest : FreeSpec({
         nativeDungeonDifficulty(mapOf("id" to "missing-name")) shouldBe null
     }
 
-    "the native setter accepts every selected Hell Ring, Legends and Goblin mode verbatim" {
+    "the native setter accepts translated and formatted difficulty names verbatim" {
         val fixtures = mapOf(
+            "vampire_manor_lair.yml" to listOf(
+                Triple("hard", "тяжёлый", "Сложная"),
+            ),
             "spn_the_hell_ring.yml" to listOf(
                 Triple(0, "§6§lОбычный ", "Обычная"),
                 Triple(1, "§4§lСложный ", "Сложная"),

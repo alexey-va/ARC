@@ -104,7 +104,7 @@ internal fun dungeonDifficultyLabel(contentId: String?, id: String?, nativeName:
         "easy", "лёгкий", "легкий", "легкая" -> "Лёгкая"
         "medium", "средний" -> "Средняя"
         "normal", "обычный" -> "Обычная"
-        "hard", "сложный" -> "Сложная"
+        "hard", "сложный", "тяжёлый", "тяжелый" -> "Сложная"
         "mythic", "мифический" -> "Мифическая"
         "legend", "легендарный" -> "Легендарная"
         "extermination" -> "Истребление"
