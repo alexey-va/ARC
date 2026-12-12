@@ -57,11 +57,45 @@ class ArcBaseSidebarConfigTest : StringSpec({
             SidebarSection.entries.map { it.id }
         val rows = composeSidebarSections({ it.defaultEnabled }, { config.getStringList("sections.${it.id}") }, "", String::isBlank)
         (rows.size in 1..15) shouldBe true
-        rows.first() shouldBe "&6| &f%arcranks_rank_name% &e/rank"
+        rows.first() shouldBe "&#E6A247| &#FFD070&l%arcranks_rank_name% &7· &#91BCE0/rank"
         rows.last() shouldBe "&7Онлайн: &a%online% &7• &fПинг: &e%player_ping% мс"
         (1..3).forEach { rows shouldContain "?&6| %arcranks_quest_board_$it%" }
         rows shouldContain "@survival &6| &f%lands_land_name_plain_here%"
         rows.none { "&8" in it } shouldBe true
+    }
+
+    "rank and playtime stay together above a separate wallet, even with hidden sections" {
+        val config = requireNotNull(javaClass.classLoader.getResourceAsStream("modules/scoreboard.yml"))
+            .use { YamlConfiguration.loadConfiguration(InputStreamReader(it)) }
+        val rank = config.getStringList("sections.rank").single()
+        val progress = config.getStringList("sections.rank-progress")
+        val balance = config.getStringList("sections.balance").single()
+        progress.last() shouldBe "?&#54C8B2| &#C7D6E4Наиграно %arcranks_next_rank_progress_sidebar%"
+        fun rows(vararg enabled: SidebarSection) = composeSidebarSections(
+            { it in enabled }, { config.getStringList("sections.${it.id}") }, "", String::isBlank,
+        )
+        val rankSection = SidebarSection.RANK
+        val timeSection = SidebarSection.RANK_PROGRESS
+        val wallet = SidebarSection.BALANCE
+        rows(rankSection, timeSection, wallet) shouldBe listOf(rank) + progress + listOf("", balance)
+        rows(rankSection, wallet) shouldBe listOf(rank, "", balance)
+        rows(rankSection, timeSection) shouldBe listOf(rank) + progress
+        rows(wallet) shouldBe listOf(balance)
+    }
+
+    "a full rank and wallet leave room for the online footer at the fifteen row limit" {
+        val board = mapOf(
+            SidebarSection.RANK to listOf("rank"),
+            SidebarSection.RANK_PROGRESS to listOf("next", "played"),
+            SidebarSection.BALANCE to listOf("wallet"),
+            SidebarSection.LOCATION to listOf("place", "spawn"),
+            SidebarSection.QUESTS to listOf("quests", "one", "two", "three"),
+            SidebarSection.REWARDS to listOf("rewards"),
+            SidebarSection.FOOTER to listOf("online"),
+        )
+        composeSidebarSections({ true }, { board[it].orEmpty() }, "", String::isBlank) shouldBe
+            listOf("rank", "next", "played", "", "wallet", "", "place", "spawn", "",
+                "quests", "one", "two", "three", "rewards", "online")
     }
 
     "section composition handles every selection without orphaned rewards or blank groups" {

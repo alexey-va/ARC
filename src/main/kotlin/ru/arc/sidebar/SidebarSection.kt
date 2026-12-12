@@ -5,16 +5,16 @@ import ru.arc.paper.api.ArcSidebarFrame
 /** One layout; each section's visibility is stored in network-wide player metadata. */
 internal enum class SidebarSection(val id: String, val group: Int, val priority: Int, val defaultEnabled: Boolean = true) {
     RANK("rank", 0, 80),
-    BALANCE("balance", 0, 70),
     RANK_PROGRESS("rank-progress", 0, 40, false),
-    LOCATION("location", 1, 60),
-    COORDINATES("coordinates", 1, 90, false),
-    QUESTS("quests", 2, 100),
-    REWARDS("rewards", 2, 10),
-    ACTIVITY("activity", 3, 110, false),
-    PROFESSION("profession", 4, 30, false),
-    SKILLS("skills", 5, 20, false),
-    FOOTER("footer", 6, 0);
+    BALANCE("balance", 1, 70),
+    LOCATION("location", 2, 60),
+    COORDINATES("coordinates", 2, 90, false),
+    QUESTS("quests", 3, 100),
+    REWARDS("rewards", 3, 10),
+    ACTIVITY("activity", 4, 110, false),
+    PROFESSION("profession", 5, 30, false),
+    SKILLS("skills", 6, 20, false),
+    FOOTER("footer", 7, 0);
 
     val metaKey: String
         get() = if (this == REWARDS) SidebarQuestRewards.META_KEY else "arc-scoreboard-$id"
@@ -47,6 +47,11 @@ internal fun <T> composeSidebarSections(
     }
     var rows = join()
     while (rows.size > ArcSidebarFrame.MAX_ROWS) {
+        // Keep the wallet separate and reclaim the spacer before the footer if that is enough.
+        val footer = sections[SidebarSection.FOOTER]
+        if (rows.size == ArcSidebarFrame.MAX_ROWS + 1 && footer != null && footer.size < rows.size) {
+            return rows.toMutableList().apply { removeAt(lastIndex - footer.size) }
+        }
         sections.remove(sections.keys.minBy(SidebarSection::priority))
         rows = join()
     }
