@@ -98,6 +98,19 @@ class ArcBaseSidebarConfigTest : StringSpec({
                 "quests", "one", "two", "three", "rewards", "online")
     }
 
+    "a hidden footer still leaves room for playtime next to a full quest and activity board" {
+        val board = mapOf(
+            SidebarSection.RANK_PROGRESS to listOf("next", "played"),
+            SidebarSection.BALANCE to listOf("wallet"),
+            SidebarSection.LOCATION to listOf("place", "survival", "land"),
+            SidebarSection.QUESTS to listOf("quests", "one", "two", "three"),
+            SidebarSection.ACTIVITY to listOf("activity", "progress"),
+        )
+        composeSidebarSections({ it in board }, { board.getValue(it) }, "", String::isBlank) shouldBe
+            listOf("next", "played", "", "wallet", "", "place", "survival", "land", "",
+                "quests", "one", "two", "three", "activity", "progress")
+    }
+
     "section composition handles every selection without orphaned rewards or blank groups" {
         val sections = SidebarSection.entries
         for (mask in 0 until (1 shl sections.size)) {

@@ -47,10 +47,12 @@ internal fun <T> composeSidebarSections(
     }
     var rows = join()
     while (rows.size > ArcSidebarFrame.MAX_ROWS) {
-        // Keep the wallet separate and reclaim the spacer before the footer if that is enough.
-        val footer = sections[SidebarSection.FOOTER]
-        if (rows.size == ArcSidebarFrame.MAX_ROWS + 1 && footer != null && footer.size < rows.size) {
-            return rows.toMutableList().apply { removeAt(lastIndex - footer.size) }
+        // A separate wallet must not displace a section that fit before, even with no footer.
+        if (rows.size == ArcSidebarFrame.MAX_ROWS + 1 && SidebarSection.BALANCE in sections &&
+            sections.keys.first().group == SidebarSection.RANK.group
+        ) {
+            val lastGap = rows.lastIndexOf(separator)
+            if (lastGap > rows.indexOf(separator)) return rows.toMutableList().apply { removeAt(lastGap) }
         }
         sections.remove(sections.keys.minBy(SidebarSection::priority))
         rows = join()
