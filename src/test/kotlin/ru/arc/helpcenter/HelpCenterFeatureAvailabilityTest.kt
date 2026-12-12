@@ -42,6 +42,33 @@ class HelpCenterFeatureAvailabilityTest {
     }
 
     @Test
+    fun `farming shortcut requires a local shop and access to its section`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val gateway = BukkitHelpCenterGateway()
+            val player = paper.addPlayer("Gardener")
+            val access = player.addAttachment(paper.createSimplePlugin("GardenAccess"))
+            val previous = ARC.serverName
+            try {
+                ARC.serverName = "spawn"
+                access.setPermission("economyshopgui.shop", true)
+                access.setPermission("economyshopgui.shop.all", true)
+                assertFalse(gateway.canOpenFarmingShop(player))
+                paper.createSimplePlugin("EconomyShopGUI-Premium")
+                assertTrue(gateway.canOpenFarmingShop(player))
+                ARC.serverName = "survival"
+                access.setPermission("economyshopgui.shop.all", false)
+                assertFalse(gateway.canOpenFarmingShop(player))
+                access.setPermission("economyshopgui.shop.farming", true)
+                assertTrue(gateway.canOpenFarmingShop(player))
+                ARC.serverName = "parkour"
+                assertFalse(gateway.canOpenFarmingShop(player))
+            } finally {
+                ARC.serverName = previous
+            }
+        }
+    }
+
+    @Test
     fun `worksite menu is local to spawn and requires its own executor`() {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("ArcFarms")

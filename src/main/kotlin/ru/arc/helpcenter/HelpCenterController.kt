@@ -188,6 +188,8 @@ internal class HelpCenterController(
             HelpCenterPage.BACKPACKS -> openFeatureGuide(player, "backpack", returnTo = null)
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
             HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
+            HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)
+            HelpCenterPage.FISHING -> openFeatureGuide(player, "fishing", returnTo = null)
             HelpCenterPage.DUNGEONS_GUIDE -> openDungeonsGuide(player)
             HelpCenterPage.COMMANDS -> openCommands(player)
             HelpCenterPage.RTP -> openRtp(player)
@@ -355,32 +357,32 @@ internal class HelpCenterController(
         markNavigation(player, reopen)
         val available = availableCatalog(player).associateBy { it.id }
         val topics = buildList {
-            for ((id, page) in listOf(
-                "anchors" to HelpCenterPage.ANCHORS,
-                "backpack" to HelpCenterPage.BACKPACKS,
-                "drawers" to HelpCenterPage.DRAWERS,
-                "furniture" to HelpCenterPage.FURNITURE,
-            )) {
+            fun guide(id: String, page: HelpCenterPage) {
                 val shortcut = Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
                 add(id to button("guide_$id", text("highlights-$id-label"), shortcut) {
                     openFeatureGuide(player, id, reopen)
                 })
             }
+            guide("anchors", HelpCenterPage.ANCHORS)
+            guide("backpack", HelpCenterPage.BACKPACKS)
+            guide("drawers", HelpCenterPage.DRAWERS)
             for (id in listOf("enchants", "mounts")) {
                 available[id]?.let { add(id to commandButton(player, it)) }
             }
             val farms = available["farms"]?.let { commandButton(player, it) } ?: guideButton(player, "farms", reopen)
             add("farms" to farms.copy(label = text("highlights-farms-label")))
+            guide("furniture", HelpCenterPage.FURNITURE)
+            guide("crops", HelpCenterPage.CROPS)
+            guide("fishing", HelpCenterPage.FISHING)
         }
-        // Fit all seven cards and their buttons below the landscape without a third row.
-        val columns = if (topics.size > 6) 4 else 3
+        val columns = 3
         present(player, PaperDialogScreen(
             id = "help.highlights",
             title = text("highlights-title"),
             body = listOf(presentation.highlights(topics.map { (id) ->
                 text("highlights-$id-heading") to text("highlights-$id-body")
-            }, if (columns == 4) 606 else 508, columns)),
-            buttons = topics.map { (_, action) -> action.copy(width = if (columns == 4) 150 else 166) },
+            }, 580, columns)),
+            buttons = topics.map { (_, action) -> action.copy(width = 192) },
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
             columns = columns,
         ))
@@ -629,12 +631,16 @@ internal class HelpCenterController(
         markNavigation(player, reopen)
         val available = availableCatalog(player).associateBy { it.id }
         val features = gateway.features()
+        val here = if (id == "crops" || id == "fishing") gateway.context(player) else null
         val buttons = topic.actions.mapNotNull { action ->
             when (action) {
-                is HelpCenterGuideAction.Command -> available[action.id]?.let { commandButton(player, it) }
+                is HelpCenterGuideAction.Command -> available[action.id]?.takeUnless {
+                    action.id == "spawn" && here?.server == "spawn" && here.world == "rc_origin_spawn"
+                }?.let { commandButton(player, it) }
                 is HelpCenterGuideAction.Topic -> guideButton(player, action.id, reopen)
                 is HelpCenterGuideAction.Page -> {
                     val allowed = when (action.page) {
+                        HelpCenterPage.RTP -> here?.server != "survival" || here.world !in setOf("vanilla", "survival")
                         HelpCenterPage.PRIVAT -> HelpCenterFeature.LANDS in features
                         HelpCenterPage.WARPS -> "warps" in available
                         HelpCenterPage.DUNGEONS_GUIDE -> "dungeons" in available
@@ -642,10 +648,21 @@ internal class HelpCenterController(
                     }
                     if (!allowed) null else button("guide_page_${action.page.name.lowercase()}", text(action.labelKey)) {
                         when (action.page) {
+                            HelpCenterPage.RTP -> openRtp(player, reopen)
                             HelpCenterPage.PRIVAT -> if (HelpCenterFeature.LANDS in gateway.features()) open(player, action.page)
                             HelpCenterPage.DUNGEONS_GUIDE -> if (availableCatalog(player).any { it.id == "dungeons" }) open(player, action.page)
                             else -> open(player, action.page)
                         }
+                    }
+                }
+                HelpCenterGuideAction.FarmingShop -> if (!gateway.canOpenFarmingShop(player)) null else {
+                    button("guide_farming_shop", text("guide-farming-shop-label"), text("guide-farming-shop-tooltip")) {
+                        if (gateway.canOpenFarmingShop(player)) executeInventory(player, "shop Farming") else reopen()
+                    }
+                }
+                HelpCenterGuideAction.MateoOrders -> if ("resource-contracts" !in available) null else {
+                    button("guide_mateo_orders", text("guide-mateo-orders-label"), text("guide-mateo-orders-tooltip")) {
+                        if (HelpCenterFeature.CONTRACTS !in gateway.features() || !execute(player, "arc contracts open food_orders")) reopen()
                     }
                 }
                 HelpCenterGuideAction.FurnitureRecipes -> if (!gateway.canOpenFurnitureRecipes()) null else {
@@ -1232,8 +1249,9 @@ internal class HelpCenterController(
         )
     }
 
-    private fun openRtp(player: Player) {
-        markNavigation(player) { openRtp(player) }
+    private fun openRtp(player: Player, returnTo: () -> Unit = { openTravel(player) }) {
+        val reopen = { openRtp(player, returnTo) }
+        markNavigation(player, reopen)
         present(
             player,
             PaperDialogScreen(
@@ -1242,16 +1260,16 @@ internal class HelpCenterController(
                 body = listOf(presentation.callout(text("rtp-body"), 500)),
                 buttons = listOf("vanilla", "mining", "biomes").map { destination ->
                     button("rtp_$destination", text("rtp-$destination-label").append(Component.text(" ›")),
-                        text("rtp-$destination-tooltip")) { openRtpMode(player, destination) }
+                        text("rtp-$destination-tooltip")) { openRtpMode(player, destination, reopen) }
                 },
-                exitButton = backButton("back", player, ::openTravel),
+                exitButton = backButton("back", player, action = { returnTo() }),
                 columns = 2,
             ),
         )
     }
 
-    private fun openRtpMode(player: Player, destination: String) {
-        markNavigation(player) { openRtpMode(player, destination) }
+    private fun openRtpMode(player: Player, destination: String, returnTo: () -> Unit) {
+        markNavigation(player) { openRtpMode(player, destination, returnTo) }
         val command = settings.action("rtp-$destination")
         val world = if (destination == "biomes") "survival" else destination
         val inWorld = player.world.name.equals(world, ignoreCase = true)
@@ -1265,7 +1283,7 @@ internal class HelpCenterController(
                 }.closing())
                 add(button("new_place", text("rtp-new-label")) { execute(player, command) }.closing())
             },
-            exitButton = backButton("back", player, ::openRtp),
+            exitButton = backButton("back", player, action = { returnTo() }),
         ))
     }
 

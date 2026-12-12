@@ -55,6 +55,8 @@ interface HelpCenterGateway {
 
     fun openBackpack(player: Player): Boolean
 
+    fun canOpenFarmingShop(player: Player): Boolean
+
     fun canOpenFurnitureRecipes(): Boolean
 
     fun openFurnitureRecipes(player: Player, back: () -> Unit)
@@ -248,6 +250,12 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         service.dungeonAction(player, "menu", emptyList())
         return true
     }
+
+    override fun canOpenFarmingShop(player: Player): Boolean =
+        (ARC.serverName == "spawn" || ARC.serverName == "survival") &&
+            Bukkit.getPluginManager().isPluginEnabled("EconomyShopGUI-Premium") &&
+            player.hasPermission("economyshopgui.shop") &&
+            (player.hasPermission("economyshopgui.shop.all") || player.hasPermission("economyshopgui.shop.farming"))
 
     override fun canOpenFurnitureRecipes(): Boolean = ItemsCatalogModule.furnitureRecipesEnabled()
 

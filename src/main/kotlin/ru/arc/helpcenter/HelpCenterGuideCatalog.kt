@@ -12,6 +12,8 @@ internal sealed interface HelpCenterGuideAction {
     data class Command(val id: String) : HelpCenterGuideAction
     data class Page(val page: HelpCenterPage, val labelKey: String) : HelpCenterGuideAction
     data class Topic(val id: String) : HelpCenterGuideAction
+    data object FarmingShop : HelpCenterGuideAction
+    data object MateoOrders : HelpCenterGuideAction
     data object FurnitureRecipes : HelpCenterGuideAction
     data object SlimefunMenu : HelpCenterGuideAction
 }
@@ -241,7 +243,7 @@ internal object HelpCenterGuideCatalog {
             HelpCenterGuideText(
                 "Как заработать",
                 "Выберите заказ, профессию или смену у жителя.",
-                "<color:#f4d87a>Есть ресурсы?</color> Возьмите обычный предмет в основную руку и проверьте заказы. В карточке указаны объём, срок и место сдачи на спавне.\n\n<color:#85dfc4>Работы</color> дают доход за действия по выбранной профессии. Для разовой <color:#f4bd6a>подработки</color> возьмите смену у жителя на спавне.",
+                "<color:#f4d87a>Есть ресурсы?</color> Возьмите предмет в основную руку и проверьте заказы. В карточке указаны объём, срок и место сдачи на спавне.\n\n<color:#85dfc4>Работы</color> дают доход за действия по выбранной профессии. Для разовой <color:#f4bd6a>подработки</color> возьмите смену у жителя на спавне.",
                 "заработок заработать зарабатывать деньги доход монеты работа подработка профессия продажа",
             ),
             listOf(
@@ -285,12 +287,26 @@ internal object HelpCenterGuideCatalog {
             HelpCenterGuideText(
                 "Как сдать ресурсы",
                 "Найдите заказ и принесите партию жителю на спавне.",
-                "<color:#f4d87a>Книга заказов</color> показывает спрос, срок и место сдачи. Чтобы проверить один предмет, возьмите его в основную руку и выберите «Заказы по предмету». Просмотр не забирает вещи.\n\nНа спавне нажмите <color:#85dfc4>ПКМ</color> по жителю из карточки. Заказы «Продукты для бара» принимает Матео в баре. Положите обычные предметы без переименования в ячейки справа. Проверьте количество и сумму перед сдачей.",
-                "контракт контракты ресурсы закупка заказ заказы сдать сдача бюджет ресурсные деньги заработок продать быстрая продажа sell автопродажа autosell выкуп скупка",
+                """
+                <color:#f4d87a>Книга заказов</color> покажет спрос, срок и место сдачи.
+                Возьмите предмет в основную руку и откройте <color:#85dfc4>«Заказы по предмету»</color>.
+                При проверке вещи останутся у вас.
+
+                На спавне нажмите <color:#85dfc4>ПКМ</color> по жителю из карточки заказа.
+                Положите товары справа. Проверьте цену и лимит, затем нажмите <color:#9bd48d>«Продать»</color>.
+
+                Для обычных заказов нужны предметы без переименования.
+                В баре <color:#f4bd6a>Матео</color> принимает и особые товары по двум заказам.
+                <color:#9bd48d>«Урожай с грядок»</color> — плоды с вашего огорода любого качества.
+                Яблоки сдавайте отдельно по заказу <color:#f4d87a>«Свежие яблоки»</color>.
+                <color:#86dcf1>«Улов со спавна»</color> — рыба, пойманная в мини-игре на спавне.
+                """.trimIndent(),
+                "контракт контракты ресурсы закупка заказ заказы матео свежие яблоки сдать сдача бюджет ресурсные деньги заработок продать быстрая продажа sell автопродажа autosell выкуп скупка",
             ),
             listOf(
                 HelpCenterGuideAction.Command("resource-contracts"), HelpCenterGuideAction.Command("contracts-hand"),
                 HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.Topic("auction"),
+                HelpCenterGuideAction.Topic("crops"), HelpCenterGuideAction.Topic("fishing"),
             ),
             setOf("resource-contracts", "contracts-hand"),
         ),
@@ -495,6 +511,54 @@ internal object HelpCenterGuideCatalog {
             ),
             listOf(HelpCenterGuideAction.Command("parkour")),
             setOf("parkour"),
+        ),
+        HelpCenterGuideTopic(
+            "crops", HelpCenterCategory.ACTIVITIES,
+            HelpCenterGuideText(
+                "Огород",
+                "На Выживании сажайте в обычном мире или в мире новых биомов.",
+                """
+                В <color:#85dfc4>/shop</color> откройте «Фермерство» и перейдите на <color:#f4bd6a>вторую страницу</color>.
+                Купите <color:#f4bd6a>грядку</color> и <color:#f4bd6a>семена томата</color>. Для полива хватит ведра воды.
+
+                Поставьте грядку там, где можете строить. Полейте её <color:#85dfc4>ПКМ</color> с ведром воды.
+                Затем нажмите по грядке <color:#85dfc4>ПКМ</color> с семенами. Томаты растут круглый год.
+                Если земля высохнет, рост остановится. Влажность покажет <color:#f4bd6a>индикатор почвы</color>.
+                Вместо ведра подойдёт <color:#f4bd6a>лейка</color>. Чтобы наполнить её, нажмите <color:#85dfc4>ПКМ по воде</color>.
+
+                Соберите спелые томаты <color:#85dfc4>ПКМ пустой рукой</color>. Семечко можно посадить снова.
+
+                В баре на спавне у <color:#f4bd6a>Матео</color> есть заказ <color:#f4d87a>«Урожай с грядок»</color>.
+                Нажмите <color:#85dfc4>ПКМ</color> по Матео и положите плоды любого качества в ячейки справа.
+                Яблоки сдавайте отдельно по заказу <color:#f4d87a>«Свежие яблоки»</color>.
+                Проверьте цену и свой недельный лимит, затем нажмите <color:#9bd48d>«Продать»</color>.
+                """.trimIndent(),
+                "огород грядка грядки земледелие фермерство огородничество семена томата помидоры урожай с грядок куда продать урожай собрать плоды посадить выращивать вырастить полив полить ведро воды лейка разбрызгиватель удобрения индикатор почвы сезон яблоня капуста пекинская капуста кукуруза баклажан чеснок виноград хмель перец ананас питайя золотой томат customcrops",
+            ),
+            listOf(
+                HelpCenterGuideAction.FarmingShop, HelpCenterGuideAction.Page(HelpCenterPage.RTP, "rtp-label"),
+                HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.MateoOrders,
+            ),
+        ),
+        HelpCenterGuideTopic(
+            "fishing", HelpCenterCategory.ACTIVITIES,
+            HelpCenterGuideText(
+                "Рыбалка",
+                "Возьмите обычную удочку и найдите воду на спавне. Оставьте место для улова.",
+                """
+                Удочку можно купить в <color:#85dfc4>/shop</color> на <color:#f4bd6a>второй странице</color> раздела «Фермерство».
+
+                Забросьте удочку. Когда появится <color:#f4d87a>«Клюёт!»</color>, нажмите <color:#85dfc4>ПКМ</color>.
+                На шкале дождитесь, пока бегунок войдёт в <color:#9bd48d>зелёную зону</color>.
+                Нажмите <color:#85dfc4>ПКМ ещё раз</color>, чтобы вытащить рыбу.
+
+                В баре на спавне у <color:#f4bd6a>Матео</color> есть заказ <color:#f4d87a>«Улов со спавна»</color>.
+                Нажмите <color:#85dfc4>ПКМ</color> по Матео и положите улов в ячейки справа.
+                Проверьте цену и свой недельный лимит, затем нажмите <color:#9bd48d>«Продать»</color>.
+                """.trimIndent(),
+                "рыбалка рыболовство рыболов рыба рыбу ловить поймать как ловить рыбу удочка поклёвка клюёт поплавок бегунок зелёная зона мини-игра улов со спавна куда продать рыбу сдать улов карп щука осётр рыба-луна customfishing",
+            ),
+            listOf(HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.FarmingShop, HelpCenterGuideAction.MateoOrders),
         ),
         HelpCenterGuideTopic(
             "farms", HelpCenterCategory.ACTIVITIES,

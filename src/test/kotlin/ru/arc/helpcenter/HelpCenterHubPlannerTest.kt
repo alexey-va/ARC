@@ -28,6 +28,20 @@ class HelpCenterHubPlannerTest {
     }
 
     @Test
+    fun `harvest and catch can use the hand lookup without sending seeds or unrelated models`() {
+        val contracts = setOf(HelpCenterFeature.CONTRACTS)
+        fun lookup(material: String, id: String?) = HelpCenterHubPlanner.itemActions(
+            HelpCenterHeldItem("Предмет", material, 1, id), contracts,
+        ).first()
+
+        assertEquals("contracts-hand", lookup("APPLE", "customcrops:tomato_silver_star"))
+        assertEquals("contracts-hand", lookup("COD", "customfishing:pike_fish"))
+        assertEquals("contracts-hand", lookup("COD", null))
+        assertEquals("resource-contracts", lookup("PAPER", "customcrops:tomato_seeds"))
+        assertEquals("resource-contracts", lookup("APPLE", "other:tomato"))
+    }
+
+    @Test
     fun `diagnostics use facts and never invent state`() {
         val context = HelpCenterContext(
             server = "survival",

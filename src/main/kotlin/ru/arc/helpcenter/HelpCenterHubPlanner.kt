@@ -46,7 +46,14 @@ object HelpCenterHubPlanner {
     fun itemActions(item: HelpCenterHeldItem?, features: Set<HelpCenterFeature>): List<String> = buildList {
         if (item?.itemsAdderId != null && HelpCenterFeature.ITEMS in features) add("item-recipe")
         if (HelpCenterFeature.CONTRACTS in features) {
-            add(if (item != null && item.itemsAdderId == null) "contracts-hand" else "resource-contracts")
+            // ArcContracts verifies the actual stack. This only chooses the lookup shortcut.
+            val byHand = item != null && when (item.itemsAdderId?.substringBefore(':')) {
+                null -> true
+                "customcrops" -> item.material == "APPLE"
+                "customfishing" -> item.material == "COD"
+                else -> false
+            }
+            add(if (byHand) "contracts-hand" else "resource-contracts")
         }
         add("auction")
         if (HelpCenterFeature.ENCHANTMENTS in features) add("enchants")

@@ -79,7 +79,8 @@ internal class ArcDialogPresentation(font: String) {
         if (spans.any { it is TextComponent && '\n' in it.content() }) return button
         val start = maxOf(minStart, (width - textWidth) / 2)
         val icon = Component.text(String(Character.toChars(point)), NamedTextColor.WHITE)
-            .font(fieldFont).decorations(undecorated)
+            // The fishing lure and wheat sheaf are ItemsAdder glyphs in the default font.
+            .font(if (point in 0xE500..0xE51F) Key.key("minecraft:default") else fieldFont).decorations(undecorated)
         // These field glyphs have a measured 9px advance, including their trailing pixel.
         val spacing = DialogTextLayout.spacing
         return button.copy(label = Component.empty()
@@ -151,6 +152,7 @@ internal class ArcDialogPresentation(font: String) {
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
             "guide_furniture" to 0x10A002, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
             "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
+            "guide_crops" to 0xE509, "guide_fishing" to 0xE504,
         )
     }
 }

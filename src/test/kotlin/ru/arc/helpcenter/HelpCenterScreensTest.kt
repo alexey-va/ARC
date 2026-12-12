@@ -98,6 +98,7 @@ class HelpCenterScreensTest {
             it.setPermission("huskhomes.command.edithome.privacy", true)
         }
         gateway = mockk()
+        every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
         every { gateway.canOpenSlimefunMenu() } returns false
         every { gateway.openSlimefunMenu(player) } returns true
@@ -128,7 +129,7 @@ class HelpCenterScreensTest {
             executed += command
             if (command == "g") chatMode = HelpCenterChatMode.GLOBAL
             if (command == "l") chatMode = HelpCenterChatMode.LOCAL
-            if (command in setOf("enchanter", "cmi flightcharge recharge", "elitemobs:em", "skills", "mount")) player.openInventory(Bukkit.createInventory(null, 9))
+            if (command in setOf("enchanter", "cmi flightcharge recharge", "elitemobs:em", "skills", "mount", "shop Farming")) player.openInventory(Bukkit.createInventory(null, 9))
             true
         }
         ConfigManager.clear()
@@ -233,10 +234,11 @@ class HelpCenterScreensTest {
         click("highlights")
         screens["highlights"] = screen
         screen.id shouldBe "help.highlights"
-        screen.columns shouldBe 4
-        screen.buttons.map { it.width } shouldBe List(7) { 150 }
-        screen.buttons.take(4).map { plain(it.tooltip) } shouldBe
-            listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель")
+        screen.columns shouldBe 3
+        screen.buttons.map { it.width } shouldBe List(9) { 192 }
+        screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
+            listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
+                "/arc help огород", "/arc help рыбалка")
         screen.body.size shouldBe 2
         val art = screen.body.first()
         (art.width - 8 >= 129) shouldBe true
@@ -246,7 +248,9 @@ class HelpCenterScreensTest {
         art.text.shadowColor() shouldBe ShadowColor.none()
         TextDecoration.values().forEach { art.text.decoration(it) shouldBe TextDecoration.State.FALSE }
         plain(screen.body.last().text).codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
-        for (topic in listOf("anchors", "backpack", "drawers", "furniture")) {
+        val home = gateway.context(player)
+        every { gateway.context(player) } returns home.copy(server = "spawn", world = "rc_origin_spawn")
+        for (topic in listOf("anchors", "backpack", "drawers", "furniture", "crops", "fishing")) {
             click("guide_$topic")
             screens["highlights-$topic"] = screen
             screen.id shouldBe "help.guide.$topic"
@@ -258,6 +262,12 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.FARMS
         click("highlights")
         screens["highlights-survival"] = screen
+        every { gateway.context(player) } returns home
+        for (topic in listOf("crops", "fishing")) {
+            click("guide_$topic")
+            screens["highlights-$topic-survival"] = screen
+            click("back")
+        }
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         gravesCount = 0
         open(HelpCenterPage.ROOT)
@@ -529,7 +539,7 @@ class HelpCenterScreensTest {
         body().contains("с 9 до 27 ячеек") shouldBe true
         body().contains("Подберите чары") shouldBe true
         body().contains("свистком") shouldBe true
-        body().contains("ферму, шахту или лесопилку") shouldBe true
+        body().contains("Ферма, шахта или лесопилка") shouldBe true
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
         click("highlights")
@@ -569,7 +579,7 @@ class HelpCenterScreensTest {
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
         fun sectionIcons(name: String) = screens.getValue(name).buttons.mapNotNull { button ->
-            val points = plain(button.label).codePoints().filter { it in 0x10A000..0x10A01F }.toArray()
+            val points = plain(button.label).codePoints().filter { it in 0x10A000..0x10A01F || it == 0xE509 || it == 0xE504 }.toArray()
             if (points.isEmpty()) null else button.id.value to points.single()
         }
         val expectedRootIcons = listOf(
@@ -582,10 +592,12 @@ class HelpCenterScreensTest {
         sectionIcons("root-empty") shouldBe expectedRootIcons
         sectionIcons("highlights") shouldBe listOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
-            "guide_furniture" to 0x10A002, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
-            "command_farms" to 0x10A017,
+            "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016, "command_farms" to 0x10A017,
+            "guide_furniture" to 0x10A002, "guide_crops" to 0xE509, "guide_fishing" to 0xE504,
         )
-        sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").dropLast(1) + ("guide_farms" to 0x10A017)
+        sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").map {
+            if (it.first == "command_farms") "guide_farms" to 0x10A017 else it
+        }
         plain(screens.getValue("highlights").body.last().text).codePoints().anyMatch { it in 0x10A000..0x10A020 } shouldBe false
         sectionIcons("root-plain") shouldBe emptyList()
         sectionIcons("highlights-plain") shouldBe emptyList()
@@ -1079,10 +1091,11 @@ class HelpCenterScreensTest {
         open(requireNotNull(HelpCenterPage.from("особенности")))
         assertTrue(screen.exitButton == null)
         assertEquals(3, screen.columns)
-        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_furniture", "guide_farms"),
+        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_farms", "guide_furniture", "guide_crops", "guide_fishing"),
             screen.buttons.map { it.id.value })
         every { gateway.canOpenFurnitureRecipes() } returns false
-        for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers", "мебель" to "furniture")) {
+        for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers",
+            "мебель" to "furniture", "огород" to "crops", "рыбалка" to "fishing")) {
             open(requireNotNull(HelpCenterPage.from(alias)))
             assertEquals("help.guide.$topic", screen.id)
             when (topic) {
@@ -1120,6 +1133,88 @@ class HelpCenterScreensTest {
             assertEquals(query, screen.inputs.single().initial)
         }
         assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `garden and fishing routes follow the world and preserve the guide on inventory close and back`() {
+        val home = gateway.context(player)
+        every { gateway.context(player) } returns home.copy(server = "spawn", world = "rc_origin_spawn")
+        open(HelpCenterPage.ROOT)
+        click("highlights")
+        click("guide_crops")
+        screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "guide_page_rtp", "guide_mateo_orders")
+        listOf("семена томата", "лейк", "ПКМ пустой рукой", "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
+            .forEach { body() shouldContain it }
+        click("guide_page_rtp")
+        click("rtp_biomes")
+        click("back")
+        screen.id shouldBe "help.travel.rtp"
+        click("back")
+        screen.id shouldBe "help.guide.crops"
+        click("guide_farming_shop")
+        executed shouldBe listOf("shop Farming")
+        val beforeClose = screenCount
+        player.closeInventory()
+        paper.performTicks(2)
+        screenCount shouldBe beforeClose + 1
+        screen.id shouldBe "help.guide.crops"
+        click("back")
+        screen.id shouldBe "help.highlights"
+        click("guide_fishing")
+        screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "guide_mateo_orders")
+        listOf("обычную удочку", "Оставьте место для улова.", "Клюёт!", "зелёную зону", "ПКМ ещё раз", "Улов со спавна", "Матео", "Продать")
+            .forEach { body() shouldContain it }
+        screen.buttons.last().closeDialogBeforeAction shouldBe false
+        click("guide_mateo_orders")
+        executed.last() shouldBe "arc contracts open food_orders"
+
+        for (world in listOf("vanilla", "survival")) {
+            every { gateway.context(player) } returns home.copy(world = world)
+            open(HelpCenterPage.FEATURES)
+            click("category_activities")
+            click("guide_crops")
+            screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "command_spawn", "guide_mateo_orders")
+            click("back")
+            click("guide_fishing")
+            screen.buttons.first().id.value shouldBe "command_spawn"
+            click("command_spawn")
+            executed.last() shouldBe "spawn"
+        }
+    }
+
+    @Test
+    fun `harvest search and trade links stay readable if providers disappear`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("HarvestSearch"), ai = false)
+        for ((query, topic) in listOf("рыбалка" to "fishing", "куда продать рыбу" to "fishing", "поклёвка" to "fishing",
+            "огород" to "crops", "семена томата" to "crops", "лейка" to "crops", "урожай с грядок" to "crops")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            screen.buttons.first().id.value shouldBe "result_guide_$topic"
+            click("result_guide_$topic")
+            screen.id shouldBe "help.guide.$topic"
+            click("back")
+            screen.inputs.single().initial shouldBe query
+        }
+        open(HelpCenterPage.FEATURES)
+        click("category_trade")
+        click("guide_resource_contracts")
+        body() shouldContain "Проверьте цену и лимит"
+        body() shouldContain "Урожай с грядок"
+        body() shouldContain "Свежие яблоки"
+        body() shouldContain "Улов со спавна"
+        click("guide_fishing")
+        every { gateway.features() } returns emptySet()
+        click("guide_mateo_orders")
+        screen.buttons.any { it.id.value == "guide_mateo_orders" } shouldBe false
+        every { gateway.canOpenFarmingShop(player) } returns false
+        click("guide_farming_shop")
+        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
+        click("back")
+        screen.id shouldBe "help.guide.resource-contracts"
+        click("guide_crops")
+        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
+        executed.isEmpty() shouldBe true
     }
 
     @Test
@@ -2371,8 +2466,9 @@ class HelpCenterScreensTest {
             "Торговля", "Активности", "Данжи", "Работы", "Ранги", "Квесты", "Навыки",
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("highlights")
-        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›", "Мебель и ткани ›",
-            "Зачарования ›", "Маунты ›", "Рабочие смены ›"), screen.buttons.map { plain(it.label) })
+        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›",
+            "Зачарования ›", "Маунты ›", "Рабочие смены ›", "Мебель и ткани ›", "Огород ›", "Рыбалка ›"),
+            screen.buttons.map { plain(it.label) })
         click("back")
         click("search")
         assertEquals(listOf("Найти", "Все разделы ›"), screen.buttons.map { plain(it.label) })

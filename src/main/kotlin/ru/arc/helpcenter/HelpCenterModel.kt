@@ -19,6 +19,8 @@ enum class HelpCenterPage(vararg val aliases: String) {
     BACKPACKS("рюкзаки", "backpacks"),
     DRAWERS("шкафы", "drawers"),
     FURNITURE("мебель", "furniture", "ткацкий станок"),
+    CROPS("огород", "грядки", "земледелие", "фермерство", "урожай", "crops"),
+    FISHING("рыбалка", "рыба", "улов", "рыболовство", "fishing"),
     DUNGEONS_GUIDE("dungeons-guide", "dungeon-guide", "данжи-гайд"),
     COMMANDS("commands", "команды"),
     RTP("rtp"),
