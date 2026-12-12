@@ -1,6 +1,7 @@
 package ru.arc.hooks.luckperms
 
 import net.luckperms.api.LuckPermsProvider
+import net.luckperms.api.context.ImmutableContextSet
 import net.luckperms.api.model.group.Group
 import net.luckperms.api.model.user.User
 import net.luckperms.api.model.user.UserManager
@@ -57,6 +58,21 @@ class LuckPermsHook(
             error("Error while getting groups", e)
             emptyList()
         }
+    }
+
+    /** Menu visibility follows active parent groups, including secondary and temporary roles. */
+    fun activeGroups(player: Player): Set<String> {
+        val user = userManager.getUser(player.uniqueId) ?: return emptySet()
+        return user.getInheritedGroups(user.queryOptions).mapTo(mutableSetOf(), Group::getName)
+    }
+
+    /** Preview another location from the local cache only. Never used to authorize an action. */
+    fun hasPermissionAt(player: Player, permission: String, server: String, world: String?): Boolean {
+        val user = userManager.getUser(player.uniqueId) ?: return false
+        val contexts = ImmutableContextSet.builder().add("server", server)
+        if (world != null) contexts.add("world", world)
+        return user.cachedData.getPermissionData(QueryOptions.contextual(contexts.build()))
+            .checkPermission(permission).asBoolean()
     }
 
     private fun resolveUserForRead(offlinePlayer: OfflinePlayer): User? {

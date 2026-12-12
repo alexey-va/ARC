@@ -55,7 +55,7 @@ internal class ArcDialogPresentation(font: String) {
                 id.startsWith("help.settings.") || id.startsWith("backpacks.") ||
                     id.startsWith("travel-anchors.") -> HeadingStyle.PLAIN
                 id.startsWith("help.category.") || id.startsWith("help.guide.") ||
-                    id.startsWith("help.guides.") || id.startsWith("lands.guide-") -> HeadingStyle.DIAMOND
+                    id.startsWith("help.guides.") || id.startsWith("help.role.") || id.startsWith("lands.guide-") -> HeadingStyle.DIAMOND
                 else -> return screen.title
             }
         }
@@ -92,6 +92,7 @@ internal class ArcDialogPresentation(font: String) {
             "search", "find_player", "search_again", "empty_search" -> 27
             "settings" -> 30
             "graves" -> 33
+            "role_builder", "role_foreman", "role_moderator", "role_admin", "role_helper", "role_tester" -> 29
             "save" -> 26
             "confirm", "relocate_confirm", "tpa_accept", "duel_accept" -> 21
             "delete", "delete_confirm" -> 38

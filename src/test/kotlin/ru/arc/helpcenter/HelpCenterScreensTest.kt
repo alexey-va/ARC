@@ -41,6 +41,7 @@ import ru.arc.backpacks.BackpackScreens
 import ru.arc.backpacks.BackpackSlots
 import ru.arc.backpacks.BackpackTier
 import ru.arc.backpacks.BackpacksRuntime
+import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.sidebar.SidebarSection
 import ru.arc.tablist.TablistCapacity
 import ru.arc.tablist.TablistSection
@@ -68,6 +69,7 @@ class HelpCenterScreensTest {
     private lateinit var legacy: HelpCenterLegacySettings
     private val directory = Files.createTempDirectory("help-screens")
     private var chatMode = HelpCenterChatMode.LOCAL
+    private var permissions: LuckPermsHook? = null
     private var gravesCount = 0
     private var gravesUnavailable = false
     private var gravesOpenCalls = 0
@@ -158,6 +160,7 @@ class HelpCenterScreensTest {
             closeDialog = { dialogCloses++ },
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
+            permissions = { permissions },
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
             openGraves = { gravesOpenCalls++; gravesOpenResult },
             searchService = HelpCenterSearchService(options = HelpCenterSearchOptions(enabled = ai),
@@ -260,6 +263,22 @@ class HelpCenterScreensTest {
         screen.buttons.any { it.id.value == "graves" } shouldBe false
         screen.buttons.map { it.id } shouldBe screens.getValue("root").buttons.drop(1).map { it.id }
         gravesCount = 2
+        val staff = mockk<LuckPermsHook>()
+        permissions = staff
+        every { staff.hasPermissionAt(player, any(), any(), any()) } returns true
+        val grants = player.addAttachment(plugin)
+        grants.setPermission("arcgiveaways.use", true)
+        for (role in HelpCenterStaffGuide.all) {
+            every { staff.activeGroups(player) } returns setOf(role.group)
+            role.sections.flatMap { it.lines }.forEach { grants.setPermission(it.permission, true) }
+            open(HelpCenterPage.ROOT)
+            if (role.group == "builder") screens["root-staff"] = screen
+            click(role.id)
+            screens[role.id] = screen
+            screen.id shouldBe "help.role.${role.group}"
+        }
+        player.removeAttachment(grants)
+        permissions = null
         every { gateway.loadProfile(player, any()) } returns CompletableFuture.completedFuture(ordinaryProfile.copy(
             playerName = "Long_Player_1234", balance = "123 456 789.99", rank = "Исследователь",
         ))
@@ -625,7 +644,7 @@ class HelpCenterScreensTest {
         ) }
         Files.writeString(output.parent.resolve("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(components))
         val checkedScreens = screens.filterKeys { !it.endsWith("-plain") }
-        val highlightedActions = setOf("graves", "search", "settings", "relocate_confirm")
+        val highlightedActions = setOf("graves", "search", "settings", "relocate_confirm") + HelpCenterStaffGuide.all.map { it.id }
         val highlightedBackpackSettings = setOf("appearance", "position", "controls")
         for ((name, view) in checkedScreens) {
             val framedActions = if (view.id == "backpacks.placed") {
@@ -788,6 +807,80 @@ class HelpCenterScreensTest {
         assertEquals(1, screenCount)
         assertEquals("help.root", screen.id)
         assertTrue(body().contains("Viewer"))
+    }
+
+    @Test
+    fun `staff tabs follow active groups including secondary roles and never execute commands`() {
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        val groups = mutableSetOf("rank_caesar", "member")
+        every { hook.activeGroups(player) } returns groups
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        every { hook.hasPermissionAt(player, "cmi.command.gm", "spawn", null) } returns true
+        every { hook.hasPermissionAt(player, "cmi.command.gm.creative", "spawn", null) } returns true
+        every { hook.hasPermissionAt(player, "worldedit.wand", "spawn", "rc_atelier_cedar_sawmill") } returns true
+        player.addAttachment(paper.createSimplePlugin("NoStaffBypass"), "arcbuild.use", true)
+        open(HelpCenterPage.ROOT)
+        screen.buttons.none { it.id.value.startsWith("role_") } shouldBe true
+        every { hook.activeGroups(player) } throws IllegalStateException("permissions unavailable")
+        open(HelpCenterPage.ROOT)
+        screen.buttons.first().id.value shouldBe "now"
+        every { hook.activeGroups(player) } returns groups
+        groups += listOf("foreman", "builder")
+        gravesCount = 1
+        open(HelpCenterPage.ROOT)
+        screen.buttons.take(4).map { it.id.value } shouldBe listOf("graves", "role_foreman", "role_builder", "now")
+        repeat(3) {
+            click("role_foreman")
+            body().contains("Ты босс всех билдеров") shouldBe true
+            body().contains("/cmi gm survival") shouldBe false
+            click("back")
+            screen.id shouldBe "help.root"
+            click("role_builder")
+            screen.id shouldBe "help.role.builder"
+            body().contains("//wand") shouldBe true
+            body().contains("/builder crown wand") shouldBe true
+            body().contains("/builder display") shouldBe false
+            click("back")
+        }
+        groups.remove("builder")
+        click("role_builder")
+        screen.id shouldBe "help.root"
+        screen.buttons.first().id.value shouldBe "graves"
+        screen.buttons.none { it.id.value == "role_builder" } shouldBe true
+        executed shouldBe emptyList()
+        dialogCloses shouldBe 0
+    }
+
+    @Test
+    fun `search never lists someone else's role and rechecks access before opening a result`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("RoleSearch")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        val groups = mutableSetOf("moderator")
+        every { hook.activeGroups(player) } returns groups
+        val grants = player.addAttachment(plugin, "litebans.history", true)
+        open(HelpCenterPage.ROOT)
+        plain(screen.buttons.first().label) shouldBe "Я Модер ›"
+        click("search")
+        click("search", "history")
+        click("result_role_moderator")
+        body().contains("/history Ник") shouldBe true
+        body().contains("/ban Ник") shouldBe false
+        screen.buttons shouldBe emptyList()
+        click("back")
+        screen.id shouldBe "help.search"
+        grants.setPermission("litebans.history", false)
+        click("result_role_moderator")
+        body().contains("/history") shouldBe false
+        click("back")
+        groups.clear()
+        click("search", "Я Модер")
+        screen.buttons.none { it.id.value.startsWith("result_role_") } shouldBe true
+        executed shouldBe emptyList()
+        dialogCloses shouldBe 0
     }
 
     @Test

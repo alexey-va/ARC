@@ -9,6 +9,9 @@
 - **GuiDsl** — [`src/main/kotlin/ru/arc/gui/GUI.md`](src/main/kotlin/ru/arc/gui/GUI.md)
 - **ItemsAdder catalog** — [`src/main/kotlin/ru/arc/itemcatalog/README.md`](src/main/kotlin/ru/arc/itemcatalog/README.md)
 - **Commands** — [`src/main/kotlin/ru/arc/commands/arc/COMMANDS.md`](src/main/kotlin/ru/arc/commands/arc/COMMANDS.md)
+- **Staff help** — when changing a staff command, its syntax, permissions or worlds,
+  update `src/main/kotlin/ru/arc/helpcenter/HelpCenterStaffGuide.kt` and check its role
+  and search paths in `HelpCenterScreensTest`. Keep the instructions read-only.
 - **Ops HTTP** — [`src/main/kotlin/ru/arc/ops/AGENTS.md`](src/main/kotlin/ru/arc/ops/AGENTS.md)
 
 Chat mode commands and shared state exist in ARC. Register its chat

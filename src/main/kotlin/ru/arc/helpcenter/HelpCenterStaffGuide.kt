@@ -1,0 +1,164 @@
+package ru.arc.helpcenter
+
+import org.bukkit.entity.Player
+import ru.arc.hooks.luckperms.LuckPermsHook
+
+/** Authored examples are text only. One permission check feeds both the page and its search terms. */
+internal data class StaffLine(val permission: String, val example: String, val hint: String)
+
+internal data class StaffSection(
+    val title: String,
+    val lines: List<StaffLine>,
+    val server: String? = null,
+    val world: String? = null,
+)
+
+internal data class HelpCenterStaffGuide(
+    val group: String,
+    val label: String,
+    val intro: String,
+    val sections: List<StaffSection>,
+) {
+    val id = "role_$group"
+
+    fun visibleSections(player: Player, permissions: LuckPermsHook): List<StaffSection> = sections.mapNotNull { section ->
+        val lines = section.lines.filter { line ->
+            fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
+                else permissions.hasPermissionAt(player, node, section.server, section.world)
+            when (line.permission) {
+                "arcbuild.crown" -> allowed("arcbuild.use") || allowed(line.permission)
+                "arcgiveaways.start" -> allowed("arcgiveaways.use") && allowed(line.permission)
+                else -> allowed(line.permission) && (line !in modes || allowed("cmi.command.gm"))
+            }
+        }
+        if (lines.isEmpty()) null else section.copy(lines = lines)
+    }.let { visible ->
+        if (group == "foreman" && visible.size == 2 && visible[0].lines == visible[1].lines)
+            listOf(visible.first().copy(title = "На спавне и на Выживании")) else visible
+    }
+
+    fun searchEntry() = HelpCenterSearchEntry(
+        id = id, label = label, description = intro,
+        keywords = "$group роль команды " + sections.joinToString(" ") { section ->
+            section.title + " " + section.lines.joinToString(" ") { it.example + " " + it.hint }
+        },
+        action = HelpCenterSearchAction.OpenRole(group),
+    )
+
+    companion object {
+        private val penalties = StaffSection("Если разговор не помог", listOf(
+            StaffLine("litebans.warn", "/warn Ник причина", "Выдать предупреждение."),
+            StaffLine("litebans.kick", "/kick Ник причина", "Отключить игрока. Он сможет зайти снова."),
+            StaffLine("litebans.tempmute", "/tempmute Ник 10m флуд", "Десять минут игрок сможет только читать чат."),
+            StaffLine("litebans.tempban", "/tempban Ник 2h причина", "Закрыть вход на два часа."),
+            StaffLine("litebans.mute", "/mute Ник причина", "Запретить писать в чат."),
+            StaffLine("litebans.ban", "/ban Ник причина", "Закрыть вход на сервер."),
+            StaffLine("litebans.unwarn", "/unwarn Ник", "Снять последнее предупреждение."),
+            StaffLine("litebans.unmute", "/unmute Ник", "Вернуть голос в чате."),
+            StaffLine("litebans.unban", "/unban Ник", "Снова разрешить вход."),
+        ))
+        private val history = StaffSection("Сначала разберись, что случилось", listOf(
+            StaffLine("litebans.history", "/history Ник", "Посмотреть историю наказаний игрока."),
+            StaffLine("litebans.warnings", "/warnings Ник", "Проверить предупреждения."),
+            StaffLine("litebans.checkban", "/checkban Ник", "Узнать, действует ли бан и когда он истечёт."),
+            StaffLine("litebans.checkmute", "/checkmute Ник", "Проверить, может ли игрок писать в чат."),
+            StaffLine("litebans.staffhistory", "/staffhistory Ник", "Какие наказания выдал этот сотрудник."),
+            StaffLine("litebans.banlist", "/banlist", "Открыть список банов."),
+            StaffLine("justteams.chatspy", "/team chatspy", "Включить или выключить просмотр чата кланов."),
+        ))
+        private val network = StaffSection("Когда задело весь сервер", listOf(
+            StaffLine("litebans.clearchat", "/clearchat", "Очистить общий чат для всех."),
+            StaffLine("litebans.mutechat", "/mutechat", "Приостановить или вернуть общий чат."),
+            StaffLine("litebans.lockdown", "/lockdown причина", "Ограничить вход. Снять ограничение — /lockdown end."),
+            StaffLine("litebans.ipban", "/ipban Ник причина", "Бан по IP затронет и других игроков с этого адреса."),
+            StaffLine("litebans.ipmute", "/ipmute Ник причина", "Запретить чат для всего IP-адреса."),
+            StaffLine("litebans.ipreport", "/ipreport", "Проверить совпадения адресов у игроков онлайн."),
+        ))
+        private val modes = listOf(
+            StaffLine("cmi.command.gm.creative", "/cmi gm creative", "Включить творческий режим для себя."),
+            StaffLine("cmi.command.gm.survival", "/cmi gm survival", "Вернуться в выживание."),
+        )
+        private val projects = StaffSection("От выделения до постройки", listOf(
+            StaffLine("arcbuild.use", "/builder wand", "Отметь два угла. В выживании возьми в руку осколок эха."),
+            StaffLine("arcbuild.use", "/builder fill stone", "Заполнить выделение камнем. Проверь границы перед /builder confirm."),
+            StaffLine("arcbuild.use", "/builder copy", "Скопировать выделение. Для вставки набери /builder paste."),
+            StaffLine("arcbuild.use", "/builder projects", "Найти свои стройки. Ещё команды — /builder help."),
+            StaffLine("arcbuild.crown", "/builder crown wand", "Возьми кисть. ЛКМ покажет крону, ПКМ по той же грани добавит листву."),
+        ))
+        private val workshop = StaffSection("Стройки и декор на спавне", listOf(
+            StaffLine("arcbuild.use", "/builder help", "Работает в мире world, галерее мебели и на лесопилке."),
+            StaffLine("arcbuild.display", "/builder display", "Двигай и поворачивай свой декор. ПКМ применяет, ЛКМ отменяет."),
+            StaffLine("arcbuild.display", "/builder display text Привет", "Создать надпись. Для блоков и предметов есть block и item."),
+        ), "spawn")
+        private val moderation = listOf(history, penalties, network)
+
+        val all = listOf(
+            HelpCenterStaffGuide("admin", "Я Админ",
+                "Ты хранитель большой красной кнопки. Прежде чем нажать, загляни в историю. Вдруг ещё всё чинится словами?",
+                listOf(
+                    StaffSection("Пульт администратора", listOf(
+                        StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
+                        StaffLine("justteams.admin", "/team admin", "Управление кланами, их домами и точками телепортации."),
+                        StaffLine("arcbuild.admin.reload", "/builder reload", "Перечитать настройки строительных инструментов."),
+                        StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),
+                        StaffLine("cmi.keepexp", "Опыт", "Тоже остаётся с тобой."),
+                    )),
+                    StaffSection("На Выживании", listOf(
+                        StaffLine("elitemobs.*", "/em", "Открыть меню EliteMobs."),
+                        StaffLine("rtp.info", "/rtp:rtp info", "Проверить работу случайного телепорта."),
+                        StaffLine("rtp.reload", "/rtp:rtp reload", "Перечитать настройки телепорта."),
+                    ), "survival"), workshop,
+                ) + moderation),
+            HelpCenterStaffGuide("moderator", "Я Модер",
+                "В чате пожар, а у тебя ведро воды. Бывает, хватает и одного «ребят, давайте по очереди».",
+                moderation),
+            HelpCenterStaffGuide("helper", "Я Хелпер",
+                "Когда в чате в пятый раз спрашивают «а как домой?», ты знаешь короткую дорогу.",
+                listOf(StaffSection("Подскажи игроку", listOf(
+                    StaffLine("arc.command.hide.bypass", "/menu → Поиск", "Введи «дом». А можно сразу подсказать путь — Меню → Телепортация → свой дом → Телепортироваться."),
+                    StaffLine("arc.command.hide.bypass", "/arc help", "Покажи, где искать подсказки. Если нужен мут или бан, позови модератора."),
+                    StaffLine("arc.join-message.repeat", "Когда заходишь снова", "Игроки видят твоё приветствие и при повторном входе."),
+                )))),
+            HelpCenterStaffGuide("tester", "Я Тестер",
+                "Если всё работает, попробуй ещё раз. А если сломалось, запомни, на что нажал перед этим.",
+                listOf(
+                    StaffSection("Испытательный полигон", listOf(
+                        StaffLine("arcevents.qa", "/events qa status", "Посмотреть состояние событий. Для проверки арен — /events qa arenas."),
+                        StaffLine("arcevents.start", "/events start", "Запустить событие. Это настоящий запуск для игроков."),
+                        StaffLine("arc.board.publish", "/arc board", "Проверь, как объявление выглядит после публикации."),
+                        StaffLine("arc.board.rate.own", "Свои объявления", "Можно проверить оценку на собственной записи."),
+                        StaffLine("arcgiveaways.start", "/giveaway start 1", "Сразу разыграешь один предмет из руки. Без числа уйдёт вся стопка."),
+                        StaffLine("trails.roads.use", "/trails build list", "Посмотреть дороги. Ход работы — /trails build status."),
+                        StaffLine("arc.product.path", "/arc path explorer", "Выбрать путь исследователя. Другие пути — engineer и settler."),
+                    )), projects,
+                )),
+            HelpCenterStaffGuide("foreman", "Я Прораб",
+                "Ты босс всех билдеров. Если замок стоит на два блока левее, чем надо, первым это заметишь ты.",
+                listOf(
+                    StaffSection("На спавне", modes, "spawn"),
+                    StaffSection("На Выживании", modes, "survival"),
+                )),
+            HelpCenterStaffGuide("builder", "Я Билдер",
+                "Там, где другие видят пустырь, ты уже споришь с прорабом, из чего делать крышу.",
+                listOf(
+                    StaffSection("На спавне", modes + listOf(
+                        StaffLine("cmi.command.gm.creative", "Едешь на Выживание?", "При переходе творческий режим и полёт отключатся."),
+                        StaffLine("myworlds.world.teleport.builder_flat", "/myworlds tp builder_flat", "Перейти в плоский мир для эскизов."),
+                        StaffLine("arcfarms.bypass", "/arcfarms admin edit", "Включить правку зон. Сломанные грядки не восстановятся. Повтори команду для выхода."),
+                        StaffLine("worldguard.region.toggle-bypass", "/rg bypass on", "Обойти защиту регионов. Вернуть её — /rg bypass off."),
+                        StaffLine("lands.bypass.block_place", "В чужих приватах", "Можно строить. Сначала договорись с хозяином."),
+                    ), "spawn"),
+                    workshop, projects,
+                    StaffSection("WorldEdit · на спавне через /farms → Лесопилка", listOf(
+                        StaffLine("worldedit.wand", "//wand", "Выбери два угла топориком, ЛКМ и ПКМ."),
+                        StaffLine("worldedit.region.set", "//set stone", "Заполнить выделение камнем."),
+                        StaffLine("worldedit.region.replace", "//replace stone moss_block", "Заменить камень мхом."),
+                        StaffLine("worldedit.clipboard.copy", "//copy", "Скопировать область относительно твоей позиции."),
+                        StaffLine("worldedit.clipboard.paste", "//paste", "Вставить копию на новом месте."),
+                        StaffLine("worldedit.history.undo.self", "//undo", "Отменить свою последнюю правку."),
+                        StaffLine("worldedit.history.redo.self", "//redo", "Вернуть отменённую правку."),
+                    ), "spawn", "rc_atelier_cedar_sawmill"),
+                )),
+        )
+    }
+}

@@ -18,6 +18,25 @@ import java.util.concurrent.CompletableFuture
 
 class LuckPermsHookTest {
     @Test
+    fun `staff roles use current query options and never load a missing user`() {
+        val users = mock<UserManager>()
+        val player = mock<Player>()
+        val user = mock<User>()
+        val group = mock<Group>()
+        val current = mock<QueryOptions>()
+        whenever(player.uniqueId).thenReturn(UUID.randomUUID())
+        whenever(user.queryOptions).thenReturn(current)
+        whenever(group.name).thenReturn("builder")
+        whenever(user.getInheritedGroups(current)).thenReturn(listOf(group))
+        val hook = LuckPermsHook(users)
+        assertEquals(emptySet<String>(), hook.activeGroups(player))
+        assertEquals(false, hook.hasPermissionAt(player, "worldedit.wand", "spawn", "world"))
+        whenever(users.getUser(player.uniqueId)).thenReturn(user)
+        assertEquals(setOf("builder"), hook.activeGroups(player))
+        verify(users, never()).loadUser(any<UUID>())
+    }
+
+    @Test
     fun `main thread reads an online user's cached groups without loading`() {
         val userManager = mock<UserManager>()
         val player = mock<Player>()

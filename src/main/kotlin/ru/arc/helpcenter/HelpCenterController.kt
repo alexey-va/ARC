@@ -15,6 +15,8 @@ import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.graves.GravesModule
 import ru.arc.gui.ArcMenus
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
@@ -53,6 +55,7 @@ internal class HelpCenterController(
     private val searchService: HelpCenterSearchService = HelpCenterSearchService(options = settings.searchAi),
     private val cosmeticsGateway: ru.arc.cosmetics.CosmeticsCoreGateway? = null,
     private val particlesGateway: ru.arc.cosmetics.PlayerParticlesGateway? = null,
+    private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
 ) {
     private val presentation = HelpCenterPresentation(settings)
     private val present: (Player, PaperDialogScreen) -> Unit = showDialog
@@ -263,6 +266,12 @@ internal class HelpCenterController(
                             if (!openGraves(player)) player.sendMessage(text("graves-unavailable"))
                         })
                     }
+                    staffGuides(player).forEach { role ->
+                        add(button(role.id, Component.text(role.label + " ›", TextColor.color(0xc4a7e7), TextDecoration.BOLD),
+                            Component.text(role.intro, TextColor.color(0xe8dfd2))) {
+                            openRole(player, role.group) { openRoot(player) }
+                        })
+                    }
                     val available = availableCatalog(player).associateBy { it.id }
                     add(button("now", text("now-label"), text("now-tooltip")) { openNow(player) })
                     add(highlightsButton(player) { openRoot(player) })
@@ -290,13 +299,51 @@ internal class HelpCenterController(
                 }.map {
                     it.copy(
                         width = 166,
-                        label = if (it.id.value == "graves") it.label
+                        label = if (it.id.value == "graves" || it.id.value.startsWith("role_")) it.label
                         else text("main-${it.id.value.removePrefix("root_")}-label"),
                     )
                 },
                 columns = 3,
             ),
         )
+    }
+
+    private fun staffGuides(player: Player, withDetails: Boolean = false): List<HelpCenterStaffGuide> {
+        return try {
+            val hook = permissions() ?: return emptyList()
+            val groups = hook.activeGroups(player)
+            HelpCenterStaffGuide.all.filter { it.group in groups }.map { role ->
+                if (withDetails) role.copy(sections = role.visibleSections(player, hook)) else role
+            }
+        } catch (_: Exception) {
+            // A missing permission provider must not break the public menu or expose staff help.
+            emptyList()
+        }
+    }
+
+    private fun openRole(player: Player, group: String, returnTo: () -> Unit) {
+        // A temporary parent or a personal grant can expire while the root or search is open.
+        val role = staffGuides(player, withDetails = true).find { it.group == group } ?: return returnTo()
+        markNavigation(player) { openRole(player, group, returnTo) }
+        fun line(value: String, rgb: Int) = Component.text(value, TextColor.color(rgb)).decoration(TextDecoration.ITALIC, false)
+        val body = buildList {
+            add(presentation.panel(line(role.intro, 0xfff0d8), 468, DialogTables.PanelSkin.PLUM))
+            for (section in role.sections) {
+                val content = Component.text().append(line(section.title, 0x86dcf1).decorate(TextDecoration.BOLD))
+                    .appendNewline()
+                for (row in section.lines) {
+                    content.appendNewline().append(line(row.example, 0xf4d87a)).append(line("  " + row.hint, 0xe8dfd2))
+                }
+                add(presentation.panel(content.build().decoration(TextDecoration.ITALIC, false), 468))
+            }
+        }
+        present(player, PaperDialogScreen(
+            id = "help.role.$group",
+            title = line(role.label, 0xc4a7e7),
+            body = body,
+            buttons = emptyList(),
+            exitButton = backButton("back", player, { returnTo() }),
+        ))
     }
 
     private fun highlightsButton(player: Player, returnTo: () -> Unit) =
@@ -1396,6 +1443,7 @@ internal class HelpCenterController(
                     else -> open(player, action.page)
                 }
                 is HelpCenterSearchAction.OpenGuide -> openFeatureGuide(player, action.guideId, returnTo)
+                is HelpCenterSearchAction.OpenRole -> openRole(player, action.group, returnTo)
                 is HelpCenterSearchAction.OpenEnchantmentGuide -> HelpCenterEnchantmentGuideTopic.byId[action.topicId]?.let {
                     enchantments.openTopic(player, it, returnTo)
                 }
@@ -1498,7 +1546,8 @@ internal class HelpCenterController(
 
     private fun availableSearchCatalog(player: Player): List<HelpCenterSearchEntry> {
         val availableIds = availableCatalog(player).mapTo(hashSetOf()) { it.id }
-        return searchCatalog.filter { entry -> entry.command == null || entry.id in availableIds }
+        return searchCatalog.filter { entry -> entry.command == null || entry.id in availableIds } +
+            staffGuides(player, withDetails = true).map { it.searchEntry() }
     }
 
     private fun rootButton(player: Player): PaperDialogButton = backButton("root", player, ::openRoot, "root-label")

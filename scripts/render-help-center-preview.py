@@ -14,6 +14,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--states", default="commands,help,settings,interface,social,world,rules")
+    parser.add_argument("--height", type=int, default=360, help="Increase to inspect the full body of scrollable pages")
     parser.add_argument("--output", type=Path, default=root / "build/reports/help-center-decoration/preview")
     parser.add_argument("--ops-root", type=Path, required=True)
     parser.add_argument("--client-jar", type=Path)
@@ -27,7 +28,7 @@ def main():
     components = json.loads(components_path.read_text())
     sources = [root / "src/main/kotlin/ru/arc/helpcenter" / name for name in (
         "HelpCenterController.kt", "HelpCenterHubController.kt", "HelpCenterSettingsController.kt",
-        "HelpCenterPresentation.kt", "HelpCenterConfig.kt", "HelpCenterGuideCatalog.kt",
+        "HelpCenterPresentation.kt", "HelpCenterConfig.kt", "HelpCenterGuideCatalog.kt", "HelpCenterStaffGuide.kt",
     )] + [root / "src/main/resources/modules/help-center.yml"]
     if not args.checkpoint and any(path.stat().st_mtime > min(content_path.stat().st_mtime, components_path.stat().st_mtime) for path in sources):
         raise SystemExit("Stale export: run :test --tests ru.arc.helpcenter.HelpCenterScreensTest")
@@ -44,7 +45,10 @@ def main():
                 point = ord(character)
                 if 0xE000 <= point <= 0xF8FF or 0xF0000 <= point <= 0x10FFFD:
                     previous = providers.setdefault(character, font)
-                    if previous != font:
+                    # The panel skins share exactly the same ten negative space advances.
+                    shared_space = (0xFA200 <= point <= 0xFA209 and previous.startswith("arc:dialog_panel_")
+                                    and font.startswith("arc:dialog_panel_"))
+                    if previous != font and not shared_space:
                         raise ValueError(f"Conflicting providers for U+{point:04X}")
             for key, child in node.items():
                 if key != "font" and not (key == "text" and isinstance(child, str)):
@@ -71,7 +75,7 @@ def main():
                             "tooltip-key": f"{state}.{key}_tip", "width": item["width"]})
         dialog = {"id": state, "source": "rendered", "format": "reference-multi-action",
                   "name-key": f"{state}.title", "columns": screen["columns"], "body": body,
-                  "inputs": inputs, "buttons": buttons, "viewport": [640, 360], "variants": [{"id": "default"}]}
+                  "inputs": inputs, "buttons": buttons, "viewport": [640, args.height], "variants": [{"id": "default"}]}
         if screen["exit"]:
             text["exit"] = screen["exit"]["text"]
             text["exit_tip"] = ""
