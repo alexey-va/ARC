@@ -63,7 +63,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         }
         worn.remove(player.uniqueId)?.remove()
         if (kind == null) return
-        val model = items.model(kind.design) ?: return
+        val model = items.wornModel(kind.design, position) ?: return
         val location = player.location.apply { yaw = 0f; pitch = 0f }
         val display = displays.spawnItem(location, model)
         val ownerDisplay = if (position == BackpackPosition.BACK || position == BackpackPosition.FRONT) {
@@ -400,14 +400,13 @@ private const val STANDING_SHOULDER = 1.4071875f
 private const val CROUCHING_SHOULDER = 1.0946875f
 // Head mounts sit just inside the base skin, including skins without a hat layer.
 private const val CROWN = 0.46f
-private data class HeadMount(val scale: Float, val base: Float, val z: Float)
 
 private data class Mount(val y: Float, val z: Float, val tilt: Float = 0f)
 private data class Mounts(val standing: Mount, val backCrouched: Mount, val frontCrouched: Mount)
 
 private class BackpackFit(
     val scale: Float, val yawOffset: Float, val groundY: Double, val radius: Double, val height: Double,
-    val tieX: Float, val tieY: Float, val tieZ: Float, val head: HeadMount, vararg val mounts: Mounts,
+    val tieX: Float, val tieY: Float, val tieZ: Float, val headScale: Float, vararg val mounts: Mounts,
 ) {
     fun transform(offset: Vector3f, yaw: Float, size: Float, tilt: Float = 0f, front: Boolean = false): Transformation {
         val facing = (if (front) 180f else 0f) - yawOffset
@@ -421,28 +420,28 @@ private class BackpackFit(
 
 private val BEAR_FIT = BackpackFit(
     1.17f, 180f, 0.237656250, 0.4647516, 0.9168074, -0.0182812f, 0.6946875f, 0.1416797f,
-    HeadMount(.59f, .23765625f, .135f), // feet
+    .47f,
     Mounts(Mount(0.8266562f, -0.3030053f), Mount(0.7576563f, -0.3963063f), Mount(0.7359106f, 0.6093341f, -0.5f)),
     Mounts(Mount(0.7433047f, -0.3286807f), Mount(0.6933047f, -0.4359767f), Mount(0.6942972f, 0.6809588f, -0.5f)),
     Mounts(Mount(0.7589531f, -0.5276292f), Mount(0.6289531f, -0.5016382f), Mount(0.7726838f, 0.8317996f, -0.5f)),
 )
 private val CAT_FIT = BackpackFit(
     1.3f, 0f, 0.406209375, 0.3816372, 0.9343344, -0.0203123f, 0.6093748f, 0.08125f,
-    HeadMount(.56f, .40620938f, .08125f), // flat pocket
+    .49f,
     Mounts(Mount(1.0362094f, -0.2130859f), Mount(0.9162094f, -0.4030079f), Mount(0.8754356f, 0.5355805f, -0.5f)),
     Mounts(Mount(0.9971408f, -0.4822264f), Mount(0.8671408f, -0.4436834f), Mount(0.9697509f, 0.6748309f, -0.5f)),
     Mounts(Mount(0.9780722f, -0.5279299f), Mount(0.8280722f, -0.4843589f), Mount(0.9540663f, 0.7353926f, -0.5f)),
 )
 private val PUMPKIN_FIT = BackpackFit(
     1.3f, 0f, 0.467187500, 0.4469489, 0.8896875, 0.0101563f, 0.6061892f, 0.154375f,
-    HeadMount(.60f, .4671875f, .121875f), // basket
+    .485f,
     Mounts(Mount(1.1271875f, -0.3471489f), Mount(0.9871875f, -0.4933989f), Mount(1.0312721f, 0.5429953f, -0.5f)),
     Mounts(Mount(1.0672656f, -0.5896802f), Mount(0.9772656f, -0.5476332f), Mount(1.1374629f, 0.6874449f, -0.5f)),
     Mounts(Mount(1.0573438f, -0.6493984f), Mount(0.9673438f, -0.6018674f), Mount(1.1436537f, 0.7496461f, -0.5f)),
 )
 private val GOTHIC_FIT = BackpackFit(
     0.884f, 0f, 0.456833998, 0.4462678, 0.9136680, 0.0069063f, 0.6985527f, 0.0814938f,
-    HeadMount(.55f, .4372601f, 0f), // coffin base, excluding the corner of the open lid
+    .64f,
     Mounts(Mount(1.066834f, -0.3721729f), Mount(0.976834f, -0.4011799f), Mount(1.0234642f, 0.4356675f, -0.5f)),
     Mounts(Mount(1.0553591f, -0.3637482f), Mount(0.9653591f, -0.4415812f), Mount(1.145043f, 0.4886865f, -0.35f)),
     Mounts(Mount(1.0738842f, -0.3939974f), Mount(0.9538842f, -0.4819824f), Mount(1.2205035f, 0.526817f, -0.5f)),
@@ -458,14 +457,15 @@ internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.d
 
 internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPose): Transformation {
     val fit = design.fit
-    val size = tier.displayScale * if (position == BackpackPosition.HEAD) fit.head.scale else 1f
+    val size = tier.displayScale * if (position == BackpackPosition.HEAD) fit.headScale else 1f
     val front = position == BackpackPosition.FRONT
     val tilt: Float
     val local: Vector3f
     if (position == BackpackPosition.HEAD) {
         tilt = radians(pose.pitch)
         val headPivot = if (pose.sneaking) STANDING_SHOULDER - 0.37109375f else STANDING_SHOULDER
-        local = Vector3f(0f, CROWN + fit.head.base * size, fit.head.z * size)
+        // Each strapless model is centred on its contact point at (8, 8, 8).
+        local = Vector3f(0f, CROWN, 0f)
             .rotateX(tilt).add(0f, headPivot, 0f)
     } else {
         val mounts = fit.mounts[tier.ordinal]
@@ -479,5 +479,5 @@ internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPo
         if (pose.sneaking) local.sub(0f, STANDING_SHOULDER, 0f).rotateX(0.5f).add(0f, CROUCHING_SHOULDER, 0f)
     }
     local.mul(pose.scale).sub(0f, pose.height, 0f).rotateY(radians(-pose.yaw))
-    return fit.transform(local, pose.yaw, size * pose.scale, tilt, front)
+    return fit.transform(local, pose.yaw, size * pose.scale, tilt, front || position == BackpackPosition.HEAD)
 }

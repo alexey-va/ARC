@@ -35,25 +35,23 @@ class BackpackDisplaySizingTest : FunSpec({
     }
 
     test("each headpiece rests on its own base through turns, pitch, scale and crouching") {
-        // Base centres of the actual pack elements (after the native item Y flip), not the model origin.
-        val bases = mapOf(
-            BackpackDesign.BEAR to Vector3f(0f, -3.25f, 1.85f),
-            BackpackDesign.CAT to Vector3f(0f, -4.9995f, -1f),
-            BackpackDesign.PUMPKIN to Vector3f(0f, -5.75f, -1.5f),
-            BackpackDesign.GOTHIC to Vector3f(0f, -7.91421f, 0f),
-        )
-        for ((design, base) in bases) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
+        val scales = mapOf(BackpackDesign.BEAR to .47f, BackpackDesign.CAT to .49f,
+            BackpackDesign.PUMPKIN to .485f, BackpackDesign.GOTHIC to .64f)
+        for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
             for (scale in listOf(.75f, 1f, 1.4f)) {
                 val pose = WornPose(tier, 70f, 35f, (if (crouch) 1.5f else 1.8f) * scale, scale, crouch)
                 val kind = BackpackKind(design, tier)
                 val transform = kind.wearTransform(BackpackPosition.HEAD, pose)
-                val sole = Vector3f(base).div(16f).mul(transform.scale).rotate(transform.leftRotation)
-                    .add(transform.translation).add(0f, pose.height, 0f)
+                val sole = Vector3f(transform.translation).add(0f, pose.height, 0f)
                 val crown = Vector3f(0f, .46f, 0f).rotateX(Math.toRadians(35.0).toFloat())
                     .rotateY(Math.toRadians(-70.0).toFloat()).add(0f, if (crouch) 1.03609375f else 1.4071875f, 0f).mul(scale)
                 (sole.distance(crown) < .002f) shouldBe true
                 val ratio = transform.scale.x / kind.wearTransform(BackpackPosition.BACK, pose).scale.x
-                (ratio in .5f.. .65f) shouldBe true
+                (abs(ratio - scales.getValue(design)) < .00001f) shouldBe true
+                // After the client item flip, only the bear's decorated side points along +Z.
+                val face = Vector3f(0f, 0f, if (design == BackpackDesign.BEAR) 1f else -1f).rotate(transform.leftRotation)
+                val look = Vector3f(0f, 0f, 1f).rotateX(Math.toRadians(35.0).toFloat()).rotateY(Math.toRadians(-70.0).toFloat())
+                (face.distance(look) < .00001f) shouldBe true
             }
         }
     }

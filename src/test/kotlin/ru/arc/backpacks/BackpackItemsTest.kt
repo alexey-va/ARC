@@ -1,6 +1,8 @@
 package ru.arc.backpacks
 
 import io.kotest.matchers.shouldBe
+import io.papermc.paper.datacomponent.DataComponentTypes
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -13,6 +15,30 @@ import org.junit.jupiter.api.Test
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackItemsTest {
+    @Test
+    fun `only the head display uses a strapless model and the source item stays intact`() {
+        MockBukkitTestRuntime.open().use {
+            val source = ItemStack(Material.PAPER)
+            source.editMeta { it.displayName(Component.text("Original")) }
+            val original = source.clone()
+            val items = BackpackItems { source }
+            for (design in BackpackDesign.entries) {
+                for (position in BackpackPosition.entries) {
+                    val display = checkNotNull(items.wornModel(design, position))
+                    if (position == BackpackPosition.HEAD) {
+                        display.getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "backpacks/head/${design.id}")
+                    } else {
+                        display shouldBe original
+                        display.getData(DataComponentTypes.ITEM_MODEL) shouldBe null
+                    }
+                    items.isBackpack(display) shouldBe false
+                }
+                source.getData(DataComponentTypes.ITEM_MODEL) shouldBe null
+                items.model(design) shouldBe source
+            }
+        }
+    }
+
     @Test
     fun `a redesign follows only the unchanged hand and keeps the original capacity`() {
         MockBukkitTestRuntime.open().use { paper ->

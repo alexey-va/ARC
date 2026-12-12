@@ -1,6 +1,8 @@
 package ru.arc.backpacks
 
 import dev.lone.itemsadder.api.CustomStack
+import io.papermc.paper.datacomponent.DataComponentTypes
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
@@ -38,6 +40,12 @@ internal class BackpackItems(
     private val resolveModel: (String) -> ItemStack? = { CustomStack.getInstance(it)?.itemStack },
 ) {
     fun model(design: BackpackDesign): ItemStack? = resolveModel(design.item)?.clone()
+
+    fun wornModel(design: BackpackDesign, position: BackpackPosition): ItemStack? = model(design)?.apply {
+        if (position == BackpackPosition.HEAD) {
+            setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "backpacks/head/${design.id}"))
+        }
+    }
 
     fun isBackpack(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(DESIGN) == true
 
