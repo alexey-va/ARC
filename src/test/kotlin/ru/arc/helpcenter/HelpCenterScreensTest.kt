@@ -1230,14 +1230,19 @@ class HelpCenterScreensTest {
         assertEquals("help.guide.furniture", screen.id)
         val article = body()
         listOf(
-            "ткацком станке", "Милене", "«Мебель»", "ширина × глубина × высота",
+            "ткацком станке", "В мастерской на спавне", "осмотреть и купить станки", "ПКМ по торговцу станками Макару", "выберите модель в диалоге",
+            "ширина × глубина × высота",
             "Настольный · 1×1×2 · 15 000💰 · 7 попаданий → 1 отрез",
             "Ткацкий · 3×1×2 · 25 000💰 · 5 попаданий → 1 отрез",
             "Широкий · 5×2×3 · 65 000💰 · 7 попаданий → 2 отреза",
             "Жаккардовый · 7×3×4 · 125 000💰 · 9 попаданий → 3 отреза",
-            "по центру переднего края", "На каждый отрез нужны 24 нити и 2 красителя", "2 осколка аметиста",
+            "везде, где разрешено строительство", "сплошной ровный пол", "Над всей площадкой — воздух на высоту станка",
+            "Встаньте перед площадкой", "Ширина — в стороны, глубина — от вас",
+            "ПКМ сверху по центральному блоку ближнего ряда", "После установки можно ткать",
+            "На каждый отрез нужны 24 нити и 2 красителя", "2 осколка аметиста",
             "ПКМ по основанию", "челнок", "Промах снимает одно", "Shift + ПКМ", "В рецепте ткани нажмите ЛКМ по станку внизу",
         ).forEach { assertTrue(article.contains(it), it) }
+        assertFalse(article.contains("Милен") || article.contains("Тихон"))
         val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
         assertEquals(4, parts.count { it.color() == NamedTextColor.WHITE && plain(it) == "💰" })
         assertEquals("Рецепты мебели ›", plain(screen.buttons.first().label))
@@ -1249,7 +1254,7 @@ class HelpCenterScreensTest {
         assertEquals("help.highlights", screen.id)
 
         val queries = listOf("мебель", "рецепты мебели", "ткацкий станок", "настольный станок",
-            "широкий станок", "жаккардовый станок", "ткань", "Милена")
+            "широкий станок", "жаккардовый станок", "ткань", "как поставить станок", "торговец станками", "Макар")
         for (query in queries) {
             controller.search(player, query)
             paper.performTicks(2)
@@ -1263,7 +1268,7 @@ class HelpCenterScreensTest {
         verify(exactly = 2) { gateway.openFurnitureRecipes(player, any()) }
         assertFalse(screen.buttons.any { it.id.value == "guide_furniture_recipes" })
         click("back")
-        assertEquals("Милена", screen.inputs.single().initial)
+        assertEquals("Макар", screen.inputs.single().initial)
         assertTrue(executed.isEmpty())
     }
 

@@ -614,7 +614,7 @@ menus:
       name: '<italic:false><#9ddcdf>Как соткать ткань'
       lore:
         - '<italic:false><gray>Выберите станок в нижнем ряду.'
-        - '<italic:false><gray>Станки продаёт Милена на спавне.'
+        - '<italic:false><gray>Станки продаёт Макар на спавне.'
         - ''
         - '<italic:false><gray>ПКМ по основанию с красителем'
         - '<italic:false><gray>или осколком аметиста в руке.'

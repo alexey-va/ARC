@@ -22,10 +22,10 @@ class LoomDisplayTest : FunSpec({
     for (type in LoomType.entries) {
         val model = LoomDisplayModel(type)
         val budget = when (type) {
-            LoomType.TABLE -> 38
-            LoomType.HOME -> 46
-            LoomType.BROAD -> 61
-            LoomType.JACQUARD -> 89
+            LoomType.TABLE -> 39
+            LoomType.HOME -> 47
+            LoomType.BROAD -> 62
+            LoomType.JACQUARD -> 90
         }
         fun pose(step: Int, x: Double) = model.moving(DyeColor.CYAN, step, x, .71, type.radius)
 
@@ -56,6 +56,17 @@ class LoomDisplayTest : FunSpec({
                     }
                 }
             }
+        }
+
+        test("$type covers the missing floor face below the feet without reaching the first metal trim") {
+            val foot = model.frame.single { it.key == "plinth-base" }
+            foot.material shouldBe Material.DARK_OAK_PLANKS
+            foot.x shouldBe 0f
+            foot.z shouldBe 0f
+            foot.width shouldBe 1f
+            foot.depth shouldBe 1f
+            foot.y - foot.height / 2 shouldBe 0f
+            (foot.height > 0f && foot.height < 1f / 32) shouldBe true
         }
 
         test("$type feeds cloth to the moving rail and the visible stripe matches both timing limits") {

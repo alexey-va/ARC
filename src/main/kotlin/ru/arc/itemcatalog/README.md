@@ -15,8 +15,15 @@ ItemsAdder configs. Hidden items and results absent from the registry are omitte
 The furniture article in server highlights links to the same book.
 
 On Spawn, `furniture-recipes.vendor-npc` opens EconomyShopGUI's Furniture shop as
-the player. On Survival, `home-loom` builds a display around each real ItemsAdder
-anchor. ItemsAdder owns placement and drops. ARC stores the model and facing
+the player. A separate `loom-vendor-npc` opens the four loom offers and their floor
+plans. The two IDs must be distinct when enabled. Each purchase rechecks the
+nearby vendor, empty inventory slot and ItemsAdder block before an ItemPayments
+debit. Ambiguous payments stay in `data/weaving/purchases` for manual review.
+
+On every node with `home-loom` and furniture namespaces, ARC builds a display
+around the real ItemsAdder anchor. A permitted right-click on an old, unregistered
+anchor restores the model facing the player. ItemsAdder owns placement and drops.
+ARC stores the model and facing
 in chunk data (old records mean HOME), reserves the full volume and rechecks
 the recipe, site and inventory before committing a completed weave.
 The book and the minigame use `LoomType.forBatch` with the same eight unit

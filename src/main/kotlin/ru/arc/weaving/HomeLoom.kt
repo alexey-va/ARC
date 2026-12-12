@@ -1,6 +1,5 @@
 package ru.arc.weaving
 
-import dev.lone.itemsadder.api.CustomBlock
 import dev.lone.itemsadder.api.CustomStack
 import dev.lone.itemsadder.api.Events.CustomBlockBreakEvent
 import dev.lone.itemsadder.api.Events.CustomBlockInteractEvent
@@ -93,7 +92,11 @@ internal class HomeLoom(
         sites.place(base, player.facing.oppositeFace, type)
         // The enclosing native placement can still be rolled back by another listener.
         tasks.runLater(1) {
-            if (sites.refresh(base) && player.isOnline) player.hint("Нажми ПКМ по основанию станка с красителем")
+            val visible = sites.refresh(base)
+            if (player.isOnline) {
+                if (visible) player.hint("Нажми ПКМ по основанию станка с красителем")
+                else sites.obstruction(base)?.let { player.hint(it) }
+            }
         }
     }
 
@@ -108,6 +111,7 @@ internal class HomeLoom(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun protectSpace(event: BlockPlaceEvent) {
         val block = event.blockPlaced
+        // ItemsAdder can also issue a native placement event for the anchor itself.
         if (sites.occupied(block) && block !in sites ||
             event is BlockMultiPlaceEvent && event.replacedBlockStates.any { sites.occupied(it.block) }
         ) {
@@ -135,27 +139,24 @@ internal class HomeLoom(
         event.isCancelled = true
         if (event.hand != EquipmentSlot.HAND) return
         val base = event.blockClicked
-        val player = event.player
-        if (base !in sites) {
-            // A real machine placed before ARC first recorded orientation can be adopted in place.
-            if (CustomBlock.byAlreadyPlaced(base)?.namespacedID != type.id || !player.inReach(base)) return
-            val facing = player.facing.oppositeFace
-            sites.issue(player, base, facing, type)?.let { return player.hint(it) }
-            sites.place(base, facing, type)
-        }
-        interact(player, base)
+        interact(event.player, base, type)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun interact(event: PlayerInteractEvent) {
         if (event.action != Action.RIGHT_CLICK_BLOCK) return
         val base = event.clickedBlock ?: return
-        if (base !in sites) return
+        // IA's REAL placement uses mushroom block states. Avoid an IA lookup on unrelated clicks.
+        val type = sites.type(base) ?: when (base.type) {
+            Material.BROWN_MUSHROOM_BLOCK, Material.RED_MUSHROOM_BLOCK, Material.MUSHROOM_STEM ->
+                sites.anchorType(base) ?: return
+            else -> return
+        }
         event.isCancelled = true
-        if (event.hand == EquipmentSlot.HAND) interact(event.player, base)
+        if (event.hand == EquipmentSlot.HAND) interact(event.player, base, type)
     }
 
-    private fun interact(player: Player, base: Block) {
+    private fun interact(player: Player, base: Block, type: LoomType) {
         // ItemsAdder can forward the native right-click as a second event.
         val id = player.uniqueId
         if (!inputs.add(id)) return
@@ -167,11 +168,14 @@ internal class HomeLoom(
             stop(base)
             return player.hint("Ткачество отменено")
         }
-        if (!player.inReach(base) || !sites.usable(player, base)) {
-            stop(base)
-            return player.hint("Станок здесь недоступен")
+        if (!player.inReach(base)) return stop(base)
+        if (base !in sites) {
+            sites.recover(player, base, type)?.let { return player.hint(it) }
         }
-        val type = sites.type(base) ?: return
+        if (!sites.usable(player, base) || sites.type(base) != type) {
+            stop(base)
+            return player.hint(sites.obstruction(base) ?: "Станок здесь недоступен")
+        }
         if (session != null && (sessions[base] !== session || session.game.type != type)) return stop(base)
         if (session == null) {
             if (sessions.values.any { it.owner == id }) return player.hint("Заверши работу за другим станком")

@@ -33,6 +33,7 @@ object ItemsCatalogModule : PluginModule {
     @Volatile private var physicalRewards: PhysicalRewardController? = null
     private var homeLoom: HomeLoom? = null
     private var furnitureVendor: FurnitureVendor? = null
+    private var loomVendor: LoomVendor? = null
     private var rewardLedger: OneTimeUseLedger? = null
     @Volatile private var physicalArchiveRepository: SharedPhysicalRewardArchiveRepository? = null
     private val archivePublishResult = AtomicReference(PhysicalRewardArchivePublishResult(0, 0, 0, "not_started"))
@@ -266,6 +267,12 @@ object ItemsCatalogModule : PluginModule {
                 Bukkit.getPluginManager().registerEvents(it, ARC.instance)
             }
         }
+        if (loaded.loomVendor > 0 && homeLoom != null && Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
+            loomVendor = LoomVendor(loaded.loomVendor, gateway::itemStack).also {
+                it.start()
+                Bukkit.getPluginManager().registerEvents(it, ARC.instance)
+            }
+        }
         info("Items catalog module initialized and is waiting for the ItemsAdder index")
     }
 
@@ -275,6 +282,8 @@ object ItemsCatalogModule : PluginModule {
         homeLoom = null
         furnitureVendor?.close()
         furnitureVendor = null
+        loomVendor?.close()
+        loomVendor = null
         controller?.shutdown()
         controller = null
         rewardController?.shutdown()

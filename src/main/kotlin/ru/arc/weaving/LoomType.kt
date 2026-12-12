@@ -15,11 +15,12 @@ internal enum class LoomType(
     val batch: Int,
     val travel: Int,
     val radius: Double,
+    val price: Int,
 ) {
-    TABLE("furnituresplus:table_loom", "Настольный станок", 1, 1, 2, 7, 1, 32, 0.145),
-    HOME(LOOM_ID, "Ткацкий станок", 3, 1, 2, 5, 1, 28, 0.13),
-    BROAD("furnituresplus:broad_loom", "Широкий станок", 5, 2, 3, 7, 2, 27, 0.125),
-    JACQUARD("furnituresplus:jacquard_loom", "Жаккардовый станок", 7, 3, 4, 9, 3, 24, 0.12);
+    TABLE("furnituresplus:table_loom", "Настольный станок", 1, 1, 2, 7, 1, 32, 0.145, 15_000),
+    HOME(LOOM_ID, "Ткацкий станок", 3, 1, 2, 5, 1, 28, 0.13, 25_000),
+    BROAD("furnituresplus:broad_loom", "Широкий станок", 5, 2, 3, 7, 2, 27, 0.125, 65_000),
+    JACQUARD("furnituresplus:jacquard_loom", "Жаккардовый станок", 7, 3, 4, 9, 3, 24, 0.12, 125_000);
 
     /** Both the book and the actual exchange count whole batches, even across stacks. */
     fun forBatch(unit: FurnitureRecipe): FurnitureRecipe? {

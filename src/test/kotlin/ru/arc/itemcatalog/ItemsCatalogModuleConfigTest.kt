@@ -17,6 +17,7 @@ class ItemsCatalogModuleConfigTest : StringSpec({
             settings.furnitureNamespaces shouldBe emptySet()
             settings.homeLoom shouldBe false
             settings.furnitureVendor shouldBe 0
+            settings.loomVendor shouldBe 0
             settings.groups.map { it.id } shouldContainExactly
                 listOf("furniture", "sets", "food", "alchemy", "gui-icons", "technical")
             settings.groups.first().categoryPatterns.toSet().contains("*furniture*") shouldBe true
@@ -35,6 +36,24 @@ class ItemsCatalogModuleConfigTest : StringSpec({
             settings.categoryFallbackIcon.customModelData shouldBe 0
             val descriptor = checkNotNull(ItemsCatalogModuleConfigTest::class.java.getResource("/plugin.yml")).readText()
             descriptor.contains("arc.items.catalog.give:\n    description: Give yourself one item by clicking it in the ARC catalog\n    default: op") shouldBe true
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "only distinct Citizens IDs may serve the furniture store and the loom workshop" {
+        val root = Files.createTempDirectory("arc-workshop-config")
+        try {
+            val file = Files.createDirectories(root.resolve("modules")).resolve("items-catalog.yml")
+            fun settings(loom: Int): ItemsCatalogSettings {
+                ConfigManager.clear()
+                Files.writeString(file, "furniture-recipes: {vendor-npc: 458, loom-vendor-npc: $loom}\n")
+                return ItemsCatalogModuleConfig.load(root).snapshot()
+            }
+            settings(465).loomVendor shouldBe 465
+            runCatching { settings(458) }.isFailure shouldBe true
+            runCatching { settings(-1) }.isFailure shouldBe true
         } finally {
             ConfigManager.clear()
             root.toFile().deleteRecursively()

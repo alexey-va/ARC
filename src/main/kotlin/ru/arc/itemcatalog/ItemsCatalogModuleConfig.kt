@@ -32,6 +32,7 @@ data class ItemsCatalogSettings(
     val gardenNamespace: String = "",
     val homeLoom: Boolean = false,
     val furnitureVendor: Int = 0,
+    val loomVendor: Int = 0,
 )
 
 class ItemsCatalogModuleConfig(private val config: Config) {
@@ -93,11 +94,17 @@ class ItemsCatalogModuleConfig(private val config: Config) {
         require(furniture.size <= 32 && furniture.distinct().size == furniture.size && furniture.all(::validId)) {
             "Furniture recipe namespaces must be valid and distinct"
         }
+        val furnitureVendor = config.integer("furniture-recipes.vendor-npc", 0)
+        val loomVendor = config.integer("furniture-recipes.loom-vendor-npc", 0)
+        require(furnitureVendor >= 0 && loomVendor >= 0 && (loomVendor == 0 || loomVendor != furnitureVendor)) {
+            "Furniture and loom vendors must use separate Citizens IDs or zero"
+        }
         return ItemsCatalogSettings(
             furnitureNamespaces = furniture.toSet(),
             gardenNamespace = garden,
             homeLoom = config.bool("furniture-recipes.home-loom", false),
-            furnitureVendor = config.integer("furniture-recipes.vendor-npc", 0),
+            furnitureVendor = furnitureVendor,
+            loomVendor = loomVendor,
             enabled = config.bool("enabled", false),
             config = config,
             categoryOverrides = categoryOverrides,

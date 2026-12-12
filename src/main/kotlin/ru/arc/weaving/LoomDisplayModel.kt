@@ -57,6 +57,8 @@ internal class LoomDisplayModel(val type: LoomType) {
             LoomType.BROAD -> broad()
             LoomType.JACQUARD -> jacquard()
         }
+        // ItemsAdder uses an opaque block. Its feet leave the culled top face of the floor exposed.
+        add(LoomDisplayPart("plinth-base", DARK_OAK_PLANKS, 0f, .0125f, 0f, 1f, .025f, 1f))
         add(LoomDisplayPart("plate", DARK_OAK_PLANKS, 0f, .605f, .308f, .43f, .177f, .09f))
         add(LoomDisplayPart("pedal", GOLD_BLOCK, 0f, .605f, .382f, .22f, .105f, .09f))
         val axleWidth = when (type) {

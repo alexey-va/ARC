@@ -4,6 +4,7 @@ import com.sk89q.worldedit.bukkit.BukkitAdapter
 import com.sk89q.worldguard.WorldGuard
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin
 import com.sk89q.worldguard.protection.flags.Flags as WGFlags
+import com.sk89q.worldguard.protection.flags.StateFlag
 import dev.lone.itemsadder.api.CustomBlock
 import dev.lone.itemsadder.api.ItemsAdder
 import me.angeschossen.lands.api.LandsIntegration
@@ -30,7 +31,7 @@ internal class LoomSites(
     private val stop: (Block) -> Unit,
 ) {
     private val key = NamespacedKey(plugin, "home_looms")
-    private val lands by lazy { LandsIntegration.of(plugin) }
+    private val lands by lazy { LoomLands(plugin) }
     private val sites = LinkedHashMap<Block, Site>()
     private val byChunk = mutableMapOf<Address, MutableSet<Site>>()
     private var warnedItemsAdder = false
@@ -84,18 +85,41 @@ internal class LoomSites(
 
     private fun overlaps(site: Site) = site.chunks.any { byChunk[it]?.any(site::overlaps) == true }
 
-    fun issue(player: Player, base: Block, facing: BlockFace, type: LoomType): String? {
-        val site = Site(base, facing, type)
-        val noRoom = "Освободи место размером ${type.width}×${type.depth}×${type.height}"
-        if (!site.fitsHeight() || overlaps(site)) return noRoom
+    fun issue(player: Player, base: Block, facing: BlockFace, type: LoomType): String? =
+        placementIssue(player, Site(base, facing, type))
+
+    /** No chunk scan. Only an uncancelled click on a verified, existing IA block can adopt it. */
+    fun recover(player: Player, base: Block, type: LoomType): String? {
+        if (anchorType(base) != type) return "Не удалось проверить основание станка"
+        val site = Site(base, player.facing.oppositeFace, type)
+        placementIssue(player, site)?.let { return it }
+        if (!allowed(player, site.cells, placing = false)) return "Здесь нельзя пользоваться станком"
+        place(base, site.facing, type)
+        return null
+    }
+
+    private fun placementIssue(player: Player, site: Site): String? {
         // A neighbouring, not-yet-loaded anchor could project into this footprint.
         if (!site.chunksAround(maxReach).all { it.loaded() }) return "Дождись загрузки площадки"
-        if (!site.clear()) return noRoom
-        if (!site.supported()) return "Нужен сплошной пол ${type.width}×${type.depth}"
-        if (player.world != base.world || !site.insideBorder() || site.cells.any(PaperBlockProtection::isProtected) ||
+        obstruction(site)?.let { return it }
+        if (player.world != site.base.world || site.cells.any(PaperBlockProtection::isProtected) ||
             !allowed(player, site.cells, placing = true)
         ) return "Здесь нельзя поставить станок"
         return null
+    }
+
+    fun obstruction(base: Block): String? = sites[base]?.let { obstruction(it) }
+
+    private fun obstruction(site: Site): String? {
+        val type = site.type
+        return when {
+            !site.chunks.all { it.loaded() } -> "Дождись загрузки площадки"
+            !site.fitsHeight() || overlaps(site) || !site.clear() ->
+                "Освободи площадку ${type.width}×${type.depth} высотой ${type.height} бл."
+            !site.supported() -> "Нужен сплошной пол ${type.width}×${type.depth} под станком"
+            !site.insideBorder() -> "Станок выходит за границу мира"
+            else -> null
+        }
     }
 
     fun place(base: Block, facing: BlockFace, type: LoomType) {
@@ -180,7 +204,10 @@ internal class LoomSites(
             if (site.chunks.none { it.loaded() }) forget(site) else hide(site)
             return false
         }
-        val matches = matchesAnchor(site)
+        val matches = readAnchor(base) {
+            if (CustomBlock.isInRegistry(site.type.id)) CustomBlock.byAlreadyPlaced(base)?.namespacedID == site.type.id
+            else null
+        }
         if (matches == false) {
             val data = base.chunk.persistentDataContainer
             val positions = data.get(key, PersistentDataType.INTEGER_ARRAY) ?: intArrayOf()
@@ -191,8 +218,7 @@ internal class LoomSites(
             forget(site)
             return false
         }
-        val visible = matches == true && site.fitsHeight() && site.chunks.all { it.loaded() } && !overlaps(site) &&
-            site.insideBorder() && site.clear() && site.supported()
+        val visible = matches == true && obstruction(site) == null
         if (!visible) hide(site)
         else if (!site.visible) {
             display.show(base, site.facing, site.type)
@@ -201,12 +227,16 @@ internal class LoomSites(
         return visible
     }
 
+    fun anchorType(base: Block): LoomType? = readAnchor(base) {
+        LoomType.byId(CustomBlock.byAlreadyPlaced(base)?.namespacedID)?.takeIf { CustomBlock.isInRegistry(it.id) }
+    }
+
     // Null means the registry cannot yet confirm or disprove an anchor. Keep the saved position.
     @Suppress("DEPRECATION") // The 3.x API marks the 4.x readiness check deprecated.
-    private fun matchesAnchor(site: Site): Boolean? = try {
-        if (plugin.server.pluginManager.isPluginEnabled("ItemsAdder") && ItemsAdder.areItemsLoaded() &&
-            CustomBlock.isInRegistry(site.type.id)
-        ) CustomBlock.byAlreadyPlaced(site.base)?.namespacedID == site.type.id else null
+    private inline fun <T> readAnchor(base: Block, read: () -> T?): T? = try {
+        if (base.address().loaded() && plugin.server.pluginManager.isPluginEnabled("ItemsAdder") && ItemsAdder.areItemsLoaded()) {
+            read()
+        } else null
     } catch (failure: Throwable) {
         if (failure !is RuntimeException && failure !is LinkageError) throw failure
         if (!warnedItemsAdder) {
@@ -226,15 +256,17 @@ internal class LoomSites(
                 if (!platform.sessionManager.hasBypass(user, BukkitAdapter.adapt(player.world))) {
                     val query = platform.regionContainer?.createQuery() ?: return false
                     val flags = if (placing) arrayOf(WGFlags.BLOCK_PLACE) else arrayOf(WGFlags.INTERACT, WGFlags.USE)
-                    if (cells.any { !query.testBuild(BukkitAdapter.adapt(it.location), user, *flags) }) return false
+                    val interaction = if (placing) null else
+                        WorldGuard.getInstance().flagRegistry.get("ia-placed-block-interact") as? StateFlag
+                    for (cell in cells) {
+                        val at = BukkitAdapter.adapt(cell.location)
+                        if (!query.testBuild(at, user, *flags)) return false
+                        if (interaction != null && query.queryState(at, user, interaction) == StateFlag.State.DENY) return false
+                    }
                 }
             }
             plugins.getPlugin("Lands")?.let {
-                if (!it.isEnabled) return false
-                val world = lands.getWorld(player.world) ?: return true
-                val user = lands.getLandPlayer(player.uniqueId) ?: return false
-                val flag = if (placing) LandsFlags.BLOCK_PLACE else LandsFlags.INTERACT_MECHANISM
-                if (cells.any { !world.hasRoleFlag(user, it.location, flag, Material.LOOM, false) }) return false
+                if (!it.isEnabled || !lands.allowed(player, cells, placing)) return false
             }
             return true
         } catch (_: Exception) {
@@ -269,5 +301,17 @@ internal class LoomSites(
             if (y !in chunk.world.minHeight until chunk.world.maxHeight - 1) return null
             return chunk.getBlock((value shr 2) and 15, y, (value shr 6) and 15)
         }
+    }
+}
+
+// A lazy lambda returning LandsIntegration would still resolve that class when LoomSites starts.
+private class LoomLands(plugin: Plugin) {
+    private val lands = LandsIntegration.of(plugin)
+
+    fun allowed(player: Player, cells: List<Block>, placing: Boolean): Boolean {
+        val world = lands.getWorld(player.world) ?: return true
+        val user = lands.getLandPlayer(player.uniqueId) ?: return false
+        val flag = if (placing) LandsFlags.BLOCK_PLACE else LandsFlags.INTERACT_MECHANISM
+        return cells.all { world.hasRoleFlag(user, it.location, flag, Material.LOOM, false) }
     }
 }
