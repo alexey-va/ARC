@@ -74,24 +74,22 @@ internal class DungeonAdventureMenus(
         val rows = listOf(
             label("combatLevel", "Боевой уровень") to value(stats["combatLevel"]),
             label("money", "Кристаллы") to (crystals(player)?.let {
-                text("crystals-value", "<white>💎</white> <#c7a0e8><amount>", "amount" to Component.text(it))
+                text("crystals-value", "<#c7a0e8><amount> <white>💎</white>", "amount" to Component.text(it))
             } ?: unavailable()),
             label("activeQuests", "Активные задания") to value(stats["activeQuests"]),
             label("score", "Счёт приключений") to value(stats["score"]),
         )
-        val body = mutableListOf(DialogTables.filledBody(
-            rows.map { (label, value) -> listOf(label, value) }, null, 320, listOf(1, 1),
-        ))
+        val body = mutableListOf(DungeonDialogStyle.facts(rows, 320))
         if (installed.isEmpty()) body += PaperDialogBody(noLocalDungeons(), 468)
         else if (current == null && !inside && stats["dungeons"]?.let(::clean) == "0") {
             installed.firstOrNull { it.id.removeSuffix(".yml") == "primis_adventure" && it.permissionGranted }?.let {
-                body += PaperDialogBody(text("first-trip", "<#e8dfd2>Для первого похода выберите <#ffb277><name><#e8dfd2> в каталоге.",
+                body += PaperDialogBody(text("first-trip", "<#e8dfd2>Для начала выберите <#ffb277><name><#e8dfd2> в каталоге.",
                     "name" to Component.text(clean(it.name))), 468)
             }
         }
         feedback?.let { body += PaperDialogBody(it, 468) }
         val buttons = listOfNotNull(
-            if (installed.isNotEmpty()) button("catalog", "catalog-label", "<#ffb277>Каталог данжей ›", "Поиск, уровни и выбор похода") {
+            if (installed.isNotEmpty()) button("catalog", "catalog-label", "<#ffb277>Каталог данжей ›", "Поиск данжей и выбор сложности") {
                 catalog(player, context = it)
             } else null,
             button("quests", "quests-label", "<#c4abff>Задания ›", "Прогресс, отслеживание и управление заданиями") { local.quests(player, here = false) },
@@ -109,15 +107,18 @@ internal class DungeonAdventureMenus(
                 dungeon.action(player, "quit")
             } else null,
             button("stats", "stats-label", "<#86dcf1>Статистика ›", "Рейтинг, пройденные данжи и достижения") { statistics(player) },
-            button("guide", "guide-label", "<white>Гайд ›", "Правила и советы по данжам") {
-                val opened = Bukkit.getServicesManager().load(ArcDungeonNavigation::class.java)
-                    ?.openGuide(player, Runnable { main(player) }) == true
-                if (!opened) main(player, unavailable())
-            },
-        ).map { it.copy(width = 156) }
+            guide(player) { main(player, it) },
+        ).map { DungeonDialogStyle.section(it.copy(width = 156)) }
         show(player, PaperDialogScreen(id = "dungeon.main", title = text("title", "<#ffb277>Данжи и приключения"),
             body = body, buttons = buttons, exitButton = rootExit(player), columns = 3)) { main(player) }
     }
+
+    private fun guide(player: Player, returnTo: (Component?) -> Unit) =
+        button("guide", "guide-label", "<white>Гайд ›", "Правила и советы по данжам") {
+            val opened = Bukkit.getServicesManager().load(ArcDungeonNavigation::class.java)
+                ?.openGuide(player, Runnable { returnTo(null) }) == true
+            if (!opened) returnTo(unavailable())
+        }
 
     fun catalog(
         player: Player,
@@ -144,8 +145,8 @@ internal class DungeonAdventureMenus(
                 })
             }
             filter("open", "Открытые миры", requested.kind == "open", "Показать открытые миры и арены")
-            filter("instanced", "Отдельные походы", requested.kind == "instanced", "Показать отдельные походы")
-            if (combatLevel != null || requested.myLevel) filter("level", "Мой уровень", requested.myLevel, "Подходящие по уровню миры и походы с выбором уровня")
+            filter("instanced", "Инстансы", requested.kind == "instanced", "Показать данжи с отдельной картой для вашей группы")
+            if (combatLevel != null || requested.myLevel) filter("level", "Мой уровень", requested.myLevel, "Миры и инстансы под ваш боевой уровень")
             add(button("search", "search-label", "<white>Найти", "Искать по названию и описанию") {
                 catalog(player, requested.copy(search = entered(it), page = 0), context = it)
             })
@@ -163,10 +164,19 @@ internal class DungeonAdventureMenus(
         val pages = ((entries.size + perPage - 1) / perPage).coerceAtLeast(1)
         val query = requested.copy(page = requested.page.coerceIn(0, pages - 1))
         val listed = entries.drop(query.page * perPage).take(perPage)
-        fun turnPage(click: PaperDialogClickContext, step: Int) {
-            val search = entered(click)
-            val page = if (search == query.search) (query.page + step + pages) % pages else 0
-            catalog(player, query.copy(search = search, page = page), context = click)
+        fun pageButton(next: Boolean): PaperDialogButton {
+            val target = (query.page + (if (next) 1 else -1) + pages) % pages
+            val key = if (next) "next" else "previous"
+            val caption = text("catalog-$key", if (next) "<#92bed8>Страница <page> ›" else "<#92bed8>‹ Страница <page>",
+                "page" to Component.text(target + 1))
+            val hint = if (next) "Перейти на следующую страницу" else "Перейти на предыдущую страницу"
+            val button = PaperDialogButton(PaperDialogActionId.of(key), caption, text("$key-label-tooltip", "<#e8dfd2>$hint"),
+                width = 220, onClick = { click ->
+                    val search = entered(click)
+                    val page = if (search == query.search) target else 0
+                    catalog(player, query.copy(search = search, page = page), context = click)
+                })
+            return DungeonDialogStyle.page(button, next)
         }
         val body = mutableListOf<PaperDialogBody>()
         if (allEntries.isEmpty()) body += PaperDialogBody(noLocalDungeons(), 444)
@@ -179,7 +189,7 @@ internal class DungeonAdventureMenus(
         }
         feedback?.let { body += PaperDialogBody(it, 444) }
         val buttons = buildList<PaperDialogButton> {
-            addAll(controls)
+            controls.mapTo(this) { DungeonDialogStyle.section(it.copy(width = 220)) }
             listed.forEachIndexed { index, entry ->
                 val level = entry.level.takeIf { it > 0 }
                 val name = Component.text(clean(entry.name))
@@ -189,12 +199,14 @@ internal class DungeonAdventureMenus(
                     width = 220, onClick = { detail(player, entry.id, query, context = it) }))
             }
             if (pages > 1) {
-                // On an odd final page the previous action occupies the free cell beside the last card.
-                val pair = size % 2 == 0
-                add(button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Перейти на предыдущую страницу") { turnPage(it, -1) })
-                if (pair) add(button("next", "next-label", "<#92bed8>Следующая страница ›", "Перейти на следующую страницу") { turnPage(it, 1) })
+                // A short final row can offer the guide without pushing the two arrows apart.
+                if (size % 2 != 0) {
+                    add(DungeonDialogStyle.section(guide(player) { catalog(player, query, it) }.copy(width = 220)))
+                }
+                add(pageButton(next = false))
+                add(pageButton(next = true))
             }
-        }.map { it.copy(width = 220) }
+        }
         val inputs = if (allEntries.isEmpty()) emptyList() else listOf(PaperDialogTextInput(searchInput,
             text("search-input", "<white>Поиск по названию или описанию"), initial = query.search, maxLength = 80, width = 444))
         show(player, PaperDialogScreen(id = "dungeon.catalog", title = text("catalog-title", "<#ffb277>Каталог данжей"),
@@ -227,24 +239,24 @@ internal class DungeonAdventureMenus(
         val reason = when {
             blocked -> leaveFirst()
             !entry.permissionGranted -> noPermission()
-            entry.dynamic && levels.isEmpty() -> text("level-unavailable", "<#e8dfd2>Сейчас нет доступных уровней похода.")
+            entry.dynamic && levels.isEmpty() -> text("level-unavailable", "<#e8dfd2>Сейчас нет доступных уровней данжа.")
             else -> null
         }
         val selectLevel = reason == null && entry.dynamic && levels.size > 1
         val rows = listOfNotNull(
-            label("type", "Тип похода") to typeLabel(entry),
+            label("type", "Тип данжа") to typeLabel(entry),
             levelRange(entry)?.let {
-                val caption = if (entry.dynamic) label("tripLevel", "Уровень похода") else label("recommendedLevel", "Рекомендуемый уровень")
+                val caption = if (entry.dynamic) label("tripLevel", "Уровень") else label("recommendedLevel", "Рекомендуемый уровень")
                 caption to Component.text(it)
             },
             entry.maxPlayers?.takeIf { it > 0 }?.let {
                 label("maxPlayers", "Группа") to text("max-players", "<#e8dfd2>До <count> игроков", "count" to Component.text(it))
             },
         )
-        val body = mutableListOf(DialogTables.filledBody(rows.map { (label, value) -> listOf(label, value) },
-            null, 400, listOf(1, 1)))
-        if (entry.description.isNotEmpty()) body += DialogTables.framedBody(
-            Component.text(entry.description.map(::clean).joinToString("\n")), frame = DialogTables.Frame.ARTIFACT, width = 400)
+        val body = mutableListOf(DungeonDialogStyle.facts(rows))
+        if (entry.description.isNotEmpty()) body += PaperDialogBody(dungeon.text("panel.objective",
+            "<#f4bd6a>Цель <#e8dfd2>· <goal>", "goal" to Component.text(entry.description.map(::clean).joinToString("\n")))
+            .decoration(TextDecoration.ITALIC, false), 400)
         reason?.let { body += PaperDialogBody(it, 400) }
         feedback?.takeIf { it != reason }?.let { body += PaperDialogBody(it, 400) }
         val difficulties = if (reason != null) emptyList() else entry.difficulties.ifEmpty { listOf(DungeonDifficultyInfo("", "Войти", null)) }
@@ -252,7 +264,7 @@ internal class DungeonAdventureMenus(
             val caption = if (difficulty.id.isBlank()) text("enter-default", "<#9bd48d>Войти в данж")
                 else text("enter-difficulty", "<#9bd48d><difficulty> · войти", "difficulty" to Component.text(clean(difficulty.name)))
             val tooltip = entryTooltip(entry, difficulty, selectLevel)
-            PaperDialogButton(PaperDialogActionId.of("enter_$index"), caption, tooltip, width = 230, onClick = { click ->
+            val enter = PaperDialogButton(PaperDialogActionId.of("enter_$index"), caption, tooltip, width = 230, onClick = { click ->
                 val level = when {
                     !entry.dynamic -> null
                     selectLevel -> click.number(levelInput)?.toInt() ?: entry.level
@@ -267,6 +279,7 @@ internal class DungeonAdventureMenus(
                 if (result in ACCEPTED_ACTIONS) DungeonsMenus.closeDialog(player)
                 else detail(player, id, query, resultText(result))
             })
+            DungeonDialogStyle.difficulty(enter, difficulty)
         } + listOf(button("bestiary", "bestiary-label", "<#c4abff>Бестиарий ›", "Противники, способности и шансы добычи; записи открываются после победы") {
             local.bestiary(player, entry.id, clean(entry.name)) { detail(player, id, query) }
         }) + if (reason == null && entry.type != "OPEN_DUNGEON") listOf(button("lobbies", "lobbies-label", "<#e5ba73>Другие группы ›", "Войти в собирающуюся группу или наблюдать за походом") {
@@ -274,15 +287,15 @@ internal class DungeonAdventureMenus(
         }) else emptyList()
         show(player, PaperDialogScreen(id = "dungeon.catalog.detail", title = Component.text(clean(entry.name)).color(net.kyori.adventure.text.format.TextColor.color(0xffb277)).decoration(TextDecoration.ITALIC, false),
             body = body, numberInputs = if (selectLevel) listOf(PaperDialogNumberRangeInput(levelInput,
-                text("level-input", "<white>Уровень похода"), levels.first().toFloat(), levels.last().toFloat(),
+                text("level-input", "<white>Уровень данжа"), levels.first().toFloat(), levels.last().toFloat(),
                 initial = levels.minBy { kotlin.math.abs(it - entry.level) }.toFloat(), step = 5f, width = 320)) else emptyList(),
-            buttons = buttons, exitButton = back { catalog(player, query) }, columns = 2)) { detail(player, id, query) }
+            buttons = buttons.map(DungeonDialogStyle::section), exitButton = back { catalog(player, query) }, columns = 2)) { detail(player, id, query) }
         context?.reportOutcome("succeeded", null, target)
     }
 
     private fun entryTooltip(entry: DungeonCatalogEntry, difficulty: DungeonDifficultyInfo, selectLevel: Boolean): Component {
         if (entry.type == "OPEN_DUNGEON") return text("open-entry", "<#e8dfd2>Перейти в открытый мир")
-        val limit = difficulty.gearLimitAt(entry.level) ?: return text("start-entry", "<#e8dfd2>Подготовить поход")
+        val limit = difficulty.gearLimitAt(entry.level) ?: return text("start-entry", "<#e8dfd2>Создать инстанс")
         val offset = difficulty.gearLimit?.takeIf { it.startsWith('+') || it.startsWith('-') }?.toIntOrNull()
         if (!selectLevel || offset == null) return text("gear-limit", "<#e8dfd2>Снаряжение до ур. <limit>", "limit" to Component.text(limit))
         val bonus = when {
@@ -290,7 +303,7 @@ internal class DungeonAdventureMenus(
             offset < 0 -> " − ${-offset}"
             else -> ""
         }
-        return text("relative-gear-limit", "<#e8dfd2>Снаряжение до уровня похода<bonus>", "bonus" to Component.text(bonus))
+        return text("relative-gear-limit", "<#e8dfd2>Снаряжение до уровня данжа<bonus>", "bonus" to Component.text(bonus))
     }
 
     private fun lobbies(player: Player, content: String, query: DungeonCatalogQuery, requestedPage: Int = 0, feedback: Component? = null) {
@@ -298,7 +311,7 @@ internal class DungeonAdventureMenus(
         val pages = ((entries.size + pageSize - 1) / pageSize).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
         val body = mutableListOf(PaperDialogBody(text("lobbies-intro", "<#e8dfd2>Выберите собирающуюся группу. Идущий поход можно посмотреть, если наблюдение разрешено."), 468))
-        if (entries.isEmpty()) body += PaperDialogBody(text("lobbies-empty", "<#e8dfd2>Открытых групп пока нет. Вернитесь к карточке данжа и создайте свой поход."), 468)
+        if (entries.isEmpty()) body += PaperDialogBody(text("lobbies-empty", "<#e8dfd2>Открытых групп пока нет. Вы можете создать свой инстанс в карточке данжа."), 468)
         feedback?.let { body += PaperDialogBody(it, 468) }
         val contentButtons = entries.drop(page * pageSize).take(pageSize).mapIndexed { index, lobby ->
             PaperDialogButton(PaperDialogActionId.of("lobby_$index"),
@@ -325,9 +338,9 @@ internal class DungeonAdventureMenus(
     fun statistics(player: Player) {
         val entries = data.stats(player)
         show(player, PaperDialogScreen(id = "dungeon.statistics", title = text("stats-title", "<#86dcf1>Статистика приключений"),
-            body = listOf(if (entries == null) PaperDialogBody(loading(), 320) else table(entries.filter { it.key != "money" }.map {
+            body = listOf(if (entries == null) PaperDialogBody(loading(), 320) else DungeonDialogStyle.facts(entries.filter { it.key != "money" }.map {
                 label(it.key, STAT_LABELS[it.key] ?: it.key) to value(it.value)
-            }, DialogTables.Frame.LEGENDARY)), buttons = listOf(refresh { statistics(player) }), exitButton = back { main(player) })) { statistics(player) }
+            }, 320)), buttons = listOf(refresh { statistics(player) }), exitButton = back { main(player) })) { statistics(player) }
     }
 
     fun skills(player: Player, requestedPage: Int = 0) = progression.open(player, requestedPage)
@@ -336,10 +349,10 @@ internal class DungeonAdventureMenus(
         val view = data.perks(player, skillId) ?: run { progression.detail(player, skillId, skillPage); return }
         val pages = ((view.perks.size + pageSize - 1) / pageSize).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
-        val body = mutableListOf(table(listOf(
+        val body = mutableListOf(DungeonDialogStyle.facts(listOf(
             label("skillLevel", "Уровень навыка") to Component.text(view.skill.level),
             label("activePerks", "Активные перки") to Component.text("${view.perks.count { it.active }} / ${view.maxActive}"),
-        ), DialogTables.Frame.EPIC), PaperDialogBody(text("skill-perks-intro", "<#e8dfd2>✔ — выбранный перк. Нажмите для переключения. Требования и эффект указаны в подсказке."), 468))
+        ), 320), PaperDialogBody(text("skill-perks-intro", "<#e8dfd2>✔ — выбранный перк. Нажмите для переключения. Требования и эффект указаны в подсказке."), 468))
         feedback?.let { body += PaperDialogBody(it, 468) }
         val contentButtons = view.perks.drop(page * pageSize).take(pageSize).mapIndexed { index, perk ->
             val unlocked = view.skill.level >= perk.requiredLevel
@@ -374,9 +387,9 @@ internal class DungeonAdventureMenus(
         val view = data.gear(player)
         val body = mutableListOf<PaperDialogBody>()
         if (view == null) body += PaperDialogBody(loading(), 320) else {
-            body += table(view.summary.filter { it.key in GEAR_OVERVIEW }.map { label(it.key, GEAR_LABELS[it.key] ?: it.key) to value(it.value) }, DialogTables.Frame.EPIC)
-            body += table(view.equipment.map { label("slot-${it.slot}", SLOT_LABELS[it.slot] ?: it.slot) to
-                Component.text(clean(it.name)) }, DialogTables.Frame.LEGENDARY)
+            body += DungeonDialogStyle.facts(view.summary.filter { it.key in GEAR_OVERVIEW }.map { label(it.key, GEAR_LABELS[it.key] ?: it.key) to value(it.value) }, 320)
+            body += DungeonDialogStyle.facts(view.equipment.map { label("slot-${it.slot}", SLOT_LABELS[it.slot] ?: it.slot) to
+                Component.text(clean(it.name)) }, 320)
         }
         feedback?.let { body += PaperDialogBody(it, 400) }
         val held = shareableItem(player)?.clone()
@@ -403,7 +416,7 @@ internal class DungeonAdventureMenus(
         val body = if (perks) DialogTables.framedBody(text("perks", "<#c4abff>Перки оружия<newline><#e8dfd2><weapon><newline><newline><#c4abff>Перки брони<newline><#e8dfd2><armor>",
             "weapon" to Component.text(view.weaponPerks.map(::clean).joinToString("\n").ifBlank { "Не выбраны" }),
             "armor" to Component.text(view.armorPerks.map(::clean).joinToString("\n").ifBlank { "Не выбраны" })), frame = DialogTables.Frame.EPIC, width = 320)
-        else table(view.summary.map { label(it.key, GEAR_LABELS[it.key] ?: it.key) to value(it.value) }, DialogTables.Frame.EPIC)
+        else DungeonDialogStyle.facts(view.summary.map { label(it.key, GEAR_LABELS[it.key] ?: it.key) to value(it.value) }, 320)
         show(player, PaperDialogScreen(id = if (perks) "dungeon.gear.perks" else "dungeon.gear.combat",
             title = text(if (perks) "perks-title" else "combat-title", if (perks) "<#c4abff>Перки оружия и брони" else "<#86dcf1>Боевые параметры"),
             body = listOf(body), buttons = listOf(refresh { gearDetail(player, perks) }), exitButton = back { gear(player) })) { gearDetail(player, perks) }
@@ -416,7 +429,7 @@ internal class DungeonAdventureMenus(
             if (index == 0) listOf(component) else listOf(Component.newline(), component)
         }).decoration(TextDecoration.ITALIC, false)
         show(player, PaperDialogScreen(id = "dungeon.equipment", title = Component.text(clean(item.name)).color(net.kyori.adventure.text.format.TextColor.color(0x86dcf1)).decoration(TextDecoration.ITALIC, false),
-            body = listOf(table(listOf(label("itemLevel", "Уровень предмета") to Component.text(item.level)), DialogTables.Frame.LEGENDARY),
+            body = listOf(DungeonDialogStyle.facts(listOf(label("itemLevel", "Уровень предмета") to Component.text(item.level)), 320),
                 DialogTables.framedBody(lore, frame = DialogTables.Frame.LEGENDARY, width = 320)),
             buttons = emptyList(), exitButton = back { gear(player) })) { equipment(player, slot) }
     }
@@ -484,14 +497,20 @@ internal class DungeonAdventureMenus(
             tooltip = tooltip.appendNewline().append(text("catalog-description", "<#e8dfd2><description>",
                 "description" to Component.text(entry.description.map(::clean).joinToString("\n"))))
         }
+        if (entry.difficulties.isNotEmpty()) {
+            tooltip = tooltip.appendNewline().appendNewline()
+            entry.difficulties.forEachIndexed { index, mode ->
+                if (index > 0) tooltip = tooltip.append(Component.text("   "))
+                tooltip = tooltip.append(DungeonDialogStyle.modeHint(mode))
+            }
+        }
         return tooltip
     }
 
     private fun typeLabel(entry: DungeonCatalogEntry): Component = text("type-${entry.type.lowercase(Locale.ROOT)}", when (entry.type) {
         "OPEN_DUNGEON" -> "<#92bed8>Открытый мир"
         "ARENA" -> "<#ffb277>Арена"
-        "DYNAMIC_DUNGEON" -> "<#c4abff>Отдельный поход · гибкий уровень"
-        else -> "<#c4abff>Отдельный поход"
+        else -> "<#c4abff>Инстанс"
     })
     private fun levelRange(entry: DungeonCatalogEntry): String? {
         val low = if (entry.dynamic) entry.availableLevels.firstOrNull() ?: return null else entry.lowestLevel
@@ -504,7 +523,7 @@ internal class DungeonAdventureMenus(
     }
 
     private fun resultText(result: DungeonAdventureActionResult): Component = when (result) {
-        DungeonAdventureActionResult.REQUESTED -> text("action-requested", "<#9bd48d>✔ Подготовка похода запрошена")
+        DungeonAdventureActionResult.REQUESTED -> text("action-requested", "<#9bd48d>✔ Запрос на вход отправлен")
         DungeonAdventureActionResult.SPECTATING -> text("action-spectating", "<#92bed8>Запрос на наблюдение отправлен")
         DungeonAdventureActionResult.TRACKED -> text("action-tracked", "<#9bd48d>✔ Отслеживание переключено")
         DungeonAdventureActionResult.UNTRACKED -> text("action-untracked", "<#e8dfd2>Отслеживание выключено")
@@ -535,13 +554,10 @@ internal class DungeonAdventureMenus(
         PaperDialogButton(PaperDialogActionId.of(id), text(key, fallback), text("$key-tooltip", "<#e8dfd2>$hint"), width = 230, closeDialogBeforeAction = close, onClick = action)
     private fun label(key: String, fallback: String) = text("fields.$key", "<#e8dfd2>$fallback")
     private fun value(value: String?) = value?.let { Component.text(clean(it)).color(net.kyori.adventure.text.format.TextColor.color(0xe8dfd2)) } ?: unavailable()
-    private fun table(rows: List<Pair<Component, Component>>, frame: DialogTables.Frame, separators: Boolean = false) = DialogTables.body(
-        rows, headers = null, frame = frame, width = 320,
-        columns = DialogTables.Columns.BALANCED, spec = DialogTables.Spec(rowSeparators = separators))
     private fun clean(value: String) = plainDungeonQuestText(value)
     private fun loading() = text("loading", "<#e8dfd2>Данные героя ещё загружаются. Попробуйте обновить страницу.")
     private fun unavailable() = text("unavailable", "<#e8dfd2>Сейчас недоступно")
-    private fun noLocalDungeons() = text("catalog-unavailable", "<#e8dfd2>На этом сервере нет доступных походов. Перейдите в «Телепорты» → «Гильдия».")
+    private fun noLocalDungeons() = text("catalog-unavailable", "<#e8dfd2>На этом сервере нет доступных данжей. Перейдите в «Телепорты» → «Гильдия».")
     private fun noPermission() = text("no-permission", "<#e8dfd2>У вас нет доступа к этому действию.")
     private fun leaveFirst() = text("leave-first", "<#e8dfd2>Сначала завершите текущий поход или выйдите через панель данжа. Просматривать каталог можно прямо здесь.")
     private fun changed() = text("changed", "<#e8dfd2>Список изменился. Страница обновлена; выберите цель заново.")

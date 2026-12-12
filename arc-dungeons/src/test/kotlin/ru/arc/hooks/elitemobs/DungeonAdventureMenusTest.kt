@@ -250,7 +250,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         checkPage(1, 10)
     }
 
-    "the odd final row of 53 dungeons has one previous action and a distinct back footer" {
+    "the odd last page keeps both framed arrows, wraps to page one and has a distinct back footer" {
         val player = paper.addPlayer("last-page")
         val (menus, _, screens) = fixture(player, (1..53).map { entry(it) })
         val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
@@ -260,10 +260,22 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
         val last = screens.last()
         last.buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 3
-        last.buttons.takeLast(2).map { it.id.value } shouldBe listOf("dungeon_2", "previous")
-        plain.serialize(last.buttons.last().label) shouldBe "‹ Предыдущая страница"
+        last.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
+        last.buttons.indexOfFirst { it.id.value == "previous" } % last.columns shouldBe 0
+        last.buttons.single { it.id.value == "guide" }.onClick.handle(input)
+        plain.serialize(screens.last().body.first().text).endsWith("Страница 6 / 6") shouldBe true
+        plain.serialize(screens.last().body.last().text) shouldBe "Сейчас недоступно"
+        val previous = screens.last().buttons.first { it.id.value == "previous" }
+        val next = screens.last().buttons.last()
+        plain.serialize(previous.label).contains("‹ Страница 5") shouldBe true
+        plain.serialize(next.label).contains("Страница 1 ›") shouldBe true
+        plain.serialize(previous.label).codePoints().anyMatch { it == 0xF9063 } shouldBe true
+        plain.serialize(next.label).codePoints().anyMatch { it == 0xF9064 } shouldBe true
         plain.serialize(last.exitButton!!.label) shouldBe "‹ Назад"
-        last.buttons.last().onClick.handle(input)
+        next.onClick.handle(input)
+        plain.serialize(screens.last().body.single().text).endsWith("Страница 1 / 6") shouldBe true
+        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
+        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
         plain.serialize(screens.last().body.single().text).endsWith("Страница 5 / 6") shouldBe true
         screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
         screens.last().exitButton!!.onClick.handle(input)
@@ -363,7 +375,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         menus.catalog(player)
         screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(click)
         screens.last().numberInputs.isEmpty() shouldBe true
-        plain.serialize(screens.last().body.first().text).contains("Уровень похода") shouldBe true
+        plain.serialize(screens.last().body.first().text).contains("Тип данжа") shouldBe true
         val enter = screens.last().buttons.single { it.id.value == "enter_0" }
         plain.serialize(enter.tooltip) shouldBe "Снаряжение до ур. 10"
         enter.closeDialogBeforeAction shouldBe false
@@ -410,7 +422,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().numberInputs.single().step shouldBe 5f
         screens.last().numberInputs.single().initial shouldBe 40f
         PlainTextComponentSerializer.plainText().serialize(screens.last().buttons.single { it.id.value == "enter_0" }.tooltip) shouldBe
-            "Снаряжение до уровня похода + 5"
+            "Снаряжение до уровня данжа + 5"
         val selected = mockk<PaperDialogClickContext>(relaxUnitFun = true)
         every { selected.number(any()) } returns 45f
         io.mockk.mockkObject(DungeonsMenus) {
@@ -420,6 +432,42 @@ class DungeonAdventureMenusTest : FreeSpec({
         }
         verify(exactly = 1) { data.enter(player, dungeon.id, "hard_id", 45) }
         verify(exactly = 1) { selected.reportOutcome("requested", null, "dungeon:${dungeon.id}") }
+    }
+
+    "each native mode keeps its own icon, label and exact click target" {
+        val player = paper.addPlayer("entry-icons")
+        val modes = listOf("Обычная", "Сложная", "Мифическая").mapIndexed { index, label ->
+            DungeonDifficultyInfo(index.toString(), label, null)
+        }
+        val manor = entry(1, "DYNAMIC_DUNGEON", "Поместье вампиров").copy(
+            dynamic = true, availableLevels = listOf(5), difficulties = modes)
+        val (menus, data, screens) = fixture(player, listOf(manor))
+        val click = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        val plain = PlainTextComponentSerializer.plainText()
+        menus.catalog(player)
+        val card = screens.last().buttons.single { it.id.value == "dungeon_0" }
+        val hint = plain.serialize(card.tooltip)
+        card.onClick.handle(click)
+        val detail = screens.last()
+        val facts = plain.serialize(detail.body.first().text)
+        facts.contains("Тип данжа") shouldBe true
+        facts.contains("Инстанс") shouldBe true
+        facts.contains("поход") shouldBe false
+        (detail.body.first().width < 200) shouldBe true
+        listOf(0xE18B, 0xE524, 0xE5B1).forEachIndexed { index, point ->
+            val control = screens.last().buttons.single { it.id.value == "enter_$index" }
+            val label = plain.serialize(control.label)
+            label.contains(modes[index].name) shouldBe true
+            label.codePoints().anyMatch { it == point } shouldBe true
+            hint.contains(String(Character.toChars(point)) + " " + modes[index].name) shouldBe true
+            every { data.enter(player, manor.id, modes[index].id, 5) } returns DungeonAdventureActionResult.FAILED
+            control.onClick.handle(click)
+            verify(exactly = 1) { data.enter(player, manor.id, modes[index].id, 5) }
+        }
+        val neutral = detail.buttons.first().copy(label = Component.text("Особый режим"))
+        DungeonDialogStyle.difficulty(neutral, DungeonDifficultyInfo("special", "Особый", 1)) shouldBe neutral
+        val wide = detail.buttons.first().copy(id = ru.arc.paper.menu.PaperDialogActionId.of("catalog"), label = Component.text("Ш".repeat(90)))
+        DungeonDialogStyle.section(wide) shouldBe wide
     }
 
     "resolved production components export representative layouts with real frame glyphs" {
@@ -455,6 +503,25 @@ class DungeonAdventureMenusTest : FreeSpec({
         every { data.catalog(player) } returns emptyList()
         menus.main(player); selected += screens.last()
         menus.catalog(player); selected += screens.last()
+        every { data.stats(player) } returns listOf(DungeonAdventureValue("combatLevel", "250"),
+            DungeonAdventureValue("score", "2 147 483 647"), DungeonAdventureValue("activeQuests", "128"))
+        menus.main(player); selected += screens.last()
+        val manor = entry(1, "DYNAMIC_DUNGEON", "Поместье вампиров").copy(
+            dynamic = true, availableLevels = listOf(5), description = listOf("Победите Короля вампиров."),
+            difficulties = listOf("Обычная", "Сложная", "Мифическая").mapIndexed { index, name ->
+                DungeonDifficultyInfo(index.toString(), name, null)
+            })
+        val entries = listOf(manor) + (2..53).map { entry(it) }
+        every { data.catalog(player) } returns entries
+        menus.catalog(player)
+        selected += screens.last()
+        val click = mockk<PaperDialogClickContext>(relaxUnitFun = true)
+        every { click.text(any()) } returns ""
+        screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(click)
+        selected += screens.last()
+        menus.catalog(player)
+        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(click)
+        selected += screens.last()
         val legacy = LegacyComponentSerializer.builder().character('&').hexColors().useUnusualXRepeatedCharacterHexFormat().build()
         val content = linkedMapOf<String, Map<String, String>>()
         val glyphs = sortedSetOf<Int>()
@@ -491,13 +558,22 @@ class DungeonAdventureMenusTest : FreeSpec({
                 "id" to screen.id, "body" to screen.body.map {
                     mapOf("text" to GsonComponentSerializer.gson().serializeToTree(it.text), "width" to it.width)
                 }, "actions" to screen.buttons.map { it.id.value },
+                "columns" to screen.columns, "title" to GsonComponentSerializer.gson().serializeToTree(screen.title),
+                "buttons" to screen.buttons.map { mapOf("label" to GsonComponentSerializer.gson().serializeToTree(it.label), "width" to it.width) },
+                "inputs" to screen.inputs.map { mapOf("label" to GsonComponentSerializer.gson().serializeToTree(it.label), "width" to it.width) },
             ) }.toMap(),
         ))
         Files.writeString(path, GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(mapOf("content" to content, "screens" to meta,
             "glyphs" to glyphs.map { mapOf("character" to String(Character.toChars(it)), "provider" to "minecraft:default") })))
         val plain = PlainTextComponentSerializer.plainText()
-        selected.first().body.any { plain.serialize(it.text).contains("27") } shouldBe true
-        selected.first().body.count { plain.serialize(it.text).codePoints().anyMatch { point -> point in 0xFA300..0xFAF1B } } shouldBe 1
+        selected.single { it.id == "dungeon.statistics" }.body.single().width.let { it < 320 } shouldBe true
+        val short = selected.first().body.first()
+        val large = selected[10].body.first()
+        plain.serialize(short.text).contains("27") shouldBe true
+        plain.serialize(large.text).contains("2 147 483 647") shouldBe true
+        (short.width < large.width && large.width < 320) shouldBe true
+        selected.first().buttons.all { button -> plain.serialize(button.label).codePoints().anyMatch { it in 0xE000..0xF8FF || it in 0x10A000..0x10A01F } } shouldBe true
+        selected.first().body.count { plain.serialize(it.text).codePoints().anyMatch { point -> point in 0x100000..0x101FFF } } shouldBe 1
         selected.flatMap { it.body }.none { plain.serialize(it.text).contains("Параметр") || plain.serialize(it.text).contains("Значение") } shouldBe true
         val panel = selected.single { it.id == "dungeon.panel" }
         panel.buttons.none { it.id.value == "lost_loot" } shouldBe true

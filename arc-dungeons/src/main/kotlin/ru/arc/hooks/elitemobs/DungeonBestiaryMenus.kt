@@ -7,7 +7,6 @@ import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.dungeons.menu.DungeonsMenus
 import ru.arc.dungeons.menu.MenuEscapeBehavior
-import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -139,16 +138,14 @@ internal class DungeonBestiaryMenus(
         val body = mutableListOf(
             PaperDialogBody(text("intro", "<#e8dfd2><name> · изучайте противников после первой победы над ними в этом данже.",
                 "name" to plain(dungeonName)), 468),
-            DialogTables.body(
+            DungeonDialogStyle.facts(
                 listOf(
                     text("progress-label", "<#e8dfd2>Изучено") to text("progress-value", "<#ffb277><unlocked> / <total>",
                         "unlocked" to Component.text(unlocked), "total" to Component.text(orderedMobs.size)),
                     text("page-label", "<#e8dfd2>Страница") to text("page-value", "<#e8dfd2><current> / <total>",
                         "current" to Component.text(page + 1), "total" to Component.text(pages)),
                 ),
-                frame = DialogTables.Frame.UNCOMMON,
-                width = 320,
-                columns = DialogTables.Columns.BALANCED,
+                maxWidth = 320,
             ),
         )
         if (orderedMobs.isEmpty()) body += PaperDialogBody(text("catalog-empty", "<#e8dfd2>В этом данже пока нет записей о противниках."), 468)
@@ -220,14 +217,12 @@ internal class DungeonBestiaryMenus(
         val page = requestedPage.coerceIn(0, pages - 1)
         val pageFacts = facts.drop(page * FACT_PAGE_SIZE).take(FACT_PAGE_SIZE)
         val body = mutableListOf(
-            DialogTables.filledBody(
+            DungeonDialogStyle.facts(
                 listOf(
                     text("kind-label", "<#e8dfd2>Тип") to plain(mob.kind),
                     text("level-label", "<#e8dfd2>Уровень") to plain(mob.level),
-                ).map { (label, value) -> listOf(label, value) },
-                headers = null,
-                width = 320,
-                columnWeights = listOf(1, 1),
+                ),
+                maxWidth = 320,
             ),
         )
         if (isShortened(mob.name, TITLE_NAME_LIMIT)) body += PaperDialogBody(plain(compactText(mob.name)), 468)

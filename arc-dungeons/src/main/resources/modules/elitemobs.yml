@@ -349,10 +349,10 @@ dungeon-qol:
     list-label: '<#ffb277>Выбрать данж ›'
     about-title: '<#86dcf1>О данже'
   adventure:
-    catalog-unavailable: '<#e8dfd2>На этом сервере нет доступных походов. Перейдите в «Телепорты» → «Гильдия».'
+    catalog-unavailable: '<#e8dfd2>На этом сервере нет доступных данжей. Перейдите в «Телепорты» → «Гильдия».'
     bestiary-label: '<#c4abff>Бестиарий ›'
     bestiary-label-tooltip: 'Противники, способности и шансы добычи; записи открываются после победы'
-    crystals-value: <white>💎</white> <#c7a0e8><amount>
+    crystals-value: <#c7a0e8><amount> <white>💎</white>
     title: <#ffb277>Данжи и приключения
     catalog-empty: '<#e8dfd2>Ничего не найдено. Измените запрос или снимите фильтры.'
     catalog-card: '<white><name> <#ffb277>· ур. <level> ›'
@@ -363,9 +363,9 @@ dungeon-qol:
     quit-label: <#e5ba73>Выйти из данжа
     quit-label-tooltip: <#e8dfd2>Покинуть наблюдение штатным способом
     enter-difficulty: <#9bd48d><difficulty> · войти
-    level-input: <white>Уровень похода
+    level-input: <white>Уровень данжа
     lobbies-intro: <#e8dfd2>Выберите собирающуюся группу. Идущий поход можно посмотреть, если наблюдение разрешено.
-    lobbies-empty: <#e8dfd2>Открытых групп пока нет. Вернитесь к карточке данжа и создайте свой поход.
+    lobbies-empty: <#e8dfd2>Открытых групп пока нет. Вы можете создать свой инстанс в карточке данжа.
     lobby-tooltip: <#e8dfd2>Уровень <level> · <difficulty><newline><newline><players>
     lobbies-title: <#e5ba73>Группы данжа
     stats-title: <#86dcf1>Статистика приключений
@@ -381,7 +381,7 @@ dungeon-qol:
     travel-intro: <#e8dfd2>Подготовка к походу, торговцы и возвращение к приключениям.
     return-unavailable: <#e8dfd2>Нет доступного места выхода. Сначала посетите обычный данж и выйдите из него.
     travel-title: <#92bed8>Телепорты приключений
-    action-requested: <#9bd48d>✔ Подготовка похода запрошена
+    action-requested: <#9bd48d>✔ Запрос на вход отправлен
     action-spectating: <#92bed8>Запрос на наблюдение отправлен
     action-tracked: <#9bd48d>✔ Отслеживание переключено
     action-untracked: <#e8dfd2>Отслеживание выключено
@@ -394,7 +394,7 @@ dungeon-qol:
     leave-first: <#e8dfd2>Сначала завершите текущий поход или выйдите через панель данжа. Просматривать каталог можно прямо здесь.
     changed: <#e8dfd2>Список изменился. Страница обновлена; выберите цель заново.
     catalog-label: <#ffb277>Каталог данжей ›
-    catalog-label-tooltip: <#e8dfd2>Поиск, уровни и выбор похода
+    catalog-label-tooltip: <#e8dfd2>Поиск данжей и выбор сложности
     quests-label: <#c4abff>Задания ›
     quests-label-tooltip: <#e8dfd2>Прогресс, отслеживание и управление заданиями
     party-label: <#e5ba73>Группа ›
@@ -437,10 +437,10 @@ dungeon-qol:
     filter-open-off: '<white>Открытые миры'
     filter-open-on-tooltip: '<#e8dfd2>Снять фильтр «Открытые миры»'
     filter-open-off-tooltip: '<#e8dfd2>Показать открытые миры и арены'
-    filter-instanced-on: '<#9bd48d>✔ Отдельные походы'
-    filter-instanced-off: '<white>Отдельные походы'
-    filter-instanced-on-tooltip: '<#e8dfd2>Снять фильтр «Отдельные походы»'
-    filter-instanced-off-tooltip: '<#e8dfd2>Показать отдельные походы'
+    filter-instanced-on: '<#9bd48d>✔ Инстансы'
+    filter-instanced-off: '<white>Инстансы'
+    filter-instanced-on-tooltip: '<#e8dfd2>Снять фильтр «Инстансы»'
+    filter-instanced-off-tooltip: '<#e8dfd2>Показать данжи с отдельной картой для вашей группы'
     global-label: <#e5ba73>Главное меню ›
     global-tooltip: 'Каталог данжей, навыки, классы, статистика и боссы'
     close-label: <white>Закрыть
@@ -454,8 +454,8 @@ dungeon-qol:
     return-disabled: <white>[Недоступно] Вернуться в данж
     type-open_dungeon: <#92bed8>Открытый мир
     type-arena: <#ffb277>Арена
-    type-instanced_dungeon: <#c4abff>Отдельный поход
-    type-dynamic_dungeon: '<#c4abff>Отдельный поход · гибкий уровень'
+    type-instanced_dungeon: <#c4abff>Инстанс
+    type-dynamic_dungeon: '<#c4abff>Инстанс'
     join-lobby: <#9bd48d>Группа <number> · войти
     spectate-lobby: <#92bed8>Группа <number> · наблюдать
     perks-title: <#c4abff>Перки оружия и брони
@@ -476,9 +476,11 @@ dungeon-qol:
     perk-deactivated: <#e8dfd2>Перк выключен
     perk-level-required: <#e8dfd2>Ваш уровень навыка пока недостаточен для этого перка.
     perk-limit: <#e8dfd2>Достигнут лимит активных перков. Сначала выключите один из выбранных.
-    first-trip: '<#e8dfd2>Для первого похода выберите <#ffb277><name><#e8dfd2> в каталоге.'
+    first-trip: '<#e8dfd2>Для начала выберите <#ffb277><name><#e8dfd2> в каталоге.'
     share-changed: '<#e8dfd2>Предмет больше нельзя показать. Проверьте основную руку.'
     catalog-summary: '<#e8dfd2>Ваш боевой уровень <#86dcf1><level><#e8dfd2>   ·   Найдено <white><count><#e8dfd2>   ·   Страница <white><page> / <pages>'
+    catalog-previous: '<#92bed8>‹ Страница <page>'
+    catalog-next: '<#92bed8>Страница <page> ›'
     catalog-card-unrated: '<white><name> ›'
     catalog-range: '<#e8dfd2> · ур. <level>'
     catalog-description: '<#e8dfd2><description>'
@@ -486,15 +488,15 @@ dungeon-qol:
     reset-search-tooltip: '<#e8dfd2>Очистить запрос и сохранить фильтры'
     filter-all: '<white>Все данжи'
     filter-all-tooltip: '<#e8dfd2>Сбросить поиск и все фильтры'
-    level-unavailable: '<#e8dfd2>Сейчас нет доступных уровней похода.'
+    level-unavailable: '<#e8dfd2>Сейчас нет доступных уровней данжа.'
     gear-limit: '<#e8dfd2>Снаряжение до ур. <limit>'
-    relative-gear-limit: '<#e8dfd2>Снаряжение до уровня похода<bonus>'
+    relative-gear-limit: '<#e8dfd2>Снаряжение до уровня данжа<bonus>'
     open-entry: '<#e8dfd2>Перейти в открытый мир'
-    start-entry: '<#e8dfd2>Подготовить поход'
+    start-entry: '<#e8dfd2>Создать инстанс'
     filter-level-on: '<#9bd48d>✔ Мой уровень'
     filter-level-off: '<white>Мой уровень'
     filter-level-on-tooltip: '<#e8dfd2>Снять фильтр «Мой уровень»'
-    filter-level-off-tooltip: '<#e8dfd2>Подходящие по уровню миры и походы с выбором уровня'
+    filter-level-off-tooltip: '<#e8dfd2>Миры и инстансы под ваш боевой уровень'
     fields:
       skillLevel: <#e8dfd2>Уровень навыка
       activePerks: <#e8dfd2>Активные перки
@@ -504,7 +506,7 @@ dungeon-qol:
       score: <#e8dfd2>Счёт приключений
       found: <#e8dfd2>Найдено
       page: <#e8dfd2>Страница
-      type: <#e8dfd2>Тип похода
+      type: <#e8dfd2>Тип данжа
       level: <#e8dfd2>Уровень
       access: <#e8dfd2>Доступ
       maxPlayers: <#e8dfd2>Группа
@@ -534,7 +536,7 @@ dungeon-qol:
       slot-boots: <#e8dfd2>Ботинки
       slot-mainhand: <#e8dfd2>Основная рука
       slot-offhand: <#e8dfd2>Вторая рука
-      tripLevel: '<#e8dfd2>Уровень похода'
+      tripLevel: '<#e8dfd2>Уровень'
       recommendedLevel: '<#e8dfd2>Рекомендуемый уровень'
   progression:
     all-books: "<#e5ba73>Все книги прохождений ›"
