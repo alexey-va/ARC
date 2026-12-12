@@ -47,12 +47,20 @@ internal fun <T> composeSidebarSections(
     }
     var rows = join()
     while (rows.size > ArcSidebarFrame.MAX_ROWS) {
-        // A separate wallet must not displace a section that fit before, even with no footer.
-        if (rows.size == ArcSidebarFrame.MAX_ROWS + 1 && SidebarSection.BALANCE in sections &&
+        // A title and a separate wallet can cost two rows. Tighten the lower groups
+        // before hiding content, keeping the break between ranks and the wallet.
+        val hasRankTitle = (sections[SidebarSection.RANK]?.size ?: 0) > 1
+        val hasWalletGap = SidebarSection.BALANCE in sections &&
             sections.keys.first().group == SidebarSection.RANK.group
-        ) {
-            val lastGap = rows.lastIndexOf(separator)
-            if (lastGap > rows.indexOf(separator)) return rows.toMutableList().apply { removeAt(lastGap) }
+        val overflow = rows.size - ArcSidebarFrame.MAX_ROWS
+        val extraRows = (if (hasRankTitle) 1 else 0) + (if (hasWalletGap) 1 else 0)
+        if (overflow <= extraRows) {
+            val gaps = rows.indices.filter { rows[it] == separator }
+            if (gaps.size >= overflow + (if (hasWalletGap) 1 else 0)) {
+                return rows.toMutableList().apply {
+                    gaps.takeLast(overflow).asReversed().forEach { removeAt(it) }
+                }
+            }
         }
         sections.remove(sections.keys.minBy(SidebarSection::priority))
         rows = join()

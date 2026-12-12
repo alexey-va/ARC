@@ -10,9 +10,10 @@ title: '&#B22222&lRus&f&lCrafting'
 # New optional sections default off; activity/quests/coordinates have higher priority.
 sections:
   rank:
-    - '&#E6A247| &#FFD070&l%arcranks_rank_name% &7· &#91BCE0/rank'
+    - '&#F6C453&lРанг &#91BCE0/rank'
+    - '&#E6A247| &#FFD070&l%arcranks_rank_name%'
   rank-progress:
-    - '?&#54C8B2| &#B8C6D9Далее &#85EFCE&l%arcranks_next_rank%'
+    - '?&#54C8B2| &#85EFCE&l%arcranks_next_rank% &#B8C6D9- следующий'
     - '?&#54C8B2| &#C7D6E4Наиграно %arcranks_next_rank_progress_sidebar%'
   balance:
     - '&6| &f💰 &6%rediseco_bal_short_vault%  &f &d%rediseco_bal_short_tokens%'
