@@ -20,11 +20,16 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryAction
+import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
+import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
@@ -36,24 +41,58 @@ import org.bukkit.inventory.meta.CrossbowMeta
 import ru.arc.itemcatalog.PhysicalRewardVoucher
 import ru.arc.util.customModelDataOrNull
 
-/** Creative may propose arbitrary stacks; cancellation preserves the server's existing items. */
+/** Creative may rearrange existing rewards, but cannot create or use them. */
 class CreativeRewardItemGuard(
     private val protectedItems: (Sequence<ItemStack?>) -> Boolean = { containsProtectedItems(it) },
 ) : Listener {
+    private val moves = CreativeRewardMoves()
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onCreative(event: InventoryCreativeEvent) {
-        denyIfProtected(event, event.whoClicked as? Player) {
-            sequence {
-                yield(event.cursor)
-                if (event.rawSlot >= 0) yield(event.currentItem)
-            }
-        }
+        val player = event.whoClicked as? Player ?: return
+        if (player.gameMode != GameMode.CREATIVE) return
+        val protected = runCatching {
+            protectedItems(sequenceOf(event.cursor, if (event.rawSlot >= 0) event.currentItem else null))
+        }.getOrDefault(true)
+        if (runCatching { moves.accept(player, event, protected) }.getOrDefault(false)) return
+        moves.clear(player)
+        if (!protected) return
+        if (!event.isCancelled) deny(player)
+        event.isCancelled = true
     }
+
+    @EventHandler
+    fun onClose(event: InventoryCloseEvent) {
+        moves.close(event.player as? Player ?: return)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onGameModeChange(event: PlayerGameModeChangeEvent) = moves.clear(event.player)
+
+    @EventHandler
+    fun onQuit(event: PlayerQuitEvent) = moves.clear(event.player, sync = false)
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onInventoryClick(event: InventoryClickEvent) {
         if (event is InventoryCreativeEvent) return // Its cursor is the proposed replacement, not a server cursor.
         val player = event.whoClicked as? Player ?: return
+        if (player.gameMode != GameMode.CREATIVE) return
+        moves.clear(player)
+        // These are normal server-simulated clicks. Keep container transfers, clone and drop blocked.
+        if (event.clickedInventory == player.inventory && (event.slot in 0..35 || event.slot == 40)) {
+            when (event.action) {
+                InventoryAction.PICKUP_ALL, InventoryAction.PICKUP_SOME, InventoryAction.PICKUP_HALF,
+                InventoryAction.PICKUP_ONE, InventoryAction.PLACE_ALL, InventoryAction.PLACE_ONE,
+                InventoryAction.PLACE_SOME, InventoryAction.SWAP_WITH_CURSOR ->
+                    if (event.click == ClickType.LEFT || event.click == ClickType.RIGHT) return
+                InventoryAction.HOTBAR_SWAP ->
+                    if (event.click == ClickType.SWAP_OFFHAND ||
+                        event.click == ClickType.NUMBER_KEY && event.hotbarButton in 0..8) return
+                InventoryAction.MOVE_TO_OTHER_INVENTORY ->
+                    if (event.view.type == InventoryType.CREATIVE || event.view.type == InventoryType.CRAFTING) return
+                else -> Unit
+            }
+        }
         denyIfProtected(event, player) {
             sequence {
                 yield(event.currentItem)
@@ -68,7 +107,15 @@ class CreativeRewardItemGuard(
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun onInventoryDrag(event: InventoryDragEvent) {
-        denyIfProtected(event, event.whoClicked as? Player) {
+        val player = event.whoClicked as? Player ?: return
+        if (player.gameMode != GameMode.CREATIVE) return
+        moves.clear(player)
+        // The server already apportioned a real cursor for this drag. Only allow personal storage.
+        if (event.newItems.isNotEmpty() && event.newItems.all { (raw, stack) ->
+                event.view.getInventory(raw) == player.inventory &&
+                    event.view.convertSlot(raw).let { it in 0..35 || it == 40 } && stack.isSimilar(event.oldCursor)
+            }) return
+        denyIfProtected(event, player) {
             sequenceOf(event.oldCursor) + event.newItems.values.asSequence()
         }
     }

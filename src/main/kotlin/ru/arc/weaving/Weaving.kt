@@ -33,8 +33,13 @@ internal class LoomPattern private constructor(
     }
 
     /** Plan against a snapshot. Even a failed capacity check leaves every original stack untouched. */
-    fun exchange(storage: Array<ItemStack?>, output: ItemStack): Exchange {
+    fun exchange(storage: Array<ItemStack?>, output: ItemStack, creative: Boolean = false): Exchange {
         val next = storage.copyOf()
+        if (!creative && !takeMaterials(next)) return Exchange.Missing
+        return addOutput(next, output)
+    }
+
+    private fun takeMaterials(next: Array<ItemStack?>): Boolean {
         for ((i, input) in product.inputs.withIndex()) {
             val material = input.material
             var needed = recipe.costs[i]
@@ -46,8 +51,12 @@ internal class LoomPattern private constructor(
                 needed -= take
                 if (needed == 0) break
             }
-            if (needed > 0) return Exchange.Missing
+            if (needed > 0) return false
         }
+        return true
+    }
+
+    private fun addOutput(next: Array<ItemStack?>, output: ItemStack): Exchange {
         var remaining = recipe.amount
         for (stacking in listOf(true, false)) {
             for ((slot, item) in next.withIndex()) {

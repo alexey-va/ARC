@@ -84,10 +84,10 @@ internal object LoomShopDialogs {
                     .append(Component.text(" отмечен блок для установки. Нажми ПКМ сверху.")), WIDTH),
                 DialogTables.filledBody(
                     rows = listOf(listOf(Component.text("ПКМ по основанию даже с пустой рукой", thread)
-                        .append(Component.text(if (type.isTextile) " → выбери цвет ткани." else " → проверь материалы.", linen))
+                        .append(Component.text(if (type.isTextile) " → выбери цвет ткани." else " → проверь рецепт.", linen))
                         .appendNewline().append(Component.text("Нажми «Начать», затем ПКМ по подсвеченным деталям станка.", linen))
                         .appendNewline().append(Component.text(type.instruction, linen))
-                        .appendNewline().append(Component.text("Материалы спишутся из инвентаря только при успехе.", linen)))),
+                        .appendNewline().append(Component.text("В выживании сырьё спишется после победы. В креативе оно не нужно.", linen)))),
                     headers = null,
                     width = WIDTH,
                     columnWeights = listOf(1),

@@ -53,7 +53,8 @@ class LoomVendorTest : FunSpec({
             instructions shouldContain "ПКМ по основанию даже с пустой рукой"
             instructions shouldContain "ПКМ по подсвеченным деталям станка"
             instructions shouldContain type.instruction
-            instructions shouldContain "только при успехе"
+            instructions shouldContain "В выживании сырьё спишется после победы"
+            instructions shouldContain "В креативе оно не нужно"
             plain.serialize(card.body[1].text).lines() shouldBe List(type.depth) { List(type.width) { "■" }.joinToString(" ") }
             val squares = card.body[1].text.children().filter { plain.serialize(it) == "■" }
             squares.map { it.color()?.value() }.withIndex().filter { it.value == 0xffca62 }.map { it.index } shouldBe

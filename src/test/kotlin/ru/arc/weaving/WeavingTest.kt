@@ -61,6 +61,42 @@ class WeavingTest : FunSpec({
         }
     }
 
+    test("creative makes each batch without supplies and keeps every existing ingredient") {
+        MockBukkitTestRuntime.open().use {
+            for (machine in LoomType.entries) {
+                val product = WorkshopProduct.entries.first { it.machine == machine.recipeMachine }
+                val recipeUnit = FurnitureRecipe(product.slots, 1, null, product.machine, listOf(24, 2))
+                val pattern = LoomPattern.available(mapOf(product.id to recipeUnit), machine).single()
+                val output = ItemStack(Material.PAPER).apply { editMeta { it.displayName(Component.text(product.label)) } }
+                val empty = arrayOfNulls<ItemStack>(1)
+                val crafted = pattern.exchange(empty, output, creative = true) as Exchange.Ready
+                crafted.storage.single() shouldBe output.asQuantity(machine.batch)
+                empty.single() shouldBe null
+                pattern.exchange(empty, output) shouldBe Exchange.Missing
+                val supplies = arrayOf<ItemStack?>(ItemStack(product.first.material, 24), ItemStack(product.second.material, 2), null)
+                val stocked = pattern.exchange(supplies, output, creative = true) as Exchange.Ready
+                stocked.storage.map { it?.amount } shouldBe listOf(24, 2, machine.batch)
+                supplies.map { it?.amount } shouldBe listOf(24, 2, null)
+            }
+        }
+    }
+
+    test("creative needs room for the whole result even when spending inputs would free a slot") {
+        MockBukkitTestRuntime.open().use {
+            val pattern = LoomPattern.available(mapOf(red to recipe), LoomType.JACQUARD).single()
+            val output = ItemStack(Material.PAPER)
+            val full = arrayOf<ItemStack?>(ItemStack(Material.STRING, 64), ItemStack(Material.STRING, 8),
+                ItemStack(Material.RED_DYE, 6), ItemStack(Material.PAPER, 62))
+            pattern.exchange(full, output, creative = true) shouldBe Exchange.Full
+            full.map { it?.amount } shouldBe listOf(64, 8, 6, 62)
+            (pattern.exchange(full, output) as Exchange.Ready).storage.filterNotNull().sumOf { it.amount } shouldBe 65
+            full[3]!!.amount = 61
+            val ready = pattern.exchange(full, output, creative = true) as Exchange.Ready
+            ready.storage.map { it?.amount } shouldBe listOf(64, 8, 6, 64)
+            full.map { it?.amount } shouldBe listOf(64, 8, 6, 61)
+        }
+    }
+
     test("bind only the advertised machine, result and ingredients, regardless of held item") {
         fun choices(unit: FurnitureRecipe) = LoomPattern.available(mapOf(red to unit), LoomType.HOME)
         choices(recipe.copy(machine = null)) shouldBe emptyList()

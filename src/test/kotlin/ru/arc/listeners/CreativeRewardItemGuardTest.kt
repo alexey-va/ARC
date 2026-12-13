@@ -25,6 +25,7 @@ import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryCreativeEvent
+import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent
@@ -32,6 +33,8 @@ import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
@@ -42,6 +45,8 @@ import org.bukkit.inventory.meta.CrossbowMeta
 import org.bukkit.inventory.meta.ItemMeta
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.util.Vector
+import ru.arc.core.Tasks
+import ru.arc.core.TestTaskScheduler
 import ru.arc.itemcatalog.PhysicalRewardVoucher
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -183,30 +188,265 @@ class CreativeRewardItemGuardTest : StringSpec({
         }
     }
 
-    "creative clone normal movement number keys and offhand swaps cannot carry protected items" {
+    "creative pickup survives a pause and places the exact server stack just once" {
+        withGuard { _, player, guard ->
+            val original = marked(3)
+            player.inventory.setItem(0, original.clone())
+            guard.packet(player, 36, null).isCancelled shouldBe false
+            scheduler.tick(120)
+            player.inventory.getItem(0) shouldBe original
+            guard.packet(player, 9, original).isCancelled shouldBe false
+            scheduler.tick()
+            player.inventory.getItem(0) shouldBe null
+            player.inventory.getItem(9) shouldBe original
+            guard.packet(player, 10, original)
+            scheduler.tick(10)
+            player.inventory.getItem(10) shouldBe null
+            player.inventory.getItem(9) shouldBe original
+        }
+    }
+
+    "creative exchanges two occupied slots and handles number-key packets in either order" {
+        withGuard { _, player, guard ->
+            val original = marked(3)
+            for (other in listOf(null, ItemStack(Material.STONE, 2), marked().withCustomModelData(3))) {
+                for (destinationFirst in listOf(false, true)) {
+                    player.inventory.setItem(0, original.clone())
+                    player.inventory.setItem(9, other?.clone())
+                    if (destinationFirst) {
+                        guard.packet(player, 9, original)
+                        guard.packet(player, 36, other)
+                    } else {
+                        guard.packet(player, 36, other)
+                        guard.packet(player, 9, original)
+                    }
+                    scheduler.tick()
+                    player.inventory.getItem(0) shouldBe other
+                    player.inventory.getItem(9) shouldBe original
+                }
+            }
+            guard.packet(player, 9, null)
+            guard.packet(player, 36, original)
+            scheduler.tick()
+            player.inventory.getItem(0) shouldBe original
+            player.inventory.getItem(9) shouldBe marked().withCustomModelData(3)
+        }
+    }
+
+    "picking an ordinary stack first can displace an existing box without a copy or loss" {
+        withGuard { _, player, guard ->
+            val box = marked()
+            val planks = ItemStack(Material.OAK_PLANKS, 5)
+            for (plainFirst in listOf(false, true)) {
+                for (delay in listOf(0L, 4L)) {
+                    player.inventory.clear()
+                    player.inventory.setItem(9, box.clone())
+                    player.inventory.setItem(11, planks.clone())
+                    val source = if (plainFirst) 11 else 9
+                    val destination = if (plainFirst) 9 else 11
+                    guard.packet(player, source, null).isCancelled shouldBe false
+                    scheduler.tick(6)
+                    guard.packet(player, destination, if (plainFirst) planks else box).isCancelled shouldBe false
+                    if (delay > 0) scheduler.tick(delay)
+                    guard.packet(player, 12, if (plainFirst) box else planks).isCancelled shouldBe false
+                    scheduler.tick(45)
+                    player.inventory.getItem(source) shouldBe null
+                    player.inventory.getItem(destination) shouldBe if (plainFirst) planks else box
+                    player.inventory.getItem(12) shouldBe if (plainFirst) box else planks
+                    player.inventory.storageContents.filterNotNull().size shouldBe 2
+                }
+            }
+        }
+    }
+
+    "a silent return followed by a fresh pickup works and closing immediately preserves the complete move" {
+        withGuard { _, player, guard ->
+            for (second in listOf(9, 10)) {
+                player.inventory.clear()
+                player.inventory.setItem(9, marked())
+                player.inventory.setItem(10, marked(2))
+                guard.packet(player, 9, null)
+                // No event on Paper for putting the unchanged box back on slot 9.
+                guard.packet(player, second, null).isCancelled shouldBe false
+                val target = marked(if (second == 9) 1 else 2)
+                guard.packet(player, 12, target).isCancelled shouldBe false
+                guard.onClose(InventoryCloseEvent(view(player)))
+                scheduler.tick()
+                player.inventory.getItem(12) shouldBe target
+                player.inventory.getItem(second) shouldBe null
+                player.inventory.storageContents.filterNotNull().sumOf(ItemStack::getAmount) shouldBe 3
+            }
+        }
+    }
+
+    "ordinary picks remain vanilla and a stale third slot cannot erase a newly inserted stack" {
+        withGuard { _, player, guard ->
+            val stone = ItemStack(Material.STONE)
+            player.inventory.setItem(9, stone)
+            guard.packet(player, 9, null)
+            guard.packet(player, 10, stone)
+            player.inventory.getItem(10) shouldBe stone
+            player.inventory.setItem(11, marked())
+            guard.packet(player, 11, null)
+            guard.packet(player, 10, marked())
+            guard.packet(player, 12, stone)
+            player.inventory.setItem(12, ItemStack(Material.DIAMOND))
+            scheduler.tick()
+            player.inventory.getItem(10) shouldBe stone
+            player.inventory.getItem(11) shouldBe marked()
+            player.inventory.getItem(12)?.type shouldBe Material.DIAMOND
+        }
+    }
+
+    "cancelling an exchange with an ordinary item picked up first restores the original exactly once" {
+        withGuard { _, player, guard ->
+            val box = marked()
+            val planks = ItemStack(Material.OAK_PLANKS, 5)
+            for (cancel in listOf("destination", "mode", "replaced")) {
+                player.inventory.setItem(9, box.clone())
+                player.inventory.setItem(11, planks.clone())
+                guard.packet(player, 11, null)
+                val place = guard.packet(player, 9, planks)
+                when (cancel) {
+                    "destination" -> place.isCancelled = true
+                    "mode" -> guard.onGameModeChange(PlayerGameModeChangeEvent(player, GameMode.SURVIVAL))
+                    "replaced" -> player.inventory.setItem(11, ItemStack(Material.DIAMOND))
+                }
+                scheduler.tick(2)
+                player.inventory.getItem(9) shouldBe box
+                player.inventory.getItem(11) shouldBe if (cancel == "replaced") ItemStack(Material.DIAMOND) else planks
+            }
+        }
+    }
+
+    "a displaced stack may merge and an existing reward stack can be distributed across slots" {
+        withGuard { _, player, guard ->
+            for (delay in listOf(0L, 3L)) {
+                player.inventory.clear()
+                player.inventory.setItem(9, marked(4))
+                player.inventory.setItem(11, ItemStack(Material.OAK_PLANKS, 5))
+                player.inventory.setItem(12, ItemStack(Material.OAK_PLANKS, 2))
+                guard.packet(player, 9, null)
+                guard.packet(player, 11, marked(4))
+                if (delay > 0) scheduler.tick(delay)
+                guard.packet(player, 12, ItemStack(Material.OAK_PLANKS, 7)).isCancelled shouldBe false
+                scheduler.tick()
+                player.inventory.getItem(9) shouldBe null
+                player.inventory.getItem(11) shouldBe marked(4)
+                player.inventory.getItem(12) shouldBe ItemStack(Material.OAK_PLANKS, 7)
+
+                guard.packet(player, 11, null)
+                for (target in 13..16) {
+                    guard.packet(player, target, marked()).isCancelled shouldBe false
+                    if (delay > 0) scheduler.tick(delay)
+                }
+                scheduler.tick()
+                player.inventory.getItem(11) shouldBe null
+                for (target in 13..16) player.inventory.getItem(target) shouldBe marked()
+                player.inventory.storageContents.filterNotNull().size shouldBe 5
+            }
+        }
+    }
+
+    "a server drag of an existing stack may distribute it within personal storage" {
+        withGuard { _, player, guard ->
+            val drag = InventoryDragEvent(view(player), ItemStack(Material.AIR), marked(4), false,
+                mapOf(9 to marked(2), 36 to marked(2)))
+            guard.onInventoryDrag(drag)
+            drag.isCancelled shouldBe false
+        }
+    }
+
+    "creative splitting and merging count both original stacks and reject excess or changed metadata" {
+        withGuard { _, player, guard ->
+            player.inventory.setItem(0, marked(5))
+            guard.packet(player, 36, marked(2))
+            guard.packet(player, 45, marked(3))
+            scheduler.tick()
+            player.inventory.getItem(0) shouldBe marked(2)
+            player.inventory.itemInOffHand shouldBe marked(3)
+            for (invalid in listOf(marked(6), marked(5).withCustomModelData(4))) {
+                guard.packet(player, 45, null)
+                guard.packet(player, 36, invalid)
+                scheduler.tick(10)
+                player.inventory.getItem(0) shouldBe marked(2)
+                player.inventory.itemInOffHand shouldBe marked(3)
+            }
+            guard.packet(player, 45, null)
+            guard.packet(player, 36, marked(5))
+            scheduler.tick()
+            player.inventory.getItem(0) shouldBe marked(5)
+            player.inventory.itemInOffHand.type.isAir shouldBe true
+        }
+    }
+
+    "a cancelled or stale creative pair never debits its source or replaces a subsequently filled destination" {
+        withGuard { _, player, guard ->
+            val original = marked(2)
+            val other = ItemStack(Material.GOLD_INGOT)
+            for (interruption in listOf("pickup", "place", "source", "destination", "mode")) {
+                player.inventory.setItem(0, original.clone())
+                player.inventory.setItem(9, null)
+                val pickup = guard.packet(player, 36, null)
+                if (interruption == "pickup") pickup.isCancelled = true
+                val place = guard.packet(player, 9, original)
+                when (interruption) {
+                    "place" -> place.isCancelled = true
+                    "source" -> player.inventory.setItem(0, other.clone())
+                    "destination" -> player.inventory.setItem(9, other.clone())
+                    "mode" -> player.gameMode = GameMode.SURVIVAL
+                }
+                scheduler.tick(10)
+                player.inventory.getItem(0) shouldBe if (interruption == "source") other else original
+                player.inventory.getItem(9) shouldBe if (interruption == "destination") other else null
+                player.gameMode = GameMode.CREATIVE
+            }
+        }
+    }
+
+    "ordinary server clicks can move rewards only between personal slots and cannot clone or discard" {
         withGuard { _, player, guard ->
             player.inventory.setItem(0, marked())
             for ((click, action) in listOf(
-                ClickType.MIDDLE to InventoryAction.CLONE_STACK,
                 ClickType.LEFT to InventoryAction.PICKUP_ALL,
+                ClickType.RIGHT to InventoryAction.PICKUP_HALF,
                 ClickType.SHIFT_LEFT to InventoryAction.MOVE_TO_OTHER_INVENTORY,
             )) {
                 val event = InventoryClickEvent(view(player), InventoryType.SlotType.QUICKBAR, 36, click, action)
                 guard.onInventoryClick(event)
+                event.isCancelled shouldBe false
+            }
+            for ((click, action) in listOf(
+                ClickType.MIDDLE to InventoryAction.CLONE_STACK,
+                ClickType.DROP to InventoryAction.DROP_ONE_SLOT,
+                ClickType.CONTROL_DROP to InventoryAction.DROP_ALL_SLOT,
+            )) {
+                val event = InventoryClickEvent(view(player), InventoryType.SlotType.QUICKBAR, 36, click, action)
+                guard.onInventoryClick(event)
                 event.isCancelled shouldBe true
-                player.inventory.getItem(0)?.amount shouldBe 1
             }
             player.inventory.setItem(0, ItemStack(Material.STONE))
             player.inventory.setItem(2, marked())
             val number = InventoryClickEvent(view(player), InventoryType.SlotType.QUICKBAR, 36,
                 ClickType.NUMBER_KEY, InventoryAction.HOTBAR_SWAP, 2)
             guard.onInventoryClick(number)
-            number.isCancelled shouldBe true
+            number.isCancelled shouldBe false
             player.inventory.setItemInOffHand(marked())
             val offhand = InventoryClickEvent(view(player), InventoryType.SlotType.QUICKBAR, 36,
                 ClickType.SWAP_OFFHAND, InventoryAction.HOTBAR_SWAP)
             guard.onInventoryClick(offhand)
-            offhand.isCancelled shouldBe true
+            offhand.isCancelled shouldBe false
+            player.setItemOnCursor(marked())
+            for (action in listOf(InventoryAction.PLACE_ALL, InventoryAction.PLACE_ONE, InventoryAction.SWAP_WITH_CURSOR)) {
+                val event = InventoryClickEvent(view(player), InventoryType.SlotType.QUICKBAR, 36, ClickType.LEFT, action)
+                guard.onInventoryClick(event)
+                event.isCancelled shouldBe false
+            }
+            val chest = view(player)
+            every { chest.getInventory(9) } returns mockk<Inventory>()
+            val outside = InventoryClickEvent(chest, InventoryType.SlotType.CONTAINER, 9, ClickType.LEFT, InventoryAction.PLACE_ALL)
+            guard.onInventoryClick(outside)
+            outside.isCancelled shouldBe true
         }
     }
 
@@ -348,9 +588,14 @@ private fun withGuard(body: (MockBukkitTestRuntime, Player, CreativeRewardItemGu
         MockBukkitTestRuntime.open().use { runtime ->
             val player = runtime.addPlayer("CreativeRewards")
             player.gameMode = GameMode.CREATIVE
-            body(runtime, player, CreativeRewardItemGuard {
-                CreativeRewardItemGuard.containsProtectedItems(it, ::fixtureMarker) { false }
-            })
+            Tasks.install(TestTaskScheduler())
+            try {
+                body(runtime, player, CreativeRewardItemGuard {
+                    CreativeRewardItemGuard.containsProtectedItems(it, ::fixtureMarker) { false }
+                })
+            } finally {
+                Tasks.reset()
+            }
         }
     }
 }
@@ -363,7 +608,26 @@ private fun itemWithMeta(material: Material, meta: ItemMeta): ItemStack = mockk 
 // Only the view conversion boundary is mocked; cancellation is the real Bukkit event's state.
 private fun view(actor: Player): InventoryView = mockk {
     every { player } returns actor
-    every { convertSlot(any()) } answers { firstArg<Int>().let { if (it == 36) 0 else it } }
-    every { getItem(36) } answers { actor.inventory.getItem(0) }
+    every { type } returns InventoryType.CREATIVE
+    every { getInventory(any()) } returns actor.inventory
+    every { convertSlot(any()) } answers { convert(firstArg()) }
+    every { getItem(any()) } answers { actor.inventory.getItem(convert(firstArg())) }
     every { cursor } answers { actor.itemOnCursor }
+}
+
+private val scheduler get() = Tasks.scheduler as TestTaskScheduler
+private fun convert(raw: Int): Int = when (raw) {
+    in 36..44 -> raw - 36
+    45 -> 40
+    else -> raw
+}
+
+// Paper writes the final event cursor into this one raw slot for DEFAULT/ALLOW only.
+private fun CreativeRewardItemGuard.packet(player: Player, raw: Int, stack: ItemStack?): InventoryCreativeEvent {
+    val event = InventoryCreativeEvent(view(player), InventoryType.SlotType.CONTAINER, raw, stack?.clone() ?: ItemStack(Material.AIR))
+    onCreative(event)
+    if (!event.isCancelled && raw in 9..45) {
+        player.inventory.setItem(event.slot, event.cursor.takeUnless { it.type.isAir }?.clone())
+    }
+    return event
 }

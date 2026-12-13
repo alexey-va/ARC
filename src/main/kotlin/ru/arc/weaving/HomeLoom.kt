@@ -24,6 +24,7 @@ import org.bukkit.event.block.BlockPistonRetractEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.world.ChunkLoadEvent
@@ -208,8 +209,11 @@ internal class HomeLoom(
         fun valid(viewer: Player) = viewer === player && opened == generation && usable(viewer, base, type)
         fun detail(viewer: Player, pattern: LoomPattern) {
             if (!valid(viewer)) return
-            val screen = WorkshopDialogs.recipe(type, pattern, viewer.inventory.storageContents, output(pattern)) { clicker ->
-                if (valid(clicker)) startGame(clicker, base, type, pattern)
+            val creative = viewer.gameMode == GameMode.CREATIVE
+            val screen = WorkshopDialogs.recipe(type, pattern, viewer.inventory.storageContents, output(pattern), creative) { clicker ->
+                if (!valid(clicker)) return@recipe
+                if (creative != (clicker.gameMode == GameMode.CREATIVE)) detail(clicker, pattern)
+                else startGame(clicker, base, type, pattern)
             }
             ArcMenus.openDialog(viewer, screen, preferBackFooter = type.isTextile,
                 closeButton = null, reopen = null, onDismiss = {})
@@ -219,7 +223,9 @@ internal class HomeLoom(
             val patterns = LoomPattern.available(recipes(), type).filter { it.allowed(player) }
             if (patterns.isEmpty()) return player.hint("Рецепты пока недоступны. Попробуй чуть позже")
             if (!type.isTextile) return detail(player, patterns.single())
-            val screen = WorkshopDialogs.fabrics(type, patterns, player.inventory.storageContents, ::detail)
+            val screen = WorkshopDialogs.fabrics(
+                type, patterns, player.inventory.storageContents, player.gameMode == GameMode.CREATIVE, ::detail,
+            )
             ArcMenus.openDialog(player, screen, reopen = ::catalog)
         }
         ArcMenus.beginDialogFlow(player)
@@ -287,7 +293,7 @@ internal class HomeLoom(
             return null
         }
         val storage = player.inventory.storageContents
-        when (val exchange = pattern.exchange(storage, item)) {
+        when (val exchange = pattern.exchange(storage, item, creative = player.gameMode == GameMode.CREATIVE)) {
             is LoomPattern.Exchange.Ready -> return exchange.storage
             LoomPattern.Exchange.Missing -> player.hint(pattern.requirements(storage).filter { it.missing > 0 }
                 .joinToString("  ·  ", prefix = "Не хватает  ·  ") { "${it.supply.label} × ${it.missing}" })
@@ -381,6 +387,12 @@ internal class HomeLoom(
     private fun leave(player: Player) {
         sessions.entries.firstOrNull { it.value.owner == player.uniqueId }?.key?.let(::stop)
         inputs.remove(player.uniqueId)
+    }
+
+    // Never charge a player for a job they began in Creative, or carry a paid job across modes.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun modeChanged(event: PlayerGameModeChangeEvent) {
+        if (event.player.gameMode == GameMode.CREATIVE || event.newGameMode == GameMode.CREATIVE) leave(event.player)
     }
 
     @EventHandler fun quit(event: PlayerQuitEvent) = leave(event.player)
