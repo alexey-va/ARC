@@ -48,6 +48,7 @@ internal class HomeLoom(
 ) : Listener, AutoCloseable {
     private class Session(
         val owner: UUID, val pattern: WorkshopPattern, val game: WorkshopMotion, val creative: Boolean,
+        val skill: FurnitureSkill,
     ) {
         val type get() = game.type
         var shown: WorkshopPose? = null
@@ -209,6 +210,7 @@ internal class HomeLoom(
 
     /** Browsing never reserves a machine. Revalidate the visit when the player starts work. */
     private fun browse(player: Player, base: Block, type: LoomType) {
+        val skill = FurnitureSkills.read(player) ?: return player.hint("Мебельное дело загружается. Попробуй чуть позже")
         val opened = generation
         val sameSite = sites.visit(base)
         fun valid(viewer: Player) = viewer === player && opened == generation && sameSite() && usable(viewer, base, type)
@@ -226,17 +228,19 @@ internal class HomeLoom(
                 }
                 val pattern = AssemblyPattern.create(id, unit, ::registered)
                     ?: return@openAssembly viewer.hint("Чертёж пока недоступен")
-                startGame(viewer, base, type, pattern)
+                startGame(viewer, base, type, pattern, skill)
             }
             return
         }
         fun detail(viewer: Player, pattern: LoomPattern) {
             if (!valid(viewer)) return
             val creative = viewer.gameMode == GameMode.CREATIVE
-            val screen = WorkshopDialogs.recipe(type, pattern, viewer.inventory.storageContents, output(pattern), creative) { clicker ->
+            val screen = WorkshopDialogs.recipe(
+                type, pattern, viewer.inventory.storageContents, output(pattern), creative, skill,
+            ) { clicker ->
                 if (!valid(clicker)) return@recipe
                 if (creative != (clicker.gameMode == GameMode.CREATIVE)) detail(clicker, pattern)
-                else startGame(clicker, base, type, pattern)
+                else startGame(clicker, base, type, pattern, skill)
             }
             ArcMenus.openDialog(viewer, screen, preferBackFooter = type.isTextile,
                 closeButton = null, reopen = null, onDismiss = {})
@@ -247,7 +251,7 @@ internal class HomeLoom(
             if (patterns.isEmpty()) return player.hint("Рецепты пока недоступны. Попробуй чуть позже")
             if (!type.isTextile) return detail(player, patterns.single())
             val screen = WorkshopDialogs.fabrics(
-                type, patterns, player.inventory.storageContents, player.gameMode == GameMode.CREATIVE, ::detail,
+                type, patterns, player.inventory.storageContents, player.gameMode == GameMode.CREATIVE, skill, ::detail,
             )
             ArcMenus.openDialog(player, screen, reopen = ::catalog)
         }
@@ -255,13 +259,13 @@ internal class HomeLoom(
         catalog()
     }
 
-    private fun startGame(player: Player, base: Block, type: LoomType, pattern: WorkshopPattern) {
+    private fun startGame(player: Player, base: Block, type: LoomType, pattern: WorkshopPattern, skill: FurnitureSkill) {
         val id = player.uniqueId
         if (base in sessions || sessions.values.any { it.owner == id }) return player.hint("Станок уже занят")
         val item = output(pattern) ?: return player.hint("Изделие пока недоступно")
-        plan(player, pattern, item) ?: return
+        plan(player, pattern, item, skill) ?: return
         val motion = WorkshopMotion(type, plugin.server.currentTick, assemblyId = (pattern as? AssemblyPattern)?.id)
-        val session = Session(id, pattern, motion, player.gameMode == GameMode.CREATIVE)
+        val session = Session(id, pattern, motion, player.gameMode == GameMode.CREATIVE, skill)
         sessions[base] = session
         render(player, base, session, forceHint = true)
         player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.6f, 0.9f)
@@ -303,35 +307,70 @@ internal class HomeLoom(
 
     /** Recheck after the final move. The only inventory write in the whole production flow is here. */
     private fun finish(player: Player, base: Block, session: Session): Boolean {
-        if (sessions[base] !== session || session.owner != player.uniqueId) return false
+        if (sessions[base] !== session || session.paid || session.owner != player.uniqueId) return false
         val pattern = session.pattern
         val result = output(pattern)
         val sameMode = session.creative == (player.gameMode == GameMode.CREATIVE)
-        val storage = if (sameMode && usable(player, base, session.type)) plan(player, pattern, result) else null
+        val storage = if (sameMode && usable(player, base, session.type)) plan(player, pattern, result, session.skill) else null
         if (sessions[base] !== session) return false
         if (storage == null) {
             stop(base)
             return false
         }
+        val skill = session.skill
+        val after = skill.completed(pattern)
+        val completed = FurnitureSkills.commit(player, skill, after) { player.inventory.storageContents = storage }
+        if (!completed) {
+            stop(base)
+            player.hint("Прогресс изменился. Открой станок заново")
+            return false
+        }
         session.paid = true
-        player.inventory.storageContents = storage
         val label = when (pattern) {
             is LoomPattern -> Component.text(pattern.product.label)
             is AssemblyPattern -> checkNotNull(result).label()
         }
+        val xp = after.xp - skill.xp
+        val progress = if (xp > 0) "  ·  +$xp опыта" else ""
         player.sendActionBar(Component.text("Готово  ·  ", NamedTextColor.GREEN)
-            .append(label).append(Component.text(" × ${pattern.recipe.amount}")))
+            .append(label).append(Component.text(" × ${pattern.quantity(skill)}"))
+            .append(Component.text(progress, NamedTextColor.GOLD)))
+        if (after.level != skill.level) levelUp(player, after)
         player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
         return true
     }
 
-    private fun plan(player: Player, pattern: WorkshopPattern, item: ItemStack?): Array<ItemStack?>? {
+    private fun levelUp(player: Player, skill: FurnitureSkill) {
+        val unlocked = recipes().filter { (id, unit) ->
+            unit.machine == ASSEMBLY_ID && FurnitureSkill.requiredLevel(id) == skill.level &&
+                unit.permission?.let(player::hasPermission) != false
+        }
+        player.sendMessage(Component.text("Мебельное дело  ·  Уровень ${skill.level}", NamedTextColor.GOLD)
+            .append(Component.text("  ·  +${skill.bonusPercent}% к выходу материалов", NamedTextColor.GREEN)))
+        val first = unlocked.keys.firstNotNullOfOrNull(::registered) ?: return
+        val more = if (unlocked.size > 1) " и ещё ${unlocked.size - 1}" else ""
+        player.sendMessage(Component.text("Новые чертежи  ·  ", NamedTextColor.YELLOW)
+            .append(first.label()).append(Component.text(more, NamedTextColor.GRAY)))
+    }
+
+    private fun plan(
+        player: Player, pattern: WorkshopPattern, item: ItemStack?, skill: FurnitureSkill,
+    ): Array<ItemStack?>? {
+        if (FurnitureSkills.read(player) != skill) {
+            player.hint("Прогресс изменился. Открой станок заново")
+            return null
+        }
+        val creative = player.gameMode == GameMode.CREATIVE
+        if (pattern is AssemblyPattern && !skill.canAssemble(pattern.id, creative)) {
+            player.hint("Мебельное дело  ·  Нужен уровень ${FurnitureSkill.requiredLevel(pattern.id)}")
+            return null
+        }
         if (!pattern.allowed(player) || recipes()[pattern.id] != pattern.unit || item == null) {
             player.hint("Рецепт недоступен")
             return null
         }
         val storage = player.inventory.storageContents
-        when (val exchange = pattern.exchange(storage, item, creative = player.gameMode == GameMode.CREATIVE)) {
+        when (val exchange = pattern.exchange(storage, item, creative, skill)) {
             is LoomPattern.Exchange.Ready -> return exchange.storage
             LoomPattern.Exchange.Missing -> {
                 var message: Component = Component.text("Не хватает", NamedTextColor.GOLD)
@@ -364,8 +403,15 @@ internal class HomeLoom(
             val x = if (game.followPlane) aimOnBoard(player, base) else null
             game.tick(now, x)
             render(player, base, session, forceHint = now % 20 < 2)
-            if (game.finished && finish(player, base, session)) {
-                tasks.runLater(16) { if (sessions[base] === session) stop(base) }
+            if (!game.finished) continue
+            try {
+                if (finish(player, base, session)) {
+                    tasks.runLater(16) { if (sessions[base] === session) stop(base) }
+                }
+            } catch (failure: Exception) {
+                if (sessions[base] === session) stop(base)
+                plugin.logger.log(java.util.logging.Level.WARNING, "Could not finish workshop order ${session.pattern.id}", failure)
+                if (!session.paid) player.hint("Не удалось завершить работу. Открой станок ещё раз")
             }
         }
     }

@@ -13,7 +13,14 @@ internal sealed interface WorkshopPattern {
     val color: DyeColor?
     val materials: List<WorkshopMaterial>
 
-    fun exchange(storage: Array<ItemStack?>, output: ItemStack, creative: Boolean = false): LoomPattern.Exchange {
+    fun quantity(skill: FurnitureSkill) = when (this) {
+        is LoomPattern -> skill.output(id, recipe.amount)
+        is AssemblyPattern -> 1
+    }
+
+    fun exchange(
+        storage: Array<ItemStack?>, output: ItemStack, creative: Boolean = false, skill: FurnitureSkill = FurnitureSkill(),
+    ): LoomPattern.Exchange {
         val next = storage.copyOf()
         if (!creative) {
             for (material in materials) {
@@ -30,7 +37,7 @@ internal sealed interface WorkshopPattern {
                 if (needed > 0) return LoomPattern.Exchange.Missing
             }
         }
-        var remaining = recipe.amount
+        var remaining = quantity(skill)
         for (stacking in listOf(true, false)) {
             for ((slot, item) in next.withIndex()) {
                 val occupied = item != null && !item.isEmpty

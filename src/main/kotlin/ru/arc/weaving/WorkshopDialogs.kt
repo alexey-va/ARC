@@ -32,10 +32,13 @@ internal object WorkshopDialogs {
         patterns: List<LoomPattern>,
         storage: Array<ItemStack?>,
         creative: Boolean = false,
+        skill: FurnitureSkill = FurnitureSkill(),
         select: (Player, LoomPattern) -> Unit,
     ): PaperDialogScreen {
         val first = patterns.first()
-        val batch = text(type.title, gold) to text("За партию  ·  ${first.recipe.amount} шт.")
+        val amounts = patterns.map { it.quantity(skill) }
+        val count = if (amounts.min() == amounts.max()) amounts.first().toString() else "${amounts.min()}–${amounts.max()}"
+        val batch = text(type.title, gold) to text("За партию  ·  $count шт.")
         val supply = if (creative) creativeMode else stock(first.requirements(storage).first())
         return PaperDialogScreen(
             id = "workshop.fabrics",
@@ -48,7 +51,7 @@ internal object WorkshopDialogs {
                 PaperDialogButton(
                     id = PaperDialogActionId.of("fabric_${product.name.lowercase()}"),
                     label = choice(product, caption),
-                    tooltip = if (creative) pattern.output() else pattern.tooltip(storage),
+                    tooltip = if (creative) pattern.output(skill) else pattern.tooltip(storage, skill),
                     width = BUTTON,
                     onClick = { select(it.player, pattern) },
                 )
@@ -62,9 +65,10 @@ internal object WorkshopDialogs {
         storage: Array<ItemStack?>,
         result: ItemStack?,
         creative: Boolean = false,
+        skill: FurnitureSkill = FurnitureSkill(),
         start: (Player) -> Unit,
     ): PaperDialogScreen {
-        val status = if (result == null || result.isEmpty) null else pattern.exchange(storage, result, creative)
+        val status = if (result == null || result.isEmpty) null else pattern.exchange(storage, result, creative, skill)
         val ready = status is LoomPattern.Exchange.Ready
         val facts = if (creative) listOf(text(type.title, gold) to text("Игра «${type.gameTitle}»"), creativeMode)
             else pattern.requirements(storage).map(::stock)
@@ -75,7 +79,18 @@ internal object WorkshopDialogs {
                 else -> "Перед началом"
             }
             add(text(heading, gold).decorate(TextDecoration.BOLD))
-            add(Component.empty())
+            val progress = skill.nextXp?.let { "  ·  ${skill.xp} / $it опыта" }.orEmpty()
+            add(text("Мебельное дело  ·  Ур. ${skill.level}$progress", mint))
+            val bonus = pattern.quantity(skill) - pattern.recipe.amount
+            if (skill.bonusPercent > 0) {
+                val hint = if (bonus > 0) "В этой партии дополнительно × $bonus"
+                    else {
+                        val count = skill.batchesUntilBonus(pattern)
+                        val word = if (count in 2..4) "такие партии" else "таких партий"
+                        "Бонус +1 через $count $word"
+                    }
+                add(text("+${skill.bonusPercent}%  ·  $hint", gold))
+            }
             when (pattern.product) {
                 WorkshopProduct.PANEL -> add(text("Для дворцовых столов и алого стула."))
                 WorkshopProduct.HINGE -> add(text("Для дворцового панно, длинного стола и алого стула."))
@@ -97,7 +112,7 @@ internal object WorkshopDialogs {
         else DialogTables.filledBody(instructions.map { listOf(it) }, null, WIDTH, listOf(1), skin)
         return PaperDialogScreen(
             id = "workshop.recipe",
-            title = heading(pattern.output()),
+            title = heading(pattern.output(skill)),
             body = listOf(cards(facts), panel),
             buttons = if (ready) listOf(PaperDialogButton(
                 id = PaperDialogActionId.of("workshop_start"),
@@ -125,13 +140,14 @@ internal object WorkshopDialogs {
     private fun text(value: String, ink: TextColor = linen) =
         Component.text(value, ink).decoration(TextDecoration.ITALIC, false)
 
-    private fun LoomPattern.output() = text(product.label, TextColor.color(product.tint)).append(text(" × ${recipe.amount}", gold))
+    private fun LoomPattern.output(skill: FurnitureSkill) =
+        text(product.label, TextColor.color(product.tint)).append(text(" × ${quantity(skill)}", gold))
 
-    private fun LoomPattern.tooltip(storage: Array<ItemStack?>): Component {
+    private fun LoomPattern.tooltip(storage: Array<ItemStack?>, skill: FurnitureSkill): Component {
         val lines = requirements(storage).map { need ->
             text("${need.supply.label}  ").append(text("${need.have} / ${need.need}", if (need.missing == 0) mint else peach))
         }
-        return Component.newline().append(output()).appendNewline().appendNewline()
+        return Component.newline().append(output(skill)).appendNewline().appendNewline()
             .append(Component.join(JoinConfiguration.newlines(), lines)).appendNewline()
     }
 

@@ -11,6 +11,9 @@ internal object WorkshopBookTitle {
     private val cover = Component.text("\uE110\uE111\uE112", NamedTextColor.WHITE)
         .font(Key.key("arc:workshop")).shadowColor(ShadowColor.none())
 
-    fun render(heading: String): Component = Component.empty()
-        .append(cover).append(Component.text(heading, TextColor.color(0xFFF1CD)))
+    fun render(heading: String, level: Int): Component = Component.empty()
+        .append(cover)
+        .append(Component.text(heading, TextColor.color(0xFFF1CD)))
+        .append(Component.text(" · ", TextColor.color(0xC19B72)))
+        .append(Component.text("Ур. $level", TextColor.color(0x9DE4D9)))
 }

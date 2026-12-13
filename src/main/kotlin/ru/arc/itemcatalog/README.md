@@ -17,7 +17,16 @@ crafter can issue these results. Hidden items and missing components are omitted
 The small book turns pages with left and right clicks. Hovering over a piece shows
 the materials. Only a visit to a physical assembly bench can start an order.
 Each click on the workpiece fits a part. Tightening the clamp completes the order.
-Creative players do not need supplies but still need room for the result.
+Creative players can try all levels without supplies. The output must still fit.
+
+A finished order awards the worker 1 skill point per base material or 2 for
+one assembled item. The book orders plans by skill and previews locked recipes.
+The bench rechecks skill and permission on selection and completion. The rate
+at the start applies to the whole batch. Store leftover hundredths separately
+for each material, never count bonus items as experience, and never multiply
+an assembled item. Spawn and Survival register `arc:furniture_skill` as custom
+HuskSync data. Local inventories such as Parkour use the player PDC. A locked
+profile or an unknown payload blocks the order until the profile can be read.
 The furniture article in server highlights links to the same book.
 
 On Spawn, `furniture-recipes.vendor-npc` opens EconomyShopGUI's Furniture shop as

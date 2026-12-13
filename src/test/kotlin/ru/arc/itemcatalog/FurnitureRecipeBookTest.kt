@@ -2,18 +2,23 @@ package ru.arc.itemcatalog
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import ru.arc.gui.ArcMenuConfiguration
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.weaving.ASSEMBLY_ID
+import ru.arc.weaving.FurnitureSkill
+import ru.arc.weaving.FurnitureSkills
 import ru.arc.weaving.LOOM_ID
 import ru.arc.weaving.LoomType
 import java.nio.file.Files
@@ -72,7 +77,7 @@ class FurnitureRecipeBookTest : StringSpec({
                 slot(50)?.type shouldBe Material.PAPER
                 click(49)
                 slot(11)?.type shouldBe Material.PAPER
-                slot(10)?.amount shouldBe 2
+                slot(10)?.amount shouldBe 1 // Only one assembled item, even if an old plan says two.
                 val page = player.openInventory.topInventory
                 click(10)
                 (player.openInventory.topInventory === page) shouldBe true
@@ -245,6 +250,137 @@ class FurnitureRecipeBookTest : StringSpec({
                 starts shouldBe listOf(id, id)
                 output.amount shouldBe 1
                 output.itemMeta.lore().isNullOrEmpty() shouldBe true
+            } finally {
+                ArcMenus.close()
+                root.toFile().deleteRecursively()
+            }
+        }
+    }
+
+    "mastery orders the visible plans, explains the next level and rechecks the lock on click" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("FurnitureLevels")
+            val player = paper.addPlayer("Apprentice")
+            val root = Files.createTempDirectory("furniture-levels")
+            ArcMenus.initialize(plugin, root, ArcMenuConfiguration.prepare(root))
+            try {
+                val settings = ItemsCatalogModuleConfig.load(root).snapshot().copy(gardenNamespace = "gardenplus")
+                val chair = "furnituresplus:red_wooden_chair"
+                val white = "furnituresplus:white_wooden_chair"
+                val sofa = "furnituresplus:red_wooden_sofa_left"
+                val royal = "royal:royal_chair_1"
+                val lamp = "furnituresplus:red_wooden_lamp"
+                val recipe = FurnitureRecipe(List(9) { if (it == 0) "STICK" else null }, 1, null, ASSEMBLY_ID)
+                val recipes = listOf(royal, sofa, white, chair, lamp).associateWith { recipe } +
+                    ("furnituresplus:white_wooden_lamp" to recipe.copy(permission = "private.recipe"))
+                val catalog = ItemsCatalogSnapshot(emptyList(), emptySet(), emptyList(), emptyList(), emptyList(), recipes)
+                val screen = FurnitureRecipeBook(settings, { catalog }, { id ->
+                    ItemStack(Material.PAPER).apply { editMeta { it.displayName(Component.text(id)) } }
+                })
+                val starts = mutableListOf<String>()
+                fun openBench() = screen.openAssembly(player) { _, id, _ -> starts += id }
+                val plain = PlainTextComponentSerializer.plainText()
+                fun slot(index: Int) = player.openInventory.topInventory.getItem(index)!!.itemMeta
+                fun lore(index: Int) = slot(index).lore()!!.map(plain::serialize)
+                fun click(index: Int) {
+                    val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, index,
+                        ClickType.LEFT, InventoryAction.PICKUP_ALL)
+                    paper.callEvent(event)
+                    event.isCancelled shouldBe true
+                    paper.performTicks(1)
+                }
+                FurnitureSkills.save(player, FurnitureSkill(3))
+                player.inventory.setItem(0, ItemStack(Material.STICK))
+                screen.openRecipe(player, sofa)
+                (10..14).map { plain.serialize(slot(it).displayName()!!) } shouldBe listOf(white, chair, lamp, sofa, royal)
+                slot(13).enchantmentGlintOverride shouldBe true
+                lore(13).contains("Мебельное дело · нужен ур. 4") shouldBe true
+                lore(13).any { it.startsWith("1 × ") } shouldBe true
+                lore(13).last() shouldBe "Сборочный верстак · у Макара на спавне"
+                lore(2).containsAll(listOf("Мебельное дело · Ур. 1", "Опыт · 3 / 4 XP", "До ур. 2 · ещё 1 XP",
+                    "Новых чертежей · 1", "Следующий бонус · +10%")) shouldBe true
+                openBench()
+                plain.serialize(player.openInventory.title()).endsWith("Сборка · Дом · Ур. 1") shouldBe true
+                lore(13).last() shouldBe "Мебельное дело · нужен ур. 4"
+                click(13)
+                starts.size shouldBe 0
+                click(10)
+                starts shouldBe listOf(white)
+                FurnitureSkills.save(player, FurnitureSkill(24))
+                openBench()
+                lore(13).last() shouldBe "ЛКМ · Начать сборку"
+                click(13)
+                starts shouldBe listOf(white, sofa)
+                player.gameMode = GameMode.CREATIVE
+                openBench()
+                lore(14).contains("Материалы не нужны") shouldBe true
+                lore(14).none { it.contains("нужен ур.") } shouldBe true
+                click(14)
+                starts shouldBe listOf(white, sofa, royal)
+                player.gameMode = GameMode.SURVIVAL
+                click(14)
+                starts shouldBe listOf(white, sofa, royal)
+                lore(14).last() shouldBe "Мебельное дело · нужен ур. 10"
+                FurnitureSkills.save(player, FurnitureSkill(180))
+                screen.open(player)
+                plain.serialize(player.openInventory.title()).endsWith("Рецепты мебели · Дом · Ур. 10") shouldBe true
+                lore(2).containsAll(listOf("Максимальный уровень", "Опыт · 180 XP",
+                    "Выход тканей и деталей · +50%")) shouldBe true
+                lore(2).none { it.contains("ур. 11") } shouldBe true
+                val beforeSync = player.openInventory
+                player.persistentDataContainer.set(NamespacedKey("arc", "furniture_skill"), PersistentDataType.STRING, "future")
+                screen.open(player)
+                (player.openInventory === beforeSync) shouldBe true
+                FurnitureSkills.read(player) shouldBe null
+            } finally {
+                ArcMenus.close()
+                root.toFile().deleteRecursively()
+            }
+        }
+    }
+
+    "each loom and part shows its own next yield without spending the carry" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("FurnitureYield")
+            val player = paper.addPlayer("Artisan")
+            val root = Files.createTempDirectory("furniture-yield")
+            ArcMenus.initialize(plugin, root, ArcMenuConfiguration.prepare(root))
+            try {
+                val red = "furnituresplus:redfabric"
+                val panel = "furnituresplus:furniture_panel"
+                val hinge = "furnituresplus:furniture_hinge"
+                val recipes = mapOf(
+                    red to FurnitureRecipe(listOf("STRING", "RED_DYE"), 1, null, LOOM_ID, listOf(24, 2)),
+                    panel to FurnitureRecipe(listOf("OAK_PLANKS", "STICK"), 1, null, LoomType.CARPENTER.id, listOf(16, 2)),
+                    hinge to FurnitureRecipe(listOf("IRON_INGOT", "COPPER_INGOT"), 1, null, LoomType.PRESS.id, listOf(4, 2)),
+                )
+                val catalog = ItemsCatalogSnapshot(emptyList(), emptySet(), emptyList(), emptyList(), emptyList(), recipes)
+                val screen = FurnitureRecipeBook(ItemsCatalogModuleConfig.load(root).snapshot(), { catalog },
+                    { ItemStack(Material.PAPER) })
+                val skill = FurnitureSkill(180, mapOf(red to 50, panel to 50))
+                FurnitureSkills.save(player, skill)
+                val plain = PlainTextComponentSerializer.plainText()
+                fun slot(index: Int) = player.openInventory.topInventory.getItem(index)!!
+                fun lore(index: Int) = slot(index).itemMeta.lore()!!.map(plain::serialize)
+                screen.openRecipe(player, red)
+                slot(25).amount shouldBe 2
+                lore(25).last() shouldBe "Выход · 2 шт."
+                listOf(37, 39, 41, 43).map { index ->
+                    lore(index).first { "Ткань" in it }.substringAfter("× ")
+                } shouldBe listOf("2", "2", "3", "5")
+                val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, 43,
+                    ClickType.LEFT, InventoryAction.PICKUP_ALL)
+                paper.callEvent(event)
+                paper.performTicks(1)
+                slot(25).amount shouldBe 5
+                slot(19).amount shouldBe 64
+                slot(10).amount shouldBe 8
+                screen.openRecipe(player, panel)
+                slot(25).amount shouldBe 2
+                screen.openRecipe(player, hinge)
+                slot(25).amount shouldBe 1
+                FurnitureSkills.read(player) shouldBe skill
+                player.inventory.contents.filterNotNull().isEmpty() shouldBe true
             } finally {
                 ArcMenus.close()
                 root.toFile().deleteRecursively()

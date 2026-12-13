@@ -13,6 +13,7 @@ import ru.arc.paper.api.ArcItemMaterializationReference
 import ru.arc.paper.api.ArcItemMaterializationRequest
 import ru.arc.paper.api.ArcItemMaterializerCapabilitySnapshot
 import ru.arc.util.Logging.info
+import ru.arc.weaving.FurnitureSkills
 import ru.arc.weaving.HomeLoom
 import ru.arc.util.Logging.warn
 import ru.arc.util.TextUtil
@@ -44,6 +45,7 @@ object ItemsCatalogModule : PluginModule {
     private var activeArchiveBackfill: CompletableFuture<Unit>? = null
 
     override fun init() {
+        FurnitureSkills.install(ARC.instance)
         start(
             ItemsCatalogModuleConfig.load(ARC.instance.dataPath).snapshot(),
             loadRewardCatalogOrDefault(),

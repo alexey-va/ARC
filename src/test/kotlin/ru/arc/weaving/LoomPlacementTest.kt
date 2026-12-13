@@ -62,6 +62,7 @@ class LoomPlacementTest : FunSpec({
             val player = mockk<Player>(relaxed = true)
             every { player.uniqueId } returns weaver.uniqueId
             every { player.inventory } returns inv
+            every { player.persistentDataContainer } returns weaver.persistentDataContainer
             every { player.world } returns world
             every { player.eyeLocation } returns old.location.clone().add(.5, 1.6, 2.0)
             every { player.isOnline } returns true
