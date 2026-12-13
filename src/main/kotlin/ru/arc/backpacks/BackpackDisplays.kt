@@ -28,10 +28,13 @@ import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 
 internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
     private val work = plugin.nativeWork
@@ -210,7 +213,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         private var previous: Location? = null
         private var lastFeet: Location? = null
         private var lastShape: Triple<BackpackTier, Float, Boolean>? = null
-        private var yaw: Float? = null
+        private var lastYaw: Float? = null
         private var settling = false
         private var lastTick: Int? = null
         private var idle = 0
@@ -230,28 +233,29 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             val candidate = pullToward(anchor, target)
             val fit = kind.design.fit
             val factor = kind.tier.displayScale
-            val floor = trailFloor(candidate, feet.y, fit, factor)
+            val facing = Math.toDegrees(atan2(candidate.x - feet.x, feet.z - candidate.z)).toFloat()
+            val yaw = followYaw(if (anchor == null) null else lastYaw, facing)
+            val pose = kind.trailPose(yaw)
+            val floor = trailFloor(candidate, feet.y, pose)
             display.isVisibleByDefault = floor != null
             rope.forEach { it.isVisibleByDefault = floor != null }
             if (floor == null) {
                 // Keep the tether direction across a short obstruction rather than resetting behind the player.
                 previous = candidate
-                yaw = null
+                lastYaw = null
                 settling = false
                 return
             }
             previous = floor
-            val facing = Math.toDegrees(atan2(floor.x - feet.x, feet.z - floor.z)).toFloat()
-            val yaw = followYaw(if (anchor == null) null else this.yaw, facing)
-            this.yaw = yaw
-            settling = candidate !== target || kotlin.math.abs(Location.normalizeYaw(yaw - facing)) > .01f
-            val at = floor.clone().add(0.0, fit.groundY * factor, 0.0)
-            display.teleport(at)
+            lastYaw = yaw
+            settling = candidate !== target || abs(Location.normalizeYaw(yaw - facing)) > .01f
+            // Strapless meshes pivot at the sole, with the decorated side facing away from the player.
+            display.teleport(floor)
             display.transformation = fit.transform(Vector3f(), yaw, factor)
 
             val hand = Vector3f(-0.31f, if (crouch) 0.87f else 1.02f, -0.05f).mul(scale).rotateY(radians(-feet.yaw))
             val from = feet.toVector().add(Vector(hand.x, hand.y, hand.z))
-            val eyelet = Vector3f(fit.tieX, fit.tieY, fit.tieZ).mul(factor).rotateY(radians(-yaw))
+            val eyelet = pose.eyelet
             val end = floor.toVector().add(Vector(eyelet.x, eyelet.y, eyelet.z))
             val middle = from.getMidpoint(end).subtract(Vector(0.0, min(0.13 * scale, from.distance(end) * 0.10), 0.0))
             segment(rope[0], from, middle, player.world, scale)
@@ -285,10 +289,12 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             if (box.minX > edge || box.maxX < 1.0 - edge || box.minZ > edge || box.maxZ < 1.0 - edge ||
                 box.maxY !in 0.25..1.0) return null
             val surface = support.location.add(0.5, box.maxY, 0.5)
-            return surface.takeIf { hasClearance(it, kind.design.fit, kind.tier.displayScale) }
+            val fit = kind.design.fit
+            val radius = fit.radius * kind.tier.displayScale
+            return surface.takeIf { hasClearance(it, radius, radius, fit.height * kind.tier.displayScale) }
         }
 
-        private fun trailFloor(candidate: Location, playerY: Double, fit: BackpackFit, scale: Float): Location? {
+        internal fun trailFloor(candidate: Location, playerY: Double, pose: TrailPose): Location? {
             val world = candidate.world ?: return null
             val x = candidate.blockX
             val z = candidate.blockZ
@@ -304,28 +310,28 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
                     .maxOfOrNull { it.maxY } ?: continue
                 val point = Location(world, candidate.x, y + top, candidate.z)
                 if (point.y > playerY + 1.15) return null
-                if (hasClearance(point, fit, scale)) return point
+                if (hasClearance(point, pose.halfX, pose.halfZ, pose.height)) return point
                 // The leading edge can already be on the next tread while the centre is still below it.
-                val step = highestTread(point, fit.radius * scale) ?: return null
+                val step = highestTread(point, pose) ?: return null
                 if (step <= point.y || step > point.y + 1.0 || step > playerY + 1.15) return null
                 point.y = step
-                return point.takeIf { hasClearance(it, fit, scale) }
+                return point.takeIf { hasClearance(it, pose.halfX, pose.halfZ, pose.height) }
             }
             return null
         }
 
-        private fun highestTread(at: Location, radius: Double): Double? {
+        private fun highestTread(at: Location, pose: TrailPose): Double? {
             val world = at.world
             var top = at.y
-            for (x in floor(at.x - radius).toInt()..floor(at.x + radius).toInt()) {
-                for (z in floor(at.z - radius).toInt()..floor(at.z + radius).toInt()) {
+            for (x in floor(at.x - pose.halfX).toInt()..floor(at.x + pose.halfX).toInt()) {
+                for (z in floor(at.z - pose.halfZ).toInt()..floor(at.z + pose.halfZ).toInt()) {
                     if (!world.isChunkLoaded(x shr 4, z shr 4)) return null
                     for (y in at.blockY..minOf(at.blockY + 1, world.maxHeight - 1)) {
                         val block = world.getBlockAt(x, y, z)
                         if (block.isEmpty) continue
                         for (box in block.collisionShape.boundingBoxes) {
-                            if (box.minX + x < at.x + radius && box.maxX + x > at.x - radius &&
-                                box.minZ + z < at.z + radius && box.maxZ + z > at.z - radius &&
+                            if (box.minX + x < at.x + pose.halfX && box.maxX + x > at.x - pose.halfX &&
+                                box.minZ + z < at.z + pose.halfZ && box.maxZ + z > at.z - pose.halfZ &&
                                 box.minY + y < at.y + 1.0) top = maxOf(top, box.maxY + y)
                         }
                     }
@@ -334,11 +340,10 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             return top
         }
 
-        private fun hasClearance(surface: Location, fit: BackpackFit, scale: Float): Boolean {
+        private fun hasClearance(surface: Location, halfX: Double, halfZ: Double, height: Double): Boolean {
             val world = surface.world ?: return false
-            val radius = fit.radius * scale
-            val volume = BoundingBox(surface.x - radius, surface.y + 0.0001, surface.z - radius,
-                surface.x + radius, surface.y + fit.height * scale, surface.z + radius)
+            val volume = BoundingBox(surface.x - halfX, surface.y + 0.0001, surface.z - halfZ,
+                surface.x + halfX, surface.y + height, surface.z + halfZ)
             if (volume.maxY > world.maxHeight || volume.minY < world.minHeight) return false
             for (x in floor(volume.minX).toInt()..floor(volume.maxX).toInt()) {
                 for (z in floor(volume.minZ).toInt()..floor(volume.maxZ).toInt()) {
@@ -404,9 +409,29 @@ private const val CROWN = 0.46f
 private data class Mount(val y: Float, val z: Float, val tilt: Float = 0f)
 private data class Mounts(val standing: Mount, val backCrouched: Mount, val frontCrouched: Mount)
 
+// Half extents and the tether point of the strapless mesh, in blocks at tier I.
+// +Z points toward the player. The gothic eyelet sits on the low hinge behind the lid.
+private class TrailMount(val halfX: Double, val halfZ: Double, val height: Double, val tieY: Float, val tieZ: Float)
+
+internal class TrailPose(val halfX: Double, val halfZ: Double, val height: Double, val eyelet: Vector3f)
+
+internal fun BackpackKind.trailPose(yaw: Float): TrailPose {
+    val mount = design.fit.trail
+    val scale = tier.displayScale
+    val angle = radians(-yaw)
+    val x = sin(angle)
+    val z = cos(angle)
+    return TrailPose(
+        (mount.halfX * abs(z) + mount.halfZ * abs(x)) * scale,
+        (mount.halfZ * abs(z) + mount.halfX * abs(x)) * scale,
+        mount.height * scale,
+        Vector3f(mount.tieZ * x, mount.tieY, mount.tieZ * z).mul(scale),
+    )
+}
+
 private class BackpackFit(
     val scale: Float, val yawOffset: Float, val groundY: Double, val radius: Double, val height: Double,
-    val tieX: Float, val tieY: Float, val tieZ: Float, val headScale: Float, vararg val mounts: Mounts,
+    val trail: TrailMount, val headScale: Float, vararg val mounts: Mounts,
 ) {
     fun transform(offset: Vector3f, yaw: Float, size: Float, tilt: Float = 0f, front: Boolean = false): Transformation {
         val facing = (if (front) 180f else 0f) - yawOffset
@@ -419,29 +444,29 @@ private class BackpackFit(
 // Mounts are measured relative to upright feet; crouched mounts are applied around the native shoulder pivot.
 
 private val BEAR_FIT = BackpackFit(
-    1.17f, 180f, 0.237656250, 0.4647516, 0.9168074, -0.0182812f, 0.6946875f, 0.1416797f,
-    .47f,
+    1.17f, 180f, 0.237656250, 0.4647516, 0.9168074,
+    TrailMount(.346923, .302795, .916808, .43875f, .2733f), .47f,
     Mounts(Mount(0.8266562f, -0.3030053f), Mount(0.7576563f, -0.3963063f), Mount(0.7359106f, 0.6093341f, -0.5f)),
     Mounts(Mount(0.7433047f, -0.3286807f), Mount(0.6933047f, -0.4359767f), Mount(0.6942972f, 0.6809588f, -0.5f)),
     Mounts(Mount(0.7589531f, -0.5276292f), Mount(0.6289531f, -0.5016382f), Mount(0.7726838f, 0.8317996f, -0.5f)),
 )
 private val CAT_FIT = BackpackFit(
-    1.3f, 0f, 0.406209375, 0.3816372, 0.9343344, -0.0203123f, 0.6093748f, 0.08125f,
-    .49f,
+    1.3f, 0f, 0.406209375, 0.3816372, 0.9343344,
+    TrailMount(.325, .264063, .934335, .5078125f, .1625f), .49f,
     Mounts(Mount(1.0362094f, -0.2130859f), Mount(0.9162094f, -0.4030079f), Mount(0.8754356f, 0.5355805f, -0.5f)),
     Mounts(Mount(0.9971408f, -0.4822264f), Mount(0.8671408f, -0.4436834f), Mount(0.9697509f, 0.6748309f, -0.5f)),
     Mounts(Mount(0.9780722f, -0.5279299f), Mount(0.8280722f, -0.4843589f), Mount(0.9540663f, 0.7353926f, -0.5f)),
 )
 private val PUMPKIN_FIT = BackpackFit(
-    1.3f, 0f, 0.467187500, 0.4469489, 0.8896875, 0.0101563f, 0.6061892f, 0.154375f,
-    .485f,
+    1.3f, 0f, 0.467187500, 0.4469489, 0.8896875,
+    TrailMount(.410761, .24375, .889688, .40625f, .24375f), .485f,
     Mounts(Mount(1.1271875f, -0.3471489f), Mount(0.9871875f, -0.4933989f), Mount(1.0312721f, 0.5429953f, -0.5f)),
     Mounts(Mount(1.0672656f, -0.5896802f), Mount(0.9772656f, -0.5476332f), Mount(1.1374629f, 0.6874449f, -0.5f)),
     Mounts(Mount(1.0573438f, -0.6493984f), Mount(0.9673438f, -0.6018674f), Mount(1.1436537f, 0.7496461f, -0.5f)),
 )
 private val GOTHIC_FIT = BackpackFit(
-    0.884f, 0f, 0.456833998, 0.4462678, 0.9136680, 0.0069063f, 0.6985527f, 0.0814938f,
-    .64f,
+    0.884f, 0f, 0.456833998, 0.4462678, 0.9136680,
+    TrailMount(.437261, .240847, .388538, .1964f, .2282f), .64f,
     Mounts(Mount(1.066834f, -0.3721729f), Mount(0.976834f, -0.4011799f), Mount(1.0234642f, 0.4356675f, -0.5f)),
     Mounts(Mount(1.0553591f, -0.3637482f), Mount(0.9653591f, -0.4415812f), Mount(1.145043f, 0.4886865f, -0.35f)),
     Mounts(Mount(1.0738842f, -0.3939974f), Mount(0.9538842f, -0.4819824f), Mount(1.2205035f, 0.526817f, -0.5f)),

@@ -2,7 +2,13 @@ package ru.arc.backpacks
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
 import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.util.BoundingBox
+import org.bukkit.util.VoxelShape
 import org.joml.Vector3f
 import kotlin.math.abs
 
@@ -54,6 +60,68 @@ class BackpackDisplaySizingTest : FunSpec({
                 (face.distance(look) < .00001f) shouldBe true
             }
         }
+    }
+
+    test("tether follows each strapless mesh through turns and tier changes") {
+        for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) {
+            val kind = BackpackKind(design, tier)
+            val straight = kind.trailPose(0f)
+            val turn = kind.trailPose(90f)
+            (abs(turn.halfX - straight.halfZ) < .00001) shouldBe true
+            (abs(turn.halfZ - straight.halfX) < .00001) shouldBe true
+            (straight.eyelet.y > 0 && straight.eyelet.y < straight.height) shouldBe true
+            (straight.eyelet.z > 0 && straight.eyelet.z <= straight.halfZ + .00001) shouldBe true
+            (turn.eyelet.distance(Vector3f(-straight.eyelet.z, straight.eyelet.y, 0f)) < .00001f) shouldBe true
+            (kind.trailPose(-180f).eyelet.distance(kind.trailPose(180f).eyelet) < .00001f) shouldBe true
+            if (design == BackpackDesign.GOTHIC) {
+                val scale = tier.displayScale
+                (abs(straight.height - .388538 * scale) < .00001) shouldBe true
+                (abs(straight.halfX - .437261 * scale) < .00001) shouldBe true
+                (abs(straight.eyelet.y - .1964f * scale) < .00001f) shouldBe true
+            }
+        }
+    }
+
+    test("the tether climbs only when the turned mesh reaches the next tread") {
+        fun support(height: Double): Block {
+            val box = BoundingBox(0.0, 0.0, 0.0, 1.0, height, 1.0)
+            val shape = mockk<VoxelShape>()
+            every { shape.boundingBoxes } returns listOf(box)
+            every { shape.overlaps(any()) } answers { box.overlaps(firstArg<BoundingBox>()) }
+            return mockk {
+                every { isEmpty } returns false
+                every { collisionShape } returns shape
+            }
+        }
+        val world = mockk<World>()
+        val air = mockk<Block> { every { isEmpty } returns true }
+        val ground = support(1.0)
+        val slab = support(.5)
+        every { world.minHeight } returns -64
+        every { world.maxHeight } returns 320
+        every { world.isChunkLoaded(any<Int>(), any<Int>()) } returns true
+        every { world.getBlockAt(any<Int>(), any<Int>(), any<Int>()) } answers {
+            when {
+                secondArg<Int>() == 63 -> ground
+                secondArg<Int>() == 64 && thirdArg<Int>() >= 1 -> slab
+                else -> air
+            }
+        }
+        fun level(kind: BackpackKind, z: Double, yaw: Float = 0f) =
+            BackpackDisplays.trailFloor(Location(world, .5, 64.0, z), 64.0, kind.trailPose(yaw))?.y
+
+        for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) {
+            val kind = BackpackKind(design, tier)
+            val edge = 1.0 - kind.trailPose(0f).halfZ
+            level(kind, edge - .01) shouldBe 64.0
+            level(kind, edge + .01) shouldBe 64.5
+            level(kind, 1.25) shouldBe 64.5
+        }
+        val gothic = BackpackKind(BackpackDesign.GOTHIC, BackpackTier.ONE)
+        level(gothic, .67) shouldBe 64.0
+        level(gothic, .67, 90f) shouldBe 64.5
+        every { world.isChunkLoaded(any<Int>(), any<Int>()) } returns false
+        level(gothic, .67) shouldBe null
     }
 
     test("turns cross the yaw seam without a reverse spin or jumping through the torso") {

@@ -16,7 +16,7 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackItemsTest {
     @Test
-    fun `only the head display uses a strapless model and the source item stays intact`() {
+    fun `head and trail use the strapless model while torso and source items stay intact`() {
         MockBukkitTestRuntime.open().use {
             val source = ItemStack(Material.PAPER)
             source.editMeta { it.displayName(Component.text("Original")) }
@@ -25,7 +25,7 @@ class BackpackItemsTest {
             for (design in BackpackDesign.entries) {
                 for (position in BackpackPosition.entries) {
                     val display = checkNotNull(items.wornModel(design, position))
-                    if (position == BackpackPosition.HEAD) {
+                    if (position in listOf(BackpackPosition.HEAD, BackpackPosition.TRAIL)) {
                         display.getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "backpacks/head/${design.id}")
                     } else {
                         display shouldBe original
