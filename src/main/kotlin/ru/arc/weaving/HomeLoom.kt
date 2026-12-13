@@ -7,6 +7,7 @@ import dev.lone.itemsadder.api.Events.CustomBlockPlaceEvent
 import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.DyeColor
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.Sound
@@ -33,6 +34,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
+import ru.arc.gui.ArcMenus
 import ru.arc.itemcatalog.FurnitureRecipe
 import java.util.UUID
 
@@ -41,7 +43,15 @@ internal class HomeLoom(
     private val plugin: Plugin,
     private val recipes: () -> Map<String, FurnitureRecipe>,
 ) : Listener, AutoCloseable {
-    private class Session(val owner: UUID, val pattern: LoomPattern, val game: Weaving)
+    private class Session(val owner: UUID, val pattern: LoomPattern, val game: WorkshopMotion) {
+        val type get() = game.type
+        var shown: WorkshopPose? = null
+        var marked: WorkshopTarget? = null
+        var paid = false
+    }
+
+    private var active = false
+    private var generation = 0
     private val sessions = mutableMapOf<Block, Session>()
     private val inputs = mutableSetOf<UUID>()
     private val tasks = LifecycleTaskScope()
@@ -50,6 +60,8 @@ internal class HomeLoom(
     private val sites = LoomSites(plugin, work, display, ::stop)
 
     fun start() {
+        active = true
+        display.listen(plugin, ::touch)
         plugin.server.pluginManager.registerEvents(this, plugin)
         plugin.server.worlds.forEach { world -> world.loadedChunks.forEach(sites::discover) }
         tasks.runTimer(2L, 2L) {
@@ -60,6 +72,8 @@ internal class HomeLoom(
     }
 
     override fun close() {
+        active = false
+        sessions.keys.toList().forEach(::stop)
         HandlerList.unregisterAll(this)
         display.close()
         work.close()
@@ -94,7 +108,7 @@ internal class HomeLoom(
         tasks.runLater(1) {
             val visible = sites.refresh(base)
             if (player.isOnline) {
-                if (visible) player.hint("Нажми ПКМ по основанию станка с красителем")
+                if (visible) player.hint("ПКМ по основанию · Рецепты и материалы")
                 else sites.obstruction(base)?.let { player.hint(it) }
             }
         }
@@ -116,7 +130,7 @@ internal class HomeLoom(
             event is BlockMultiPlaceEvent && event.replacedBlockStates.any { sites.occupied(it.block) }
         ) {
             event.isCancelled = true
-            event.player.hint("Здесь стоит ткацкий станок")
+            event.player.hint("Здесь стоит станок")
         }
     }
 
@@ -160,96 +174,183 @@ internal class HomeLoom(
         // ItemsAdder can forward the native right-click as a second event.
         val id = player.uniqueId
         if (!inputs.add(id)) return
-        val now = plugin.server.currentTick
         val session = sessions[base]
         if (session != null && session.owner != id) return player.hint("Станок занят")
-        if (session?.game?.finished == true) return
+        if (session?.paid == true) return
         if (player.isSneaking && session != null) {
             stop(base)
-            return player.hint("Ткачество отменено")
+            return player.hint("Работа отменена. Материалы сохранены")
         }
         if (!player.inReach(base)) return stop(base)
         if (base !in sites) {
             sites.recover(player, base, type)?.let { return player.hint(it) }
         }
-        if (!sites.usable(player, base) || sites.type(base) != type) {
-            stop(base)
-            return player.hint(sites.obstruction(base) ?: "Станок здесь недоступен")
-        }
-        if (session != null && (sessions[base] !== session || session.game.type != type)) return stop(base)
+        if (!usable(player, base, type)) return
         if (session == null) {
             if (sessions.values.any { it.owner == id }) return player.hint("Заверши работу за другим станком")
-            val pattern = LoomPattern.select(recipes(), player.inventory.itemInMainHand, type)
-                ?: return player.hint("Возьми краситель или осколок аметиста")
-            plan(player, pattern) ?: return
-            val started = Session(id, pattern, Weaving(now, type))
-            sessions[base] = started
-            render(base, started, now)
-            player.progress(started.game)
-            player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.6f, 0.9f)
-            return
+            return browse(player, base, type)
         }
-        if (session.game.expired(now)) {
-            stop(base)
-            return player.hint("Начни плести заново")
-        }
-        val stroke = session.game.click(now, player.ping)
-        when (stroke) {
-            Weaving.Stroke.IGNORED -> return
-            Weaving.Stroke.MISSED -> player.playSound(base.location, Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.7f)
-            Weaving.Stroke.HIT -> player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.8f, 1f + session.game.progress * 0.1f)
-            Weaving.Stroke.FINISHED -> {
-                // All access, recipe and inventory checks and the sole swap run in this one Paper callback.
-                val storage = plan(player, session.pattern) ?: return stop(base)
-                if (sessions[base] !== session) return
-                tasks.runLater(12) { if (sessions[base] === session) stop(base) }
-                player.inventory.storageContents = storage
-                player.hint("Ткань готова  × ${session.pattern.recipe.amount}", NamedTextColor.GREEN)
-                player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
-            }
-        }
-        render(base, session, now)
-        if (!session.game.finished) player.progress(session.game, stroke == Weaving.Stroke.MISSED)
+        if (sessions[base] === session && session.game.hint.isNotEmpty()) player.progress(base, session.game)
     }
 
-    private fun plan(player: Player, pattern: LoomPattern): Array<ItemStack?>? {
-        val recipe = pattern.recipe
-        if (recipe.permission?.let { !player.hasPermission(it) } == true || recipes()[pattern.id] != pattern.unit) {
+    private fun usable(player: Player, base: Block, type: LoomType): Boolean {
+        if (!active || !player.inReach(base)) return false
+        if (sites.type(base) != type || !sites.usable(player, base)) {
+            player.hint(sites.obstruction(base) ?: "Станок здесь недоступен")
+            return false
+        }
+        return true
+    }
+
+    /** Browsing never reserves a machine. Each visit uses Core's single-use dialog callbacks. */
+    private fun browse(player: Player, base: Block, type: LoomType) {
+        val opened = generation
+        fun valid(viewer: Player) = viewer === player && opened == generation && usable(viewer, base, type)
+        fun detail(viewer: Player, pattern: LoomPattern) {
+            if (!valid(viewer)) return
+            val screen = WorkshopDialogs.recipe(type, pattern, viewer.inventory.storageContents, output(pattern)) { clicker ->
+                if (valid(clicker)) startGame(clicker, base, type, pattern)
+            }
+            ArcMenus.openDialog(viewer, screen, preferBackFooter = type.isTextile,
+                closeButton = null, reopen = null, onDismiss = {})
+        }
+        fun catalog() {
+            if (!valid(player)) return
+            val patterns = LoomPattern.available(recipes(), type).filter { it.allowed(player) }
+            if (patterns.isEmpty()) return player.hint("Рецепты пока недоступны. Попробуй чуть позже")
+            if (!type.isTextile) return detail(player, patterns.single())
+            val screen = WorkshopDialogs.fabrics(type, patterns, player.inventory.storageContents, ::detail)
+            ArcMenus.openDialog(player, screen, reopen = ::catalog)
+        }
+        ArcMenus.beginDialogFlow(player)
+        catalog()
+    }
+
+    private fun startGame(player: Player, base: Block, type: LoomType, pattern: LoomPattern) {
+        val id = player.uniqueId
+        if (base in sessions || sessions.values.any { it.owner == id }) return player.hint("Станок уже занят")
+        val item = output(pattern) ?: return player.hint("Изделие пока недоступно")
+        plan(player, pattern, item) ?: return
+        val session = Session(id, pattern, WorkshopMotion(type, plugin.server.currentTick))
+        sessions[base] = session
+        render(player, base, session, forceHint = true)
+        player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.6f, 0.9f)
+    }
+
+    private fun touch(player: Player, base: Block, point: WorkshopTarget) {
+        val session = sessions[base] ?: return
+        if (session.owner != player.uniqueId || session.paid) return
+        if (player.isSneaking || !usable(player, base, session.type)) {
+            stop(base)
+            return player.hint("Работа отменена. Материалы сохранены")
+        }
+        if (sessions[base] !== session) return
+        val sound = when (session.game.touch(point, plugin.server.currentTick) ?: return) {
+            WorkshopMotion.Sound.THREAD -> Sound.UI_LOOM_SELECT_PATTERN
+            WorkshopMotion.Sound.SHUTTLE -> Sound.BLOCK_BAMBOO_WOOD_STEP
+            WorkshopMotion.Sound.BEAT -> Sound.BLOCK_WOOD_PLACE
+            WorkshopMotion.Sound.PEDAL -> Sound.BLOCK_WOODEN_PRESSURE_PLATE_CLICK_ON
+            WorkshopMotion.Sound.PUNCH -> Sound.BLOCK_TRIPWIRE_CLICK_ON
+            WorkshopMotion.Sound.TURN -> Sound.BLOCK_GRINDSTONE_USE
+            WorkshopMotion.Sound.CLAMP -> Sound.BLOCK_WOODEN_TRAPDOOR_CLOSE
+            WorkshopMotion.Sound.PLANE -> Sound.ITEM_AXE_STRIP
+            WorkshopMotion.Sound.PRESS -> if (session.game.pose.progress == 0) Sound.BLOCK_PISTON_EXTEND else Sound.BLOCK_PISTON_CONTRACT
+        }
+        player.playSound(base.location, sound, 0.55f, 1.15f)
+        render(player, base, session, forceHint = true)
+    }
+
+    private fun LoomPattern.allowed(player: Player) = recipe.permission?.let(player::hasPermission) != false
+
+    private fun output(pattern: LoomPattern) = CustomStack.getInstance(pattern.id)?.itemStack?.takeUnless { it.isEmpty }
+
+    /** Recheck after the final move. The only inventory write in the whole production flow is here. */
+    private fun finish(player: Player, base: Block, session: Session): Boolean {
+        if (sessions[base] !== session || session.owner != player.uniqueId) return false
+        val pattern = session.pattern
+        val storage = if (usable(player, base, session.type)) plan(player, pattern) else null
+        if (sessions[base] !== session) return false
+        if (storage == null) {
+            stop(base)
+            return false
+        }
+        session.paid = true
+        player.inventory.storageContents = storage
+        player.hint("Готово  ·  ${pattern.product.label} × ${pattern.recipe.amount}", NamedTextColor.GREEN)
+        player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
+        return true
+    }
+
+    private fun plan(player: Player, pattern: LoomPattern, item: ItemStack? = output(pattern)): Array<ItemStack?>? {
+        if (!pattern.allowed(player) || recipes()[pattern.id] != pattern.unit || item == null) {
             player.hint("Рецепт недоступен")
             return null
         }
-        val output = CustomStack.getInstance(pattern.id)?.itemStack
-        if (output == null || output.isEmpty) {
-            player.hint("Эта ткань пока недоступна")
-            return null
-        }
-        when (val exchange = pattern.exchange(player.inventory.storageContents, output)) {
+        val storage = player.inventory.storageContents
+        when (val exchange = pattern.exchange(storage, item)) {
             is LoomPattern.Exchange.Ready -> return exchange.storage
-            LoomPattern.Exchange.Missing -> {
-                val pigment = if (pattern.pigment == Material.AMETHYST_SHARD) "Осколки аметиста" else "Краситель"
-                player.hint("Нить × ${recipe.costs[0]}  ·  $pigment × ${recipe.costs[1]}")
-            }
-            LoomPattern.Exchange.Full -> player.hint("Освободи место для ткани")
+            LoomPattern.Exchange.Missing -> player.hint(pattern.requirements(storage).filter { it.missing > 0 }
+                .joinToString("  ·  ", prefix = "Не хватает  ·  ") { "${it.supply.label} × ${it.missing}" })
+            LoomPattern.Exchange.Full -> player.hint("Освободи место в инвентаре")
         }
         return null
     }
 
     private fun tick(now: Int) {
         for ((base, session) in sessions.toMap()) {
-            if (session.game.finished) continue
+            if (session.paid) continue
             val player = plugin.server.getPlayer(session.owner)
-            if (player == null || !player.inReach(base) || session.game.expired(now) || sites.type(base) != session.game.type) {
+            if (player == null || !player.inReach(base) || sites.type(base) != session.type) {
                 stop(base)
                 continue
             }
-            render(base, session, now)
-            if (now % 20 < 2) player.progress(session.game)
+            val game = session.game
+            if (game.expired(now)) {
+                stop(base)
+                player.hint("Время вышло. Материалы сохранены")
+                continue
+            }
+            val x = if (game.followPlane) aimOnBoard(player, base) else null
+            game.tick(now, x)
+            render(player, base, session, forceHint = now % 20 < 2)
+            if (game.finished && finish(player, base, session)) {
+                tasks.runLater(16) { if (sessions[base] === session) stop(base) }
+            }
         }
     }
 
-    private fun render(base: Block, session: Session, now: Int) {
+    /** Project the crosshair onto the plane of the carpenter's workpiece in its own coordinates. */
+    private fun aimOnBoard(player: Player, base: Block): Double? {
+        val facing = display.facing(base) ?: return null
+        val eye = player.eyeLocation
+        val ray = eye.direction
+        val normal = facing.direction
+        val origin = eye.toVector().subtract(base.location.toVector()).subtract(org.bukkit.util.Vector(.5, 0.0, .5))
+        val dot = ray.dot(normal)
+        if (kotlin.math.abs(dot) < 1e-6) return null
+        val t = (WorkshopParts.plane.z - origin.dot(normal)) / dot
+        if (t !in 0.0..5.0) return null
+        val point = origin.add(ray.multiply(t))
+        if (kotlin.math.abs(point.y - WorkshopParts.plane.y) > .52) return null
+        return point.x * facing.modZ - point.z * facing.modX
+    }
+
+    private fun render(player: Player, base: Block, session: Session, forceHint: Boolean) {
         val game = session.game
-        display.update(base, session.pattern.color, game.progress, game.shuttle(now), game.target, game.type.radius, session.owner)
+        if (session.shown != game.pose) {
+            if (session.type == LoomType.PRESS && session.shown?.progress == 0 && game.pose.progress == 1) {
+                player.playSound(base.location, Sound.BLOCK_ANVIL_USE, 0.4f, 0.8f)
+            }
+            display.update(base, session.pattern.color ?: DyeColor.WHITE, game.pose)
+            session.shown = game.pose
+        }
+        val point = game.target
+        val changed = session.marked != point
+        if (changed || (forceHint && point != null)) {
+            display.focus(base, session.owner, point)
+            session.marked = point
+        }
+        if ((changed || forceHint) && game.hint.isNotEmpty()) player.progress(base, game)
     }
 
     private fun Player.inReach(base: Block) = isOnline && !isDead && gameMode != GameMode.SPECTATOR &&
@@ -257,16 +358,24 @@ internal class HomeLoom(
 
     private fun Player.hint(text: String, color: NamedTextColor = NamedTextColor.GOLD) = sendActionBar(Component.text(text, color))
 
-    private fun Player.progress(game: Weaving, missed: Boolean = false) = sendActionBar(
-        Component.text(if (missed) "Мимо!  " else "", NamedTextColor.RED)
-            .append(Component.text("${game.progress}/${game.type.goal}  ", NamedTextColor.GOLD))
-            .append(Component.text("Челнок в зоне → ПКМ  ", NamedTextColor.WHITE))
-            .append(Component.text("Shift+ПКМ — отмена", NamedTextColor.GRAY)),
-    )
+    private fun Player.progress(base: Block, game: WorkshopMotion) {
+        val target = game.target
+        val facing = display.facing(base)
+        val tooFar = target != null && facing != null && target.outOfReach(this, base, facing)
+        val verb = when {
+            tooFar -> "Подойди ближе  ·  "
+            target != null -> "ПКМ  ·  "
+            else -> ""
+        }
+        sendActionBar(Component.text("${game.count}  ", NamedTextColor.GOLD)
+            .append(Component.text("$verb${game.hint}", NamedTextColor.WHITE))
+            .append(Component.text(if (tooFar) "" else "  ·  Shift+ПКМ — выход", NamedTextColor.GRAY)))
+    }
 
     private fun stop(base: Block) {
         val session = sessions.remove(base) ?: return
-        display.update(base, null, 0, 0.0, 0.0, session.game.type.radius)
+        display.focus(base, session.owner, null)
+        display.update(base, null, WorkshopPose())
     }
 
     private fun leave(player: Player) {
@@ -283,6 +392,9 @@ internal class HomeLoom(
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun unload(event: WorldUnloadEvent) = sites.unloadWorld(event.world)
     @EventHandler fun reload(event: ItemsAdderLoadDataEvent) {
-        tasks.runSync { sessions.keys.toList().forEach(::stop) }
+        tasks.runSync {
+            generation++
+            sessions.keys.toList().forEach(::stop)
+        }
     }
 }

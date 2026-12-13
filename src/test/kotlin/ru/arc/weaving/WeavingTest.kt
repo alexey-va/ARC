@@ -21,49 +21,15 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.itemcatalog.FurnitureRecipe
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.weaving.LoomPattern.Exchange
-import ru.arc.weaving.Weaving.Stroke
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 class WeavingTest : FunSpec({
-    test("five alternating passes finish once, including at a signed server tick wrap") {
-        val start = Int.MAX_VALUE - 40
-        val game = Weaving(start)
-        val travel = game.type.travel
-        game.shuttle(start) shouldBe 0.0
-        game.shuttle(start + travel) shouldBe 1.0
-        game.shuttle(start + travel * 2) shouldBe 0.0
-        repeat(5) { pass ->
-            val distance = if (pass % 2 == 0) game.target else 1 - game.target
-            val tick = start + pass * travel + (travel * distance).roundToInt()
-            game.click(tick, 0) shouldBe if (pass == 4) Stroke.FINISHED else Stroke.HIT
-            game.click(tick, 0) shouldBe Stroke.IGNORED
-            game.progress shouldBe pass + 1
-        }
-        game.click(start + 180, 0) shouldBe Stroke.IGNORED
-        game.progress shouldBe 5
-    }
-
-    test("a late displayed hit counts, a miss removes one pass and holding use cannot keep the loom busy") {
-        val game = Weaving(0)
-        val late = ceil((game.target + game.type.radius) * game.type.travel).toInt() + 3
-        game.click(late, 200) shouldBe Stroke.HIT
-        game.click(game.type.travel * 2, 0) shouldBe Stroke.MISSED
-        game.progress shouldBe 0
-        val held = Weaving(0)
-        for (tick in 4 until 600 step 4) held.click(tick, 200) shouldBe Stroke.IGNORED
-        held.expired(599) shouldBe false
-        held.expired(600) shouldBe true
-        held.click(620, 0) shouldBe Stroke.IGNORED
-    }
-
     val red = "furnituresplus:redfabric"
     val recipe = FurnitureRecipe(listOf("STRING", "RED_DYE"), 1, null, LOOM_ID, listOf(24, 2))
 
     test("use the current recipe quantities, free the smallest stack first and preserve exact output metadata") {
         MockBukkitTestRuntime.open().use {
             val color = ItemStack(Material.RED_DYE, 3)
-            val pattern = checkNotNull(LoomPattern.select(mapOf(red to recipe.copy(costs = listOf(17, 2))), color))
+            val pattern = LoomPattern.available(mapOf(red to recipe.copy(costs = listOf(17, 2))), LoomType.TABLE).single()
             val output = ItemStack(Material.STICK).apply { editMeta { it.displayName(Component.text("Ткань")) } }
             val storage = arrayOf<ItemStack?>(ItemStack(Material.STRING, 64), color, ItemStack(Material.STRING, 7))
             val result = pattern.exchange(storage, output) as Exchange.Ready
@@ -76,7 +42,7 @@ class WeavingTest : FunSpec({
     test("withdrawal and stacking fail atomically with full storage or decorated materials") {
         MockBukkitTestRuntime.open().use {
             val color = ItemStack(Material.RED_DYE, 3)
-            val pattern = checkNotNull(LoomPattern.select(mapOf(red to recipe), color))
+            val pattern = LoomPattern.available(mapOf(red to recipe), LoomType.HOME).single()
             val output = ItemStack(Material.STICK).apply { editMeta { it.displayName(Component.text("Ткань")) } }
             val storage = arrayOf<ItemStack?>(ItemStack(Material.STRING, 64), color, ItemStack(Material.STICK))
             pattern.exchange(storage, output) shouldBe Exchange.Full
@@ -88,30 +54,34 @@ class WeavingTest : FunSpec({
             storage[0]!!.editMeta { it.persistentDataContainer.set(NamespacedKey.minecraft("quest"), PersistentDataType.INTEGER, 1) }
             pattern.exchange(storage, output) shouldBe Exchange.Missing
             color.editMeta { it.displayName(Component.text("Квест")) }
-            LoomPattern.select(mapOf(red to recipe), color) shouldBe null
+            pattern.requirements(storage)[1].have shouldBe 0
             storage[0] = ItemStack(Material.STRING, 24)
             pattern.exchange(storage, output) shouldBe Exchange.Missing
             storage.map { it?.amount } shouldBe listOf(24, 3, 63)
         }
     }
 
-    test("select a single machine recipe by plain catalyst and reject ambiguous or incomplete input") {
+    test("bind only the advertised machine, result and ingredients, regardless of held item") {
+        fun choices(unit: FurnitureRecipe) = LoomPattern.available(mapOf(red to unit), LoomType.HOME)
+        choices(recipe.copy(machine = null)) shouldBe emptyList()
+        choices(recipe.copy(costs = listOf(24))) shouldBe emptyList()
+        choices(recipe.copy(costs = listOf(0, 2))) shouldBe emptyList()
+        choices(recipe.copy(slots = listOf("STRING", "BLUE_DYE"))) shouldBe emptyList()
+        choices(recipe.copy(slots = listOf("STRING", "AMETHYST_SHARD"))) shouldBe emptyList()
+        val shard = recipe.copy(slots = listOf("STRING", "AMETHYST_SHARD"))
+        val patterns = mapOf(red to recipe, "furnituresplus:amethystfabric" to shard, "other:fabric" to recipe)
+        LoomPattern.available(patterns, LoomType.HOME).map { it.color } shouldBe listOf(DyeColor.RED, DyeColor.PURPLE)
+        LoomPattern.available(patterns, LoomType.PRESS) shouldBe emptyList()
         MockBukkitTestRuntime.open().use {
             val color = ItemStack(Material.RED_DYE)
-            LoomPattern.select(mapOf(red to recipe.copy(machine = null)), color) shouldBe null
-            LoomPattern.select(mapOf(red to recipe.copy(costs = listOf(24))), color) shouldBe null
-            LoomPattern.select(mapOf(red to recipe.copy(costs = listOf(0, 2))), color) shouldBe null
-            LoomPattern.select(mapOf(red to recipe, "other:fabric" to recipe), color) shouldBe null
-            val shard = recipe.copy(slots = listOf("STRING", "AMETHYST_SHARD"))
-            val patterns = mapOf(red to recipe, "furnituresplus:amethystfabric" to shard)
-            LoomPattern.select(patterns, color)?.color shouldBe DyeColor.RED
-            LoomPattern.select(patterns, ItemStack(Material.AMETHYST_SHARD))?.color shouldBe DyeColor.PURPLE
             val modeled = color.clone().apply { editMeta { it.setCustomModelData(12001) } }
-            LoomPattern.select(patterns, modeled) shouldBe null
             val tagged = color.clone().apply {
                 editMeta { it.persistentDataContainer.set(NamespacedKey.minecraft("quest"), PersistentDataType.INTEGER, 1) }
             }
-            LoomPattern.select(patterns, tagged) shouldBe null
+            val pattern = choices(recipe).single()
+            val storage = arrayOf<ItemStack?>(ItemStack(Material.STRING, 24), color, modeled, tagged)
+            pattern.requirements(storage).map { it.missing } shouldBe listOf(0, 1)
+            pattern.exchange(storage, ItemStack(Material.STICK)) shouldBe Exchange.Missing
         }
     }
 

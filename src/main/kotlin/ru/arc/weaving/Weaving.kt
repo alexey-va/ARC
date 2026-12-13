@@ -1,83 +1,42 @@
 package ru.arc.weaving
 
-import org.bukkit.DyeColor
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import ru.arc.itemcatalog.FurnitureRecipe
-import kotlin.math.abs
-import kotlin.random.Random
-
-/** Display and input use the same path. A late click can hit only a recently shown position. */
-internal class Weaving(private val started: Int, val type: LoomType = LoomType.HOME) {
-    enum class Stroke { IGNORED, MISSED, HIT, FINISHED }
-
-    var progress = 0
-        private set
-    val finished get() = progress == type.goal
-    var target = Random.nextDouble(0.58, 0.76)
-        private set
-    private var lastClick = started
-    private var lastStroke = started
-
-    fun expired(now: Int): Boolean = now - lastStroke >= 20 * 30 || now - started >= 20 * 90
-
-    fun shuttle(now: Int): Double {
-        val phase = (now - started).coerceAtLeast(0) % (2 * type.travel)
-        return 1.0 - abs(phase - type.travel).toDouble() / type.travel
-    }
-
-    fun click(now: Int, pingMs: Int): Stroke {
-        if (expired(now) || finished) return Stroke.IGNORED
-        val interval = now - lastClick
-        lastClick = now
-        // Holding use sends repeated clicks. Require a pause between deliberate passes.
-        if (interval < 8) return Stroke.IGNORED
-        lastStroke = now
-        val latency = 2 + (pingMs.coerceIn(0, 200) + 49) / 50
-        if ((0..latency).none { abs(shuttle(now - it) - target) <= type.radius }) {
-            progress = (progress - 1).coerceAtLeast(0)
-            return Stroke.MISSED
-        }
-        progress++
-        if (finished) return Stroke.FINISHED
-        target = if (target > 0.5) Random.nextDouble(0.24, 0.42) else Random.nextDouble(0.58, 0.76)
-        return Stroke.HIT
-    }
-}
 
 internal class LoomPattern private constructor(
-    val id: String,
+    val product: WorkshopProduct,
     val unit: FurnitureRecipe,
     val recipe: FurnitureRecipe,
-    val pigment: Material,
-    val color: DyeColor,
 ) {
+    val id get() = product.id
+    val color get() = product.color
+
     companion object {
-        fun select(
-            recipes: Map<String, FurnitureRecipe>,
-            held: ItemStack,
-            type: LoomType = LoomType.HOME,
-        ): LoomPattern? {
-            val pigment = held.type
-            val color = if (pigment == Material.AMETHYST_SHARD) DyeColor.PURPLE
-                else DyeColor.entries.firstOrNull { "${it.name}_DYE" == pigment.name } ?: return null
-            if (!held.plain(pigment)) return null
-            val slots = listOf(Material.STRING.name, pigment.name)
-            val (id, recipe) = recipes.entries.singleOrNull { (_, value) ->
-                value.machine == LOOM_ID && value.slots == slots
-            } ?: return null
-            if (LoomType.byId(id) != null) return null
-            return LoomPattern(id, recipe, type.forBatch(recipe) ?: return null, pigment, color)
-        }
+        fun available(recipes: Map<String, FurnitureRecipe>, type: LoomType): List<LoomPattern> =
+            WorkshopProduct.entries.mapNotNull { product ->
+                if (product.machine != type.recipeMachine) return@mapNotNull null
+                val unit = recipes[product.id]?.takeIf { it.slots == product.slots } ?: return@mapNotNull null
+                LoomPattern(product, unit, type.forBatch(unit) ?: return@mapNotNull null)
+            }
 
         private fun ItemStack.plain(material: Material) =
             type == material && amount > 0 && isSimilar(ItemStack(material))
     }
 
+    data class Requirement(val supply: WorkshopSupply, val need: Int, val have: Int) {
+        val missing get() = (need - have).coerceAtLeast(0)
+    }
+
+    fun requirements(storage: Array<ItemStack?>) = product.inputs.mapIndexed { index, supply ->
+        Requirement(supply, recipe.costs[index], storage.sumOf { if (it?.plain(supply.material) == true) it.amount else 0 })
+    }
+
     /** Plan against a snapshot. Even a failed capacity check leaves every original stack untouched. */
     fun exchange(storage: Array<ItemStack?>, output: ItemStack): Exchange {
         val next = storage.copyOf()
-        for ((i, material) in listOf(Material.STRING, pigment).withIndex()) {
+        for ((i, input) in product.inputs.withIndex()) {
+            val material = input.material
             var needed = recipe.costs[i]
             val slots = next.indices.filter { next[it]?.plain(material) == true }.sortedBy { next[it]?.amount }
             for (slot in slots) {

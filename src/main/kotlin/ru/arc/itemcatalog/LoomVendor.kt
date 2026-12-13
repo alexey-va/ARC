@@ -81,7 +81,7 @@ internal class LoomVendor(
         private fun dismiss(id: UUID) { if (current == id) current = null }
 
         fun catalog() {
-            if (!active || !player.isOnline) return
+            if (!active || !player.isOnline || player.isDead) return
             val id = next()
             val balance = runCatching { EconomyModule.getEconomy()?.getBalance(player) }.getOrNull()
                 ?.takeIf { it.isFinite() && it >= 0.0 }?.toLong()
@@ -129,7 +129,7 @@ internal class LoomVendor(
                     check(player.inventory.getItem(slot) == item)
                 },
                 completion = { outcome ->
-                    if (active && current == id && player.isOnline) complete(type, outcome)
+                    if (active && current == id && player.isOnline && !player.isDead) complete(type, outcome)
                 },
             )
         }
@@ -137,7 +137,7 @@ internal class LoomVendor(
         private fun empty(slot: Int) = player.inventory.getItem(slot)?.type?.isAir != false
 
         private fun complete(type: LoomType, outcome: ItemPaymentOutcome) = when (outcome) {
-            ItemPaymentOutcome.SUCCESS -> notice(type, "Станок в инвентаре. Поставь его по центру ближнего ряда.", true)
+            ItemPaymentOutcome.SUCCESS -> notice(type, "Станок в инвентаре. Поставь его по центру ближнего ряда.\nНажми ПКМ по основанию. Можно с пустой рукой.", true)
             ItemPaymentOutcome.INSUFFICIENT_FUNDS -> notice(type, "Не хватает монет на этот станок.")
             ItemPaymentOutcome.CANCELLED -> notice(type, "Покупка отменена. Монеты остались у тебя.")
             ItemPaymentOutcome.OUTCOME_UNKNOWN -> notice(type, "Обратись к администрации для проверки оплаты. Не повторяй покупку.")

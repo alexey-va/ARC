@@ -15,7 +15,7 @@ ItemsAdder configs. Hidden items and results absent from the registry are omitte
 The furniture article in server highlights links to the same book.
 
 On Spawn, `furniture-recipes.vendor-npc` opens EconomyShopGUI's Furniture shop as
-the player. A separate `loom-vendor-npc` opens the four loom offers and their floor
+the player. A separate `loom-vendor-npc` opens six workshop offers and their floor
 plans. The two IDs must be distinct when enabled. Each purchase rechecks the
 nearby vendor, empty inventory slot and ItemsAdder block before an ItemPayments
 debit. Ambiguous payments stay in `data/weaving/purchases` for manual review.
@@ -25,9 +25,14 @@ around the real ItemsAdder anchor. A permitted right-click on an old, unregister
 anchor restores the model facing the player. ItemsAdder owns placement and drops.
 ARC stores the model and facing
 in chunk data (old records mean HOME), reserves the full volume and rechecks
-the recipe, site and inventory before committing a completed weave.
-The book and the minigame use `LoomType.forBatch` with the same eight unit
-recipes. Each machine multiplies costs and output together. The book splits
+the recipe, site and inventory before issuing the whole batch. A right-click
+always shows a recipe or a choice of fabrics, independent of the held item.
+The dialog lists exact vanilla inputs, totals and deficits. No inputs are
+reserved while browsing or working. After Start, private spatial controls
+select parts of the public animated machine. Sneak-right-click on the base
+cancels the run. Only the final operation triggers a single inventory swap.
+The book and the six machines use `LoomType.forBatch` for eight fabrics,
+one wooden panel and one hinge. Each machine multiplies costs and output together. The book splits
 large counts into ordinary stacks, and switching models never grants an item.
 
 ## Contract

@@ -13,24 +13,37 @@ internal enum class LoomType(
     val height: Int,
     val goal: Int,
     val batch: Int,
-    val travel: Int,
-    val radius: Double,
     val price: Int,
+    val gameTitle: String,
+    val instruction: String,
+    val product: String = "Ткань",
 ) {
-    TABLE("furnituresplus:table_loom", "Настольный станок", 1, 1, 2, 7, 1, 32, 0.145, 15_000),
-    HOME(LOOM_ID, "Ткацкий станок", 3, 1, 2, 5, 1, 28, 0.13, 25_000),
-    BROAD("furnituresplus:broad_loom", "Широкий станок", 5, 2, 3, 7, 2, 27, 0.125, 65_000),
-    JACQUARD("furnituresplus:jacquard_loom", "Жаккардовый станок", 7, 3, 4, 9, 3, 24, 0.12, 125_000);
+    TABLE("furnituresplus:table_loom", "Настольный станок", 1, 1, 2, 6, 1, 15_000,
+        "Основа", "Натяни нить между штырьками и смотай полотно."),
+    HOME(LOOM_ID, "Ткацкий станок", 3, 1, 2, 5, 1, 25_000,
+        "Челнок", "Пусти челнок и прибей каждый ряд планкой."),
+    BROAD("furnituresplus:broad_loom", "Широкий станок", 5, 2, 3, 4, 2, 65_000,
+        "Педали", "Чередуй педали. Пока нити подняты, потяни за шнур."),
+    JACQUARD("furnituresplus:jacquard_loom", "Жаккардовый станок", 7, 3, 4, 3, 3, 125_000,
+        "Перфокарта", "Пробей отмеченные отверстия слева и поверни колесо справа."),
+    CARPENTER("furnituresplus:cutting_bench", "Столярный станок", 3, 2, 2, 3, 1, 20_000,
+        "Строгание", "Зажми доску и веди рубанок вдоль неё прицелом.", "Щит"),
+    PRESS("furnituresplus:screw_press", "Винтовой пресс", 3, 2, 3, 2, 1, 30_000,
+        "Штамповка", "Крути маховик за рукоять. Опусти плиту и подними её обратно.", "Петля");
+
+    val isTextile get() = this != CARPENTER && this != PRESS
+    val recipeMachine get() = if (isTextile) LOOM_ID else id
 
     /** Both the book and the actual exchange count whole batches, even across stacks. */
     fun forBatch(unit: FurnitureRecipe): FurnitureRecipe? {
-        if (unit.machine != LOOM_ID || unit.amount !in 1..(64 / batch) ||
+        if (unit.machine != recipeMachine || unit.amount !in 1..(64 / batch) ||
             unit.costs.size != 2 || unit.costs.any { it !in 1..64 }
         ) return null
         return unit.copy(amount = unit.amount * batch, costs = unit.costs.map { it * batch })
     }
 
     companion object {
+        val textiles = entries.filter { it.isTextile }
         fun byId(id: String?): LoomType? = entries.firstOrNull { it.id == id }
     }
 }

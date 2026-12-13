@@ -242,9 +242,10 @@ object ArcMenuSchema {
         "recipe-empty" to PaperMenuTextContract(),
         "recipe-missing" to PaperMenuTextContract(),
         "recipe-table" to PaperMenuTextContract(),
+        "recipe-workshop" to PaperMenuTextContract(values = setOf("machine", "game")),
         "recipe-loom" to PaperMenuTextContract(),
         "recipe-loom-choice" to PaperMenuTextContract(
-            values = setOf("machine", "size", "hits", "amount", "action"),
+            values = setOf("machine", "size", "hits", "amount", "action", "game"),
         ),
         "catalog-previous" to PaperMenuTextContract(),
         "catalog-page" to PaperMenuTextContract(values = setOf("page", "pages", "shown", "total")),
@@ -357,7 +358,7 @@ object ArcMenuConfiguration {
         "catalog-root-entry",
         "catalog-category",
         "catalog-preview",
-        "recipe-empty", "recipe-missing", "recipe-table", "recipe-loom", "recipe-loom-choice",
+        "recipe-empty", "recipe-missing", "recipe-table", "recipe-loom", "recipe-loom-choice", "recipe-workshop",
         "scheduled-edit-value-cron",
         "scheduled-edit-value-interval",
         "scheduled-edit-value-time",
@@ -437,7 +438,9 @@ object ArcMenuConfiguration {
         val missing = listOf("grave-contents", "furniture-book", "furniture-recipe")
             .filterNot { config.exists("$LAYOUT_ROOT.$it") }
         val looms = "$LAYOUT_ROOT.furniture-recipe.regions.recipe-looms"
-        if (missing.isEmpty() && config.exists(looms) && config.exists("$TEMPLATE_ROOT.recipe-loom-choice")) return config
+        if (missing.isEmpty() && config.exists(looms) && config.exists("$TEMPLATE_ROOT.recipe-loom-choice") &&
+            config.exists("$TEMPLATE_ROOT.recipe-workshop")
+        ) return config
         val bundled = requireNotNull(javaClass.classLoader.getResourceAsStream(RESOURCE)).use { stream ->
             Load(LoadSettings.builder().build()).loadFromInputStream(stream) as Map<*, *>
         }

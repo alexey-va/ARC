@@ -11,24 +11,31 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.type.Light
 import org.bukkit.persistence.PersistentDataType
+import org.bukkit.plugin.ServicePriority
+import org.mockbukkit.mockbukkit.world.WorldMock
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
+import ru.arc.paper.api.ArcBlockProtectionService
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class LoomSitesTest : FunSpec({
-    test("all four footprints start at the front centre, rotate and preserve signed legacy HOME records") {
+    test("all six footprints rotate about the front centre and preserve the four original signed record formats") {
         MockBukkitTestRuntime.open().use { paper ->
-            val world = paper.addSimpleWorld("loom-bounds")
-            for (height in listOf(world.minHeight + 4, 101)) {
+            val world = WorldMock(Material.STONE, -64, 320, -32).also(paper.server::addWorld)
+            val types = listOf(LoomType.HOME, LoomType.TABLE, LoomType.BROAD, LoomType.JACQUARD, LoomType.CARPENTER, LoomType.PRESS)
+            for (height in listOf(world.minHeight + 4, -1, 0, 101)) {
                 val base = world.getBlockAt(-17, height, 31)
                 for ((i, face) in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST).withIndex()) {
                     val legacy = (height shl 10) or (15 shl 6) or (15 shl 2) or i
-                    for ((code, type) in listOf(LoomType.HOME, LoomType.TABLE, LoomType.BROAD, LoomType.JACQUARD).withIndex()) {
+                    for ((code, type) in types.withIndex()) {
                         val record = LoomSites.encode(base, face, type)
-                        record shouldBe (legacy xor (code shl 30))
+                        val extension = if (code < 4) 0 else (1 shl 29)
+                        record shouldBe (legacy xor (code shl 30) xor extension)
                         LoomSites.entryType(record) shouldBe type
                         LoomSites.blockAt(base.chunk, record)?.location shouldBe base.location
                         val cells = LoomSites.footprint(base, face, type)
@@ -41,6 +48,109 @@ class LoomSitesTest : FunSpec({
                     }
                 }
             }
+        }
+    }
+
+    test("unknown codes stay inert beside a carpenter and a press restored with their own lights and facings") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("Workshop")
+            paper.createSimplePlugin("ItemsAdder")
+            val world = WorldMock(Material.STONE, -64, 320, -32).also(paper.server::addWorld)
+            val chunk = world.getChunkAt(0, 0)
+            val bench = chunk.getBlock(5, -8, 8)
+            val press = chunk.getBlock(10, -8, 8)
+            val key = NamespacedKey(plugin, "home_looms")
+            val data = chunk.persistentDataContainer
+            val unknown = intArrayOf(
+                LoomSites.encode(bench, BlockFace.WEST, LoomType.BROAD) xor (1 shl 29),
+                LoomSites.encode(press, BlockFace.NORTH, LoomType.JACQUARD) xor (1 shl 29),
+            )
+            unknown.forEach { LoomSites.entryType(it) shouldBe null }
+            data.set(key, PersistentDataType.INTEGER_ARRAY, unknown)
+            val display = mockk<LoomDisplay>(relaxUnitFun = true)
+            val clock = TestTaskScheduler()
+            mockkStatic(CustomBlock::class, ItemsAdder::class)
+            try {
+                @Suppress("DEPRECATION")
+                every { ItemsAdder.areItemsLoaded() } returns true
+                for ((base, type) in listOf(bench to LoomType.CARPENTER, press to LoomType.PRESS)) {
+                    val custom = mockk<CustomBlock>()
+                    every { custom.namespacedID } returns type.id
+                    every { CustomBlock.byAlreadyPlaced(base) } returns custom
+                    every { CustomBlock.isInRegistry(type.id) } returns true
+                    base.type = Material.BROWN_MUSHROOM_BLOCK
+                    for (x in -1..1) for (z in -1..1) base.getRelative(x, -1, z).type = Material.STONE
+                    for (face in listOf(BlockFace.UP, BlockFace.NORTH, BlockFace.WEST)) {
+                        base.getRelative(face).blockData = (Material.LIGHT.createBlockData() as Light).also { it.level = 6 }
+                    }
+                }
+                LifecycleTaskScope(clock).use { tasks ->
+                    BudgetedTaskQueue(tasks).use { work ->
+                        val sites = LoomSites(plugin, work, display) {}
+                        sites.discover(chunk)
+                        sites.occupied(bench) shouldBe false
+                        sites.occupied(press) shouldBe false
+                        sites.place(bench, BlockFace.SOUTH, LoomType.CARPENTER)
+                        sites.place(press, BlockFace.EAST, LoomType.PRESS)
+                        val expected = unknown + intArrayOf(
+                            LoomSites.encode(bench, BlockFace.SOUTH, LoomType.CARPENTER),
+                            LoomSites.encode(press, BlockFace.EAST, LoomType.PRESS),
+                        )
+                        sites.unload(chunk)
+                        sites.discover(chunk)
+                        clock.tick(2)
+                        sites.type(bench) shouldBe LoomType.CARPENTER
+                        sites.type(press) shouldBe LoomType.PRESS
+                        sites.occupied(bench.getRelative(1, 1, -1)) shouldBe true
+                        sites.occupied(bench.getRelative(1, 2, -1)) shouldBe false
+                        sites.occupied(press.getRelative(-1, 2, 1)) shouldBe true
+                        sites.occupied(press.getRelative(1, 2, 1)) shouldBe false
+                        verify(exactly = 1) { display.show(bench, BlockFace.SOUTH, LoomType.CARPENTER) }
+                        verify(exactly = 1) { display.show(press, BlockFace.EAST, LoomType.PRESS) }
+                        data.get(key, PersistentDataType.INTEGER_ARRAY)?.toList() shouldBe expected.toList()
+                        every { CustomBlock.byAlreadyPlaced(bench) } returns null
+                        sites.refresh(bench) shouldBe false
+                        data.get(key, PersistentDataType.INTEGER_ARRAY)?.toList() shouldBe (unknown + expected.last()).toList()
+                    }
+                }
+            } finally {
+                unmockkStatic(CustomBlock::class, ItemsAdder::class)
+            }
+        }
+    }
+
+    test("workshop machines check the protected top corner, every support and overlapping wings") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("WorkshopProtection")
+            val world = paper.addSimpleWorld("workshop-protection")
+            val base = world.getChunkAt(0, 0).getBlock(8, 100, 8)
+            val player = paper.addPlayer("Carpenter")
+            player.teleport(base.location)
+            val sites = LoomSites(plugin, mockk(), mockk()) {}
+            var protected: Block? = null
+            val claim = ArcBlockProtectionService { _, x, y, z -> protected?.let { it.x == x && it.y == y && it.z == z } == true }
+            paper.server.servicesManager.register(ArcBlockProtectionService::class.java, claim, plugin, ServicePriority.Normal)
+            for (x in -1..3) for (z in -1..0) base.getRelative(x, -1, z).type = Material.STONE
+            val rear = base.getRelative(-1, -1, -1)
+            for (type in listOf(LoomType.CARPENTER, LoomType.PRESS)) {
+                fun issue() = sites.issue(player, base, BlockFace.SOUTH, type)
+                val high = base.getRelative(1, type.height - 1, -1)
+                protected = high
+                issue() shouldBe "Здесь нельзя поставить станок"
+                protected = null
+                high.type = Material.STONE
+                issue() shouldBe "Освободи площадку 3×2 высотой ${type.height} бл."
+                high.type = Material.AIR
+                rear.type = Material.AIR
+                issue() shouldBe "Нужен сплошной пол 3×2 под станком"
+                rear.type = Material.STONE
+                issue() shouldBe null
+            }
+            val other = base.getRelative(2, 0, 0)
+            fun pressIssue() = sites.issue(player, other, BlockFace.SOUTH, LoomType.PRESS)
+            pressIssue() shouldBe null
+            sites.place(base, BlockFace.SOUTH, LoomType.CARPENTER)
+            pressIssue() shouldBe "Освободи площадку 3×2 высотой 3 бл."
         }
     }
 

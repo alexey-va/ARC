@@ -110,6 +110,31 @@ class FurnitureRecipeBookTest : StringSpec({
                 slot(10)?.type shouldBe Material.FLOWER_POT
                 click(6)
                 slot(20)?.type shouldBe Material.RED_WOOL
+                val panel = "furnituresplus:furniture_panel"
+                val hinge = "furnituresplus:furniture_hinge"
+                val parts = mapOf(
+                    panel to FurnitureRecipe(listOf("OAK_PLANKS", "STICK"), 1, null, LoomType.CARPENTER.id, listOf(16, 2)),
+                    hinge to FurnitureRecipe(listOf("IRON_INGOT", "COPPER_INGOT"), 1, null, LoomType.PRESS.id, listOf(4, 2)),
+                )
+                snapshot = snapshot!!.copy(furnitureRecipes = recipes + parts + ("home:chair0" to
+                    chair.copy(slots = listOf(panel, hinge, null, null, null, null, null, null, null))))
+                click(2)
+                click(10)
+                click(10)
+                slot(19)?.type shouldBe Material.OAK_PLANKS
+                slot(19)?.amount shouldBe 16
+                slot(21)?.type shouldBe Material.STICK
+                slot(21)?.amount shouldBe 2
+                slot(39)?.type shouldBe Material.GRAY_STAINED_GLASS_PANE
+                click(45)
+                click(11)
+                slot(19)?.type shouldBe Material.IRON_INGOT
+                slot(19)?.amount shouldBe 4
+                slot(21)?.type shouldBe Material.COPPER_INGOT
+                slot(21)?.amount shouldBe 2
+                click(45)
+                click(45)
+                click(6)
                 click(45)
                 returned shouldBe 1
                 snapshot = null

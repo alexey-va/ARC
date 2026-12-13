@@ -15,7 +15,7 @@ import ru.arc.weaving.LoomType
 import java.util.Locale
 
 internal object LoomShopDialogs {
-    private const val WIDTH = 344
+    private const val WIDTH = 428
     private val linen = TextColor.color(0xffe6bc)
     private val thread = TextColor.color(0x92e4cb)
     private val gold = TextColor.color(0xffca62)
@@ -27,22 +27,23 @@ internal object LoomShopDialogs {
 
     private val LoomType.label get() = title.removeSuffix(" станок")
     private val LoomType.size get() = "${width}×${depth}×${height}"
+    private val LoomType.output get() = Component.text("$product ×$batch", thread)
 
     fun catalog(balance: Long?, choose: (Player, LoomType) -> Unit): PaperDialogScreen =
         PaperDialogScreen(
             id = "loom.shop",
-            title = Component.text("Ткацкие станки", linen),
+            title = Component.text("Станки Макара", linen),
             body = buildList {
                 add(DialogTables.filledBody(
                     rows = LoomType.entries.map { type ->
                         listOf(
                             Component.text(type.label, linen), Component.text(type.size),
-                            Component.text("×${type.batch}", thread), money(type.price.toLong()),
+                            type.output, Component.text(type.gameTitle), money(type.price.toLong()),
                         )
                     },
-                    headers = listOf("Станок", "Размер", "Ткань", "Цена").map { Component.text(it, gold) },
+                    headers = listOf("Станок", "Размер", "Изделие", "Игра", "Цена").map { Component.text(it, gold) },
                     width = WIDTH,
-                    columnWeights = listOf(85, 55, 42, 72),
+                    columnWeights = listOf(90, 48, 55, 72, 57),
                     skin = DialogTables.PanelSkin.COCOA,
                 ))
                 if (balance != null) add(PaperDialogBody(Component.text("Баланс  ", linen).append(money(balance)), WIDTH))
@@ -51,8 +52,9 @@ internal object LoomShopDialogs {
                 PaperDialogButton(
                     id = PaperDialogActionId.of("loom_${type.name.lowercase()}"),
                     label = Component.text(type.label, linen).append(Component.text("  ›", gold)),
-                    tooltip = Component.text("${type.size}  ·  ${type.goal} попаданий  ·  ", linen).append(money(type.price.toLong())),
-                    width = 158,
+                    tooltip = Component.text("${type.title}  ·  ", linen).append(money(type.price.toLong()))
+                        .appendNewline().append(Component.text(type.instruction, thread)),
+                    width = 208,
                     onClick = { choose(it.player, type) },
                 )
             },
@@ -68,18 +70,29 @@ internal object LoomShopDialogs {
                 DialogTables.filledBody(
                     rows = listOf(listOf(
                         Component.text("${type.width}×${type.depth}"), Component.text(type.height.toString()),
-                        Component.text(type.goal.toString()), Component.text("×${type.batch}", thread),
+                        Component.text(type.gameTitle), type.output,
                     )),
-                    headers = listOf("Пол", "Высота", "Попаданий", "Ткань").map { Component.text(it, gold) },
+                    headers = listOf("Пол", "Высота", "Игра", "Изделие").map { Component.text(it, gold) },
                     width = WIDTH,
-                    columnWeights = listOf(48, 62, 92, 52),
+                    columnWeights = listOf(48, 62, 76, 62),
                     skin = DialogTables.PanelSkin.COCOA,
                 ),
                 PaperDialogBody(floorPlan(type), WIDTH),
-                PaperDialogBody(Component.text("На схеме ", linen)
+                PaperDialogBody(Component.text("Нужен сплошной ровный пол и воздух над всей площадкой.", linen)
+                    .appendNewline().append(Component.text("На схеме "))
                     .append(Component.text("золотым", gold))
-                    .append(Component.text(" отмечено место для ПКМ по полу.")), WIDTH),
-                PaperDialogBody(Component.text("ПКМ по основанию с красителем или осколком аметиста.", thread), WIDTH),
+                    .append(Component.text(" отмечен блок для установки. Нажми ПКМ сверху.")), WIDTH),
+                DialogTables.filledBody(
+                    rows = listOf(listOf(Component.text("ПКМ по основанию даже с пустой рукой", thread)
+                        .append(Component.text(if (type.isTextile) " → выбери цвет ткани." else " → проверь материалы.", linen))
+                        .appendNewline().append(Component.text("Нажми «Начать», затем ПКМ по подсвеченным деталям станка.", linen))
+                        .appendNewline().append(Component.text(type.instruction, linen))
+                        .appendNewline().append(Component.text("Материалы спишутся из инвентаря только при успехе.", linen)))),
+                    headers = null,
+                    width = WIDTH,
+                    columnWeights = listOf(1),
+                    skin = DialogTables.PanelSkin.COCOA,
+                ),
             ),
             buttons = listOf(PaperDialogButton(
                 id = PaperDialogActionId.of("loom_buy"),

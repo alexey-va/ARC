@@ -23,7 +23,7 @@ internal class FurnitureRecipeBook(
     private val parent: (() -> Unit)? = null,
 ) {
     private enum class Tab(val key: String, val label: String) {
-        HOME("home", "Дом"), GARDEN("garden", "Сад"), FABRIC("fabric", "Ткани"),
+        HOME("home", "Дом"), GARDEN("garden", "Сад"), FABRIC("fabric", "Ткани и детали"),
     }
 
     fun open(player: Player) = browse(player, Tab.HOME, 0)
@@ -69,18 +69,29 @@ internal class FurnitureRecipeBook(
         val cards = model.entries.map { id ->
             val stack = resolve(id) ?: return@map missing()
             val recipe = catalog.furnitureRecipes.getValue(id)
-            preview(stack, if (recipe.machine == null) "Посмотреть крафт" else "Как соткать") { viewer ->
+            preview(stack, recipe.hint()) { viewer ->
                 detail(viewer, id) { browse(viewer, tab, model.page) }
             }
         }
         ArcMenus.open(player, menu, title("Рецепты мебели · " + tab.label), controls, mapOf(region to centered(tab, cards, capacity)))
     }
 
+    private fun FurnitureRecipe.hint() = when (machine) {
+        null -> "Посмотреть крафт"
+        LOOM_ID -> "Как соткать"
+        else -> "Как изготовить"
+    }
+
     private fun centered(tab: Tab, cards: List<PaperMenuEntry>, capacity: Int): List<PaperMenuEntry> {
-        if (tab != Tab.FABRIC || cards.size != 8 || capacity != 28) return cards
+        if (tab != Tab.FABRIC || capacity != 28) return cards
+        val cells = when (cards.size) {
+            8 -> listOf(8, 9, 11, 12, 15, 16, 18, 19)
+            10 -> listOf(7, 8, 10, 12, 13, 14, 15, 17, 19, 20)
+            else -> return cards
+        }
         val background = ArcMenus.background(ArcMenuSchema.FURNITURE_BOOK) ?: return cards
         val grid = MutableList(capacity) { ArcMenus.entry(background, enabled = false) }
-        listOf(8, 9, 11, 12, 15, 16, 18, 19).forEachIndexed { index, slot -> grid[slot] = cards[index] }
+        cells.forEachIndexed { index, slot -> grid[slot] = cards[index] }
         return grid
     }
 
@@ -88,14 +99,16 @@ internal class FurnitureRecipeBook(
         val recipes = snapshot()?.furnitureRecipes ?: return unavailable(player, settings.loadingMessage)
         val unit = recipes[id]?.takeIf { it.allowed(player) } ?: return back()
         val selectable = unit.machine == LOOM_ID
-        val recipe = if (selectable) loom.forBatch(unit) ?: return back() else unit
+        val station = if (selectable) loom else LoomType.byId(unit.machine)
+        val recipe = if (station == null) unit else station.forBatch(unit) ?: return back()
         val output = resolve(id) ?: return back()
         output.amount = recipe.amount
         val menu = ArcMenuSchema.FURNITURE_RECIPE
-        val weaving = recipe.machine != null
+        val weaving = station != null
+        if (!weaving && recipe.machine != null) return back()
         val regions = buildMap {
             if (selectable) {
-                put(ArcMenuSchema.RECIPE_LOOMS, LoomType.entries.map { type ->
+                put(ArcMenuSchema.RECIPE_LOOMS, LoomType.textiles.map { type ->
                     loomChoice(type, type == loom, unit) { detail(it, id, type, back) }
                 })
             }
@@ -103,18 +116,26 @@ internal class FurnitureRecipeBook(
                 val key = recipe.slots.getOrNull(slot)
                     ?: return@List ArcMenus.entry(ArcMenus.item("recipe-empty"), enabled = false)
                 val stack = resolve(key) ?: return@List missing()
-                if (recipes[key]?.machine != null) {
-                    preview(stack, "Как соткать") { viewer -> detail(viewer, key) { detail(viewer, id, back = back) } }
+                val subRecipe = recipes[key]
+                if (subRecipe?.machine != null && subRecipe.allowed(player)) {
+                    preview(stack, subRecipe.hint()) { viewer -> detail(viewer, key) { detail(viewer, id, back = back) } }
                 } else ArcMenus.entry(stack, enabled = false)
             })
         }
         val controls = mapOf(
             "back" to ArcMenus.entry(ArcMenus.item(menu, "back")) { back() },
-            "station" to ArcMenus.entry(ArcMenus.item(if (weaving) "recipe-loom" else "recipe-table"), enabled = false),
+            "station" to ArcMenus.entry(when {
+                station == null -> ArcMenus.item("recipe-table")
+                selectable -> ArcMenus.item("recipe-loom")
+                else -> ArcMenus.item("recipe-workshop", PaperMenuItemRenderContext(values = mapOf(
+                    "machine" to Component.text(station.title),
+                    "game" to Component.text(station.gameTitle),
+                )))
+            }, enabled = false),
             "arrow" to ArcMenus.entry(ArcMenus.item(menu, "arrow"), enabled = false),
             "result" to ArcMenus.entry(output, enabled = false),
         )
-        ArcMenus.open(player, menu, title(if (weaving) loom.title else "Верстак"), controls, regions)
+        ArcMenus.open(player, menu, title(station?.title ?: "Верстак"), controls, regions)
     }
 
     private fun loomChoice(type: LoomType, selected: Boolean, unit: FurnitureRecipe, action: (Player) -> Unit): PaperMenuEntry {
@@ -123,7 +144,8 @@ internal class FurnitureRecipeBook(
         val text = ArcMenus.item("recipe-loom-choice", PaperMenuItemRenderContext(values = mapOf(
             "machine" to Component.text(type.title),
             "size" to Component.text("${type.width} × ${type.depth} × ${type.height}"),
-            "hits" to Component.text(type.goal.toString()),
+            "hits" to Component.text(type.goal.toString()), // Compatibility with older operator templates.
+            "game" to Component.text(type.gameTitle),
             "amount" to Component.text(batch.amount.toString()),
             "action" to Component.text(if (selected) "Выбран" else "ЛКМ · Показать рецепт"),
         ))).itemMeta

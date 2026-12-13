@@ -136,7 +136,7 @@ internal class LoomSites(
         val data = base.chunk.persistentDataContainer
         val positions = data.get(key, PersistentDataType.INTEGER_ARRAY) ?: intArrayOf()
         val entry = encode(base, facing, type)
-        val existing = positions.firstOrNull { (position(it) shr 2) == (position(entry) shr 2) }
+        val existing = positions.firstOrNull { (position(it) shr 2) == (position(entry) shr 2) && entryType(it) != null }
         if (existing == null) data.set(key, PersistentDataType.INTEGER_ARRAY, positions + entry)
         register(base, existing ?: entry)
     }
@@ -174,7 +174,8 @@ internal class LoomSites(
     }
 
     private fun register(base: Block, entry: Int) {
-        val site = Site(base, directions[entry and 3], entryType(entry))
+        val type = entryType(entry) ?: return // Leave unknown records untouched for newer versions.
+        val site = Site(base, directions[entry and 3], type)
         sites[base] = site
         site.chunks.forEach { byChunk.getOrPut(it) { mutableSetOf() }.add(site) }
     }
@@ -287,23 +288,31 @@ internal class LoomSites(
 
     companion object {
         private val directions = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
-        private val types = listOf(LoomType.HOME, LoomType.TABLE, LoomType.BROAD, LoomType.JACQUARD)
-        private val maxReach = types.maxOf { maxOf(it.width / 2, it.depth - 1) }
+        // The original two type bits stay at 31..30. Bit 29 extends the code without moving them.
+        private val typeMasks = mapOf(
+            LoomType.HOME to 0,
+            LoomType.TABLE to (1 shl 30),
+            LoomType.BROAD to (2 shl 30),
+            LoomType.JACQUARD to (3 shl 30),
+            LoomType.CARPENTER to (1 shl 29),
+            LoomType.PRESS to ((1 shl 29) or (1 shl 30)),
+        )
+        private val typesByMask = typeMasks.entries.associate { (type, mask) -> mask to type }
+        private val maxReach = typeMasks.keys.maxOf { maxOf(it.width / 2, it.depth - 1) }
 
         private fun Block.address() = Address(world, x shr 4, z shr 4)
 
         internal fun footprint(base: Block, facing: BlockFace, type: LoomType = LoomType.HOME): List<Block> =
             Site(base, facing, type).cells
 
-        // Original records are signed Y, local Z/X and facing. XOR into the top two sign bits so
-        // the zero code (HOME) stays byte-identical above and below Y=0, without a migration.
+        // XOR with the sign extension of Y keeps all legacy records byte-identical, including below Y=0.
         internal fun encode(base: Block, facing: BlockFace, type: LoomType = LoomType.HOME): Int {
             val packed = (base.y shl 10) or ((base.z and 15) shl 6) or ((base.x and 15) shl 2) or directions.indexOf(facing)
-            return packed xor (types.indexOf(type) shl 30)
+            return packed xor typeMasks.getValue(type)
         }
 
-        private fun position(entry: Int) = (entry shl 2) shr 2
-        internal fun entryType(entry: Int) = types[(entry xor position(entry)) ushr 30]
+        private fun position(entry: Int) = (entry shl 3) shr 3
+        internal fun entryType(entry: Int): LoomType? = typesByMask[entry xor position(entry)]
 
         internal fun blockAt(chunk: Chunk, value: Int): Block? {
             val y = position(value) shr 10

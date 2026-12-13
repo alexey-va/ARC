@@ -28,11 +28,32 @@ class LoomVendorTest : FunSpec({
     test("each card marks the front centre, names the exact item and shows the same price as checkout") {
         val plain = PlainTextComponentSerializer.plainText()
         val shop = LoomShopDialogs.catalog(150_000L) { _, _ -> }
-        shop.buttons.map { it.id.value } shouldBe listOf("loom_table", "loom_home", "loom_broad", "loom_jacquard")
-        LoomType.entries.map { it.price } shouldBe listOf(15_000, 25_000, 65_000, 125_000)
+        plain.serialize(shop.title) shouldBe "Станки Макара"
+        shop.buttons.map { it.id.value } shouldBe listOf(
+            "loom_table", "loom_home", "loom_broad", "loom_jacquard", "loom_carpenter", "loom_press",
+        )
+        LoomType.entries.map { it.price } shouldBe listOf(15_000, 25_000, 65_000, 125_000, 20_000, 30_000)
+        val rows = plain.serialize(shop.body.first().text).lines().filter { it.contains("💰") }
+        rows.size shouldBe LoomType.entries.size
+        plain.serialize(shop.body.last().text) shouldContain "150 000💰"
+        LoomShopDialogs.catalog(null) { _, _ -> }.body.size shouldBe 1
         for (type in LoomType.entries) {
+            val row = rows[type.ordinal]
+            row shouldContain type.title.removeSuffix(" станок")
+            row shouldContain "${type.width}×${type.depth}×${type.height}"
+            row shouldContain "${type.product} ×${type.batch}"
+            row shouldContain type.gameTitle
+            row.replace(" ", "") shouldContain "${type.price}💰"
+            plain.serialize(shop.buttons[type.ordinal].tooltip) shouldContain type.instruction
             val card = LoomShopDialogs.detail(type) {}
             plain.serialize(card.title) shouldBe type.title
+            plain.serialize(card.body.first().text) shouldContain type.gameTitle
+            plain.serialize(card.body.first().text) shouldContain "${type.product} ×${type.batch}"
+            val instructions = plain.serialize(card.body.last().text)
+            instructions shouldContain "ПКМ по основанию даже с пустой рукой"
+            instructions shouldContain "ПКМ по подсвеченным деталям станка"
+            instructions shouldContain type.instruction
+            instructions shouldContain "только при успехе"
             plain.serialize(card.body[1].text).lines() shouldBe List(type.depth) { List(type.width) { "■" }.joinToString(" ") }
             val squares = card.body[1].text.children().filter { plain.serialize(it) == "■" }
             squares.map { it.color()?.value() }.withIndex().filter { it.value == 0xffca62 }.map { it.index } shouldBe
@@ -56,7 +77,7 @@ class LoomVendorTest : FunSpec({
             every { npc.entity } returns merchant
             every { npc.isSpawned } returns true
             val wallet = mockk<Economy>()
-            var balance = 300_000.0
+            var balance = 400_000.0
             val charges = mutableListOf<Double>()
             every { wallet.getBalance(player) } answers { balance }
             every { wallet.has(player, any<Double>()) } answers { balance >= secondArg<Double>() }
@@ -80,18 +101,25 @@ class LoomVendorTest : FunSpec({
                 },
                 isMainThread = { true },
             )
-            val materials = listOf(Material.STRING, Material.PAPER, Material.BOOK, Material.DIAMOND)
+            val materials = listOf(
+                Material.STRING, Material.PAPER, Material.BOOK, Material.DIAMOND, Material.OAK_PLANKS, Material.COPPER_INGOT,
+            )
             var available = true
             var registered = true
             var screen: PaperDialogScreen? = null
             var dismiss: () -> Unit = {}
+            var reopen: (() -> Unit)? = null
             val vendor = LoomVendor(
                 465, { id -> LoomType.byId(id)?.let { ItemStack(materials[it.ordinal]) } },
                 registered = { registered },
                 identify = { item -> LoomType.entries[materials.indexOf(item.type)].id.takeIf { available } },
                 payments = payments,
                 begin = { dismiss() },
-                show = { _, next, _, leave -> screen = next; dismiss = leave },
+                show = { _, next, back, leave ->
+                    screen = next
+                    reopen = back
+                    dismiss = leave
+                },
             )
             val ctx = mockk<PaperDialogClickContext>()
             every { ctx.player } returns player
@@ -99,7 +127,7 @@ class LoomVendorTest : FunSpec({
             fun select(type: LoomType = LoomType.HOME) {
                 click() shouldBe true
                 screen!!.buttons[type.ordinal].onClick.handle(ctx)
-                screen.id shouldBe "loom.detail"
+                screen?.id shouldBe "loom.detail"
             }
             fun buy() = screen!!.buttons.single().onClick.handle(ctx)
             fun body() = PlainTextComponentSerializer.plainText().serialize(screen!!.body.single().text)
@@ -109,6 +137,14 @@ class LoomVendorTest : FunSpec({
                 every { npc.id } returns 458
                 click() shouldBe false
                 every { npc.id } returns 465
+                screen shouldBe null
+                val visitor = paper.addPlayer("Visitor")
+                visitor.teleport(pos.clone())
+                NPCRightClickEvent(npc, visitor).also(vendor::onClick).isCancelled shouldBe true
+                visitor.health = 0.0
+                screen = null
+                requireNotNull(reopen).invoke()
+                NPCRightClickEvent(npc, visitor).also(vendor::onClick).isCancelled shouldBe false
                 screen shouldBe null
                 for (type in LoomType.entries) {
                     select(type)
@@ -120,16 +156,17 @@ class LoomVendorTest : FunSpec({
                     body() shouldContain "в инвентаре"
                     player.inventory.getItem(type.ordinal) shouldBe ItemStack(materials[type.ordinal])
                 }
-                charges shouldBe listOf(15_000.0, 25_000.0, 65_000.0, 125_000.0)
+                charges shouldBe LoomType.entries.map { it.price.toDouble() }
+                val nextSlot = LoomType.entries.size
                 select()
                 buy()
                 dismiss()
                 flush()
                 select()
                 buy()
-                player.inventory.setItem(4, ItemStack(Material.STONE))
+                player.inventory.setItem(nextSlot, ItemStack(Material.STONE))
                 flush()
-                player.inventory.getItem(4)?.type shouldBe Material.STONE
+                player.inventory.getItem(nextSlot)?.type shouldBe Material.STONE
                 select()
                 buy()
                 player.teleport(pos.clone().add(0.0, 0.0, 12.0))
@@ -164,18 +201,18 @@ class LoomVendorTest : FunSpec({
                 flush()
                 body() shouldContain "Не хватает"
                 balance = 100_000.0
-                for (i in 5..35) player.inventory.setItem(i, ItemStack(Material.STONE))
+                for (i in nextSlot + 1..35) player.inventory.setItem(i, ItemStack(Material.STONE))
                 select()
                 buy()
                 body() shouldContain "Освободи"
-                player.inventory.clear(5)
+                player.inventory.clear(nextSlot + 1)
                 select()
                 buy()
                 vendor.close()
                 flush()
                 click() shouldBe false
-                charges.size shouldBe 4
-                player.inventory.getItem(5) shouldBe null
+                charges.size shouldBe LoomType.entries.size
+                player.inventory.getItem(nextSlot + 1) shouldBe null
             }
         }
     }

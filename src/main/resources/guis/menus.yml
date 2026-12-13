@@ -583,8 +583,8 @@ menus:
       lore: ['<italic:false><gray>Рецептов · <white><count>']
     recipe-fabric:
       material: LOOM
-      name: '<italic:false><#9ddcdf>Ткани'
-      lore: ['<italic:false><gray>Видов ткани · <white><count>']
+      name: '<italic:false><#9ddcdf>Ткани и детали'
+      lore: ['<italic:false><gray>Рецептов · <white><count>']
     recipe-previous:
       material: BLUE_STAINED_GLASS_PANE
       custom-model-data: 11009
@@ -609,6 +609,15 @@ menus:
     recipe-table:
       material: CRAFTING_TABLE
       name: '<italic:false><#f4cb83>Соберите на верстаке'
+    recipe-workshop:
+      material: SMITHING_TABLE
+      name: '<italic:false><#f4cb83><machine>'
+      lore:
+        - '<italic:false><gray>Мини-игра · <white><game>'
+        - '<italic:false><gray>Материалы держите в инвентаре.'
+        - '<italic:false><gray>ПКМ по основанию откроет рецепт.'
+        - ''
+        - '<italic:false><gray>Станки продаёт Макар на спавне.'
     recipe-loom:
       material: LOOM
       name: '<italic:false><#9ddcdf>Как соткать ткань'
@@ -616,14 +625,14 @@ menus:
         - '<italic:false><gray>Выберите станок в нижнем ряду.'
         - '<italic:false><gray>Станки продаёт Макар на спавне.'
         - ''
-        - '<italic:false><gray>ПКМ по основанию с красителем'
-        - '<italic:false><gray>или осколком аметиста в руке.'
+        - '<italic:false><gray>ПКМ по основанию → выбор ткани.'
+        - '<italic:false><gray>Материалы держите в инвентаре.'
     recipe-loom-choice:
       material: LOOM
       name: '<italic:false><#f4cb83><machine>'
       lore:
         - '<italic:false><gray>Ш × Г × В  <white><size>'
-        - '<italic:false><gray>Попаданий  <white><hits>  <dark_gray>·  <gray>Ткань  <white>× <amount>'
+        - '<italic:false><gray><white><game>  <dark_gray>·  <gray>Ткань  <white>× <amount>'
         - ''
         - '<italic:false><#9ddcdf><action>'
     catalog-back:
