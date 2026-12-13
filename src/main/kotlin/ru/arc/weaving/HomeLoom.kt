@@ -37,14 +37,18 @@ import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.gui.ArcMenus
 import ru.arc.itemcatalog.FurnitureRecipe
+import ru.arc.itemcatalog.FurnitureRecipeBook
 import java.util.UUID
 
 /** Main-thread gameplay. ItemsAdder alone owns the real block, placement cost and native drops. */
 internal class HomeLoom(
     private val plugin: Plugin,
+    private val book: () -> FurnitureRecipeBook,
     private val recipes: () -> Map<String, FurnitureRecipe>,
 ) : Listener, AutoCloseable {
-    private class Session(val owner: UUID, val pattern: LoomPattern, val game: WorkshopMotion) {
+    private class Session(
+        val owner: UUID, val pattern: WorkshopPattern, val game: WorkshopMotion, val creative: Boolean,
+    ) {
         val type get() = game.type
         var shown: WorkshopPose? = null
         var marked: WorkshopTarget? = null
@@ -203,10 +207,29 @@ internal class HomeLoom(
         return true
     }
 
-    /** Browsing never reserves a machine. Each visit uses Core's single-use dialog callbacks. */
+    /** Browsing never reserves a machine. Revalidate the visit when the player starts work. */
     private fun browse(player: Player, base: Block, type: LoomType) {
         val opened = generation
-        fun valid(viewer: Player) = viewer === player && opened == generation && usable(viewer, base, type)
+        val sameSite = sites.visit(base)
+        fun valid(viewer: Player) = viewer === player && opened == generation && sameSite() && usable(viewer, base, type)
+        if (type == LoomType.ASSEMBLY) {
+            val creative = player.gameMode == GameMode.CREATIVE
+            var selected = false
+            book().openAssembly(player) { viewer, id, unit ->
+                if (selected || !valid(viewer)) return@openAssembly
+                selected = true
+                viewer.closeInventory()
+                // Inventory close listeners can modify the inventory, player, or station.
+                if (!valid(viewer)) return@openAssembly
+                if (creative != (viewer.gameMode == GameMode.CREATIVE)) {
+                    return@openAssembly viewer.hint("Режим изменился. Открой верстак заново")
+                }
+                val pattern = AssemblyPattern.create(id, unit, ::registered)
+                    ?: return@openAssembly viewer.hint("Чертёж пока недоступен")
+                startGame(viewer, base, type, pattern)
+            }
+            return
+        }
         fun detail(viewer: Player, pattern: LoomPattern) {
             if (!valid(viewer)) return
             val creative = viewer.gameMode == GameMode.CREATIVE
@@ -232,12 +255,13 @@ internal class HomeLoom(
         catalog()
     }
 
-    private fun startGame(player: Player, base: Block, type: LoomType, pattern: LoomPattern) {
+    private fun startGame(player: Player, base: Block, type: LoomType, pattern: WorkshopPattern) {
         val id = player.uniqueId
         if (base in sessions || sessions.values.any { it.owner == id }) return player.hint("Станок уже занят")
         val item = output(pattern) ?: return player.hint("Изделие пока недоступно")
         plan(player, pattern, item) ?: return
-        val session = Session(id, pattern, WorkshopMotion(type, plugin.server.currentTick))
+        val motion = WorkshopMotion(type, plugin.server.currentTick, assemblyId = (pattern as? AssemblyPattern)?.id)
+        val session = Session(id, pattern, motion, player.gameMode == GameMode.CREATIVE)
         sessions[base] = session
         render(player, base, session, forceHint = true)
         player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.6f, 0.9f)
@@ -266,15 +290,24 @@ internal class HomeLoom(
         render(player, base, session, forceHint = true)
     }
 
-    private fun LoomPattern.allowed(player: Player) = recipe.permission?.let(player::hasPermission) != false
+    private fun WorkshopPattern.allowed(player: Player) = recipe.permission?.let(player::hasPermission) != false
 
-    private fun output(pattern: LoomPattern) = CustomStack.getInstance(pattern.id)?.itemStack?.takeUnless { it.isEmpty }
+    private fun registered(id: String): ItemStack? =
+        CustomStack.getInstance(id)?.takeIf { it.namespacedID == id }?.itemStack?.takeUnless { it.isEmpty }
+
+    private fun output(pattern: WorkshopPattern) = registered(pattern.id)
+
+    private fun ItemStack.label(): Component = itemMeta?.let { meta ->
+        meta.displayName() ?: if (meta.hasItemName()) meta.itemName() else null
+    } ?: Component.translatable(type.translationKey())
 
     /** Recheck after the final move. The only inventory write in the whole production flow is here. */
     private fun finish(player: Player, base: Block, session: Session): Boolean {
         if (sessions[base] !== session || session.owner != player.uniqueId) return false
         val pattern = session.pattern
-        val storage = if (usable(player, base, session.type)) plan(player, pattern) else null
+        val result = output(pattern)
+        val sameMode = session.creative == (player.gameMode == GameMode.CREATIVE)
+        val storage = if (sameMode && usable(player, base, session.type)) plan(player, pattern, result) else null
         if (sessions[base] !== session) return false
         if (storage == null) {
             stop(base)
@@ -282,12 +315,17 @@ internal class HomeLoom(
         }
         session.paid = true
         player.inventory.storageContents = storage
-        player.hint("Готово  ·  ${pattern.product.label} × ${pattern.recipe.amount}", NamedTextColor.GREEN)
+        val label = when (pattern) {
+            is LoomPattern -> Component.text(pattern.product.label)
+            is AssemblyPattern -> checkNotNull(result).label()
+        }
+        player.sendActionBar(Component.text("Готово  ·  ", NamedTextColor.GREEN)
+            .append(label).append(Component.text(" × ${pattern.recipe.amount}")))
         player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
         return true
     }
 
-    private fun plan(player: Player, pattern: LoomPattern, item: ItemStack? = output(pattern)): Array<ItemStack?>? {
+    private fun plan(player: Player, pattern: WorkshopPattern, item: ItemStack?): Array<ItemStack?>? {
         if (!pattern.allowed(player) || recipes()[pattern.id] != pattern.unit || item == null) {
             player.hint("Рецепт недоступен")
             return null
@@ -295,8 +333,15 @@ internal class HomeLoom(
         val storage = player.inventory.storageContents
         when (val exchange = pattern.exchange(storage, item, creative = player.gameMode == GameMode.CREATIVE)) {
             is LoomPattern.Exchange.Ready -> return exchange.storage
-            LoomPattern.Exchange.Missing -> player.hint(pattern.requirements(storage).filter { it.missing > 0 }
-                .joinToString("  ·  ", prefix = "Не хватает  ·  ") { "${it.supply.label} × ${it.missing}" })
+            LoomPattern.Exchange.Missing -> {
+                var message: Component = Component.text("Не хватает", NamedTextColor.GOLD)
+                for (material in pattern.materials) {
+                    val missing = material.need - material.count(storage)
+                    if (missing > 0) message = message.append(Component.text("  ·  "))
+                        .append(material.sample.label()).append(Component.text(" × $missing"))
+                }
+                player.sendActionBar(message)
+            }
             LoomPattern.Exchange.Full -> player.hint("Освободи место в инвентаре")
         }
         return null

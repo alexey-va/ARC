@@ -16,6 +16,7 @@ import java.util.Locale
 
 internal object LoomShopDialogs {
     private const val WIDTH = 428
+    private const val CHOICE_WIDTH = 208
     private val linen = TextColor.color(0xffe6bc)
     private val thread = TextColor.color(0x92e4cb)
     private val gold = TextColor.color(0xffca62)
@@ -43,7 +44,7 @@ internal object LoomShopDialogs {
                     },
                     headers = listOf("Станок", "Размер", "Изделие", "Игра", "Цена").map { Component.text(it, gold) },
                     width = WIDTH,
-                    columnWeights = listOf(90, 48, 55, 72, 57),
+                    columnWeights = listOf(112, 44, 56, 67, 56),
                     skin = DialogTables.PanelSkin.COCOA,
                 ))
                 if (balance != null) add(PaperDialogBody(Component.text("Баланс  ", linen).append(money(balance)), WIDTH))
@@ -54,7 +55,7 @@ internal object LoomShopDialogs {
                     label = Component.text(type.label, linen).append(Component.text("  ›", gold)),
                     tooltip = Component.text("${type.title}  ·  ", linen).append(money(type.price.toLong()))
                         .appendNewline().append(Component.text(type.instruction, thread)),
-                    width = 208,
+                    width = if (type == LoomType.ASSEMBLY) CHOICE_WIDTH * 2 + 2 else CHOICE_WIDTH,
                     onClick = { choose(it.player, type) },
                 )
             },
@@ -83,11 +84,7 @@ internal object LoomShopDialogs {
                     .append(Component.text("золотым", gold))
                     .append(Component.text(" отмечен блок для установки. Нажми ПКМ сверху.")), WIDTH),
                 DialogTables.filledBody(
-                    rows = listOf(listOf(Component.text("ПКМ по основанию даже с пустой рукой", thread)
-                        .append(Component.text(if (type.isTextile) " → выбери цвет ткани." else " → проверь рецепт.", linen))
-                        .appendNewline().append(Component.text("Нажми «Начать», затем ПКМ по подсвеченным деталям станка.", linen))
-                        .appendNewline().append(Component.text(type.instruction, linen))
-                        .appendNewline().append(Component.text("В выживании сырьё спишется после победы. В креативе оно не нужно.", linen)))),
+                    rows = listOf(listOf(instructions(type))),
                     headers = null,
                     width = WIDTH,
                     columnWeights = listOf(1),
@@ -97,11 +94,31 @@ internal object LoomShopDialogs {
             buttons = listOf(PaperDialogButton(
                 id = PaperDialogActionId.of("loom_buy"),
                 label = Component.text("Купить за ", thread).append(money(type.price.toLong())),
-                tooltip = Component.text("Один станок в свободную ячейку инвентаря", linen),
+                tooltip = Component.text("Понадобится свободная ячейка в инвентаре", linen),
                 width = 200,
                 onClick = { buy(it.player) },
             )),
         )
+
+    private fun instructions(type: LoomType): Component {
+        if (type == LoomType.ASSEMBLY) {
+            return Component.text("Вся мебель из книги собирается здесь. Обычный верстак не подойдёт.", gold)
+                .appendNewline().append(Component.text("ПКМ по основанию", thread))
+                .append(Component.text(" откроет книгу. Наведи курсор на изделие.", linen))
+                .appendNewline().append(Component.text("В подсказке видно, какие материалы нужны и сколько не хватает.", linen))
+                .appendNewline().append(Component.text("ЛКМ по изделию", thread))
+                .append(Component.text(" запустит сборку. Затем ", linen)).append(Component.text("ПКМ", thread))
+                .append(Component.text(" по подсвеченным деталям.", linen))
+                .appendNewline().append(Component.text("В конце мебель попадёт в инвентарь, а материалы спишутся.", linen))
+                .appendNewline().append(Component.text("Shift + ПКМ", thread))
+                .append(Component.text(" — отмена. В креативе материалы не нужны.", linen))
+        }
+        return Component.text("ПКМ по основанию даже с пустой рукой", thread)
+            .append(Component.text(if (type.isTextile) " → выбери цвет ткани." else " → проверь рецепт.", linen))
+            .appendNewline().append(Component.text("Начни работу, затем нажимай ПКМ по подсвеченным деталям станка.", linen))
+            .appendNewline().append(Component.text(type.instruction, linen))
+            .appendNewline().append(Component.text("В выживании сырьё спишется после победы. В креативе оно не нужно.", linen))
+    }
 
     private fun floorPlan(type: LoomType): Component {
         val plan = Component.text()

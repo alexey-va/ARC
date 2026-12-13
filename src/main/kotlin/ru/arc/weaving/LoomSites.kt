@@ -90,6 +90,12 @@ internal class LoomSites(
 
     operator fun contains(base: Block) = base in sites
     fun type(base: Block): LoomType? = sites[base]?.type
+
+    /** A recipe card from a removed station cannot operate its replacement at the same coordinates. */
+    fun visit(base: Block): () -> Boolean {
+        val site = sites[base]
+        return { site != null && sites[base] === site }
+    }
     fun occupied(block: Block) = byChunk[block.address()]?.any { block.x in it.x && block.z in it.z && block.y in it.y } == true
 
     private fun overlaps(site: Site) = site.chunks.any { byChunk[it]?.any(site::overlaps) == true }
@@ -296,6 +302,7 @@ internal class LoomSites(
             LoomType.JACQUARD to (3 shl 30),
             LoomType.CARPENTER to (1 shl 29),
             LoomType.PRESS to ((1 shl 29) or (1 shl 30)),
+            LoomType.ASSEMBLY to ((1 shl 29) or (2 shl 30)),
         )
         private val typesByMask = typeMasks.entries.associate { (type, mask) -> mask to type }
         private val maxReach = typeMasks.keys.maxOf { maxOf(it.width / 2, it.depth - 1) }

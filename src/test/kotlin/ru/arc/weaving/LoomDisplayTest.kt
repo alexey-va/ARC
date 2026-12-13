@@ -28,6 +28,7 @@ class LoomDisplayTest : FunSpec({
             LoomType.JACQUARD -> 99
             LoomType.CARPENTER -> 49
             LoomType.PRESS -> 65
+            LoomType.ASSEMBLY -> 72
         }
 
         test("$type stays inside its footprint and display budget throughout a full game") {

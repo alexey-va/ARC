@@ -95,11 +95,13 @@ object ArcMenuSchema {
             requiredRegions = setOf(CATALOG_ITEMS),
         ),
         FURNITURE_BOOK to MenuContract(
-            requiredElements = elements("home", "garden", "fabric", "back", "previous", "page", "next"),
+            requiredElements = elements("home", "garden", "fabric", "back", "next"),
+            optionalElements = elements("previous", "page"),
             requiredRegions = setOf(CATALOG_ITEMS),
         ),
         FURNITURE_RECIPE to MenuContract(
-            requiredElements = elements("station", "result", "arrow", "back"),
+            requiredElements = elements("station", "result", "back"),
+            optionalElements = elements("arrow"),
             requiredRegions = setOf(RECIPE_GRID, RECIPE_LOOMS),
         ),
         GRAVE_CONTENTS to MenuContract(
@@ -236,7 +238,8 @@ object ArcMenuSchema {
         "recipe-home" to PaperMenuTextContract(values = setOf("count")),
         "recipe-garden" to PaperMenuTextContract(values = setOf("count")),
         "recipe-fabric" to PaperMenuTextContract(values = setOf("count")),
-        "recipe-next" to PaperMenuTextContract(),
+        "recipe-next" to PaperMenuTextContract(values = setOf("page", "pages")),
+        "recipe-return" to PaperMenuTextContract(),
         "recipe-previous" to PaperMenuTextContract(),
         "recipe-arrow" to PaperMenuTextContract(),
         "recipe-empty" to PaperMenuTextContract(),

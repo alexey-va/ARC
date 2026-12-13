@@ -30,9 +30,9 @@ class LoomVendorTest : FunSpec({
         val shop = LoomShopDialogs.catalog(150_000L) { _, _ -> }
         plain.serialize(shop.title) shouldBe "Станки Макара"
         shop.buttons.map { it.id.value } shouldBe listOf(
-            "loom_table", "loom_home", "loom_broad", "loom_jacquard", "loom_carpenter", "loom_press",
+            "loom_table", "loom_home", "loom_broad", "loom_jacquard", "loom_carpenter", "loom_press", "loom_assembly",
         )
-        LoomType.entries.map { it.price } shouldBe listOf(15_000, 25_000, 65_000, 125_000, 20_000, 30_000)
+        LoomType.entries.map { it.price } shouldBe listOf(15_000, 25_000, 65_000, 125_000, 20_000, 30_000, 25_000)
         val rows = plain.serialize(shop.body.first().text).lines().filter { it.contains("💰") }
         rows.size shouldBe LoomType.entries.size
         plain.serialize(shop.body.last().text) shouldContain "150 000💰"
@@ -50,11 +50,23 @@ class LoomVendorTest : FunSpec({
             plain.serialize(card.body.first().text) shouldContain type.gameTitle
             plain.serialize(card.body.first().text) shouldContain "${type.product} ×${type.batch}"
             val instructions = plain.serialize(card.body.last().text)
-            instructions shouldContain "ПКМ по основанию даже с пустой рукой"
-            instructions shouldContain "ПКМ по подсвеченным деталям станка"
-            instructions shouldContain type.instruction
-            instructions shouldContain "В выживании сырьё спишется после победы"
-            instructions shouldContain "В креативе оно не нужно"
+            if (type == LoomType.ASSEMBLY) {
+                plain.serialize(shop.buttons.last().label) shouldContain "Сборочный верстак"
+                instructions shouldContain "Обычный верстак не подойдёт"
+                instructions shouldContain "ПКМ по основанию откроет книгу. Наведи курсор на изделие"
+                instructions shouldContain "какие материалы нужны и сколько не хватает"
+                instructions shouldContain "ЛКМ по изделию запустит сборку. Затем ПКМ по подсвеченным деталям"
+                instructions.contains("«Начать") shouldBe false
+                instructions shouldContain "мебель попадёт в инвентарь, а материалы спишутся"
+                instructions shouldContain "Shift + ПКМ — отмена"
+                instructions shouldContain "В креативе материалы не нужны"
+            } else {
+                instructions shouldContain "ПКМ по основанию даже с пустой рукой"
+                instructions shouldContain "ПКМ по подсвеченным деталям станка"
+                instructions shouldContain type.instruction
+                instructions shouldContain "В выживании сырьё спишется после победы"
+                instructions shouldContain "В креативе оно не нужно"
+            }
             plain.serialize(card.body[1].text).lines() shouldBe List(type.depth) { List(type.width) { "■" }.joinToString(" ") }
             val squares = card.body[1].text.children().filter { plain.serialize(it) == "■" }
             squares.map { it.color()?.value() }.withIndex().filter { it.value == 0xffca62 }.map { it.index } shouldBe
@@ -104,6 +116,7 @@ class LoomVendorTest : FunSpec({
             )
             val materials = listOf(
                 Material.STRING, Material.PAPER, Material.BOOK, Material.DIAMOND, Material.OAK_PLANKS, Material.COPPER_INGOT,
+                Material.CRAFTING_TABLE,
             )
             var available = true
             var registered = true

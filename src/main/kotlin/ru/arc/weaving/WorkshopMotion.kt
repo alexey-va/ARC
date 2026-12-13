@@ -13,6 +13,9 @@ internal data class WorkshopPose(
     val feed: Float = 0f,
     val clamp: Float = 0f,
     val drop: Float = 0f,
+    val assembly: AssemblyPlan? = null,
+    val fitted: Int = 0,
+    val slide: Float = 0f,
 )
 
 /** Centers in LoomDisplayModel space. The bottom pegs sit just in front of the opaque IA anchor. */
@@ -33,7 +36,12 @@ internal object WorkshopParts {
 }
 
 /** The next operation is enabled only once the previous part has come to rest. */
-internal class WorkshopMotion(val type: LoomType, started: Int, random: kotlin.random.Random = kotlin.random.Random.Default) {
+internal class WorkshopMotion(
+    val type: LoomType, started: Int, random: kotlin.random.Random = kotlin.random.Random.Default,
+    assemblyId: String? = null,
+) {
+    private val assembly = if (type == LoomType.ASSEMBLY) AssemblyPlan(assemblyId) else null
+
     enum class Sound { THREAD, SHUTTLE, BEAT, PEDAL, PUNCH, TURN, CLAMP, PLANE, PRESS }
     private class Stroke(
         val part: WorkshopTarget, val hint: String, val sound: Sound, val ticks: Int,
@@ -113,6 +121,18 @@ internal class WorkshopMotion(val type: LoomType, started: Int, random: kotlin.r
                         WorkshopPose(progress = type.goal, clamp = 1f - t, feed = t - 1f)
                     })
                 }
+                LoomType.ASSEMBLY -> {
+                    val plan = checkNotNull(assembly)
+                    for ((i, step) in plan.steps.withIndex()) {
+                        add(Stroke(step.target, step.hint, Sound.PUNCH, 8) { t ->
+                            if (t == 1f) WorkshopPose(assembly = plan, fitted = i + 1)
+                            else WorkshopPose(assembly = plan, fitted = i, slide = t)
+                        })
+                    }
+                    add(Stroke(AssemblyBench.lock, "Затяни зажим справа", Sound.CLAMP, 12) { t ->
+                        WorkshopPose(assembly = plan, fitted = plan.steps.size, clamp = t, progress = if (t == 1f) 1 else 0)
+                    })
+                }
                 LoomType.PRESS -> for (i in 0 until 8) {
                     val down = i < 4
                     val side = if (i % 2 == 0) 1 else -1
@@ -134,7 +154,7 @@ internal class WorkshopMotion(val type: LoomType, started: Int, random: kotlin.r
     private var movingSince: Int? = null
     private var planing = false
     private val stroke get() = strokes.getOrNull(index)
-    var pose = WorkshopPose()
+    var pose = WorkshopPose(assembly = assembly)
         private set
     val finished get() = index == strokes.size
     val target get() = if (movingSince != null || planing) null else stroke?.part?.copy(step = serial)

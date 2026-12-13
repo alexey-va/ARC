@@ -105,7 +105,7 @@ class LoomPlacementTest : FunSpec({
                 val clock = TestTaskScheduler()
                 Tasks.withScheduler(clock) {
                     Mockito.mockConstruction(LoomDisplay::class.java).use { displays ->
-                        HomeLoom(plugin) { emptyMap() }.use { loom ->
+                        HomeLoom(plugin, { error("Not an assembly station") }) { emptyMap() }.use { loom ->
                             loom.start()
                             val model = displays.constructed().single()
                             place(base) shouldBe false

@@ -279,7 +279,7 @@ class HelpCenterConfig(private val config: Config) {
             "highlights-drawers-body" to "<#ffffff>Разложите вещи в два клика.",
             "highlights-drawers-label" to "<#f4d87a>Шкафы для хранения ›",
             "highlights-furniture-heading" to "<#ffb277>Мебель и ткани",
-            "highlights-furniture-body" to "<#ffffff>Освойте шесть станков.",
+            "highlights-furniture-body" to "<#ffffff>Освойте сборочный верстак.",
             "highlights-furniture-label" to "<#ffb277>Мебель и ткани ›",
             "highlights-crops-heading" to "<#9bd48d>Огород",
             "highlights-crops-body" to "<#ffffff>Вырастите томаты у дома.",

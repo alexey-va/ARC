@@ -8,7 +8,7 @@ class WorkshopMotionTest : FunSpec({
     test("all physical sequences require distinct operations, ignore replays and finish once across tick wrap") {
         val actions = mapOf(
             LoomType.TABLE to 7, LoomType.HOME to 10, LoomType.BROAD to 8, LoomType.JACQUARD to 10,
-            LoomType.CARPENTER to 5, LoomType.PRESS to 8,
+            LoomType.CARPENTER to 5, LoomType.PRESS to 8, LoomType.ASSEMBLY to 5,
         )
         for (type in LoomType.entries) {
             var now = Int.MAX_VALUE - 30

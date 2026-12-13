@@ -12,11 +12,11 @@ class LoomRangeTest : FunSpec({
     val id = "furnituresplus:amethystfabric"
     val unit = FurnitureRecipe(listOf("STRING", "AMETHYST_SHARD"), 1, null, LOOM_ID, listOf(24, 2))
 
-    test("four textiles keep their batch sizes and all six machines have distinct games") {
+    test("four textiles keep their batch sizes and all seven machines have distinct games") {
         LoomType.byId(null) shouldBe null
         LoomType.byId("other:table_loom") shouldBe null
         LoomType.textiles.map { it.batch } shouldBe listOf(1, 1, 2, 3)
-        LoomType.entries.map { it.gameTitle }.distinct().size shouldBe 6
+        LoomType.entries.map { it.gameTitle }.distinct().size shouldBe 7
         for (type in LoomType.entries) {
             LoomType.byId(type.id) shouldBe type
         }

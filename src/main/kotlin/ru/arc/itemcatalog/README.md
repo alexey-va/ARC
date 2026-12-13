@@ -10,12 +10,18 @@ is loading; backend case reward issuance continues to use the same catalogue.
 ## Furniture and weaving
 
 `/arc furniture recipes` is a read-only book even for catalog administrators.
-The configured home and garden namespaces select the recipes shown in each tab. The book reads the real crafting grids and ARC's `weaving` exchanges from
-ItemsAdder configs. Hidden items and results absent from the registry are omitted.
+The configured home and garden namespaces select the recipes shown in each tab.
+ARC reads `assembly.blueprints` and `weaving` from ItemsAdder configs. Keep furniture
+plans outside `recipes.crafting_table`, so neither the vanilla table nor the automated
+crafter can issue these results. Hidden items and missing components are omitted.
+The small book turns pages with left and right clicks. Hovering over a piece shows
+the materials. Only a visit to a physical assembly bench can start an order.
+Each click on the workpiece fits a part. Tightening the clamp completes the order.
+Creative players do not need supplies but still need room for the result.
 The furniture article in server highlights links to the same book.
 
 On Spawn, `furniture-recipes.vendor-npc` opens EconomyShopGUI's Furniture shop as
-the player. A separate `loom-vendor-npc` opens six workshop offers and their floor
+the player. A separate `loom-vendor-npc` opens seven workshop offers and their floor
 plans. The two IDs must be distinct when enabled. Each purchase rechecks the
 nearby vendor, empty inventory slot and ItemsAdder block before an ItemPayments
 debit. Ambiguous payments stay in `data/weaving/purchases` for manual review.
@@ -31,7 +37,7 @@ The dialog lists exact vanilla inputs, totals and deficits. No inputs are
 reserved while browsing or working. After Start, private spatial controls
 select parts of the public animated machine. Sneak-right-click on the base
 cancels the run. Only the final operation triggers a single inventory swap.
-The book and the six machines use `LoomType.forBatch` for eight fabrics,
+The book and the six component machines use `LoomType.forBatch` for eight fabrics,
 one wooden panel and one hinge. Each machine multiplies costs and output together. The book splits
 large counts into ordinary stacks, and switching models never grants an item.
 

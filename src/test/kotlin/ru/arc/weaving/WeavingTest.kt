@@ -63,7 +63,7 @@ class WeavingTest : FunSpec({
 
     test("creative makes each batch without supplies and keeps every existing ingredient") {
         MockBukkitTestRuntime.open().use {
-            for (machine in LoomType.entries) {
+            for (machine in LoomType.entries - LoomType.ASSEMBLY) {
                 val product = WorkshopProduct.entries.first { it.machine == machine.recipeMachine }
                 val recipeUnit = FurnitureRecipe(product.slots, 1, null, product.machine, listOf(24, 2))
                 val pattern = LoomPattern.available(mapOf(product.id to recipeUnit), machine).single()

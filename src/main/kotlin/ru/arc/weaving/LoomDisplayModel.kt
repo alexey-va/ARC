@@ -53,8 +53,10 @@ internal class LoomDisplayModel(val type: LoomType) {
     val frame = buildList {
         // ItemsAdder uses an opaque block. Its feet leave the culled top face of the floor exposed.
         add(LoomDisplayPart("plinth-base", DARK_OAK_PLANKS, 0f, .0125f, 0f, 1f, .025f, 1f))
-        add(LoomDisplayPart("plate", DARK_OAK_PLANKS, 0f, .605f, .308f, .43f, .177f, .09f))
-        add(LoomDisplayPart("pedal", GOLD_BLOCK, 0f, .605f, .382f, .22f, .105f, .09f))
+        if (type != LoomType.ASSEMBLY) {
+            add(LoomDisplayPart("plate", DARK_OAK_PLANKS, 0f, .605f, .308f, .43f, .177f, .09f))
+            add(LoomDisplayPart("pedal", GOLD_BLOCK, 0f, .605f, .382f, .22f, .105f, .09f))
+        }
         when (type) {
             LoomType.TABLE -> table()
             LoomType.HOME -> home()
@@ -62,6 +64,7 @@ internal class LoomDisplayModel(val type: LoomType) {
             LoomType.JACQUARD -> jacquard()
             LoomType.CARPENTER -> carpenter()
             LoomType.PRESS -> press()
+            LoomType.ASSEMBLY -> addAll(AssemblyBench.frame)
         }
     }
 
@@ -261,6 +264,7 @@ internal class LoomDisplayModel(val type: LoomType) {
             }
             LoomType.CARPENTER -> plane(p, color != null)
             LoomType.PRESS -> turn(p, color != null)
+            LoomType.ASSEMBLY -> addAll(AssemblyBench.moving(p, color))
         }
     }
 

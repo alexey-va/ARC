@@ -24,10 +24,10 @@ import ru.arc.paper.api.ArcBlockProtectionService
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class LoomSitesTest : FunSpec({
-    test("all six footprints rotate about the front centre and preserve the four original signed record formats") {
+    test("all seven footprints rotate about the front centre and preserve the six previous signed record formats") {
         MockBukkitTestRuntime.open().use { paper ->
             val world = WorldMock(Material.STONE, -64, 320, -32).also(paper.server::addWorld)
-            val types = listOf(LoomType.HOME, LoomType.TABLE, LoomType.BROAD, LoomType.JACQUARD, LoomType.CARPENTER, LoomType.PRESS)
+            val types = listOf(LoomType.HOME, LoomType.TABLE, LoomType.BROAD, LoomType.JACQUARD, LoomType.CARPENTER, LoomType.PRESS, LoomType.ASSEMBLY)
             for (height in listOf(world.minHeight + 4, -1, 0, 101)) {
                 val base = world.getBlockAt(-17, height, 31)
                 for ((i, face) in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST).withIndex()) {
@@ -62,7 +62,7 @@ class LoomSitesTest : FunSpec({
             val key = NamespacedKey(plugin, "home_looms")
             val data = chunk.persistentDataContainer
             val unknown = intArrayOf(
-                LoomSites.encode(bench, BlockFace.WEST, LoomType.BROAD) xor (1 shl 29),
+                LoomSites.encode(bench, BlockFace.WEST, LoomType.JACQUARD) xor (1 shl 29),
                 LoomSites.encode(press, BlockFace.NORTH, LoomType.JACQUARD) xor (1 shl 29),
             )
             unknown.forEach { LoomSites.entryType(it) shouldBe null }

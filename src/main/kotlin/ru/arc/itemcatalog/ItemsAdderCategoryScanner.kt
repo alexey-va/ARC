@@ -4,6 +4,7 @@ import org.bukkit.Material
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.InvalidConfigurationException
 import org.bukkit.configuration.file.YamlConfiguration
+import ru.arc.weaving.ASSEMBLY_ID
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -171,13 +172,14 @@ class ItemsAdderCategoryScanner(
 
     private fun readFurnitureRecipes(yaml: YamlConfiguration, namespace: String): Sequence<Pair<String, FurnitureRecipe>> =
         sequence {
-            for (recipe in yaml.sections("recipes.crafting_table")) {
+            // Only explicit ARC blueprints belong on the bench. Native recipes stay with ItemsAdder.
+            for (recipe in yaml.sections("assembly.blueprints")) {
                 val (item, amount) = furnitureResult(recipe, namespace) ?: continue
                 val slots = craftingSlots(recipe, namespace) ?: continue
                 val rawPermission = recipe.get("permission", "") as? String ?: continue
                 val permission = rawPermission.trim().takeIf(String::isNotEmpty)?.let { "ia.user.recipe.$it" }
                 if (permission != null && (permission.length > 160 || permission.any { !it.isLetterOrDigit() && it !in "._-*" })) continue
-                yield(item to FurnitureRecipe(slots, amount, permission))
+                yield(item to FurnitureRecipe(slots, amount, permission, ASSEMBLY_ID))
             }
             for (weaving in yaml.sections("weaving")) {
                 if (weaving.get("enabled", true) != true) continue

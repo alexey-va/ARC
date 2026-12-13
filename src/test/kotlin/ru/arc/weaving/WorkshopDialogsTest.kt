@@ -106,7 +106,7 @@ class WorkshopDialogsTest : FunSpec({
         MockBukkitTestRuntime.open().use {
             val empty = arrayOfNulls<ItemStack>(1)
             val output = ItemStack(Material.PAPER)
-            for (type in LoomType.entries) {
+            for (type in LoomType.entries - LoomType.ASSEMBLY) {
                 val pattern = LoomPattern.available(recipes, type).first()
                 fun preview(stock: Array<ItemStack?>, result: ItemStack?) =
                     WorkshopDialogs.recipe(type, pattern, stock, result, creative = true) {}

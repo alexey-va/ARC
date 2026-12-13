@@ -2,6 +2,7 @@ package ru.arc.weaving
 
 import ru.arc.itemcatalog.FurnitureRecipe
 
+internal const val ASSEMBLY_ID = "furnituresplus:assembly_bench"
 // The original ItemsAdder ID remains the shared source of the eight unit recipes.
 internal const val LOOM_ID = "furnituresplus:fabric_machine_plus"
 
@@ -29,14 +30,16 @@ internal enum class LoomType(
     CARPENTER("furnituresplus:cutting_bench", "Столярный станок", 3, 2, 2, 3, 1, 20_000,
         "Строгание", "Зажми доску и веди рубанок вдоль неё прицелом.", "Щит"),
     PRESS("furnituresplus:screw_press", "Винтовой пресс", 3, 2, 3, 2, 1, 30_000,
-        "Штамповка", "Крути маховик за рукоять. Опусти плиту и подними её обратно.", "Петля");
+        "Штамповка", "Крути маховик за рукоять. Опусти плиту и подними её обратно.", "Петля"),
+    ASSEMBLY(ASSEMBLY_ID, "Сборочный верстак", 3, 2, 3, 1, 1, 25_000,
+        "Сборка", "Выбери мебель в книге и закрепи детали по подсветке.", "Мебель");
 
-    val isTextile get() = this != CARPENTER && this != PRESS
+    val isTextile get() = this != CARPENTER && this != PRESS && this != ASSEMBLY
     val recipeMachine get() = if (isTextile) LOOM_ID else id
 
     /** Both the book and the actual exchange count whole batches, even across stacks. */
     fun forBatch(unit: FurnitureRecipe): FurnitureRecipe? {
-        if (unit.machine != recipeMachine || unit.amount !in 1..(64 / batch) ||
+        if (this == ASSEMBLY || unit.machine != recipeMachine || unit.amount !in 1..(64 / batch) ||
             unit.costs.size != 2 || unit.costs.any { it !in 1..64 }
         ) return null
         return unit.copy(amount = unit.amount * batch, costs = unit.costs.map { it * batch })

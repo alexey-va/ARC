@@ -103,7 +103,9 @@ class ItemsCatalogGuiController(
                 requestedPage = page,
                 back = { openBack(player, backTarget) },
                 reopen = { nextPage -> openCategory(player, categoryId, nextPage, backTarget) },
-                render = { itemId, _ -> previewItem(player, itemId, snapshot, fallbackAction) },
+                render = { itemId, currentPage ->
+                    previewItem(player, itemId, snapshot, fallbackAction) { openCategory(player, categoryId, currentPage, backTarget) }
+                },
         )
     }
 
@@ -121,7 +123,9 @@ class ItemsCatalogGuiController(
                 requestedPage = page,
                 back = { openRoot(player, rootPage) },
                 reopen = { nextPage -> openAll(player, nextPage, rootPage) },
-                render = { itemId, _ -> previewItem(player, itemId, snapshot, null) },
+                render = { itemId, currentPage ->
+                    previewItem(player, itemId, snapshot, null) { openAll(player, currentPage, rootPage) }
+                },
         )
     }
 
@@ -203,7 +207,10 @@ class ItemsCatalogGuiController(
         namespacedId: String,
         snapshot: ItemsCatalogSnapshot,
         fallbackAction: CatalogClickAction?,
+        back: () -> Unit,
     ): PaperMenuEntry {
+        val pattern = snapshot.furnitureRecipes[namespacedId]
+        val inBook = pattern != null && pattern.permission?.let(player::hasPermission) != false
         val liveStack = safeItemStack(namespacedId)
         val stack = liveStack ?: unavailableItem(namespacedId)
         stack.amount = 1
@@ -213,7 +220,7 @@ class ItemsCatalogGuiController(
             } else {
                 catalogItemClick(
                     canGive = player.hasPermission(settings.givePermission),
-                    hasRecipe = settings.recipeClicksEnabled && namespacedId in snapshot.recipeResultItemIds,
+                    hasRecipe = settings.recipeClicksEnabled && (inBook || namespacedId in snapshot.recipeResultItemIds),
                     fallback = fallbackAction,
                 )
             }
@@ -233,7 +240,12 @@ class ItemsCatalogGuiController(
                 repeats = mapOf("original" to original.map { mapOf("line" to it) }),
             ),
         )
-        return clickable(applyPresentation(stack, rendered)) { handleItemClick(player, namespacedId, click) }
+        return clickable(applyPresentation(stack, rendered)) {
+            if (click == CatalogItemClick.Recipe && inBook && active.get()) {
+                FurnitureRecipeBook(settings, service::currentSnapshot, service.gateway::itemStack, back)
+                    .openRecipe(player, namespacedId)
+            } else handleItemClick(player, namespacedId, click)
+        }
     }
 
     private fun handleItemClick(

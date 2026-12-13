@@ -176,7 +176,7 @@ class ItemsAdderCategoryScannerTest : StringSpec({
         }
     }
 
-    "reads furniture crafting grids for selected namespaces within their own limit" {
+    "only explicit assembly plans enter the book and native recipes remain separate" {
         val root = Files.createTempDirectory("arc-items-catalog-furniture")
         try {
             Files.writeString(
@@ -185,6 +185,12 @@ class ItemsAdderCategoryScannerTest : StringSpec({
                 info: {namespace: pack}
                 recipes:
                   crafting_table:
+                    unrelated:
+                      ingredients: {A: STICK}
+                      pattern: ['AAA']
+                      result: {item: native_table}
+                assembly:
+                  blueprints:
                     chair:
                       permission: pack.craft
                       ingredients: {W: pack:fabric, P: 'minecraft:oak_planks', S: string}
@@ -222,13 +228,14 @@ class ItemsAdderCategoryScannerTest : StringSpec({
             val result = scanner.scan(root, setOf("pack"))
             scanner.scan(root).furnitureRecipes shouldBe emptyMap()
             result.issues shouldBe emptyList()
-            result.recipeResultItemIds shouldBe setOf("pack:chair", "pack:invalid_pattern", "pack:table", "other:table")
+            result.recipeResultItemIds shouldBe setOf("pack:native_table", "other:table")
             result.furnitureRecipes.keys shouldBe setOf("pack:chair", "pack:table")
             val chair =
                 FurnitureRecipe(
                     slots = listOf("pack:fabric", null, null, null, "OAK_PLANKS", null, "STRING", null, "STRING"),
                     amount = 2,
                     permission = "ia.user.recipe.pack.craft",
+                    machine = "furnituresplus:assembly_bench",
                 )
             result.furnitureRecipes["pack:chair"] shouldBe chair
 

@@ -259,7 +259,11 @@ object ItemsCatalogModule : PluginModule {
         controller = ItemsCatalogGuiController(loaded, activeService)
         activeService.start()
         if (loaded.homeLoom && loaded.furnitureNamespaces.isNotEmpty()) {
-            homeLoom = HomeLoom(ARC.instance) { activeService.currentSnapshot()?.furnitureRecipes.orEmpty() }
+            homeLoom = HomeLoom(
+                ARC.instance,
+                book = { FurnitureRecipeBook(loaded, activeService::currentSnapshot, gateway::itemStack) },
+                recipes = { activeService.currentSnapshot()?.furnitureRecipes.orEmpty() },
+            )
             homeLoom?.start()
         }
         if (loaded.furnitureVendor > 0 && Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
