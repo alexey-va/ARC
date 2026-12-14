@@ -20,6 +20,8 @@ internal enum class BackpackDesign(val id: String, val item: String, val label: 
     GOTHIC("gothic", "halloween23:undertaker_backpack", "Готический"),
     LEATHER("leather", "arc:leather_rucksack", "Кожаный"),
     HIKER("hiker", "arc:hiker_backpack", "Походный"),
+    EXPRESS("express", "arc:express_backpack", "Курьер"),
+    PIZZA("pizza", "arc:pizza_backpack", "Доставка пиццы"),
 }
 
 internal enum class BackpackTier(val label: String, val size: Int, val leather: Int, val iron: Int) {

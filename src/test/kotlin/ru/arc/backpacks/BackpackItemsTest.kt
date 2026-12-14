@@ -68,13 +68,14 @@ class BackpackItemsTest {
         MockBukkitTestRuntime.open().use { paper ->
             val inventory = paper.addPlayer("TravelGear").inventory
             val ids = mapOf(BackpackDesign.BEAR to "bear_set:backpack", BackpackDesign.LEATHER to "arc:leather_rucksack",
-                BackpackDesign.HIKER to "arc:hiker_backpack")
+                BackpackDesign.HIKER to "arc:hiker_backpack", BackpackDesign.EXPRESS to "arc:express_backpack",
+                BackpackDesign.PIZZA to "arc:pizza_backpack")
             val items = BackpackItems { id -> if (id in ids.values) ItemStack(Material.PAPER) else null }
             inventory.heldItemSlot = 0
             for (tier in BackpackTier.entries) {
                 val start = BackpackKind(BackpackDesign.BEAR, tier)
                 inventory.setItem(0, checkNotNull(items.create(start)))
-                for (skin in listOf(BackpackDesign.LEATHER, BackpackDesign.HIKER, BackpackDesign.BEAR)) {
+                for (skin in ids.keys.drop(1) + BackpackDesign.BEAR) {
                     skin.item shouldBe ids.getValue(skin)
                     items.redesignHeld(inventory, 0, inventory.itemInMainHand.clone(), skin) shouldBe true
                     items.kind(inventory.itemInMainHand) shouldBe start.copy(design = skin)

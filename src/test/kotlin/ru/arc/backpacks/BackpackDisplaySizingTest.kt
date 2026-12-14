@@ -16,7 +16,8 @@ class BackpackDisplaySizingTest : FunSpec({
     test("the placement hint clears the measured top of every model at every tier") {
         val tops = mapOf(BackpackDesign.BEAR to 0.916807384, BackpackDesign.CAT to 0.934334375,
             BackpackDesign.PUMPKIN to 0.889687500, BackpackDesign.GOTHIC to 0.913667996,
-            BackpackDesign.LEATHER to .7109375, BackpackDesign.HIKER to .76904296875)
+            BackpackDesign.LEATHER to .7109375, BackpackDesign.HIKER to .76904296875,
+            BackpackDesign.EXPRESS to .7109375, BackpackDesign.PIZZA to .7109375)
         tops.keys shouldBe BackpackDesign.entries.toSet()
         for ((design, top) in tops) for (tier in BackpackTier.entries) {
             val clearance = BackpackKind(design, tier).groundHintY - top * tier.displayScale
@@ -45,7 +46,8 @@ class BackpackDisplaySizingTest : FunSpec({
     test("each headpiece rests on its own base through turns, pitch, scale and crouching") {
         val scales = mapOf(BackpackDesign.BEAR to .47f, BackpackDesign.CAT to .49f,
             BackpackDesign.PUMPKIN to .485f, BackpackDesign.GOTHIC to .64f,
-            BackpackDesign.LEATHER to .64f, BackpackDesign.HIKER to .60f)
+            BackpackDesign.LEATHER to .64f, BackpackDesign.HIKER to .60f,
+            BackpackDesign.EXPRESS to .56f, BackpackDesign.PIZZA to .56f)
         for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
             for (scale in listOf(.75f, 1f, 1.4f)) {
                 val pose = WornPose(tier, 70f, 35f, (if (crouch) 1.5f else 1.8f) * scale, scale, crouch)
@@ -94,6 +96,19 @@ class BackpackDisplaySizingTest : FunSpec({
             (hiker.eyelet.distance(Vector3f(0f, 2.5f, 6.5f).mul(scale)) < .00001f) shouldBe true
             (abs(leather.height - 7.4375 * scale) < .00001) shouldBe true
             (abs(hiker.height - 7.0 * scale) < .00001) shouldBe true
+        }
+    }
+
+    test("courier straps touch the torso and flat boxes tow from the top handle") {
+        for (design in listOf(BackpackDesign.EXPRESS, BackpackDesign.PIZZA)) for (tier in BackpackTier.entries) {
+            val kind = BackpackKind(design, tier)
+            val pose = WornPose(tier, 0f, 0f, 1.8f, 1f, false)
+            val back = kind.wearTransform(BackpackPosition.BACK, pose)
+            val scale = back.scale.x / 16f
+            (abs(back.translation.z + 6.25f * scale + .119f) < .00001f) shouldBe true
+            val trail = kind.trailPose(0f)
+            (trail.eyelet.distance(Vector3f(0f, 5f, 6.25f).mul(scale)) < .00001f) shouldBe true
+            (abs(trail.height - 10.0 * scale) < .00001) shouldBe true
         }
     }
 

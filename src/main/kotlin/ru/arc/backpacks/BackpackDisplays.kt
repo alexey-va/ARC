@@ -472,11 +472,11 @@ private val GOTHIC_FIT = BackpackFit(
     Mounts(Mount(1.0738842f, -0.3939974f), Mount(0.9538842f, -0.4819824f), Mount(1.2205035f, 0.526817f, -0.5f)),
 )
 
-// Both packs have the same strap depth. Keep the strap against the torso and the top at shoulder level.
-private fun travelMounts(tier: BackpackTier, top: Float): Mounts {
+// Keep the strap against the torso and the top at shoulder level.
+private fun travelMounts(tier: BackpackTier, top: Float, strapDepth: Float = 4.25f): Mounts {
     val size = TRAVEL_SCALE * tier.displayScale / 16f
     val y = STANDING_SHOULDER - top * size
-    val z = .119f + 4.25f * size
+    val z = .119f + strapDepth * size
     val back = Mount(y, -z)
     return Mounts(back, back, Mount(y, z))
 }
@@ -498,6 +498,13 @@ private val HIKER_FIT = BackpackFit(
     *BackpackTier.entries.map { travelMounts(it, 7.0625f) }.toTypedArray(),
 )
 
+// Both insulated boxes share the same shell and carry handle.
+private val COURIER_FIT = BackpackFit(
+    TRAVEL_SCALE, 0f, .40625 * TRAVEL_SCALE, .488141 * TRAVEL_SCALE, .8125 * TRAVEL_SCALE,
+    TrailMount(.40234375, .40625, .625, .3125f, .390625f).scaled(TRAVEL_SCALE), .56f,
+    *BackpackTier.entries.map { travelMounts(it, 6.5f, strapDepth = 6.25f) }.toTypedArray(),
+)
+
 private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.BEAR -> BEAR_FIT
     BackpackDesign.CAT -> CAT_FIT
@@ -505,6 +512,7 @@ private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.GOTHIC -> GOTHIC_FIT
     BackpackDesign.LEATHER -> LEATHER_FIT
     BackpackDesign.HIKER -> HIKER_FIT
+    BackpackDesign.EXPRESS, BackpackDesign.PIZZA -> COURIER_FIT
 }
 
 internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.displayScale + 0.14
