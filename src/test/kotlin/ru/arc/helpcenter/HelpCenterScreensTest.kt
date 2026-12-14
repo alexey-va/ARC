@@ -98,6 +98,7 @@ class HelpCenterScreensTest {
             it.setPermission("huskhomes.command.edithome.privacy", true)
         }
         gateway = mockk()
+        every { gateway.canOpenGardenBook(player) } returns false
         every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
         every { gateway.canOpenSlimefunMenu() } returns false
@@ -269,6 +270,7 @@ class HelpCenterScreensTest {
         click("highlights")
         screens["highlights-survival"] = screen
         every { gateway.context(player) } returns home
+        every { gateway.canOpenGardenBook(player) } returns true
         for (topic in listOf("crops", "fishing")) {
             click("guide_$topic")
             screens["highlights-$topic-survival"] = screen
@@ -1174,7 +1176,9 @@ class HelpCenterScreensTest {
         click("highlights")
         click("guide_crops")
         screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "guide_page_rtp", "guide_mateo_orders")
-        listOf("семена томата", "лейк", "ПКМ пустой рукой", "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
+        assertFalse(body().contains("/огород") || body().contains("/garden"))
+        listOf("семена томата", "лейк", "Клубника, голубика и вишня", "Садовой книге", "ПКМ пустой рукой",
+            "удалит растение", "ПКМ кисточкой", "ПКМ секатором", "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
             .forEach { body() shouldContain it }
         click("guide_page_rtp")
         click("rtp_biomes")
@@ -1199,12 +1203,13 @@ class HelpCenterScreensTest {
         click("guide_mateo_orders")
         executed.last() shouldBe "arc contracts open food_orders"
 
+        every { gateway.canOpenGardenBook(player) } returns true
         for (world in listOf("vanilla", "survival")) {
             every { gateway.context(player) } returns home.copy(world = world)
             open(HelpCenterPage.FEATURES)
             click("category_activities")
             click("guide_crops")
-            screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "command_spawn", "guide_mateo_orders")
+            screen.buttons.map { it.id.value } shouldBe listOf("guide_garden_book", "guide_farming_shop", "command_spawn", "guide_mateo_orders")
             click("back")
             click("guide_fishing")
             screen.buttons.first().id.value shouldBe "command_spawn"
@@ -1214,11 +1219,40 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `garden book opens directly from highlights and a stale shortcut refreshes the article`() {
+        every { gateway.canOpenGardenBook(player) } returns true
+        open(HelpCenterPage.ROOT)
+        click("highlights")
+        click("guide_crops")
+        val book = screen.buttons.first()
+        book.id.value shouldBe "guide_garden_book"
+        plain(book.label) shouldBe "Садовая книга ›"
+        plain(book.tooltip) shouldContain "/огород"
+        plain(book.tooltip) shouldContain "/garden"
+        book.closeDialogBeforeAction shouldBe false
+        click("guide_garden_book")
+        executed shouldBe listOf("garden")
+        dialogCloses shouldBe 0
+
+        open(HelpCenterPage.HIGHLIGHTS)
+        click("guide_crops")
+        every { gateway.canOpenGardenBook(player) } returns false
+        click("guide_garden_book")
+        executed shouldBe listOf("garden")
+        screen.id shouldBe "help.guide.crops"
+        screen.buttons.none { it.id.value == "guide_garden_book" } shouldBe true
+        click("back")
+        screen.id shouldBe "help.highlights"
+    }
+
+    @Test
     fun `harvest search and trade links stay readable if providers disappear`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("HarvestSearch"), ai = false)
         for ((query, topic) in listOf("рыбалка" to "fishing", "куда продать рыбу" to "fishing", "поклёвка" to "fishing",
-            "огород" to "crops", "семена томата" to "crops", "лейка" to "crops", "урожай с грядок" to "crops")) {
+            "огород" to "crops", "семена томата" to "crops", "лейка" to "crops", "урожай с грядок" to "crops",
+            "садоводство" to "crops", "садовая книга" to "crops", "клубника" to "crops", "голубика" to "crops",
+            "вишня" to "crops", "кисточка для опыления" to "crops", "секатор" to "crops")) {
             controller.search(player, query)
             paper.performTicks(2)
             screen.buttons.first().id.value shouldBe "result_guide_$topic"

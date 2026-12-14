@@ -55,6 +55,8 @@ interface HelpCenterGateway {
 
     fun openBackpack(player: Player): Boolean
 
+    fun canOpenGardenBook(player: Player): Boolean
+
     fun canOpenFarmingShop(player: Player): Boolean
 
     fun canOpenFurnitureRecipes(): Boolean
@@ -250,6 +252,11 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         service.dungeonAction(player, "menu", emptyList())
         return true
     }
+
+    override fun canOpenGardenBook(player: Player): Boolean =
+        ARC.serverName == "survival" && Bukkit.getPluginCommand("garden")?.let { command ->
+            command.plugin.name == "ArcGarden" && command.plugin.isEnabled && command.testPermissionSilent(player)
+        } == true
 
     override fun canOpenFarmingShop(player: Player): Boolean =
         (ARC.serverName == "spawn" || ARC.serverName == "survival") &&

@@ -1,0 +1,12 @@
+name: ArcGarden
+version: '${version}'
+main: ru.arc.garden.ArcGardenPlugin
+api-version: '1.21'
+description: Садовая книга, многолетние растения и селекция
+depend: [ArcCore, CustomCrops, ItemsAdder]
+softdepend: [LuckPerms, ARC]
+commands:
+  garden:
+    description: Открыть Садовую книгу
+    aliases: [сад, огород]
+    usage: /garden

@@ -42,6 +42,35 @@ class HelpCenterFeatureAvailabilityTest {
     }
 
     @Test
+    fun `garden book requires the enabled local ArcGarden command on survival and respects its permission`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val gateway = BukkitHelpCenterGateway()
+            val player = paper.addPlayer("Gardener")
+            val plugin = paper.createSimplePlugin("ArcGarden")
+            val command = PluginCommand::class.java.getDeclaredConstructor(String::class.java, Plugin::class.java)
+                .apply { isAccessible = true }.newInstance("garden", plugin)
+            val previous = ARC.serverName
+            try {
+                ARC.serverName = "survival"
+                assertFalse(gateway.canOpenGardenBook(player))
+                paper.server.commandMap.register("arcgarden", command)
+                assertTrue(gateway.canOpenGardenBook(player))
+                ARC.serverName = "spawn"
+                assertFalse(gateway.canOpenGardenBook(player))
+                ARC.serverName = "survival"
+                command.permission = "test.garden"
+                assertFalse(gateway.canOpenGardenBook(player))
+                player.addAttachment(plugin, "test.garden", true)
+                assertTrue(gateway.canOpenGardenBook(player))
+                paper.server.pluginManager.disablePlugin(plugin)
+                assertFalse(gateway.canOpenGardenBook(player))
+            } finally {
+                ARC.serverName = previous
+            }
+        }
+    }
+
+    @Test
     fun `farming shortcut requires a local shop and access to its section`() {
         MockBukkitTestRuntime.open().use { paper ->
             val gateway = BukkitHelpCenterGateway()

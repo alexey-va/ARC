@@ -1,0 +1,72 @@
+plugins {
+    kotlin("jvm")
+    id("com.gradleup.shadow")
+}
+
+group = "ru.ruscrafting.arc"
+version = "0.1.0"
+base.archivesName.set("ArcGarden")
+java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
+kotlin { jvmToolchain(25) }
+
+repositories {
+    mavenCentral()
+    maven("https://repo.rus-crafting.ru/grocermc/") { content { includeGroup("ru.ruscrafting.arc") } }
+    maven("https://repo.momirealms.net/releases/") { content { includeGroup("net.momirealms") } }
+    maven("https://jitpack.io") { content { includeGroup("com.github.LoneDev6") } }
+    maven("https://repo.codemc.io/repository/maven-public/") { content { includeGroup("com.github.retrooper") } }
+    maven("https://repo.papermc.io/repository/maven-public/")
+}
+
+dependencies {
+    implementation(kotlin("stdlib"))
+    implementation("ru.ruscrafting.arc:arc-core:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core-logging:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core-paper:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core-menu:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core-paper-menu:2.7.93")
+    val crops = "net.momirealms:custom-crops:3.6.52"
+    compileOnly(crops) { isTransitive = false }
+    compileOnly(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
+    compileOnly(libs.net.luckperms.api)
+    compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
+    compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
+
+    testImplementation(crops) { isTransitive = false }
+    testImplementation(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
+    testImplementation(libs.net.luckperms.api)
+    testImplementation(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
+    testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
+    testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.93")
+    testImplementation("io.kotest:kotest-runner-junit5:6.0.7")
+    testImplementation("io.kotest:kotest-assertions-core:6.0.7")
+    testImplementation("io.mockk:mockk:1.14.7")
+    testImplementation(platform("org.junit:junit-bom:6.0.3"))
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    maxHeapSize = "1g"
+    jvmArgs("-XX:+EnableDynamicAgentLoading")
+}
+tasks.processResources {
+    inputs.property("version", project.version)
+    filesMatching("plugin.yml") { expand("version" to project.version) }
+}
+tasks.jar { archiveClassifier.set("plain") }
+tasks.shadowJar {
+    archiveClassifier.set("")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    mergeServiceFiles()
+    exclude("ru/arc/paper/api/**", "ru/arc/paper/runtime/PaperNativeCleanupServiceProvider*.class")
+    exclude("ru/arc/paper/packet/PaperVisualPacketRuntime*.class")
+    exclude("ru/arc/paper/display/PaperDisplayPassengerServiceProvider*.class")
+    exclude("ru/arc/paper/scene/PaperSceneObservationServiceProvider*.class")
+    exclude("ru/arc/paper/scene/PaperSceneEntityInfoServiceProvider*.class")
+    exclude("ru/arc/paper/redis/PaperRedisServiceProvider*", "ru/arc/paper/sql/PaperSqlServiceProvider*", "ru/arc/paper/metrics/PaperArcMetricsProvider*")
+    exclude("ru/arc/paper/redis/SharedPaperRedisService*", "ru/arc/paper/sql/SharedPaperSqlService*")
+}
+tasks.build { dependsOn(tasks.shadowJar) }
