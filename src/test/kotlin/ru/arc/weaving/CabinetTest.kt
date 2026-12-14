@@ -15,7 +15,7 @@ import java.util.UUID
 class CabinetTest : FunSpec({
     val xp = listOf(0, 4, 12, 24, 40, 60, 84, 112, 144, 180)
 
-    test("the nine native designs use a visible bench and its real supplies, not fake ItemsAdder output IDs") {
+    test("all native designs use a visible bench and its real supplies, not fake ItemsAdder output IDs") {
         val pattern = mapOf("furnituresplus:red_wooden_chair" to Cabinet.TEA.recipe)
         val visible = pattern.keys + WorkshopProduct.entries.map { it.id } + ASSEMBLY_ID
         fun catalog(ids: Set<String>) = filterFurnitureRecipes(pattern, ids.toList(), includeCabinets = true)
@@ -26,8 +26,9 @@ class CabinetTest : FunSpec({
         catalog(visible - WorkshopProduct.RED.id).keys shouldBe setOf(
             Cabinet.ARCHIVE.id, Cabinet.RELIQUARY.id, Cabinet.HERBALIST.id, Cabinet.GRAMOPHONE.id,
             Cabinet.LIBRARY.id, Cabinet.CLOCK.id, Cabinet.ORGAN.id,
-        )
-        Cabinet.entries.map { it.level }.sorted() shouldBe listOf(2, 5, 6, 7, 8, 8, 9, 9, 10)
+        ) + Cabinet.entries.filter { it.exhibit != null && WorkshopProduct.RED.id !in it.recipe.slots }.map { it.id }
+        Cabinet.entries.size shouldBe 49
+        Cabinet.entries.filter { it.exhibit == null }.map { it.level }.sorted() shouldBe listOf(2, 5, 6, 7, 8, 8, 9, 9, 10)
         for (c in Cabinet.entries) {
             val min = xp[c.level - 1]
             FurnitureSkill(min - 1).canAssemble(c.id, false) shouldBe false
@@ -83,7 +84,7 @@ class CabinetTest : FunSpec({
             miniature.all { it.key.startsWith("fit/7/") } shouldBe true
             placed.size shouldBe parts.size
             placed.map { it.key.substringAfterLast('/') }.toSet() shouldBe parts.map { it.key }.toSet()
-            plan.steps.size shouldBe if (design.height == 4) 8 else 6
+            plan.steps.size shouldBe if (design.exhibit == null && design.height == 4) 8 else 6
             val game = WorkshopMotion(LoomType.ASSEMBLY, 0, assemblyId = design.id)
             var tick = 0
             repeat(plan.steps.size) {

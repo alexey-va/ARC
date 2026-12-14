@@ -25,7 +25,8 @@ import java.nio.file.Files
 class CabinetCatalogTest : StringSpec({
     val supplies = WorkshopProduct.entries.map { it.id }.toSet() + ASSEMBLY_ID + "furnituresplus:chair"
     val blueprints = mapOf("furnituresplus:chair" to Cabinet.TEA.recipe)
-    val ids = Cabinet.entries.sortedBy { it.level }.map { it.id }
+    val ids = (Cabinet.entries.filter { it.exhibit == null }.sortedBy { it.level } +
+        Cabinet.entries.filter { it.exhibit != null }).map { it.id }
     val group = CatalogGroupDefinition("furniture", 10, "Мебель", emptyList(),
         listOf("*furniture*"), CatalogIconStyle("OAK_STAIRS"))
     fun plan(visible: Set<String> = supplies, enabled: Boolean = true, hidden: List<String> = emptyList()) =
@@ -88,8 +89,14 @@ class CabinetCatalogTest : StringSpec({
                 }
                 val index = ids.indexOf(Cabinet.THRONE.id)
                 category()
-                ids.indices.map { plain.serialize(slot(it).itemMeta.displayName()!!) } shouldBe
-                    ids.map { Cabinet.byId(it)!!.title }
+                val pages = ids.chunked(45)
+                pages.map { it.size } shouldBe listOf(45, 4)
+                for ((page, items) in pages.withIndex()) {
+                    if (page > 0) click(50)
+                    items.indices.map { plain.serialize(slot(it).itemMeta.displayName()!!) } shouldBe
+                        items.map { Cabinet.byId(it)!!.title }
+                }
+                click(48)
                 click(index)
                 slot(throneSlot()).itemMeta.hasEnchantmentGlintOverride() shouldBe true
                 player.inventory.isEmpty shouldBe true
@@ -100,11 +107,16 @@ class CabinetCatalogTest : StringSpec({
                 category()
                 for (type in listOf(ClickType.SHIFT_LEFT, ClickType.SHIFT_RIGHT, ClickType.MIDDLE)) click(index, type)
                 player.inventory.isEmpty shouldBe true
-                for (i in ids.indices) click(i)
-                val granted = player.inventory.storageContents.filterNotNull()
-                granted.map { Cabinet.from(it)?.id } shouldBe ids
-                granted.forEach { it shouldBe Cabinet.from(it)!!.item() }
-                player.inventory.clear()
+                for ((page, items) in pages.withIndex()) {
+                    if (page > 0) click(50)
+                    for (i in items.indices) {
+                        click(i)
+                        val granted = player.inventory.storageContents.filterNotNull().single()
+                        granted shouldBe Cabinet.byId(items[i])!!.item()
+                        player.inventory.clear()
+                    }
+                }
+                click(48)
                 permission.setPermission(settings.givePermission, false)
                 click(index)
                 player.inventory.isEmpty shouldBe true
@@ -126,12 +138,22 @@ class CabinetCatalogTest : StringSpec({
                 player.gameMode = GameMode.CREATIVE
                 snapshot = plan(hidden = listOf(Cabinet.THRONE.id))
                 bench()
-                val throne = throneSlot()
+                fun findThrone(): Int {
+                    repeat(2) {
+                        if ((0 until 54).any { Cabinet.from(player.openInventory.topInventory.getItem(it)) == Cabinet.THRONE }) {
+                            return throneSlot()
+                        }
+                        click(49)
+                    }
+                    error("Missing throne in paged furniture book")
+                }
+                val throne = findThrone()
                 slot(throne).itemMeta.lore()!!.map(plain::serialize).contains("ПКМ · Получить сразу") shouldBe false
                 click(throne, ClickType.RIGHT)
                 player.inventory.isEmpty shouldBe true
                 snapshot = plan()
                 bench()
+                findThrone() shouldBe throne
                 val lore = slot(throne).itemMeta.lore()!!.map(plain::serialize)
                 lore.contains("ПКМ · Получить сразу") shouldBe true
                 lore.none { " × " in it || "нужен ур." in it } shouldBe true
@@ -140,11 +162,13 @@ class CabinetCatalogTest : StringSpec({
                 player.inventory.isEmpty shouldBe true
                 player.gameMode = GameMode.CREATIVE
                 bench()
+                findThrone() shouldBe throne
                 permission.setPermission(settings.givePermission, false)
                 click(throne, ClickType.RIGHT)
                 player.inventory.isEmpty shouldBe true
                 permission.setPermission(settings.givePermission, true)
                 bench()
+                findThrone() shouldBe throne
                 click(throne, ClickType.RIGHT)
                 player.inventory.storageContents.filterNotNull().single() shouldBe Cabinet.THRONE.item()
                 started shouldBe 0

@@ -147,7 +147,7 @@ object ItemsCatalogPlanner {
         val plans = filterFurnitureRecipes(furnitureRecipes, normalizedRegistry, includeCabinets)
         // Keep native kits out of the ItemsAdder pattern matcher and /iarecipe index.
         val kits = Cabinet.entries.filter { it.id in plans && hiddenItemMatchers.none { hide -> hide(it.id) } }
-            .sortedBy { it.level }.map { it.id }
+            .sortedWith(compareBy<Cabinet> { it.number }.thenBy { it.level }).map { it.id }
         val workshop = "arc_workshop_furniture"
         val native = if (kits.isNotEmpty() && workshop !in hiddenCategoryIds) {
             CatalogCategory(workshop, "Авторская мебель", Cabinet.CLOCK.id.takeIf { it in kits } ?: kits.first(),

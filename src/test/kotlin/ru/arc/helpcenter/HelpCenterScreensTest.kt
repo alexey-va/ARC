@@ -1261,7 +1261,7 @@ class HelpCenterScreensTest {
         assertEquals("help.guide.furniture", screen.id)
         val article = body()
         listOf(
-            "На сборочном верстаке 180 чертежей", "В справке — только просмотр",
+            "На сборочном верстаке 220 чертежей", "В справке — только просмотр",
             "ПКМ по Макару в мастерской на спавне", "Ставьте, где можно строить",
             "Сплошной пол 3×2", "3 блока воздуха", "ПКМ сверху по центру ближнего ряда",
             "ПКМ по основанию → книга", "Наведите на изделие — увидите, чего не хватает",
@@ -1288,6 +1288,13 @@ class HelpCenterScreensTest {
         ).forEach { assertTrue(article.contains(it), it) }
         assertFalse(article.contains('<'))
         assertFalse(article.contains("с красителем или осколком в руке"))
+        click("guide_furniture_workshop")
+        assertEquals("help.guide.furniture-workshop", screen.id)
+        assertTrue(body().contains("Shift + ПКМ — личный ящик"))
+        assertTrue(body().contains("ПКМ по золоту покажет расход"))
+        assertFalse(body().contains('<'))
+        click("back")
+        assertEquals("help.guide.furniture", screen.id)
         assertEquals("Рецепты мебели ›", plain(screen.buttons.first().label))
         assertFalse(screen.buttons.first().closeDialogBeforeAction)
         click("guide_furniture_recipes")

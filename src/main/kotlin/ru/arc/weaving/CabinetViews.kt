@@ -25,7 +25,9 @@ internal class CabinetViews(
     private val plugin: Plugin,
     private val work: BudgetedTaskQueue,
     private val areas: CabinetAreas,
-    private val seated: (Block) -> Boolean,
+    private val seats: ThroneSeats,
+    access: ru.arc.protection.ContainerProtection,
+    buildable: (org.bukkit.entity.Player, List<Block>) -> Boolean,
     sit: (org.bukkit.entity.Player, Block) -> Unit,
     private val detached: (Block) -> Unit,
 ) : AutoCloseable {
@@ -35,7 +37,8 @@ internal class CabinetViews(
         PaperPacketDisplays(plugin, "cabinet-furniture", work)
     }
     private val blocks = mutableMapOf<Material, BlockData>()
-    private data class Pose(val design: Cabinet, val open: Boolean, val occupied: Boolean)
+    val exhibits = ExhibitRuntime(plugin, displays, blocks, seats, access, buildable)
+    private data class Pose(val design: Cabinet, val open: Boolean, val occupied: Boolean, val product: Boolean)
     private val parts = mutableMapOf<Pose, List<LoomDisplayPart>>()
     private val views = LinkedHashMap<Block, View>()
 
@@ -49,10 +52,11 @@ internal class CabinetViews(
         var showing: Pose? = null
 
         fun show(base: Block, pulled: Boolean) {
-            val pose = Pose(site.design, pulled, site.design == Cabinet.THRONE && seated(base))
+            val pose = Pose(site.design, pulled, site.design == Cabinet.THRONE && seats.hideFigure(base), site.product != null)
             if (showing == pose) return
             val pieces = parts.getOrPut(pose) {
-                val model = CabinetModel.parts(site.design, pulled, pose.occupied)
+                if (pose.product) return@getOrPut CabinetModel.productBase(site.design)
+                val model = CabinetModel.parts(site.design, pulled, pose.occupied, includeExhibit = false)
                 if (hands == null) model else model.filterNot { it.key.startsWith("clock-7-hand-") }
             }
             scene.apply(frame(base, pieces))
@@ -164,6 +168,7 @@ internal class CabinetViews(
             View(site)
         }
         view.show(base, barrel.inventory.viewers.isNotEmpty())
+        exhibits.attach(base, site)
     }
 
     /** Reconcile silent external edits in constant work, without sweeping every barrel in every chunk. */
@@ -189,6 +194,7 @@ internal class CabinetViews(
     }
 
     private fun remove(base: Block) {
+        exhibits.detach(base)
         regents.hide(base)
         areas.forget(base)
         clocks.remove(base)?.hands?.close()
@@ -197,6 +203,7 @@ internal class CabinetViews(
     }
 
     override fun close() {
+        exhibits.close()
         regents.close()
         clocks.clear()
         views.clear()

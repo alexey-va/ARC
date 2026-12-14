@@ -19,12 +19,12 @@ internal data class LoomDisplayPart(
     val key: String, val material: Material,
     val x: Float, val y: Float, val z: Float,
     val width: Float, val height: Float, val depth: Float,
-    val tilt: Float = 0f, val lit: Boolean = false, val ticks: Int = 0, val roll: Float = 0f,
+    val tilt: Float = 0f, val lit: Boolean = false, val ticks: Int = 0, val roll: Float = 0f, val yaw: Float = 0f,
 ) {
     fun transform(facing: BlockFace): Transformation {
         val yaw = Quaternionf().rotationY(atan2(facing.modX.toFloat(), facing.modZ.toFloat()))
         val center = yaw.transform(Vector3f(x, y, z))
-        val rotation = yaw.rotateX(tilt).rotateZ(roll)
+        val rotation = yaw.rotateY(this.yaw).rotateX(tilt).rotateZ(roll)
         val scale = Vector3f(width, height, depth)
         val corner = rotation.transform(Vector3f(scale).mul(-.5f)).add(center)
         return Transformation(corner, rotation, scale, Quaternionf())

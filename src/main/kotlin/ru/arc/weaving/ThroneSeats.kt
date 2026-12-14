@@ -29,7 +29,7 @@ internal class ThroneSeats(
 ) : AutoCloseable {
     private class Ride(val base: Block, val rider: Player, val carrier: ArmorStand)
 
-    private val rides = mutableMapOf<Block, Ride>()
+    private val rides = mutableSetOf<Ride>()
     private val leaving = mutableMapOf<Block, Player>()
     private val events = EventScope(BukkitEventBus(plugin))
     private val tasks = LifecycleTaskScope(initiallyActive = false)
@@ -40,7 +40,7 @@ internal class ThroneSeats(
         if (running) return
         tasks.activate()
         events.on<EntityMountEvent>(EventPriority.HIGHEST, ignoreCancelled = true) { event ->
-            if (rides.values.any { ride ->
+            if (rides.any { ride ->
                     event.mount == ride.rider || event.entity == ride.carrier ||
                         (event.mount == ride.carrier && event.entity != ride.rider)
                 }) event.isCancelled = true
@@ -54,8 +54,8 @@ internal class ThroneSeats(
         }
         events.on<EntityRemoveEvent>(EventPriority.MONITOR) { event ->
             if (event.entity is ArmorStand) {
-                val ride = rides.values.firstOrNull { it.carrier == event.entity } ?: return@on
-                rides.remove(ride.base)
+                val ride = rides.firstOrNull { it.carrier == event.entity } ?: return@on
+                rides.remove(ride)
                 changed(ride.base)
             }
         }
@@ -73,9 +73,18 @@ internal class ThroneSeats(
         // The marker's passenger attachment is its origin. At default scale Paper puts the
         // rider's feet 0.6 blocks below it and places the feet at the marker on native dismount.
         val seat = Location(world, base.x + 0.5 + facing.modX * .06, base.y + 1.07, base.z + 0.5 + facing.modZ * .06, yaw, 0f)
-        if (!clearFor(player, base, seat)) return false
+        return sitAt(player, base, seat)
+    }
 
-        val carrier = world.createEntity(seat, ArmorStand::class.java).apply {
+    /** Separate physical piano stools can be occupied at the same time. */
+    fun sitAt(player: Player, base: Block, seat: Location): Boolean {
+        if (!running || rideOf(player) != null || !canMount(player, base) || seat.world != base.world ||
+            !base.world.isChunkLoaded(seat.blockX shr 4, seat.blockZ shr 4) ||
+            rides.any { it.base == base && it.carrier.location.distanceSquared(seat) < .64 } ||
+            !clearFor(player, base, seat)
+        ) return false
+        val yaw = seat.yaw
+        val carrier = base.world.createEntity(seat, ArmorStand::class.java).apply {
             isMarker = true
             isVisible = false
             isPersistent = false
@@ -85,12 +94,12 @@ internal class ThroneSeats(
             setCanMove(false)
         }
         val ride = Ride(base, player, carrier)
-        rides[base] = ride
+        rides.add(ride)
         var mounted = false
         try {
             if (!carrier.spawnAt(seat) || !carrier.isValid || !carrier.isEmpty) return false
-            if (rides[base] !== ride || !canMount(player, base)) return false
-            if (!carrier.addPassenger(player) || player.vehicle != carrier || !carrier.isValid || rides[base] !== ride) return false
+            if (ride !in rides || !canMount(player, base)) return false
+            if (!carrier.addPassenger(player) || player.vehicle != carrier || !carrier.isValid || ride !in rides) return false
             player.setRotation(yaw, player.pitch)
             mounted = true
             leaving.remove(base)
@@ -98,7 +107,7 @@ internal class ThroneSeats(
             return true
         } finally {
             if (!mounted) {
-                rides.remove(base, ride)
+                rides.remove(ride)
                 discard(ride)
             }
         }
@@ -113,7 +122,9 @@ internal class ThroneSeats(
         val radius = 0.3 * scale
         // Keep the part of the rider below the cushion within the barrel's own footprint.
         if (radius > 0.5) return false
-        val standing = BoundingBox(seat.x - radius, base.y + 1.0, seat.z - radius,
+        val floor = if (seat.blockX == base.x && seat.blockZ == base.z) base.y + 1.0
+            else maxOf(base.y.toDouble(), seat.y - .6)
+        val standing = BoundingBox(seat.x - radius, floor, seat.z - radius,
             seat.x + radius, seat.y + 1.8 * scale, seat.z + radius)
         val upper = base.getRelative(BlockFace.UP)
         return upper.isEmpty && upper.getRelative(BlockFace.UP).isEmpty &&
@@ -121,23 +132,23 @@ internal class ThroneSeats(
             space.rayClear(player, player.eyeLocation.toVector(), seat.toVector())
     }
 
-    fun occupied(base: Block): Boolean = base in rides
+    fun occupied(base: Block): Boolean = rides.any { it.base == base }
 
     fun hideFigure(base: Block) = occupied(base) || base in leaving
 
     fun remove(base: Block) {
         leaving.remove(base)
-        rides[base]?.let { remove(it) }
+        rides.filter { it.base == base }.forEach { remove(it) }
     }
 
-    private fun rideOf(player: Player): Ride? = rides.values.firstOrNull { it.rider == player }
+    private fun rideOf(player: Player): Ride? = rides.firstOrNull { it.rider == player }
 
     private fun detach(player: Player) {
         rideOf(player)?.let { remove(it) }
     }
 
     private fun remove(ride: Ride, waitForExit: Boolean = false) {
-        if (!rides.remove(ride.base, ride)) return
+        if (!rides.remove(ride)) return
         discard(ride)
         if (!running) return
         // Native dismount leaves the player standing on the cushion. Do not draw the statue over them.
@@ -170,6 +181,6 @@ internal class ThroneSeats(
         events.unregisterAll()
         tasks.cancelAll()
         leaving.clear()
-        rides.values.toList().forEach { remove(it) }
+        rides.toList().forEach { remove(it) }
     }
 }

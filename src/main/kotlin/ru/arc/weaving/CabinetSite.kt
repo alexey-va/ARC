@@ -10,7 +10,9 @@ import ru.arc.paper.api.ArcBlockProtectionService
 import java.util.UUID
 
 /** Durable part lives on the actual container. Never serialize its contents or put its owner on the kit. */
-internal data class CabinetSite(val design: Cabinet, val owner: UUID, val facing: BlockFace) {
+internal data class CabinetSite(
+    val design: Cabinet, val owner: UUID, val facing: BlockFace, val product: ExhibitProduct? = null,
+) {
     fun area(base: Block): List<Block> = buildList {
         for (dy in 0 until design.height) for (side in -design.radius..design.radius) {
             add(base.getRelative(side * facing.modZ, dy, -side * facing.modX))
@@ -18,6 +20,7 @@ internal data class CabinetSite(val design: Cabinet, val owner: UUID, val facing
     }
 
     fun mark(barrel: Barrel) {
+        product?.mark(barrel.persistentDataContainer)
         barrel.persistentDataContainer.set(key, PersistentDataType.STRING, "${design.id}|${owner}|${facing.name}")
     }
 
@@ -30,7 +33,10 @@ internal data class CabinetSite(val design: Cabinet, val owner: UUID, val facing
         fun read(barrel: Barrel): CabinetSite? {
             val data = barrel.persistentDataContainer
             if (!data.has(key, PersistentDataType.STRING)) return null
-            return decode(data.get(key, PersistentDataType.STRING) ?: return null)
+            val site = decode(data.get(key, PersistentDataType.STRING) ?: return null) ?: return null
+            if (!ExhibitProduct.marked(data)) return site
+            if (!site.design.makesProducts) return null
+            return site.copy(product = ExhibitProduct.read(data) ?: return null)
         }
 
         internal fun decode(raw: String): CabinetSite? {

@@ -20,38 +20,43 @@ internal sealed interface WorkshopPattern {
 
     fun exchange(
         storage: Array<ItemStack?>, output: ItemStack, creative: Boolean = false, skill: FurnitureSkill = FurnitureSkill(),
-    ): LoomPattern.Exchange {
-        val next = storage.copyOf()
-        if (!creative) {
-            for (material in materials) {
-                var needed = material.need
-                // Empty small stacks first. The space they release can hold the finished item.
-                val slots = next.indices.filter { material.matches(next[it]) }.sortedBy { next[it]?.amount }
-                for (slot in slots) {
-                    val item = checkNotNull(next[slot])
-                    val take = minOf(needed, item.amount)
-                    next[slot] = if (item.amount == take) null else item.clone().apply { amount -= take }
-                    needed -= take
-                    if (needed == 0) break
-                }
-                if (needed > 0) return LoomPattern.Exchange.Missing
+    ): LoomPattern.Exchange = exchangeWorkshop(storage, output, materials, quantity(skill), creative)
+}
+
+/** Plan withdrawal and delivery against one snapshot. The caller publishes only a complete exchange. */
+internal fun exchangeWorkshop(
+    storage: Array<ItemStack?>, output: ItemStack, materials: List<WorkshopMaterial>, quantity: Int, creative: Boolean,
+): LoomPattern.Exchange {
+    val next = storage.copyOf()
+    if (!creative) {
+        for (material in materials) {
+            var needed = material.need
+            // Empty small stacks first. The space they release can hold the finished item.
+            val slots = next.indices.filter { material.matches(next[it]) }.sortedBy { next[it]?.amount }
+            for (slot in slots) {
+                val item = checkNotNull(next[slot])
+                val take = minOf(needed, item.amount)
+                next[slot] = if (item.amount == take) null else item.clone().apply { amount -= take }
+                needed -= take
+                if (needed == 0) break
             }
+            if (needed > 0) return LoomPattern.Exchange.Missing
         }
-        var remaining = quantity(skill)
-        for (stacking in listOf(true, false)) {
-            for ((slot, item) in next.withIndex()) {
-                val occupied = item != null && !item.isEmpty
-                if (occupied != stacking || occupied && !output.isSimilar(item)) continue
-                val count = if (occupied) checkNotNull(item).amount else 0
-                val add = minOf(remaining, output.maxStackSize - count)
-                if (add <= 0) continue
-                next[slot] = output.clone().apply { amount = count + add }
-                remaining -= add
-                if (remaining == 0) return LoomPattern.Exchange.Ready(next)
-            }
-        }
-        return LoomPattern.Exchange.Full
     }
+    var remaining = quantity
+    for (stacking in listOf(true, false)) {
+        for ((slot, item) in next.withIndex()) {
+            val occupied = item != null && !item.isEmpty
+            if (occupied != stacking || occupied && !output.isSimilar(item)) continue
+            val count = if (occupied) checkNotNull(item).amount else 0
+            val add = minOf(remaining, output.maxStackSize - count)
+            if (add <= 0) continue
+            next[slot] = output.clone().apply { amount = count + add }
+            remaining -= add
+            if (remaining == 0) return LoomPattern.Exchange.Ready(next)
+        }
+    }
+    return LoomPattern.Exchange.Full
 }
 
 /** Full stack identity matters. Paper, another fabric, and renamed vanilla items are not substitutes. */

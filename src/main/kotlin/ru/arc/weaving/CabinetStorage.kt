@@ -2,6 +2,7 @@ package ru.arc.weaving
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.block.Barrel
@@ -54,11 +55,13 @@ internal class CabinetStorage(
     private val tasks = LifecycleTaskScope()
     private val work = BudgetedTaskQueue(tasks)
     private val areas = CabinetAreas()
+    private data class Removal(val block: Block, val warning: String, val until: Long)
+    private val removals = mutableMapOf<java.util.UUID, Removal>()
     private val seats = ThroneSeats(plugin, ::seatChanged)
     private fun seatChanged(base: Block) = views.seatChanged(base)
     private val music = CabinetMusic(plugin, tasks)
     private val organ = CabinetOrgan(tasks)
-    private val views: CabinetViews = CabinetViews(plugin, work, areas, seats::hideFigure, ::clickRegent) { base ->
+    private val views: CabinetViews = CabinetViews(plugin, work, areas, seats, access, buildable, ::clickRegent) { base ->
         music.stop(base)
         organ.stop(base)
         seats.remove(base)
@@ -66,6 +69,8 @@ internal class CabinetStorage(
 
     fun start() {
         seats.start()
+        views.exhibits.start()
+        tasks.runTimer(1, 1, views.exhibits::tick)
         plugin.server.servicesManager.register(ArcBlockProtectionService::class.java, areas, plugin, ServicePriority.Normal)
         plugin.server.pluginManager.registerEvents(this, plugin)
         plugin.server.worlds.forEach { world -> world.loadedChunks.forEach(views::discover) }
@@ -85,7 +90,13 @@ internal class CabinetStorage(
             return player.hint("Здесь стоит мебель")
         }
         val design = Cabinet.from(event.itemInHand) ?: return
-        val site = CabinetSite(design, player.uniqueId, player.facing.oppositeFace)
+        val data = event.itemInHand.persistentDataContainer
+        val product = ExhibitProduct.read(data)
+        if (ExhibitProduct.marked(data) && (product == null || !design.makesProducts)) {
+            event.isCancelled = true
+            return player.hint("Не удалось прочитать чертёж изделия")
+        }
+        val site = CabinetSite(design, player.uniqueId, player.facing.oppositeFace, product)
         val barrel = base.getState(false) as? Barrel
         val issue = when {
             barrel == null || barrel.lootTable != null || !barrel.inventory.isEmpty -> "Нужна пустая бочка"
@@ -109,13 +120,14 @@ internal class CabinetStorage(
         // getState(false) refers to the live tile in Paper's placement transaction. If a later
         // listener cancels, Paper discards that tile; next tick also removes the stale visual hint.
         site.mark(barrel)
-        barrel.customName(Component.text(design.title))
+        if (product == null) ExhibitSettings.copy(design, data, barrel.persistentDataContainer)
+        barrel.customName(Component.text(product?.title ?: design.title))
         views.remember(base, site)
         tasks.runLater(1) {
             views.refresh(base)
             if (player.isOnline && base.world.isChunkLoaded(base.x shr 4, base.z shr 4) &&
                 base.cabinetBarrel()?.let(CabinetSite::read) == site
-            ) player.hint(when (design) {
+            ) player.hint(product?.title ?: design.prototype?.hint ?: when (design) {
                 Cabinet.GRAMOPHONE, Cabinet.ORGAN, Cabinet.LIBRARY, Cabinet.CLOCK ->
                     "ПКМ · Ящик   Shift + ПКМ пустой рукой · ${design.secondaryAction}"
                 Cabinet.THRONE -> "ПКМ по ящику · Открыть   По императору · Сесть"
@@ -126,11 +138,22 @@ internal class CabinetStorage(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun use(event: PlayerInteractEvent) {
-        if (event.action != Action.RIGHT_CLICK_BLOCK) return
+        val left = event.action == Action.LEFT_CLICK_BLOCK
+        if (!left && event.action != Action.RIGHT_CLICK_BLOCK) return
         val base = event.clickedBlock ?: return
         val barrel = base.cabinetBarrel() ?: return
         val player = event.player
         val site = CabinetSite.read(barrel)
+        if (site?.design?.exhibit != null) {
+            if (left && player.isSneaking && player.uniqueId == site.owner) return
+            event.isCancelled = true
+            if (event.hand == EquipmentSlot.HAND) {
+                views.refresh(base)
+                views.exhibits.use(base, player, left)
+            }
+            return
+        }
+        if (left) return
         if (site == null || !allowed(player, base, site)) {
             event.isCancelled = true
             if (event.hand == EquipmentSlot.HAND) player.hint("Это личное хранилище")
@@ -186,7 +209,7 @@ internal class CabinetStorage(
         val barrel = event.inventory.cabinet() ?: return
         val player = event.player as? Player
         val site = CabinetSite.read(barrel)
-        if (player == null || site == null || !allowed(player, barrel.block, site)) {
+        if (player == null || site == null || site.product != null || !allowed(player, barrel.block, site)) {
             event.isCancelled = true
             return
         }
@@ -203,7 +226,10 @@ internal class CabinetStorage(
     @EventHandler(priority = EventPriority.MONITOR)
     fun close(event: InventoryCloseEvent) {
         val base = event.inventory.cabinet()?.block ?: return
-        tasks.runLater(1) { views.refresh(base) }
+        tasks.runLater(1) {
+            views.refresh(base)
+            views.exhibits.inventory(base)
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -218,10 +244,22 @@ internal class CabinetStorage(
         val site = CabinetSite.read(barrel)
         val reason = when {
             site == null || !allowed(event.player, base, site) -> "Это личное хранилище"
-            seats.occupied(base) -> "Сначала встань с трона"
+            site.design.exhibit != null && !event.player.isSneaking -> "Чтобы снять, зажми Shift"
+            seats.occupied(base) -> if (site.design == Cabinet.THRONE) "Сначала встань с трона" else "Место ещё занято"
             barrel.inventory.viewers.isNotEmpty() -> "Сначала закрой ящик"
             barrel.lootTable != null || !barrel.inventory.isEmpty -> "Сначала забери вещи из ящика"
-            else -> return
+            else -> {
+                val warning = ExhibitSettings.resetWarning(site.design, barrel.persistentDataContainer,
+                    event.isDropItems && event.player.gameMode != GameMode.CREATIVE) ?: return
+                val id = event.player.uniqueId
+                val now = Bukkit.getCurrentTick().toLong()
+                val prior = removals.remove(id)
+                if (prior?.block == base && prior.warning == warning && now <= prior.until) return
+                val confirm = Removal(base, warning, now + 160)
+                removals[id] = confirm
+                tasks.runLater(161) { removals.remove(id, confirm) }
+                "$warning · Сломай ещё раз с Shift для подтверждения"
+            }
         }
         event.isCancelled = true
         event.player.hint(reason)
@@ -239,7 +277,11 @@ internal class CabinetStorage(
         val site = CabinetSite.read(barrel) ?: return
         // Replace the single native drop. Never generate an extra drop on a suppressed or cancelled break.
         val drop = event.items.firstOrNull { it.itemStack.type == Material.BARREL } ?: return
-        drop.itemStack = site.design.item()
+        val kit = site.design.item(site.product)
+        if (site.product == null && site.design.exhibit != null) {
+            kit.editMeta { ExhibitSettings.copy(site.design, barrel.persistentDataContainer, it.persistentDataContainer) }
+        }
+        drop.itemStack = kit
     }
 
     // A cabinet kit still has the barrel material. Never spend one as fuel or a vanilla ingredient.
@@ -315,6 +357,7 @@ internal class CabinetStorage(
         music.close()
         organ.close()
         views.close()
+        removals.clear()
         work.close()
         tasks.close()
     }

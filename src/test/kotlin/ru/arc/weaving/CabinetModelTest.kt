@@ -21,7 +21,8 @@ class CabinetModelTest : FunSpec({
                     before.ticks shouldBe 6
                     after shouldBe before.copy(z = before.z + .235f)
                 } else {
-                    if (!before.key.startsWith("clock-7-hand-")) before.ticks shouldBe 0
+                    if (!before.key.startsWith("clock-7-hand-") && !before.key.startsWith("exhibit-")) before.ticks shouldBe 0
+                    check(before.ticks in 0..59)
                     after shouldBe before
                 }
             }
@@ -54,23 +55,28 @@ class CabinetModelTest : FunSpec({
                 Cabinet.LIBRARY, Cabinet.ORGAN -> 164
                 Cabinet.CLOCK -> 136
                 Cabinet.ARCHIVE, Cabinet.RELIQUARY -> 50
+                else -> 182
             }
             check(closed.size <= budget)
             for (facing in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) {
                 for (p in closed + open) {
                     check(p.width > 0 && p.height > 0 && p.depth > 0)
                     val maxZ = when {
+                        p.key.contains("-light-") && kind == Cabinet.SUN_WINDOW -> 2.4f
+                        p.key.contains("-seat-") && kind == Cabinet.DUET -> 1.48f
+                        p.key.startsWith("exhibit-") -> .75f
                         p.key.startsWith("emperor-boot") -> 1.01f
                         p.key.startsWith("emperor-") -> .69f
                         p.ticks != 0 -> .877f
                         kind.radius == 2 -> .651f
                         else -> .642f
                     }
-                    val height = kind.height - .01f
+                    val height = kind.height - if (kind.exhibit == null) .01f else -.0001f
+                    val back = if (kind.exhibit != null) -.75f else if (kind.radius == 2) -.541f else -.529f
                     for (v in p.corners(facing)) {
                         val x = v.x * facing.modZ - v.z * facing.modX
                         val z = v.x * facing.modX + v.z * facing.modZ
-                        check(abs(x) <= kind.radius + .5061f && v.y in -.0001f..height && z in (if (kind.radius == 2) -.541f else -.529f)..maxZ) {
+                        check(abs(x) <= kind.radius + .5061f && v.y in -.0001f..height && z in back..maxZ) {
                             "$kind/${p.key} outside $facing footprint at $v"
                         }
                     }

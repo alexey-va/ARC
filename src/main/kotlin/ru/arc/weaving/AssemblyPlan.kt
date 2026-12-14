@@ -162,7 +162,7 @@ internal class AssemblyPlan(assemblyId: String?) {
                 "drawer" -> 2
                 "top", "inlay" -> 3
                 "shelf", "record", "runner", "saucer", "cup", "tea" -> 4
-                "library", "clock", "organ" -> piece.key.substringAfter('-').substringBefore('-').toInt()
+                "exhibit", "library", "clock", "organ" -> piece.key.substringAfter('-').substringBefore('-').toInt()
                 "emperor" -> 7
                 "eagle" -> 6
                 "throne" -> when (piece.key.substringAfter('-').trimEnd { it.isDigit() || it == '-' }) {
@@ -194,8 +194,10 @@ internal class AssemblyPlan(assemblyId: String?) {
                 Cabinet.CLOCK -> listOf("Поставь боковые опоры", "Подвесь маятник и гири", "Установи циферблат", "Закрепи светила и стрелки")
                 Cabinet.ORGAN -> listOf("Собери боковые башни", "Установи клавиши и педали", "Вставь боковые трубы", "Закрепи трубы и арку")
                 Cabinet.THRONE -> listOf("Закрепи подлокотники", "Установи спинку", "Закрепи аквилу", "Закрепи корону и мантию")
+                else -> checkNotNull(kind.exhibit).let { listOf(it.fit, it.finish) }
             }
-        val scale = when (kind.height) {
+        val scale = if (kind.exhibit != null) minOf(1.48f / kind.height, 2.1f / kind.exhibit.width)
+        else when (kind.height) {
             4 -> .36f
             3 -> .51f
             else -> .69f
