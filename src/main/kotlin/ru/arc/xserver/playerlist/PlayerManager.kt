@@ -15,6 +15,7 @@ object PlayerManager {
         val players: Map<UUID, PlayerData> = emptyMap(),
         val servers: Set<String> = emptySet(),
         val online: OnlineCounts = OnlineCounts(0, emptyMap()),
+        val payload: String? = null,
     )
 
     internal class OnlineCounts(private val players: Int, private val byServer: Map<String, Int>) {
@@ -25,6 +26,8 @@ object PlayerManager {
             return if (count == 0 && id.equals(localServerId, ignoreCase = true)) localOnline else count
         }
     }
+
+    private val snapshotType = object : TypeToken<List<PlayerData>>() {}.type
 
     @Volatile
     private var snapshot = Snapshot()
@@ -54,9 +57,10 @@ object PlayerManager {
     internal fun onlineCounts(): OnlineCounts = snapshot.online
 
     @JvmStatic
+    @Synchronized
     fun readMessage(json: String) {
-        val type = object : TypeToken<List<PlayerData>>() {}.type
-        val playerData: List<PlayerData>? = Common.gson.fromJson(json, type)
+        if (snapshot.payload == json) return
+        val playerData: List<PlayerData>? = Common.gson.fromJson(json, snapshotType)
         if (playerData == null) {
             error("Message {} cannot be parsed!", json)
             return
@@ -79,7 +83,7 @@ object PlayerManager {
             val server: String? = firstByName.getOrPut(name.lowercase()) { data }.server
             if (server != null) byServer.merge(server.lowercase(), 1, Int::plus)
         }
-        snapshot = Snapshot(newMap, newServers, OnlineCounts(names.size, byServer))
+        snapshot = Snapshot(newMap, newServers, OnlineCounts(names.size, byServer), json)
     }
 
     @JvmStatic

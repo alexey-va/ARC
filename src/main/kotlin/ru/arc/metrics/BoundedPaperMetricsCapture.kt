@@ -57,10 +57,12 @@ internal class BoundedPaperMetricsCapture(
         /** World-labelled series concatenate; global gauges keep one value; four additive totals sum. */
         internal fun combine(snapshots: List<List<MetricPoint>>): List<MetricPoint> {
             val result = linkedMapOf<Pair<String, Map<String, String>>, MetricPoint>()
-            snapshots.flatten().forEach { point ->
-                val key = point.name to point.tags
-                val previous = result[key]
-                result[key] = if (point.name in TOTALS && previous != null) point.copy(value = previous.value + point.value) else point
+            for (snapshot in snapshots) {
+                for (point in snapshot) {
+                    val key = point.name to point.tags
+                    val previous = if (point.name in TOTALS) result[key] else null
+                    result[key] = if (previous != null) point.copy(value = previous.value + point.value) else point
+                }
             }
             return result.values.toList()
         }

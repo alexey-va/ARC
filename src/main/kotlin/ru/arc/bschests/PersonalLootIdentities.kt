@@ -12,6 +12,7 @@ import ru.arc.repository.Storage
 import ru.arc.repository.redis.RedisStorage
 import ru.arc.redis.RedisOperations
 import ru.arc.util.Common
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,7 +39,11 @@ internal data class PersonalLootGroup(val members: List<UUID>, val players: Set<
  */
 internal class PersonalLootIdentities(private val storage: Storage<PersonalLootIdentity>) {
     val tasks = LifecycleTaskScope()
-    private val cache = ConcurrentHashMap<UUID, PersonalLootIdentity>()
+    // Only previews use this LRU. A miss hides the hint until readForPreview reconciles storage.
+    private val cache = object : LinkedHashMap<UUID, PersonalLootGroup>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<UUID, PersonalLootGroup>): Boolean =
+            size > MAX_CACHED_ALIASES
+    }
     private val pendingPlayers = ConcurrentHashMap.newKeySet<UUID>()
     // ponytail: one suspended operation lane; partition by resolved group only if contention warrants it.
     private val operations = Mutex()
@@ -85,12 +90,14 @@ internal class PersonalLootIdentities(private val storage: Storage<PersonalLootI
     }
 
     private fun cacheGroup(group: PersonalLootGroup) {
-        val members = group.members.map(UUID::toString)
-        val players = group.players.map(UUID::toString).sorted()
-        group.members.forEach { cache[it] = PersonalLootIdentity(it.toString(), members, players) }
+        val snapshot = PersonalLootGroup(
+            Collections.unmodifiableList(group.members.sortedBy(UUID::toString)),
+            Collections.unmodifiableSet(group.players.toCollection(linkedSetOf())),
+        )
+        synchronized(cache) { snapshot.members.forEach { cache[it] = snapshot } }
     }
 
-    fun cached(chestUuid: UUID): PersonalLootGroup? = cache[chestUuid]?.let { validate(it, chestUuid) }
+    fun cached(chestUuid: UUID): PersonalLootGroup? = synchronized(cache) { cache[chestUuid] }
 
     private fun validate(entry: PersonalLootIdentity, expected: UUID): PersonalLootGroup {
         require(entry.version == 1 && parsePersonalLootUuid(entry.chestUuid) == expected) { "Invalid personal loot identity record" }
@@ -102,6 +109,7 @@ internal class PersonalLootIdentities(private val storage: Storage<PersonalLootI
     }
 
     private companion object {
+        const val MAX_CACHED_ALIASES = 1024
         const val MAX_MEMBERS = 64
         const val MAX_PLAYERS = 4096
     }

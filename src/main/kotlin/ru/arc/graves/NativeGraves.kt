@@ -58,7 +58,8 @@ internal class NativeGraves(
 ) : Listener, AutoCloseable {
     private val tasks = LifecycleTaskScope(scheduler)
     private var repository: NativeGraveRepository? = null
-    private var records = mutableMapOf<UUID, NativeGraveRecord>()
+    private val records = mutableMapOf<UUID, NativeGraveRecord>()
+    private var pendingByOwner: Map<UUID, List<NativeGraveRecord>>? = null
     private var projection = emptyList<GraveView>()
     private var projectionDirty = true
     private val busy = mutableSetOf<UUID>()
@@ -68,6 +69,8 @@ internal class NativeGraves(
     private val freshSync = mutableSetOf<UUID>()
     private val watermarks = mutableMapOf<UUID, NativeGraveWatermark>()
     private val knownRevisions = mutableMapOf<UUID, Long>()
+    // Forced post-sync reads can overlap. Track only revisions changed during each read.
+    private val changesDuringReads = mutableListOf<MutableSet<UUID>>()
     private val lastSafe = mutableMapOf<UUID, Location>()
     private val conflicts = mutableSetOf<UUID>()
     private val completions = mutableSetOf<CompletableFuture<*>>()
@@ -107,8 +110,20 @@ internal class NativeGraves(
 
     fun find(id: UUID): NativeGraveRecord? = records[id]?.takeIf { it.phase == NativeGravePhase.ACTIVE && (it.expiresAt < 0 || it.expiresAt > System.currentTimeMillis()) }
     fun playerReady(player: UUID): Boolean = ready && player in synced && !blocked(player)
-    fun blocked(player: UUID): Boolean = player in preparing || player in busy || (player in syncCompleted && player !in synced) || records.values.any {
-        it.ownerId == player && it.operation?.inventoryScope == inventoryScope && it.phase in setOf(NativeGravePhase.PREPARED, NativeGravePhase.CLAIMING)
+    fun blocked(player: UUID): Boolean = player in preparing || player in busy ||
+        (player in syncCompleted && player !in synced) || pending(player).isNotEmpty()
+
+    private fun pending(player: UUID): List<NativeGraveRecord> {
+        val index = pendingByOwner ?: records.values.asSequence()
+            .filter { it.operation?.inventoryScope == inventoryScope &&
+                (it.phase == NativeGravePhase.PREPARED || it.phase == NativeGravePhase.CLAIMING) }
+            .groupBy { it.ownerId }.also { pendingByOwner = it }
+        return index[player].orEmpty()
+    }
+
+    private fun recordsChanged() {
+        projectionDirty = true
+        pendingByOwner = null
     }
 
     fun canClaim(player: Player, view: GraveView): Boolean = ready && !closed && player.isOnline && !player.isDead &&
@@ -241,7 +256,7 @@ internal class NativeGraves(
     /** Called after actual HuskSync completion, never after an arbitrary delay. */
     private fun resume(player: Player) {
         if (closed || !ready || !player.isOnline || player.isDead || player.uniqueId !in synced || player.uniqueId in busy) return
-        val pending = records.values.filter { it.ownerId == player.uniqueId && it.operation?.inventoryScope == inventoryScope && it.phase in setOf(NativeGravePhase.PREPARED, NativeGravePhase.CLAIMING) }
+        val pending = pending(player.uniqueId)
         if (pending.size > 1) {
             report("multiple-operations", pending.first(), IllegalStateException("Multiple pending grave transitions for one player")); return
         }
@@ -314,9 +329,12 @@ internal class NativeGraves(
         refreshPending = true
         val owners = Bukkit.getOnlinePlayers().mapTo(hashSetOf()) { it.uniqueId }
         val fresh = freshSync.toSet()
-        val beforeRead = knownRevisions.toMap()
         val networkWatermarks = if (persistence.sharedInventory) store.loadWatermarks(owners) else CompletableFuture.completedFuture<Map<UUID, NativeGraveWatermark>>(emptyMap())
-        observe(store.loadCurrent(server, owners, System.currentTimeMillis()).thenCombine(networkWatermarks) { rows, marks -> rows to marks }) { loaded, failure ->
+        val current = store.loadCurrent(server, owners, System.currentTimeMillis()).thenCombine(networkWatermarks) { rows, marks -> rows to marks }
+        val newer = hashSetOf<UUID>()
+        changesDuringReads.add(newer)
+        observe(current) { loaded, failure ->
+            changesDuringReads.removeIf { it === newer }
             refreshPending = false
             if (failure != null) { ready = false; report("refresh", null, failure); return@observe }
             if (failed) info("Native graves storage recovered on {}", server)
@@ -326,7 +344,7 @@ internal class NativeGraves(
             val ids = rows.mapTo(hashSetOf()) { it.id }
             // A query's absent row retires the old projection, unless a newer local
             // write completed after that query began. Retain only revision tombstones.
-            if (records.entries.removeIf { it.key !in ids && knownRevisions[it.key] == beforeRead[it.key] }) projectionDirty = true
+            if (records.entries.removeIf { it.key !in ids && it.key !in newer }) recordsChanged()
             rows.forEach(::remember)
             loaded?.second.orEmpty().forEach { (owner, mark) ->
                 if ((watermarks[owner]?.sequence ?: 0) < mark.sequence) watermarks[owner] = mark
@@ -339,13 +357,15 @@ internal class NativeGraves(
     }
 
     private fun remember(record: NativeGraveRecord) {
-        if ((knownRevisions[record.id] ?: -1) < record.revision || (record.id !in records && knownRevisions[record.id] == record.revision && record.phase != NativeGravePhase.CLAIMED)) {
+        val previous = knownRevisions[record.id]
+        if ((previous ?: -1) < record.revision || (record.id !in records && previous == record.revision && record.phase != NativeGravePhase.CLAIMED)) {
+            if (previous != record.revision) changesDuringReads.forEach { it.add(record.id) }
             knownRevisions[record.id] = record.revision
             if (record.phase == NativeGravePhase.CLAIMED) records.remove(record.id) else records[record.id] = record
             if (record.completedSequence > (watermarks[record.ownerId]?.sequence ?: 0) && record.checkpoint != null) {
                 watermarks[record.ownerId] = NativeGraveWatermark(record.ownerId, record.completedSequence, record.checkpoint)
             }
-            projectionDirty = true
+            recordsChanged()
         }
     }
 
@@ -392,6 +412,7 @@ internal class NativeGraves(
         closed = true
         ready = false
         HandlerList.unregisterAll(this)
+        changesDuringReads.clear()
         tasks.close()
         persistence.close()
         // Accepted SQL work owns its original repository until its actual completion.

@@ -16,6 +16,19 @@ class CompassStripTest : FreeSpec({
         }
     }
 
+    "one root owns the default font and all 73 cells retain their individual styles" {
+        val strip = CompassStrip.render(0f, listOf(CompassStrip.Marker(16.0, "◇", 0x9bd48d)))
+        strip.font()?.asString() shouldBe "minecraft:default"
+        strip.color()?.value() shouldBe 0xff6b6b
+        val cells = strip.children()
+        cells.size shouldBe CompassStrip.WIDTH + 1
+        cells[0].color()?.value() shouldBe 0xe8dfd2
+        cells[36].color()?.value() shouldBe 0xff6b6b
+        cells[52].color()?.value() shouldBe 0x9bd48d
+        cells.last().color()?.value() shouldBe 0xff6b6b
+        cells.all { it.font() == null && it.children().isEmpty() } shouldBe true
+    }
+
     "the Java-shaped target entry point projects a marker at its bearing" {
         val center = plain.serialize(CompassStrip.render(0f, 0.0, "✖", 0x9bd48d))
         center.length shouldBe CompassStrip.WIDTH + 2

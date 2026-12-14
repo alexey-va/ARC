@@ -381,14 +381,12 @@ class ProductInterestStore private constructor(
         var feature: String? = null, val events: MutableMap<String, Long> = linkedMapOf(),
         val players: MutableMap<String, MutableSet<String>> = linkedMapOf(), var durationMillis: Long = 0)
 
-    private fun uiAggregates(now: Long, days: Int): List<UiAggregate> {
-        val end = localDate(now)
-        val start = end.minusDays(days.toLong() - 1)
+    private fun uiAggregates(records: List<Pair<PlayerRecord, List<DailyRecord>>>): List<UiAggregate> {
         val rows = linkedMapOf<String, UiAggregate>()
-        players.values.forEach { player ->
-            player.window(start, end).orEmpty().forEach { day ->
-                day.ui.values.forEach { item ->
-                    val row = rows.getOrPut(item.key) { UiAggregate(item.surface, item.revision, item.button) }
+        records.forEach { (player, days) ->
+            days.forEach { day ->
+                day.ui.forEach { (key, item) ->
+                    val row = rows.getOrPut(key) { UiAggregate(item.surface, item.revision, item.button) }
                     row.feature = item.feature ?: row.feature
                     row.durationMillis += item.durationMillis
                     item.counts.forEach { (event, count) ->
@@ -402,8 +400,8 @@ class ProductInterestStore private constructor(
             .thenByDescending { it.events["open"] ?: it.events["impression"] ?: 0L }.thenBy { it.surface }.thenBy { it.button })
     }
 
-    private fun uiReport(now: Long, days: Int, limit: Int): Map<String, Any?> {
-        val rows = uiAggregates(now, days)
+    private fun uiReport(records: List<Pair<PlayerRecord, List<DailyRecord>>>, limit: Int): Map<String, Any?> {
+        val rows = uiAggregates(records)
         return linkedMapOf(
             "definition" to "Actual menu views and rendered button impressions; core accepted/blocked actions and native physical attempts. No-choice means user close without a button press",
             "attribution" to "Last accepted click: another surface within 30 seconds; matching instrumented gameplay result within 10 minutes. Temporal association, not causality",
@@ -481,17 +479,22 @@ class ProductInterestStore private constructor(
         points += point("arc_product_ui_dropped_events", "UI events discarded by the per-player bounded store", uiDroppedEvents, scope)
         WINDOWS.forEach { days ->
             val window = "${days}d"
+            val start = today.minusDays(days.toLong() - 1)
+            val records = players.values.mapNotNull { player -> player.window(start, today)?.let { player to it } }
             ExternalProductEvent.entries.forEach { event ->
                 val key = "${event.source.label}:${event.label}"
-                val counts = players.values.map { player ->
-                    player.window(today.minusDays(days.toLong() - 1), today).orEmpty()
-                        .sumOf { it.externalEvents[key] ?: 0L }
+                var total = 0L
+                var participants = 0
+                for ((_, daily) in records) {
+                    val count = daily.sumOf { it.externalEvents[key] ?: 0L }
+                    total += count
+                    if (count > 0) participants++
                 }
                 val labels = arrayOf("window" to window, "source" to event.source.label, "event" to event.label)
-                points += point("arc_product_external_events", "Observed external plugin outcomes in the rolling window", counts.sum(), scope, *labels)
-                points += point("arc_product_external_players", "Players with an external plugin outcome in the rolling window", counts.count { it > 0L }, scope, *labels)
+                points += point("arc_product_external_events", "Observed external plugin outcomes in the rolling window", total, scope, *labels)
+                points += point("arc_product_external_players", "Players with an external plugin outcome in the rolling window", participants, scope, *labels)
             }
-            val uiRows = uiAggregates(now, days)
+            val uiRows = uiAggregates(records)
             uiRows.take(200).forEach { row ->
                 ProductUiRow.EVENTS.forEach { event ->
                     val labels = arrayOf("window" to window, "surface" to row.surface, "revision" to row.revision,
@@ -502,11 +505,12 @@ class ProductInterestStore private constructor(
             }
             points += point("arc_product_ui_metric_rows", "UI rows exposed in Prometheus (bounded at 200)", uiRows.size.coerceAtMost(200), scope, "window" to window)
             points += point("arc_product_ui_observed_rows", "All observed UI rows before Prometheus truncation", uiRows.size, scope, "window" to window)
-            val start = today.minusDays(days.toLong() - 1)
-            val records = players.values.mapNotNull { player -> player.window(start, today)?.let { player to it } }
             val newPlayers = records.count { (player) -> player.firstJoinAt?.let(::localDate)?.let { !it.isBefore(start) && !it.isAfter(today) } == true }
             val returning = records.count { (_, daily) -> daily.size >= 2 }
-            val multisystem = records.count { (_, daily) -> daily.flatMap { it.systems }.toSet().size >= 2 }
+            val multisystem = records.count { (_, daily) ->
+                val first = daily.firstNotNullOfOrNull { it.systems.firstOrNull() }
+                first != null && daily.any { day -> day.systems.any { it != first } }
+            }
             points += point("arc_product_unique_players", "Unique pseudonymous players in the rolling window", records.size, scope, "window" to window)
             points += point("arc_product_new_players", "First-join players in the rolling window", newPlayers, scope, "window" to window)
             points += point("arc_product_returning_players", "Players active on at least two calendar days", returning, scope, "window" to window)
@@ -574,9 +578,9 @@ class ProductInterestStore private constructor(
             addFunnel(points, records.map { it.first }, start, today, window, scope)
             ProductExitStage.entries.forEach { stage ->
                 points += point("arc_product_network_exits", "Velocity-confirmed active disconnects by observed journey stage",
-                    records.sumOf { (_, daily) -> daily.sumOf { day -> day.exits.values.filter {
-                        it.connection == ProductConnection.DISCONNECT_ACTIVE.label && it.stage == stage.label
-                    }.sumOf { it.count } } }, scope, "window" to window, "stage" to stage.label)
+                    records.sumOf { (_, daily) -> daily.sumOf { day -> day.exits.values.sumOf {
+                        if (it.connection == ProductConnection.DISCONNECT_ACTIVE.label && it.stage == stage.label) it.count else 0L
+                    } } }, scope, "window" to window, "stage" to stage.label)
             }
         }
         addRetention(points, today, scope)
@@ -589,7 +593,7 @@ class ProductInterestStore private constructor(
             }
         }
         points += engagement(now, config.retentionDays).metrics(scope)
-        val allDays = players.values.flatMap { it.days.keys }.mapNotNull(::parseDate)
+        val allDays = players.values.asSequence().flatMap { it.days.keys }.mapNotNull(::parseDate)
         points += point("arc_product_telemetry_state_players", "Pseudonymous players retained in product telemetry state", players.size, scope)
         points += point("arc_product_telemetry_state_days", "Player-day aggregates retained in product telemetry state", players.values.sumOf { it.days.size }, scope)
         points += point("arc_product_telemetry_capacity_evictions", "Players evicted to preserve configured telemetry bounds", capacityEvictions, scope)
@@ -624,7 +628,7 @@ class ProductInterestStore private constructor(
         val start = end.minusDays(safeDays.toLong() - 1)
         val selected =
             players.values.mapNotNull { player ->
-                player.window(start, end)?.let { player.id to it }
+                player.window(start, end)?.let { player to it }
             }
 
         val dimensions = linkedMapOf<String, Any?>()
@@ -634,7 +638,7 @@ class ProductInterestStore private constructor(
         }
         ProductDetailType.entries.forEach { type ->
             val aggregate = linkedMapOf<String, ReportDetail>()
-            selected.forEach { (playerId, playerDays) ->
+            selected.forEach { (player, playerDays) ->
                 val seen = linkedSetOf<String>()
                 playerDays.forEach { day ->
                     day.details[type.label].orEmpty().values.forEach { detail ->
@@ -645,7 +649,7 @@ class ProductInterestStore private constructor(
                         seen += id
                     }
                 }
-                seen.forEach { aggregate.getValue(it).players += playerId }
+                seen.forEach { aggregate.getValue(it).players += player.id }
             }
             dimensions[type.label] =
                 aggregate.values
@@ -663,7 +667,7 @@ class ProductInterestStore private constructor(
         }
 
         val exits = linkedMapOf<String, ReportExit>()
-        selected.forEach { (playerId, playerDays) ->
+        selected.forEach { (player, playerDays) ->
             val seen = linkedSetOf<String>()
             playerDays.forEach { day ->
                 day.exits.forEach { (id, exit) ->
@@ -673,7 +677,7 @@ class ProductInterestStore private constructor(
                     seen += id
                 }
             }
-            seen.forEach { exits.getValue(it).players += playerId }
+            seen.forEach { exits.getValue(it).players += player.id }
         }
 
         return linkedMapOf(
@@ -692,7 +696,7 @@ class ProductInterestStore private constructor(
                 "exitInterpretation" to "Observed context, not a proven reason for leaving",
             ),
             "cohortDefinition" to "Observed first visit to primary Paper entry node; not account registration",
-            "ui" to uiReport(now, safeDays, safeLimit),
+            "ui" to uiReport(selected, safeLimit),
             "activation" to activationReport(now, safeDays),
             "engagement" to (engagement(now, safeDays).report(safeLimit) + mapOf(
                 "complete" to (capacityEvictions == 0L && uiDroppedEvents == 0L && recoveredInvalidPath == null))),
@@ -763,7 +767,7 @@ class ProductInterestStore private constructor(
 
     private fun engagement(now: Long, days: Int) = ProductEngagementAnalysis(
         players.values.map { player -> ProductEngagementPlayer(player.firstJoinAt, player.days.values.map { day ->
-            ProductEngagementDay(LocalDate.parse(day.date), day.sessions > 0, day.engagementFirst, day.engagementLast)
+            ProductEngagementDay(requireNotNull(parseDate(day.date)), day.sessions > 0, day.engagementFirst, day.engagementLast)
         }) }, now, config.zoneId, engagementObservationStartedAt, days,
     )
 
@@ -1094,10 +1098,10 @@ class ProductInterestStore private constructor(
         Files.createDirectories(path.parent)
         var state = initial
         var retained = state.players.orEmpty()
-        var json = gson.toJson(state)
+        var bytes = gson.toJson(state).toByteArray(Charsets.UTF_8)
         val evicted = linkedMapOf<String, Long>()
-        while (json.toByteArray(Charsets.UTF_8).size > MAX_FILE_BYTES && retained.isNotEmpty()) {
-            val byteSize = json.toByteArray(Charsets.UTF_8).size.toLong()
+        while (bytes.size > MAX_FILE_BYTES && retained.isNotEmpty()) {
+            val byteSize = bytes.size.toLong()
             val estimated = floor(retained.size * (MAX_FILE_BYTES.toDouble() / byteSize) * 0.95).toInt()
             val keep = estimated.coerceIn(0, retained.size - 1)
             val newest = retained.sortedByDescending(PersistedPlayer::lastSeenAt).take(keep)
@@ -1105,14 +1109,14 @@ class ProductInterestStore private constructor(
             retained.filter { it.id !in keptIds }.forEach { player -> player.id?.let { evicted[it] = player.lastSeenAt } }
             retained = newest.sortedBy(PersistedPlayer::id)
             state = state.copy(players = retained, capacityEvictions = initial.capacityEvictions + evicted.size)
-            json = gson.toJson(state)
+            bytes = gson.toJson(state).toByteArray(Charsets.UTF_8)
         }
-        require(json.toByteArray(Charsets.UTF_8).size <= MAX_FILE_BYTES) {
+        require(bytes.size <= MAX_FILE_BYTES) {
             "Product telemetry state cannot fit inside the $MAX_FILE_BYTES-byte persistence bound"
         }
         val temp = Files.createTempFile(path.parent, ".${path.fileName}-", ".tmp")
         try {
-            Files.writeString(temp, json, StandardOpenOption.TRUNCATE_EXISTING)
+            Files.write(temp, bytes, StandardOpenOption.TRUNCATE_EXISTING)
             try {
                 Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {
@@ -1154,7 +1158,8 @@ class ProductInterestStore private constructor(
             date = day.date,
             engagementFirst = day.engagementFirst.toSortedMap(),
             engagementLast = day.engagementLast.toSortedMap(),
-            ui = day.ui.values.map(ProductUiRow::copyForSave),
+            // flush serializes synchronously on the store's sole worker before the next UI mutation.
+            ui = day.ui.values.toList(),
             sessions = day.sessions,
             sessionSeconds = day.sessionSeconds,
             activeSeconds = day.activeSeconds,

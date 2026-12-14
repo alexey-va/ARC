@@ -3,7 +3,7 @@ plugins {
     `maven-publish`
 }
 group = "ru.ruscrafting.arc"
-version = "0.1.3"
+version = "0.1.4"
 base.archivesName.set("arc-dungeons-api")
 repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
@@ -11,7 +11,7 @@ repositories {
 }
 dependencies {
     compileOnlyApi("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
-    compileOnlyApi("ru.ruscrafting.arc:arc-core-paper-api:2.7.38")
+    compileOnlyApi("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
 }
 java {
     toolchain { languageVersion.set(JavaLanguageVersion.of(25)) }

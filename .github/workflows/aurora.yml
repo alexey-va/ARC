@@ -25,16 +25,16 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: alexey-va/arc-core
-          ref: 170f6b84f039d2506813a4ee637281e9645100a9
+          ref: 8b98f0f0dbc274d5489e492f2598f03995bbf706
           path: .tmp/aurora-verifier
           persist-credentials: false
       - name: Verify source contract and production JAR
-        run: python3 .tmp/aurora-verifier/scripts/verify_consumer_architecture.py arc-aurora --jar build/libs/ArcAurora-0.1.31.jar
+        run: python3 .tmp/aurora-verifier/scripts/verify_consumer_architecture.py arc-aurora --jar build/libs/ArcAurora-0.1.32.jar
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ArcAurora-${{ github.sha }}
           path: |
-            arc-aurora/build/libs/ArcAurora-0.1.31.jar
+            arc-aurora/build/libs/ArcAurora-0.1.32.jar
             arc-aurora-api/build/libs/arc-aurora-api-0.1.0.jar
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

@@ -1,6 +1,6 @@
 plugins { kotlin("jvm"); id("com.gradleup.shadow"); `maven-publish` }
 group = "ru.ruscrafting.arc"
-version = "0.1.31"
+version = "0.1.32"
 base.archivesName.set("ArcAurora")
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) }; withSourcesJar() }
 kotlin { jvmToolchain(25) }
@@ -12,15 +12,15 @@ repositories {
 }
 dependencies {
     implementation(kotlin("stdlib"))
-    implementation("ru.ruscrafting.arc:arc-core:2.7.69")
-    implementation("ru.ruscrafting.arc:arc-core-logging:2.7.69")
-    implementation("ru.ruscrafting.arc:arc-core-paper:2.7.69")
+    implementation("ru.ruscrafting.arc:arc-core:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core-logging:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core-paper:2.7.93")
     implementation(project(":arc-aurora-api"))
-    compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.69")
+    compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
-    testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.69")
-    testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.69")
+    testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
+    testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.93")
     testImplementation(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
     testImplementation("io.kotest:kotest-runner-junit5:6.0.7")
     testImplementation("io.kotest:kotest-assertions-core:6.0.7")
@@ -36,6 +36,9 @@ tasks.shadowJar {
     mergeServiceFiles()
     exclude("ru/arc/paper/api/**", "ru/arc/paper/runtime/PaperNativeCleanupServiceProvider*.class")
     exclude("ru/arc/paper/packet/PaperVisualPacketRuntime*.class")
+    exclude("ru/arc/paper/display/PaperDisplayPassengerServiceProvider*.class")
+    exclude("ru/arc/paper/scene/PaperSceneObservationServiceProvider*.class")
+    exclude("ru/arc/paper/scene/PaperSceneEntityInfoServiceProvider*.class")
     exclude("ru/arc/paper/redis/PaperRedisServiceProvider*", "ru/arc/paper/sql/PaperSqlServiceProvider*", "ru/arc/paper/metrics/PaperArcMetricsProvider*")
     exclude("ru/arc/paper/redis/SharedPaperRedisService*", "ru/arc/paper/sql/SharedPaperSqlService*")
 }

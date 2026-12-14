@@ -224,6 +224,32 @@ class QuestCompassTest : FreeSpec({
         compass.close()
     }
 
+    "hidden tracking skips projection and resumes with the current title and position" {
+        val id = UUID.randomUUID()
+        val player = player()
+        val native = native(player)
+        every { native.players } returns emptyList()
+        val points = mockk<DungeonCompassPoints> { every { nearby(player, any()) } returns emptyList() }
+        val compass = QuestCompass({ mapOf(id to native) }, { player }, isEliteWorld = { true }, points = points)
+        repeat(30) { compass.refresh() }
+        verify(exactly = 0) { points.nearby(any(), any()) }
+        verify(exactly = 0) { player.location }
+        verify(exactly = 0) { native.title }
+        every { native.players } returns listOf(player)
+        every { player.location } returns Location(null, 0.0, 0.0, 0.0, 90f, 0f)
+        compass.refresh()
+        val capture = slot<BossBar>()
+        verify(exactly = 1) { player.showBossBar(capture(capture)) }
+        val bar = capture.captured
+        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        plain.serialize(bar.name())[37] shouldBe 'W'
+        every { native.title } returns "[EM] No quest destination found!"
+        compass.refresh()
+        plain.serialize(bar.name()) shouldBe "< Цель пока не найдена >"
+        verify(exactly = 1) { points.nearby(player, 30L) }
+        compass.close()
+    }
+
     "an originally hidden native bar is never exposed on close" {
         val id = UUID.randomUUID()
         val player = player()

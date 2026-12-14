@@ -4,7 +4,9 @@ import com.magmaguy.elitemobs.quests.QuestTracking
 import com.magmaguy.elitemobs.dungeons.EliteMobsWorld
 import com.magmaguy.elitemobs.quests.dialogue.QuestDialogueBossBarManager
 import net.kyori.adventure.bossbar.BossBar
+import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
+import org.bukkit.Location
 import org.bukkit.entity.Player
 import ru.arc.logging.ArcLogging as Logging
 import java.util.UUID
@@ -30,11 +32,16 @@ internal class QuestCompass(
         if (closed) return
         runCatching {
             val current = trackedBars()
-            val players = Bukkit.getOnlinePlayers().filter { it.isOnline && isEliteWorld(it) }
-                .associateBy { it.uniqueId }.toMutableMap()
+            val players = linkedMapOf<UUID, Player>()
+            for (player in Bukkit.getOnlinePlayers()) {
+                if (player.isOnline && isEliteWorld(player)) players[player.uniqueId] = player
+            }
             current.keys.forEach { id -> findPlayer(id)?.takeIf { it.isOnline }?.let { players[id] = it } }
-            val removed = sessions.keys.filter { it !in players || current[it] !== sessions[it]?.native }
-            removed.forEach { sessions.remove(it)?.close() }
+            sessions.entries.removeIf { (id, session) ->
+                val retire = players[id] !== session.player || current[id] !== session.native
+                if (retire) session.close()
+                retire
+            }
             players.forEach { (id, player) ->
                 val session = sessions.getOrPut(id) { Session(player, current[id]) }
                 session.refresh(isEliteWorld(player), tick, points)
@@ -56,10 +63,12 @@ internal class QuestCompass(
     private class Session(val player: Player, val native: NativeBossBar?) : AutoCloseable {
         private val nativeWasVisible = native?.isVisible ?: true
         private val bar = BossBar.bossBar(
-            QuestCompassRenderer.render(player.location.yaw, native?.title),
+            Component.empty(),
             1f, BossBar.Color.WHITE, BossBar.Overlay.PROGRESS,
         )
         private var shown = false
+        private var lastLocation: Location? = null
+        private var lastTitle: String? = null
         private var nearby = emptyList<DungeonCompassPoint>()
         private var nearbyWorld: UUID? = null
         private var nextPointRefresh = 0L
@@ -67,21 +76,33 @@ internal class QuestCompass(
         init { native?.isVisible = false }
 
         fun refresh(inEliteWorld: Boolean, tick: Long, points: DungeonCompassPoints) {
-            val location = player.location
-            if (!inEliteWorld) {
+            val visible = inEliteWorld && nativeWasVisible && (native == null || native.players.contains(player)) &&
+                !QuestDialogueBossBarManager.hasActiveSession(player)
+            if (!visible) {
+                if (shown) player.hideBossBar(bar)
+                shown = false
                 nearby = emptyList()
+                lastLocation = null
                 nextPointRefresh = 0
-            } else if (tick >= nextPointRefresh || nearbyWorld != location.world?.uid) {
-                nearby = points.nearby(player, tick)
+                return
+            }
+
+            val location = player.location
+            val title = native?.title
+            if (tick >= nextPointRefresh || nearbyWorld != location.world?.uid) {
+                val updated = points.nearby(player, tick)
+                if (updated != nearby) lastLocation = null
+                nearby = updated
                 nearbyWorld = location.world?.uid
                 nextPointRefresh = tick + 20
             }
-            bar.name(QuestCompassRenderer.render(location.yaw, native?.title, nearby.mapNotNull { it.project(location) }))
-            val visible = inEliteWorld && nativeWasVisible && (native == null || native.players.contains(player)) &&
-                !QuestDialogueBossBarManager.hasActiveSession(player)
-            if (visible == shown) return
-            if (visible) player.showBossBar(bar) else player.hideBossBar(bar)
-            shown = visible
+            if (lastLocation != location || lastTitle != title) {
+                bar.name(QuestCompassRenderer.render(location.yaw, title, nearby.mapNotNull { it.project(location) }))
+                lastLocation = location
+                lastTitle = title
+            }
+            if (!shown) player.showBossBar(bar)
+            shown = true
         }
 
         override fun close() {

@@ -457,16 +457,18 @@ internal class ArcNpcHologramService(
             return
         }
         val source = stack.state.source() ?: return
-        val nameLocation = entity.location.clone().add(0.0, entity.height + config.nameOffset, 0.0)
+        val nameLocation = entity.location.add(0.0, entity.height + config.nameOffset, 0.0)
         val bodyLines = stack.state.visibleLines().size.coerceAtLeast(1)
         val bodyOffset = npcHologramBodyOffset(config.bodyGap, source.lineHeight, bodyLines)
         val viewRange = npcHologramViewRange(source.viewRange, config.viewRange)
-        val bodyLocation = nameLocation.clone().add(0.0, if (stack.nameComponent == null) 0.0 else bodyOffset, 0.0)
+        val body = stack.bubbleBodyComponent ?: stack.sourceBodyComponent
+        val bodyLocation = if (stack.nameComponent == null || body == null) nameLocation
+            else nameLocation.clone().add(0.0, bodyOffset, 0.0)
         stack.name = updateLayer(stack.name, nameLocation, stack.nameComponent, NAME_TAG, 0, viewRange, refreshText)
         stack.body = updateLayer(
             stack.body,
             bodyLocation,
-            stack.bubbleBodyComponent ?: stack.sourceBodyComponent,
+            body,
             BODY_TAG,
             config.backgroundAlpha,
             viewRange,
@@ -527,8 +529,11 @@ internal class ArcNpcHologramService(
         }
 
     private fun follow(display: TextDisplay, destination: Location) {
-        val current = display.location
-        val distanceSquared = current.distanceSquared(destination)
+        // updateLayer already checked the world. The native coordinate getters avoid a Location per layer.
+        val dx = display.x - destination.x
+        val dy = display.y - destination.y
+        val dz = display.z - destination.z
+        val distanceSquared = dx * dx + dy * dy + dz * dz
         if (distanceSquared <= 0.0001) return
         display.teleportDuration = if (distanceSquared > 64.0) 0 else config.teleportDurationTicks
         display.teleport(destination)

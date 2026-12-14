@@ -91,11 +91,11 @@ public final class CompassStrip {
             colors[cell] = TextColor.color(marker.colorRgb() & 0x00ffffff);
         }
 
-        Component strip = Component.text("<", ACCENT).font(FONT);
+        var strip = Component.text().content("<").color(ACCENT).font(FONT);
         for (int cell = 0; cell < WIDTH; cell++) {
-            strip = strip.append(Component.text(glyphs[cell], colors[cell]));
+            strip.append(Component.text(glyphs[cell], colors[cell]));
         }
-        return strip.append(Component.text(">", ACCENT));
+        return strip.append(Component.text(">", ACCENT)).build();
     }
 
     private static double relativeBearing(float yawDegrees, double bearingDegrees) {

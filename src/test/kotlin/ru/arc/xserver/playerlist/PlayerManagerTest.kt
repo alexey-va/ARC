@@ -71,6 +71,25 @@ class PlayerManagerTest : DescribeSpec({
             PlayerManager.getServerNames() shouldBe setOf("s2")
         }
 
+        it("retains the snapshot for a replay and applies a move and a later replay of older contents") {
+            val uuid = UUID.randomUUID()
+            val spawn = buildPlayerJsonWithTime(listOf(PlayerEntry("Alice", "spawn", uuid, 42L)))
+            val survival = buildPlayerJsonWithTime(listOf(PlayerEntry("Alice", "survival", uuid, 42L)))
+            PlayerManager.readMessage(spawn)
+            val initial = PlayerManager.onlineCounts()
+
+            PlayerManager.readMessage(String(spawn.toCharArray()))
+            (PlayerManager.onlineCounts() === initial) shouldBe true
+            PlayerManager.getPlayerData(uuid)?.joinTime shouldBe 42L
+
+            PlayerManager.readMessage(survival)
+            PlayerManager.getServerNames() shouldBe setOf("survival")
+            PlayerManager.readMessage(spawn)
+            PlayerManager.getServerNames() shouldBe setOf("spawn")
+            PlayerManager.readMessage("[]")
+            PlayerManager.getPlayerData(uuid).shouldBeNull()
+        }
+
         it("should accumulate servers across multiple players on same server") {
             val json = buildPlayerJson(listOf(
                 Triple("P1", "lobby", UUID.randomUUID()),

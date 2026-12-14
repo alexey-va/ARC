@@ -233,6 +233,30 @@ class NativeGravesRuntimeTest : FunSpec({
         }
     }
 
+    test("two late empty reads cannot erase a newer grave but a subsequent fresh read can") {
+        withGraveRuntime { f ->
+            val first = CompletableFuture<List<NativeGraveRecord>>().also { f.store.nextCurrent = it }
+            f.start()
+            val second = CompletableFuture<List<NativeGraveRecord>>().also { f.store.nextCurrent = it }
+            f.engine.synchronized(f.player.uniqueId)
+            val added = f.active(listOf(ItemStack(Material.DIAMOND)))
+            f.store.backing.insert(added).join() shouldBe true
+            f.engine.synchronized(f.player.uniqueId)
+            f.flush()
+            f.engine.find(added.id) shouldBe added
+            first.complete(emptyList())
+            f.flush()
+            second.complete(emptyList())
+            f.flush()
+            f.engine.find(added.id) shouldBe added
+
+            f.store.nextCurrent = CompletableFuture.completedFuture(emptyList())
+            f.engine.synchronized(f.player.uniqueId)
+            f.flush()
+            f.engine.find(added.id) shouldBe null
+        }
+    }
+
     test("a cached CLAIMING row cannot replay after the authoritative row is CLAIMED") {
         withGraveRuntime { f ->
             val before = NativeGraveItems.capture(f.player)

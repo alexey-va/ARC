@@ -2,7 +2,7 @@
 
 ArcDungeons is the separate plugin for dungeon gameplay, native EliteMobs
 integration, staff spells and lost loot. EliteMobs remains an optional external
-plugin. The Gradle subproject produces `ArcDungeons-0.1.1.jar`; ARC is the host.
+plugin. The Gradle subproject produces `ArcDungeons-0.1.76.jar`. ARC is the host.
 
 ## Ownership
 
@@ -16,7 +16,7 @@ The contract ledger is owned by ArcContracts through a typed host adapter; see
 
 ARC exports `arc-dungeons-api` and `arc-staff-spells-api`. ArcDungeons compiles
 against those contracts without packaging another copy. It obtains SQL, Redis
-and metrics through arc-core 2.7.69 services registered by ARC. It does not own
+and metrics through arc-core 2.7.93 services registered by ArcCore. It does not own
 another connection pool, Redis client group, Prometheus registry or exporter.
 Distinct connection identities still require distinct host-owned pools.
 
@@ -126,8 +126,8 @@ plugin. Stage the Java API, sources, POM and Gradle metadata with JDK25:
 ```sh
 ./gradlew :arc-dungeons-api:publishMavenJavaPublicationToApiStagingRepository
 ./scripts/publish-staged-dungeons-api.sh --dry-run build/api-release-repository \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.1/arc-dungeons-api-0.1.1.{jar,pom,module} \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.1/arc-dungeons-api-0.1.1-sources.jar
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.4/arc-dungeons-api-0.1.4.{jar,pom,module} \
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.4/arc-dungeons-api-0.1.4-sources.jar
 ```
 
 After checking the exact committed API, repeat the helper without `--dry-run`.

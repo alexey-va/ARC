@@ -46,6 +46,23 @@ class PersonalLootPreviewTest : TestBase() {
     }
 
     @Test
+    fun `evicting a preview alias never loses the other half or its claims`() = runBlocking<Unit> {
+        val store = PersonalLootIdentities(InMemoryStorage())
+        try {
+            val pair = listOf(UUID(0, 1), UUID(0, 2))
+            val claimed = PersonalLootGroup(pair, setOf(UUID(0, 3)))
+            store.persist(claimed)
+            repeat(1024) { store.persist(PersonalLootGroup(listOf(UUID(1, it.toLong())), emptySet())) }
+            store.cached(pair.first()) shouldBe null
+            store.readForPreview(pair.last())
+            store.cached(pair.first()) shouldBe claimed
+            store.cached(pair.last()) shouldBe claimed
+        } finally {
+            store.tasks.close()
+        }
+    }
+
+    @Test
     fun `cold lookup hides until repository confirms absence and never creates or mutates loot`() = runBlocking<Unit> {
         val viewer = UUID.randomUUID()
         val chestUuid = UUID.randomUUID()

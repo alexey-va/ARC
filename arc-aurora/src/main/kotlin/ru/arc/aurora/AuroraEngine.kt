@@ -274,14 +274,16 @@ internal class AuroraEngine(
         }
         if (showcases.isEmpty()) return
         val audiences = showcases.mapValues { mutableMapOf<UUID, ShowcaseViewer>() }
+        val byWorld = showcases.entries.groupBy { it.value.panel.world }
         for (viewer in viewers.values) {
             val player = Bukkit.getPlayer(viewer.id) ?: continue
             if (!player.isOnline || player.isDead) continue
+            val localShows = byWorld[player.world.uid] ?: continue
             val eye = player.eyeLocation
-            val world = player.world.uid
             var recipient: ShowcaseViewer? = null
-            for ((id, show) in showcases) {
-                if (world != show.panel.world || !show.panel.contains(eye.x, eye.y, eye.z)) continue
+            for (index in localShows.indices) {
+                val (id, show) = localShows[index]
+                if (!show.panel.contains(eye.x, eye.y, eye.z)) continue
                 if (recipient == null) {
                     if (!pingAdmits(player, viewer)) break
                     recipient = ShowcaseViewer(player, eye)

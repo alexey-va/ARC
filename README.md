@@ -8,13 +8,14 @@ McFine **Paper/Purpur** plugin — treasure hunts, board, and cross-server Redis
 
 - **Java 25** (Temurin)
 - **Gradle 9.2.1**
-- Published `arc-core 2.7.69` artifacts from the public RusCrafting repository
-- `ArcCore 0.1.15` installed alongside ARC (shared SQL, Redis and metrics host;
-  published by [ArcCorePlugin](https://github.com/alexey-va/ArcCorePlugin))
+- Published `arc-core 2.7.93` artifacts from the public RusCrafting repository
+- The [ArcCore plugin](https://github.com/alexey-va/ArcCorePlugin) installed
+  alongside ARC for shared SQL, Redis and metrics. The integration fixture uses
+  `arcCorePluginVersion` from `gradle.properties`.
 
-`arc-dungeons-api 0.1.2` adds the shared `ArcPvpService` combat contract. The API
-retains its compatible Core dependency metadata; the runtime uses `2.7.69`.
-The already-published `0.1.1` artifacts remain unchanged.
+ARC supplies the shared `arc-dungeons-api 0.1.4` contracts at runtime,
+including `ArcPvpService` and the compass renderer. The plugin and the API
+both build against `arc-core 2.7.93`.
 
 ## Build
 

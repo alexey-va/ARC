@@ -5,7 +5,7 @@ native particles and client-only item displays to individual viewers through
 ArcCore. Bundled defaults use vanilla materials and need no resource pack or terrain
 changes. Runtime profiles can reuse an existing custom item model.
 The build targets **Java 25**, **Paper `1.21.11-R0.1-SNAPSHOT`** and **ArcCore
-`2.7.69`**. The standalone plugin requires ArcCore and PacketEvents at runtime;
+`2.7.93`**. The standalone plugin requires ArcCore and PacketEvents at runtime;
 the PacketEvents compile version comes from the repository's dependency catalog.
 
 ## Visual direction
@@ -634,7 +634,7 @@ Run from the repository root with JDK 25:
 ```
 
 The expected local runtime artifact is
-`arc-aurora/build/libs/ArcAurora-0.1.31.jar`. The public Maven API artifact
+`arc-aurora/build/libs/ArcAurora-0.1.32.jar`. The public Maven API artifact
 `ru.ruscrafting.arc:arc-aurora-api:0.1.0` was verified on 2026-10-29 in the
 [RusCrafting repository](https://repo.rus-crafting.ru/grocermc/ru/ruscrafting/arc/arc-aurora-api/0.1.0/arc-aurora-api-0.1.0.pom).
 That API publication does not establish a runtime-plugin build, delivery,
