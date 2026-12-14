@@ -43,6 +43,7 @@ internal class StaffSpellTechniques(
         var ageTicks: Int = 0,
         var phase: LunarPhase = LunarPhase.OUTBOUND,
         var turnTicks: Int = 0,
+        var visualTurnAt: Int = STAFF_LUNAR_OUTBOUND_TICKS,
         var yaw: Float = 0f,
         var travelled: Double = 0.0,
         val attemptedTargets: MutableSet<UUID> = mutableSetOf(),
@@ -59,6 +60,7 @@ internal class StaffSpellTechniques(
         var ageTicks: Int = 0,
         var travelled: Double = 0.0,
         var burstAge: Int? = null,
+        var burstTarget: Vector3f? = null,
     )
 
     private data class GaleHurricane(
@@ -79,6 +81,7 @@ internal class StaffSpellTechniques(
         val worldId: UUID,
         val origin: Location,
         val sceneId: UUID,
+        val held: BooleanArray,
         var ageTicks: Int = 0,
     )
 
@@ -93,7 +96,8 @@ internal class StaffSpellTechniques(
         var ageTicks: Int = 0,
         val alreadyHit: MutableSet<UUID> = mutableSetOf(),
         val crossing: MutableSet<UUID> = mutableSetOf(),
-        var lastCutTick: Int? = null,
+        val cuts: MutableMap<Int, StaffPrismCut> = mutableMapOf(),
+        var cutTarget: LivingEntity? = null,
     )
 
     private data class NecromancerOrder(
@@ -102,6 +106,9 @@ internal class StaffSpellTechniques(
         val anchor: Location,
         val target: LivingEntity?,
         val sceneId: UUID,
+        val tuning: StaffSpellTuning,
+        var rally: Location = anchor,
+        var squadVolley: Boolean = false,
         var ageTicks: Int = 0,
     )
 
@@ -175,7 +182,7 @@ internal class StaffSpellTechniques(
             StaffSpell.ICICLE -> castIcicleBurst(player, cast, tuning)
             StaffSpell.LUNAR -> castLunar(player, cast, tuning)
             StaffSpell.PRISM -> castPrismWard(player, cast, tuning)
-            StaffSpell.NECROMANCER -> commandNecromancer(player, cast)
+            StaffSpell.NECROMANCER -> commandNecromancer(player, cast, tuning)
             StaffSpell.GRAVITY -> castGravity(player, cast, tuning)
             StaffSpell.LANCE -> castLance(player, cast, tuning)
             StaffSpell.EMBER -> castEmberTrail(player, cast, tuning)
@@ -243,7 +250,6 @@ internal class StaffSpellTechniques(
         // Enter the terminal phase before invoking damage: a synchronous hit callback can re-enter Q.
         orb.burstAge = 0
         val impact = orb.position.clone()
-        effects.updateCustom(orb.sceneId, impact, staffChainBurstParts(0))
         visuals.withOwner(orb.casterId) {
             visuals.cue(impact, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, .85f, 1.35f)
             visuals.cue(impact, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, .32f, 1.65f)
@@ -255,10 +261,14 @@ internal class StaffSpellTechniques(
             .take(settings.maxAreaTargets.coerceIn(1, MAX_CHAIN_TARGETS))
         for (target in targets) {
             if (chainOrbs[orb.casterId] !== orb || !damage.isCurrent(player, orb.cast)) break
-            if (!validTechniqueTarget(player, target, orb.cast, orb.worldId) ||
-                staffVisibleTargetPoint(impact, target, player.eyeLocation) == null) continue
-            damage.hit(player, target, orb.cast, orb.tuning.power, orb.tuning.vanillaDamage)
+            if (!validTechniqueTarget(player, target, orb.cast, orb.worldId)) continue
+            val at = staffVisibleTargetPoint(impact, target, player.eyeLocation) ?: continue
+            if (damage.hit(player, target, orb.cast, orb.tuning.power, orb.tuning.vanillaDamage) && orb.burstTarget == null) {
+                orb.burstTarget = Vector3f((at.x - impact.x).toFloat(), (at.y - impact.y).toFloat(), (at.z - impact.z).toFloat())
+            }
         }
+        if (chainOrbs[orb.casterId] === orb)
+            effects.updateCustom(orb.sceneId, impact, staffChainBurstParts(0, orb.burstTarget))
     }
 
     private fun tickChainOrbs() {
@@ -274,7 +284,7 @@ internal class StaffSpellTechniques(
             orb.burstAge?.let { age ->
                 orb.burstAge = age + 1
                 if (age + 1 >= STAFF_CHAIN_BURST_TICKS) removeChain(orb)
-                else effects.updateCustom(orb.sceneId, orb.position, staffChainBurstParts(age + 1))
+                else effects.updateCustom(orb.sceneId, orb.position, staffChainBurstParts(age + 1, orb.burstTarget))
                 return@forEach
             }
             val look = player.eyeLocation.direction
@@ -446,9 +456,11 @@ internal class StaffSpellTechniques(
         if (player.uniqueId in icicleBursts || !admitNewScenes(1)) return false
         val origin = player.location.clone().add(0.0, .04, 0.0)
         if (!isLoaded(origin)) return false
-        val scene = effects.custom(player.uniqueId, StaffSpell.ICICLE, origin,
-            STAFF_ICICLE_RADIAL_TICKS, ::staffIcicleRadialParts) ?: return false
-        icicleBursts[player.uniqueId] = IcicleBurst(player.uniqueId, cast, tuning, player.world.uid, origin, scene)
+        val held = BooleanArray(12)
+        val scene = effects.custom(player.uniqueId, StaffSpell.ICICLE, origin, STAFF_ICICLE_RADIAL_TICKS) { age ->
+            staffIcicleRadialParts(age, held)
+        } ?: return false
+        icicleBursts[player.uniqueId] = IcicleBurst(player.uniqueId, cast, tuning, player.world.uid, origin, scene, held)
         visuals.withOwner(player.uniqueId) {
             visuals.cue(origin, Sound.BLOCK_GLASS_PLACE, .68f, .75f)
             visuals.particles(origin, icicleBurstSamples(1.4), clearance = .6)
@@ -486,6 +498,8 @@ internal class StaffSpellTechniques(
                     if (damage.hit(player, target, burst.cast, burst.tuning.power * .72, burst.tuning.vanillaDamage * .72) &&
                         icicleBursts[burst.casterId] === burst &&
                         validTechniqueTarget(player, target, burst.cast, burst.worldId)) {
+                        val at = target.location
+                        burst.held[staffIcicleFacet(at.x - burst.origin.x, at.z - burst.origin.z)] = true
                         rootTarget(player, target, burst.cast, ICICLE_BURST_ROOT_TICKS)
                     }
                 }
@@ -522,12 +536,16 @@ internal class StaffSpellTechniques(
         val yaw = atan2(-horizontal.x, horizontal.z).toFloat()
         val ward = PrismWard(player.uniqueId, cast, tuning, player.world.uid, ground, yaw, null)
         ward.sceneId = effects.custom(player.uniqueId, StaffSpell.PRISM, ground, PRISM_WARD_TICKS) { age ->
-            staffPrismTripwireParts(yaw, age / 2)
+            val victim = ward.cutTarget
+            val feet = if (victim != null && victim.isValid && !victim.isDead && victim.world.uid == ward.worldId)
+                locationVector(victim.location.subtract(ground)).takeIf { it.lengthSquared() <= 16f } else null
+            staffPrismTripwireParts(yaw, age, ward.cuts, feet)
         } ?: return false
         prismWards[player.uniqueId] = ward
         visuals.withOwner(player.uniqueId) {
             visuals.cue(ground, Sound.BLOCK_AMETHYST_BLOCK_RESONATE, .58f, .82f)
-            visuals.particles(ground, prismWardSamples(yaw), clearance = .6)
+            visuals.particles(ground, listOf(StaffParticleSample(Particle.DUST_COLOR_TRANSITION,
+                Vector(0.0, .18, 0.0), data = staffFade(0xb499eb, 0x6ee5fc, .65f))), clearance = .6)
         }
         return true
     }
@@ -542,8 +560,10 @@ internal class StaffSpellTechniques(
                 return@forEach
             }
             ward.ageTicks++
-            effects.updateCustom(ward.sceneId, ward.origin,
-                staffPrismTripwireParts(ward.yaw, ward.ageTicks / 2, ward.lastCutTick?.let { ward.ageTicks - it }))
+            if (ward.cuts.isNotEmpty() && ward.cuts.values.all { ward.ageTicks - it.tick >= 18 }) {
+                ward.cuts.clear()
+                ward.cutTarget = null
+            }
             val present = mutableSetOf<UUID>()
             targeting.nearby(player, ward.origin, PRISM_DETECTION_RADIUS, ward.cast).forEach targetLoop@{ target ->
                 if (prismWards[ward.casterId] !== ward || !damage.isCurrent(player, ward.cast)) return@targetLoop
@@ -553,27 +573,26 @@ internal class StaffSpellTechniques(
                     kotlin.math.abs(center(target).y - ward.origin.y) > PRISM_VERTICAL_TOLERANCE ||
                     !staffPrismTripwireContains(center(target), ward.origin, ward.yaw)) return@targetLoop
                 present += target.uniqueId
-                if (target.uniqueId !in ward.crossing && target.uniqueId !in ward.alreadyHit) {
+                if (ward.alreadyHit.size < settings.maxAreaTargets &&
+                    target.uniqueId !in ward.crossing && target.uniqueId !in ward.alreadyHit) {
                     ward.alreadyHit += target.uniqueId
                     if (damage.hit(player, target, ward.cast, ward.tuning.power, ward.tuning.vanillaDamage)) {
                         if (prismWards[ward.casterId] !== ward ||
                             !validTechniqueTarget(player, target, ward.cast, ward.worldId)) return@targetLoop
                         target.addPotionEffect(PotionEffect(PotionEffectType.SLOWNESS, PRISM_WARD_SLOW_TICKS,
                             1, false, true))
-                        ward.lastCutTick = ward.ageTicks
+                        val cut = staffPrismCut(locationVector(target.location.subtract(ward.origin)), ward.yaw, ward.ageTicks)
+                        ward.cuts[cut.edge] = cut
+                        ward.cutTarget = target
                         visuals.withOwner(ward.casterId) {
                             visuals.cue(center(target), Sound.BLOCK_AMETHYST_BLOCK_HIT, .46f, 1.55f)
                             visuals.cue(center(target), Sound.ENTITY_PLAYER_ATTACK_SWEEP, .32f, 1.65f)
-                            visuals.particles(center(target), prismTripSamples(), clearance = 0.0)
                         }
                     }
                 }
             }
             ward.crossing.retainAll(present)
             ward.crossing.addAll(present)
-            if (ward.ageTicks % 6 == 0) visuals.withOwner(ward.casterId) {
-                visuals.particles(ward.origin, prismWardSamples(ward.yaw), clearance = .6)
-            }
             if (ward.ageTicks >= PRISM_WARD_TICKS) {
                 visuals.withOwner(ward.casterId) {
                     visuals.cue(ward.origin, Sound.BLOCK_AMETHYST_CLUSTER_BREAK, .3f, 1.45f)
@@ -588,63 +607,43 @@ internal class StaffSpellTechniques(
         effects.remove(ward.sceneId)
     }
 
-    private fun prismWardSamples(yaw: Float) = buildList {
-        val vertices = listOf(Vector(-2.05, 0.16, -1.55), Vector(2.05, 0.16, -1.55), Vector(0.0, .16, 2.25))
-        repeat(3) { edge ->
-            val from = vertices[edge]
-            val to = vertices[(edge + 1) % vertices.size]
-            repeat(4) { step ->
-                val point = from.clone().add(to.clone().subtract(from).multiply((step + .5) / 4.0))
-                point.rotateAroundY(yaw.toDouble())
-                add(StaffParticleSample(if (step % 2 == 0) Particle.END_ROD else Particle.DUST_COLOR_TRANSITION,
-                    point, count = if (step % 2 == 0) 1 else 2,
-                    spread = Vector(.035, .035, .035), speed = .006,
-                    data = if (step % 2 == 0) null else staffFade(0xE9D8FF, 0x7DE9EF, 1.0f)))
-            }
-        }
-    }
 
-    private fun prismTripSamples() = listOf(
-        StaffParticleSample(Particle.END_ROD, Vector(), count = 7, spread = Vector(.22, .18, .22), speed = .045),
-        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(), count = 10,
-            spread = Vector(.32, .22, .32), speed = .02, data = staffFade(0xF4DFFF, 0x6EE9FF, 1.15f)),
-    )
-
-    private fun commandNecromancer(player: Player, cast: StaffSpellCast): Boolean {
+    private fun commandNecromancer(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning): Boolean {
         if (player.uniqueId in necromancerOrders || !admitNewScenes(1)) return false
         val eye = player.eyeLocation
-        val target = targeting.aimed(player, min(settings.range, NECROMANCER_COMMAND_RANGE), settings.aimDegrees, cast)
-            .firstOrNull()
-        if (target != null) {
-            if (!visible(eye, target) || !damage.isCurrent(player, cast) ||
-                !damage.eligible(player, target, cast)) return false
-            val scene = effects.custom(player.uniqueId, StaffSpell.NECROMANCER, target.location, 32,
-                ::staffNecromancerCommandParts) ?: return false
-            val order = NecromancerOrder(player.uniqueId, cast, target.location.clone(), target, scene)
-            necromancerOrders[player.uniqueId] = order
-            summons.commandVolley(player, target, cast) {
+        val range = min(settings.range, NECROMANCER_COMMAND_RANGE)
+        val target = targeting.aimed(player, range, settings.aimDegrees, cast).firstOrNull()
+        val at = if (target != null) {
+            if (!validTechniqueTarget(player, target, cast, player.world.uid)) return false
+            target.location
+        } else {
+            val aim = targeting.rayEnd(eye, eye.direction, range)
+            val rally = targeting.groundBelow(aim.clone().add(0.0, 2.0, 0.0), NECROMANCER_RALLY_GROUND_RANGE)
+                ?: emptyAimPoint(player)?.subtract(0.0, .8, 0.0) ?: return false
+            if (rally.world !== player.world || !visible(eye, rally.clone().add(0.0, .8, 0.0)) ||
+                !damage.isCurrent(player, cast)) return false
+            rally
+        }
+        val origin = player.location.clone()
+        val offset = origin.toVector().subtract(at.toVector()).toVector3f()
+        val scene = effects.custom(player.uniqueId, StaffSpell.NECROMANCER, at, STAFF_BONE_FAN_DURATION) {
+            staffNecromancerCommandParts(it, offset)
+        } ?: return false
+        val order = NecromancerOrder(player.uniqueId, cast, origin, target, scene, tuning)
+        necromancerOrders[player.uniqueId] = order
+        if (target == null) {
+            order.rally = at.clone()
+            summons.commandRally(player, at, cast)
+        } else {
+            // Existing troops spend a regular attack. Only a lone caster against a mob gets a fallback hit.
+            order.squadVolley = summons.commandVolley(player, target, cast) {
                 necromancerOrders[player.uniqueId] === order && effects.isActive(scene)
             }
-            visuals.withOwner(player.uniqueId) {
-                visuals.cue(center(target), Sound.ENTITY_WITHER_SKELETON_AMBIENT, .42f, .72f)
-                visuals.cue(center(target), Sound.BLOCK_BONE_BLOCK_PLACE, .5f, .65f)
-                visuals.particles(center(target), necromancerFocusSamples(), clearance = 0.0)
-            }
-            return true
         }
-
-        val aim = targeting.rayEnd(eye, eye.direction, min(settings.range, NECROMANCER_COMMAND_RANGE))
-        val rally = targeting.groundBelow(aim.clone().add(0.0, 2.0, 0.0), NECROMANCER_RALLY_GROUND_RANGE)
-            ?: emptyAimPoint(player)?.subtract(0.0, .8, 0.0) ?: return false
-        if (rally.world !== player.world || !visible(eye, rally.clone().add(0.0, .8, 0.0)) ||
-            !damage.isCurrent(player, cast)) return false
-        val scene = effects.custom(player.uniqueId, StaffSpell.NECROMANCER, rally, 32, ::staffNecromancerCommandParts)
-            ?: return false
-        necromancerOrders[player.uniqueId] = NecromancerOrder(player.uniqueId, cast, rally.clone(), null, scene)
-        summons.commandRally(player, rally, cast)
         visuals.withOwner(player.uniqueId) {
-            visuals.cue(rally, Sound.BLOCK_SOUL_SAND_STEP, .46f, 1.28f)
-            visuals.particles(rally, necromancerRallySamples(), clearance = .45)
+            visuals.cue(origin, Sound.BLOCK_BONE_BLOCK_PLACE, .5f, .65f)
+            if (target == null) visuals.particles(at, necromancerRallySamples(), clearance = .45)
+            else visuals.particles(center(target), necromancerFocusSamples(), clearance = 0.0)
         }
         return true
     }
@@ -652,22 +651,31 @@ internal class StaffSpellTechniques(
     private fun tickNecromancerOrders() {
         necromancerOrders.values.toList().forEach { order ->
             val player = Bukkit.getPlayer(order.casterId)
+            val target = order.target
             if (player == null || !ready(player, order.cast) || player.world !== order.anchor.world ||
-                !effects.isActive(order.sceneId) || order.target?.let {
-                    !validTechniqueTarget(player, it, order.cast, player.world.uid)
-                } == true) {
+                !effects.isActive(order.sceneId) || target != null &&
+                (!validTechniqueTarget(player, target, order.cast, player.world.uid) ||
+                    player.eyeLocation.distanceSquared(center(target)) > NECROMANCER_COMMAND_RANGE * NECROMANCER_COMMAND_RANGE)) {
                 removeNecromancerOrder(order)
                 return@forEach
             }
-            order.ageTicks++
-            val at = order.target?.location ?: order.anchor
-            effects.updateCustom(order.sceneId, at, staffNecromancerCommandParts(order.ageTicks))
-            if (order.ageTicks == 12) visuals.withOwner(order.casterId) {
-                visuals.cue(at, Sound.ENTITY_WITHER_SHOOT, .44f, .72f)
-                visuals.cue(at, Sound.BLOCK_BONE_BLOCK_BREAK, .55f, .7f)
-                visuals.particles(at.clone().add(0.0, 1.5, 0.0), necromancerFocusSamples(), clearance = 0.0)
+            val at = target?.location ?: order.rally
+            val offset = order.anchor.toVector().subtract(at.toVector()).toVector3f()
+            val age = ++order.ageTicks
+            effects.updateCustom(order.sceneId, at, staffNecromancerCommandParts(age, offset))
+            if (age == 12) visuals.withOwner(order.casterId) {
+                visuals.cue(order.anchor, Sound.ENTITY_WITHER_SHOOT, .44f, .72f)
             }
-            if (order.ageTicks >= 32) removeNecromancerOrder(order)
+            if (age == STAFF_BONE_FAN_IMPACT) {
+                // Standalone damage fills the empty-army PvE case only. The PvP volley owns its cap.
+                if (target != null && target !is Player && order.cast.duelAuthorization == null && !order.squadVolley)
+                    damage.hit(player, target, order.cast, order.tuning.power, order.tuning.vanillaDamage)
+                visuals.withOwner(order.casterId) {
+                    visuals.cue(at, Sound.BLOCK_BONE_BLOCK_BREAK, .55f, .7f)
+                    visuals.particles(at.clone().add(0.0, 1.0, 0.0), necromancerFocusSamples(), clearance = 0.0)
+                }
+            }
+            if (age >= STAFF_BONE_FAN_DURATION) removeNecromancerOrder(order)
         }
     }
 
@@ -688,6 +696,14 @@ internal class StaffSpellTechniques(
             speed = .004, data = staffFade(0x8C6CB3, 0x9DECD5, .95f)),
     )
 
+    private fun gravityHand(player: Player, at: Location, target: LivingEntity?, age: Int): List<StaffDisplayPart> {
+        val eye = player.eyeLocation
+        val x = at.x - eye.x
+        val z = at.z - eye.z
+        val tether = Vector3f(0f, (eye.y - at.y - .37).toFloat(), (1.14 - kotlin.math.hypot(x, z)).toFloat())
+        return staffGravityPinParts(age, false, atan2(x, z).toFloat(), (target?.height ?: 1.95).toFloat() * -.5f, tether)
+    }
+
     private fun castGravity(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning): Boolean {
         gravityHolds[player.uniqueId]?.let { hold ->
             if (!validGravityHold(player, hold)) {
@@ -703,7 +719,7 @@ internal class StaffSpellTechniques(
         if (target == null) {
             val at = emptyAimPoint(player) ?: return false
             val sceneId = effects.custom(player.uniqueId, StaffSpell.GRAVITY, at, GRAVITY_HOLD_TICKS) { age ->
-                staffGravityPinParts(age, thrown = false, yaw = 0f)
+                gravityHand(player, at, null, age)
             } ?: return false
             gravityHolds[player.uniqueId] = GravityHold(player.uniqueId, cast, tuning, player.world.uid,
                 null, at, true, sceneId)
@@ -720,7 +736,7 @@ internal class StaffSpellTechniques(
             val gravity = target.hasGravity()
             val at = center(target)
             val sceneId = effects.custom(player.uniqueId, StaffSpell.GRAVITY, at, GRAVITY_HOLD_TICKS) { age ->
-                staffGravityPinParts(age, thrown = false, yaw = 0f)
+                gravityHand(player, at, target, age)
             } ?: return true
             if (!effects.isActive(sceneId) || !validTechniqueTarget(player, target, cast, player.world.uid)) {
                 effects.remove(sceneId)
@@ -777,7 +793,8 @@ internal class StaffSpellTechniques(
             hold.ageTicks++
             hold.target?.let { target -> target.setGravity(false); target.velocity = Vector() }
             val at = hold.target?.let(::center) ?: hold.anchor
-            effects.updateCustom(hold.sceneId, at, staffGravityPinParts(hold.ageTicks, thrown = false, yaw = 0f))
+            if (hold.ageTicks % StaffSpellDisplayEffects.FRAME_TICKS == 0)
+                effects.updateCustom(hold.sceneId, at, gravityHand(player, at, hold.target, hold.ageTicks))
             if (hold.ageTicks % 3 == 0) visuals.withOwner(hold.casterId) {
                 visuals.particles(at, gravityHoldSamples(), clearance = 0.0)
             }
@@ -822,14 +839,12 @@ internal class StaffSpellTechniques(
         }
         run {
             val motion = direction.clone().multiply(min(5.0, from.distance(clipped)))
-            val yaw = atan2(-direction.x, direction.z).toFloat()
+            val yaw = atan2(direction.x, direction.z).toFloat()
+            val travel = Vector3f(0f, motion.y.toFloat(), kotlin.math.hypot(motion.x, motion.z).toFloat())
+            val footY = (hold.target?.height ?: 1.95).toFloat() * -.5f
+            val heldTicks = hold.ageTicks
             effects.custom(player.uniqueId, StaffSpell.GRAVITY, from, 12) { age ->
-                val progress = (age / 8f).coerceIn(0f, 1f)
-                staffGravityPinParts(age, thrown = true, yaw = yaw).map { part ->
-                    part.copy(center = Vector3f(part.center).add((motion.x * progress).toFloat(),
-                        (motion.y * progress).toFloat(), (motion.z * progress).toFloat()),
-                        scale = Vector3f(part.scale).mul((1f - age / 12f).coerceAtLeast(.01f)))
-                }
+                staffGravityPinParts(age, true, yaw, footY, travel = travel, heldTicks = heldTicks)
             }
         }
         visuals.withOwner(hold.casterId) {
@@ -853,16 +868,16 @@ internal class StaffSpellTechniques(
     }
 
     private fun gravityHoldSamples() = listOf(
-        StaffParticleSample(Particle.REVERSE_PORTAL, Vector(), count = 5, spread = Vector(.16, .2, .16), speed = .025),
-        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(), count = 9, spread = Vector(.32, .36, .32),
-            speed = .009, data = staffFade(0x8E75BA, 0xE0F5FF, 1.15f)),
+        StaffParticleSample(Particle.REVERSE_PORTAL, Vector(0.0, -.42, 0.0), count = 2,
+            spread = Vector(.24, .12, .24), speed = .016),
+        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(0.0, -.58, 0.0), count = 4,
+            spread = Vector(.56, .11, .38), speed = .005, data = staffFade(0x8E75BA, 0xE0F5FF, .86f)),
     )
 
     private fun gravityThrowSamples() = listOf(
-        StaffParticleSample(Particle.SONIC_BOOM, Vector(), count = 1, speed = .0),
-        StaffParticleSample(Particle.REVERSE_PORTAL, Vector(), count = 10, spread = Vector(.36, .32, .36), speed = .035),
-        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(), count = 10,
-            spread = Vector(.42, .34, .42), speed = .025, data = staffFade(0xE2E9FF, 0x885AFF, 1.25f)),
+        StaffParticleSample(Particle.REVERSE_PORTAL, Vector(), count = 6, spread = Vector(.36, .32, .36), speed = .035),
+        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(), count = 8,
+            spread = Vector(.42, .34, .42), speed = .025, data = staffFade(0xE2E9FF, 0x885AFF, 1.15f)),
     )
 
     private fun castLance(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning): Boolean {
@@ -875,8 +890,9 @@ internal class StaffSpellTechniques(
             val at = emptyAimPoint(player, 8.0) ?: return false
             val direction = at.toVector().subtract(eye.toVector()).normalize()
             val yaw = atan2(-direction.x, direction.z).toFloat()
+            val axis = Vector3f(direction.x.toFloat(), direction.y.toFloat(), direction.z.toFloat())
             val scene = effects.custom(player.uniqueId, StaffSpell.LANCE, at, LANCE_OPEN_TICKS) { age ->
-                staffLancePinParts(1.8, yaw, held = false, ageTicks = age).map { part ->
+                staffLancePinParts(1.8, yaw, held = false, ageTicks = age, direction = axis).map { part ->
                     part.copy(scale = Vector3f(part.scale).mul((1f - age.toFloat() / LANCE_OPEN_TICKS).coerceAtLeast(.02f)))
                 }
             } ?: return false
@@ -905,10 +921,12 @@ internal class StaffSpellTechniques(
 
         val holdTicks = if (pinned) LANCE_PIN_TICKS else LANCE_OPEN_TICKS
         val yaw = atan2(-direction.x, direction.z).toFloat()
-        val length = if (pinned) (LANCE_WALL_START_OFFSET + wallDistance!!).coerceIn(.8, 4.0) else 1.3
+        val length = if (pinned) LANCE_WALL_START_OFFSET + wallDistance!! else 1.3
+        val axis = Vector3f(direction.x.toFloat(), direction.y.toFloat(), direction.z.toFloat())
+        val surface = wall.hit?.hitBlockFace?.direction?.let { Vector3f(it.x.toFloat(), it.y.toFloat(), it.z.toFloat()) }
         val pin = LancePin(player.uniqueId, cast, player.world.uid, target, pinned, null)
         val sceneId = effects.custom(player.uniqueId, StaffSpell.LANCE, at, holdTicks) { age ->
-            staffLancePinParts(length, yaw, pinned, ageTicks = age).map { part ->
+            staffLancePinParts(length, yaw, pinned, ageTicks = age, direction = axis, wallNormal = surface).map { part ->
                 if (!pinned) part.copy(scale = Vector3f(part.scale).mul((1.0 - age.toDouble() / holdTicks).toFloat()
                     .coerceAtLeast(.08f))) else part
             }
@@ -1054,9 +1072,6 @@ internal class StaffSpellTechniques(
             trail.ageTicks = 0
             trail.igniteIndex = 0
         }
-        val lit = (trail.points.size - 1).coerceAtLeast(-1)
-        effects.updateCustom(trail.sceneId, trail.origin,
-            staffEmberTrailParts(trail.points.map(::locationVector), locationVector(trail.origin), lit, trail.ageTicks))
         if (trail.ageTicks % 6 == 0) visuals.withOwner(trail.casterId) {
             visuals.particles(lastLocation, emberTrailSamples(), clearance = .2)
         }
@@ -1087,6 +1102,7 @@ internal class StaffSpellTechniques(
         for (target in targeting.nearby(player, point, EMBER_IGNITE_RADIUS, trail.cast)
             .sortedBy { center(it).distanceSquared(point) }) {
             if (emberTrails[trail.casterId] !== trail || !damage.isCurrent(player, trail.cast)) return
+            if (trail.alreadyHit.size >= settings.maxAreaTargets) break
             if (target.uniqueId in trail.alreadyHit || !validTechniqueTarget(player, target, trail.cast, trail.worldId) ||
                 !visible(point.clone().add(0.0, .25, 0.0), target)) continue
             trail.alreadyHit += target.uniqueId
@@ -1325,6 +1341,7 @@ internal class StaffSpellTechniques(
     private fun sweepLunar(flight: LunarFlight, player: Player, from: Location, to: Location) {
         for (target in targeting.lineTargets(player, from, to, LUNAR_SWEEP_WIDTH, flight.cast)) {
             if (lunarFlights[flight.casterId] !== flight || !damage.isCurrent(player, flight.cast)) return
+            if (flight.attemptedTargets.size >= settings.maxAreaTargets) break
             if (!flight.attemptedTargets.add(target.uniqueId)) continue
             if (!target.isValid || target.isDead || target.isInvulnerable || target.world.uid != flight.worldId ||
                 !visible(player.eyeLocation, target) || !visible(from, target) ||
@@ -1339,7 +1356,8 @@ internal class StaffSpellTechniques(
     }
 
     private fun updateLunarScene(flight: LunarFlight) {
-        val parts = staffLunarBoomerangParts(flight.yaw, flight.ageTicks)
+        if (flight.phase == LunarPhase.TURN && flight.turnTicks == 0) flight.visualTurnAt = flight.ageTicks
+        val parts = staffLunarBoomerangParts(flight.yaw, flight.ageTicks, flight.ageTicks - flight.visualTurnAt)
         effects.updateCustom(flight.sceneId, flight.position, parts)
     }
 
@@ -1402,15 +1420,20 @@ internal class StaffSpellTechniques(
     private fun locationVector(location: Location) = Vector3f(location.x.toFloat(), location.y.toFloat(), location.z.toFloat())
 
     private fun lunarParticles(at: Location, apex: Boolean) {
-        visuals.particles(at, if (apex) lunarHitSamples() else lunarTrailSamples(LunarPhase.OUTBOUND), clearance = 0.0)
+        val samples = if (apex) listOf(
+            StaffParticleSample(Particle.END_ROD, Vector(0.0, 1.16, 0.0), count = 4,
+                spread = Vector(.24, .38, .24), speed = .025),
+            StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(0.0, 1.16, 0.0), count = 5,
+                spread = Vector(.34, .18, .34), data = staffFade(0xfffbc3, 0xf3b24e, 1.35f)),
+        ) else lunarTrailSamples(LunarPhase.OUTBOUND)
+        visuals.particles(at, samples, clearance = 0.0)
     }
 
     private fun lunarTrailSamples(phase: LunarPhase) = listOf(
-        StaffParticleSample(Particle.END_ROD, Vector(0.0, 0.0, 0.0), count = 3,
-            spread = Vector(0.18, 0.18, 0.18), speed = 0.015),
-        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(0.0, 0.06, 0.0), count = 5,
-            spread = Vector(0.28, 0.24, 0.28), speed = 0.004,
-            data = staffFade(0xD5B7FF, if (phase == LunarPhase.RETURN) 0x75E9DF else 0x9C63E8, 1.25f)),
+        StaffParticleSample(Particle.END_ROD, Vector(), count = 1, spread = Vector(.08, .08, .08), speed = .006),
+        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(0.0, 0.06, 0.0), count = 2,
+            spread = Vector(.14, .12, .14), speed = .004,
+            data = staffFade(0xe4faff, if (phase == LunarPhase.RETURN) 0x9c63e8 else 0x638dff, .93f)),
     )
 
     private fun lunarHitSamples() = listOf(

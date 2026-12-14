@@ -206,7 +206,7 @@ class StaffSpellsTest : FreeSpec({
             h.visualPlays.count { it.spell == StaffSpell.ICICLE } shouldBe 11
             h.scheduler.tick(90)
             h.hits.map { it.uniqueId } shouldBe listOf(victim.uniqueId)
-            h.damageScales shouldBe listOf(1.75 to 10.5)
+            h.damageScales shouldBe listOf(1.23 * 1.75 to 6.0 * (1.23 * 1.75))
         }
     }
 
@@ -543,18 +543,18 @@ class StaffSpellsTest : FreeSpec({
 
             h.controller.cast(player, StaffCastInput.PRIMARY, 0.5)
             h.cooldowns.remainingTicks(player.uniqueId) shouldBe 4L
-            h.controller.skillRemaining(player.uniqueId) shouldBe 20L
-            displays.text().startsWith("ПКМ · Ледяной венец\n1.0 с ") shouldBe true
-            h.scheduler.tick(8)
             h.controller.skillRemaining(player.uniqueId) shouldBe 12L
             displays.text().startsWith("ПКМ · Ледяной венец\n0.6 с ") shouldBe true
+            h.scheduler.tick(4)
+            h.controller.skillRemaining(player.uniqueId) shouldBe 8L
+            displays.text().startsWith("ПКМ · Ледяной венец\n0.4 с ") shouldBe true
 
             player.isSneaking = true
             player.inventory.setItemInMainHand(h.config.item(StaffSpell.FAULT))
             h.scheduler.tick(4)
             displays.records.size shouldBe 1
             h.captures.size shouldBe 1
-            h.controller.skillRemaining(player.uniqueId) shouldBe 8L
+            h.controller.skillRemaining(player.uniqueId) shouldBe 4L
             h.controller.skillRemaining(player.uniqueId, secondary = true) shouldBe 0L
             displays.text().startsWith("Shift + ПКМ · Каменный выброс\nQ готово") shouldBe true
 
@@ -862,7 +862,7 @@ class StaffSpellsTest : FreeSpec({
             h.scheduler.tick(50)
 
             h.hits.map { it.uniqueId } shouldBe listOf(focus.uniqueId)
-            h.damageScales shouldBe listOf(1.45 to 8.7)
+            h.damageScales shouldBe listOf(1.23 * 1.45 to 6.0 * (1.23 * 1.45))
             focus.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe true
             neighbor.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
             verify(exactly = 7) { h.effects.impact(any(), any(), 0.9, 10) }
@@ -1084,8 +1084,8 @@ class StaffSpellsTest : FreeSpec({
 
             h.hits.map { it.uniqueId }.toSet() shouldBe setOf(left.uniqueId, center.uniqueId, right.uniqueId)
             h.hits.size shouldBe 3
-            h.damageScales.map { it.first }.distinct() shouldBe listOf(0.65)
-            h.damageScales.all { kotlin.math.abs(it.second - 3.9) < 0.000001 } shouldBe true
+            h.damageScales.map { it.first }.distinct() shouldBe listOf(.85 * .65)
+            h.damageScales.all { kotlin.math.abs(it.second - 3.315) < 0.000001 } shouldBe true
             h.visualPlays.count { it.spell == StaffSpell.LANCE && it.secondary } shouldBe 3
         }
     }
@@ -1132,14 +1132,14 @@ class StaffSpellsTest : FreeSpec({
             h.hits.map { it.uniqueId }.toSet() shouldBe setOf(pulled.uniqueId, denied.uniqueId)
             (pulled.velocity.lengthSquared() > 0.0) shouldBe true
             denied.velocity.lengthSquared() shouldBe 0.0
-            h.damageScales.map { it.first }.distinct() shouldBe listOf(0.12)
+            h.damageScales.map { it.first }.distinct() shouldBe listOf(.68 * .12)
 
             h.scheduler.tick(30)
             h.hits.count { it.uniqueId == pulled.uniqueId } shouldBe 4
             h.hits.count { it.uniqueId == denied.uniqueId } shouldBe 4
             h.hits.any { it.uniqueId == original.uniqueId } shouldBe false
             h.scheduler.tick(8)
-            h.damageScales.last().first shouldBe 0.65
+            h.damageScales.last().first shouldBe .68 * .65
             h.visualPlays.any { it.spell == StaffSpell.MARK && it.secondary } shouldBe true
         }
     }
@@ -1179,7 +1179,8 @@ class StaffSpellsTest : FreeSpec({
             h.hits.size shouldBe 8
             h.hits.map { it.uniqueId }.distinct().size shouldBe 8
             h.hits.all { it in targets } shouldBe true
-            h.damageScales.map { it.first }.distinct() shouldBe listOf(0.65)
+            // All three meteor landings draw from one budget, including the splash falloff.
+            h.damageScales.map { it.first } shouldBe List(3) { 1.08 * .65 } + List(5) { 1.08 * .65 * .55 }
         }
     }
 
@@ -1295,7 +1296,7 @@ class StaffSpellsTest : FreeSpec({
 
             h.hits.map { it.uniqueId } shouldBe listOf(first.uniqueId, second.uniqueId, third.uniqueId)
             h.hits.map { it.uniqueId }.distinct().size shouldBe h.hits.size
-            h.damageScales shouldBe listOf(1.0, 0.7, 0.7 * 0.7).map { it to 6.0 * it }
+            h.damageScales shouldBe listOf(1.0, 0.7, 0.7 * 0.7).map { .90 * it to 5.4 * it }
 
             h.hits.clear()
             val blockedWorld = h.paper.addSimpleWorld("staff-chain-cancelled")

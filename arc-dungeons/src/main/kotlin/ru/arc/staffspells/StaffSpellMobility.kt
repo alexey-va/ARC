@@ -87,6 +87,7 @@ internal class StaffSpellMobility(
         val worldId: UUID,
         val anchor: Location,
         val direction: Vector,
+        val path: StaffMobilityPath,
         val carryDirection: Vector?,
         val sceneId: UUID?,
         val departureSceneId: UUID? = null,
@@ -95,6 +96,7 @@ internal class StaffSpellMobility(
 
     private val tasks = LifecycleTaskScope()
     private val active = linkedMapOf<UUID, Motion>()
+    private val braking = mutableMapOf<UUID, UUID>()
     private var started = false
     private var closed = false
 
@@ -115,10 +117,8 @@ internal class StaffSpellMobility(
         val eye = player.eyeLocation.clone()
         val aim = targeting.assistedDirection(player, spell, cast, eye.direction, eye, profile.range)
         val forward = horizontal(aim, origin.yaw) ?: return false
-        val direction = when (spell) {
-            StaffSpell.NOVA -> aimedTether(player, eye, aim, profile.range) ?: return false
-            else -> forward
-        }
+        val tether = if (spell == StaffSpell.NOVA) aimedTether(player, eye, aim, profile.range) ?: return false else null
+        val direction = tether?.clone()?.normalize() ?: forward
 
         val anchor: Location
         var carryDirection: Vector? = null
@@ -153,20 +153,24 @@ internal class StaffSpellMobility(
             releaseCue(player.uniqueId, spell, origin)
         }
 
+        braking.remove(player.uniqueId)?.let(effects::remove)
+        val path = StaffMobilityPath(direction, origin.toVector(), tether)
+        path.sample(0, anchor.toVector(), profile.durationTicks)
         val departure = effects.custom(player.uniqueId, spell, origin, STAFF_MOBILITY_AFTERIMAGE_TICKS) { age ->
             staffMobilityAfterimageParts(spell, age, direction)
         }
-        val motion = Motion(spell, cast, profile, player.world.uid, anchor, direction.clone(), carryDirection, null,
+        val motion = Motion(spell, cast, profile, player.world.uid, anchor, direction.clone(), path, carryDirection, null,
             departureSceneId = departure)
-        val scene = effects.custom(player.uniqueId, spell, anchor, profile.durationTicks,
+        val scene = effects.custom(player.uniqueId, spell, anchor, profile.durationTicks + STAFF_MOBILITY_AFTERIMAGE_TICKS,
             ownerAttachedMotion = profile.motion != StaffMobilityMotion.BLINK) { age ->
-            staffMobilityDisplayParts(spell, age, profile.durationTicks, direction)
+            staffMobilityDisplayParts(spell, age, profile.durationTicks, direction, path)
         }
         active[player.uniqueId] = motion.copy(sceneId = scene)
         return true
     }
 
     fun cancel(playerId: UUID) {
+        braking.remove(playerId)?.let(effects::remove)
         active.remove(playerId)?.let {
             effects.remove(it.sceneId)
             effects.remove(it.departureSceneId)
@@ -177,6 +181,7 @@ internal class StaffSpellMobility(
         if (closed) return
         closed = true
         active.keys.toList().forEach(::cancel)
+        braking.keys.toList().forEach(::cancel)
         tasks.close()
     }
 
@@ -242,8 +247,11 @@ internal class StaffSpellMobility(
 
             motion.ageTicks++
             val anchor = if (motion.profile.motion == StaffMobilityMotion.BLINK) motion.anchor else player.location
-            if (motion.ageTicks % 2 == 0) effects.updateCustom(motion.sceneId, anchor,
-                staffMobilityDisplayParts(motion.spell, motion.ageTicks, motion.profile.durationTicks, motion.direction))
+            if (motion.ageTicks % 2 == 0 && motion.ageTicks < motion.profile.durationTicks) {
+                motion.path.sample(motion.ageTicks, anchor.toVector(), motion.profile.durationTicks)
+                effects.updateCustom(motion.sceneId, anchor, staffMobilityDisplayParts(
+                    motion.spell, motion.ageTicks, motion.profile.durationTicks, motion.direction, motion.path))
+            }
             if (motion.ageTicks % 4 == 0) releaseParticles(motion.spell, anchor)
             if (motion.ageTicks == motion.profile.durationTicks / 2) {
                 val travelSound = when (motion.spell) {
@@ -267,7 +275,6 @@ internal class StaffSpellMobility(
             player.world.uid == motion.worldId) {
             stopOwnedHorizontalCarry(player, motion)
         }
-        effects.remove(motion.sceneId)
         effects.remove(motion.departureSceneId)
         val at = player.location.takeIf { player.world.uid == motion.worldId } ?: motion.anchor
         visuals.withOwner(player.uniqueId) {
@@ -275,9 +282,16 @@ internal class StaffSpellMobility(
             if (motion.profile.motion != StaffMobilityMotion.BLINK)
                 visuals.cue(at, endSound(motion.spell), 0.58f, endPitch(motion.spell))
         }
-        effects.custom(player.uniqueId, motion.spell, at, STAFF_MOBILITY_AFTERIMAGE_TICKS) { age ->
-            staffMobilityAfterimageParts(motion.spell, age, motion.direction)
+        val id = motion.sceneId ?: return
+        val owner = player.uniqueId
+        val origin = if (motion.profile.motion == StaffMobilityMotion.BLINK) motion.anchor else at
+        val stopped = motion.ageTicks.coerceAtLeast(1)
+        motion.path.sample(stopped, origin.toVector(), motion.profile.durationTicks)
+        effects.finishMobility(id, origin) { age ->
+            staffMobilityDisplayParts(motion.spell, stopped + age, stopped, motion.direction, motion.path)
         }
+        braking[owner] = id
+        tasks.runLater(STAFF_MOBILITY_AFTERIMAGE_TICKS.toLong() + 1) { braking.remove(owner, id) }
     }
 
     private fun current(player: Player, motion: Motion): Boolean = ready(player) &&
@@ -380,7 +394,8 @@ internal class StaffSpellMobility(
         val toSurface = hit.hitPosition.toLocation(player.world).toVector().subtract(player.location.toVector())
         if (!toSurface.lengthSquared().isFinite() || toSurface.lengthSquared() < 1.0) return null
         // The checked ray itself establishes a clear line to its first solid surface.
-        return toSurface.normalize()
+        // Keep the accepted surface for the visible hook. The impulse still uses its unit vector.
+        return toSurface
     }
 
     private fun initialVelocity(

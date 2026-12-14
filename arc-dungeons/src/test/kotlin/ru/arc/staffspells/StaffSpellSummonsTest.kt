@@ -147,7 +147,7 @@ class StaffSpellSummonsTest : FreeSpec({
             h.scheduler.tick(16)
             h.hits.size shouldBe 4
             h.hits.all { it === target } shouldBe true
-            h.damageScales.map { it.second }.sorted() shouldBe listOf(2.1, 2.1, 2.1, 5.25)
+            h.damageScales.map { it.second }.sorted() shouldBe listOf(1.0, 1.0, 1.0, 2.5).map { 10.5 * .26 * it }
 
             // The order spends normal ammunition and prevents an immediate ordinary follow-up.
             h.scheduler.tick(44)
@@ -205,7 +205,7 @@ class StaffSpellSummonsTest : FreeSpec({
             world.entities.filterIsInstance<Arrow>().count { it.isValid } shouldBe 1
             h.scheduler.tick(10)
             h.hits.size shouldBe 1
-            kotlin.math.abs(h.damageScales.single().second - 1.2).let { it < 1.0e-9 } shouldBe true
+            kotlin.math.abs(h.damageScales.single().second - 1.56).let { it < 1.0e-9 } shouldBe true
         }
     }
 
@@ -332,7 +332,7 @@ class StaffSpellSummonsTest : FreeSpec({
             summons.commandVolley(owner, target, cast) shouldBe true
             h.scheduler.tick(28)
             h.hits.size shouldBe 5 // One rejected leading hit, then four ordinary accepted hits.
-            h.damageScales.count { kotlin.math.abs(it.second - 3.0) < 1.0e-9 } shouldBe 1
+            h.damageScales.count { kotlin.math.abs(it.second - 3.9) < 1.0e-9 } shouldBe 1
         }
     }
 
@@ -867,8 +867,10 @@ class StaffSpellSummonsTest : FreeSpec({
     }
 
     "summon sigil and plume are staged, bounded native particles with a distinct commander frame" {
-        val soldierFrames = (0..9).map { staffSummonFrameSamples(it, commander = false) }
-        val commanderFrames = (0..9).map { staffSummonFrameSamples(it, commander = true) }
+        val start = org.bukkit.util.Vector(.13, 2.5, 2.8)
+        val side = org.bukkit.util.Vector(1.0, 0.0, 0.0)
+        val soldierFrames = (0..9).map { staffSummonFrameSamples(it, false, start, side) }
+        val commanderFrames = (0..9).map { staffSummonFrameSamples(it, true, start, side) }
 
         soldierFrames.mapIndexedNotNull { tick, samples -> tick.takeIf { samples.isNotEmpty() } } shouldBe listOf(0, 2, 4, 6, 8)
         commanderFrames.mapIndexedNotNull { tick, samples -> tick.takeIf { samples.isNotEmpty() } } shouldBe listOf(0, 2, 4, 6, 8)
@@ -880,7 +882,11 @@ class StaffSpellSummonsTest : FreeSpec({
             }
         } shouldBe true
         commanderFrames[0].size shouldBe 11
-        soldierFrames[0].size shouldBe 8
+        soldierFrames[0].size shouldBe 4
+        soldierFrames.first().first().offset shouldBe start
+        (soldierFrames[4].first().offset.y < .2) shouldBe true
+        (soldierFrames[8].first().offset.y > 1.5) shouldBe true
+        (commanderFrames[8].first().offset.y > 1.0) shouldBe true
     }
 })
 

@@ -44,7 +44,7 @@ internal fun staffIcicleDisplayParts(ageTicks: Int, impact: Boolean, charge: Dou
         val angle = index * PI / 4.0
         val material = when (index) {
             0 -> Material.PACKED_ICE
-            1 -> Material.SEA_LANTERN
+            1 -> if (impact) Material.SEA_LANTERN else Material.LIGHT_BLUE_STAINED_GLASS
             2, 4, 6 -> Material.BLUE_ICE
             else -> Material.LIGHT_BLUE_STAINED_GLASS
         }
@@ -76,6 +76,24 @@ internal fun staffIcicleDisplayParts(ageTicks: Int, impact: Boolean, charge: Dou
                     .rotateY((cos(angle) * 0.20).toFloat()).rotateX((sin(angle) * 0.20).toFloat()),
                 identity = "icicle:$index")
         }
+    }
+}
+
+/** Use the immutable release pose so each keyframe starts on the held bodies, even for a partial charge. */
+internal fun staffReleasedBodyParts(spell: StaffSpell, body: List<StaffDisplayPart>, age: Int,
+    slot: Int?): List<StaffDisplayPart> {
+    if (spell == StaffSpell.EMBER) return staffEmberFlightParts(body, age)
+    if (spell != StaffSpell.ICICLE || slot == null) return body
+    val launch = staffIcicleLaunchDelay(slot)
+    if (age !in launch - StaffSpellDisplayEffects.FRAME_TICKS until launch) return body
+    val nose = body.getOrNull(1) ?: return body
+    val tip = nose.rotation.transform(Vector3f(0f, 0f, nose.scale.z * .63f + .13f)).add(nose.center)
+    return body.toMutableList().apply {
+        this[1] = nose.copy(material = Material.SNOW_BLOCK, scale = Vector3f(nose.scale).mul(1f, 1f, 1.34f))
+        add(StaffDisplayPart(Material.SNOW_BLOCK, tip, Vector3f(.105f, 1.20f, .105f),
+            nose.rotation, identity = "icicle:glint:up"))
+        add(StaffDisplayPart(Material.SEA_LANTERN, tip, Vector3f(.84f, .105f, .105f),
+            nose.rotation, identity = "icicle:glint:across"))
     }
 }
 

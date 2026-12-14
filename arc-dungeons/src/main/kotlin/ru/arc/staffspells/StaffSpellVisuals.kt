@@ -493,6 +493,19 @@ internal class StaffSpellVisuals(
         val end = to.clone()
         val distance = segmentLength(start, end) ?: return@dispatch
         val direction = end.toVector().subtract(start.toVector())
+        localSound(start.clone().add(direction.clone().normalize().multiply(min(0.8, distance * 0.6))),
+            Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.5f, 1.7f, audibleDistance = 24.0)
+        localSound(end, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.82f, 1.15f, audibleDistance = 64.0)
+        if (distance <= 1.0) {
+            // The controller sends a .6-block contact stub. The display already draws the forks.
+            emit(start, Particle.ELECTRIC_SPARK)
+            emit(end, Particle.END_ROD)
+            emit(interpolate(start, end, .5), Particle.DUST_COLOR_TRANSITION, CHAIN_ARC)
+            runLater(1) {
+                localSound(end, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 0.58f, 1.35f, audibleDistance = 64.0)
+            }
+            return@dispatch
+        }
         val points = boltPoints(start, end, distance)
         points.forEachIndexed { i, point ->
             emit(point, Particle.ELECTRIC_SPARK)
@@ -512,10 +525,6 @@ internal class StaffSpellVisuals(
                     Particle.ELECTRIC_SPARK)
             }
         }
-        localSound(start.clone().add(direction.normalize().multiply(min(0.8, distance * 0.6))),
-            Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 0.5f, 1.7f, audibleDistance = 24.0)
-        localSound(end, Sound.ENTITY_LIGHTNING_BOLT_IMPACT, 0.82f, 1.15f, audibleDistance = 64.0)
-        // A compact charged crown makes the contact point read brighter than the travel line.
         emit(end.clone().add(0.0, 0.12, 0.0), Particle.FLASH)
         val impactFrame = frame(direction) ?: return@dispatch
         repeat(6) { i ->

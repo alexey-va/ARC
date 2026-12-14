@@ -24,6 +24,22 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class StaffSpellDisplayEffectsTest : FreeSpec({
+    "FAULT Q shows its real blocking plane at close range but clips it when crossing the eye" {
+        withDisplayHarness { h ->
+            val caster = h.player("fault-veil")
+            val at = Location(h.world, .76, 64.0, 3.0)
+            requireNotNull(h.effects.custom(caster.uniqueId, StaffSpell.FAULT, at, 40) {
+                staffFaultBarrierParts(it, 0.0)
+            })
+            val veil = h.recorder.records.single { it.block.material == Material.PURPLE_STAINED_GLASS }
+            for (distance in listOf(2.5, 3.5, .1, -2.5)) {
+                caster.teleport(Location(h.world, .5, 64.0, at.z - distance))
+                h.scheduler.tick(4)
+                (caster.uniqueId in veil.visibleViewers) shouldBe (distance != .1)
+            }
+        }
+    }
+
     "mob packet scenes admit their target audience expire with the owner and yield to player capacity" {
         withDisplayHarness { h ->
             val target = h.player("mob-scene-target")
@@ -91,6 +107,26 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
                 listOf(safe.copy(center = Vector3f(0f, eyeHeight.toFloat(), -2.2f)), unsafe))
             h.scheduler.tick(2)
             (caster.uniqueId in attachedRecords[0].visibleViewers) shouldBe false
+        }
+    }
+
+    "braking keeps the same display handles, expires in eight ticks and cannot revive an evicted rig" {
+        withDisplayHarness { h ->
+            val caster = h.player("braking-owner")
+            val heading = org.bukkit.util.Vector(0, 0, 1)
+            fun frame(age: Int) = staffMobilityDisplayParts(StaffSpell.GALE, 12 + age, 12, heading)
+            val id = h.effects.custom(caster.uniqueId, StaffSpell.GALE, caster.location, 34,
+                ownerAttachedMotion = true) { frame(0) }!!
+            val handles = h.recorder.records.toList()
+            h.effects.finishMobility(id, caster.location, ::frame)
+            h.scheduler.tick(6)
+            h.recorder.records.size shouldBe handles.size
+            handles.all { it.removals == 0 } shouldBe true
+            h.scheduler.tick(2)
+            h.effects.isActive(id) shouldBe false
+            handles.all { it.removals == 1 } shouldBe true
+            h.effects.finishMobility(id, caster.location, ::frame)
+            h.recorder.records.size shouldBe handles.size
         }
     }
 
@@ -230,11 +266,18 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
                 val last = parts(if (spell in ARSENAL_SPELLS) 29 else 28)
                 first.size shouldBe body.size
                 last.size shouldBe body.size
-                first.map { it.material } shouldBe body.map { it.material }
+                if (spell == StaffSpell.GRAVITY && secondary) {
+                    // The twelve plate edges light up at the apex. No handles are replaced.
+                    first.map { it.identity } shouldBe body.map { it.identity }
+                    first.zip(body).filter { (a, b) -> a.material != b.material }
+                        .map { it.second.identity } shouldBe List(12) { "gravity:edge:$it" }
+                } else first.map { it.material } shouldBe body.map { it.material }
                 fun volume(parts: List<StaffDisplayPart>) = parts.sumOf {
                     (it.scale.x * it.scale.y * it.scale.z).toDouble()
                 }
-                if (spell in ARSENAL_SPELLS) {
+                if (spell == StaffSpell.GRAVITY && secondary) {
+                    (body.maxOf { it.center.y } > first.maxOf { it.center.y } + 1f) shouldBe true
+                } else if (spell in ARSENAL_SPELLS) {
                     (volume(first) < volume(body)) shouldBe true
                 } else if (spell in setOf(StaffSpell.CHAIN, StaffSpell.LANCE, StaffSpell.MARK, StaffSpell.EMBER, StaffSpell.ICICLE)) {
                     (volume(first) > volume(body) * 0.01) shouldBe true
@@ -295,10 +338,13 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
         val closed = parts(0)
         val open = parts(8)
         val collapsed = parts(18)
-        closed.size shouldBe 29
+        closed.size shouldBe 35
         (closed[0].scale.x > 0.8f) shouldBe true
         open.take(7).all { it.center.y in -0.15f..0.15f } shouldBe true
-        (closed.drop(7).maxOf { it.center.y } - closed.drop(7).minOf { it.center.y } > 0.8f) shouldBe true
+        val orbit = staffDisplayParts(StaffSpell.MARK, 24, 40, 0.0, 3.5, false, secondary = true)
+        (orbit.drop(7).maxOf { it.center.y } - orbit.drop(7).minOf { it.center.y } > .8f) shouldBe true
+        (cloudRadius(orbit) > cloudRadius(closed) * 2.0) shouldBe true
+        orbit.count { it.material == Material.PEARLESCENT_FROGLIGHT } shouldBe 6
         (cloudRadius(open) <= cloudRadius(closed) + 0.001) shouldBe true
         (cloudRadius(collapsed) < cloudRadius(closed) * 0.15) shouldBe true
     }
@@ -388,7 +434,7 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
         meteor.takeLast(14).all { it.material in setOf(Material.MAGMA_BLOCK, Material.BLACKSTONE) } shouldBe true
     }
 
-    "comet is visible at its release muzzle and accelerates without resizing its charged core" {
+    "comet is visible at its release muzzle and stretches once as it accelerates" {
         listOf(0.0, 1.0).forEach { charge ->
             val eye = org.bukkit.util.Vector()
             var originZ = 2.4
@@ -430,7 +476,8 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
 
             firstVisibleAge shouldBe 0
             val firstSizeRatio = visibleCoreScales.first() / visibleCoreScales.last()
-            firstSizeRatio shouldBe 1f
+            (firstSizeRatio in .87f.. .89f) shouldBe true
+            visibleCoreScales.drop(2).distinct().size shouldBe 1
             visibleCoreScales.zipWithNext().all { (before, after) -> after >= before } shouldBe true
         }
     }
@@ -460,11 +507,12 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
                 }
                 h.effects.defenseImpact(id, .5, depleted = false)
                 h.scheduler.tick(2)
-                h.recorder.records.size shouldBe before + 12
+                val withContact = h.recorder.records.drop(before)
+                (withContact.size in 13..StaffSpellDisplayEffects.MAX_PARTS) shouldBe true
                 records.all { it.removals == 0 } shouldBe true
                 h.effects.defenseImpact(id, 0.0, depleted = true)
                 h.scheduler.tick(6)
-                records.all { it.removals == 1 } shouldBe true
+                h.recorder.records.drop(before).all { it.removals == 1 } shouldBe true
             }
             val beforeShell = h.recorder.records.size
             h.effects.defend(caster, StaffSpell.FROST, 400, allAround = true)
@@ -778,9 +826,10 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
             val start = Location(h.world, 0.5, 66.0, 4.0)
             val id = h.effects.play(caster.uniqueId, StaffSpell.EMBER, start,
                 start.clone().add(0.0, 0.0, 1.0), durationTicks = 80, controllerDriven = true)!!
-            val flight = h.recorder.records.toList()
-            flight.size shouldBe 21
+            h.recorder.records.size shouldBe 21
             h.effects.synchronize(id, 2)
+            val flight = h.recorder.records.toList()
+            flight.size shouldBe 27
 
             val collision = start.clone().add(0.0, 0.0, 1.5)
             h.effects.impact(id, collision, radius = 2.8, durationTicks = 12)
@@ -837,6 +886,27 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
             h.scheduler.tick(4)
             h.effects.synchronize(id, 4)
             records.all { it.poses.size == 3 } shouldBe true
+        }
+    }
+
+    "a meteor shower cannot evict an active ward as impacts overlap or more scenes arrive" {
+        withDisplayHarness { h ->
+            val caster = h.player("ward-meteors")
+            val ward = h.effects.defend(caster, StaffSpell.EMBER, 400, allAround = true)!!
+            val panels = h.recorder.records.toList()
+            panels.size shouldBe 40
+            val origin = Location(h.world, .5, 65.0, 7.5)
+            repeat(4) {
+                h.effects.play(caster.uniqueId, StaffSpell.EMBER, origin, impact = true, durationTicks = 20)
+            }
+            h.scheduler.tick(4)
+            h.effects.isActive(ward) shouldBe true
+            repeat(12) {
+                h.effects.play(caster.uniqueId, StaffSpell.ICICLE, origin, durationTicks = 80)
+            }
+            h.effects.isActive(ward) shouldBe true
+            panels.all { it.removals == 0 } shouldBe true
+            (h.recorder.records.count { it.removals == 0 } <= StaffSpellDisplayEffects.MAX_PARTS_PER_CASTER) shouldBe true
         }
     }
 

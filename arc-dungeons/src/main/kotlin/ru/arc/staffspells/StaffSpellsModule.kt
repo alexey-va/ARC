@@ -193,9 +193,10 @@ internal class StaffSpellController(
         ) }
     }
     internal val input = StaffSpellInput(this)
-    private val chargeScenes = mutableMapOf<UUID, List<UUID?>>()
+    private val chargeScenes = mutableMapOf<UUID, MutableList<UUID?>>()
     private val lances = mutableListOf<PendingStaffLance>()
     private val marks = mutableMapOf<UUID, PendingStaffMark>()
+    private val holes = mutableMapOf<UUID, PendingStaffMark>()
     private val embers = mutableListOf<PendingStaffEmber>()
     private val waves = mutableListOf<PendingStaffWave>()
     private val bolts = mutableListOf<PendingStaffBolt>()
@@ -237,7 +238,8 @@ internal class StaffSpellController(
             }
         }
         tasks.runTimer(2, 2) {
-            tickMarks()
+            tickMarks(marks)
+            tickMarks(holes)
             tickWaves()
         }
         tasks.runTimer(1, 1) { tickEmbers(); tickBolts(); tickLances() }
@@ -367,15 +369,15 @@ internal class StaffSpellController(
     }
 
     override fun charge(player: Player, spell: StaffSpell, progress: Double) {
-        val ids = chargeScenes.getOrPut(player.uniqueId) {
-            List(if (spell == StaffSpell.ICICLE) 11 else 1) { index ->
-                val at = if (spell == StaffSpell.ICICLE) icicleChargeAnchor(player, index) else player.eyeLocation
-                effects.play(player.uniqueId, spell, at, durationTicks = 220, charging = true,
-                    chargeSlot = index.takeIf { spell == StaffSpell.ICICLE })
-            }
-        }
-        ids.forEachIndexed { index, id ->
-            effects.charge(id, if (spell == StaffSpell.ICICLE) icicleChargeAnchor(player, index) else player.eyeLocation, progress)
+        // Empty slots must not evict live hail, a ward or another spell while the player decides to fire.
+        val ids = chargeScenes.getOrPut(player.uniqueId) { mutableListOf() }
+        val count = if (spell == StaffSpell.ICICLE) staffIcicleCount(progress) else 1
+        repeat(count) { index ->
+            val at = if (spell == StaffSpell.ICICLE) icicleChargeAnchor(player, index) else player.eyeLocation
+            if (index == ids.size) {
+                ids += effects.play(player.uniqueId, spell, at, durationTicks = 220, charging = true,
+                    charge = progress, chargeSlot = index.takeIf { spell == StaffSpell.ICICLE })
+            } else effects.charge(ids[index], at, progress)
         }
         visuals.withOwner(player.uniqueId) { visuals.chargeFeedback(player, spell, progress) }
         if (spell == StaffSpell.EMBER && player.isSneaking) {
@@ -418,18 +420,10 @@ internal class StaffSpellController(
             return
         }
         targeting.reportDeniedAim(player, cast)
-        val base = settings.tuningFor(spell, duel = cast.duelAuthorization != null)
-        val multiplier = (1.0 + level * 0.75) * if (input.quick) 0.55 else 1.0
-        val tuning = base.copy(power = base.power * multiplier, vanillaDamage = base.vanillaDamage * multiplier)
+        val duel = cast.duelAuthorization != null
         val secondary = input.secondary
-        val cooldownTicks = when {
-            input.quick -> maxOf(8, tuning.cooldownTicks / 2)
-            !secondary -> tuning.cooldownTicks
-            spell == StaffSpell.CHAIN -> maxOf(80L, tuning.cooldownTicks * 2)
-            spell == StaffSpell.REQUIEM -> maxOf(100L, tuning.cooldownTicks * 2)
-            spell in setOf(StaffSpell.MARK, StaffSpell.EMBER) -> tuning.cooldownTicks * 2
-            else -> tuning.cooldownTicks * 3 / 2
-        }
+        val tuning = settings.tuningFor(spell, duel).playerAttack(spell, secondary, level, duel)
+        val cooldownTicks = tuning.cooldownTicks
         if (spell == StaffSpell.NECROMANCER) {
             when (summons.castResult(player, cast, tuning, input, level)) {
                 StaffSummonCastResult.CAST -> Unit
@@ -471,19 +465,21 @@ internal class StaffSpellController(
             StaffSpell.MARK -> {
                 val selected = target(player, cast)
                 val point = selected?.let(::center) ?: aimPoint(player)
-                cancelMark(player.uniqueId)
+                cancelMark(player.uniqueId, marks)
+                if (duel) cancelMark(player.uniqueId, holes)
                 val visualId = effects.play(player.uniqueId, spell, point, radius = 1.3, durationTicks = settings.markTicks, charge = cast.visualCharge)
                 marks[player.uniqueId] = PendingStaffMark(selected, point, player.world.uid, cast, tuning, settings.markTicks, visualId)
                 visuals.withOwner(cast.casterId) { visuals.markLaunch(visualStart(player.eyeLocation, point), point) }
             }
             StaffSpell.FROST -> frost(player, cast, tuning)
             StaffSpell.ICICLE -> frostIcicles(player, cast, tuning, staffIcicleCount(level),
-                chargeScenes.remove(player.uniqueId).orEmpty())
+                chargeScenes.remove(player.uniqueId))
             StaffSpell.FAULT -> fault(player, cast, tuning, secondary = false)
             StaffSpell.LANCE -> lance(player, cast, tuning, secondary = false)
             StaffSpell.EMBER -> {
                 if (embers.count { it.cast.casterId == player.uniqueId } >= 8) {
                     val removed = embers.removeAt(embers.indexOfFirst { it.cast.casterId == player.uniqueId })
+                    removed.landing?.cancelled = true
                     effects.remove(removed.visualId)
                 }
                 val heldId = chargeScenes.remove(player.uniqueId)?.firstOrNull()
@@ -585,10 +581,11 @@ internal class StaffSpellController(
                     if (floor == null) aimed else rayEnd(floor, Vector(0.0, 1.0, 0.0), 1.15)
                         .takeIf { visible(player.eyeLocation, it) } ?: aimed
                 }
-                cancelMark(player.uniqueId)
+                cancelMark(player.uniqueId, holes)
+                if (cast.duelAuthorization != null) cancelMark(player.uniqueId, marks)
                 val visualId = effects.play(player.uniqueId, spell, at, radius = STAFF_BLACK_HOLE_RADIUS,
                     durationTicks = STAFF_BLACK_HOLE_TICKS, secondary = true, charge = cast.visualCharge)
-                marks[player.uniqueId] = PendingStaffMark(null, at, player.world.uid,
+                holes[player.uniqueId] = PendingStaffMark(null, at, player.world.uid,
                     cast, tuning, STAFF_BLACK_HOLE_TICKS, visualId, blackHole = StaffBlackHole(cast.attackId))
                 visuals.withOwner(cast.casterId) { visuals.markLaunch(visualStart(player.eyeLocation, at), at) }
             }
@@ -712,20 +709,19 @@ internal class StaffSpellController(
         fun currentCaster(): Player? = Bukkit.getPlayer(cast.casterId)?.takeIf {
             delayedCasts[cast.casterId] == cast.attackId && ready(it) && it.world.uid == worldId && damage.isCurrent(it, cast)
         }
-        impacts.forEach { at -> visuals.withOwner(cast.casterId) {
-            visuals.particles(at, staffMeteorWarningParticles(0.0, locked = true))
-        } }
-        visuals.withOwner(cast.casterId) { visuals.cue(impacts[1], Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, .8f, 1.35f) }
-        for (age in 2 until STAFF_METEOR_WARNING_TICKS + 12 step 2) tasks.runLater(age.toLong()) {
-            if (currentCaster() != null) impacts.forEachIndexed { index, at ->
-                if (age < STAFF_METEOR_WARNING_TICKS + index * 6) visuals.withOwner(cast.casterId) {
-                    visuals.particles(at, staffMeteorWarningParticles(age.toDouble() / (STAFF_METEOR_WARNING_TICKS + index * 6), locked = true))
-                }
+        val rims = impacts.mapIndexed { index, at -> StaffLandingCue(index, impacts[1], at) }
+        effects.custom(cast.casterId, StaffSpell.EMBER, impacts[1], STAFF_METEOR_WARNING_TICKS + 32,
+            ownerAttachedMotion = false, opportunistic = true) { age ->
+            rims.flatMap { rim ->
+                if (!rim.height.isFinite() && delayedCasts[cast.casterId] != cast.attackId) emptyList()
+                else rim.parts(age, meteor = true)
             }
         }
+        visuals.withOwner(cast.casterId) { visuals.cue(impacts[1], Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, .8f, 1.35f) }
         impacts.forEachIndexed { index, impact ->
             tasks.runLater((STAFF_METEOR_WARNING_TICKS + index * 6).toLong()) {
                 val caster = Bukkit.getPlayer(cast.casterId)
+                val rim = rims[index]
                 if (caster != null && currentCaster() != null && visible(caster.eyeLocation, impact)) {
                     // Trace upward from the destination: indoor casts start below the ceiling, never beyond it.
                     val top = rayEnd(impact.clone().add(0.0, 0.15, 0.0), Vector(0.0, 1.0, 0.0), 12.0 + index)
@@ -735,13 +731,19 @@ internal class StaffSpellController(
                         val id = effects.play(cast.casterId, StaffSpell.EMBER, top, top.clone().add(direction),
                             radius = 1.2, durationTicks = 24, secondary = true, controllerDriven = true, charge = cast.visualCharge)
                         while (embers.count { it.cast.casterId == cast.casterId } >= 8)
-                            embers.first { it.cast.casterId == cast.casterId }.let { effects.remove(it.visualId); embers.remove(it) }
+                            embers.first { it.cast.casterId == cast.casterId }.let {
+                                it.landing?.cancelled = true
+                                effects.remove(it.visualId)
+                                embers.remove(it)
+                            }
+                        rim.height = travel
                         embers += PendingStaffEmber(top, direction, cast,
                             tuning.copy(power = tuning.power * 0.65, vanillaDamage = tuning.vanillaDamage * 0.65),
-                            travel, id, top, speed = 1.6, radius = STAFF_METEOR_RADIUS, hitTargets = hitTargets)
+                            travel, id, top, speed = 1.6, radius = STAFF_METEOR_RADIUS, hitTargets = hitTargets, landing = rim)
                         visuals.withOwner(cast.casterId) { visuals.emberTrail(top, top, meteor = true) }
                     }
                 }
+                if (!rim.height.isFinite()) rim.cancelled = true
                 if (index == 2 && delayedCasts[cast.casterId] == cast.attackId) delayedCasts.remove(cast.casterId)
             }
         }
@@ -756,8 +758,8 @@ internal class StaffSpellController(
         return eye.add(offset.x.toDouble(), offset.y.toDouble(), offset.z.toDouble())
     }
 
-    private fun frostIcicles(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning, count: Int = 7,
-        chargedScenes: List<UUID?> = emptyList()) {
+    private fun frostIcicles(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning, count: Int,
+        chargedScenes: List<UUID?>?) {
         val eye = player.eyeLocation
         val direction = eye.direction.normalize()
         val rotation = staffChargeOrientation(StaffSpell.ICICLE, eye.yaw,
@@ -771,9 +773,13 @@ internal class StaffSpellController(
         }
 
         repeat(count) { index ->
-            val heldId = chargedScenes.getOrNull(index)
-            val offset = rotation.transform(if (chargedScenes.isNotEmpty()) staffIcicleChargeAnchorOffset(index)
+            val heldId = chargedScenes?.getOrNull(index)
+            val offset = rotation.transform(if (chargedScenes != null) staffIcicleChargeAnchorOffset(index)
                 else staffIcicleAnchorOffset(index, count))
+            // Release can fall between charge frames. Materialize the final admitted slot before
+            // transferring the existing displays, even on a five-tick tap.
+            if (heldId != null) effects.charge(heldId, eye.clone().add(
+                offset.x.toDouble(), offset.y.toDouble(), offset.z.toDouble()), cast.visualCharge)
             val anchor = effects.chargeOrigin(heldId) ?: eye.clone()
                 .add(offset.x.toDouble(), offset.y.toDouble(), offset.z.toDouble())
             if (!visible(eye, anchor)) { effects.remove(heldId); return@repeat }
@@ -790,13 +796,14 @@ internal class StaffSpellController(
                 volley = volley,
                 launchDelayTicks = staffIcicleLaunchDelay(index), holdForwardTicks = 4)
         }
-        chargedScenes.drop(count).forEach(effects::remove)
+        chargedScenes?.drop(count)?.forEach(effects::remove)
     }
 
     private fun hail(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning, count: Int = 5) {
         val selected = target(player, cast)?.let { staffVisibleTargetPoint(player.eyeLocation, it) } ?: aimPoint(player)
         val center = groundBelow(selected.clone().add(0.0, 0.2, 0.0), 16.0) ?: selected
         val visited = mutableSetOf<UUID>()
+        val stars = ArrayList<StaffLandingCue>(count)
         repeat(count) { index ->
             val angle = index * Math.PI * 2 / count
             val impact = center.clone().add(cos(angle) * 2.2, 0.0, sin(angle) * 2.2)
@@ -808,10 +815,17 @@ internal class StaffSpellController(
             val direction = Vector(0.0, -1.0, 0.0)
             val id = effects.play(player.uniqueId, StaffSpell.ICICLE, top, top.clone().add(direction),
                 radius = 0.9, durationTicks = 60, secondary = true, charge = cast.visualCharge)
+            val star = StaffLandingCue(index, center, impact)
+            stars += star
             bolts += PendingStaffBolt(top, direction, null, cast, tuning, 1.0, 1,
-                visited, distance, id, spell = StaffSpell.ICICLE,
+                visited, distance, id, spell = StaffSpell.ICICLE, landing = star,
                 launchDelayTicks = staffIcicleLaunchDelay(index), burstRadius = 2.4)
-            visuals.withOwner(cast.casterId) { visuals.icicleBurst(impact) }
+        }
+        stars.chunked(4).forEach { group ->
+            effects.custom(player.uniqueId, StaffSpell.ICICLE, center, staffIcicleLaunchDelay(group.last().index) + 18,
+                ownerAttachedMotion = false, opportunistic = true) { age ->
+                group.flatMap { it.parts(age, meteor = false) }
+            }
         }
     }
 
@@ -845,7 +859,12 @@ internal class StaffSpellController(
         val hitTargets = mutableSetOf<UUID>()
         delayedCasts[cast.casterId] = cast.attackId
         points.forEachIndexed { index, at ->
-            if (secondary) visuals.withOwner(cast.casterId) { visuals.faultCharge(at, radius) }
+            if (secondary) {
+                visuals.withOwner(cast.casterId) { visuals.faultCharge(at, radius) }
+                effects.custom(cast.casterId, StaffSpell.FAULT, at, 12, ownerAttachedMotion = false, opportunistic = true) {
+                    age -> staffFaultWarningParts(age, radius)
+                }
+            }
             tasks.runLater(if (secondary) 8L else 2L + index * 6L) {
                 val caster = Bukkit.getPlayer(cast.casterId)
                 if (delayedCasts[cast.casterId] == cast.attackId && caster != null && ready(caster) &&
@@ -854,7 +873,7 @@ internal class StaffSpellController(
                     effects.play(caster.uniqueId, StaffSpell.FAULT, at, radius = radius,
                         durationTicks = if (secondary) 24 else 22, impact = true, secondary = secondary, charge = cast.visualCharge)
                     visuals.withOwner(cast.casterId) { visuals.faultBurst(at, radius) }
-                    val hit = areaDamage(caster, at, radius, cast, tuning, hitTargets = hitTargets)
+                    val hit = areaDamage(caster, at, radius, cast, tuning, hitTargets = hitTargets, falloff = false)
                     if (secondary && damage.isCurrent(caster, cast)) hit.filter { damage.eligible(caster, it, cast) }
                         .forEach { it.velocity = it.velocity.apply { y = maxOf(y, 0.55) } }
                 }
@@ -873,7 +892,11 @@ internal class StaffSpellController(
 
     private fun reserveBolt(casterId: UUID) {
         while (bolts.count { it.cast.casterId == casterId } >= MAX_BOLTS_PER_CASTER)
-            bolts.first { it.cast.casterId == casterId }.let { effects.remove(it.visualId); bolts.remove(it) }
+            bolts.first { it.cast.casterId == casterId }.let {
+                it.landing?.cancelled = true
+                effects.remove(it.visualId)
+                bolts.remove(it)
+            }
     }
 
     private fun launchBolt(player: Player, from: Location, direction: Vector, target: LivingEntity?,
@@ -895,6 +918,7 @@ internal class StaffSpellController(
                 !bolt.position.world.isChunkLoaded(bolt.position.blockX shr 4, bolt.position.blockZ shr 4) ||
                 !damage.isCurrent(player, bolt.cast) ||
                 (bolt.spell != StaffSpell.ICICLE && bolt.target?.let { !damage.eligible(player, it, bolt.cast) } == true)) {
+                bolt.landing?.cancelled = true
                 bolts.remove(bolt); effects.remove(bolt.visualId); return@forEach
             }
             if (bolt.launchDelayTicks > 0) {
@@ -955,10 +979,12 @@ internal class StaffSpellController(
                 effects.moveTrail(bolt.visualId, bolt.trail)
             }
             bolt.remainingDistance -= step
+            bolt.landing?.height = bolt.remainingDistance
             if (victim != null || from.distanceSquared(blockEnd) < step * step - 0.0001 ||
                 bolt.remainingDistance <= 0.001 || bolt.age >= 60) {
                 bolts.remove(bolt)
                 if (frostIcicle) {
+                    bolt.landing?.height = 0.0
                     effects.impact(bolt.visualId, end, 0.9, FROST_ICICLE_SHATTER_TICKS)
                     visuals.withOwner(bolt.cast.casterId) { visuals.icicleBurst(end) }
                     if (bolt.burstRadius > 0.0) {
@@ -978,7 +1004,8 @@ internal class StaffSpellController(
                             it.focused = true
                             it.searchCooldown = 0
                         }
-                        if (bolt.burstRadius == 0.0 && bolt.visited.add(victim.uniqueId) &&
+                        if (bolt.burstRadius == 0.0 && bolt.visited.size < settings.maxAreaTargets &&
+                            bolt.visited.add(victim.uniqueId) &&
                             damage.hit(player, victim, bolt.cast, bolt.tuning.power * bolt.scale,
                                 bolt.tuning.vanillaDamage * bolt.scale)) {
                             if (damage.isCurrent(player, bolt.cast) && damage.eligible(player, victim, bolt.cast))
@@ -1119,7 +1146,8 @@ internal class StaffSpellController(
             candidates = candidates,
             cast = cast,
             tuning = reducedTuning,
-            visualId = null,
+            visualId = effects.custom(player.uniqueId, StaffSpell.CHAIN, origin, 16,
+                ownerAttachedMotion = false, opportunistic = true) { age -> staffStormNovaParts(age, radius, limits) },
             startDelayTicks = STORM_NOVA_BUILDUP_TICKS,
             travelTicks = STORM_NOVA_TRAVEL_TICKS,
             durationTicks = STORM_NOVA_BUILDUP_TICKS + STORM_NOVA_TRAVEL_TICKS,
@@ -1265,17 +1293,17 @@ internal class StaffSpellController(
         if (wave.spell == StaffSpell.NOVA && wave.directional) forwardDistance(wave.origin, wave.forward, at)
         else horizontalDistance(wave.origin, at)
 
-    private fun tickMarks() {
+    private fun tickMarks(active: MutableMap<UUID, PendingStaffMark>) {
         // Damage callbacks can synchronously cancel or replace a mark; never retain a map iterator.
-        marks.toList().forEach { (playerId, mark) ->
-            if (marks[playerId] !== mark) return@forEach
+        active.toList().forEach { (playerId, mark) ->
+            if (active[playerId] !== mark) return@forEach
             val player = Bukkit.getPlayer(playerId)
             val origin = mark.target?.let(::center) ?: mark.point
             if (player == null || !ready(player) || player.world.uid != mark.worldId ||
                 !damage.isCurrent(player, mark.cast) ||
                 (mark.target != null && !damage.eligible(player, mark.target, mark.cast)) ||
                 player.eyeLocation.distanceSquared(origin) > (settings.range + 1) * (settings.range + 1)) {
-                cancelMark(playerId)
+                cancelMark(playerId, active)
                 return@forEach
             }
             effects.move(mark.visualId, origin)
@@ -1285,7 +1313,7 @@ internal class StaffSpellController(
                 return@forEach
             }
             if (mark.remainingTicks <= 0) {
-                marks.remove(playerId)
+                active.remove(playerId)
                 areaDamage(player, origin, settings.markRadius, mark.cast, mark.tuning, mark.target)
                 if (!damage.isCurrent(player, mark.cast)) return@forEach
                 visuals.withOwner(mark.cast.casterId) { visuals.markBurst(origin, settings.markRadius) }
@@ -1298,15 +1326,15 @@ internal class StaffSpellController(
 
     private fun tickBlackHole(player: Player, mark: PendingStaffMark) {
         val hole = requireNotNull(mark.blackHole)
-        if (!visible(player.eyeLocation, mark.point)) { cancelMark(player.uniqueId); return }
+        if (!visible(player.eyeLocation, mark.point)) { cancelMark(player.uniqueId, holes); return }
         val releasing = mark.remainingTicks <= 0
         val age = STAFF_BLACK_HOLE_TICKS - mark.remainingTicks
         // Ten-tick spacing respects native hurt immunity; four admitted pulses retain the 0.48 budget.
         if (mark.remainingTicks == 0 || mark.remainingTicks > 0 && (age - 2) % 10 == 0) {
             blackHolePulse(player, mark, if (releasing) .65 else .12)
-            if (marks[player.uniqueId] !== mark) return
+            if (holes[player.uniqueId] !== mark) return
             if (!ready(player) || player.world.uid != mark.worldId || !damage.isCurrent(player, mark.cast)) {
-                cancelMark(player.uniqueId)
+                cancelMark(player.uniqueId, holes)
                 return
             }
         }
@@ -1341,7 +1369,7 @@ internal class StaffSpellController(
                 visuals.gravity(mark.point, STAFF_BLACK_HOLE_RADIUS, 1.0 - mark.remainingTicks.toDouble() / STAFF_BLACK_HOLE_TICKS)
             }
         if (mark.remainingTicks <= -STAFF_BLACK_HOLE_RELEASE_TICKS) {
-            marks.remove(player.uniqueId)
+            holes.remove(player.uniqueId)
             hole.releaseAll() // The already-running collapse display finishes on its own clock.
         }
     }
@@ -1353,16 +1381,16 @@ internal class StaffSpellController(
             .filter { center(it).distanceSquared(mark.point) <= STAFF_BLACK_HOLE_RADIUS * STAFF_BLACK_HOLE_RADIUS }
             .sortedBy { center(it).distanceSquared(mark.point) }.take(MAX_WAVE_CANDIDATES)
         for (victim in candidates) {
-            if (marks[player.uniqueId] !== mark || !ready(player) || player.world.uid != mark.worldId ||
+            if (holes[player.uniqueId] !== mark || !ready(player) || player.world.uid != mark.worldId ||
                 !damage.isCurrent(player, mark.cast)) return
             if (victim.uniqueId !in hole.targets && hole.targets.size >= limit) continue
             if (!damage.eligible(player, victim, mark.cast) || !visible(mark.point, victim) ||
                 !visible(player.eyeLocation, victim)) continue
-            // Existing marks are the ownership registry: two holes never stack scale or fight over one mob.
-            if (marks.values.any { it !== mark && it.blackHole?.captives?.containsKey(victim.uniqueId) == true }) continue
+            // Existing holes are the ownership registry: two holes never stack scale or fight over one mob.
+            if (holes.values.any { it !== mark && it.blackHole?.captives?.containsKey(victim.uniqueId) == true }) continue
             hole.targets += victim.uniqueId
             val hit = damage.hit(player, victim, mark.cast, mark.tuning.power * scale, mark.tuning.vanillaDamage * scale)
-            if (marks[player.uniqueId] !== mark || !damage.isCurrent(player, mark.cast)) return
+            if (holes[player.uniqueId] !== mark || !damage.isCurrent(player, mark.cast)) return
             if (!hit) {
                 if (mark.remainingTicks > 0) hole.release(victim.uniqueId)
                 continue // A rejected terminal hit still gets the same harmless, gradual release.
@@ -1379,8 +1407,8 @@ internal class StaffSpellController(
         }
     }
 
-    private fun cancelMark(playerId: UUID) {
-        val mark = marks.remove(playerId) ?: return
+    private fun cancelMark(playerId: UUID, active: MutableMap<UUID, PendingStaffMark>) {
+        val mark = active.remove(playerId) ?: return
         mark.blackHole?.releaseAll()
         effects.remove(mark.visualId)
     }
@@ -1395,6 +1423,7 @@ internal class StaffSpellController(
             if (player == null || !ready(player) || player.world != ember.position.world ||
                 !damage.isCurrent(player, ember.cast)) {
                 iterator.remove()
+                ember.landing?.cancelled = true
                 effects.remove(ember.visualId)
                 continue
             }
@@ -1411,6 +1440,7 @@ internal class StaffSpellController(
                 staffEmberStep(ember.age, ember.speed ?: settings.emberSpeed, meteor = ember.radius != null))
             val blockEnd = rayEnd(from, ember.direction, distance)
             if (!damage.isCurrent(player, ember.cast)) {
+                ember.landing?.cancelled = true
                 iterator.remove(); effects.remove(ember.visualId); continue
             }
             val victim = lineTargets(player, from, blockEnd, 0.25, ember.cast).firstOrNull()
@@ -1424,6 +1454,7 @@ internal class StaffSpellController(
                 ember.visualPosition = end.clone()
             }
             ember.remainingDistance -= distance
+            ember.landing?.height = ember.remainingDistance
             if (victim != null || from.distanceSquared(blockEnd) < distance * distance - 0.0001 || ember.remainingDistance <= 0.001) {
                 iterator.remove()
                 impacts += Triple(player, ember, end to victim)
@@ -1438,31 +1469,36 @@ internal class StaffSpellController(
         // Damage events can themselves trigger quit/teleport cleanup; no active list iterator here.
         impacts.forEach { (player, ember, impact) ->
             if (!damage.isCurrent(player, ember.cast)) {
+                ember.landing?.cancelled = true
                 effects.remove(ember.visualId)
                 return@forEach
             }
             val radius = ember.radius ?: settings.emberRadius
             areaDamage(player, impact.first, radius, ember.cast, ember.tuning, impact.second, ember.hitTargets)
             if (!damage.isCurrent(player, ember.cast)) {
+                ember.landing?.cancelled = true
                 effects.remove(ember.visualId)
                 return@forEach
             }
+            ember.landing?.height = 0.0
             visuals.withOwner(ember.cast.casterId) { visuals.emberBurst(impact.first, radius, meteor = ember.radius != null) }
             effects.impact(ember.visualId, impact.first, radius, EMBER_IMPACT_DURATION_TICKS)
         }
     }
 
     private fun areaDamage(player: Player, origin: Location, radius: Double, cast: StaffSpellCast,
-        tuning: StaffSpellTuning, primary: LivingEntity? = null, hitTargets: MutableSet<UUID>? = null): List<LivingEntity> {
+        tuning: StaffSpellTuning, primary: LivingEntity? = null, hitTargets: MutableSet<UUID>? = null,
+        falloff: Boolean = true): List<LivingEntity> {
         if (!visible(player.eyeLocation, origin)) return emptyList()
         return (listOfNotNull(primary) + nearby(player, origin, radius, cast).sortedBy { center(it).distanceSquared(origin) })
             .distinctBy { it.uniqueId }
             .filter { visible(origin, it) && visible(player.eyeLocation, it) }
             .filter { hitTargets == null || it.uniqueId !in hitTargets }
             .take((settings.maxAreaTargets - (hitTargets?.size ?: 0)).coerceAtLeast(0))
-            .filter {
-                hitTargets?.add(it.uniqueId)
-                damage.hit(player, it, cast, tuning.power, tuning.vanillaDamage)
+            .filterIndexed { index, victim ->
+                val scale = if (falloff) staffSplashScale(hitTargets?.size ?: index, cast.duelAuthorization != null) else 1.0
+                hitTargets?.add(victim.uniqueId)
+                damage.hit(player, victim, cast, tuning.power * scale, tuning.vanillaDamage * scale)
             }
     }
 
@@ -1492,7 +1528,8 @@ internal class StaffSpellController(
         StaffMagicBarriers.cancel(playerId)
         chargeScenes.remove(playerId)?.forEach(effects::remove)
         lances.removeAll { it.cast.casterId == playerId }
-        cancelMark(playerId)
+        cancelMark(playerId, marks)
+        cancelMark(playerId, holes)
         embers.removeAll { it.cast.casterId == playerId }
         waves.removeAll { it.casterId == playerId }
         bolts.removeAll { it.cast.casterId == playerId }
@@ -1509,7 +1546,7 @@ internal class StaffSpellController(
     @EventHandler fun onDeath(event: PlayerDeathEvent) = cancel(event.entity.uniqueId)
 
     @EventHandler fun onMarkedMobDeath(event: EntityDeathEvent) {
-        marks.values.toList().forEach { it.blackHole?.release(event.entity.uniqueId) }
+        holes.values.toList().forEach { it.blackHole?.release(event.entity.uniqueId) }
     }
 
     override fun close() {
@@ -1534,7 +1571,8 @@ internal class StaffSpellController(
         chargeScenes.clear()
         lances.clear()
         tasks.close()
-        marks.keys.toList().forEach(::cancelMark)
+        marks.keys.toList().forEach { cancelMark(it, marks) }
+        holes.keys.toList().forEach { cancelMark(it, holes) }
         embers.clear()
         waves.clear()
         bolts.clear()
@@ -1586,7 +1624,7 @@ private data class PendingStaffEmber(var position: Location, val direction: Vect
     val cast: StaffSpellCast, val tuning: StaffSpellTuning, var remainingDistance: Double, val visualId: UUID?,
     var visualPosition: Location, val speed: Double? = null, val radius: Double? = null,
     val hitTargets: MutableSet<UUID>? = null, var age: Int = 0, var target: Player? = null,
-    val launchDirection: Vector = direction.clone())
+    val launchDirection: Vector = direction.clone(), val landing: StaffLandingCue? = null)
 
 private data class PendingStaffBolt(var position: Location, val direction: Vector, var target: LivingEntity?,
     val cast: StaffSpellCast, val tuning: StaffSpellTuning, val scale: Double, val jumps: Int,
@@ -1594,7 +1632,7 @@ private data class PendingStaffBolt(var position: Location, val direction: Vecto
     val trail: MutableList<Location> = mutableListOf(position.clone()), val spell: StaffSpell = StaffSpell.CHAIN,
     var fixedAimPoint: Location? = null, var launchDelayTicks: Int = 0, val holdForwardTicks: Int = 0,
     val burstRadius: Double = 0.0, val volley: PendingIcicleVolley? = null,
-    val launchDirection: Vector = direction.clone())
+    val launchDirection: Vector = direction.clone(), val landing: StaffLandingCue? = null)
 
 private class PendingIcicleVolley {
     var target: LivingEntity? = null

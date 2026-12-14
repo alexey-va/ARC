@@ -41,7 +41,7 @@ internal fun staffMeleeDisplayParts(
 
     val progress = smoothMelee(ageTicks.toDouble() / STAFF_MELEE_PEAK_TICK)
     val followThrough = smoothMelee((ageTicks - STAFF_MELEE_CONTACT_TICK).toDouble() / 2.0)
-    val shape = meleeShape(spell, progress, followThrough)
+    val shape = meleeShape(spell, progress, followThrough, ageTicks)
     if (shape.isEmpty() || shape.size > MAX_PARTS) return emptyList()
 
     // Fit against the full contact footprint so every spell reaches the same authored range at age 4.
@@ -65,8 +65,10 @@ internal fun staffMeleeDisplayParts(
         )).coerceAtLeast(0.001)
     }
 
-    return shape.map { part ->
-        val scaleFactor = (fit * fade).toFloat().coerceAtLeast(0.001f)
+    val fitted = shape.mapIndexed { index, part ->
+        val opacity = if (spell == StaffSpell.LUNAR) staffLunarCutFade(index, fade, followThrough)
+            else fade.toFloat()
+        val scaleFactor = (fit * opacity).coerceAtLeast(0.001f)
         part.copy(
             center = Vector3f(
                 part.center.x * fit,
@@ -77,6 +79,7 @@ internal fun staffMeleeDisplayParts(
             scale = Vector3f(part.scale).mul(scaleFactor),
         )
     }
+    return if (spell == StaffSpell.FAULT) staffFaultMeleeFollowThrough(fitted, ageTicks) else fitted
 }
 
 /** A compact material/particle layer emitted from surfaces of the same advancing parts. */
@@ -161,7 +164,8 @@ private fun surfaceSample(
     )
 }
 
-private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Double): List<StaffDisplayPart> = buildList {
+private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Double,
+    ageTicks: Int = STAFF_MELEE_PEAK_TICK): List<StaffDisplayPart> = buildList {
     val p = progress.coerceIn(0.0, 1.0)
     val follow = followThrough.coerceIn(0.0, 1.0)
 
@@ -217,47 +221,49 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
 
     when (spell) {
         StaffSpell.FROST -> {
-            // Thick glacier ridges clap inward; tall side fins leave a low central aiming corridor.
+            val after = ageTicks - STAFF_MELEE_CONTACT_TICK
             repeat(2) { jaw ->
                 val side = if (jaw == 0) -1.0 else 1.0
                 fun point(t: Double): Vector3f {
-                    val x = side * (4.35 - 3.25 * t - p * 1.10 * (1.0 - t))
-                    val y = FLOOR_Y + 0.56 + 0.18 * sin(t * PI) + (jaw * 0.035)
-                    val z = 1.72 + 4.58 * t
-                    return Vector3f(x.toFloat(), y.toFloat(), z.toFloat())
+                    val x = side * (4.38 - 3.88 * t - p * 1.10 * (1.0 - t))
+                    val y = FLOOR_Y + .48 + .18 * sin(t * PI) + jaw * .035
+                    return Vector3f(x.toFloat(), y.toFloat(), (1.72 + 4.58 * t).toFloat())
                 }
                 repeat(4) { joint ->
-                    val t0 = joint / 4.0
-                    val t1 = (joint + 1) / 4.0
-                    val start = point(t0)
-                    val end = point(t1)
+                    val split = smoothMelee((after - .8 * (3 - joint)) / 3.0)
+                    val shift = Vector3f((side * .57 * split).toFloat(), (-.39 * split).toFloat(), 0f)
                     segment("frost:jaw:$jaw:$joint",
-                        if ((joint + jaw) % 2 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-                        start, end, width = 1.14, height = 1.12, growth = p)
+                        if (joint % 2 == 1) Material.LIGHT_BLUE_STAINED_GLASS else Material.PACKED_ICE,
+                        point(joint / 4.0).add(shift), point((joint + 1) / 4.0).add(shift),
+                        width = .86, height = .69, growth = p * (1.0 - .65 * split))
                 }
-            }
-
-            // Tilted teeth fold inward; unequal height and overlap keep the clap from becoming a fence.
-            repeat(2) { sideIndex ->
-                val side = if (sideIndex == 0) -1.0 else 1.0
                 repeat(3) { tooth ->
+                    val split = smoothMelee((after - .8 * (2 - tooth)) / 3.0)
                     val root = Vector3f(
-                        (side * (3.70 - tooth * 0.72 - p * (0.72 + tooth * 0.11))).toFloat(),
-                        (FLOOR_Y + 0.12).toFloat(),
-                        (3.14 + tooth * 0.88 + if (sideIndex == 0) 0.08 else -0.04).toFloat(),
-                    )
-                    val tip = Vector3f(
-                        (side * (2.70 - tooth * 0.73 - p * (0.70 + tooth * 0.06))).toFloat(),
-                        (root.y + (if (tooth == 2) .78 else 1.85 - tooth * .36 + sideIndex * .08)).toFloat(),
-                        (root.z + 0.48 + (tooth % 2) * 0.18).toFloat(),
-                    )
-                    segment("frost:tooth:$sideIndex:$tooth",
-                        if ((tooth + sideIndex) % 2 == 0) Material.BLUE_ICE else Material.PACKED_ICE,
-                        root, tip, width = 0.84 + (tooth % 2) * 0.12, height = 0.72, growth = p)
-                    segment("frost:facet:$sideIndex:$tooth", Material.LIGHT_BLUE_STAINED_GLASS,
-                        Vector3f(root).add((side * .20).toFloat(), .04f, -.06f),
-                        Vector3f(tip).add((side * .20).toFloat(), .04f, -.06f),
-                        width = .22, height = .36, growth = p)
+                        (side * (3.64 - tooth * .93 - p * .72 + .60 * split)).toFloat(),
+                        (FLOOR_Y + .12 + .48 * split).toFloat(),
+                        (3.14 + tooth * .88 + if (jaw == 0) .08 else -.04).toFloat())
+                    val height = when (tooth) { 0 -> 2.19; 1 -> 1.24; else -> 1.10 }
+                    val tip = Vector3f(root).add((side * (-1.12 + .98 * split)).toFloat(),
+                        (height * (1 - .24 * split) + jaw * .05).toFloat(), (.48 + tooth % 2 * .18).toFloat())
+                    val neck = Vector3f(root).lerp(tip, .60f)
+                    val bevel = Vector3f(root).lerp(tip, .84f)
+                    val size = p * (1.0 - .65 * split)
+                    segment("frost:tooth:$jaw:$tooth", if ((tooth + jaw) % 2 == 0) Material.BLUE_ICE else Material.PACKED_ICE,
+                        root, neck, .54 + (tooth % 2) * .06, .53, size)
+                    segment("frost:bevel:$jaw:$tooth", Material.PACKED_ICE, neck, bevel, .34, .33, size)
+                    segment("frost:point:$jaw:$tooth", Material.SNOW_BLOCK, bevel, tip, .17, .17, size)
+                }
+                // The fracture races back along each jaw from the point of contact.
+                fun crack(i: Int): Vector3f {
+                    val x = if (i == 0) 0.0 else i * .47 + if (i % 2 == 0) -.10 else .09
+                    return Vector3f((side * x).toFloat(), (FLOOR_Y + 1.03 + i % 2 * .16).toFloat(),
+                        (5.82 - .49 * i + if (i % 2 == 0) -.08 else .17).toFloat())
+                }
+                repeat(6) { i ->
+                    val local = after - i * .52
+                    val light = smoothMelee((local + .5) / .7) * (1 - smoothMelee((local - 1.2) / 1.65))
+                    segment("frost:crack:$jaw:$i", Material.SNOW_BLOCK, crack(i), crack(i + 1), .104, .093, light)
                 }
             }
 
@@ -270,7 +276,7 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
                     side * (0.82 + index / 2 * 0.58 + scatter),
                     FLOOR_Y + 0.54 + follow * (0.42 + (index % 3) * 0.14),
                     4.92 + index % 3 * 0.42 - follow * 0.18,
-                    0.82, 0.68, 0.66,
+                    0.52, 0.43, 0.42,
                     yaw = side * (0.18 + index * 0.025),
                     pitch = side * (0.08 + follow * 0.12),
                     roll = side * (0.13 + follow * 0.10),
@@ -344,44 +350,7 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
             }
         }
 
-        StaffSpell.LUNAR -> {
-            // A face-on, open crescent is recognizable from the caster, with tapered horns.
-            // Its tilted blade sweeps across the contact area; the hollow center stays readable.
-            fun point(t: Double, echo: Boolean): Vector3f {
-                val angle = Math.toRadians(52.0 + 256.0 * t)
-                val roll = -.48 + p * .64
-                val after = if (echo) follow else 0.0
-                val rawX = cos(angle) * 2.90
-                val rawY = sin(angle) * 1.24
-                val x = rawX * cos(roll) - rawY * sin(roll) + (p - .5) * 1.45 + after * .25
-                val y = rawX * sin(roll) + rawY * cos(roll) - .12 - after * .20
-                val z = 3.20 + 1.25 * sin(t * PI) + rawY * .18 - after * .40
-                return Vector3f(x.toFloat(), y.toFloat(), z.toFloat())
-            }
-            repeat(12) { index ->
-                val t0 = index / 12.0
-                val t1 = (index + 1) / 12.0
-                val material = when (index % 3) {
-                    0 -> Material.CALCITE
-                    1 -> Material.QUARTZ_BLOCK
-                    else -> Material.SMOOTH_QUARTZ
-                }
-                val taper = when (index) {
-                    0, 11 -> 0.18
-                    1, 10 -> 0.55
-                    else -> 1.0
-                }
-                val birth = smoothMelee((p - t0 * 0.50) / (1.0 - t0 * 0.50))
-                segment("lunar:arc:$index", material, point(t0, false), point(t1, false),
-                    width = (0.62 + (index % 3) * 0.045) * taper * (1.0 - 0.45 * follow),
-                    height = 0.34 * taper * (1.0 - 0.38 * follow),
-                    growth = birth)
-                val echoBirth = 0.001 + follow * 0.42
-                segment("lunar:echo:$index", Material.LIGHT_BLUE_STAINED_GLASS,
-                    point(t0, true), point(t1, true),
-                    width = 0.52 * taper, height = 0.30 * taper, growth = echoBirth)
-            }
-        }
+        StaffSpell.LUNAR -> addAll(staffLunarCut(p, follow))
 
         StaffSpell.TIDE -> {
             // The body advances as one overlapping water wall, rises into a curled crest, then

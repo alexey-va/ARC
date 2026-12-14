@@ -95,7 +95,11 @@ class StaffMeleeGeometryTest : FreeSpec({
             } else {
                 (contactMinZ in 1.7f..2.6f) shouldBe true
             }
-            samePose(contact, landed) shouldBe true
+            if (spell == StaffSpell.FROST) {
+                val crack = { part: StaffDisplayPart -> part.identity!!.startsWith("frost:crack:") }
+                samePose(contact.filterNot(crack), landed.filterNot(crack)) shouldBe true
+                landed.filter(crack).count { it.scale.x > .01f } shouldBe 2
+            } else samePose(contact, landed) shouldBe true
             (frames.last().maxOf { it.scale.length() } < 0.01f) shouldBe true
             staffMeleeDisplayParts(spell, STAFF_MELEE_EFFECT_TICKS, STAFF_MELEE_EFFECT_TICKS, 7.0) shouldBe emptyList()
         }
@@ -118,7 +122,9 @@ class StaffMeleeGeometryTest : FreeSpec({
         jaws.size shouldBe 8
         teeth.size shouldBe 6
         frostSpalls.size shouldBe 6
-        (jaws + teeth + frostSpalls).all { it.material == Material.BLUE_ICE || it.material == Material.PACKED_ICE } shouldBe true
+        (teeth + frostSpalls).all { it.material == Material.BLUE_ICE || it.material == Material.PACKED_ICE } shouldBe true
+        jaws.count { it.material == Material.LIGHT_BLUE_STAINED_GLASS } shouldBe 4
+        frost.count { it.identity!!.startsWith("frost:point:") && it.material == Material.SNOW_BLOCK } shouldBe 6
         frost.none { it.material == Material.CYAN_STAINED_GLASS } shouldBe true
         (meleeTestBounds(frost).maxX - meleeTestBounds(frost).minX > 7.0f) shouldBe true
         val closingAtTwo = staffMeleeDisplayParts(StaffSpell.FROST, 2, 16, 7.0)
@@ -137,7 +143,11 @@ class StaffMeleeGeometryTest : FreeSpec({
         hammers.size shouldBe 4
         rifts.size shouldBe 12
         faultSpalls.size shouldBe 8
-        fault.all { it.material in setOf(Material.BASALT, Material.POLISHED_BASALT, Material.BLACKSTONE, Material.OBSIDIAN) } shouldBe true
+        fault.count { it.identity!!.startsWith("fault:ember:") } shouldBe 16
+        fault.all { it.material in setOf(Material.BASALT, Material.POLISHED_BASALT, Material.BLACKSTONE, Material.OBSIDIAN,
+            Material.OCHRE_FROGLIGHT, Material.ORANGE_CONCRETE) } shouldBe true
+        val falling = staffMeleeDisplayParts(StaffSpell.FAULT, 10, 24, 7.0).associateBy { it.identity }
+        (falling.getValue("fault:hammer:3").center.y < falling.getValue("fault:hammer:0").center.y) shouldBe true
         val splitAtTwo = staffMeleeDisplayParts(StaffSpell.FAULT, 2, 16, 7.0)
             .single { it.identity == "fault:rift:0:0:2" }
         val splitAtContact = rifts.single { it.identity == "fault:rift:0:0:2" }

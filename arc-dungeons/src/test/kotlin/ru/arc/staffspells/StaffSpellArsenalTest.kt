@@ -22,14 +22,18 @@ class StaffSpellArsenalTest : FreeSpec({
             h.controller.cast(player, StaffCastInput.SECONDARY, 0.0)
             h.scheduler.tick(10)
             h.hits shouldBe emptyList()
-            scenes.single().geometry(8).size shouldBe 4
+            val original = scenes.single().geometry(8)
+            original.count { it.identity!!.contains(":beam:") } shouldBe 2
+            original.any { it.identity == "prism:refract:mirror:0" } shouldBe true
 
             world.getBlockAt(1, 65, 4).type = Material.STONE
             visible(player.eyeLocation, target) shouldBe true
             h.scheduler.tick(2)
 
-            scenes.single().geometry(8).map { it.identity } shouldBe listOf("prism:refract:beam:0")
-            verify(exactly = 1) { h.effects.updateCustom(any(), any(), any()) }
+            val severed = scenes.single().geometry
+            severed(8).map { it.identity } shouldBe listOf("prism:refract:beam:0")
+            (severed(28).single().scale.x < severed(8).single().scale.x) shouldBe true
+            verify(exactly = 0) { h.effects.updateCustom(any(), any(), any()) }
             h.scheduler.tick(30)
             h.hits shouldBe emptyList()
         }
@@ -49,8 +53,8 @@ class StaffSpellArsenalTest : FreeSpec({
             h.scheduler.tick(6)
 
             h.hits shouldBe listOf(target)
-            h.damageScales.single().first shouldBe 1.2
-            (kotlin.math.abs(h.damageScales.single().second - 7.2) < 1.0e-9) shouldBe true
+            h.damageScales.single().first shouldBe .68 * 1.2
+            (kotlin.math.abs(h.damageScales.single().second - 4.896) < 1.0e-9) shouldBe true
             h.scheduler.tick(30)
             h.hits shouldBe listOf(target)
         }
@@ -73,7 +77,7 @@ class StaffSpellArsenalTest : FreeSpec({
                 h.scheduler.tick(8)
 
                 h.hits.count { it == late } shouldBe if (covered) 0 else 1
-                h.damageScales.all { it == (1.25 to 7.5) } shouldBe true
+                h.damageScales.all { it == (.58 * 1.25 to 6.0 * .58 * 1.25) } shouldBe true
                 h.scheduler.tick(30)
                 h.hits.count { it == late } shouldBe if (covered) 0 else 1
             }
@@ -120,6 +124,7 @@ class StaffSpellArsenalTest : FreeSpec({
                 val samples = staffArsenalParticles(spell, 12, duration, 3.0, secondary, 1.0)
                 val particleBudget = when (spell) {
                     StaffSpell.OSSUARY -> 0..32
+                    StaffSpell.PRISM -> 0..1
                     StaffSpell.LUNAR -> 16..32
                     StaffSpell.NOVA -> 7..8
                     // Water/wind silhouettes are displays; native particles only accent their surfaces.
@@ -162,16 +167,16 @@ class StaffSpellArsenalTest : FreeSpec({
         val earlyBone = staffOssuaryRibParts(2, 22, 3.4, false)
         val risenBone = staffOssuaryRibParts(8, 22, 3.4, false)
         (risenBone.maxOf { it.center.y } > earlyBone.maxOf { it.center.y }) shouldBe true
-        (risenBone.count { it.identity?.contains(":curve:") == true } in 16..20) shouldBe true
-        (risenBone.count { it.identity?.endsWith(":fork") == true } in 2..5) shouldBe true
+        risenBone.count { it.identity?.contains(":curve:") == true } shouldBe 10
+        risenBone.count { it.identity?.endsWith(":fork") == true } shouldBe 2
 
-        staffArsenalParticles(StaffSpell.OSSUARY, 8, 22, 2.75, false, 1.0).size shouldBe 20
-        staffArsenalParticles(StaffSpell.OSSUARY, 4, 36, 5.5, true, 1.0).size shouldBe 10
-        staffArsenalParticles(StaffSpell.OSSUARY, 8, 36, 5.5, true, 1.0).size shouldBe 15
+        staffArsenalParticles(StaffSpell.OSSUARY, 6, 22, 2.75, false, 1.0).size shouldBe 6
+        staffArsenalParticles(StaffSpell.OSSUARY, 8, 22, 2.75, false, 1.0).isEmpty() shouldBe true
+        staffArsenalParticles(StaffSpell.OSSUARY, 8, 36, 5.5, true, 1.0).isEmpty() shouldBe true
         staffArsenalParticles(StaffSpell.OSSUARY, OSSUARY_SECONDARY_STRIKE_TICK,
-            36, 5.5, true, 1.0).size shouldBe 20
+            36, 5.5, true, 1.0).size shouldBe 11
         staffArsenalParticles(StaffSpell.OSSUARY, OSSUARY_SECONDARY_STRIKE_TICK + 2,
-            36, 5.5, true, 1.0).size shouldBe 20
+            36, 5.5, true, 1.0).size shouldBe 11
         staffArsenalParticles(StaffSpell.OSSUARY, OSSUARY_SECONDARY_STRIKE_TICK + 4,
             36, 5.5, true, 1.0).isEmpty() shouldBe true
     }
@@ -346,8 +351,12 @@ class StaffSpellArsenalTest : FreeSpec({
             h.hits.count { it.uniqueId == rear.uniqueId } shouldBe 5
             h.hits.any { it.uniqueId == covered.uniqueId } shouldBe false
             h.damageScales.size shouldBe 10
-            h.damageScales.all { (power, vanilla) -> kotlin.math.abs(power - .27) < .001 &&
-                kotlin.math.abs(vanilla - 1.62) < .001 } shouldBe true
+            val weights = listOf(.75, .24, .17, .12, .07)
+            listOf(side, rear).forEach { victim ->
+                val scales = h.hits.zip(h.damageScales).filter { it.first === victim }.map { it.second }
+                scales.map { it.first } shouldBe weights.map { it * 1.30 }
+                (kotlin.math.abs(scales.sumOf { it.second } - 6.0 * 1.30 * 1.35) < .001) shouldBe true
+            }
         }
     }
 

@@ -35,8 +35,8 @@ class StaffSpellChannelsTest : FreeSpec({
             channels.release(player)
             h.scheduler.tick(40)
 
-            hits shouldBe listOf(target.uniqueId to 13.5)
-            verify(exactly = 1) { damage.hit(player, target, cast, tuning.power * 1.35, 13.5) }
+            hits shouldBe listOf(target.uniqueId to 16.5)
+            verify(exactly = 1) { damage.hit(player, target, cast, tuning.power * 1.65, 16.5) }
             world.getBlockAt(0, 63, 4).type shouldBe Material.STONE
             channels.close()
         }
@@ -270,11 +270,25 @@ class StaffSpellChannelsTest : FreeSpec({
 
             held.size shouldBe 9
             held.map { it.identity } shouldBe moving.map { it.identity }
-            held.map { it.identity } shouldBe impact.map { it.identity }
-            (held + moving + impact).all { part ->
-                part.identity != null && part.scale.x > 0f && part.scale.y > 0f && part.scale.z > 0f &&
-                    part.material in setOf(Material.STONE, Material.COBBLESTONE, Material.ANDESITE)
+            held.map { it.identity } shouldBe impact.take(held.size).map { it.identity }
+            (held + moving + impact.take(held.size)).all { part ->
+                part.material in setOf(Material.STONE, Material.COBBLESTONE, Material.ANDESITE)
             } shouldBe true
+            val floor = staffGravityImpactParts(6, 16, 2.5, -1.6)
+            val airborne = staffGravityImpactParts(6, 16, 2.5, null)
+            floor.map { it.identity } shouldBe impact.map { it.identity }
+            floor.count { it.identity!!.contains(":paving:") } shouldBe 8
+            floor.filter { it.identity!!.contains(":crack:") }.all { it.center.y in -1.6f..-1.5f } shouldBe true
+            airborne.none { it.identity!!.contains(":paving:") || it.identity!!.contains(":crack:") } shouldBe true
+            (held + moving + impact + airborne).all { part ->
+                part.identity != null && part.scale.x > 0f && part.scale.y > 0f && part.scale.z > 0f
+            } shouldBe true
+            val start = org.bukkit.Location(null, 0.0, 0.0, 4.0)
+            val aim = org.bukkit.Location(null, 0.0, 1.62, 3.4)
+            staffGravityGatherPoint(start, aim, 0) shouldBe start
+            (staffGravityGatherPoint(start, aim, 4).y in .81..1.62) shouldBe true
+            staffGravityGatherPoint(start, aim, GRAVITY_GATHER_TICKS) shouldBe aim
+            start.y shouldBe 0.0
             staffChannelParts(StaffSpell.INFERNO, 0, 60, 1.0, 1.0, impact = false) shouldBe emptyList()
         }
     }
@@ -409,7 +423,7 @@ class StaffSpellChannelsTest : FreeSpec({
         }
     }
 
-    "gravity pressure collar converges at floor level around the depressed annulus" {
+    "gravity plates rise clear of the caster, slam and roll outward inside the 6.5 block radius" {
         MockBukkitTestRuntime.open().use {
             val lift = staffChannelParts(StaffSpell.GRAVITY, 6, 36, 0.1, 6.5, impact = false, secondary = true)
             val shock = staffChannelParts(StaffSpell.GRAVITY, 16, 36, 0.1, 6.5, impact = false, secondary = true)
@@ -417,12 +431,27 @@ class StaffSpellChannelsTest : FreeSpec({
             val liftFrame = staffGravityPulseFrame(4, 6.5)
             val shockFrame = staffGravityPulseFrame(16, 6.5)
 
-            lift.size shouldBe 16
+            val contact = staffGravityPulseParts(12, 36, 6.5)
+            val outer = staffGravityPulseParts(20, 36, 6.5)
+            lift.size shouldBe 48
+            lift.map { it.identity }.distinct().size shouldBe 48
             lift.map { it.identity } shouldBe shock.map { it.identity }
             lift.map { it.identity }.toSet().intersect(held.mapNotNull { it.identity }.toSet()).isEmpty() shouldBe true
-            (lift.maxOf { it.center.y } < .15f) shouldBe true
-            (shock.maxOf { it.center.x * it.center.x + it.center.z * it.center.z } <
-                lift.maxOf { it.center.x * it.center.x + it.center.z * it.center.z }) shouldBe true
+            (lift.maxOf { it.center.y } > 3f) shouldBe true
+            (contact.maxOf { it.center.y } < .15f) shouldBe true
+            (shock.maxOf { it.center.y } > 1f) shouldBe true
+            fun plateRadius(parts: List<StaffDisplayPart>) = parts.first().center.let {
+                kotlin.math.hypot(it.x, it.z)
+            }
+            (plateRadius(contact) < plateRadius(shock) && plateRadius(shock) < plateRadius(outer)) shouldBe true
+            for (age in 0 until 30 step 2) {
+                val parts = staffGravityPulseParts(age, 36, 6.5)
+                for (p in parts) for (x in listOf(-.5f, .5f)) for (y in listOf(-.5f, .5f)) for (z in listOf(-.5f, .5f)) {
+                    val corner = p.rotation.transform(org.joml.Vector3f(x, y, z).mul(p.scale)).add(p.center)
+                    (kotlin.math.hypot(corner.x, corner.z) <= 6.5f) shouldBe true
+                }
+            }
+            staffGravityPulseParts(36, 36, 6.5) shouldBe emptyList()
             liftFrame.size shouldBe 24
             shockFrame.isNotEmpty() shouldBe true
             staffGravityPulseFrame(22, 6.5) shouldBe emptyList()

@@ -31,7 +31,7 @@ internal fun staffPreparationParts(
         StaffSpell.TIDE -> tidePreparation(age, secondary)
         StaffSpell.REQUIEM -> requiemPreparation(age, secondary)
         StaffSpell.PRISM -> prismPreparation(age, secondary)
-        StaffSpell.NECROMANCER -> necromancerPreparation(age, secondary)
+        StaffSpell.NECROMANCER -> if (secondary) emptyList() else necromancerPreparation(age)
         StaffSpell.OSSUARY -> ossuaryPreparation(age, secondary)
         StaffSpell.EMBER -> emberPreparation(age, secondary)
         StaffSpell.ICICLE -> iciclePreparation(age, secondary)
@@ -211,9 +211,25 @@ private fun tidePreparation(age: Int, secondary: Boolean): List<StaffDisplayPart
 }
 
 private fun requiemPreparation(age: Int, secondary: Boolean): List<StaffDisplayPart> = buildList {
-    val tilt = (if (secondary) -1f else 1f) * (0.08f + sin(age * 0.08).toFloat() * 0.05f)
+    if (secondary) {
+        for (side in listOf(-1, 1)) {
+            add(preparationBox("requiem-rail-$side", Material.GOLD_BLOCK,
+                side * .43f, 1.52f, 2.19f, .52f, .09f, .19f))
+            repeat(3) { rank ->
+                val x = side * (.263f + rank * .164f)
+                val top = 1.86f + rank * .168f + sin(age * .56 - rank).toFloat() * .047f
+                val tip = Vector3f(x + side * (.015f + rank * .032f), top, 2.19f)
+                add(preparationBeam("requiem-pipe-$side-$rank", Material.IRON_BLOCK,
+                    Vector3f(x, 1.54f, 2.19f), tip, .121f))
+                add(preparationBox("requiem-mouth-$side-$rank", Material.GOLD_BLOCK,
+                    tip.x, tip.y, tip.z, .145f, .055f, .145f))
+            }
+        }
+        return@buildList
+    }
+    val tilt = 0.08f + sin(age * 0.08).toFloat() * 0.05f
     add(preparationBox("requiem-bell", Material.BELL,
-        if (secondary) 0.14f else 0f, 1.91f, 2.23f, 0.42f, 0.50f, 0.34f, roll = tilt))
+        0f, 1.91f, 2.23f, 0.42f, 0.50f, 0.34f, roll = tilt))
     add(preparationBeam("requiem-handle", Material.BONE_BLOCK,
         Vector3f(0f, 2.14f, 2.22f), Vector3f(0f, 2.31f, 2.22f), 0.10f))
     for (side in listOf(-1f, 1f)) {
@@ -248,8 +264,7 @@ private fun prismPreparation(age: Int, secondary: Boolean): List<StaffDisplayPar
     }
 }
 
-private fun necromancerPreparation(age: Int, secondary: Boolean): List<StaffDisplayPart> = buildList {
-    val horn = if (secondary) -1f else 1f
+private fun necromancerPreparation(age: Int): List<StaffDisplayPart> = buildList {
     val sway = sin(age * 0.10).toFloat() * 0.04f
     add(preparationBox("necromancer-skull", Material.BONE_BLOCK,
         sway, 1.72f, 2.22f, 0.47f, 0.38f, 0.28f))
@@ -257,7 +272,7 @@ private fun necromancerPreparation(age: Int, secondary: Boolean): List<StaffDisp
         add(preparationBox("necromancer-eye-${side.toInt()}", Material.BLACK_CONCRETE,
             sway + side * 0.13f, 1.77f, 2.06f, 0.09f, 0.08f, 0.06f))
         val base = Vector3f(sway + side * 0.20f, 1.91f, 2.21f)
-        val tip = Vector3f(sway + side * 0.48f, 2.25f + horn * side * 0.08f, 2.25f)
+        val tip = Vector3f(sway + side * 0.48f, 2.25f + side * 0.08f, 2.25f)
         add(preparationBeam("necromancer-horn-${side.toInt()}", Material.BONE_BLOCK,
             base, tip, 0.15f))
     }
@@ -265,7 +280,7 @@ private fun necromancerPreparation(age: Int, secondary: Boolean): List<StaffDisp
         val side = index - 1
         add(preparationBox("necromancer-crown-$index", Material.POLISHED_BLACKSTONE,
             side * 0.34f + sway, 2.13f + (1 - kotlin.math.abs(side)) * 0.10f,
-            2.23f, 0.19f, 0.28f, 0.18f, roll = side * horn * 0.20f))
+            2.23f, 0.19f, 0.28f, 0.18f, roll = side * 0.20f))
     }
 }
 

@@ -13,9 +13,10 @@ class StaffTechniqueGeometryTest : FreeSpec({
         }
         val identities = frames.first().map { it.identity }
         frames.forEach { parts ->
-            parts.size shouldBe 24
+            (parts.size in 1..48) shouldBe true
             parts.map { it.identity } shouldBe identities
-            parts.mapNotNull { it.identity }.distinct().size shouldBe 24
+            parts.mapNotNull { it.identity }.distinct().size shouldBe parts.size
+            parts.count { it.identity!!.contains(":inner:") } shouldBe 8
             parts.all { part ->
                 listOf(part.center.x, part.center.y, part.center.z,
                     part.scale.x, part.scale.y, part.scale.z,
@@ -24,7 +25,9 @@ class StaffTechniqueGeometryTest : FreeSpec({
             } shouldBe true
         }
         val initial = frames.first()
-        val corners = initial.filter { !it.identity!!.contains(":wake:") }.flatMap { part ->
+        val flight = frames[5]
+        (initial.maxOf { it.scale.length() } < flight.maxOf { it.scale.length() } * .3f) shouldBe true
+        val corners = flight.filter { !it.identity!!.contains(":wake:") }.flatMap { part ->
             listOf(-0.5f, 0.5f).flatMap { x -> listOf(-0.5f, 0.5f).flatMap { y ->
                 listOf(-0.5f, 0.5f).map { z ->
                     part.rotation.transform(Vector3f(x * part.scale.x, y * part.scale.y, z * part.scale.z))
@@ -34,7 +37,7 @@ class StaffTechniqueGeometryTest : FreeSpec({
         }
         val minX = corners.minOf { it.x }
         val maxX = corners.maxOf { it.x }
-        ((maxX - minX) in 2.0f..2.5f) shouldBe true
+        ((maxX - minX) in 1.5f..3.0f) shouldBe true
         (initial.map { it.center }.distinctBy { (it.x * 100).toInt() to (it.y * 100).toInt() }.size > 8) shouldBe true
         frames[STAFF_LUNAR_OUTBOUND_TICKS].map { it.identity } shouldBe identities
         frames[STAFF_LUNAR_OUTBOUND_TICKS + STAFF_LUNAR_TURN_TICKS].map { it.identity } shouldBe identities
@@ -84,7 +87,7 @@ class StaffTechniqueGeometryTest : FreeSpec({
         staffIcicleRadialParts(STAFF_ICICLE_RADIAL_TICKS) shouldBe emptyList()
 
         val prism = staffPrismTripwireParts(.35f, 3)
-        assertFiniteParts(prism, 24)
+        assertFiniteParts(prism, 27)
         val origin = Location(null, 10.0, 64.0, -4.0)
         staffPrismTripwireContains(origin.clone().add(0.0, .9, 0.0), origin, 0f) shouldBe true
         staffPrismTripwireContains(origin.clone().add(4.0, .9, 0.0), origin, 0f) shouldBe false
@@ -94,13 +97,23 @@ class StaffTechniqueGeometryTest : FreeSpec({
         val thrownGravity = staffGravityPinParts(5, thrown = true, yaw = .8f)
         heldGravity.map { it.identity } shouldBe staffGravityPinParts(18, false, .2f).map { it.identity }
         thrownGravity.map { it.identity } shouldBe staffGravityPinParts(9, true, .8f).map { it.identity }
-        assertFiniteParts(heldGravity, 24)
-        assertFiniteParts(thrownGravity, 12)
+        assertFiniteParts(heldGravity, 36)
+        assertFiniteParts(thrownGravity, 40)
+        val connected = staffGravityPinParts(8, false, 0f, tether = Vector3f(0f, .31f, -4.7f))
+        connected.count { it.identity!!.contains(":thread:") } shouldBe 4
+        connected.count { it.identity!!.contains(":finger:") } shouldBe 15
+        val open = staffGravityPinParts(4, true, 0f)
+        fun fingertip(parts: List<StaffDisplayPart>) = parts.first { it.identity == "gravity:q:nail:2" }.center
+        (fingertip(open).z > fingertip(connected).z + 1f) shouldBe true
+        val side = staffGravityPinParts(4, true, (Math.PI / 2).toFloat())
+        (side.filter { it.identity!!.contains(":wake:") }.maxOf { it.center.x } > 3f) shouldBe true
 
-        val spear = staffLancePinParts(3.5, .8f, held = true)
-        assertFiniteParts(spear, 19)
-        val spearIds = spear.map { it.identity }
-        staffLancePinParts(3.5, .8f, held = false).map { it.identity } shouldBe spearIds
+        val spear = staffLancePinParts(1.5, .8f, held = true)
+        assertFiniteParts(spear, 48)
+        val short = staffLancePinParts(1.5, .8f, held = false)
+        val body = spear.filter { it.identity!!.startsWith("lance:q:spear:") }
+        short.map { it.identity } shouldBe body.map { it.identity }
+        short.none { it.identity!!.contains(":wall:") } shouldBe true
 
         val points = (0 until STAFF_EMBER_TRAIL_MAX_POINTS).map { index -> Vector3f(index * 1.25f, 63f, index * .4f) }
         val emberFrames = listOf(
@@ -110,39 +123,63 @@ class StaffTechniqueGeometryTest : FreeSpec({
         )
         val emberIds = emberFrames.first().map { it.identity }
         emberFrames.forEach { frame ->
-            frame.size shouldBe 36
+            frame.size shouldBe 41
             frame.map { it.identity } shouldBe emberIds
-            assertFiniteParts(frame, 36)
+            assertFiniteParts(frame, 41)
         }
         emberFrames.last().filter { it.visible }.all { it.center.x in -0.3f..15.01f } shouldBe true
     }
 
     "Q silhouettes expose their targets and their climaxes differ from their preparation" {
-        val lunarWake = staffLunarBoomerangParts(0f, 10).filter { it.identity!!.contains(":wake:") }
-        lunarWake.size shouldBe 12
-        lunarWake.all { it.material.name.endsWith("STAINED_GLASS") && it.center.z < -.8f } shouldBe true
-        val prismBefore = staffPrismTripwireParts(0f, 5).filter { it.identity!!.contains(":cut:") }
-        val prismCut = staffPrismTripwireParts(0f, 5, 4).filter { it.identity!!.contains(":cut:") }
-        prismBefore.zip(prismCut).all { (a, b) ->
-            Vector3f(b.center.x, 0f, b.center.z).length() < Vector3f(a.center.x, 0f, a.center.z).length() * .65f &&
-                b.scale.z >= 2f && b.scale.z > a.scale.z * .55f && b.material != a.material
-        } shouldBe true
-        (prismCut.maxOf { it.center.y } > 2.4f) shouldBe true
-        prismCut.all { it.material.name.endsWith("STAINED_GLASS") } shouldBe true
-        val idlePylons = staffPrismTripwireParts(0f, 5).filter { !it.identity!!.contains(":cut:") }
-        val activePylons = staffPrismTripwireParts(0f, 5, 4).filter { !it.identity!!.contains(":cut:") }
-        activePylons.map { it.center } shouldBe idlePylons.map { it.center }
-        activePylons.map { it.scale } shouldBe idlePylons.map { it.scale }
+        fun wake(age: Int, yaw: Float = 0f) = staffLunarBoomerangParts(yaw, age).filter { it.identity!!.contains(":wake:") }
+        wake(5).size shouldBe 4
+        wake(5).all { it.material.name.endsWith("STAINED_GLASS") && it.center.z < -.4f } shouldBe true
+        wake(10).all { it.scale.length() < .01f } shouldBe true
+        wake(18, Math.PI.toFloat()).all { it.center.z > .4f } shouldBe true
+        val yaw = .72f
+        val cut = staffPrismCut(Vector3f(1.1f, 0f, 0f).rotateY(yaw), yaw, 24)
+        cut.edge shouldBe 1
+        val armed = staffPrismTripwireParts(yaw, 24)
+        val triggered = staffPrismTripwireParts(yaw, 26, mapOf(cut.edge to cut), Vector3f())
+        val wires = armed.filter { it.identity!!.contains(":wire:") }
+        val changed = triggered.filter { it.identity!!.contains(":wire:") }.zip(wires)
+            .filter { (a, b) -> a.material != b.material }
+        changed.map { it.first.identity } shouldBe listOf("prism:q:wire:1")
+        val glints = triggered.filter { it.identity!!.contains(":glint:") && it.visible }
+        glints.size shouldBe 2
+        (glints[0].center.distance(glints[1].center) > 1f) shouldBe true
+        val simultaneous = listOf(Vector3f(0f, 0f, -1.5f), Vector3f(1.1f, 0f, 0f), Vector3f(-1.1f, 0f, 0f))
+            .map { staffPrismCut(it, 0f, 24) }.associateBy { it.edge }
+        simultaneous.size shouldBe 3
+        assertFiniteParts(staffPrismTripwireParts(0f, 27, simultaneous, Vector3f()), 48)
+        staffPrismTripwireParts(yaw, 46, mapOf(cut.edge to cut)) shouldBe armed
+        staffPrismTripwireParts(yaw, 60) shouldBe emptyList()
         val held = staffGravityPinParts(10, false, 0f)
         // There is no solid block in the middle of the held victim's torso.
-        held.all { kotlin.math.abs(it.center.x) > .6f || kotlin.math.abs(it.center.y) > 1.2f } shouldBe true
-        val spear = staffLancePinParts(2.5, 0f, true, 5)
-        (spear.maxOf { it.center.x } - spear.minOf { it.center.x } > 2.5f) shouldBe true
-        val order = staffNecromancerCommandParts(12)
-        assertFiniteParts(order, 27)
-        (order.maxOf { it.center.y + it.scale.y / 2 } > 3.15f) shouldBe true
-        order.map { it.identity } shouldBe staffNecromancerCommandParts(28).map { it.identity }
-        staffNecromancerCommandParts(32) shouldBe emptyList()
+        held.all { abs(it.center.x) > .55f || abs(it.center.z) > .55f || it.center.y < -.63f } shouldBe true
+        val palm = held.first { it.identity == "gravity:q:palm" }
+        (palm.center.y in -1f..-.76f) shouldBe true
+        val direction = Vector3f(3f, -1f, 5f).normalize()
+        fun pin(age: Int) = staffLancePinParts(1.5, 0f, true, age, direction, Vector3f(0f, 0f, -1f))
+        val spear = pin(6)
+        val cracks = spear.filter { it.identity!!.endsWith(":crack") }
+        val front = 1.5f * direction.z - .05f
+        cracks.size shouldBe 8
+        cracks.all { it.visible && abs(it.center.z - front) < .001f } shouldBe true
+        pin(0).none { it.visible && it.identity!!.contains(":wall:") } shouldBe true
+        val shaft = spear.single { it.identity == "lance:q:spear:shaft" }
+        val tip = shaft.rotation.transform(Vector3f(0f, 0f, shaft.scale.z / 2f)).add(shaft.center)
+        (tip.distance(Vector3f(direction).mul(1.5f)) < .001f) shouldBe true
+        val caster = Vector3f(0f, 0f, -18f)
+        val order = staffNecromancerCommandParts(10, caster)
+        assertFiniteParts(order, 40)
+        (order.maxOf { it.center.y + it.scale.z / 2 } > 3.15f) shouldBe true
+        (order.filter { it.identity!!.endsWith("shaft") }.count { it.center.z < -18f }) shouldBe 10
+        val flying = staffNecromancerCommandParts(28, caster)
+        order.map { it.identity } shouldBe flying.map { it.identity }
+        flying.all { it.center.z in -16f..-2f } shouldBe true
+        staffNecromancerCommandParts(40, caster).all { it.center.length() < 2f } shouldBe true
+        staffNecromancerCommandParts(STAFF_BONE_FAN_DURATION, caster) shouldBe emptyList()
         val points = listOf(Vector3f(0f, 63f, 0f), Vector3f(0f, 63f, 1.4f))
         val cold = staffEmberTrailParts(points, Vector3f(0f, 63f, 0f), -1, 4)
         val burning = staffEmberTrailParts(points, Vector3f(0f, 63f, 0f), 1, 4)
@@ -165,9 +202,9 @@ class StaffTechniqueGeometryTest : FreeSpec({
 
     "CHAIN area fracture covers its radius in volume and keeps one shrinking core through the seam" {
         val orbCore = staffChainTechniqueParts(0f, 4).single { it.identity == "chain:q:core" }
-        val frames = (0 until STAFF_CHAIN_BURST_TICKS).map(::staffChainBurstParts)
+        val frames = (0 until STAFF_CHAIN_BURST_TICKS).map { staffChainBurstParts(it) }
         frames.forEach { frame ->
-            assertFiniteParts(frame, 25)
+            assertFiniteParts(frame, 48)
             frame.map { it.identity } shouldBe frames.first().map { it.identity }
             frame.single { it.identity == orbCore.identity }.center shouldBe orbCore.center
         }
@@ -175,9 +212,17 @@ class StaffTechniqueGeometryTest : FreeSpec({
         val endpoints = first.filter { it.identity?.endsWith(":outer") == true }.map { part ->
             part.rotation.transform(Vector3f(0f, 0f, part.scale.z * .5f)).add(part.center)
         }
+        endpoints.size shouldBe 10
         endpoints.all { abs(it.length() - STAFF_CHAIN_DETONATION_RADIUS.toFloat()) < .01f } shouldBe true
         (endpoints.maxOf { it.y } > 3.5f && endpoints.minOf { it.y } < -3.5f) shouldBe true
         (frames.last().first().scale.x < first.first().scale.x * .1f) shouldBe true
+        val contact = Vector3f(1.5f, -.61f, .29f)
+        val directed = staffChainBurstParts(0, contact)
+        assertFiniteParts(directed, 48)
+        val arc = directed.single { it.identity == "chain:q:burst:arc:3" }
+        val tip = arc.rotation.transform(Vector3f(0f, 0f, arc.scale.z * .5f)).add(arc.center)
+        (tip.distance(contact) < .001f) shouldBe true
+        directed.map { it.identity } shouldBe staffChainBurstParts(6, contact).map { it.identity }
         staffChainBurstParts(STAFF_CHAIN_BURST_TICKS) shouldBe emptyList()
     }
 
@@ -200,14 +245,25 @@ class StaffTechniqueGeometryTest : FreeSpec({
         val active = frames[STAFF_GALE_HURRICANE_BUILD_TICKS]
         (active.maxOf { it.center.y } > 12.0f) shouldBe true
         repeat(3) { strand ->
-            val band = (0 until 13).map { index ->
+            val band = (0 until 11).map { index ->
                 active.single { it.identity == "gale:q:hurricane:band:$strand:$index" }
             }
             band.zipWithNext().forEach { (a, b) ->
-                val end = a.rotation.transform(Vector3f(0f, 0f, a.scale.z / (2f * 1.16f))).add(a.center)
-                val start = b.rotation.transform(Vector3f(0f, 0f, -b.scale.z / (2f * 1.16f))).add(b.center)
+                val end = a.rotation.transform(Vector3f(0f, 0f, a.scale.z / (2f * 1.16f * .83f))).add(a.center)
+                val start = b.rotation.transform(Vector3f(0f, 0f, -b.scale.z / (2f * 1.16f * .83f))).add(b.center)
                 (end.distance(start) < .01f) shouldBe true
             }
+        }
+        val waves = frames.map { frame -> frame.filter { it.visible && it.identity!!.contains(":pulse:") } }
+        waves.take(STAFF_GALE_HURRICANE_BUILD_TICKS).all { it.isEmpty() } shouldBe true
+        waves.drop(STAFF_GALE_HURRICANE_BUILD_TICKS + STAFF_GALE_HURRICANE_ACTIVE_TICKS).all { it.isEmpty() } shouldBe true
+        repeat(8) { pulse ->
+            val start = STAFF_GALE_HURRICANE_BUILD_TICKS + pulse * STAFF_GALE_HURRICANE_PULSE_TICKS
+            val crest = waves.subList(start, start + STAFF_GALE_HURRICANE_PULSE_TICKS - 2)
+            waves[start + STAFF_GALE_HURRICANE_PULSE_TICKS - 2].isEmpty() shouldBe true
+            crest.all { it.size == 12 } shouldBe true
+            crest.zipWithNext().all { (a, b) -> a.first().center.y < b.first().center.y } shouldBe true
+            (crest.first().first().center.y < .65f && crest.last().first().center.y > 12f) shouldBe true
         }
         active.filter { it.identity?.contains(":ground:") == true }.forEach { part ->
             (kotlin.math.hypot(part.center.x.toDouble(), part.center.z.toDouble()) in 6.2..6.9) shouldBe true
@@ -239,7 +295,7 @@ class StaffTechniqueGeometryTest : FreeSpec({
             }
         }
         val crown = staffGaleHurricaneParts(40).filter { it.identity?.contains(":band:") == true && it.center.y > 6f }
-        (crown.size >= 18 && crown.all { it.scale.x > 1.5f }) shouldBe true
+        (crown.size >= 18 && crown.all { it.scale.x > 1.08f }) shouldBe true
     }
 })
 

@@ -35,7 +35,11 @@ class StaffRootPrismGeometryTest : FreeSpec({
         } shouldBe true
         val fading = staffNovaWrapParts(68, STAFF_NOVA_HOLD_TICKS, targets.take(8))
         fading.map { it.identity } shouldBe wraps.first().map { it.identity }
-        fading.zip(wraps.first()).all { (late, held) -> late.scale.x < held.scale.x * .3f } shouldBe true
+        val leaves = fading.filter { it.identity!!.endsWith(":2") }
+        leaves.size shouldBe 16
+        leaves.all { it.center.y < .1f && it.scale.y < .08f && it.scale.x > .4f } shouldBe true
+        fading.zip(wraps.first()).filterNot { it.first in leaves }
+            .all { (late, held) -> late.scale.x < held.scale.x * .3f } shouldBe true
         staffNovaWrapParts(STAFF_NOVA_HOLD_TICKS, STAFF_NOVA_HOLD_TICKS, targets).isEmpty() shouldBe true
         val later = targets.first().copy(ageOffset = 10)
         staffNovaWrapParts(8, STAFF_NOVA_HOLD_TICKS, listOf(later)) shouldBe emptyList()
@@ -67,12 +71,34 @@ class StaffRootPrismGeometryTest : FreeSpec({
         val early = staffPrismRefractionParts(2, 30, points)
         val full = staffPrismRefractionParts(14, 30, points)
         early.map { it.identity } shouldBe full.map { it.identity }
-        early.count { it.identity!!.contains(":mirror:") } shouldBe 2
+        early.filter { it.identity!!.endsWith(":pane") }.map { it.center } shouldBe points.subList(1, 3)
+        early.count { it.identity!!.contains(":head:") && it.visible } shouldBe 1
         val earlyBeams = early.filter { it.identity!!.contains(":beam:") }
         (earlyBeams.first().scale.z > 1f) shouldBe true
         (earlyBeams.last().scale.z <= .0011f) shouldBe true
         full.filter { it.identity!!.contains(":beam:") }.all { it.scale.z > 4f } shouldBe true
         (full.size <= 48) shouldBe true
         staffPrismRefractionParts(30, 30, points).isEmpty() shouldBe true
+    }
+
+    "prism focus follows the clipped endpoints and a full six-target route fits one pool" {
+        val ends = listOf(Vector3f(0f, 1f, 0f), Vector3f(-3f, 1f, 4f), Vector3f(3f, 1f, 6f))
+        val rays = staffPrismRayParts(16, 0f, ends).filter { it.identity!!.startsWith("prism:ray:") }
+        rays.size shouldBe ends.size
+        rays.zip(ends).forEach { (ray, end) ->
+            val tip = ray.rotation.transform(Vector3f(0f, 0f, ray.scale.z * .5f)).add(ray.center)
+            (tip.distance(end) < .001f) shouldBe true
+        }
+        val route = List(8) { i -> Vector3f(if (i % 2 == 0) -2f else 2f, 1f, i * 2f) }
+        val hits = List(3) { StaffPrismImpact(route[1], 12, 1) }
+        for (tick in 0..29) {
+            val frame = staffPrismRefractionParts(tick, 30, route, hits)
+            (frame.size <= 48) shouldBe true
+            frame.map { it.identity }.distinct().size shouldBe frame.size
+            frame.all { it.center.isFinite && it.scale.isFinite && it.rotation.isFinite } shouldBe true
+        }
+        val fired = staffPrismRefractionParts(14, 30, route, hits)
+        fired.count { it.identity!!.startsWith("prism:hit:") } shouldBe 4
+        fired.count { it.identity!!.startsWith("prism:refract:beam:") } shouldBe 7
     }
 })

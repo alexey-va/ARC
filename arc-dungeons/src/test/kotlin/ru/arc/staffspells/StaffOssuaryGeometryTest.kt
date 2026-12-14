@@ -36,82 +36,90 @@ private fun ossuaryMaxRadius(parts: List<StaffDisplayPart>): Double = parts.maxO
 } ?: 0.0
 
 class StaffOssuaryGeometryTest : FreeSpec({
-    "every node and recast has its own reproducible skeleton rather than a rotated template" {
+    "each seeded node has two interleaved high spines and two delayed outside barbs" {
         val shapes = (0 until 11).map { staffOssuaryShape(ossuaryCastId, it) }
         shapes shouldBe (0 until 11).map { staffOssuaryShape(ossuaryCastId, it) }
         shapes.distinct().size shouldBe 11
-        shapes.map { it.ribs.size }.toSet() shouldBe setOf(4, 5)
-        (shapes.map { shape -> shape.ribs.count { it.fork.isNotEmpty() } }.toSet().size > 1) shouldBe true
-        // Link lengths, widths and topology are invariant under a template's rotation.
-        val proportions = shapes.map { shape ->
-            staffOssuaryRibParts(8, 22, 3.4, false, shape = shape).map { it.identity to it.scale }
-        }
-        proportions.distinct().size shouldBe 11
         shapes.forEachIndexed { index, shape ->
             (shape != staffOssuaryShape(ossuaryRecastId, index)) shouldBe true
-            val settled = staffOssuaryRibParts(6, 22, 3.4, false, shape = shape)
-            for (age in listOf(8, 10, 12, 14)) {
-                staffOssuaryRibParts(age, 22, 3.4, false, shape = shape) shouldBe settled
-            }
-            shape shouldBe staffOssuaryShape(ossuaryCastId, index)
+            val (first, second, left, right) = shape.ribs
+            (first.x * second.x < 0 && left.x * right.x < 0) shouldBe true
+            shape.ribs.all { it.x * it.dx > 0 && it.dz > 0 } shouldBe true
+            shape.ribs.zipWithNext().all { (a, b) -> a.delay < b.delay } shouldBe true
+            (first.z < second.z && left.z < right.z) shouldBe true
+            (minOf(first.height, second.height) > maxOf(left.height, right.height)) shouldBe true
+            val firstRise = staffOssuaryRibParts(2, 22, 3.4, false, shape = shape)
+            (firstRise.first().scale.x > firstRise.last().scale.x) shouldBe true
         }
     }
 
-    "primary ossuary nodes rise as distinct curved skeletons inside the strike radius" {
-        val radiusByCharge = mapOf(0.0 to 3.4, 1.0 to 3.75)
-        radiusByCharge.forEach { (charge, radius) -> ossuaryShapes.forEach { shape ->
-            val frames = listOf(0, 2, OSSUARY_PRIMARY_RISE_TICKS, 6, 8).map { age ->
-                staffOssuaryRibParts(age, 22, radius, false, charge, shape)
-            }
-            val ribs = shape.ribs.size
-            val forks = shape.ribs.count { it.fork.isNotEmpty() }
-            val count = ribs * 4 + forks * 2
-            val expectedIds = frames.first().map { it.identity }
-            frames.forEach { parts ->
-                parts.size shouldBe count
-                (parts.size in 20..30) shouldBe true
-                parts.map { it.identity } shouldBe expectedIds
-                parts.mapNotNull { it.identity }.distinct().size shouldBe count
+    "the full primary wave leaves room for a shield and withdraws without shedding handles" {
+        for (charge in listOf(0.0, 1.0)) for (shape in ossuaryShapes) {
+            val radius = 3.4 + charge * .35
+            fun sample(age: Int) = staffOssuaryRibParts(age, 22, radius, false, charge, shape)
+            val peak = sample(6)
+            val ids = peak.map { it.identity }
+            ids.distinct().size shouldBe 12
+            val shield = StaffSpellDisplayEffects.MAX_PARTS
+            (12 * peak.size + shield <= StaffSpellDisplayEffects.MAX_PARTS_PER_CASTER) shouldBe true
+            (12 * peak.size + shield <= StaffSpellDisplayEffects.MAX_PARTS_PER_VIEWER) shouldBe true
+            for (age in 0..20 step 2) {
+                val parts = sample(age)
+                parts.map { it.identity } shouldBe ids
                 ossuaryPartsFinite(parts) shouldBe true
-                (ossuaryMaxRadius(parts) <= radius + 0.04) shouldBe true
-                parts.count { it.material == Material.BONE_BLOCK } shouldBe ribs * 3 + forks
-                parts.count { it.material == Material.CALCITE } shouldBe ribs + forks
+                (ossuaryMaxRadius(parts) <= radius + .04) shouldBe true
             }
-
-            val risen = frames[2]
-            risen.count { it.identity!!.contains(":curve:") } shouldBe ribs * 4
-            risen.count { it.identity!!.endsWith(":fork") } shouldBe forks
-            risen.count { it.identity!!.endsWith(":tine") } shouldBe forks
-            (ossuaryMaxRadius(risen) > radius * .72) shouldBe true
-            (frames[0].sumOf { (it.scale.x * it.scale.y * it.scale.z).toDouble() } <
-                risen.sumOf { (it.scale.x * it.scale.y * it.scale.z).toDouble() }) shouldBe true
-            val beforeContact = frames[2].associateBy { it.identity }
-            val afterContact = frames[3].associateBy { it.identity }
-            (ossuaryMaxRadius(afterContact.values.toList()) >= ossuaryMaxRadius(beforeContact.values.toList()) - .02) shouldBe true
-        } }
+            (ossuaryMaxRadius(peak) > radius * .72) shouldBe true
+            peak.count { it.material == Material.CALCITE } shouldBe 6
+            sample(8) shouldBe peak
+            val retreat = (12..20 step 2).map { sample(it).maxOf { part -> part.center.y } }
+            retreat.zipWithNext().all { (a, b) -> a > b } shouldBe true
+            sample(20).all { it.scale.x <= .001f } shouldBe true
+            sample(22) shouldBe emptyList()
+        }
     }
 
-    "secondary ossuary eruption builds an irregular radial fork field before its tick twelve strike" {
-        val radiusByCharge = mapOf(0.0 to 5.5, 1.0 to 6.0)
-        radiusByCharge.forEach { (charge, radius) -> ossuaryShapes.forEach { shape ->
-            val frames = listOf(0, 6, 8, OSSUARY_SECONDARY_STRIKE_TICK, 16).map { age ->
-                staffOssuaryRibParts(age, 36, radius, true, charge, shape)
-            }
-            val expectedIds = frames.first().map { it.identity }
-            frames.forEach { parts ->
-                (parts.size in 20..30) shouldBe true
-                parts.map { it.identity } shouldBe expectedIds
-                parts.mapNotNull { it.identity }.distinct().size shouldBe parts.size
+    "three advancing points meet at the selected point before the fan breaks through behind it" {
+        for (charge in listOf(0.0, 1.0)) for (shape in ossuaryShapes) {
+            val radius = 5.5 + charge * .5
+            fun sample(age: Int, approach: Double = 10.0, dy: Double = 0.0) =
+                staffOssuaryRibParts(age, 36, radius, true, charge, shape, approach, dy)
+            val ids = sample(0).map { it.identity }
+            (ids.distinct().size == ids.size && ids.size <= StaffSpellDisplayEffects.MAX_PARTS) shouldBe true
+            // With a target ten blocks away, the thick trailing shaft must already be clear
+            // of the caster's face halfway through the lunge, even before viewer clipping.
+            sample(6).filter { it.identity!!.startsWith("bone:thrust:") }.all {
+                10f + it.center.z - it.scale.length() * .5f > 2f
+            } shouldBe true
+            for (age in 0..34 step 2) {
+                val parts = sample(age)
+                parts.map { it.identity } shouldBe ids
                 ossuaryPartsFinite(parts) shouldBe true
-                (ossuaryMaxRadius(parts) <= radius + 0.04) shouldBe true
+                val fan = parts.filter { it.identity!!.startsWith("bone:fan:") }
+                (ossuaryMaxRadius(fan) <= radius + .04) shouldBe true
+                if (age <= 8) fan.all { it.scale.x <= .001f } shouldBe true
             }
-            val strike = frames[3]
-            (ossuaryMaxRadius(strike) > radius * .72) shouldBe true
-            strike.count { it.identity!!.contains(":curve:") } shouldBe shape.ribs.size * 4
-            strike.count { it.identity!!.endsWith(":fork") } shouldBe shape.ribs.count { it.fork.isNotEmpty() }
-            strike.count { it.identity!!.endsWith(":tine") } shouldBe shape.ribs.count { it.fork.isNotEmpty() }
-            (strike.filter { it.identity!!.endsWith(":curve:3") }.maxOf { it.center.y + it.scale.y / 2 } > 2.0f) shouldBe true
-        } }
+            for (side in -1..1) {
+                fun tip(age: Int, distance: Double): Vector3f {
+                    val p = sample(age, distance).last { it.identity!!.startsWith("bone:thrust:$side:") }
+                    return p.rotation.transform(Vector3f(0f, 0f, p.scale.z / 2f)).add(p.center)
+                }
+                for (distance in listOf(2.0, 10.0, 56.0)) {
+                    val trajectory = (0..10 step 2).map { tip(it, distance) }
+                    trajectory.zipWithNext().all { (a, b) -> a.z < b.z } shouldBe true
+                    (trajectory.last().distance(Vector3f(0f, 1.025f, 0f)) < .05f) shouldBe true
+                }
+                if (side != 0) (tip(4, 10.0).x * side > 2f) shouldBe true
+            }
+            val fan = sample(16).filter { it.identity!!.startsWith("bone:fan:") }
+            (ossuaryMaxRadius(fan) > radius * .72) shouldBe true
+            fan.all { it.center.z > 0f } shouldBe true
+            (fan.maxOf { it.center.y } > 3f) shouldBe true
+            sample(34).all { it.scale.x <= .001f } shouldBe true
+            sample(36) shouldBe emptyList()
+            ossuaryPartsFinite(sample(6, .05, 2.0)) shouldBe true
+            ossuaryPartsFinite(sample(6, Double.NaN, Double.POSITIVE_INFINITY)) shouldBe true
+        }
     }
 
     "the nearest primary cluster leaves the standing and crouching aim window open through its rise" {
@@ -142,16 +150,17 @@ class StaffOssuaryGeometryTest : FreeSpec({
         }
     }
 
-    "ossuary particle accents follow the clustered silhouette within each strike footprint" {
+    "native particle accents stay in the footprint and do not precede the directed strike" {
         val primary = staffArsenalParticles(StaffSpell.OSSUARY, 6, 22, 2.75, false, 0.0)
-        primary.size shouldBe 20
+        primary.size shouldBe 6
         (primary.maxOf { hypot(it.offset.x, it.offset.z) } < 2.75) shouldBe true
-        primary.all { it.particle in setOf(org.bukkit.Particle.DUST_COLOR_TRANSITION, org.bukkit.Particle.SOUL) } shouldBe true
-
+        primary.count { it.particle == org.bukkit.Particle.SOUL } shouldBe 2
+        for (age in 0 until OSSUARY_SECONDARY_STRIKE_TICK)
+            staffArsenalParticles(StaffSpell.OSSUARY, age, 36, 5.5, true, 0.0) shouldBe emptyList()
         val secondary = staffArsenalParticles(StaffSpell.OSSUARY, OSSUARY_SECONDARY_STRIKE_TICK,
             36, 5.5, true, 0.0)
-        secondary.size shouldBe 20
-        (secondary.maxOf { hypot(it.offset.x, it.offset.z) } < 5.5) shouldBe true
-        secondary.all { it.particle in setOf(org.bukkit.Particle.DUST_COLOR_TRANSITION, org.bukkit.Particle.SOUL) } shouldBe true
+        secondary.size shouldBe 11
+        secondary.all { hypot(it.offset.x, it.offset.z) < 5.5 && it.offset.z > 0.0 } shouldBe true
+        secondary.count { it.particle == org.bukkit.Particle.SOUL } shouldBe 4
     }
 })

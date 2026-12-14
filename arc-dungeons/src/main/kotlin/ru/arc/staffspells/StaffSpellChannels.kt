@@ -41,6 +41,7 @@ internal class StaffSpellChannels(
         var sceneId: UUID? = null,
         var position: Location? = null,
         var selectedBlockKey: Triple<Int, Int, Int>? = null,
+        var gatherFrom: Location? = null,
     )
 
     private data class Flight(
@@ -118,12 +119,13 @@ internal class StaffSpellChannels(
             if (!holdDistance.isFinite() || holdDistance < GRAVITY_MIN_EYE_DISTANCE) return false
             val position = targeting.rayEnd(eye, direction, holdDistance)
             if (position.distance(eye) < GRAVITY_MIN_EYE_DISTANCE) return false
-            val scene = effects.play(player.uniqueId, spell, position, position.clone().add(direction),
+            val scene = effects.play(player.uniqueId, spell, selection.point, selection.point.clone().add(direction),
                 radius = GRAVITY_RADIUS, durationTicks = GRAVITY_MAX_HOLD_TICKS + GRAVITY_FLIGHT_TICKS,
                 secondary = secondary, input = StaffCastInput.of(secondary, false), controllerDriven = true)
                 ?: return false
             channel.sceneId = scene
             channel.position = position
+            channel.gatherFrom = selection.point
             channel.selectedBlockKey = Triple(selection.blockX, selection.blockY, selection.blockZ)
             emitSelection(channel, selection)
             visuals.withOwner(player.uniqueId) {
@@ -197,9 +199,11 @@ internal class StaffSpellChannels(
         val scene = channel.sceneId
         if (scene == null) return
         effects.moveProjectile(scene, from, direction)
-        effects.synchronize(scene, channel.ageTicks)
+        // An early release still launches a complete boulder from the real held position.
+        val visualAge = maxOf(GRAVITY_GATHER_TICKS, channel.ageTicks)
+        effects.synchronize(scene, visualAge)
         flights += Flight(player.uniqueId, channel.cast, channel.tuning, channel.worldId, scene,
-            from.clone(), direction, remaining, INITIAL_THROW_SPEED, channel.ageTicks,
+            from.clone(), direction, remaining, INITIAL_THROW_SPEED, visualAge,
             target = targeting.homingTarget(player, StaffSpell.GRAVITY, channel.cast, from, GRAVITY_TARGET_RANGE))
         visuals.withOwner(player.uniqueId) {
             visuals.cue(from, Sound.BLOCK_STONE_HIT, volume = 0.42f, pitch = 0.68f)
@@ -365,7 +369,8 @@ internal class StaffSpellChannels(
         }
         if (ticksHeld % CHANNEL_STEP_TICKS == 0) {
             channel.sceneId?.let { scene ->
-                effects.moveProjectile(scene, moved, direction)
+                val visual = channel.gatherFrom?.let { staffGravityGatherPoint(it, moved, ticksHeld) } ?: moved
+                effects.moveProjectile(scene, visual, direction)
                 effects.synchronize(scene, ticksHeld)
             }
             if (ticksHeld > 0 && ticksHeld % (SOUND_INTERVAL_TICKS * 2) == 0) {
@@ -440,6 +445,11 @@ internal class StaffSpellChannels(
             flight.sceneId?.let { scene ->
                 effects.moveProjectile(scene, actualEnd, flight.direction)
                 effects.synchronize(scene, flight.sceneAgeTicks)
+                visuals.withOwner(flight.casterId) {
+                    visuals.particles(from, listOf(StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(),
+                        count = 4, spread = Vector(.21, .21, .21), speed = .015,
+                        data = staffFade(0xE2B6FF, 0x8651D4, 1.05f))))
+                }
             }
             val hitBlock = from.distanceSquared(blockEnd) < step * step - BLOCK_CLIP_EPSILON
             if (victim != null || hitBlock || flight.remaining <= MIN_FLIGHT_STEP ||
@@ -557,12 +567,13 @@ internal class StaffSpellChannels(
             .filter { visible(at, it) && visible(player.eyeLocation, it) }
             .sortedBy { center(it).distanceSquared(at) }
             .take(settings.maxAreaTargets.coerceIn(1, 16))
-        for (target in targets) {
+        for ((index, target) in targets.withIndex()) {
             if (flight.cancelled || !current(player, flight.cast, flight.worldId) ||
                 !damage.eligible(player, target, flight.cast) || !visible(at, target) ||
                 !visible(player.eyeLocation, target)) break
-            damage.hit(player, target, flight.cast, flight.tuning.power * GRAVITY_THROW_DAMAGE_SCALE,
-                flight.tuning.vanillaDamage * GRAVITY_THROW_DAMAGE_SCALE)
+            val impactScale = if (target is Player) GRAVITY_THROW_PVP_SCALE else GRAVITY_THROW_DAMAGE_SCALE
+            val scale = impactScale * staffSplashScale(index, flight.cast.duelAuthorization != null)
+            damage.hit(player, target, flight.cast, flight.tuning.power * scale, flight.tuning.vanillaDamage * scale)
         }
         flights.remove(flight)
         if (!flight.cancelled) retireScene(flight.casterId, flight.sceneId, (GRAVITY_IMPACT_TICKS + 2).toLong())
@@ -639,7 +650,8 @@ internal class StaffSpellChannels(
         const val GRAVITY_THROW_RANGE = 32.0
         const val GRAVITY_SWEEP_WIDTH = 0.65
         const val GRAVITY_BLAST_RADIUS = 2.5
-        const val GRAVITY_THROW_DAMAGE_SCALE = 1.35
+        const val GRAVITY_THROW_DAMAGE_SCALE = 1.65
+        const val GRAVITY_THROW_PVP_SCALE = 1.2
         const val GRAVITY_PULSE_RADIUS = 6.5
         const val GRAVITY_PULSE_TICKS = 36
         const val GRAVITY_PULSE_LIFT_TICKS = 8

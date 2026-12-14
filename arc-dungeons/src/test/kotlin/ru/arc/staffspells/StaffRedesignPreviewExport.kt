@@ -62,7 +62,6 @@ object StaffRedesignPreviewExport {
     private const val EMBER_PREVIEW_SPEED = 1.2
     private const val WARD_PREVIEW_DURATION_TICKS = 400
     private const val WARD_PREVIEW_DEPLETION_TICK = 388
-    private const val WARD_PREVIEW_BREAK_TICKS = 6
 
     private val redesignArsenal = listOf(
         StaffSpell.LUNAR, StaffSpell.GALE, StaffSpell.TIDE,
@@ -450,13 +449,13 @@ object StaffRedesignPreviewExport {
         val allAround = input.secondary
         val duration = if (allAround) WARD_PREVIEW_DURATION_TICKS else if (heavy) 32 else 24
         val hitTick = if (allAround) WARD_PREVIEW_DEPLETION_TICK else 8
-        val endTick = if (allAround) hitTick + WARD_PREVIEW_BREAK_TICKS else duration
+        val endTick = if (allAround) hitTick + STAFF_WARD_BREAK_TICKS else duration
         val postHitStrength = if (heavy) 2.0 / 3.0 else .5
         val frames = ticks(duration).map { age ->
             val active = age < duration && age < endTick
             val frameDuration = if (allAround && age >= hitTick) endTick else duration
             val endingAge = if (allAround && age >= hitTick) age - hitTick else null
-            val impactAge = (age - hitTick).takeIf { it in 0..6 } ?: 100
+            val impactAge = age - hitTick
             val strength = when {
                 allAround && age >= hitTick -> 0.0
                 age >= hitTick -> postHitStrength
@@ -485,7 +484,7 @@ object StaffRedesignPreviewExport {
             "timelineNote" to if (allAround)
                 "Production staffDefenseParts: Shift+LMB keeps four transparent kite panels for ${duration / 20.0}s. Authored hit scenario: the shield depletes at tick $hitTick and its source break animation ends at tick $endTick; particles emit only at that contact."
             else
-                "Production staffDefenseParts: RMB keeps a frontal kite guard for ${duration / 20.0}s. Authored hit scenario: the first frontal hit lands at tick 8 and does not deplete the guard; particles emit only at contact. Combat and native expiry are not simulated.",
+                "Production staffDefenseParts: LMB keeps a frontal kite guard for ${duration / 20.0}s. Authored hit scenario: the first frontal hit lands at tick 8 and does not deplete the guard; particles emit only at contact. Combat and native expiry are not simulated.",
             "sourceFunctions" to listOf("staffDefenseParts", "staffDefenseParticles"), "frames" to frames,
         )
     }

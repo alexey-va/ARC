@@ -12,9 +12,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal const val OSSUARY_PRIMARY_RISE_TICKS = 5
-internal const val OSSUARY_SECONDARY_ERUPT_TICK = 6
-internal const val OSSUARY_SECONDARY_RISE_TICKS = 4
-internal const val OSSUARY_SECONDARY_STAGGER_TICKS = 1
 internal const val OSSUARY_SECONDARY_STRIKE_TICK = 12
 
 internal fun staffArsenalFront(ageTicks: Int, durationTicks: Int, radius: Double): Double =
@@ -43,7 +40,7 @@ internal fun staffArsenalParts(spell: StaffSpell, ageTicks: Int, durationTicks: 
     if (spell == StaffSpell.REQUIEM)
         return staffRequiemBellParts(age, durationTicks, secondary, q)
     if (spell == StaffSpell.OSSUARY)
-        return staffOssuaryRibParts(age, durationTicks, radius, secondary, q)
+        return staffOssuaryRibParts(age, durationTicks, radius, secondary, q, approach = length)
     val scale = .8 + q * .45
     val fade = smooth((durationTicks - 2 - age) / 8.0)
     val parts = mutableListOf<StaffDisplayPart>()
@@ -57,37 +54,28 @@ internal fun staffArsenalParts(spell: StaffSpell, ageTicks: Int, durationTicks: 
     }
     when (spell) {
         StaffSpell.LUNAR -> {
+            if (secondary) return staffLunarScissors(age, radius)
             val fall = smooth((age - 4) / 12.0)
             val birth = smooth(age / 6.0)
             val converge = smooth(age / 16.0)
-            val copies = if (secondary) 2 else 1
-            // The paired blades break on contact; the existing shards carry the lingering field.
-            val bladeLife = if (secondary) 1.0 - smooth((age - 16.0) / 6.0) else 1.0
-            repeat(copies) { side ->
-                val sideSign = side * 2 - 1
-                val turn = if (secondary) sideSign * (.88 - converge * 1.34) else -.82 + converge * 1.64
-                repeat(17) { i ->
-                    val t = i / 16.0
-                    val a = -2.15 + t * 4.3
-                    val taper = sin(t * PI).coerceAtLeast(0.0)
-                    val width = (.08 + taper * .52) * birth * bladeLife
-                    val x = cos(a) * 1.85
-                    val y = sin(a) * 1.85
-                    val drop = if (secondary) 1.85 else 5.6 - fall * 3.35
-                    val centerZ = if (secondary) sideSign * (2.35 - converge * 2.35) else -1.35 + converge * 1.35
-                    val localX = x * cos(turn) - y * sin(turn)
-                    val localY = drop + x * sin(turn) + y * cos(turn)
-                    part("moon:$side:$i", if (i % 4 == 0) Material.SEA_LANTERN else Material.WHITE_STAINED_GLASS,
-                        localX * (.80 + bladeLife * .20), .28 + (localY - .28) * bladeLife, centerZ,
-                        width, .62 * birth * bladeLife, .30 * birth * bladeLife,
-                        roll = a + turn + sideSign * (1.0 - bladeLife) * .25)
-                    if (!secondary) {
-                        val echo = smooth((age - 4.0) / 5.0) * (1.0 - smooth((age - 17.0) / 5.0))
-                        part("moon:echo:$i", if (i % 5 == 0) Material.SEA_LANTERN else Material.QUARTZ_BLOCK,
-                            localX * .94, localY - .16, centerZ - .42,
-                            width * echo * .62, .38 * echo, .20 * echo, roll = a + turn - .08)
-                    }
-                }
+            val turn = -.82 + converge * 1.64
+            repeat(17) { i ->
+                val t = i / 16.0
+                val a = -2.15 + t * 4.3
+                val taper = sin(t * PI).coerceAtLeast(0.0)
+                val width = (.08 + taper * .52) * birth
+                val x = cos(a) * 1.85
+                val y = sin(a) * 1.85
+                val drop = 5.6 - fall * 3.35
+                val centerZ = -1.35 + converge * 1.35
+                val localX = x * cos(turn) - y * sin(turn)
+                val localY = drop + x * sin(turn) + y * cos(turn)
+                part("moon:0:$i", if (i % 4 == 0) Material.SEA_LANTERN else Material.WHITE_STAINED_GLASS,
+                    localX, localY, centerZ, width, .62 * birth, .30 * birth, roll = a + turn)
+                val echo = smooth((age - 4.0) / 5.0) * (1.0 - smooth((age - 17.0) / 5.0))
+                part("moon:echo:$i", if (i % 5 == 0) Material.SEA_LANTERN else Material.QUARTZ_BLOCK,
+                    localX * .94, localY - .16, centerZ - .42,
+                    width * echo * .62, .38 * echo, .20 * echo, roll = a + turn - .08)
             }
             val impactRadius = (radius + .7).coerceIn(.8, 16.0)
             val release = smooth((age - 12.0) / 4.0)
@@ -115,23 +103,7 @@ internal fun staffArsenalParts(spell: StaffSpell, ageTicks: Int, durationTicks: 
                     roll = .22 + cos(shard * 1.4) * .16)
             }
         }
-        StaffSpell.PRISM -> {
-            val rise = smooth(age / 10.0)
-            val spin = age * .045
-            part("prism:core", Material.AMETHYST_BLOCK, 0.0, -.7 + rise * 2.8, 0.0,
-                .66 * rise, 1.95 * rise, .66 * rise, roll = .12, yaw = spin)
-            part("prism:light", Material.SEA_LANTERN, 0.0, -.15 + rise * 3.1, 0.0,
-                .32 * rise, .95 * rise, .32 * rise, yaw = -spin)
-            repeat(3) { i ->
-                val a = i * PI * 2 / 3 + spin
-                val orbit = if (secondary) 2.2 else 1.6
-                part("prism:satellite:$i", Material.AMETHYST_BLOCK, cos(a) * orbit, rise * (2.2 + sin(a) * .25), sin(a) * orbit,
-                    .52 * rise, .86 * rise, .52 * rise, yaw = -a, roll = .2 * cos(a), pitch = -.2 * sin(a))
-                part("prism:facet:$i", if (i % 2 == 0) Material.PURPLE_STAINED_GLASS else Material.WHITE_STAINED_GLASS,
-                    cos(a) * orbit * .62, rise * 1.55, sin(a) * orbit * .62,
-                    .18 * rise, 1.0 * rise, .18 * rise, yaw = -a, roll = .22 * sin(a))
-            }
-        }
+        StaffSpell.PRISM -> return staffPrismCrownParts(age, durationTicks, secondary)
         StaffSpell.NOVA -> parts += if (secondary)
             staffNovaDisplayParts(age, minOf(durationTicks, STAFF_NOVA_FIELD_TICKS), radius)
         else staffNovaFanParts(age, minOf(durationTicks, STAFF_NOVA_FIELD_TICKS),
@@ -166,21 +138,17 @@ internal fun staffArsenalParticles(spell: StaffSpell, ageTicks: Int, durationTic
     val bone = staffFade(0xfff5d9, 0x9b7d59, 1.3f)
     when (spell) {
         StaffSpell.LUNAR -> {
+            if (secondary) return staffLunarScissorMotes(ageTicks, radius)
             val fall = smooth((age - 4) / 12.0)
             val converge = smooth(age / 16.0)
             val impactRadius = (radius + .7).coerceIn(.8, 16.0)
-            // Stop replenishing the intact outline when the blades strike and start to crumble.
-            repeat(if (secondary && age >= 16.0) 0 else if (secondary) 28 else 16) { i ->
-                val side = if (secondary) i / 14 else 0
-                val slot = if (secondary) i % 14 else i
-                val t = slot / (if (secondary) 13.0 else 15.0)
-                val a = -2.15 + t * 4.3
-                val sign = side * 2 - 1
-                val turn = if (secondary) sign * (.88 - converge * 1.34) else -.82 + converge * 1.64
+            repeat(16) { i ->
+                val a = -2.15 + i / 15.0 * 4.3
+                val turn = -.82 + converge * 1.64
                 val x = cos(a) * 1.72
                 val y = sin(a) * 1.72
-                val baseY = if (secondary) 1.75 else 5.4 - fall * 3.3
-                val z = if (secondary) sign * (2.25 - converge * 2.25) else -1.25 + converge * 1.25
+                val baseY = 5.4 - fall * 3.3
+                val z = -1.25 + converge * 1.25
                 mote(if (i % 5 == 0) Particle.END_ROD else Particle.DUST_COLOR_TRANSITION,
                     x * cos(turn) - y * sin(turn), baseY + x * sin(turn) + y * cos(turn), z,
                     if (i % 5 == 0) null else silver, spread = .012)
@@ -194,64 +162,36 @@ internal fun staffArsenalParticles(spell: StaffSpell, ageTicks: Int, durationTic
                     sin(angle) * r, if (shard % 3 == 0) null else silver, spread = .018)
             }
         }
-        StaffSpell.PRISM -> {
-            repeat(36) { i ->
-                val a = i * PI / 18 - age * .09
-                val r = (1.2 + q * .6) * smooth(age / 8.0)
-                mote(if (i % 3 == 0) Particle.END_ROD else Particle.ENCHANT,
-                    cos(a) * r, 1.8 + sin(a * 3) * .7, sin(a) * r)
-            }
-        }
+        StaffSpell.PRISM -> if (ageTicks == 12 && !secondary)
+            mote(Particle.DUST_COLOR_TRANSITION, 0.0, 2.6, 0.0, staffFade(0xdffaff, 0x7adbea, .72f))
         StaffSpell.NOVA -> out += staffNovaFieldParticles(ageTicks, secondary, reach,
             if (secondary) staffNovaSnarePaths(radius) else staffNovaFanPaths(reach.coerceIn(.75, STAFF_NOVA_FAN_REACH)))
-        StaffSpell.OSSUARY -> if (secondary) {
-            val extent = radius.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.5, 16.0) ?: 5.5
-            val angles = doubleArrayOf(-2.90, -1.63, -0.28, 1.02, 2.43)
-            if (ageTicks < OSSUARY_SECONDARY_ERUPT_TICK) {
-                repeat(10) { i ->
-                    val angle = angles[i % angles.size] + (i / angles.size) * .14
-                    val r = extent * (.28 + (i % 3) * .035)
-                    mote(Particle.DUST_COLOR_TRANSITION, cos(angle) * r, .04 + (i % 2) * .03,
-                        sin(angle) * r, bone, spread = .012)
-                }
-            } else if (ageTicks <= OSSUARY_SECONDARY_STRIKE_TICK + 2) {
-                val spread = smooth(age / (OSSUARY_SECONDARY_STRIKE_TICK - 2.0))
-                angles.forEachIndexed { cluster, angle ->
-                    val stagger = (cluster % 3) * OSSUARY_SECONDARY_STAGGER_TICKS
-                    val rise = smooth((age - OSSUARY_SECONDARY_ERUPT_TICK - stagger).toDouble() /
-                        OSSUARY_SECONDARY_RISE_TICKS)
-                    val r = extent * (.27 + spread * .07 + sin(cluster * 1.7) * .035)
-                    val h = (2.15 + q * .35 + (cluster % 3) * .14) * rise
-                    mote(Particle.DUST_COLOR_TRANSITION, cos(angle) * r, -.25 + h * .83,
-                        sin(angle) * r, bone, spread = .014)
-                    repeat(2) { branch ->
-                        val branchAngle = angle + if (branch == 0) -.31 else .31
-                        val tipR = r + extent * (.35 + rise * .10)
-                        mote(Particle.DUST_COLOR_TRANSITION, cos(branchAngle) * tipR,
-                            -.08 + h * .5 + rise * .48, sin(branchAngle) * tipR, bone, spread = .012)
+        StaffSpell.OSSUARY -> {
+            val extent = radius.takeIf(Double::isFinite)?.coerceIn(.5, 16.0) ?: 3.4
+            if (secondary) {
+                // Keep the destination quiet while the incoming prongs travel. The strike sends
+                // warm chips and a few cold sparks out along the same forward-facing fan.
+                if (ageTicks in OSSUARY_SECONDARY_STRIKE_TICK..(OSSUARY_SECONDARY_STRIKE_TICK + 2)) {
+                    val f = (ageTicks - OSSUARY_SECONDARY_STRIKE_TICK) * .5
+                    repeat(7) { i ->
+                        val lane = (i - 3) / 3.0
+                        val x = extent * lane * (.12 + .49 * f)
+                        val z = extent * (.08 + .19 * f) * (1.0 - .41 * abs(lane))
+                        mote(Particle.DUST_COLOR_TRANSITION, x, .78 + f * (1.58 - abs(lane)), z,
+                            bone, spread = .047, speed = .025)
+                        if (i % 2 == 0) mote(Particle.SOUL, x, 1.2 + f, z, spread = .032)
                     }
-                    if (ageTicks in OSSUARY_SECONDARY_STRIKE_TICK..(OSSUARY_SECONDARY_STRIKE_TICK + 2))
-                        mote(Particle.SOUL, cos(angle) * r, -.25 + h * .85, sin(angle) * r)
                 }
-            }
-        } else {
-            if (ageTicks <= OSSUARY_PRIMARY_RISE_TICKS + 4) {
-                val extent = radius.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.5, 16.0) ?: 2.75
-                val rise = smooth(age / OSSUARY_PRIMARY_RISE_TICKS.toDouble())
-                val angles = doubleArrayOf(-2.78, -1.48, -0.16, 1.13, 2.48)
-                angles.forEachIndexed { cluster, angle ->
-                    val r = extent * (.22 + rise * .09 + abs(sin(cluster * 1.63 + .5)) * .018)
-                    val h = (2.0 + q * .35 + (cluster % 3) * .19) * rise
-                    mote(Particle.DUST_COLOR_TRANSITION, cos(angle) * r, -.2 + h * .84,
-                        sin(angle) * r, bone, spread = .012)
-                    repeat(2) { branch ->
-                        val branchAngle = angle + if (branch == 0) -.42 else .42
-                        val tipR = r + extent * (.34 + rise * .07)
-                        mote(Particle.DUST_COLOR_TRANSITION, cos(branchAngle) * tipR,
-                            .15 + h * .48 + rise * .42, sin(branchAngle) * tipR, bone, spread = .012)
-                    }
-                    if (ageTicks in 6..8) mote(Particle.SOUL, cos(angle) * (r + extent * .28),
-                        .45 + h * .55, sin(angle) * (r + extent * .28))
+            } else if (ageTicks <= 6) {
+                val rise = smooth(age / OSSUARY_PRIMARY_RISE_TICKS)
+                repeat(2) { i ->
+                    val side = i * 2 - 1
+                    val z = extent * (-.36 + .23 * i + .21 * rise)
+                    mote(Particle.DUST_COLOR_TRANSITION, side * extent * .27, .075 + .35 * rise, z,
+                        bone, spread = .045)
+                    mote(Particle.DUST_COLOR_TRANSITION, side * extent * (.34 + .22 * rise),
+                        .07 + .42 * rise, z + .14, bone, spread = .028)
+                    if (ageTicks == 6) mote(Particle.SOUL, side * extent * .37, .98, z)
                 }
             }
         }
@@ -260,32 +200,11 @@ internal fun staffArsenalParticles(spell: StaffSpell, ageTicks: Int, durationTic
     return out
 }
 
-/** Bright continuous beam with a helical secondary strand; front and collision share progress. */
+/** Only accent the launch front. The continuous ray is a display, including at a stationary hit. */
 internal fun staffPrismBeam(delta: Vector, front: Double, charge: Double, age: Int): List<StaffParticleSample> {
-    val distance = delta.length()
-    if (distance < .001) return emptyList()
-    val axis = delta.clone().normalize()
-    val right = axis.clone().crossProduct(Vector(0.0, 1.0, 0.0)).apply { if (lengthSquared() < .001) x = 1.0 }.normalize()
-    val up = right.clone().crossProduct(axis).normalize()
-    val n = (distance * front * 3.5).toInt().coerceIn(2, 32)
-    val samples = (0 until n).flatMap { i ->
-        val f = i / (n - 1.0)
-        val center = axis.clone().multiply(distance * front * f)
-        val a = f * PI * 7 - age * .3
-        val rim = center.clone().add(right.clone().multiply(cos(a) * (.16 + charge * .1)))
-            .add(up.clone().multiply(sin(a) * (.16 + charge * .1)))
-        listOf(StaffParticleSample(Particle.END_ROD, center),
-            StaffParticleSample(Particle.DUST_COLOR_TRANSITION, rim, data = staffFade(0xffb8ef, 0x734de0, 1.5f)))
-    }
-    val contact = axis.clone().multiply(distance * front.coerceIn(0.0, 1.0))
-    val flare = (0 until 12).map { i ->
-        val a = i * PI / 6 - age * .08
-        val point = contact.clone().add(right.clone().multiply(cos(a) * (.14 + charge * .08)))
-            .add(up.clone().multiply(sin(a) * (.14 + charge * .08)))
-        StaffParticleSample(if (i % 3 == 0) Particle.END_ROD else Particle.DUST_COLOR_TRANSITION,
-            point, data = if (i % 3 == 0) null else staffFade(0xffe9ff, 0x8e70ee, 1.7f))
-    }
-    return samples + flare
+    if (age != 12 || front <= 0.0 || !front.isFinite() || delta.lengthSquared() < 1e-6) return emptyList()
+    return listOf(StaffParticleSample(Particle.DUST_COLOR_TRANSITION, delta.clone().multiply(front.coerceAtMost(1.0)),
+        data = staffFade(0xefffff, 0x7adbea, .75f + .1f * charge.toFloat())))
 }
 
 private fun smooth(value: Double): Double = value.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }

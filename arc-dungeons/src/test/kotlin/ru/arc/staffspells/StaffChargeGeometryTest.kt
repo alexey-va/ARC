@@ -147,7 +147,10 @@ class StaffChargeGeometryTest : FreeSpec({
 
             held.size shouldBe 21
             flight.map { it.identity } shouldBe held.map { it.identity }
-            laterFlight shouldBe flight
+            laterFlight.take(held.size).map { it.identity } shouldBe flight.map { it.identity }
+            laterFlight.count { it.identity!!.startsWith("ember:seam:") } shouldBe 5
+            (laterFlight.first().scale.z > 1.35f * flight.first().scale.z) shouldBe true
+            (laterFlight.last().center.z < flight.minOf { it.center.z }) shouldBe true
             held.zip(flight).forEach { (charged, projectile) ->
                 charged.material shouldBe projectile.material
                 charged.scale shouldBe projectile.scale

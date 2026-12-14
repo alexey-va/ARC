@@ -38,7 +38,7 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         val preparation: Boolean = false,
         val melee: Boolean = false,
         var customGeometry: ((Int) -> List<StaffDisplayPart>)? = null,
-        val ownerAttachedMotion: Boolean = false,
+        var ownerAttachedMotion: Boolean = false,
         val opportunistic: Boolean = false,
         val defense: Defense? = null,
         var controllerDriven: Boolean = false,
@@ -111,11 +111,25 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
     private fun reserve(casterId: UUID, opportunistic: Boolean = false): Boolean {
         if (opportunistic && (scenes.size >= MAX_SCENES ||
                 scenes.values.count { it.casterId == casterId } >= MAX_PER_CASTER)) return false
-        // ponytail: bounded oldest-first visual eviction; combat admission never depends on this pool.
         while (scenes.values.count { it.casterId == casterId } >= MAX_PER_CASTER)
-            remove(scenes.values.first { it.casterId == casterId }.id)
-        while (scenes.size >= MAX_SCENES) remove(scenes.keys.first())
+            evict(casterId)
+        while (scenes.size >= MAX_SCENES) evict()
         return true
+    }
+
+    /** Evict the oldest scene within each class. A late impact must not hide a working shield. */
+    private fun evict(casterId: UUID? = null, keep: Scene? = null) {
+        val victim = scenes.values.asSequence()
+            .filter { it !== keep && (casterId == null || it.casterId == casterId) }
+            .minBy { scene ->
+                when {
+                    scene.opportunistic || scene.preparation -> 0
+                    scene.impact || scene.defense?.endingAt != null -> 1
+                    scene.defense == null -> 2
+                    else -> 3
+                }
+            }
+        remove(victim.id)
     }
 
     /** Ability-owned geometry shares the same bounded scenes, interpolation and viewer transport. */
@@ -150,6 +164,15 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
     /** Budget admission only; gaze and near-camera clipping never become gameplay targeting rules. */
     fun hasAudience(sceneId: UUID?, viewerId: UUID): Boolean = scenes[sceneId]?.viewers?.containsKey(viewerId) == true
 
+    /** Reuse the collision rays sampled at cast time, preserving this scene's local yaw and handles. */
+    fun requiemWaves(sceneId: UUID?, radius: Double, rayLimits: List<Double>) {
+        val scene = scenes[sceneId] ?: return
+        if (scene.spell != StaffSpell.REQUIEM || !scene.secondary) return
+        scene.customGeometry = { age ->
+            staffRequiemBellParts(age, scene.duration, true, scene.chargeProgress, radius, rayLimits)
+        }
+    }
+
     /** Snapshot a controller pose; the common two-tick render clock sends it once. */
     fun updateCustom(sceneId: UUID?, origin: Location, parts: List<StaffDisplayPart>) {
         val scene = scenes[sceneId] ?: return
@@ -157,6 +180,21 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         val snapshot = parts.toList()
         scene.origin = origin.clone()
         scene.customGeometry = { snapshot }
+    }
+
+    /** Brake in place on the existing handles. A cancelled or evicted scene cannot be revived. */
+    fun finishMobility(sceneId: UUID?, at: Location, parts: (Int) -> List<StaffDisplayPart>) {
+        val scene = scenes[sceneId] ?: return
+        if (scene.customGeometry == null || !valid(at) || at.world != scene.origin.world) {
+            remove(sceneId)
+            return
+        }
+        scene.origin = at.clone()
+        scene.ownerAttachedMotion = false
+        scene.customGeometry = parts
+        scene.age = 0
+        scene.duration = STAFF_MOBILITY_AFTERIMAGE_TICKS
+        render(scene)
     }
 
     fun defend(player: Player, spell: StaffSpell, durationTicks: Int, allAround: Boolean): UUID? {
@@ -196,7 +234,8 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         defense.impactAt = scene.age
         if (depleted) {
             defense.endingAt = scene.age
-            scene.duration = scene.age + 6
+            // Absorption has already ended. Only the four collapsing panels linger.
+            scene.duration = scene.age + if (defense.allAround) STAFF_WARD_BREAK_TICKS else 6
         }
         render(scene)
     }
@@ -296,16 +335,27 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         scene.duration = 8
     }
 
+    /** A vertical wall receives the crown on its outward face. The impact clock is unchanged. */
+    fun tideWall(sceneId: UUID?, rotation: Quaternionf) {
+        val scene = scenes[sceneId] ?: return
+        if (scene.spell != StaffSpell.TIDE || scene.secondary) return
+        scene.rotation = Quaternionf(rotation)
+        scene.customGeometry = { age ->
+            staffTideGaleParts(StaffSpell.TIDE, age, scene.duration, scene.radius,
+                impact = true, secondary = false, charge = scene.chargeProgress, wall = true)
+        }
+    }
+
     /** Charge/flight becomes its own release; retain the physical pieces and packet IDs. */
     fun impact(sceneId: UUID?, at: Location, radius: Double, durationTicks: Int) {
         val scene = scenes[sceneId] ?: return
         if (!valid(at) || at.world != scene.origin.world) { remove(sceneId); return }
-        scene.transitionFrom = if (scene.spell == StaffSpell.EMBER) {
+        scene.transitionFrom = if (scene.spell == StaffSpell.EMBER || scene.spell == StaffSpell.GRAVITY) {
             // Flight frames are keyed at the projectile position; keep the retained core
             // centered on the collision point. Rebase only a repeated impact-stage transition.
             val delta = if (scene.impact) scene.origin.toVector().subtract(at.toVector()) else org.bukkit.util.Vector()
             val priorRotation = Quaternionf(scene.rotation)
-            scene.rotation = Quaternionf() // Meteor and horizontal comet impacts both expand over the world ground plane.
+            scene.rotation = Quaternionf() // The impact spreads across the ground, regardless of projectile pitch.
             scene.renderedParts.map { part -> part.copy(
                 center = priorRotation.transform(Vector3f(part.center)).add(delta.x.toFloat(), delta.y.toFloat(), delta.z.toFloat()),
                 rotation = Quaternionf(priorRotation).mul(part.rotation),
@@ -314,6 +364,8 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         scene.origin = at.clone()
         scene.radius = radius.takeIf(Double::isFinite)?.coerceIn(0.1, 16.0) ?: 1.0
         scene.duration = durationTicks.coerceIn(8, 160)
+        if (scene.spell == StaffSpell.GRAVITY)
+            scene.customGeometry = staffGravityImpactGeometry(at, scene.radius, scene.duration)
         scene.impact = true
         scene.controllerDriven = false
         scene.controllerDirty = false
@@ -365,7 +417,9 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
             if (scene.spell == StaffSpell.ICICLE && scene.chargeSlot != null)
                 staffIcicleChargeParts(scene.chargeProgress, scene.chargeSlot)
             else staffChargeParts(scene.spell, scene.chargeProgress, scene.age)
-        } else scene.projectileBody?.takeUnless { scene.impact } ?: scene.trail?.let { path ->
+        } else scene.projectileBody?.takeUnless { scene.impact }?.let { body ->
+            staffReleasedBodyParts(scene.spell, body, scene.age, scene.chargeSlot)
+        } ?: scene.trail?.let { path ->
             staffChargeResponsiveOldParts(scene.spell, staffLightningTrailParts(path,
                 if (scene.impact) (1.0 - scene.age / 8.0).coerceAtLeast(0.0) else 1.0), scene.chargeProgress)
         }
@@ -384,9 +438,9 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
             return
         }
         while (scenes.values.filter { it.id != scene.id && it.casterId == scene.casterId }.sumOf { it.handles.size } + parts.size > MAX_PARTS_PER_CASTER)
-            remove(scenes.values.first { it.id != scene.id && it.casterId == scene.casterId }.id)
+            evict(scene.casterId, scene)
         while (scenes.values.filter { it.id != scene.id }.sumOf { it.handles.size } + parts.size > MAX_TOTAL_PARTS)
-            remove(scenes.values.first { it.id != scene.id }.id)
+            evict(keep = scene)
         val previousIndexByPart = mutableListOf<Int?>()
         val matchedPrevious = mutableSetOf<Int>()
         parts.forEachIndexed { index, part ->
@@ -514,7 +568,7 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
                     (at.distance(eye.toVector()) - radius).coerceAtLeast(0.0)
                 } ?: scene.origin.distance(eye)) }.filter { it.second <= VIEW_RANGE }
                 .sortedWith(compareBy<Pair<Scene, Double>> { it.first.casterId != player.uniqueId }
-                    .thenBy { it.first.opportunistic }.thenBy { it.second })
+                    .thenBy { it.first.opportunistic }.thenBy { it.first.defense == null }.thenBy { it.second })
                 .take(MAX_PER_VIEWER).forEach { (scene, _) ->
                     if (scene.handles.size <= remainingParts) {
                         remainingParts -= scene.handles.size
@@ -538,15 +592,17 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
                     }
                     val motionPadding = player.velocity.length() * FRAME_TICKS
                     val radius = maxOf(bound?.second ?: 0.0, previous?.second ?: 0.0)
+                    val part = scene.renderedParts.getOrNull(index)
                     val clear = if (bound == null || previous == null) false
+                        else if (part?.identity == STAFF_FAULT_VEIL_ID)
+                            staffVeilClearOfEye(part, scene.rotation, eye, bound.first, motionPadding)
                         else if (ownerRelative || scene.defense != null)
                             staffSweptDistance(eye, previous.first, bound.first) >=
                                 (if (ownerRelative) .35 else .25) + radius
                         else staffSweptPartClearOfEye(eye, player.eyeLocation.direction,
                             previous.first, bound.first, radius,
                             staffEyeClearance(scene.spell, scene.impact) + .15, motionPadding)
-                    if (scene.renderedParts.getOrNull(index)?.visible == true && bound != null && previous != null &&
-                        clear)
+                    if (part?.visible == true && clear)
                         handle.showTo(player)
                     else handle.hideFrom(player)
                 }
@@ -611,6 +667,16 @@ internal fun staffPartClearOfEye(part: StaffDisplayPart, origin: Location, rotat
     val center = rotation.transform(Vector3f(part.center))
     val at = origin.toVector().add(org.bukkit.util.Vector(center.x.toDouble(), center.y.toDouble(), center.z.toDouble()))
     return staffSweptPartClearOfEye(eye.toVector(), eye.direction, at, at, part.scale.length() * .5, clearance)
+}
+
+/** The stationary, see-through barrier must remain visible across the reticle. Only clip it
+ * when the actual oriented sheet touches the viewer, not its much larger bounding sphere. */
+private fun staffVeilClearOfEye(part: StaffDisplayPart, rotation: Quaternionf, eye: org.bukkit.util.Vector,
+    center: org.bukkit.util.Vector, motionPadding: Double): Boolean {
+    val local = Quaternionf(rotation).mul(part.rotation).conjugate()
+        .transform(eye.clone().subtract(center).toVector3f())
+    val gap = local.absolute().sub(Vector3f(part.scale).mul(.5f)).max(Vector3f())
+    return gap.length() >= .35 + motionPadding
 }
 
 /** Keep a small camera shell and the near aim corridor clear, without erasing the surrounding effect. */

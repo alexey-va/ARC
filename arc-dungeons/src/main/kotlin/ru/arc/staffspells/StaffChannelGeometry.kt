@@ -1,5 +1,6 @@
 package ru.arc.staffspells
 
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
 import org.bukkit.block.data.BlockData
@@ -60,46 +61,24 @@ internal fun staffGravityImpactFrame() = listOf(
         spread = Vector(0.20, 0.22, 0.20), speed = 0.04),
 )
 
-/** A bounded radial lift that folds inward, then descends into an expanding ground shock. */
+/** Echo the upward movement of the shelves, then sweep out along the floor. */
 internal fun staffGravityPulseFrame(ageTicks: Int, radius: Double): List<StaffParticleSample> {
-    val safeAge = ageTicks.coerceAtLeast(0)
-    if (safeAge > GRAVITY_PULSE_SHOCK_END_TICKS) return emptyList()
+    if (ageTicks !in 0..GRAVITY_PULSE_SHOCK_END_TICKS) return emptyList()
     val reach = radius.takeIf(Double::isFinite)?.coerceIn(3.0, 7.0) ?: 6.5
-    val violet = staffFade(0x7354BF, 0xE5D8FF, 0.9f)
-    return if (safeAge <= GRAVITY_PULSE_LIFT_TICKS) {
-        val progress = safeAge.toDouble() / GRAVITY_PULSE_LIFT_TICKS
-        val ring = reach * (1.0 - .50 * progress)
-        val height = 0.12 + 1.35 * (1.0 - progress)
-        buildList(GRAVITY_PULSE_PARTICLE_COUNT * 2) {
-            repeat(GRAVITY_PULSE_PARTICLE_COUNT) { index ->
-                val angle = index * 2.0 * PI / GRAVITY_PULSE_PARTICLE_COUNT + safeAge * 0.12
-                val wobble = sin(safeAge * 0.28 + index * 1.7) * 0.12
-                val x = cos(angle) * (ring + wobble)
-                val z = sin(angle) * (ring + wobble)
-                add(StaffParticleSample(Particle.BLOCK, Vector(x, height, z), count = 1,
-                    spread = Vector(0.035, 0.035, 0.035), speed = 0.018,
-                    data = Material.ANDESITE.createBlockData()))
-                add(StaffParticleSample(Particle.DUST_COLOR_TRANSITION,
-                    Vector(x * 0.78, height + 0.08, z * 0.78), data = violet))
-            }
-        }
-    } else {
-        val progress = ((safeAge - GRAVITY_PULSE_LIFT_TICKS).toDouble() /
-            (GRAVITY_PULSE_SHOCK_END_TICKS - GRAVITY_PULSE_LIFT_TICKS)).coerceIn(0.0, 1.0)
-        val ring = reach * (GRAVITY_PULSE_SHOCK_START_FRACTION +
-            (1.0 - GRAVITY_PULSE_SHOCK_START_FRACTION) * progress)
-        buildList(GRAVITY_PULSE_PARTICLE_COUNT * 2) {
-            repeat(GRAVITY_PULSE_PARTICLE_COUNT) { index ->
-                val angle = index * 2.0 * PI / GRAVITY_PULSE_PARTICLE_COUNT + safeAge * 0.05
-                val x = cos(angle) * ring
-                val z = sin(angle) * ring
-                add(StaffParticleSample(Particle.DUST_COLOR_TRANSITION,
-                    Vector(x, 0.08 + (index % 2) * 0.045, z), data = violet))
-                if (index % 2 == 0) add(StaffParticleSample(Particle.BLOCK,
-                    Vector(x * 0.92, 0.18 + (1.0 - progress) * 1.2, z * 0.92), count = 1,
-                    spread = Vector(0.03, 0.03, 0.03), speed = 0.035,
-                    data = Material.COBBLESTONE.createBlockData()))
-            }
+    val violet = staffFade(0x9357E6, 0xF5D6FF, 1.1f)
+    val rise = gravityEase(ageTicks / 6.0) * (1 - gravityEase((ageTicks - GRAVITY_PULSE_LIFT_TICKS) / 4.0))
+    val wave = ((ageTicks - 12) / 8.0).coerceIn(0.0, 1.0)
+    val ring = reach * if (ageTicks < 12) .91 - .59 * ageTicks / 12.0 else .32 + .68 * wave * (2 - wave)
+    val chips = Material.ANDESITE.createBlockData()
+    return buildList(GRAVITY_PULSE_PARTICLE_COUNT * 2) {
+        repeat(GRAVITY_PULSE_PARTICLE_COUNT) { i ->
+            val angle = i * PI / 6.0 + GRAVITY_PULSE_OFFSET
+            val y = .13 + rise * (1.56 + .75 * sin(i * 2.37))
+            val point = Vector(sin(angle) * ring, y, cos(angle) * ring)
+            add(StaffParticleSample(Particle.DUST_COLOR_TRANSITION, point, data = violet))
+            if (ageTicks <= GRAVITY_PULSE_LIFT_TICKS || i % 2 == 0)
+                add(StaffParticleSample(Particle.BLOCK, Vector(point.x * .91, y + .14, point.z * .91),
+                    count = 1, spread = Vector(.035, .035, .035), speed = .025, data = chips))
         }
     }
 }
@@ -114,10 +93,44 @@ internal fun staffGravityPulseContactFrame() = listOf(
         spread = Vector(0.12, 0.16, 0.12), speed = 0.03),
 )
 
-/**
- * Stable-identity stone chunks for the held boulder, its flight, and the one impact transition.
- * The packet displays are decorative; this geometry never writes to a world block.
- */
+private fun gravityEase(progress: Double): Double {
+    val t = progress.coerceIn(0.0, 1.0)
+    return t * t * (3 - 2 * t)
+}
+
+private fun gravityRadial(angle: Double, distance: Double, y: Double) =
+    Vector3f((sin(angle) * distance).toFloat(), y.toFloat(), (cos(angle) * distance).toFloat())
+
+private fun gravityLine(id: String, from: Vector3f, to: Vector3f, width: Float, material: Material): StaffDisplayPart {
+    val delta = Vector3f(to).sub(from)
+    val length = delta.length()
+    val rotation = if (length < .001f) Quaternionf() else Quaternionf().rotationTo(0f, 0f, 1f, delta.x, delta.y, delta.z)
+    return StaffDisplayPart(material, Vector3f(from).lerp(to, .5f),
+        Vector3f(width, width, length.coerceAtLeast(.001f)), rotation, identity = id)
+}
+
+/** The visual gathers from the selected surface. The actual held position stays under the aim controller. */
+internal fun staffGravityGatherPoint(surface: Location, held: Location, ticksHeld: Int): Location {
+    if (ticksHeld >= GRAVITY_GATHER_TICKS) return held
+    val u = gravityEase(ticksHeld.toDouble() / GRAVITY_GATHER_TICKS)
+    return surface.clone().add((held.x - surface.x) * u, (held.y - surface.y) * u + .28 * sin(PI * u),
+        (held.z - surface.z) * u)
+}
+
+internal const val GRAVITY_GATHER_TICKS = 8
+
+private val gravityStones = listOf(
+    Triple(Material.STONE, Vector3f(), .88f),
+    Triple(Material.COBBLESTONE, Vector3f(-.30f, .10f, -.22f), .42f),
+    Triple(Material.ANDESITE, Vector3f(.28f, -.16f, -.26f), .40f),
+    Triple(Material.COBBLESTONE, Vector3f(-.16f, .30f, .20f), .38f),
+    Triple(Material.STONE, Vector3f(.18f, -.31f, .18f), .40f),
+    Triple(Material.ANDESITE, Vector3f(.36f, .12f, .14f), .34f),
+    Triple(Material.COBBLESTONE, Vector3f(-.36f, -.14f, .12f), .34f),
+    Triple(Material.STONE, Vector3f(.04f, .38f, -.16f), .32f),
+    Triple(Material.COBBLESTONE, Vector3f(-.08f, -.36f, -.12f), .32f),
+)
+
 internal fun staffChannelParts(
     spell: StaffSpell,
     ageTicks: Int,
@@ -129,61 +142,132 @@ internal fun staffChannelParts(
 ): List<StaffDisplayPart> {
     if (spell != StaffSpell.GRAVITY) return emptyList()
     if (secondary) return staffGravityPulseParts(ageTicks, durationTicks, radius)
-    val pieces = listOf(
-        Triple(Material.STONE, Vector3f(0f, 0f, 0f), 0.88f),
-        Triple(Material.COBBLESTONE, Vector3f(-0.30f, 0.10f, -0.22f), 0.42f),
-        Triple(Material.ANDESITE, Vector3f(0.28f, -0.16f, -0.26f), 0.40f),
-        Triple(Material.COBBLESTONE, Vector3f(-0.16f, 0.30f, 0.20f), 0.38f),
-        Triple(Material.STONE, Vector3f(0.18f, -0.31f, 0.18f), 0.40f),
-        Triple(Material.ANDESITE, Vector3f(0.36f, 0.12f, 0.14f), 0.34f),
-        Triple(Material.COBBLESTONE, Vector3f(-0.36f, -0.14f, 0.12f), 0.34f),
-        Triple(Material.STONE, Vector3f(0.04f, 0.38f, -0.16f), 0.32f),
-        Triple(Material.COBBLESTONE, Vector3f(-0.08f, -0.36f, -0.12f), 0.32f),
-    )
-    val safeAge = ageTicks.coerceAtLeast(0)
-    val safeDuration = durationTicks.coerceAtLeast(2)
-    val t = (safeAge.toDouble() / (safeDuration - 2)).coerceIn(0.0, 1.0)
-    val fade = if (impact) (1.0 - t).coerceAtLeast(0.001) else 1.0
-    val burstRadius = radius.takeIf(Double::isFinite)?.coerceIn(0.5, 5.0) ?: 1.6
-    return pieces.mapIndexed { index, (material, base, size) ->
-        val phase = safeAge * 0.035 + index * 0.63
-        val radial = Vector3f(base)
-        val center = if (impact) {
-            radial.mul((0.7 + t * burstRadius * 0.58).toFloat())
-        } else {
-            radial.rotateY((sin(phase) * 0.13).toFloat())
+    if (impact) return staffGravityImpactParts(ageTicks, durationTicks, radius, 0.0)
+    val age = ageTicks.coerceAtLeast(0)
+    return gravityStones.mapIndexed { i, (material, base, size) ->
+        val phase = age * .054 + i * .63
+        val gather = gravityEase((age - (i % 3) * .55) / (GRAVITY_GATHER_TICKS - 1.1))
+        val center = Vector3f(base).rotateY((sin(phase) * .27).toFloat())
+        if (i != 0) {
+            center.mul((1.38 + .13 * sin(phase * 2)).toFloat())
+            val flare = (1 - gather) * (.68 + .48 * sin(gather * PI))
+            center.add(gravityRadial(i * 2.4 + gather * 1.35, flare, flare * sin(i * 1.7)))
         }
-        val scale = (size * fade).toFloat()
-        StaffDisplayPart(material, center, Vector3f(scale, scale * (0.82f + (index % 3) * 0.09f), scale),
-            Quaternionf().rotationXYZ((cos(phase) * 0.16).toFloat(), phase.toFloat(), (sin(phase) * 0.12).toFloat()),
-            visible = true, identity = "gravity-stone-$index")
+        val scale = size * (.54 + .46 * gather).toFloat()
+        StaffDisplayPart(material, center, Vector3f(scale, scale * (.82f + (i % 3) * .09f), scale),
+            Quaternionf().rotationXYZ((cos(phase) * .16).toFloat(), phase.toFloat(),
+                (sin(phase) * .12 + (1 - gather) * 1.26).toFloat()), identity = "gravity-stone-$i")
     }
 }
 
-/** A low pressure collar converges around the terrain depression; the center remains clear. */
+/** Resolve the floor once. Empty space and magical barriers do not produce floating paving stones. */
+internal fun staffGravityImpactGeometry(at: Location, radius: Double, duration: Int): (Int) -> List<StaffDisplayPart> {
+    val floor = staffBlockHit(at.clone().add(0.0, .06, 0.0), Vector(0.0, -1.0, 0.0),
+        radius + .06, includeMagicBarriers = false, ignoreVegetation = true).hit
+    val level = floor?.hitPosition?.y?.minus(at.y)
+    return { age -> staffGravityImpactParts(age, duration, radius, level) }
+}
+
+internal fun staffGravityImpactParts(age: Int, duration: Int, radius: Double, groundY: Double?): List<StaffDisplayPart> {
+    if (age !in 0 until duration) return emptyList()
+    val reach = radius.takeIf(Double::isFinite)?.coerceIn(.5, 5.0) ?: 2.5
+    val floor = groundY?.takeIf(Double::isFinite)?.coerceIn(-reach, .06)
+    val t = age.toDouble() / duration
+    val fade = (1 - gravityEase((t - .55) / .42)).coerceAtLeast(.002)
+    val remaining = 1 - (age / 6.0).coerceAtMost(1.0)
+    val front = 1 - remaining * remaining
+    return buildList(41) {
+        gravityStones.forEachIndexed { i, (material, base, size) ->
+            val a = i * PI / 4 + .24
+            val spread = if (i == 0) .06 else .56 + .09 * (i % 3)
+            val h = .07 + (floor ?: -.55) * t * t + sin(t * PI) * (.38 + i % 4 * .22)
+            val point = gravityRadial(a, reach * spread * kotlin.math.sqrt(t), h)
+            point.add(Vector3f(base).mul((1 - t).toFloat()))
+            val scale = size * ((1 - .5 * gravityEase(age / 3.0)) * fade).toFloat()
+            add(StaffDisplayPart(material, point, Vector3f(scale, scale * .85f, scale),
+                Quaternionf().rotationYXZ(a.toFloat(), (4.8 * t).toFloat(), (.24 * i).toFloat()),
+                identity = "gravity-stone-$i"))
+        }
+        val ring = reach * (.025 + .94 * front)
+        val height = (floor ?: 0.0) * front + .09
+        val light = (.125 * (1 - gravityEase((age - 6) / 5.0))).toFloat().coerceAtLeast(.001f)
+        repeat(8) { i ->
+            val a = i * PI / 4 + .19
+            add(gravityLine("gravity:blast:$i", gravityRadial(a - .36, ring, height),
+                gravityRadial(a + .36, ring, height), light,
+                if (i % 3 == 0) Material.AMETHYST_BLOCK else Material.PEARLESCENT_FROGLIGHT))
+            if (floor == null) return@repeat
+            val bend = if (i % 2 == 0) .19 else -.19
+            val split = gravityRadial(a + bend, .47 * ring, floor + .04)
+            val width = (.095 * fade).toFloat()
+            add(gravityLine("gravity:crack:$i:0", gravityRadial(a, .08 * ring, floor + .04),
+                split, width, Material.CRYING_OBSIDIAN))
+            add(gravityLine("gravity:crack:$i:1", split, gravityRadial(a, .87 * ring, floor + .04),
+                width, Material.AMETHYST_BLOCK))
+            val lift = sin(PI * gravityEase((age - (i % 3)) / (duration - 2.0).coerceAtLeast(1.0)))
+            val point = gravityRadial(a, reach * (.58 + .17 * front), floor - .08 + .40 * lift)
+            val scale = (.025 + .975 * lift).toFloat()
+            add(StaffDisplayPart(gravityStones[i].first, point, Vector3f(.66f, .34f, .57f).mul(scale),
+                Quaternionf().rotationYXZ(a.toFloat(), (-.72 * lift).toFloat(), bend.toFloat()),
+                identity = "gravity:paving:$i"))
+        }
+    }
+}
+
+/** Twelve three-piece shelves and six broken fault lines. The center stays open to the caster. */
 internal fun staffGravityPulseParts(ageTicks: Int, durationTicks: Int, radius: Double): List<StaffDisplayPart> {
-    if (ageTicks < 0 || ageTicks >= durationTicks) return emptyList()
+    if (ageTicks !in 0 until durationTicks || ageTicks >= 30) return emptyList()
     val reach = radius.takeIf(Double::isFinite)?.coerceIn(3.0, 7.0) ?: 6.5
-    val progress = (ageTicks / 8.0).coerceIn(0.0, 1.0)
-    val ring = reach * (1.0 - progress) + 3.85 * progress
-    val fade = ((durationTicks - 2 - ageTicks) / 8.0).coerceIn(.001, 1.0)
-    return List(16) { index ->
-        val a0 = index * 2.0 * PI / 16
-        val a1 = (index + 1) * 2.0 * PI / 16
-        val from = Vector3f((cos(a0) * ring).toFloat(), .07f, (sin(a0) * ring).toFloat())
-        val to = Vector3f((cos(a1) * ring).toFloat(), .07f, (sin(a1) * ring).toFloat())
-        val delta = Vector3f(to).sub(from)
-        StaffDisplayPart(if (index % 4 == 0) Material.AMETHYST_BLOCK else Material.PURPLE_STAINED_GLASS,
-            Vector3f(from).add(to).mul(.5f),
-            Vector3f((.14 * fade).toFloat(), (.10 * fade).toFloat(), (delta.length() * .94 * fade).toFloat()),
-            Quaternionf().rotationTo(Vector3f(0f, 0f, 1f), delta.normalize()),
-            identity = "gravity-pulse-pressure-$index")
+    val lift = gravityEase(ageTicks / 6.0)
+    val fall = ((ageTicks - GRAVITY_PULSE_LIFT_TICKS) / 4.0).coerceIn(0.0, 1.0)
+    val loft = lift * (1 - fall * (.55 + .45 * fall))
+    val shock = ((ageTicks - 12) / 8.0).coerceIn(0.0, 1.0)
+    val rise = sin(PI * shock)
+    val fade = 1 - gravityEase((ageTicks - 21) / 9.0)
+    val span = (.82 - .21 * lift - .31 * fall + .54 * shock * (2 - shock)) * reach
+    val scale = (reach / 6.5 * fade).toFloat()
+    return buildList(48) {
+        repeat(GRAVITY_PULSE_PARTICLE_COUNT) { i ->
+            val a = i * PI / 6.0 + GRAVITY_PULSE_OFFSET
+            val seed = .5 + .5 * sin(i * 2.37)
+            // Leave two lower breaks in the rim so the caster remains visible through the upheaval.
+            val ridge = (.61 + 2.85 * kotlin.math.abs(sin(a))) * (.71 + .34 * seed)
+            val h = .07 + ridge * loft + (.55 + .77 * seed) * rise
+            val base = gravityRadial(a, span, h - .65 * (1 - fade))
+            val tilt = (-loft * (.61 + .55 * seed) - .85 * rise).toFloat()
+            val rotation = Quaternionf().rotationYXZ(a.toFloat(), tilt, (.4 * loft * cos(i * 1.71)).toFloat())
+            val width = (1.37 + .46 * seed).toFloat() * scale
+            val rock = when (i % 3) {
+                0 -> Material.STONE
+                1 -> Material.POLISHED_BASALT
+                else -> Material.ANDESITE
+            }
+            add(StaffDisplayPart(rock, base, Vector3f(width, .51f * scale, 1.32f * scale), rotation,
+                identity = "gravity:plate:$i"))
+            val lip = rotation.transform(Vector3f(0f, -.34f * scale, 0f)).add(base)
+            val hot = ageTicks in 8..10 || ageTicks in 14..18
+            add(StaffDisplayPart(if (hot) Material.PEARLESCENT_FROGLIGHT else Material.AMETHYST_BLOCK,
+                lip, Vector3f(width * 1.015f, .17f * scale, 1.33f * scale), rotation,
+                identity = "gravity:edge:$i"))
+            val chip = gravityRadial(a + .095, span - (.23 + 1.1 * loft) * reach / 6.5,
+                .061 + loft * (.41 + 1.31 * seed) + (1.17 + 1.14 * seed) * rise)
+            add(StaffDisplayPart(if (i % 2 == 0) Material.CRYING_OBSIDIAN else Material.DEEPSLATE,
+                chip, Vector3f(.33f, .58f, .40f).mul(scale),
+                Quaternionf().rotationYXZ(a.toFloat(), (loft * 1.8 + shock * 4.5).toFloat(), i * .83f),
+                identity = "gravity:chip:$i"))
+            if (i % 2 == 0) {
+                val bend = gravityRadial(a + .145, .48 * reach, .056)
+                val width = .133f * scale
+                add(gravityLine("gravity:fault:$i:a", gravityRadial(a, .17 * reach, .056), bend,
+                    width, if (ageTicks in 12..14) Material.PEARLESCENT_FROGLIGHT else Material.CRYING_OBSIDIAN))
+                add(gravityLine("gravity:fault:$i:b", bend, gravityRadial(a - .053, .988 * reach, .056),
+                    width, if (ageTicks in 16..20) Material.PEARLESCENT_FROGLIGHT else Material.AMETHYST_BLOCK))
+            }
+        }
     }
 }
 
 private const val GRAVITY_PULSE_PARTICLE_COUNT = 12
+private const val GRAVITY_PULSE_OFFSET = .367
 private const val GRAVITY_PULSE_LIFT_TICKS = 8
 private const val GRAVITY_PULSE_SHOCK_END_TICKS = 20
-private const val GRAVITY_PULSE_INWARD_FRACTION = 0.82
-private const val GRAVITY_PULSE_LIFT_HEIGHT = 2.1
-private const val GRAVITY_PULSE_SHOCK_START_FRACTION = 0.18

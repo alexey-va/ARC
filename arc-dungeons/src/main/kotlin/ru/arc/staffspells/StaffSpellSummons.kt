@@ -46,6 +46,8 @@ internal class StaffSpellSummons(
     private data class Actor(
         val mob: AbstractSkeleton,
         val commander: Boolean,
+        val sparkStart: Vector,
+        val sideways: Vector,
         var summonTicks: Int = 0,
         var windupTarget: UUID? = null,
         var windupTicks: Int = 0,
@@ -176,9 +178,19 @@ internal class StaffSpellSummons(
         }
 
         val session = Session(player.uniqueId, world.uid, cast, tuning, commander, currentTick)
+        val forward = player.eyeLocation.direction.apply { y = 0.0 }
+        if (forward.lengthSquared() < .001) forward.z = 1.0
+        forward.normalize()
+        val right = Vector(forward.z, 0.0, -forward.x)
+        val skull = player.eyeLocation.add(0.0, .87, 0.0).add(forward.clone().multiply(3.36))
         spawnPoints.forEach { point ->
             spawnActor(world, point, commander)?.let { mob ->
-                session.actors += Actor(mob, commander)
+                val side = right.clone().multiply(if (session.actors.isEmpty()) 1.0 else -1.0)
+                val spark = skull.toVector().subtract(point.toVector()).add(side.clone().multiply(.13))
+                // Stagger the pair's first windups past vanilla hurt immunity, without adding attacks.
+                val second = !commander && session.actors.isNotEmpty() && cast.duelAuthorization == null
+                session.actors += Actor(mob, commander, spark, side,
+                    nextAttackTick = if (second) SUMMON_CUE_TICKS + 1 + SECOND_ARCHER_DELAY else 0)
             }
         }
         if (session.actors.size < requested) {
@@ -461,7 +473,8 @@ internal class StaffSpellSummons(
     private fun hit(session: Session, owner: Player, victim: LivingEntity, cast: StaffSpellCast,
         powerScale: Double, multiplier: Double = 1.0, volley: Volley? = null): Boolean {
         var power = session.tuning.power * powerScale * multiplier
-        var vanillaDamage = session.tuning.vanillaDamage * VANILLA_DAMAGE_SCALE * multiplier
+        val vanillaScale = if (cast.duelAuthorization != null || victim is Player) .20 else .26
+        var vanillaDamage = session.tuning.vanillaDamage * vanillaScale * multiplier
         var pvpDamage = 0.0
         if (volley != null) {
             if (currentVolleyTarget(owner, volley) == null || volley.successfulHits >= VOLLEY_MAX_HITS ||
@@ -710,7 +723,7 @@ internal class StaffSpellSummons(
     }
 
     private fun summonFrame(session: Session, actor: Actor, ageTicks: Int) {
-        val samples = staffSummonFrameSamples(ageTicks, actor.commander)
+        val samples = staffSummonFrameSamples(ageTicks, actor.commander, actor.sparkStart, actor.sideways)
         if (samples.isEmpty()) return
         val origin = actor.mob.location.clone()
         visuals.withOwner(session.casterId) {
@@ -945,7 +958,7 @@ internal class StaffSpellSummons(
         const val SOLDIER_HEALTH = 4.0
         const val SOLDIER_POWER_SCALE = 0.5
         const val COMMANDER_POWER_SCALE = 0.75
-        const val VANILLA_DAMAGE_SCALE = 0.2
+        const val SECOND_ARCHER_DELAY = 12
         const val ARROW_STEP_DISTANCE = 0.5
         const val MAX_ARROW_RANGE = 8.0
         const val MAX_ARROW_FLIGHT_TICKS = 16
@@ -988,31 +1001,41 @@ private fun Entity.playerAttacker(): Player? = when (this) {
     else -> null
 }
 
-/** Five compact native-particle stages; kept pure so bounds and commander distinction stay testable. */
-internal fun staffSummonFrameSamples(ageTicks: Int, commander: Boolean): List<StaffParticleSample> {
+/** Only the ten-tick appearance uses these samples. No actor is moved or held for the effect. */
+internal fun staffSummonFrameSamples(ageTicks: Int, commander: Boolean, start: Vector, side: Vector): List<StaffParticleSample> {
     if (ageTicks !in 0 until 10 || ageTicks % 2 != 0) return emptyList()
-    val stage = ageTicks / 2
-    val color = if (commander) 0xC7A6E8 else 0x9B72C4
-    val points = if (commander) 8 else 6
-    val radius = if (commander) 0.36 + stage * 0.11 else 0.27 + stage * 0.10
+    val progress = ageTicks / 8.0
     return buildList {
-        repeat(points) { index ->
-            val angle = index * (Math.PI * 2.0 / points) + stage * 0.28
-            add(StaffParticleSample(
-                Particle.DUST,
-                Vector(cos(angle) * radius, 0.07 + stage * 0.015, sin(angle) * radius),
-                data = staffDust(color, if (commander) 1.35f else 1.15f),
-            ))
-        }
-        repeat(if (commander) 3 else 2) { index ->
-            add(StaffParticleSample(
-                if (commander && index == 0) Particle.SOUL else Particle.SOUL_FIRE_FLAME,
-                Vector((index - 1) * 0.08, 0.2 + stage * 0.16 + index * 0.08, 0.0),
-                speed = 0.008,
-            ))
-        }
-        if (stage >= 2) {
-            add(StaffParticleSample(Particle.SMOKE, Vector(0.0, stage * 0.11, 0.0), speed = 0.004))
+        if (commander) {
+            // A sparse helix around the real captain, open at face height.
+            repeat(5) { index ->
+                val angle = index * 2.4 + progress * 1.72
+                val radius = (.45 + .11 * (index % 3)) * (1.0 - progress * .38)
+                val point = Vector(cos(angle) * radius, .08 + progress * (1.35 + index * .28), sin(angle) * radius)
+                add(StaffParticleSample(if (index % 2 == 0) Particle.SOUL else Particle.SOUL_FIRE_FLAME, point,
+                    speed = .007))
+            }
+            if (ageTicks <= 4) repeat(6) { i ->
+                val angle = i * Math.PI / 3
+                val radius = .32 + progress * .98
+                add(StaffParticleSample(Particle.DUST, Vector(cos(angle) * radius, .05, sin(angle) * radius),
+                    data = staffDust(0x9DEBCD, 1.05f)))
+            }
+        } else {
+            // Each archer inherits one spark from the matching eye of the preparation skull.
+            repeat(4) { i ->
+                val t = ((ageTicks - i * .47) / 4.0).coerceIn(0.0, 2.0)
+                val pos = if (t <= 1.0) start.clone().multiply(1.0 - t)
+                    .add(side.clone().multiply(.63 * sin(Math.PI * t)))
+                    .add(Vector(0.0, .16 * t + .47 * sin(Math.PI * t), 0.0))
+                else side.clone().multiply(.28 * sin(Math.PI * (t - 1.0))).apply { y = .16 + 1.45 * (t - 1.0) }
+                add(StaffParticleSample(if (i == 0) Particle.SOUL_FIRE_FLAME else Particle.DUST, pos,
+                    data = if (i == 0) null else staffDust(0x41F8EC, 1.05f - .17f * i)))
+            }
+            if (ageTicks == 8) for (sign in listOf(-1.0, 1.0)) {
+                val pos = side.clone().multiply(.11 * sign).add(Vector(-side.z, 0.0, side.x).multiply(.22))
+                add(StaffParticleSample(Particle.DUST, pos.apply { y = 1.62 }, data = staffDust(0xCFFFFF, 1.15f)))
+            }
         }
     }
 }

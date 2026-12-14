@@ -19,6 +19,7 @@ class StaffPreparationGeometryTest : FreeSpec({
             StaffSpell.INFERNO to true,
             StaffSpell.GRAVITY to false,
             StaffSpell.GRAVITY to true,
+            StaffSpell.NECROMANCER to true,
         )
         for (spell in StaffSpell.entries) for (secondary in listOf(false, true)) {
             val first = staffPreparationParts(spell, secondary, 0)

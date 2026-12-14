@@ -96,7 +96,86 @@ internal fun staffFaultDisplayParts(
             width, tall, depth, yaw = angle + flight * sign * 0.28,
             pitch = sign * (0.22 + flight * 0.30), roll = -sign * (0.18 + flight * 0.12))
     }
+    if (!secondary) return parts
+    // Compact the centre at contact, then peel the basalt away from the core.
+    val opening = faultSmooth(age / 5.4).toFloat()
+    val lift = sin(PI * (age / 17.0).coerceIn(0.0, 1.0)).toFloat()
+    parts.forEachIndexed { index, part ->
+        val center = part.center
+        if (index < 8) {
+            center.mul(.31f + .69f * opening, .69f, .31f + .69f * opening)
+            part.scale.y *= .69f
+        } else {
+            val spread = (.19f + .9f * opening) * (1.04f + .13f * sin(index * 2.43).toFloat())
+            center.rotateY((if (index % 2 == 0) -.18f else .24f) * opening)
+            center.mul(spread, .56f + .44f * opening, spread)
+            center.y += (.36f + .41f * cos(index * 1.83).toFloat()) * lift
+            part.scale.mul(.73f, 1f, .73f)
+            part.rotation.rotateLocalZ(-center.x * .46f * opening)
+        }
+    }
     return parts
+}
+
+/** Preserve the fitted collision footprint. The far plates are the first to settle. */
+internal fun staffFaultMeleeFollowThrough(parts: List<StaffDisplayPart>, age: Int): List<StaffDisplayPart> =
+    buildList(40) {
+        for (stone in parts) {
+            val id = stone.identity ?: continue
+            val slab = id.startsWith("fault:hammer:")
+            val lip = id.startsWith("fault:rift:")
+            val index = id.last().digitToInt()
+            val lag = when {
+                slab -> (3 - index) * 1.95
+                lip -> (if (id.contains(":0:$index")) 3.1 else 0.0) + (2 - index) * .74
+                index < 4 -> 3.5
+                else -> 1.1
+            }
+            val local = age - STAFF_MELEE_CONTACT_TICK - lag
+            val drop = faultSmooth((local - if (slab || lip) .3 else 1.4) / 4.0).toFloat()
+            val moved = Vector3f(stone.center)
+            moved.y += (-1.24f - moved.y) * drop
+            val pose = stone.copy(center = moved, scale = Vector3f(stone.scale).mul(1f, 1f - .74f * drop, 1f))
+            add(pose)
+            if (slab || lip) {
+                val lower = pose.rotation.transform(Vector3f(0f, -.47f * pose.scale.y, 0f)).add(moved)
+                val heat = (1.0 - faultSmooth((local - 1.7) / 3.0)).toFloat().coerceAtLeast(.001f)
+                add(StaffDisplayPart(if (slab) Material.OCHRE_FROGLIGHT else Material.ORANGE_CONCRETE,
+                    lower, Vector3f(pose.scale.x, .14f * pose.scale.y, pose.scale.z).mul(heat),
+                    Quaternionf(pose.rotation), identity = "fault:ember:$id"))
+            }
+        }
+    }
+
+/** Six broken seams run inward for the eight-tick ground warning. */
+internal fun staffFaultWarningParts(age: Int, radius: Double): List<StaffDisplayPart> {
+    if (age !in 0..10 || !radius.isFinite() || radius <= 0.0) return emptyList()
+    val fade = (1.0 - faultSmooth((age - 7) / 4.0)).toFloat()
+    return buildList(30) {
+        val turns = doubleArrayOf(0.0, .14, -.095, .12, -.17, 0.0)
+        val radii = doubleArrayOf(1.0, .72, .56, .35, .19, 0.0)
+        repeat(6) { i ->
+            val heading = i * PI / 3 + .28 + sin(3.2 * i) * .14
+            val range = radius * (.61 + .065 * (i % 3))
+            val front = (age + 1.5 - i % 3 * .5) / 1.32
+            fun point(j: Int): Vector3f {
+                val a = heading + turns[j]
+                return Vector3f((cos(a) * range * radii[j]).toFloat(), .053f, (sin(a) * range * radii[j]).toFloat())
+            }
+            var from = point(0)
+            repeat(5) { j ->
+                val to = point(j + 1)
+                val delta = Vector3f(to).sub(from)
+                val progress = (front - j).coerceIn(.001, 1.0).toFloat()
+                val width = (if (front - j < 1.6) .099f else .071f) * fade
+                val q = Quaternionf().rotationTo(Vector3f(0f, 0f, 1f), Vector3f(delta).normalize())
+                add(StaffDisplayPart(if (front - j < 1.6) Material.PEARLESCENT_FROGLIGHT else Material.AMETHYST_BLOCK,
+                    Vector3f(from).fma(.5f * progress, delta), Vector3f(width, width, delta.length() * progress),
+                    q, visible = progress > .01f, identity = "fault:warning:$i:$j"))
+                from = to
+            }
+        }
+    }
 }
 
 private fun faultPart(

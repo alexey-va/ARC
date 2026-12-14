@@ -147,6 +147,7 @@ object StaffHotkeyPreviewExport {
             }
             val cast = StaffSpellCast(player.uniqueId, UUID(0L, 8021L + spell.ordinal), 1, null, null, false)
             val damage = mockk<StaffSpellDamage>()
+            every { damage.reportDeniedTarget(any(), any(), any()) } returns false
             every { damage.isCurrent(any(), any()) } returns true
             every { damage.capture(any(), any()) } returns cast
             every { damage.eligible(any(), any(), any()) } answers {
@@ -154,6 +155,13 @@ object StaffHotkeyPreviewExport {
                     candidate.isValid && !candidate.isDead && !candidate.isInvulnerable }
             }
             every { damage.hit(any(), any(), any(), any(), any()) } answers {
+                val target = secondArg<LivingEntity>()
+                contacts += mapOf("tick" to age, "actor" to "target:${targets.indexOfFirst { it === target }}",
+                    "point" to point(relative(center(target))), "power" to arg<Double>(3),
+                    "vanillaDamage" to arg<Double>(4))
+                true
+            }
+            every { damage.hit(any(), any(), any(), any(), any(), null) } answers {
                 val target = secondArg<LivingEntity>()
                 contacts += mapOf("tick" to age, "actor" to "target:${targets.indexOfFirst { it === target }}",
                     "point" to point(relative(center(target))), "power" to arg<Double>(3),
@@ -390,7 +398,7 @@ object StaffHotkeyPreviewExport {
         StaffSpell.ICICLE -> "Кристальный всплеск: настоящий radial Q вокруг кастера; три mock-цели показывают размер и момент контакта."
         StaffSpell.GALE -> "Око урагана: полный рост, восемь импульсов и рассеивание; mock-цели внутри поля и за его пределом. Записанные толчки не двигают условные тела."
         StaffSpell.TIDE -> "Водяной плен: mock-цель, создание капсулы, удержание и естественный release после 25 тиков. Native tick и potion clock продвигаются вместе."
-        StaffSpell.REQUIEM -> "Час расплаты: колокол ждёт; повторный Q в t42 вызывает настоящий strike и его 14-тиковую сцену."
+        StaffSpell.REQUIEM -> "Час расплаты. Повторное Q на тике 42 раскалывает песочные часы и вызывает удар."
         StaffSpell.FAULT -> "Обсидиановая преграда: настоящий angled barrier; повторный Q в t42 вызывает shatter."
         StaffSpell.PRISM -> "Режущие грани: mock-цель входит в production triangle после t16; контроллер определяет единственный cut и его импульс."
         StaffSpell.NECROMANCER -> "Приказ войску: десять существующих test-лучников (пять штатных summon casts до Q), заданная начальная формация, mock-цель в 18 блоках. Настоящие command marker, 12-тиковый windup, одна стрела на лучника, source-controlled flight и hits с production-лимитом по одной цели. Серые тела и модели стрел условны; их позиции сняты с реальных mock entities, лишние NPC не нарисованы. Native AI и locomotion не исполняются."
@@ -438,6 +446,9 @@ object StaffHotkeyPreviewExport {
     private fun mobilityClip(spell: StaffSpell): Map<String, Any> {
         val profile = requireNotNull(staffMobilityProfile(spell))
         val movementDistance = profile.range
+        val direction = Vector(0.0, 0.0, 1.0)
+        val path = StaffMobilityPath(direction, tether = if (spell == StaffSpell.NOVA)
+            Vector(-.36, .67, movementDistance + .47) else null)
         fun offset(age: Int): Vector {
             if (profile.motion == StaffMobilityMotion.BLINK) return Vector(0.0, 0.0, movementDistance)
             val progress = (age.toDouble() / profile.durationTicks).coerceIn(0.0, 1.0)
@@ -468,14 +479,12 @@ object StaffHotkeyPreviewExport {
                             Vector(0.0, 0.0, movementDistance) else position.clone()))
                     }
                 } else emptyList()
-                val direction = Vector(0.0, 0.0, 1.0)
-                val parts = if (age < profile.durationTicks) {
-                    staffMobilityDisplayParts(spell, age, profile.durationTicks, direction) +
-                        staffMobilityAfterimageParts(spell, age, direction).map { part ->
-                            part.copy(center = Vector3f(part.center).sub(position.x.toFloat(),
-                                position.y.toFloat(), position.z.toFloat()))
-                        }
-                } else staffMobilityAfterimageParts(spell, age - profile.durationTicks, direction)
+                if (age <= profile.durationTicks) path.sample(age, position, profile.durationTicks)
+                val parts = staffMobilityDisplayParts(spell, age, profile.durationTicks, direction, path) +
+                    staffMobilityAfterimageParts(spell, age, direction).map { part ->
+                        part.copy(center = Vector3f(part.center).sub(position.x.toFloat(),
+                            position.y.toFloat(), position.z.toFloat()))
+                    }
                 Frame(parts, position, emissions, motion = position)
             })
     }

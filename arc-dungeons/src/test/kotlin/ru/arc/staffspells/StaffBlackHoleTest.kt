@@ -42,7 +42,7 @@ class StaffBlackHoleTest : FreeSpec({
             (abs(attribute.value - 1.8 * 1.2 * STAFF_BLACK_HOLE_MIN_SCALE) < 1e-6) shouldBe true
             verify(atLeast = 1) { h.effects.blackHoleGrowth(any(), match { it >= 1.08 }) }
             h.scheduler.tick(20)
-            h.damageScales.map { it.first } shouldBe listOf(.12, .12, .12, .12, .65)
+            h.damageScales.map { it.first } shouldBe listOf(.12, .12, .12, .12, .65).map { .68 * it }
             val held = attribute.value
             h.scheduler.tick(4)
             (attribute.value > held && attribute.value < 1.8 * 1.2) shouldBe true
@@ -64,7 +64,7 @@ class StaffBlackHoleTest : FreeSpec({
             val cap = minOf(6, areaLimit)
             h.hits.distinctBy { it.uniqueId }.size shouldBe cap
             h.hits.size shouldBe cap * 5
-            (abs(h.damageScales.sumOf { it.first } - cap * 1.13) < 1e-6) shouldBe true
+            (abs(h.damageScales.sumOf { it.first } - cap * 1.13 * .68) < 1e-6) shouldBe true
             verify { h.effects.blackHoleGrowth(any(), match { it in 1.0..staffBlackHoleGrowth(cap) }) }
         } }
         staffBlackHoleGrowth(100) shouldBe 1.48
@@ -259,7 +259,7 @@ class StaffBlackHoleTest : FreeSpec({
         val before = staffDisplayParts(StaffSpell.MARK, 24, 40, 1.0, 4.5, false, secondary = true)
         val grown = staffDisplayParts(StaffSpell.MARK, 24, 40, 1.0, 4.5, false,
             secondary = true, blackHoleGrowth = 1.48)
-        grown.size shouldBe 29
+        grown.size shouldBe 35
         grown.map { it.material } shouldBe before.map { it.material }
         (abs(grown.take(7).map { it.center.y }.average()) < .01) shouldBe true
         grown.zip(before).forEach { (large, small) ->

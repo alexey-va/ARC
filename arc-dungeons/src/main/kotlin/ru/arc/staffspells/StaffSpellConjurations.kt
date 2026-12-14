@@ -255,10 +255,13 @@ internal class StaffSpellConjurations(
             .sortedBy { (_, target) -> center(target).distanceSquared(player.location) }
             .take(settings.maxAreaTargets.coerceIn(1, CONJURATION_TARGET_LIMIT))
             .toList()
-        val focus = candidates.firstOrNull()?.second?.let(::center)
+        val focus = candidates.firstOrNull()?.second?.location
             ?: emptyAimPoint(player, 4.5)?.subtract(0.0, .6, 0.0) ?: return false
         val forward = horizontal(player.eyeLocation.direction, player.eyeLocation.yaw) ?: return false
-        val scene = effects.custom(player.uniqueId, StaffSpell.FROST, focus, FROST_THAW_TICKS, ::staffFrostThawParts)
+        val yaw = atan2(forward.x, forward.z).toFloat()
+        val scene = effects.custom(player.uniqueId, StaffSpell.FROST, focus, FROST_THAW_TICKS) { age ->
+            staffFrostThawParts(age, yaw)
+        }
             ?: return false
         val consumed = mutableListOf<UUID>()
         for ((mark, target) in candidates) {
@@ -367,13 +370,12 @@ internal class StaffSpellConjurations(
         val payload = RequiemPayload()
         val yaw = atan2(forward.x, forward.z)
         val session = newSession(player, StaffSpell.REQUIEM, cast, tuning, point, forward, forward, yaw,
-            REQUIEM_DURATION, payload, ::staffRequiemBellParts) ?: return false
+            REQUIEM_DURATION, payload) { age -> staffRequiemHourglassParts(age, yaw) } ?: return false
         sessions[player.uniqueId] = session
         visuals.withOwner(player.uniqueId) {
-            visuals.cue(point.clone().add(0.0, 2.0, 0.0), Sound.BLOCK_BELL_RESONATE, 0.38f, 0.82f)
-            visuals.particles(point.clone().add(0.0, 1.4, 0.0), listOf(
-                StaffParticleSample(Particle.NOTE, Vector(), 2, Vector(0.0, 0.08, 0.0)),
-                StaffParticleSample(Particle.ENCHANT, Vector(0.0, 0.45, 0.0), 5, Vector(0.25, 0.22, 0.25), 0.02),
+            visuals.cue(point.clone().add(0.0, 3.8, 0.0), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, .43f, .82f)
+            visuals.particles(point.clone().add(0.0, 4.3, 0.0), listOf(
+                StaffParticleSample(Particle.END_ROD, Vector(), 7, Vector(.28, .22, .28), .025),
             ))
         }
         return true
@@ -438,21 +440,23 @@ internal class StaffSpellConjurations(
         if (payload.struck) return false
         payload.struck = true
         session.recast = true
-        val bellScene = session.sceneId
+        val glassScene = session.sceneId
         session.sceneId = null
-        effects.remove(bellScene)
+        effects.remove(glassScene)
         // The impact has its own bounded lifetime and must outlive session cleanup below.
+        val heldAge = session.age
+        val yaw = session.yaw
         effects.custom(player.uniqueId, StaffSpell.REQUIEM, session.anchor, REQUIEM_STRIKE_TICKS) { age ->
-            staffRequiemImpactParts(age, REQUIEM_STRIKE_RADIUS)
+            staffRequiemImpactParts(age, REQUIEM_STRIKE_RADIUS, heldAge, yaw)
         }
         val impact = session.anchor.clone().add(0.0, 0.2, 0.0)
         visuals.withOwner(player.uniqueId) {
-            // Vanilla bell.use already multiplies each sample's volume by twelve.
-            visuals.cue(session.anchor.clone().add(0.0, 1.4, 0.0), Sound.BLOCK_BELL_USE, 0.12f, 0.58f)
-            visuals.cue(session.anchor.clone().add(0.0, 1.4, 0.0), Sound.BLOCK_BELL_RESONATE, 0.32f, 0.68f)
+            visuals.cue(session.anchor.clone().add(0.0, 4.3, 0.0), Sound.BLOCK_GLASS_BREAK, .85f, .79f)
+            visuals.cue(impact, Sound.BLOCK_AMETHYST_BLOCK_BREAK, .64f, .56f)
             visuals.particles(impact, listOf(
-                StaffParticleSample(Particle.SONIC_BOOM, Vector(0.0, 0.75, 0.0)),
-                StaffParticleSample(Particle.NOTE, Vector(0.0, 1.15, 0.0), 4, Vector(0.25, 0.15, 0.25)),
+                StaffParticleSample(Particle.END_ROD, Vector(0.0, 4.1, 0.0), 12, Vector(.47, .48, .47), .135),
+                StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(0.0, .53, 0.0), 14,
+                    Vector(.41, .47, .41), .02, staffFade(0xffed94, 0xe9a530, 1.56f)),
             ))
         }
         val targets = targeting.nearby(player, impact, REQUIEM_STRIKE_RADIUS, session.cast)
@@ -521,11 +525,12 @@ internal class StaffSpellConjurations(
                     else tickTrap(player, session, payload)
                 is TidePayload -> tickTideCapsule(player, session, payload)
                 is RequiemPayload -> if (session.age == REQUIEM_RECAST_START) visuals.withOwner(session.ownerId) {
-                    visuals.cue(session.anchor.clone().add(0.0, 1.4, 0.0), Sound.BLOCK_BELL_USE, 0.025f, 1.55f)
+                    visuals.cue(session.anchor.clone().add(0.0, 4.3, 0.0), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .54f, 1.55f)
                 }
                 is FrostPulsePayload -> if (session.age == 5) visuals.withOwner(session.ownerId) {
                     visuals.cue(session.anchor, Sound.BLOCK_GLASS_BREAK, .8f, 1.4f)
-                    visuals.particles(session.anchor, staffFrostThawParts(7).filterIndexed { index, _ -> index % 3 == 0 }
+                    visuals.particles(session.anchor, staffFrostThawParts(7, session.yaw.toFloat())
+                        .filter { it.identity?.startsWith("frost:q:shard:") == true }
                         .map { part -> StaffParticleSample(Particle.SNOWFLAKE,
                             Vector(part.center.x.toDouble(), part.center.y.toDouble(), part.center.z.toDouble()),
                             2, Vector(.10, .12, .10), .035) })
@@ -597,16 +602,18 @@ internal class StaffSpellConjurations(
         val targetOffset = offset.clone()
         endSession(session)
         effects.custom(session.ownerId, StaffSpell.MARK, session.anchor, 12) { age ->
-            staffMarkTetherBreakParts(age, targetOffset)
+            staffMarkTetherBreakParts(age, targetOffset, session.age)
         }
         visuals.withOwner(session.ownerId) {
             visuals.cue(session.anchor, Sound.BLOCK_CHAIN_BREAK, .5f, .72f)
         }
     }
 
-    private fun releaseNovaSeed(session: Session) {
+    private fun releaseNovaSeed(session: Session, caught: org.joml.Vector3f? = null) {
         endSession(session)
-        effects.custom(session.ownerId, StaffSpell.NOVA, session.anchor, 14, ::staffNovaSeedBloomParts)
+        effects.custom(session.ownerId, StaffSpell.NOVA, session.anchor, 14) { age ->
+            staffNovaSeedBloomParts(age, caught, session.age)
+        }
         visuals.withOwner(session.ownerId) {
             visuals.cue(session.anchor, Sound.BLOCK_AZALEA_PLACE, .55f, .65f)
             visuals.cue(session.anchor, Sound.BLOCK_GRASS_BREAK, .6f, .8f)
@@ -618,13 +625,14 @@ internal class StaffSpellConjurations(
     }
 
     private fun releaseTideCapsule(session: Session, at: Location) {
+        val held = session.age
         endSession(session)
-        effects.custom(session.ownerId, StaffSpell.TIDE, at, 10, ::staffTideCapsuleReleaseParts)
+        effects.custom(session.ownerId, StaffSpell.TIDE, at, 10) { age -> staffTideCapsuleReleaseParts(age, held) }
         visuals.withOwner(session.ownerId) {
             visuals.cue(at, Sound.ENTITY_PLAYER_SPLASH_HIGH_SPEED, .65f, .85f)
             visuals.cue(at, Sound.BLOCK_BUBBLE_COLUMN_WHIRLPOOL_INSIDE, .24f, 1.3f)
             visuals.particles(at.clone().add(0.0, 1.0, 0.0), listOf(
-                StaffParticleSample(Particle.SPLASH, Vector(), 20, Vector(1.1, .65, 1.1), .06),
+                StaffParticleSample(Particle.SPLASH, Vector(), if (held < TIDE_CAPSULE_DURATION) 14 else 3, Vector(1.1, .65, 1.1), .04),
                 StaffParticleSample(Particle.FALLING_WATER, Vector(0.0, .7, 0.0), 10, Vector(.8, .4, .8), .015),
             ))
         }
@@ -655,9 +663,13 @@ internal class StaffSpellConjurations(
             endSession(session)
             return
         }
+        var caught: org.joml.Vector3f? = null
         if (hit && current(player, session) && damage.eligible(player, target, session.cast) &&
             visible(player.eyeLocation, target) && visible(session.anchor.clone().add(0.0, 0.45, 0.0), target)) {
-            if (payload.kind == TrapKind.NOVA) applyRoot(player, target, session.cast, payload.rootTicks, breakOnDamage = false)
+            if (payload.kind == TrapKind.NOVA && applyRoot(player, target, session.cast, payload.rootTicks, breakOnDamage = false)) {
+                val offset = target.location.subtract(session.anchor)
+                caught = org.joml.Vector3f(offset.x.toFloat(), offset.y.toFloat(), offset.z.toFloat())
+            }
             visuals.withOwner(player.uniqueId) {
                 visuals.cue(center(target), if (payload.kind == TrapKind.NOVA) Sound.BLOCK_AZALEA_LEAVES_BREAK else Sound.BLOCK_BONE_BLOCK_BREAK,
                     0.8f, if (payload.kind == TrapKind.NOVA) 0.85f else 0.7f)
@@ -674,7 +686,7 @@ internal class StaffSpellConjurations(
             session.durationTicks = session.age + OSSUARY_CLOSE_SCENE_TICKS
             return
         }
-        if (current(player, session)) releaseNovaSeed(session) else endSession(session)
+        if (current(player, session)) releaseNovaSeed(session, caught) else endSession(session)
     }
 
     private fun tickTideCapsule(player: Player, session: Session, payload: TidePayload) {
@@ -875,7 +887,7 @@ internal class StaffSpellConjurations(
         const val OSSUARY_TRAP_DURATION = 56
         const val OSSUARY_TRAP_DAMAGE_MULTIPLIER = 1.12
         const val OSSUARY_CLOSE_SCENE_TICKS = 9
-        const val TIDE_CAPSULE_DURATION = 25
+        const val TIDE_CAPSULE_DURATION = STAFF_TIDE_CAPSULE_TICKS
         const val TIDE_OPENING_DAMAGE_MULTIPLIER = 0.24
         const val REQUIEM_PLACEMENT_RANGE = 8.0
         const val REQUIEM_MIN_DISTANCE = 2.0

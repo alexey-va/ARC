@@ -446,6 +446,38 @@ class StaffSpellTechniquesRuntimeTest : FreeSpec({
         }
     }
 
+    "NECROMANCER without an army releases ten splinters for exactly one delayed hit" {
+        withTechniqueScenes { h, activeScenes ->
+            val world = h.paper.addSimpleWorld("staff-necromancer-q-solo")
+            val player = h.player("staff-necromancer-q-solo", world, StaffSpell.NECROMANCER)
+            h.zombie(world, .5, 5.5)
+            h.controller.start()
+            h.controller.hotkey(player, StaffSpell.NECROMANCER, StaffHotkey.Q)
+            h.scheduler.tick(STAFF_BONE_FAN_IMPACT - 1L)
+            h.hits shouldBe emptyList()
+            h.scheduler.tick(1)
+            h.hits.size shouldBe 1
+            h.scheduler.tick(STAFF_BONE_FAN_DURATION.toLong())
+            h.hits.size shouldBe 1
+            activeScenes shouldBe emptySet<UUID>()
+        }
+    }
+
+    "NECROMANCER solo volley cannot deal the extra PvE hit to an eligible player" {
+        withTechniqueScenes(targetEligible = { caster, target -> caster.uniqueId != target.uniqueId }) { h, activeScenes ->
+            val world = h.paper.addSimpleWorld("staff-necromancer-q-player")
+            val caster = h.player("bone-caster", world, StaffSpell.NECROMANCER)
+            val opponent = h.player("bone-opponent", world, StaffSpell.LANCE)
+            opponent.teleport(Location(world, .5, 64.0, 5.5))
+            h.controller.start()
+            h.controller.hotkey(caster, StaffSpell.NECROMANCER, StaffHotkey.Q)
+            activeScenes.size shouldBe 1
+            h.scheduler.tick(STAFF_BONE_FAN_DURATION.toLong())
+            h.hits shouldBe emptyList()
+            activeScenes shouldBe emptySet<UUID>()
+        }
+    }
+
     "NECROMANCER order marker follows its target and disappears when cover cancels the order" {
         withTechniqueScenes { h, activeScenes ->
             val world = h.paper.addSimpleWorld("staff-necromancer-q-marker-cover")
@@ -513,7 +545,7 @@ class StaffSpellTechniquesRuntimeTest : FreeSpec({
             h.hits shouldBe emptyList()
             h.controller.hotkey(player, StaffSpell.NECROMANCER, StaffHotkey.Q)
             activeScenes.size shouldBe 1
-            h.scheduler.tick(32)
+            h.scheduler.tick(STAFF_BONE_FAN_DURATION.toLong())
             activeScenes shouldBe emptySet<UUID>()
         }
     }
@@ -576,9 +608,10 @@ class StaffSpellTechniquesRuntimeTest : FreeSpec({
 private fun withTechniqueScenes(
     settings: StaffSpellSettings = staffSettings(),
     hit: (Player, LivingEntity) -> Boolean = { _, _ -> true },
+    targetEligible: (Player, LivingEntity) -> Boolean = { _, target -> target !is Player },
     block: (StaffHarness, MutableSet<UUID>) -> Unit,
 ) {
-    withStaffHarness(settings = settings, hit = hit) { h ->
+    withStaffHarness(settings = settings, hit = hit, targetEligible = targetEligible) { h ->
         val activeScenes = mutableSetOf<UUID>()
         every { h.effects.custom(any(), any(), any(), any(), any()) } answers {
             UUID.randomUUID().also { id ->

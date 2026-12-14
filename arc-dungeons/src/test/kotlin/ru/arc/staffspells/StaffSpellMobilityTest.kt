@@ -45,7 +45,8 @@ class StaffSpellMobilityTest : FreeSpec({
             }
             frames.forEach { parts ->
                 (parts.isNotEmpty()) shouldBe true
-                (parts.size <= 16) shouldBe true
+                // A moving body can now include a feathered wing or both banks of a wake.
+                (parts.size <= 32) shouldBe true
                 parts.mapNotNull { it.identity }.distinct().size shouldBe parts.size
                 parts.all { part ->
                     listOf(part.center.x, part.center.y, part.center.z,
@@ -198,8 +199,10 @@ class StaffSpellMobilityTest : FreeSpec({
             player.velocity.x shouldBe 0.45
             player.velocity.y shouldBe -0.28
             player.velocity.z shouldBe 0.0
-            verify(exactly = 1) { effects.remove(scene) }
+            verify(exactly = 1) { effects.finishMobility(scene, any(), any()) }
+            verify(exactly = 0) { effects.remove(scene) }
             mobility.close()
+            verify(exactly = 1) { effects.remove(scene) }
         }
     }
 

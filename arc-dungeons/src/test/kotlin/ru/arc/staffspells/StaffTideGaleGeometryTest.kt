@@ -46,9 +46,18 @@ class StaffTideGaleGeometryTest : FreeSpec({
             input = StaffCastInput.PRIMARY, charge = .5)
         val bandIds = frame.mapNotNull { it.identity }.filter { it.startsWith("gale:tornado:band:") }
         val bands = frame.filter { it.identity?.startsWith("gale:tornado:band:") == true }
-        frame.size shouldBe 45
-        bandIds.size shouldBe 39
-        bands.all { it.scale.x in 1.00f..1.12f && it.scale.x > it.scale.y * 4.0f } shouldBe true
+        frame.size shouldBe 48
+        bandIds.size shouldBe 28
+        bands.all { it.scale.x > it.scale.y * 2.4f } shouldBe true
+        frame.count { it.identity!!.contains(":cloud:") && it.center.y > 7.5f } shouldBe 7
+        fun storm(age: Int) = staffTideGaleParts(StaffSpell.GALE, age, 52, 3.0, false, false, .5)
+        listOf(8, 18, 30, 40).forEach { strike ->
+            storm(strike).count { it.identity!!.contains(":bolt:") && it.visible } shouldBe 8
+            storm(strike + 2).none { it.identity!!.contains(":bolt:") && it.visible } shouldBe true
+        }
+        fun chip(age: Int) = storm(age).single { it.identity == "gale:tornado:debris:0" }
+        (chip(2).center.y < .3f && chip(14).center.y > 6f && !chip(18).visible) shouldBe true
+        (chip(16).center.distance(chip(14).center) > .9f) shouldBe true
         frame.mapNotNull { it.identity }.distinct().size shouldBe frame.size
         next.mapNotNull { it.identity }.toSet() shouldBe frame.mapNotNull { it.identity }.toSet()
         (frame.maxOf { it.center.y } > 7.5f) shouldBe true
@@ -63,19 +72,24 @@ class StaffTideGaleGeometryTest : FreeSpec({
         (motes.size <= 96) shouldBe true
     }
 
-    "GALE secondary is a stable double-helical ram that travels along local positive Z" {
+    "GALE secondary winds three stable sails together and compresses along local positive Z" {
         val frame = staffDisplayParts(StaffSpell.GALE, 12, 40, 20.0, 3.0, false, true,
             input = StaffCastInput.SECONDARY, charge = .4)
         val next = staffDisplayParts(StaffSpell.GALE, 14, 40, 20.0, 3.0, false, true,
             input = StaffCastInput.SECONDARY, charge = .4)
-        frame.size shouldBe 34
-        frame.count { it.identity?.startsWith("gale:ram:helix:0:") == true } shouldBe 12
-        frame.count { it.identity?.startsWith("gale:ram:helix:1:") == true } shouldBe 12
+        frame.size shouldBe 45
+        repeat(3) { strand ->
+            frame.count { it.identity?.startsWith("gale:ram:helix:$strand:") == true } shouldBe 10
+        }
+        val charging = staffTideGaleParts(StaffSpell.GALE, 4, 40, 3.0, false, true, .4)
+        fun width(parts: List<StaffDisplayPart>) = parts.filter { it.identity!!.contains(":helix:") }
+            .maxOf { it.center.x * it.center.x + it.center.y * it.center.y }
+        (width(frame) < .3f * width(charging)) shouldBe true
         next.mapNotNull { it.identity }.toSet() shouldBe frame.mapNotNull { it.identity }.toSet()
         ((frame.maxOf { it.center.z } - frame.minOf { it.center.z }) > 1.5f) shouldBe true
 
         val motes = staffArsenalParticles(StaffSpell.GALE, 12, 40, 2.5, true, .4)
-        motes.any { it.particle == Particle.GUST } shouldBe true
+        motes.any { it.particle == Particle.DUST_COLOR_TRANSITION } shouldBe true
         motes.none { it.particle == Particle.CLOUD } shouldBe true
     }
 
@@ -92,24 +106,25 @@ class StaffTideGaleGeometryTest : FreeSpec({
         staffTideWaveHalfWidth(0.0) shouldBe 3.0
         staffTideWaveHalfWidth(.5) shouldBe 3.15
         staffTideWaveHalfWidth(1.0) shouldBe 3.3
-        (frame.maxOf { it.center.y } in 2.5f..3.3f) shouldBe true
+        (frame.maxOf { it.center.y } in 3f..4f) shouldBe true
         frame.filter { it.identity?.startsWith("tide:wave:skin:") == true }
-            .all { it.scale.y in .85f..0.87f } shouldBe true
+            .all { it.scale.y in .63f..0.65f } shouldBe true
         val unchargedSkin = staffDisplayParts(StaffSpell.TIDE, 12, 44, 20.0, 2.8, false, true,
             input = StaffCastInput.SECONDARY, charge = 0.0)
             .filter { it.identity?.startsWith("tide:wave:skin:") == true }
-        unchargedSkin.all { abs(it.scale.y - .86f) < .001f } shouldBe true
-        val rows = (0..4).map { row ->
+        unchargedSkin.all { abs(it.scale.y - .64f) < .001f } shouldBe true
+        val rows = (0..3).map { row ->
             unchargedSkin.filter { it.identity?.startsWith("tide:wave:skin:$row:") == true }
         }
-        (0..3).all { row -> (0..6).all { index ->
-            abs(rows[row][index].center.y - rows[row + 1][index].center.y) <= .72f
+        (0..2).all { row -> (0..6).all { index ->
+            abs(rows[row][index].center.y - rows[row + 1][index].center.y) <= 1f
         } } shouldBe true
         val lip = frame.filter { it.identity?.startsWith("tide:wave:foam:") == true }
         (lip.minOf { it.center.z } > .8f) shouldBe true
-        val lastSkin = frame.filter { it.identity?.startsWith("tide:wave:skin:4:") == true }
-        lip.zip(lastSkin).all { (foam, skin) -> foam.center.distance(skin.center) < .1f && foam.center.z > skin.center.z }
-            .shouldBe(true)
+        val lastSkin = frame.filter { it.identity?.startsWith("tide:wave:skin:5:") == true }
+        (lip[3].center.y > lip.first().center.y + .8f) shouldBe true
+        lip.zip(lastSkin).all { (foam, skin) -> foam.center.z < skin.center.z && foam.center.y > skin.center.y &&
+            foam.center.distance(skin.center) < .76f }.shouldBe(true)
         frame.any { it.material == Material.WHITE_STAINED_GLASS } shouldBe true
         frame.all { it.material in setOf(Material.BLUE_CONCRETE, Material.BLUE_STAINED_GLASS, Material.CYAN_STAINED_GLASS,
             Material.LIGHT_BLUE_STAINED_GLASS, Material.WHITE_STAINED_GLASS, Material.SEA_LANTERN) } shouldBe true
@@ -120,27 +135,37 @@ class StaffTideGaleGeometryTest : FreeSpec({
         motes.none { it.particle == Particle.CLOUD } shouldBe true
     }
 
-    "GALE ram release expands as tangential spherical fragments in all directions" {
+    "GALE ram keeps its handles through impact and rolls its expanding edges out in all axes" {
         val radius = 2.48
-        val compressed = staffTideGaleParts(StaffSpell.GALE, 0, 12, radius, true, true, .4)
-        val expanded = staffTideGaleParts(StaffSpell.GALE, 3, 12, radius, true, true, .4)
-        expanded.size shouldBe 36
-        expanded.all { it.identity!!.startsWith("gale:burst:shell:") } shouldBe true
-        (expanded.maxOf { it.center.y } > 2f && expanded.minOf { it.center.y } < -2f) shouldBe true
-        (expanded.maxOf { it.center.x } > 2f && expanded.minOf { it.center.x } < -2f) shouldBe true
-        (expanded.maxOf { it.center.z } > 2f && expanded.minOf { it.center.z } < -2f) shouldBe true
-        expanded.all { kotlin.math.abs(it.center.length() - radius) < .001 } shouldBe true
+        fun release(age: Int) = staffTideGaleParts(StaffSpell.GALE, age, 12, radius, true, true, .4)
+        val compressed = release(0)
+        val expanded = release(3)
+        val flight = staffTideGaleParts(StaffSpell.GALE, 8, 40, radius, false, true, .4)
+        expanded.map { it.identity } shouldBe flight.map { it.identity }
         compressed.all { it.center.length() < .23f } shouldBe true
-        expanded.all { part ->
-            val normal = part.rotation.transform(org.joml.Vector3f(0f, 0f, 1f))
-            normal.dot(org.joml.Vector3f(part.center).normalize()) > .99f && part.scale.z < part.scale.x * .15f
-        } shouldBe true
+        for (axis in 0..2) {
+            (expanded.maxOf { it.center.get(axis) } > 1.8f) shouldBe true
+            (expanded.minOf { it.center.get(axis) } < -1.6f) shouldBe true
+        }
         val samples = staffTideGaleParticleSamples(StaffSpell.GALE, 3, 12, radius, true, .4, true)
-        samples.zip(expanded).all { (sample, part) ->
-            sample.offset.distance(org.bukkit.util.Vector(part.center.x, part.center.y, part.center.z)) < .001
-        } shouldBe true
-        staffTideGaleParticleSamples(StaffSpell.GALE, 0, 12, radius, true, .4, true)
-            .count { it.particle == Particle.GUST } shouldBe 1
+        samples.any { it.particle == Particle.ELECTRIC_SPARK } shouldBe true
+        samples.all { sample -> expanded.minOf { part ->
+            sample.offset.distance(org.bukkit.util.Vector(part.center.x, part.center.y, part.center.z))
+        } < .54 } shouldBe true
+        (release(10).sumOf { it.scale.length().toDouble() } < expanded.sumOf { it.scale.length().toDouble() } * .2) shouldBe true
+    }
+
+    "TIDE wall impact hugs the face and the lower drops run down it over six ticks" {
+        fun wall(age: Int) = staffTideGaleParts(StaffSpell.TIDE, age, 12, 2.3, true, false, .5, wall = true)
+        val start = wall(3)
+        val end = wall(9)
+        start.all { it.center.z in .04f.. .18f } shouldBe true
+        (start.maxOf { it.center.x } > 1f) shouldBe true
+        start.zip(end).filter { it.first.identity!!.contains(":drop:") && it.first.center.y < -.1f }
+            .also { (it.size >= 3) shouldBe true }
+            .all { (a, b) -> b.center.y < a.center.y - .8f }.shouldBe(true)
+        val spray = staffTideGaleParticleSamples(StaffSpell.TIDE, 6, 12, 2.3, false, .5, true, wall = true)
+        spray.all { it.offset.z in .04.. .18 } shouldBe true
     }
 
     "TIDE primary rotates a trailing water mass then opens a directional splash cup" {
@@ -246,8 +271,8 @@ class StaffTideGaleGeometryTest : FreeSpec({
             .filter { it.particle == Particle.DUST_COLOR_TRANSITION }
         val last = staffTideGaleParticleSamples(StaffSpell.GALE, 44, 52, 3.0, false, .5)
             .filter { it.particle == Particle.DUST_COLOR_TRANSITION }
-        steady.size shouldBe 39
-        last.size shouldBe 39
+        steady.size shouldBe 28
+        last.size shouldBe 28
         val steadyMeanRadius = steady.map { it.offset.length() }.average()
         val exitMeanRadius = last.map { it.offset.length() }.average()
         (exitMeanRadius / steadyMeanRadius in .97..1.03) shouldBe true

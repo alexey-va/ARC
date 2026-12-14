@@ -151,28 +151,31 @@ private fun frostNovaDisplayParts(ageTicks: Int, durationTicks: Int, radius: Dou
     val travel = ((ageTicks - 2) / 16.0).coerceIn(0.0, 1.0)
     val front = 1.8 + staffWaveFront(ageTicks, reach - 1.8, 16)
     val lift = sin(PI * travel)
-    val fracture = smooth((ageTicks - 18) / 6.0)
     val parts = ArrayList<StaffDisplayPart>(48)
-    // A broad joined ice shelf carries faceted teeth. The inner launch stays low around the caster.
+    // Each shelf leads into an outward-leaning tooth with a separate, tapered snow point.
     repeat(16) { index ->
         val angle = index * PI / 8.0
-        val yaw = PI / 2.0 - angle
-        val shelfRadius = (front - .38).coerceAtLeast(1.35)
-        val tangentWidth = 2.0 * shelfRadius * sin(PI / 16.0) * 1.04
+        val shelf = (front - .38).coerceAtLeast(1.35)
+        val drop = smooth((ageTicks - 17.5 - index % 3 * .55) / 4.0)
+        val scale = (1.0 - drop).coerceAtLeast(.001)
         parts += part(if (index % 3 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-            cos(angle) * shelfRadius, .16, sin(angle) * shelfRadius,
-            tangentWidth, .24, .82, yaw = yaw, identity = "frost:nova:shelf:$index")
+            cos(angle) * shelf, .16 - .15 * smooth((ageTicks - 5) / 7.0) - .28 * drop, sin(angle) * shelf,
+            1.58 * shelf * sin(PI / 16.0), .24 * scale, .64, yaw = PI / 2.0 - angle,
+            identity = "frost:nova:shelf:$index")
         val height = (.68 + lift * (.50 + .18 * abs(sin(index * 1.9)))) *
-            ((front - 1.1) / 2.2).coerceIn(.30, 1.0)
-        val toothRadius = shelfRadius + fracture * .22
-        parts += part(if (index % 4 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-            cos(angle) * toothRadius, .20 + height * .48 + fracture * .24, sin(angle) * toothRadius,
-            .56 + index % 3 * .08, height, .54, yaw = yaw, pitch = .28 + index % 2 * .13,
-            roll = if (index % 2 == 0) .16 else -.13, identity = "frost:nova:tooth:$index")
-        parts += part(if (index % 3 == 0) Material.WHITE_STAINED_GLASS else Material.LIGHT_BLUE_STAINED_GLASS,
-            cos(angle) * (toothRadius + .18), .24 + height * .55 + fracture * .34, sin(angle) * (toothRadius + .18),
-            .20, height * .84, .25, yaw = yaw, pitch = .36,
-            roll = if (index % 2 == 0) -.18 else .18, identity = "frost:nova:facet:$index")
+            ((front - 1.1) / 2.2).coerceIn(.30, 1.0) * (if (index % 2 == 0) 1.75 else 1.27) +
+            .2 * smooth((ageTicks - 2) / 6.0)
+        val base = Vector3f((cos(angle) * (shelf + .04)).toFloat(), (.02 - 2.95 * drop).toFloat(),
+            (sin(angle) * (shelf + .04)).toFloat())
+        val lean = angle + .18 * sin(index * 7.0)
+        val axis = Vector3f((.42 * cos(lean)).toFloat(), 1f, (.42 * sin(lean)).toFloat())
+            .normalize((height * scale).toFloat())
+        val shoulder = Vector3f(base).fma(.64f, axis)
+        val width = (.56 + index % 3 * .08) * scale
+        parts += link(if (index % 4 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
+            base, shoulder, width * .85, .49 * scale).copy(identity = "frost:nova:tooth:$index")
+        parts += link(Material.SNOW_BLOCK, shoulder, Vector3f(base).add(axis), width * .38, .20 * scale)
+            .copy(identity = "frost:nova:point:$index")
     }
     return parts
 }
@@ -188,114 +191,92 @@ private fun chainDisplayParts(ageTicks: Int, durationTicks: Int, length: Double,
 internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0): List<StaffDisplayPart> {
     val visibility = fade.takeIf(Double::isFinite)?.coerceIn(0.0, 1.0) ?: 0.0
     if (visibility <= 0.0) return emptyList()
-
-    val route = ArrayList<Vector3f>(41)
-    points.take(41).forEach { point ->
-        route += if (point.x.isFinite() && point.y.isFinite() && point.z.isFinite()) Vector3f(point)
-        else route.lastOrNull()?.let { Vector3f(it) } ?: Vector3f()
+    val route = ArrayList<Vector3f>(minOf(41, points.size))
+    for (i in 0 until minOf(41, points.size)) {
+        val point = points[i]
+        route += if (point.lengthSquared().isFinite()) point else route.lastOrNull() ?: Vector3f()
     }
-    val visualRoute = route.mapIndexed { index, point ->
-        if (index == 0) Vector3f(point) else {
-            val tangent = Vector3f(point).sub(route[index - 1])
-            if (tangent.lengthSquared() < 0.000001f) tangent.set(0f, 0f, 1f) else tangent.normalize()
-            val lateral = Vector3f(tangent).cross(Vector3f(0f, 1f, 0f))
-            if (lateral.lengthSquared() < 0.000001f) lateral.set(tangent).cross(Vector3f(1f, 0f, 0f))
-            if (lateral.lengthSquared() < 0.000001f) lateral.set(1f, 0f, 0f) else lateral.normalize()
-            val sign = if (index % 2 == 0) 1f else -1f
-            val amplitude = if (index == 1) 0.20f else when (index % 3) { 0 -> 0.78f; 1 -> 1.05f; else -> 0.62f }
-            val vertical = if (index == 1) 0.08f else if (index % 3 == 0) -0.52f else 0.38f
-            Vector3f(point).fma(sign * amplitude, lateral).add(0f, vertical, 0f)
+    val head = route.lastOrNull() ?: Vector3f()
+    // 40 reached segments, four strokes on the first kink and three moving leader slots.
+    // Keep the original handle order. A two-step jump now gets a fork of its own.
+    val parts = MutableList(47) { i ->
+        val material = when {
+            i < 40 -> if (i % 2 == 0) Material.SEA_LANTERN else Material.SNOW_BLOCK
+            i == 44 -> Material.SEA_LANTERN
+            i == 40 || i == 43 || i == 46 -> Material.LIGHT_BLUE_STAINED_GLASS
+            else -> Material.SNOW_BLOCK
         }
+        StaffDisplayPart(material, Vector3f(head), Vector3f(.001f), Quaternionf(), visible = false)
     }
-    val anchor = visualRoute.lastOrNull() ?: Vector3f()
-    val slotMaterials = List(47) { index -> when {
-        index < 40 -> if (index % 2 == 0) Material.SEA_LANTERN else Material.CYAN_STAINED_GLASS
-        index < 44 -> if (index % 2 == 0) Material.LIGHT_BLUE_STAINED_GLASS else Material.WHITE_STAINED_GLASS
-        index == 44 -> Material.SEA_LANTERN
-        else -> Material.WHITE_STAINED_GLASS
-    } }
-    val parts = MutableList(47) { index ->
-        StaffDisplayPart(slotMaterials[index], Vector3f(anchor), Vector3f(0.001f), Quaternionf(), visible = false)
+    if (route.isEmpty()) return parts
+    fun stroke(i: Int, from: Vector3f, to: Vector3f, width: Double) {
+        if (from.distanceSquared(to) < .000001f) return
+        val w = width * visibility
+        val mat = if (visibility < .54 && i < 40) Material.LIGHT_BLUE_STAINED_GLASS else parts[i].material
+        parts[i] = link(mat, from, to, w, w * .92)
     }
-
-    fun activate(index: Int, part: StaffDisplayPart) {
-        parts[index] = part.copy(scale = Vector3f(part.scale).mul(visibility.toFloat()), visible = true)
-    }
-
-    // Each pair of controller samples finalizes a jagged bend. The last pair can be
-    // shorter while in flight; occupied slots never roll when later samples arrive.
-    for (segment in 0 until 20) {
-        val startIndex = segment * 2
-        if (startIndex + 1 >= visualRoute.size) continue
-        val endIndex = minOf(startIndex + 2, visualRoute.lastIndex)
-        val edges = if (endIndex > startIndex + 1) 2 else 1
-        for (edge in 0 until edges) {
-            val first = visualRoute[startIndex + edge]
-            val second = visualRoute[startIndex + edge + 1]
-            val delta = Vector3f(second).sub(first)
-            val length = delta.length().toDouble()
-            if (length < 0.05) continue
-
-            val displayStart = Vector3f(first)
-            if (segment == 0 && edge == 0) {
-                val muzzleAxis = Vector3f(route[1]).sub(route[0])
-                val muzzleLength = muzzleAxis.length().toDouble()
-                val inset = minOf(1.45, muzzleLength * 0.85)
-                if (muzzleLength > 0.001) displayStart.fma((inset / muzzleLength).toFloat(), muzzleAxis)
+    var previous = route.first()
+    val axis = Vector3f(0f, 0f, 1f)
+    val side = Vector3f(1f, 0f, 0f)
+    val up = Vector3f(0f, 1f, 0f)
+    for (i in 1 until route.size) {
+        axis.set(route[i]).sub(route[i - 1])
+        if (axis.lengthSquared() < .000001f) axis.set(0f, 0f, 1f) else axis.normalize()
+        side.set(axis.z, 0f, -axis.x)
+        if (side.lengthSquared() < .000001f) side.set(1f, 0f, 0f) else side.normalize()
+        up.set(axis).cross(side)
+        val sign = if (i % 2 == 0) -1f else 1f
+        val end = Vector3f(route[i]).fma(sign * (if (i == 1) .25f else .38f), side)
+            .fma(if (i % 3 == 1) .41f else -.19f, up)
+        if (i == 1) {
+            val inset = minOf(1.45f, .85f * route[0].distance(route[1]))
+            previous = Vector3f(previous).fma(inset, axis)
+            if (route.size >= 3 || visibility < 1.0) {
+                // A separate short near piece is suppressed by the owner's eye check.
+                // Bystanders still see the first hop connected to the previous victim.
+                stroke(40, route[0], previous, .118)
+                val elbow = Vector3f(end).fma(.49f, side).fma(.38f, up)
+                stroke(41, end, elbow, .129)
+                stroke(42, elbow, Vector3f(elbow).fma(.69f, side).fma(-.18f, up), .099)
+                stroke(43, elbow, Vector3f(elbow).fma(.12f, side).fma(.53f, up), .084)
             }
-            val isMuzzleLink = segment == 0 && edge == 0
-            // The persistent near link must not become a large opaque square in first person.
-            // Widen with distance; the first bend exposes the channel beyond the reticle.
-            val width = when {
-                isMuzzleLink -> 0.09
-                startIndex + edge == 1 -> 0.18
-                startIndex + edge == 2 -> 0.28
-                startIndex + edge == 3 -> 0.38
-                edge == 0 -> 0.52
-                else -> 0.44
+        }
+        val tail = when (route.lastIndex - i) { 0, 1 -> 1.0; 2, 3 -> .75; else -> .39 }
+        stroke(i - 1, previous, end, (if (i == 1) .09 else if (i % 2 == 0) .197 else .161) * tail)
+        previous = end
+    }
+    val brightness = visibility.toFloat()
+    // The last white stroke returns from the displaced elbow to the actual hit.
+    if (route.size > 1) {
+        val left = Vector3f(head).fma(-.58f, side).fma(.72f, up)
+        val right = Vector3f(head).fma(.48f, side).fma(.42f, up)
+        stroke(45, previous, head, .135)
+        stroke(46, head, if (route.size % 2 == 0) right else left, .093)
+        // Once the route stops growing, the last nine unused route slots can
+        // discharge around the contact. No extra entities or future route points.
+        if (visibility in .4..<1.0 && route.lastIndex <= 31) {
+            val spread = (.51f + .46f * (1f - brightness))
+            fun spark(x: Float, y: Float, z: Float) = Vector3f(head).fma(x, side).fma(y, up).fma(z, axis)
+            repeat(2) { i ->
+                val s = if (i == 0) -1f else 1f
+                val elbow = spark(s * spread, .26f, -.12f)
+                val bend = spark(s * (spread + .16f), -.08f, .02f)
+                val tip = spark(s * (spread + .57f), -.08f + s * .63f, .12f)
+                stroke(31 + 3 * i, head, elbow, .17)
+                stroke(32 + 3 * i, elbow, bend, .113)
+                stroke(33 + 3 * i, bend, tip, .096)
             }
-            // The bright leader outruns its thin afterimage; the bolt never reads as a solid rope.
-            val behind = visualRoute.lastIndex - (startIndex + edge + 1)
-            val tail = when { behind <= 2 -> 1.0; behind <= 5 -> 0.65; else -> 0.28 }
-            val height = width * 0.88 * tail
-            val material = slotMaterials[startIndex + edge]
-            val link = link(material, displayStart, second, width * tail, height)
-            val roll = if ((segment + edge) % 2 == 0) 0.18f else -0.18f
-            activate(startIndex + edge, link.copy(rotation = Quaternionf(link.rotation).rotateZ(roll)))
+            val crown = spark(.33f, .72f, -.09f)
+            stroke(37, head, crown, .155)
+            stroke(38, crown, spark(-.21f, 1.48f, .06f), .129)
+            stroke(39, crown, spark(.67f, 1.19f, -.3f), .087)
         }
+    } else {
+        stroke(45, head, Vector3f(head).add(.08f, .12f, 0f), .076)
+        stroke(46, head, Vector3f(head).add(-.08f, .12f, 0f), .076)
     }
-
-    val branchAnchors = intArrayOf(4, 12, 20, 28)
-    branchAnchors.forEachIndexed { branch, pointIndex ->
-        if (pointIndex >= visualRoute.size) return@forEachIndexed
-        val origin = visualRoute[pointIndex]
-        val previous = visualRoute[(pointIndex - 1).coerceAtLeast(0)]
-        val tangent = Vector3f(origin).sub(previous)
-        if (tangent.lengthSquared() < 0.000001f) tangent.set(0f, 0f, 1f) else tangent.normalize()
-        val side = Vector3f(tangent).cross(Vector3f(0f, 1f, 0f))
-        if (side.lengthSquared() < 0.000001f) side.set(1f, 0f, 0f) else side.normalize()
-        if (branch % 2 == 1) side.negate()
-        val end = Vector3f(origin).fma(1.25f, side).add(0f, 0.38f, 0f)
-        val branchLink = link(slotMaterials[40 + branch], origin, end, 0.24, 0.20)
-        activate(40 + branch, branchLink.copy(
-            rotation = Quaternionf(branchLink.rotation).rotateZ(if (branch % 2 == 0) 0.23f else -0.23f),
-        ))
-    }
-
-    if (route.isNotEmpty()) {
-        val head = visualRoute.last()
-        val tangent = if (visualRoute.size > 1) Vector3f(head).sub(visualRoute[visualRoute.lastIndex - 1]) else Vector3f(0f, 0f, 1f)
-        if (tangent.lengthSquared() < 0.000001f) tangent.set(0f, 0f, 1f) else tangent.normalize()
-        val facing = Quaternionf().rotationTo(Vector3f(0f, 0f, 1f), tangent)
-        activate(44, StaffDisplayPart(slotMaterials[44], Vector3f(head), Vector3f(0.20f, 0.20f, 0.20f), Quaternionf(facing)))
-        val side = Vector3f(tangent).cross(Vector3f(0f, 1f, 0f))
-        if (side.lengthSquared() < 0.000001f) side.set(1f, 0f, 0f) else side.normalize()
-        listOf(-1f, 1f).forEachIndexed { index, sign ->
-            val center = Vector3f(head).fma(sign * 0.10f, side)
-            activate(45 + index, StaffDisplayPart(slotMaterials[45 + index], center,
-                Vector3f(0.16f, 0.14f, 0.18f), Quaternionf(facing).rotateZ(sign * 0.24f)))
-        }
-    }
+    parts[44] = StaffDisplayPart(Material.SEA_LANTERN, Vector3f(previous), Vector3f(.215f * brightness),
+        Quaternionf().rotationZ(.7854f))
     return parts
 }
 
@@ -340,35 +321,45 @@ private fun markDisplayParts(ageTicks: Int, radius: Double, impact: Boolean,
 private fun singularityDisplayParts(ageTicks: Int, durationTicks: Int, radius: Double, impact: Boolean,
     animationAgeTicks: Int, growth: Double): List<StaffDisplayPart> {
     val charge = if (impact) 1.0 else smooth(ageTicks / 8.0)
-    val collapse = if (impact) smooth(ageTicks / 10.0) else 0.0
+    val remaining = if (impact) -ageTicks else durationTicks - ageTicks
+    val collapse = if (impact) smooth(ageTicks / 6.0) else 0.0
     val reach = extent(radius, 8.0, 3.5)
-    val diskRadius = (0.8 + reach * 0.36 * charge) * (1.0 - collapse * 0.90)
-    val spin = animationAgeTicks * 0.085
-    val parts = ArrayList<StaffDisplayPart>(29)
-    // Rotated dark solids form a silhouette; the luminous tilted accretion disk supplies contrast.
+    val diskRadius = .8 + reach * .36 * charge
+    val spin = animationAgeTicks * .085
+    val parts = ArrayList<StaffDisplayPart>(35)
     repeat(7) { i ->
         val a = i * PI * 2 / 7
-        val size = (0.80 + charge * 0.48) * (1.0 - collapse * 0.86)
+        val size = (.80 + charge * .48) * (1.0 - collapse * .995)
         parts += part(if (i == 6) Material.CRYING_OBSIDIAN else Material.BLACK_CONCRETE,
-            cos(a) * 0.09, sin(a) * 0.09, sin(a * 2) * 0.07,
-            size, size * 0.94, size, yaw = a, pitch = 0.38 + i * 0.15, roll = a * 0.5)
+            cos(a) * .09, sin(a) * .09, sin(a * 2) * .07,
+            size, size * .94, size, yaw = a, pitch = .38 + i * .15, roll = a * .5)
     }
+    // Shards sweep in along the tangent before the tilted disk folds into the exposed core.
+    val fold = smooth((5.0 - remaining) / 9.0)
+    val band = (1.0 - fold).coerceAtLeast(.001)
     repeat(16) { i ->
-        val a = i * PI / 8 + spin
-        val x = cos(a) * diskRadius
-        val z = sin(a) * diskRadius
+        val a = i * PI / 8 + spin + fold * 1.62
+        val r = diskRadius * band
+        val z = sin(a) * r
+        val width = (.58 + charge * .36) * band
         parts += part(if (i % 4 == 0) Material.SEA_LANTERN else if (i % 2 == 0) Material.MAGENTA_STAINED_GLASS else Material.PURPLE_STAINED_GLASS,
-            x, z * 0.48, z,
-            (0.58 + charge * 0.36) * (1.0 - collapse * 0.85), 0.18,
-            (0.36 + charge * 0.24) * (1.0 - collapse * 0.85), yaw = -a, pitch = 0.42)
+            cos(a) * r, -.44 * z, z, width * .32, .13 * band, width * .96,
+            yaw = -a, pitch = atan2(.44 * cos(a), 1.0))
     }
     repeat(6) { i ->
-        val a = i * PI / 3 - spin * 0.65
-        val r = diskRadius * (1.28 + 0.14 * (i % 2))
-        val size = (0.24 + charge * 0.16) * (1.0 - collapse * 0.9)
-        parts += part(if (i % 2 == 0) Material.CRYING_OBSIDIAN else Material.AMETHYST_BLOCK,
-            cos(a) * r, sin(a * 2) * 0.84, sin(a) * r,
-            size, size * 1.3, size * 1.7, yaw = a, pitch = a * 0.7, roll = spin)
+        val pull = smooth((12.0 - remaining - i % 3 * .65) / (10.6 - i % 3 * .65))
+        val a = i * PI / 3 - spin * .65 - pull * 1.62
+        val r = diskRadius * (1.28 + .14 * (i % 2)) * (1.0 - pull)
+        val size = (.24 + charge * .16) * (1.0 - smooth((pull - .63) / .37)).coerceAtLeast(.001)
+        val z = sin(a) * r
+        val rock = part(if (i % 2 == 0) Material.CRYING_OBSIDIAN else Material.AMETHYST_BLOCK,
+            cos(a) * r, .84 * sin(a * 2) * (1.0 - pull) + .18 * z, z,
+            size * .61, size * .69, size * (3.52 + pull * 1.12),
+            yaw = -a, pitch = atan2(-.18 * cos(a), 1.0))
+        parts += rock
+        val tip = rock.rotation.transform(Vector3f(0f, 0f, -rock.scale.z * .45f - size.toFloat() * .52f))
+        parts += StaffDisplayPart(Material.PEARLESCENT_FROGLIGHT, tip.add(rock.center),
+            Vector3f(.35f, .38f, 1.05f).mul(size.toFloat()), rock.rotation)
     }
     val fedScale = growth.takeIf(Double::isFinite)?.coerceIn(1.0, staffBlackHoleGrowth(STAFF_BLACK_HOLE_TARGETS))?.toFloat() ?: 1f
     return parts.map { it.copy(center = Vector3f(it.center).mul(fedScale), scale = Vector3f(it.scale).mul(fedScale)) }
@@ -405,7 +396,7 @@ private fun emberDisplayParts(
     meteor: Boolean,
     charge: Double,
 ): List<StaffDisplayPart> {
-    if (!impact && !meteor) return staffEmberBodyParts(charge)
+    if (!impact && !meteor) return staffEmberFlightParts(staffEmberBodyParts(charge), ageTicks)
     val width = extent(radius, 8.0, 0.85)
     val phase = progress(ageTicks, durationTicks)
     val parts = ArrayList<StaffDisplayPart>(if (impact) 48 else 14)
@@ -479,6 +470,43 @@ private fun emberDisplayParts(
             yaw = cos(angle) * 0.16, pitch = sin(angle) * 0.16, roll = angle,
             identity = "wake:$index")
     }
+    return parts
+}
+
+/** The first flight sample preserves the held silhouette. The following two pull the shell aft. */
+internal fun staffEmberFlightParts(body: List<StaffDisplayPart>, age: Int): List<StaffDisplayPart> {
+    if (age <= 1 || body.isEmpty()) return body
+    val fly = smooth((age - 1) / 3.0).toFloat()
+    val size = body.first().scale.x / .72f
+    val heat = (size * fly).toDouble()
+    val parts = ArrayList<StaffDisplayPart>(body.size + 6)
+    body.forEachIndexed { index, part ->
+        val plate = index / 3
+        val layer = index % 3
+        val center = Vector3f(part.center)
+        val scale = Vector3f(part.scale)
+        val rotation = Quaternionf(part.rotation)
+        if (index == 0) scale.z *= 1f + .38f * fly
+        else if (index > 1) {
+            val back = when (plate) { 0 -> 1.68f; 5 -> 1.26f; 6 -> .19f; else -> .74f }
+            val depth = when (layer) { 0 -> .84f; 1 -> 1.06f; else -> 1.27f }
+            if (plate in 1..4) center.mul(1f + .37f * fly)
+            center.z -= size * fly * back * depth
+            scale.z *= 1f + fly * if (layer == 0) .18f else .7f
+            if (layer == 0) rotation.slerp(Quaternionf().rotationZ((plate * PI / 2 + .24).toFloat()), .72f * fly)
+        }
+        parts += part.copy(center = center, scale = scale, rotation = rotation)
+    }
+    repeat(5) { plate ->
+        val index = plate * 3 + 2
+        val from = Vector3f(body[index].center).mul(.69f)
+        val to = Vector3f(parts[index].center).add(0f, 0f, -size * fly * (.54f + .15f * (plate % 2)))
+        parts += link(if (plate == 0) Material.OCHRE_FROGLIGHT else Material.YELLOW_CONCRETE,
+            from, to, .115 * heat, .127 * heat).copy(identity = "ember:seam:$plate")
+    }
+    val tail = Vector3f(0f, 0f, -size * (.6f + 1.79f * fly))
+    parts += link(Material.ORANGE_STAINED_GLASS, Vector3f(), tail, .29 * heat, .25 * heat)
+        .copy(identity = "ember:tail")
     return parts
 }
 

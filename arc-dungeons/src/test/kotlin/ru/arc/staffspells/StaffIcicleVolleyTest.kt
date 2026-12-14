@@ -30,7 +30,7 @@ class StaffIcicleVolleyTest : FreeSpec({
             h.scheduler.tick(55)
 
             h.hits.map { it.uniqueId } shouldBe listOf(next.uniqueId)
-            h.damageScales shouldBe listOf(1.45 to 8.7)
+            h.damageScales shouldBe listOf(1.23 * 1.45 to 6.0 * (1.23 * 1.45))
             shots.size shouldBe 7
             // The oldest shard redirects too; this is not merely a new aim for later launches.
             val firstArrival = h.projectileMoves.last { it.id == shots.first().id }.at
@@ -51,7 +51,7 @@ class StaffIcicleVolleyTest : FreeSpec({
             h.scheduler.tick(60)
 
             h.hits.map { it.uniqueId } shouldBe listOf(first.uniqueId, second.uniqueId, third.uniqueId)
-            h.damageScales shouldBe List(3) { 1.45 to 8.7 }
+            h.damageScales shouldBe List(3) { 1.23 * 1.45 to 6.0 * (1.23 * 1.45) }
             h.visualPlays.count { it.spell == StaffSpell.ICICLE } shouldBe 7
         }
     }
@@ -68,7 +68,7 @@ class StaffIcicleVolleyTest : FreeSpec({
             h.scheduler.tick(60)
 
             h.hits.map { it.uniqueId } shouldBe listOf(first.uniqueId, next.uniqueId)
-            h.damageScales shouldBe List(2) { 1.45 to 8.7 }
+            h.damageScales shouldBe List(2) { 1.23 * 1.45 to 6.0 * (1.23 * 1.45) }
         }
     }
 

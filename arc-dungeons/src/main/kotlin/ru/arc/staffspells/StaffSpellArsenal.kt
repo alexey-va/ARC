@@ -60,6 +60,7 @@ internal class StaffSpellArsenal(
         var requiemRayLimits: List<Double> = emptyList(),
         var tideImpactAge: Int? = null,
         var tideImpactPoint: Location? = null,
+        var tideWall: Quaternionf? = null,
         var tideBurstApplied: Boolean = false,
         var travelPoint: Location? = null,
         var homingTarget: Player? = null,
@@ -69,8 +70,9 @@ internal class StaffSpellArsenal(
         val novaCaptures: MutableList<RootCapture> = mutableListOf(),
         val novaWrapGroups: MutableSet<Int> = mutableSetOf(),
         val novaWrapScenes: MutableSet<UUID?> = mutableSetOf(),
-        var prismScene: UUID? = null,
         var prismTargets: List<LivingEntity> = emptyList(),
+        val prismEnds: MutableList<Vector3f> = mutableListOf(),
+        val prismHits: MutableList<StaffPrismImpact> = mutableListOf(),
 
     )
     private val tasks = LifecycleTaskScope()
@@ -159,11 +161,15 @@ internal class StaffSpellArsenal(
         if (spell == StaffSpell.REQUIEM) a.requiemRayLimits = requiemRayLimits(a)
         admit(a)
         when (spell) {
-            StaffSpell.LUNAR, StaffSpell.PRISM -> scene(a, a.point, a.duration)
+            StaffSpell.LUNAR -> scene(a, a.point, a.duration)
+            StaffSpell.PRISM -> if (input.secondary) scene(a, a.origin, 10) else scene(a, a.point, a.duration)
             StaffSpell.GALE -> scene(a, a.point, a.duration, controllerDriven = true)
-            StaffSpell.REQUIEM -> scene(a, a.point, a.duration)
+            StaffSpell.REQUIEM -> {
+                val id = scene(a, a.point, a.duration)
+                if (input.secondary) effects.requiemWaves(id, requiemRadius(true), a.requiemRayLimits)
+            }
             StaffSpell.TIDE -> scene(a, a.origin, a.duration, a.travelEnd, controllerDriven = true)
-            StaffSpell.OSSUARY -> if (input.secondary) ossuaryScene(a, a.point, a.duration, 0)
+            StaffSpell.OSSUARY -> if (input.secondary) ossuaryScene(a, a.point, a.duration, 0, player.location)
             else -> Unit
         }
         frame(a, player)
@@ -409,6 +415,13 @@ internal class StaffSpellArsenal(
         }
 
         if (step.blocked || a.age >= STAFF_TIDE_PRIMARY_ARRIVAL_TICK) {
+            if (step.blocked) {
+                // rayEnd stops .04 blocks before the surface. Recover just its normal for the splash.
+                val face = staffBlockHit(at, a.forward, .1, ignoreVegetation = true).hit?.hitBlockFace
+                if (face != null && face.modY == 0 && (face.modX != 0 || face.modZ != 0)) {
+                    a.tideWall = Quaternionf().rotationY(kotlin.math.atan2(face.modX.toDouble(), face.modZ.toDouble()).toFloat())
+                }
+            }
             beginTideImpact(a, player, at)
             return
         }
@@ -462,6 +475,7 @@ internal class StaffSpellArsenal(
         a.scenes.firstOrNull()?.let { id ->
             effects.move(id, at)
             effects.synchronize(id, a.age.coerceAtLeast(0))
+            a.tideWall?.let { effects.tideWall(id, it) }
             effects.impact(id, at, radius, STAFF_TIDE_PRIMARY_IMPACT_TICKS)
         }
         particles(a, at, 0, STAFF_TIDE_PRIMARY_IMPACT_TICKS, radius = radius, impact = true)
@@ -500,12 +514,14 @@ internal class StaffSpellArsenal(
         }
     }
 
-    private fun ossuaryScene(a: Attack, at: Location, duration: Int, index: Int) {
+    private fun ossuaryScene(a: Attack, at: Location, duration: Int, index: Int, launch: Location = at) {
         val shape = staffOssuaryShape(a.cast.attackId, index)
-        val rotation = Quaternionf().rotationTo(Vector3f(0f, 0f, 1f),
-            Vector3f(a.forward.x.toFloat(), a.forward.y.toFloat(), a.forward.z.toFloat()))
+        val distance = hypot(at.x - launch.x, at.z - launch.z)
+        val elevation = launch.y - at.y
+        val rotation = staffYawOnlyOrientation(Vector3f(a.forward.x.toFloat(), 0f, a.forward.z.toFloat()))
         a.scenes += effects.custom(a.casterId, a.spell, at, duration) { age ->
-            staffOssuaryRibParts(age, duration, a.radius, a.input.secondary, a.cast.visualCharge, shape).map { part ->
+            staffOssuaryRibParts(age, duration, a.radius, a.input.secondary, a.cast.visualCharge, shape,
+                distance, elevation).map { part ->
                 part.copy(center = rotation.transform(Vector3f(part.center)), rotation = Quaternionf(rotation).mul(part.rotation))
             }
         }
@@ -539,8 +555,7 @@ internal class StaffSpellArsenal(
                 from.distance(requestedEnd))
             targeting.lineTargets(player, from, end, .55, a.cast).forEach { target ->
                 if (visible(frontOrigin, target))
-                    hit(a, player, target, from, if (secondary)
-                        1.35 / STAFF_REQUIEM_SECONDARY_CLANG_TICKS.size else 1.0 / STAFF_REQUIEM_PRIMARY_CLANG_TICKS.size)
+                    hit(a, player, target, from, staffRequiemWeight(secondary, pulse.index))
             }
         }
     }
@@ -568,7 +583,6 @@ internal class StaffSpellArsenal(
 
     private fun prism(a: Attack, player: Player) {
         if (a.input.secondary) { prismRefraction(a, player); return }
-        particles(a, a.point, a.age, a.duration)
         val emitter = a.point.clone().add(0.0, 2.6, 0.0)
         if (a.age == 10) {
             a.prismTargets = targeting.nearby(player, emitter, 12.0, a.cast)
@@ -589,22 +603,30 @@ internal class StaffSpellArsenal(
             }
         }
         val front = ((a.age - 10) / 6.0).coerceIn(0.0, 1.0)
+        a.prismEnds.clear()
         a.rays.forEach { (from, to) ->
             if (!current(a, player)) return
             val ray = to.toVector().subtract(from.toVector())
             if (front <= 0.0 || ray.lengthSquared() < .01) return@forEach
             val end = targeting.rayEnd(from, ray, ray.length() * front)
-            val visibleFront = from.distance(end) / ray.length()
-            visuals.withOwner(a.casterId) { visuals.particles(from,
-                staffPrismBeam(ray, visibleFront, a.cast.visualCharge, a.age)) }
+            a.prismEnds += localPoint(a.point, end)
+            if (a.age == 12) visuals.withOwner(a.casterId) {
+                visuals.particles(from, staffPrismBeam(ray, from.distance(end) / ray.length(), a.cast.visualCharge, a.age))
+            }
             targeting.lineTargets(player, from, end, .55, a.cast).forEach {
                 hit(a, player, it, from, PRISM_PRIMARY_DAMAGE_SCALE)
+            }
+        }
+        if (a.age == 12 && current(a, player)) {
+            val yaw = kotlin.math.atan2(a.forward.x, a.forward.z).toFloat()
+            a.scenes += effects.custom(a.casterId, a.spell, a.point, 16) { age ->
+                staffPrismRayParts(age + 12, yaw, a.prismEnds)
             }
         }
     }
 
     private fun prismRefraction(a: Attack, player: Player) {
-        if (a.age < 10) { particles(a, a.point, a.age, a.duration); return }
+        if (a.age < 10) return
         if (a.age == 10) {
             val emitter = a.origin.clone().add(0.0, 1.65, 0.0)
             val right = Vector(a.forward.z, 0.0, -a.forward.x)
@@ -630,10 +652,9 @@ internal class StaffSpellArsenal(
             if (points.size == 2) points += targeting.rayEnd(first, a.forward, 8.0)
             a.rays = points.zipWithNext().filter { (from, to) -> from.distanceSquared(to) > .01 }
             if (!current(a, player) || a.rays.isEmpty()) return
-            a.prismScene = effects.custom(a.casterId, a.spell, a.origin, a.duration - 10) { age ->
+            a.scenes += effects.custom(a.casterId, a.spell, a.origin, a.duration - 10) { age ->
                 prismRefractionFrame(a, age)
             }
-            a.scenes += a.prismScene
             sound(a, first, true)
         }
         if (a.rays.isEmpty() || a.age > 32) return
@@ -645,8 +666,8 @@ internal class StaffSpellArsenal(
             if (from.distanceSquared(end) + .001 < from.distanceSquared(to)) {
                 if (from.distanceSquared(end) > .01) connected += from to end
                 // Once cover severs the route, later mirrors cannot carry detached damage or light.
+                // The live geometry closure reads the shortened route on its next frame.
                 a.rays = connected
-                effects.updateCustom(a.prismScene, a.origin, prismRefractionFrame(a, a.age - 10))
                 break
             }
             connected += segment
@@ -654,19 +675,17 @@ internal class StaffSpellArsenal(
         val total = a.rays.sumOf { (from, to) -> from.distance(to) }
         val travel = total * ((a.age - 10) / 14.0).coerceIn(0.0, 1.0)
         var passed = 0.0
-        a.rays.forEach { (from, to) ->
+        a.rays.forEachIndexed { index, (from, to) ->
             val ray = to.toVector().subtract(from.toVector())
             val length = ray.length()
             val front = ((travel - passed) / length).coerceIn(0.0, 1.0)
             passed += length
-            if (front <= 0.0 || !current(a, player)) return@forEach
-            // Bound the whole route's particle budget; displays carry its continuous beam.
-            val samples = staffPrismBeam(ray, front, a.cast.visualCharge, a.age)
-            visuals.withOwner(a.casterId) { visuals.particles(from, samples.filterIndexed { index, _ -> index % 4 == 0 }) }
+            if (front <= 0.0 || !current(a, player)) return@forEachIndexed
             val requested = from.clone().add(ray.clone().multiply(front))
             val end = targeting.rayEnd(from, ray, from.distance(requested))
             targeting.lineTargets(player, from, end, .70, a.cast).forEach { target ->
-                hit(a, player, target, from, PRISM_SECONDARY_DAMAGE_SCALE)
+                if (hit(a, player, target, from, PRISM_SECONDARY_DAMAGE_SCALE))
+                    a.prismHits += StaffPrismImpact(localPoint(a.origin, center(target)), a.age - 10, index)
             }
         }
     }
@@ -674,7 +693,7 @@ internal class StaffSpellArsenal(
     private fun prismRefractionFrame(a: Attack, age: Int): List<StaffDisplayPart> {
         val points = a.rays.firstOrNull()?.let { listOf(it.first) + a.rays.map { ray -> ray.second } }
             ?: return emptyList()
-        return staffPrismRefractionParts(age, a.duration - 10, points.map { localPoint(a.origin, it) })
+        return staffPrismRefractionParts(age, a.duration - 10, points.map { localPoint(a.origin, it) }, a.prismHits)
     }
 
     private fun along(a: Attack, progress: Double): Location {
@@ -820,13 +839,15 @@ internal class StaffSpellArsenal(
         if (a !in attacks) return
         val right = Vector(a.forward.z, 0.0, -a.forward.x)
         val reach = if (a.spell == StaffSpell.NOVA && !secondary) a.travelEnd.distance(a.origin) else radius
-        val authored = staffArsenalParticles(a.spell, age, duration, radius, secondary, a.cast.visualCharge,
+        val authored = if (a.tideWall != null)
+            staffTideGaleParticleSamples(a.spell, age, duration, radius, secondary, a.cast.visualCharge, impact, wall = true)
+        else staffArsenalParticles(a.spell, age, duration, radius, secondary, a.cast.visualCharge,
             reach, impact, a.requiemRayLimits)
         val limit = if (!secondary && a.spell == StaffSpell.OSSUARY)
             240 / a.nodes.size.coerceAtLeast(1) else 160
         val admitted = if (authored.size <= limit) authored else
             List(limit) { index -> authored[index * (authored.size - 1) / (limit - 1)] }
-        val airRotation = if (a.spell == StaffSpell.GALE && secondary || a.spell == StaffSpell.TIDE && !secondary)
+        val airRotation = a.tideWall ?: if (a.spell == StaffSpell.GALE && secondary || a.spell == StaffSpell.TIDE && !secondary)
             Quaternionf().rotationTo(Vector3f(0f, 0f, 1f), Vector3f(a.forward.x.toFloat(),
                 a.forward.y.toFloat(), a.forward.z.toFloat())) else null
         val samples = admitted.map { sample ->
@@ -856,13 +877,30 @@ internal class StaffSpellArsenal(
             !damage.eligible(player, target, a.cast) || center(target).distanceSquared(player.eyeLocation) > settings.range * settings.range ||
             !visible(player.eyeLocation, target) ||
             !visible(from, target)) return false
+        val scale = damageMultiplier * when {
+            a.spell == StaffSpell.PRISM -> staffSplashScale(a.attempted.size, a.cast.duelAuthorization != null)
+            a.spell == StaffSpell.OSSUARY && a.attempted.size >= 3 && a.cast.duelAuthorization == null -> .75
+            else -> 1.0
+        }
         a.attempted += target.uniqueId
-        return damage.hit(player, target, a.cast, a.tuning.power * damageMultiplier,
-            a.tuning.vanillaDamage * damageMultiplier)
+        return damage.hit(player, target, a.cast, a.tuning.power * scale, a.tuning.vanillaDamage * scale)
     }
 
     private fun sound(a: Attack, at: Location, impact: Boolean) {
         if (a !in attacks) return
+        if (a.spell == StaffSpell.REQUIEM && a.input.secondary) {
+            val pitch = when (a.requiemPulseIndex) {
+                1 -> .89f
+                2 -> .79f
+                3 -> 1.06f
+                else -> .67f
+            }
+            visuals.withOwner(a.casterId) {
+                visuals.cue(at, Sound.BLOCK_NOTE_BLOCK_DIDGERIDOO, if (impact) .64f else .31f, pitch)
+                if (impact) visuals.cue(at, Sound.BLOCK_NOTE_BLOCK_FLUTE, .48f, pitch * 1.5f)
+            }
+            return
+        }
         val sound = when (a.spell) {
             StaffSpell.GALE -> if (!impact) Sound.ENTITY_BREEZE_CHARGE
                 else Sound.ENTITY_BREEZE_WIND_BURST

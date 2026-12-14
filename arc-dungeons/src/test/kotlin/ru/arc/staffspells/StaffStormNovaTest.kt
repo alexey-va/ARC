@@ -36,7 +36,7 @@ class StaffStormNovaTest : FreeSpec({
             h.hits.map { it.uniqueId }.toSet() shouldBe setOf(rear.uniqueId, side.uniqueId)
             h.hits.size shouldBe 2
             (covered in h.hits) shouldBe false
-            h.damageScales.all { it.first == 0.75 && it.second == 4.5 } shouldBe true
+            h.damageScales.all { it.first == 1.2 * .75 && it.second == 6.0 * 1.2 * .75 } shouldBe true
             h.projectileMoves shouldBe emptyList()
 
             h.scheduler.tick(4)

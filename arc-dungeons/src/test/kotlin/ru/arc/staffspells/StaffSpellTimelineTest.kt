@@ -21,8 +21,17 @@ class StaffSpellTimelineTest : FreeSpec({
         visibleIndexes(muzzle) shouldBe listOf(44, 45, 46)
         firstStep.size shouldBe 47
         visibleIndexes(firstStep) shouldBe listOf(0, 44, 45, 46)
-        visibleIndexes(firstBend).size shouldBe 5
-        visibleIndexes(secondBend) shouldBe listOf(0, 1, 2, 3, 40, 44, 45, 46)
+        visibleIndexes(firstBend) shouldBe listOf(0, 1, 40, 41, 42, 43, 44, 45, 46)
+        visibleIndexes(secondBend) shouldBe listOf(0, 1, 2, 3, 40, 41, 42, 43, 44, 45, 46)
+        val tip = firstBend[45].let { it.rotation.transform(Vector3f(0f, 0f, it.scale.z / 2f)).add(it.center) }
+        (tip.distance(route(3).last()) < 1e-5f) shouldBe true
+        val contact = staffLightningTrailParts(route(3), fade = .75)
+        val fading = staffLightningTrailParts(route(3), fade = .25)
+        contact.size shouldBe firstBend.size
+        contact.subList(31, 40).all { it.visible } shouldBe true
+        fading.subList(31, 40).none { it.visible } shouldBe true
+        val far = staffLightningTrailParts(route(41), fade = .75)
+        far.map { it.center } shouldBe full.map { it.center }
         full.size shouldBe 47
         visibleIndexes(full).size shouldBe 47
         full.map { it.material } shouldBe muzzle.map { it.material }
@@ -95,10 +104,10 @@ class StaffSpellTimelineTest : FreeSpec({
             hypot(it.center.x.toDouble(), it.center.z.toDouble())
         }
 
-        val full = mark(age = 0, animationAge = 24)
-        val sameCharge = staffDisplayParts(StaffSpell.MARK, 8, 40, 0.0, 4.5,
-            impact = false, secondary = true, animationAgeTicks = 24)
-        full.size shouldBe 29
+        val full = mark(age = 0, animationAge = STAFF_BLACK_HOLE_TICKS)
+        val sameCharge = staffDisplayParts(StaffSpell.MARK, STAFF_BLACK_HOLE_TICKS, STAFF_BLACK_HOLE_TICKS,
+            0.0, 4.5, impact = false, secondary = true)
+        full.size shouldBe 35
         full.zip(sameCharge).forEach { (impactPart, chargePart) ->
             impactPart.center shouldBe chargePart.center
             impactPart.scale shouldBe chargePart.scale
@@ -137,7 +146,9 @@ class StaffSpellTimelineTest : FreeSpec({
         fun tips(age: Int) = field(age, true).filter { it.identity?.endsWith(":hook:1") == true }
         // Eight ticks of perimeter warning precede the inward close and contact at tick fourteen.
         tips(8).all { hypot(it.center.x.toDouble(), it.center.z.toDouble()) > radius * .5 } shouldBe true
-        tips(14).all { hypot(it.center.x.toDouble(), it.center.z.toDouble()) < radius * .25 } shouldBe true
+        val closed = tips(14)
+        closed.all { hypot(it.center.x.toDouble(), it.center.z.toDouble()) in .45..1.85 } shouldBe true
+        (closed.maxOf { it.center.y } - closed.minOf { it.center.y } > .95f) shouldBe true
         fun pollen(age: Int) = staffArsenalParticles(StaffSpell.NOVA, age, 90, radius, true, 1.0)
         listOf(2, 8, 14).forEach { age -> pollen(age).size shouldBe 8 }
         pollen(1) shouldBe emptyList()

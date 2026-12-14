@@ -36,7 +36,16 @@ class StaffProjectileHomingTest : FreeSpec({
 
                 h.hits.map { it.uniqueId } shouldBe listOf(target.uniqueId)
                 caster.eyeLocation.direction shouldBe aim
-                val expected = if (spell == StaffSpell.GRAVITY) 1.35 to 6.0 * 1.35 else 1.45 to 8.7
+                val power = when (spell) {
+                    StaffSpell.GRAVITY -> 1.2 // A player never takes the boulder's full PvE burst.
+                    StaffSpell.CHAIN -> .9 * 1.45
+                    StaffSpell.EMBER -> .79 * 1.45
+                    StaffSpell.ICICLE -> 1.23 * 1.45
+                    StaffSpell.TIDE -> .96 * 1.45
+                    StaffSpell.GALE -> 1.20 * 1.45
+                    else -> error("Unmodelled homing spell $spell")
+                }
+                val expected = power to 6.0 * power
                 h.damageScales shouldBe listOf(expected)
                 target.health shouldBe 20.0 - expected.second
             }

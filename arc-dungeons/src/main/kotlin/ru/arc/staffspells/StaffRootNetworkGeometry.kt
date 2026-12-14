@@ -102,7 +102,11 @@ private fun rootGrowth(path: StaffRootBranch, distance: Double, fade: Double, pr
         } else if (length < .001) if (distance >= passed) 1.0 else 0.0
             else ((distance - passed) / length).coerceIn(0.0, 1.0)
         val end = Vector3f(from).lerp(to, grow.toFloat())
-        val width = (.42 - .18 * passed / total) * path.width * fade * grow
+        val taper = if (radialFront != null) {
+            val along = ((startRadius + endRadius) * .5 - 1.0) / (STAFF_NOVA_FAN_REACH - 1.0)
+            1.0 - .53 * along.coerceIn(0.0, 1.0)
+        } else .80
+        val width = (.42 - .18 * passed / total) * path.width * fade * grow * taper
         val part = rootLink("$prefix:${path.key}:$joint", from, end, width,
             if (joint % 3 == 1) Material.MOSS_BLOCK else Material.DARK_OAK_WOOD)
         if (grow > 0) {
@@ -115,7 +119,11 @@ private fun rootGrowth(path: StaffRootBranch, distance: Double, fade: Double, pr
         part
     }
     // Burrow the old tail on very jagged terrain; two pooled scenes still fit the 96-part field budget.
-    val segments = if (path.parentKey == null) 8 else 4
+    val segments = when {
+        path.parentKey != null -> 4
+        radialFront != null -> 8
+        else -> 6 // Leave four slots per claw for its curling crown.
+    }
     val start = (active - segments + 1).coerceAtLeast(0)
     return RootGrowth(body.drop(start).take(segments), tip, heading)
 }
@@ -135,8 +143,11 @@ internal fun staffNovaFanParts(age: Int, duration: Int, reach: Double,
         val lift = rootSmooth(grown / 2.0) * fade
         val fork = Vector3f(root.tip).add(root.heading.x * .30f, (.68 * lift).toFloat(), root.heading.z * .30f)
         val hook = Vector3f(fork).add(root.heading.x * .38f, (-.24 * lift).toFloat(), root.heading.z * .38f)
+        val glint = Vector3f(root.tip).add(0f, .12f, 0f)
+        val streak = Vector3f(glint).fma((-1.48 * lift).toFloat(), root.heading)
         root.body + rootLink("root:fan:${path.key}:hook:0", root.tip, fork, .23 * lift, Material.MOSS_BLOCK) +
-            rootLink("root:fan:${path.key}:hook:1", fork, hook, .13 * lift, Material.FLOWERING_AZALEA_LEAVES)
+            rootLink("root:fan:${path.key}:hook:1", fork, hook, .13 * lift, Material.FLOWERING_AZALEA_LEAVES) +
+            rootLink("root:fan:${path.key}:glint", streak, glint, .103 * lift, Material.VERDANT_FROGLIGHT)
     }
 }
 
@@ -152,11 +163,30 @@ internal fun staffNovaSnareParts(age: Int, duration: Int, paths: List<StaffRootB
         val length = path.points.zipWithNext().sumOf { (a, b) -> hypot((b.x - a.x).toDouble(), (b.z - a.z).toDouble()) }
         val root = rootGrowth(path, length * progress, fade, "root:snare")
         if (path.parentKey != null) return@flatMap root.body
-        val lift = (.18 * prepare + .75 * close) * fade
-        val fork = Vector3f(root.tip).add(root.heading.x * .18f, lift.toFloat(), root.heading.z * .18f)
-        val hook = Vector3f(fork).add(root.heading.x * .50f, (-.35 * lift).toFloat(), root.heading.z * .50f)
-        root.body + rootLink("root:snare:${path.key}:hook:0", root.tip, fork, .24 * prepare * fade, Material.MOSS_BLOCK) +
-            rootLink("root:snare:${path.key}:hook:1", fork, hook, .14 * prepare * fade, Material.FLOWERING_AZALEA_LEAVES)
+        val tall = path.key.removePrefix("claw-").toIntOrNull()?.rem(2) == 0
+        val grow = if (tall) rootSmooth((age - 3.0) / 7.0) else rootSmooth((age - 7.0) / 6.0)
+        val curl = if (tall) rootSmooth((age - 8.0) / 5.0) else rootSmooth((age - 11.0) / 3.0)
+        val size = grow * fade
+        // Grow from a sampled ground joint, even when the real path was cut short on a ledge.
+        val outside = path.points.first()
+        val r = hypot(outside.x.toDouble(), outside.z.toDouble()).coerceAtLeast(.001)
+        val inner = minOf(r, if (tall) 1.58 else 1.27)
+        val planted = staffRootNearestPoint(path, Vector3f(outside).mul((inner / r).toFloat())) ?: root.tip
+        val base = Vector3f(root.tip).lerp(planted, close.toFloat())
+        val angle = kotlin.math.atan2(outside.z.toDouble(), outside.x.toDouble())
+        val height = (if (tall) 2.58 else 1.18) * size
+        fun point(dr: Double, turn: Double, y: Double) = Vector3f(base).add(
+            (cos(angle) * dr - sin(angle) * turn).toFloat(), y.toFloat(),
+            (sin(angle) * dr + cos(angle) * turn).toFloat())
+        val knee = point(.12, .12, height * .42)
+        val shoulder = point(.12 - .24 * curl, .25, height * .81)
+        val hook = point(.45 - 1.22 * curl, .38, height * (1.12 - .19 * curl))
+        val leaf = point(.49 - .25 * curl, .43, height * .94)
+        val prefix = "root:snare:${path.key}:hook"
+        root.body + rootLink("$prefix:0", base, knee, .27 * size, Material.DARK_OAK_WOOD) +
+            rootLink("$prefix:2", knee, shoulder, .19 * size, Material.MOSS_BLOCK) +
+            rootLink("$prefix:1", shoulder, hook, .115 * size, Material.LIME_CONCRETE) +
+            rootLink("$prefix:leaf", shoulder, leaf, .17 * size, Material.FLOWERING_AZALEA_LEAVES)
     }
 }
 
@@ -187,9 +217,30 @@ internal fun staffNovaWrapParts(age: Int, duration: Int, targets: List<StaffRoot
                     (.10 + t * target.height * .82 * grow).toFloat(), (sin(angle) * r).toFloat())
             }
             (0 until 3).map { joint ->
-                rootLink("root:wrap:${target.key}:$vine:$joint", point(joint / 3.0), point((joint + 1) / 3.0),
-                    (.27 - joint * .045) * grow * fade,
-                    when (joint) { 0 -> Material.DARK_OAK_WOOD; 1 -> Material.MOSS_BLOCK; else -> Material.FLOWERING_AZALEA_LEAVES })
+                val bend = rootSmooth((localAge - (duration - 6) - (2 - joint) * 1.5) / 3.0)
+                val part = rootLink("root:wrap:${target.key}:$vine:$joint", point(joint / 3.0), point((joint + 1) / 3.0),
+                    (.23 - joint * .035) * grow * fade,
+                    when {
+                        localAge in (joint * 2)..(joint * 2 + 1) -> Material.VERDANT_FROGLIGHT
+                        joint == 0 -> Material.DARK_OAK_WOOD
+                        joint == 1 -> Material.MOSS_BLOCK
+                        else -> Material.FLOWERING_AZALEA_LEAVES
+                    })
+                if (bend > 0) {
+                    val leaf = joint == 2
+                    val drop = if (leaf) ((localAge - (duration - 6)) / 4.0).coerceIn(0.0, 1.0) else bend
+                    val angle = (1.56 * bend).toFloat()
+                    part.center.sub(target.feet).rotateY(angle).mul((1 + .66 * bend).toFloat())
+                    part.center.y = (part.center.y * (1 - drop * drop) + .07 * drop).toFloat()
+                    part.center.add(target.feet)
+                    part.rotation.rotateLocalY(angle)
+                    if (leaf) {
+                        part.rotation.slerp(Quaternionf().rotationY((vine * PI + 3.9 * drop).toFloat())
+                            .rotateZ((.65 * (1 - drop)).toFloat()), bend.toFloat())
+                        part.scale.lerp(Vector3f(.42f, .065f, .26f), bend.toFloat())
+                    } else part.scale.z *= (1 - .95 * bend).toFloat()
+                }
+                part
             }
         }
     }
