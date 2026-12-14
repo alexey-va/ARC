@@ -13,7 +13,6 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption.READ
-import java.nio.file.attribute.BasicFileAttributes
 
 private const val SAMPLE_RATE = 48_000
 private const val FRAME_SAMPLES = 960
@@ -21,7 +20,7 @@ private const val SAMPLE_BYTES = Short.SIZE_BYTES
 private const val WAV_SUFFIX = ".wav"
 private val TRACK_ID = Regex("[A-Za-z0-9_-]{1,64}")
 
-/** Local WAV catalog under the trusted plugin data folder. All I/O belongs on the radio worker. */
+/** Local or shared WAV catalog. All I/O belongs on the radio worker. */
 internal class RadioTracks(private val directory: Path) {
     fun ids(): List<String> = scanDirectory { entries ->
         entries.mapNotNull { path ->
@@ -48,10 +47,7 @@ internal class RadioTracks(private val directory: Path) {
     }
 
     private fun <T> scanDirectory(scan: (DirectoryStream<Path>) -> T): T? = try {
-        if (!Files.readAttributes(directory, BasicFileAttributes::class.java, NOFOLLOW_LINKS).isDirectory) {
-            throw IOException("Radio track directory must be a real directory: $directory")
-        }
-        Files.newDirectoryStream(directory).use(scan)
+        radioCatalogDirectory(directory)?.let { Files.newDirectoryStream(it).use(scan) }
     } catch (_: NoSuchFileException) {
         null
     } catch (failure: DirectoryIteratorException) {

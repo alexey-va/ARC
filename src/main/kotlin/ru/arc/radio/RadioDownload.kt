@@ -8,6 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.ResponseBody
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -30,7 +31,7 @@ import javax.net.SocketFactory
 
 internal class RadioImportException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
-/** Worker-only download into an existing temporary file owned by the caller. */
+/** Shared HTTPS policy for downloaded tracks and live radio. Only URL syntax is checked on Paper. */
 internal object RadioDownload {
     private const val MAX_URL_LENGTH = 8_192
     private const val MAX_BYTES = 32L * 1024 * 1024
@@ -38,62 +39,85 @@ internal object RadioDownload {
     private const val TIMEOUT_MESSAGE = "Истекло время загрузки файла."
     private const val SIZE_MESSAGE = "Файл по ссылке превышает лимит 32 МиБ."
     private val domain = Regex("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\\.?")
-    private val client = OkHttpClient.Builder()
-        .proxy(Proxy.NO_PROXY)
-        .socketFactory(DirectSockets)
-        .dns(publicDns(Dns.SYSTEM))
-        .protocols(listOf(Protocol.HTTP_1_1))
-        .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
-        .followRedirects(false)
-        .retryOnConnectionFailure(false)
-        .connectTimeout(5, SECONDS)
-        .readTimeout(5, SECONDS)
-        .addNetworkInterceptor { chain ->
-            val response = chain.proceed(chain.request())
-            // OkHttp 5.4 may still retry a 503 with Retry-After: 0.
-            if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build() else response
-        }
-        .build()
+    internal val client: Call.Factory by lazy {
+        OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .socketFactory(DirectSockets)
+            .dns(publicDns(Dns.SYSTEM))
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+            .followRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(5, SECONDS)
+            .readTimeout(5, SECONDS)
+            .addNetworkInterceptor { chain ->
+                val response = chain.proceed(chain.request())
+                // OkHttp 5.4 may still retry a 503 with Retry-After: 0.
+                if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build() else response
+            }
+            .build()
+    }
+
+    fun validateUrl(value: String) {
+        resolveUrl(value)
+    }
 
     fun download(url: String, target: Path) = download(url, target, client)
 
     internal fun download(url: String, target: Path, calls: Call.Factory) {
-        val deadline = System.nanoTime() + SECONDS.toNanos(30)
-        var current = resolveUrl(url)
         try {
-            repeat(MAX_REDIRECTS + 1) { redirects ->
-                if (deadline - System.nanoTime() <= 0) throw RadioImportException(TIMEOUT_MESSAGE)
-                val request = Request.Builder().url(current)
-                    .header("Connection", "close") // Ensure the next hop goes through DNS validation again.
-                    .header("Accept-Encoding", "identity")
-                    .build()
-                val call = calls.newCall(request)
-                call.timeout().deadlineNanoTime(deadline)
-                call.execute().use { response ->
-                    when (response.code) {
-                        300, 301, 302, 303, 307, 308 -> {
-                            if (redirects == MAX_REDIRECTS) throw RadioImportException("Слишком много перенаправлений.")
-                            val location = response.headers("Location").singleOrNull()
-                                ?: throw RadioImportException("Сервер вернул некорректное перенаправление.")
-                            current = resolveUrl(location, current)
-                        }
-                        200 -> {
-                            if (response.headers("Content-Encoding").any { !it.equals("identity", ignoreCase = true) }) {
-                                throw RadioImportException("Сервер передал файл с неподдерживаемым HTTP-сжатием.")
-                            }
-                            save(response.body, target)
-                            return
-                        }
-                        else -> throw RadioImportException("Удалённый сервер вернул HTTP ${response.code}.")
-                    }
-                }
-            }
+            receive(url, calls) { save(it.body, target) }
         } catch (failure: RadioImportException) {
             throw failure
+        } catch (_: UnknownHostException) {
+            throw RadioImportException("Не удалось найти домен из ссылки.")
         } catch (_: InterruptedIOException) {
             throw RadioImportException(TIMEOUT_MESSAGE)
         } catch (_: IOException) {
             throw RadioImportException("Не удалось скачать файл по ссылке.")
+        }
+    }
+
+    /** Live calls have a progress watchdog instead of a wall-clock limit on the whole song. */
+    internal fun receive(
+        url: String,
+        calls: Call.Factory,
+        onLiveCall: ((Call) -> Unit)? = null,
+        consume: (Response) -> Unit,
+    ) {
+        val deadline = System.nanoTime() + SECONDS.toNanos(30)
+        var current = resolveUrl(url)
+        repeat(MAX_REDIRECTS + 1) { redirects ->
+            if (onLiveCall == null && deadline - System.nanoTime() <= 0) throw RadioImportException(TIMEOUT_MESSAGE)
+            val request = Request.Builder().url(current)
+                .header("Connection", "close") // Ensure the next hop goes through DNS validation again.
+                .header("Accept-Encoding", "identity")
+            if (onLiveCall != null) request.header("Icy-MetaData", "1")
+            val call = calls.newCall(request.build())
+            if (onLiveCall == null) call.timeout().deadlineNanoTime(deadline) else onLiveCall(call)
+            call.execute().use { response ->
+                when (response.code) {
+                    300, 301, 302, 303, 307, 308 -> {
+                        if (redirects == MAX_REDIRECTS) throw RadioImportException("Слишком много перенаправлений.")
+                        val location = response.headers("Location").singleOrNull()
+                            ?: throw RadioImportException("Сервер вернул некорректное перенаправление.")
+                        current = resolveUrl(location, current)
+                    }
+                    200 -> {
+                        if (response.headers("Content-Encoding").any { !it.equals("identity", ignoreCase = true) }) {
+                            throw RadioImportException("Сервер использует неподдерживаемое HTTP-сжатие.")
+                        }
+                        consume(response)
+                        return
+                    }
+                    else -> {
+                        val code = response.code
+                        val message = "Удалённый сервер вернул HTTP $code."
+                        if (onLiveCall != null && (code == 408 || code == 429 || code in 500..599)) throw IOException(message)
+                        throw RadioImportException(message)
+                    }
+                }
+            }
         }
     }
 
@@ -112,7 +136,7 @@ internal object RadioDownload {
             throw RadioImportException("Ссылка должна использовать HTTPS на порту 443.")
         }
         if (uri.rawAuthority?.contains('@') == true || url.encodedUsername.isNotEmpty() || url.encodedPassword.isNotEmpty()) {
-            throw RadioImportException("Ссылка не должна содержать имя пользователя или пароль.")
+            throw RadioImportException("Уберите логин и пароль из ссылки.")
         }
         // Require a fully qualified name. The final label starts with a letter, excluding IPv4 literal variants.
         if (url.host.removeSuffix(".").length > 253 || !domain.matches(url.host)) {
@@ -125,10 +149,12 @@ internal object RadioDownload {
         val addresses = try {
             resolver.lookup(host.removeSuffix(".") + ".") // Absolute name, with no system search suffixes.
         } catch (_: UnknownHostException) {
-            throw RadioImportException("Не удалось найти домен из ссылки.")
+            // The same domain can resolve again during a station outage.
+            throw UnknownHostException("Не удалось найти домен из ссылки.")
         }
-        if (addresses.isEmpty() || addresses.any { !isPublicAddress(it) }) {
-            throw RadioImportException("Домен из ссылки ведёт на непубличный сетевой адрес.")
+        if (addresses.isEmpty()) throw UnknownHostException("Не удалось найти домен из ссылки.")
+        if (addresses.any { !isPublicAddress(it) }) {
+            throw RadioImportException("Нужен публичный адрес станции или файла.")
         }
         // OkHttp uses the resolved address directly for the socket, and the original host for TLS.
         listOf(addresses.first())
@@ -192,7 +218,7 @@ internal object RadioDownload {
         }
     }
 
-    private fun invalidLink() = RadioImportException("Укажите прямую HTTPS-ссылку на файл.")
+    private fun invalidLink() = RadioImportException("Укажите прямую HTTPS-ссылку.")
 
     private object DirectSockets : SocketFactory() {
         // The JDK default Socket() can still consult the JVM SOCKS proxy selector.

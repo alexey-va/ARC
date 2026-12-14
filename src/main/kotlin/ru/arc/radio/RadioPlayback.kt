@@ -15,6 +15,7 @@ import java.util.logging.Level
 
 private const val FRAME_NANOS = 20_000_000L
 private const val MAX_DENIED_BATCHES = 5
+private const val LIVE_TRACK = "live-radio"
 
 /** Paper owns audience reconciliation. Two bounded audio lanes own file reads, encoding and delivery. */
 internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVoice) : Listener {
@@ -22,7 +23,8 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     private val trackDirectory = plugin.dataPath.resolve("radio-tracks")
     private val tracks = RadioTracks(trackDirectory)
     private val libraryImport = RadioLibraryImport(trackDirectory)
-    private val importWorker = BoundedAsyncExecutor("arc-radio-import", capacity = 1)
+    private val favorites = RadioStations(trackDirectory)
+    private val importWorker = BoundedAsyncExecutor("arc-radio-import", capacity = 4)
     private val worker = BoundedAsyncExecutor("arc-radio", threads = 2, capacity = 2)
     private val closed = AtomicBoolean(false)
     private val mute = mutableSetOf<UUID>()
@@ -31,12 +33,17 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     private var active: Transmission? = null
     @Volatile private var remoteChannels = emptyMap<UUID, RadioVoiceChannel>()
     private val audienceTask = scheduler.runTimer(1, 1, Runnable(::refreshAudience))
+    private val catalogTask = scheduler.runTimer(60, 60, Runnable(::refreshCatalog))
+    private var catalogPending = false
+    private var catalogError = false
     private var catalogGeneration = 0L
     private var importing = false
 
     var settings = RadioSettings(false, emptySet(), 128, 35)
         private set
     var trackIds: List<String> = emptyList()
+        private set
+    var stations: List<RadioStation> = emptyList()
         private set
     val enabled: Boolean get() = settings.enabled
 
@@ -82,23 +89,55 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
             }
         }
         settings = next
-        val generation = ++catalogGeneration
-        if (!next.enabled) {
+        catalogGeneration++
+        if (!enabled) {
             trackIds = emptyList()
-            return
-        }
-        // Startup and /arc reload run after config preparation; catalog listing stays off Paper.
-        plugin.backgroundOwner().submit(tracks::ids).whenComplete { ids, failure ->
+            stations = emptyList()
+        } else refreshCatalog()
+    }
+
+    // The catalog is shared by multiple JVMs. Serialize snapshots and edits, including local imports.
+    private fun refreshCatalog() {
+        if (!enabled || catalogPending || closed.get()) return
+        val generation = catalogGeneration
+        catalogPending = true
+        importWorker.submit { tracks.ids() to runCatching { favorites.list() } }.whenComplete { snapshot, failure ->
             onPaper {
-                if (generation == catalogGeneration) {
-                    if (failure == null) trackIds = ids
-                    else plugin.logger.log(Level.WARNING, "ArcRadio could not list local tracks", failure)
+                catalogPending = false
+                if (generation != catalogGeneration) return@onPaper refreshCatalog()
+                if (failure == null) {
+                    trackIds = snapshot.first
+                    snapshot.second.onSuccess { stations = it }
+                }
+                val error = failure ?: snapshot.second.exceptionOrNull()
+                if (error != null && !catalogError) {
+                    plugin.logger.warning("ArcRadio catalog refresh failed · ${error.javaClass.simpleName}")
+                }
+                catalogError = error != null
+            }
+        }
+    }
+
+    fun editStations(onResult: (Result<Unit>) -> Unit, edit: RadioStations.() -> Unit) {
+        if (!enabled) return onResult(Result.failure(RadioImportException("Радио недоступно.")))
+        val generation = catalogGeneration
+        importWorker.submit {
+            favorites.edit()
+            favorites.list()
+        }.whenComplete { updated, failure ->
+            onPaper {
+                if (failure == null) {
+                    if (generation == catalogGeneration) stations = updated
+                    onResult(Result.success(Unit))
+                } else {
+                    val error = failure as? RadioImportException ?: RadioImportException("Не удалось обновить избранное.")
+                    onResult(Result.failure(error))
                 }
             }
         }
     }
 
-    fun isBroadcasting(): Boolean = active != null
+    fun broadcastId(): UUID? = active?.id
 
     fun download(url: String, onResult: (Result<String>) -> Unit) {
         if (!enabled) return onResult(Result.failure(RadioImportException("Радио недоступно.")))
@@ -129,8 +168,27 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     }
 
     fun play(track: String, scope: RadioScope, onResult: (String) -> Unit) {
-        if (!enabled || !voice.ready) return onResult("Радио недоступно. Simple Voice Chat ещё не готов.")
         if (track !in trackIds) return onResult("Трек не найден. Доступные треки — /arc radio list.")
+        start(track, track, scope, null, onResult)
+    }
+
+    fun stream(url: String, name: String?, scope: RadioScope, onResult: (String) -> Unit) {
+        if (name != null && stations.none { it.name == name && it.url == url }) {
+            return onResult("Станция изменилась. Выберите её заново.")
+        }
+        try {
+            RadioDownload.validateUrl(url)
+        } catch (error: RadioImportException) {
+            return onResult(error.message ?: "Проверьте ссылку на поток.")
+        }
+        // Keep private URLs and arbitrary display names out of the existing ASCII Redis protocol.
+        start(LIVE_TRACK, name ?: "Прямой эфир", scope, RadioLiveSource { RadioStream(url) }, onResult)
+    }
+
+    private fun start(
+        track: String, label: String, scope: RadioScope, live: RadioLiveSource?, onResult: (String) -> Unit,
+    ) {
+        if (!enabled || !voice.ready) return onResult("Радио недоступно. Simple Voice Chat ещё не готов.")
         if (active != null) return onResult("На этом сервере уже идёт эфир. Остановите его через /arc radio stop.")
         val localServer = ARC.serverName
         if (scope is RadioScope.World && plugin.server.getWorld(scope.id) == null) return onResult("Мир не загружен.")
@@ -151,27 +209,38 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         val local = if (scope !is RadioScope.Server || scope.id == localServer) {
             voice.channel(id) ?: return onResult("Simple Voice Chat не открыл канал радио.")
         } else null
-        val stream = Transmission(id, track, scope, local)
+        val stream = Transmission(id, track, label, scope, local, live)
         active = stream
         refreshAudience()
         val volume = settings.volume
-        worker.submit { broadcast(stream, volume, remote) { onPaper { if (active === stream) onResult(it) } } }
-            .whenComplete { _, failure ->
+        worker.submit {
+            broadcast(stream, volume, remote) {
                 onPaper {
-                    if (active !== stream) return@onPaper
-                    stop()
-                    if (failure != null) {
-                        plugin.logger.log(Level.WARNING, "ArcRadio stopped track ${stream.track}", failure)
-                        onResult("Эфир остановлен. Проверьте формат WAV и журнал ArcRadio.")
+                    if (active === stream) {
+                        onResult("Эфир запущен · ${stream.label} · ${scope.description()}")
                     }
                 }
             }
+        }.whenComplete { _, failure ->
+            onPaper {
+                if (active !== stream) return@onPaper
+                stop()
+                if (failure != null) {
+                    val message = (failure as? RadioImportException)?.message
+                        ?: if (live != null) "Не удалось воспроизвести поток MP3."
+                        else "Проверьте WAV и журнал ArcRadio."
+                    plugin.logger.warning("ArcRadio stopped ${stream.track} · ${failure.javaClass.simpleName}")
+                    onResult(message)
+                }
+            }
+        }
     }
 
     fun stop(): Boolean {
         val stream = active ?: return false
         active = null
         stream.cancelled.set(true)
+        stream.live?.close()
         stream.local?.close()
         return true
     }
@@ -189,13 +258,24 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     }
 
     fun status(): List<String> = buildList {
-        active?.let { add("${it.track} · ${it.scope.description()}") }
-        incoming.stations(System.nanoTime()).forEach { add("${it.track} · эфир с ${it.origin}") }
+        active?.let {
+            val prefix = when (it.live?.state) {
+                RadioLiveSource.State.CONNECTING -> "Подключение · "
+                RadioLiveSource.State.RECONNECTING -> "Переподключение · "
+                else -> if (it.live != null && it.label == "Прямой эфир") "" else "В эфире · "
+            }
+            add("${prefix}${it.label} · ${it.scope.description()}")
+        }
+        incoming.stations(System.nanoTime()).forEach {
+            val label = if (it.track == LIVE_TRACK) "Прямой эфир" else it.track
+            add("$label · эфир с ${it.origin}")
+        }
     }
 
     fun close(): CompletableFuture<Unit> {
         closed.set(true)
         audienceTask.cancel()
+        catalogTask.cancel()
         HandlerList.unregisterAll(this)
         stop()
         closeRemoteChannels()
@@ -246,7 +326,7 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         if (!closed.get()) scheduler.runSync(Runnable { if (!closed.get()) action() })
     }
 
-    private fun broadcast(stream: Transmission, volume: Int, remote: RadioNetwork?, status: (String) -> Unit) {
+    private fun broadcast(stream: Transmission, volume: Int, remote: RadioNetwork?, started: () -> Unit) {
         val route = (stream.scope as? RadioScope.Server)?.id
         var published = 0L
         var denied = 0
@@ -264,33 +344,36 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         }
 
         try {
-            tracks.open(stream.track).use { track ->
-                checkNotNull(voice.encoder()) { "Simple Voice Chat encoder is unavailable" }.use { encoder ->
+            checkNotNull(voice.encoder()) { "Simple Voice Chat encoder is unavailable" }.use { encoder ->
+                var first = true
+                fun send(samples: ShortArray) {
                     if (cancelled.get()) return
-                    var samples = checkNotNull(track.nextFrame()) { "Radio track is empty" }
-                    status("Эфир запущен · ${stream.track} · ${stream.scope.description()}")
-                    plugin.logger.info("ArcRadio started ${stream.track} · ${stream.scope.description()}")
-                    while (!closed.get() && !cancelled.get()) {
-                        if (volume != 100) for (i in samples.indices) samples[i] = (samples[i] * volume / 100).toShort()
-                        val opus = encoder.encode(samples)
-                        if (opus.isEmpty() || cancelled.get()) break
-                        stream.local?.send(opus)
-                        if (remote != null) {
-                            pending.add(opus)
-                            if (pending.size == RadioBatchCodec.MAX_FRAMES) {
-                                denied = if (publish()) 0 else denied + 1
-                                if (denied >= MAX_DENIED_BATCHES) {
-                                    status("Redis не подтвердил эфир. После восстановления выполните /arc reload.")
-                                    return
-                                }
-                            }
+                    if (volume != 100) for (i in samples.indices) samples[i] = (samples[i] * volume / 100).toShort()
+                    val opus = encoder.encode(samples)
+                    check(opus.isNotEmpty()) { "Empty radio packet" }
+                    if (cancelled.get()) return
+                    stream.local?.send(opus)
+                    if (remote != null) {
+                        pending.add(opus)
+                        if (pending.size == RadioBatchCodec.MAX_FRAMES) {
+                            denied = if (publish()) 0 else denied + 1
+                            if (denied >= MAX_DENIED_BATCHES) throw RadioImportException("Сбой Redis. После восстановления — /arc reload.")
                         }
-                        pacer.waitForNext()
-                        if (closed.get() || cancelled.get()) break
-                        samples = track.nextFrame() ?: break
                     }
-                    if (!closed.get() && !cancelled.get()) publish()
+                    if (first) {
+                        first = false
+                        started()
+                        plugin.logger.info("ArcRadio started ${stream.track} · ${stream.scope.description()}")
+                    }
+                    pacer.waitForNext()
                 }
+
+                if (stream.live != null) stream.live.read(::send)
+                else tracks.open(stream.track).use { track ->
+                    while (!cancelled.get()) send(track.nextFrame() ?: break)
+                    check(!first || cancelled.get()) { "Radio track is empty" }
+                }
+                if (!cancelled.get()) publish()
             }
         } finally {
             if (remote != null && published > 0 && cancelled.get() && !closed.get()) {
@@ -299,7 +382,10 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         }
     }
 
-    private class Transmission(val id: UUID, val track: String, val scope: RadioScope, val local: RadioVoiceChannel?) {
+    private class Transmission(
+        val id: UUID, val track: String, val label: String, val scope: RadioScope,
+        val local: RadioVoiceChannel?, val live: RadioLiveSource?,
+    ) {
         val cancelled = AtomicBoolean(false)
     }
 }

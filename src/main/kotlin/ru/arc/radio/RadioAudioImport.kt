@@ -5,6 +5,8 @@ import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.Header
 import javazoom.jl.decoder.Obuffer
 import javazoom.jl.decoder.SampleBuffer
+import java.io.DataInput
+import java.io.EOFException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -15,7 +17,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 
-/** Turns a bounded download into a track readable by RadioTracks. All file and codec work stays on the import worker. */
+/** File import and live playback share one worker-only MP3 decoder and PCM format. */
 internal object RadioAudioImport {
     private const val SAMPLE_RATE = 48_000
     private const val MAX_SECONDS = 10 * 60
@@ -51,7 +53,7 @@ internal object RadioAudioImport {
                 throw RadioImportException("Формат аудио в WAV не поддерживается.")
             }
             if (source.frameLength > format.sampleRate.toLong() * MAX_SECONDS) tooLong()
-            writePcm(source, output)
+            AudioSystem.getAudioInputStream(pcmFormat, source).use { writePcm(it, output) }
         }
     }
 
@@ -99,7 +101,7 @@ internal object RadioAudioImport {
             if (file.readInt() ushr 8 == 0x544147) end -= 128 // ID3v1 TAG
         }
         file.seek(start)
-        val bitstream = Bitstream(object : InputStream() {
+        val source = object : InputStream() {
             override fun read(): Int = if (file.filePointer < end) file.read() else -1
 
             override fun read(target: ByteArray, offset: Int, length: Int): Int {
@@ -107,60 +109,69 @@ internal object RadioAudioImport {
                 val count = minOf(length.toLong(), end - file.filePointer).toInt()
                 return if (count > 0) file.read(target, offset, count) else -1
             }
-        })
-        try {
-            val first = bitstream.readFrame() ?: invalidMp3()
-            val input = Mp3PcmInput(bitstream, first)
-            if (!input.hasSamples()) invalidMp3()
-            writePcm(AudioInputStream(input, input.format, AudioSystem.NOT_SPECIFIED.toLong()), output)
-        } finally {
-            bitstream.close()
         }
+        try {
+            openMp3(source).use { writePcm(it, output) }
+        } catch (_: EOFException) {
+            invalidMp3()
+        }
+    }
+
+    /** The caller owns the source and must position it at an MPEG frame before JLayer can inspect ID3. */
+    internal fun openMp3(source: InputStream): AudioInputStream {
+        val bitstream = Bitstream(source)
+        val first = bitstream.readFrame() ?: throw EOFException()
+        val input = Mp3PcmInput(bitstream, first)
+        if (!input.hasSamples()) throw EOFException()
+        val decoded = AudioInputStream(input, input.format, AudioSystem.NOT_SPECIFIED.toLong())
+        return AudioSystem.getAudioInputStream(pcmFormat, decoded)
     }
 
     private fun mp3Start(file: RandomAccessFile): Long {
         file.seek(0)
-        val signature = file.readInt()
-        if (isMp3Frame(signature)) return 0
-        // Skip ID3 ourselves so JLayer never allocates an array based on the untrusted tag length.
-        val version = signature and 0xff
-        if (version !in 2..4 || file.length() < 10) invalidMp3()
-        file.readUnsignedByte() // revision
-        val flags = file.readUnsignedByte()
-        var tagSize = 0
-        repeat(4) {
-            val part = file.readUnsignedByte()
-            if (part >= 128) invalidMp3()
-            tagSize = (tagSize shl 7) or part
-        }
-        val start = 10L + tagSize + if (version == 4 && flags and 0x10 != 0) 10 else 0
+        val start = id3Length(file)
         if (start + 4 > file.length()) invalidMp3()
         file.seek(start)
         if (!isMp3Frame(file.readInt())) invalidMp3()
         return start
     }
 
-    private fun writePcm(source: AudioInputStream, output: Path) {
-        AudioSystem.getAudioInputStream(pcmFormat, source).use { pcm ->
-            var bytes = 0
-            val limited = object : AudioInputStream(pcm, pcmFormat, AudioSystem.NOT_SPECIFIED.toLong()) {
-                override fun read(target: ByteArray, offset: Int, length: Int): Int {
-                    val count = super.read(target, offset, length)
-                    if (count > 0) {
-                        bytes += count
-                        if (bytes > MAX_PCM_BYTES) tooLong()
-                    }
-                    return count
-                }
-            }
-            AudioSystem.write(limited, AudioFileFormat.Type.WAVE, output.toFile())
-            if (bytes == 0) throw RadioImportException("В аудиофайле нет сэмплов.")
+    /** Reads only the leading header. Includes the v2.4 footer in the skip, never allocates the tag. */
+    internal fun id3Length(input: DataInput): Long {
+        val signature = input.readInt()
+        if (signature ushr 8 != 0x494433) return 0L
+        val version = signature and 0xff
+        if (version !in 2..4 || input.readUnsignedByte() == 0xff) invalidMp3()
+        val flags = input.readUnsignedByte()
+        if (flags and (0xff ushr version) != 0) invalidMp3()
+        var tagSize = 0
+        repeat(4) {
+            val part = input.readUnsignedByte()
+            if (part >= 128) invalidMp3()
+            tagSize = (tagSize shl 7) or part
         }
+        return 10L + tagSize + if (version == 4 && flags and 0x10 != 0) 10 else 0
+    }
+
+    private fun writePcm(pcm: AudioInputStream, output: Path) {
+        var bytes = 0
+        val limited = object : AudioInputStream(pcm, pcmFormat, AudioSystem.NOT_SPECIFIED.toLong()) {
+            override fun read(target: ByteArray, offset: Int, length: Int): Int {
+                val count = super.read(target, offset, length)
+                if (count > 0) {
+                    bytes += count
+                    if (bytes > MAX_PCM_BYTES) tooLong()
+                }
+                return count
+            }
+        }
+        AudioSystem.write(limited, AudioFileFormat.Type.WAVE, output.toFile())
+        if (bytes == 0) throw RadioImportException("В аудиофайле нет сэмплов.")
     }
 
     private fun RandomAccessFile.readUnsignedIntLE(): Long = Integer.toUnsignedLong(Integer.reverseBytes(readInt()))
 
-    private fun isMp3Frame(header: Int): Boolean = header ushr 21 == 0x7ff &&
+    internal fun isMp3Frame(header: Int): Boolean = header ushr 21 == 0x7ff &&
         (header ushr 19 and 3) != 1 && (header ushr 17 and 3) == 1 &&
         (header ushr 12 and 15) in 1..14 && (header ushr 10 and 3) != 3
 
@@ -202,6 +213,8 @@ internal object RadioAudioImport {
             buffer.get(target, offset, count)
             return count
         }
+
+        override fun close() = bitstream.close()
 
         private fun channelCount(frame: Header): Int = if (frame.mode() == Header.SINGLE_CHANNEL) 1 else 2
     }

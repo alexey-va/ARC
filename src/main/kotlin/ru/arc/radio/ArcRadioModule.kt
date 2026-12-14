@@ -54,7 +54,25 @@ internal object ArcRadioModule : PluginModule {
         if (service == null) onResult("Радио недоступно.") else service.play(track, scope, onResult)
     }
 
-    fun isBroadcasting(): Boolean = playback?.isBroadcasting() == true
+    fun broadcastId(): UUID? = playback?.broadcastId()
+    fun isBroadcasting(): Boolean = broadcastId() != null
+    fun stations(): List<RadioStation> = playback?.stations.orEmpty()
+
+    fun stream(url: String, name: String?, scope: RadioScope, onResult: (String) -> Unit) {
+        val service = playback ?: return onResult("Радио недоступно.")
+        service.stream(url, name, scope, onResult)
+    }
+
+    fun saveStation(station: RadioStation, onResult: (Result<Unit>) -> Unit) =
+        editStations(onResult) { save(station) }
+
+    fun removeStation(station: RadioStation, onResult: (Result<Unit>) -> Unit) =
+        editStations(onResult) { remove(station) }
+
+    private fun editStations(onResult: (Result<Unit>) -> Unit, edit: RadioStations.() -> Unit) {
+        val service = playback ?: return onResult(Result.failure(RadioImportException("Радио недоступно.")))
+        service.editStations(onResult, edit)
+    }
 
     fun download(url: String, onResult: (Result<String>) -> Unit) {
         val service = playback

@@ -51,7 +51,7 @@ internal object RadioSubCommand : SubCommand {
             "list" -> {
                 val tracks = ArcRadioModule.trackIds()
                 if (tracks.isEmpty()) sender.reply("Каталог треков пуст.", listOf("Папка — plugins/ARC/radio-tracks/"))
-                else sender.reply("Треки этого сервера", tracks)
+                else sender.reply("Каталог треков", tracks)
             }
             "stop" -> sender.reply(if (ArcRadioModule.stop()) "Эфир остановлен." else "Этот сервер сейчас не ведёт эфир.")
             else -> showHelp(sender)

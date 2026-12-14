@@ -22,6 +22,18 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class RadioDownloadTest : FreeSpec({
+    "validates a saved station syntactically without resolving its hostname" {
+        RadioDownload.validateUrl("https://station.example.invalid/live?token=private")
+        for (link in listOf(
+            "http://station.example.invalid", "https://127.0.0.1", "https://dj:private@example.invalid",
+            "https://example.invalid:8000", "https://example.invalid/invalid path?token=private",
+        )) {
+            val failure = shouldThrow<RadioImportException> { RadioDownload.validateUrl(link) }
+            failure.message.orEmpty().contains("private") shouldBe false
+            failure.cause shouldBe null
+        }
+    }
+
     "follows bounded HTTPS redirects and streams a file into the existing temp path" {
         withTarget { target ->
             val requests = mutableListOf<Request>()
@@ -99,7 +111,7 @@ class RadioDownloadTest : FreeSpec({
             shouldThrow<RadioImportException> { mixed.lookup("media.example.com") }
         }
         val missing = RadioDownload.publicDns(Dns { throw UnknownHostException("internal resolver detail") })
-        val failure = shouldThrow<RadioImportException> { missing.lookup("media.example.com") }
+        val failure = shouldThrow<UnknownHostException> { missing.lookup("media.example.com") }
         failure.message shouldBe "Не удалось найти домен из ссылки."
         failure.cause shouldBe null
     }
@@ -132,11 +144,11 @@ class RadioDownloadTest : FreeSpec({
     }
 })
 
-private fun fixtureClient(respond: (Request) -> Response): OkHttpClient = OkHttpClient.Builder()
+internal fun fixtureClient(respond: (Request) -> Response): OkHttpClient = OkHttpClient.Builder()
     .addInterceptor { chain -> respond(chain.request()) }
     .build()
 
-private fun reply(request: Request, code: Int): Response.Builder = Response.Builder()
+internal fun reply(request: Request, code: Int): Response.Builder = Response.Builder()
     .request(request)
     .protocol(Protocol.HTTP_1_1)
     .code(code)

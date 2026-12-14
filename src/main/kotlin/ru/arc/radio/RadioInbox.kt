@@ -46,6 +46,7 @@ internal class RadioInbox {
         batch.frames.forEachIndexed { index, opus ->
             val position = batch.firstFrame + index
             if (position - feed.next in 0 until BUFFER_FRAMES && feed.frames.putIfAbsent(position, opus) == null) {
+                feed.receivedEnd = maxOf(feed.receivedEnd, position + 1)
                 feed.lastReceivedAt = now
             }
         }
@@ -65,7 +66,10 @@ internal class RadioInbox {
 
     private fun liveFeeds(now: Long): List<Feed> = sources.values.filter { feed ->
         if (!feed.stopped && !feed.expired && now - feed.lastReceivedAt > IDLE_NANOS) {
-            // Redis pub/sub can recover during the same track. Keep the cursor and identity.
+            // Polling runs through short gaps, but a disconnected source publishes no frames.
+            // Resume after the last real packet and ignore old batches that arrive late.
+            feed.next = feed.receivedEnd
+            feed.floor = feed.receivedEnd
             feed.frames.clear()
             feed.expired = true
         }
@@ -87,6 +91,7 @@ internal class RadioInbox {
         var latestSentAt: Long,
     ) {
         val frames = TreeMap<Long, ByteArray>()
+        var receivedEnd = next
         var floor = 0L
         var stopped = false
         var expired = false

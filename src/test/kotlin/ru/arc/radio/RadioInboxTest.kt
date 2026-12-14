@@ -34,6 +34,23 @@ class RadioInboxTest : FunSpec({
         inbox.sample(260_000_000) shouldBe 8
     }
 
+    test("a paused source resumes on the first new frame even when the audio worker kept polling") {
+        val inbox = RadioInbox()
+        for (ms in 0L..1_580L step 20) {
+            if (ms <= 400 && ms % 100 == 0L) {
+                val first = ms / 20
+                inbox.offer("spawn", batch(id, first, ms, 0, 1, 2, 3, 4), ms * 1_000_000, ms)
+            }
+            inbox.poll(ms * 1_000_000)
+        }
+        inbox.offer("spawn", batch(id, 20, 400, 0, 1, 2, 3, 4), 1_590_000_000, 1590)
+        inbox.stations(1_590_000_000) shouldBe emptyList()
+        inbox.offer("spawn", batch(id, 25, 1600, 25, 26, 27, 28, 29), 1_600_000_000, 1600)
+        inbox.stations(1_600_000_000).single().id shouldBe id
+        inbox.sample(1_760_000_000) shouldBe 25
+        inbox.sample(1_780_000_000) shouldBe 26
+    }
+
     test("late listeners join the current position and resume after a temporary Redis gap") {
         val inbox = RadioInbox()
         inbox.offer("survival", batch(id, 500, 1000, 5), 0, 1000)
