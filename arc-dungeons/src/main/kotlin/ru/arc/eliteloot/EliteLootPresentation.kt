@@ -86,6 +86,7 @@ private fun finishEliteEquipmentLore(item: ItemStack) {
     item.editMeta { it.lore(separateEliteEffects(sanitizeEliteLore(it.lore().orEmpty()), heading)) }
     val presented = ru.arc.enchanting.presentEquipmentEnchantments(item, heading)
     if (presented !== item) item.itemMeta = presented.itemMeta
+    renderBladeLore(item)
     item.editMeta(::reindexEliteEnchantmentLore)
 }
 
@@ -239,6 +240,7 @@ internal fun presentEliteItem(
     if ((owner == null || owner == viewer.uniqueId.toString()) && !EliteEnchantmentItems.isEliteEnchantmentBook(item)) {
         val rendered = item.clone()
         StaffEliteItems.removePresentationLore(rendered)
+        renderBladeLore(rendered, removeOnly = true)
         rendered.editMeta(::reindexEliteEnchantmentLore)
         EliteItemLore(rendered, false)
         val renderedMeta = rendered.itemMeta

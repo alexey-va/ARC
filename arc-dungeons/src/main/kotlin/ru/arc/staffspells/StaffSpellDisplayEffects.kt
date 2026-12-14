@@ -144,14 +144,23 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
 
     fun custom(casterId: UUID, spell: StaffSpell, origin: Location, durationTicks: Int, ownerAttachedMotion: Boolean,
         opportunistic: Boolean,
+        parts: (Int) -> List<StaffDisplayPart>): UUID? =
+        customScene(casterId, spell, origin, durationTicks, ownerAttachedMotion, opportunistic, null, parts)
+
+    /** Use the melee camera profile and a fixed contact point. Optional scenes cannot evict a cast. */
+    fun blade(casterId: UUID, origin: Location, direction: Vector3f, parts: (Int) -> List<StaffDisplayPart>): UUID? =
+        customScene(casterId, StaffSpell.LUNAR, origin, 16, false, true, staffYawOnlyOrientation(direction), parts)
+
+    private fun customScene(casterId: UUID, spell: StaffSpell, origin: Location, durationTicks: Int,
+        ownerAttachedMotion: Boolean, opportunistic: Boolean, meleeRotation: Quaternionf?,
         parts: (Int) -> List<StaffDisplayPart>): UUID? {
         check(Bukkit.isPrimaryThread())
         val caster = owner(casterId) ?: return null
         if (closed || !valid(origin) || !eligible(caster, origin)) return null
         if (!reserve(casterId, opportunistic)) return null
-        val scene = Scene(UUID.randomUUID(), casterId, spell, origin.clone(), Quaternionf(),
+        val scene = Scene(UUID.randomUUID(), casterId, spell, origin.clone(), meleeRotation ?: Quaternionf(),
             1.0, 1.0, durationTicks.coerceIn(1, 240), false, false, StaffCastInput.PRIMARY,
-            customGeometry = parts, ownerAttachedMotion = ownerAttachedMotion && caster is Player,
+            melee = meleeRotation != null, customGeometry = parts, ownerAttachedMotion = ownerAttachedMotion && caster is Player,
             opportunistic = opportunistic)
         scenes[scene.id] = scene
         render(scene)

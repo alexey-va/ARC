@@ -1,5 +1,6 @@
 package ru.arc.dungeons
 
+import com.magmaguy.elitemobs.api.EliteMobDeathEvent
 import com.magmaguy.elitemobs.playerdata.database.PlayerData
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
 import org.bukkit.NamespacedKey
@@ -12,6 +13,7 @@ import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.ItemStack
 import ru.arc.core.LifecycleTaskScope
+import ru.arc.eliteloot.BladeLoot
 import ru.arc.eliteloot.EliteLootManager
 import ru.arc.eliteloot.presentEliteItem
 import ru.arc.hooks.elitemobs.EMHook
@@ -20,13 +22,20 @@ import java.util.concurrent.CancellationException
 import java.util.logging.Level
 
 class ElitePickupListener : Listener {
+    private val blades = BladeLoot()
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun beginNativeLoot(event: EliteMobDeathEvent) = blades.begin(event)
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun finishNativeLoot(event: EliteMobDeathEvent) = blades.finish(event)
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun prepareLootSpawn(event: org.bukkit.event.entity.ItemSpawnEvent) {
         if (ArcDungeonsPlugin.instance.emHook == null) return
         try {
             // Assign the prepared stack even when the processor changes metadata in place.
-            event.entity.itemStack = ru.arc.eliteloot.prepareEliteDrop(event.entity.itemStack)
+            event.entity.itemStack = ru.arc.eliteloot.prepareEliteDrop(blades.spawned(event.entity))
         } catch (failure: Exception) {
             ru.arc.logging.ArcLogging.warn("EliteLoot drop preparation failed; native reward retained", failure)
         }

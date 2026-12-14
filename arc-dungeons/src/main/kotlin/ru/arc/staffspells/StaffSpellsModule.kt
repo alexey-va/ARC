@@ -27,11 +27,13 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.potion.PotionEffect
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.plugin.ServicePriority
+import org.joml.Vector3f
 import ru.arc.config.ConfigManager
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
 import ru.arc.dungeons.ArcDungeonsPlugin
 import ru.arc.dungeons.api.ArcStaffCooldowns
+import ru.arc.eliteloot.BladeStyle
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.particle.PaperViewerParticles
 import ru.arc.staffspells.api.QuestGuidanceHudService
@@ -168,6 +170,22 @@ internal class StaffSpellController(
     })
     private val targeting = StaffSpellTargeting(settings, damage)
     internal val mobCasters = StaffMobCasters(config, mobSettings, effects, particles)
+
+    internal fun bladeImpact(player: Player, target: LivingEntity, style: BladeStyle) {
+        val at = target.location.add(0.0, (target.height * .52).coerceIn(.45, 1.2), 0.0)
+        val from = player.location
+        if (from.world != at.world) return
+        val direction = Vector3f((at.x - from.x).toFloat(), 0f, (at.z - from.z).toFloat())
+        effects.blade(player.uniqueId, at, direction) { age -> bladeParts(style, age) } ?: return
+        val sound = when (style) {
+            BladeStyle.RIFT -> Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE
+            BladeStyle.PHOENIX -> Sound.ENTITY_PHANTOM_FLAP
+            BladeStyle.LOTUS -> Sound.BLOCK_AMETHYST_BLOCK_CHIME
+            BladeStyle.WOLF -> Sound.ENTITY_WOLF_GROWL
+            BladeStyle.DRAGON -> Sound.BLOCK_BEACON_POWER_SELECT
+        }
+        player.playSound(at, sound, .45f, 1.3f)
+    }
     internal val conjurations = StaffSpellConjurations(settings, damage, effects, visuals, targeting)
     private val arsenal = StaffSpellArsenal(settings, damage, effects, visuals, targeting,
         rootTarget = conjurations::rootTarget, rootActive = conjurations::rootActive,

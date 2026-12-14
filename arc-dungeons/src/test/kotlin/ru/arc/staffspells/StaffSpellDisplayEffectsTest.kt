@@ -24,6 +24,35 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class StaffSpellDisplayEffectsTest : FreeSpec({
+    "blade contacts play at the victim for 16 ticks, release all handles and yield to busy casters" {
+        withDisplayHarness { h ->
+            val caster = h.player("blade-user")
+            val at = Location(h.world, .5, 65.0, 2.95)
+            for (style in ru.arc.eliteloot.BladeStyle.entries) {
+                val offset = h.recorder.records.size
+                val scene = requireNotNull(h.effects.blade(caster.uniqueId, at, Vector3f(0f, 0f, 1f)) {
+                    bladeParts(style, it)
+                })
+                h.scheduler.tick(4)
+                h.effects.hasAudience(scene, caster.uniqueId) shouldBe true
+                val handles = h.recorder.records.drop(offset)
+                handles.any { caster.uniqueId in it.visibleViewers } shouldBe true
+                handles.size shouldBe bladeParts(style, 4).size
+                h.scheduler.tick(10)
+                h.effects.isActive(scene) shouldBe true
+                h.scheduler.tick(2)
+                h.effects.isActive(scene) shouldBe false
+                handles.all { it.removals == 1 } shouldBe true
+                h.recorder.records.size shouldBe offset + handles.size
+            }
+            val casts = List(StaffSpellDisplayEffects.MAX_PER_CASTER) {
+                requireNotNull(h.effects.play(caster.uniqueId, StaffSpell.ICICLE, at, durationTicks = 80))
+            }
+            h.effects.blade(caster.uniqueId, at, Vector3f(1f, 0f, 0f), ::bladeRiftParts) shouldBe null
+            casts.all(h.effects::isActive) shouldBe true
+        }
+    }
+
     "FAULT Q shows its real blocking plane at close range but clips it when crossing the eye" {
         withDisplayHarness { h ->
             val caster = h.player("fault-veil")

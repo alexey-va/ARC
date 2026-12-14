@@ -35,6 +35,7 @@ import ru.arc.paper.redis.PaperRedisClient
 import ru.arc.paper.runtime.PaperPluginRuntime
 import ru.arc.paper.runtime.PaperPluginHotload
 import ru.arc.staffspells.ArcStaffSpellServiceProvider
+import ru.arc.staffspells.BladeCombat
 import ru.arc.staffspells.StaffSpellsModule
 import ru.arc.staffspells.api.ArcStaffSpellService
 import ru.arc.sync.EmSync
@@ -355,6 +356,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         listen(DungeonCaseRewards)
         listen(qol)
         listen(ElitePickupListener())
+        listen(BladeCombat())
         if (server.pluginManager.isPluginEnabled("CMI")) listen(DungeonAdminExtractor())
         if (server.pluginManager.isPluginEnabled("LootChest")) {
             listen(LootChestListener(ConfigManager.of(legacyDataPath.resolve("lootchests"), "bosses.yml")))

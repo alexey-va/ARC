@@ -48,6 +48,16 @@ normal native-listener lifecycle owns registration and cleanup. The focused
 `EliteMobsEventAnnouncementGuardTest` exercises the native announcement sender
 against the selected runtime version with the same compiled addon.
 
+## Blade styles in loot votes
+
+EliteMobs exposes dungeon votes through `SharedLootTable.getSharedLootTables()`.
+For ordinary parties, `BladePartyLoot` checks the private static final
+`Map<UUID, SharedLootTable> partyLootTables` once and reads it by participating
+party ID only. If that contract changes, one warning disables this path while
+personal and dungeon loot continue. Native `addLoot` appends entries and
+`getLoot()` returns their actual stacks. ARC marks only newly appended swords.
+EliteMobs owns voting, winner selection, binding and delivery.
+
 ## Grindstone enchantment removal
 
 `EliteEnchantingModule` registers `EliteGrindstoneController`. The native
