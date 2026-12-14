@@ -89,6 +89,11 @@ tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
     jvmArgs("-Djdk.attach.allowAttachSelf=true", "-XX:+EnableDynamicAgentLoading")
 }
+tasks.named<Test>("test") {
+    // A single worker exhausts 2 GiB during the spell matrix at the end of the full suite.
+    // Start fresh JVMs between batches while retaining every test and the same heap limit.
+    forkEvery = 45
+}
 tasks.register<Test>("integrationTest") {
     testClassesDirs = integrationTestSourceSet.output.classesDirs
     classpath = integrationTestSourceSet.runtimeClasspath
