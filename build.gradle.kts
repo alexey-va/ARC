@@ -76,10 +76,10 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.592"
+version = "1.4.593"
 description = "ARC"
 val pluginVersion = version.toString()
-val arcCoreVersion = "2.7.88"
+val arcCoreVersion = "2.7.92"
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)

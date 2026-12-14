@@ -15,6 +15,7 @@ import ru.arc.paper.menu.PaperMenuItemRenderContext
 import ru.arc.util.TextUtil
 import ru.arc.weaving.ASSEMBLY_ID
 import ru.arc.weaving.AssemblyPattern
+import ru.arc.weaving.Cabinet
 import ru.arc.weaving.FurnitureSkill
 import ru.arc.weaving.FurnitureSkills
 import ru.arc.weaving.LOOM_ID
@@ -156,6 +157,10 @@ internal class FurnitureRecipeBook private constructor(
             val pattern = AssemblyPattern.create(id, recipe) { key -> samples.getOrPut(key) { resolve(key) } }
             val amount = pattern?.quantity(skill) ?: 1
             val lines = mutableListOf<Component>(Component.empty())
+            Cabinet.byId(id)?.let {
+                lines += it.description()
+                lines += Component.empty()
+            }
             var shortage = false
             if (pattern != null) {
                 if (creative) lines += line("Материалы не нужны", 0x9DDCDF)
@@ -306,7 +311,7 @@ internal class FurnitureRecipeBook private constructor(
     }
 
     private fun resolve(id: String): ItemStack? =
-        if (':' in id) runCatching { item(id)?.clone() }.getOrNull()
+        if (':' in id) Cabinet.byId(id)?.item() ?: runCatching { item(id)?.clone() }.getOrNull()
         else Material.matchMaterial(id)?.takeIf { it.isItem && !it.isAir }?.let { ItemStack(it) }
 
     private fun line(text: String, color: Int) =

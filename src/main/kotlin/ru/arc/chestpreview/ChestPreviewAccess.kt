@@ -6,6 +6,7 @@ import org.bukkit.FluidCollisionMode
 import org.bukkit.Material
 import org.bukkit.attribute.Attribute
 import org.bukkit.block.Block
+import org.bukkit.block.Barrel
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockState
 import org.bukkit.block.Container
@@ -18,6 +19,7 @@ import org.bukkit.entity.Player
 import org.bukkit.util.BoundingBox
 import ru.arc.paper.api.InspectionHologramAnchor
 import ru.arc.protection.ContainerProtection
+import ru.arc.weaving.CabinetSite
 import kotlin.math.floor
 
 /** Authorizes the entire physical container before the provider may inspect a single slot. */
@@ -80,6 +82,8 @@ internal class ChestPreviewAccess(
                     // omitted even if the viewer might have a key for an actual interaction.
                     if (state.isLocked || (state is LootableBlockInventory && state.lootTable != null)) return null
                     if (state is Chest && state.isBlocked) return null
+                    // A player's cabinet is private even in unclaimed land.
+                    if (state is Barrel && CabinetSite.marked(state)) return null
                 }
                 is EnderChest -> if (state.isBlocked) return null
                 else -> return null

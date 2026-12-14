@@ -34,6 +34,7 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import ru.arc.core.BudgetedTaskQueue
+import ru.arc.paper.protection.PaperBlockProtection
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.gui.ArcMenus
 import ru.arc.itemcatalog.FurnitureRecipe
@@ -65,6 +66,8 @@ internal class HomeLoom(
     private val display = LoomDisplay(plugin, work)
     private val sites = LoomSites(plugin, work, display, ::stop)
 
+    fun cabinetSpace(player: Player, cells: List<Block>) = sites.cabinetSpace(player, cells)
+
     fun start() {
         active = true
         display.listen(plugin, ::touch)
@@ -91,7 +94,7 @@ internal class HomeLoom(
     fun check(event: CustomBlockPlaceEvent) {
         val type = LoomType.byId(event.namespacedID)
         if (type == null) {
-            if (sites.occupied(event.block)) event.isCancelled = true
+            if (sites.occupied(event.block) || PaperBlockProtection.isProtected(event.block)) event.isCancelled = true
             return
         }
         val player = event.player
@@ -297,7 +300,8 @@ internal class HomeLoom(
     private fun WorkshopPattern.allowed(player: Player) = recipe.permission?.let(player::hasPermission) != false
 
     private fun registered(id: String): ItemStack? =
-        CustomStack.getInstance(id)?.takeIf { it.namespacedID == id }?.itemStack?.takeUnless { it.isEmpty }
+        Cabinet.byId(id)?.item()
+            ?: CustomStack.getInstance(id)?.takeIf { it.namespacedID == id }?.itemStack?.takeUnless { it.isEmpty }
 
     private fun output(pattern: WorkshopPattern) = registered(pattern.id)
 

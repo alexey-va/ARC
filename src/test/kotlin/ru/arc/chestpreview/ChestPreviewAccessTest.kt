@@ -150,11 +150,17 @@ class ChestPreviewAccessTest : StringSpec({
     "barrels trapped chests and each copper chest state are accepted as bounded containers" {
         val f = PreviewChestFixture()
         val barrelState = mockk<Barrel>()
+        val data = mockk<org.bukkit.persistence.PersistentDataContainer>()
+        every { barrelState.persistentDataContainer } returns data
+        every { data.has(any()) } returns false
         every { barrelState.isLocked } returns false
         every { barrelState.lootTable } returns null
         val barrel = f.special(Material.BARREL, barrelState)
         previewAccess { _, _ -> true }.resolveBlock(f.player, barrel)!!.containerBounds shouldBe
             BoundingBox(8.0, 64.0, 8.0, 9.0, 65.0, 9.0)
+
+        every { data.has(org.bukkit.NamespacedKey("arc", "cabinet_site")) } returns true
+        previewAccess { _, _ -> true }.resolveBlock(f.player, barrel) shouldBe null
 
         val chestMaterials = listOf(Material.TRAPPED_CHEST) + listOf(
             Material.COPPER_CHEST, Material.EXPOSED_COPPER_CHEST, Material.WEATHERED_COPPER_CHEST,

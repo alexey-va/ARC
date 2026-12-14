@@ -35,7 +35,9 @@ internal class AssemblyPlan(assemblyId: String?) {
     val steps: List<AssemblyStep> get() = parts
 
     init {
+        val design = Cabinet.byId(assemblyId)
         when {
+            design != null -> storage(design)
             "sofa_" in id || id == "royal_chair_2" -> sofa()
             "chair" in id -> chair()
             id.startsWith("banc_") -> bench()
@@ -139,6 +141,74 @@ internal class AssemblyPlan(assemblyId: String?) {
         }
         fit("Набери спинку из планок") {
             for (y in listOf(10, 14)) box(wood, -12, y, -4, 12, y + 3, -2)
+        }
+    }
+
+    /** Assemble a scale copy of the exact placed design, with separate drawer and accessory steps. */
+    private fun storage(kind: Cabinet) {
+        // A workpiece moves and scales with each fitting. Model the face in miniature
+        // until the full-size throne can show its seated skeleton.
+        val parts = CabinetModel.parts(kind, false)
+        val model = if (kind == Cabinet.THRONE) parts + listOf(
+            LoomDisplayPart("emperor-miniature-skull", BONE_BLOCK, 0f, 2.372f, .075f, .586f, .586f, .586f),
+            LoomDisplayPart("emperor-miniature-mouth", POLISHED_BLACKSTONE, 0f, 2.19f, .366f, .436f, .068f, .01f),
+            LoomDisplayPart("emperor-miniature-left", POLISHED_BLACKSTONE, -.1465f, 2.335f, .366f, .147f, .073f, .01f),
+            LoomDisplayPart("emperor-miniature-right", POLISHED_BLACKSTONE, .1465f, 2.335f, .366f, .147f, .073f, .01f),
+        ) else parts
+        val groups = model.groupBy { piece ->
+            when (piece.key.substringBefore('-')) {
+                "case", "back", "frame", "skirt" -> 0
+                "lower" -> 1
+                "drawer" -> 2
+                "top", "inlay" -> 3
+                "shelf", "record", "runner", "saucer", "cup", "tea" -> 4
+                "library", "clock", "organ" -> piece.key.substringAfter('-').substringBefore('-').toInt()
+                "emperor" -> 7
+                "eagle" -> 6
+                "throne" -> when (piece.key.substringAfter('-').trimEnd { it.isDigit() || it == '-' }) {
+                    "step", "plinth", "dais" -> 0
+                    "arm", "brass", "pad", "stud" -> 4
+                    else -> 5
+                }
+                "terminal" -> if (piece.key.removePrefix("terminal-").trimEnd { it.isDigit() } in
+                    setOf("keys", "grid", "space", "return", "cover", "pages")) 4 else 5
+                "shrine" -> if (piece.key.startsWith("shrine-saucer") || piece.key.startsWith("shrine-candle") ||
+                    piece.key.startsWith("shrine-flame") || piece.key == "shrine-relic" ||
+                    piece.key == "shrine-pedestal" || piece.key == "shrine-chalice") 5 else 4
+                else -> 5
+            }
+        }
+        val lower = when (kind) {
+            Cabinet.ARCHIVE, Cabinet.RELIQUARY, Cabinet.THRONE, Cabinet.CLOCK -> "Вставь печать"
+            else -> "Закрепи нижний ящик"
+        }
+        val lid = if (kind == Cabinet.THRONE) "Уложи сиденье" else "Уложи столешницу"
+        val hints = listOf("Собери корпус", lower, "Задвинь верхний ящик", lid) +
+            when (kind) {
+                Cabinet.TEA -> listOf("Поставь чашку на салфетку", "Установи чайник")
+                Cabinet.HERBALIST -> listOf("Собери полки", "Расставь флаконы")
+                Cabinet.GRAMOPHONE -> listOf("Установи проигрыватель", "Присоедини раструб")
+                Cabinet.ARCHIVE -> listOf("Установи панель", "Подключи терминал")
+                Cabinet.RELIQUARY -> listOf("Собери свод", "Вставь реликвию")
+                Cabinet.LIBRARY -> listOf("Поставь стойки", "Вставь полки", "Собери витраж", "Приставь лестницу")
+                Cabinet.CLOCK -> listOf("Поставь боковые опоры", "Подвесь маятник и гири", "Установи циферблат", "Закрепи светила и стрелки")
+                Cabinet.ORGAN -> listOf("Собери боковые башни", "Установи клавиши и педали", "Вставь боковые трубы", "Закрепи трубы и арку")
+                Cabinet.THRONE -> listOf("Закрепи подлокотники", "Установи спинку", "Закрепи аквилу", "Закрепи корону и мантию")
+            }
+        val scale = when (kind.height) {
+            4 -> .36f
+            3 -> .51f
+            else -> .69f
+        }
+        for ((step, pieces) in groups.toSortedMap()) {
+            val front = step == 1 || step == 2
+            fit(hints[step], dy = if (front) 0f else .15f, dz = if (front) .18f else 0f) {
+                for (p in pieces.sortedByDescending { it.z + it.depth / 2 }) {
+                    add(p.copy(key = "fit/$step/${p.key}", x = p.x * scale, y = AssemblyBench.DECK + p.y * scale,
+                        z = -.47f + p.z * scale, width = p.width * scale, height = p.height * scale,
+                        depth = p.depth * scale, ticks = 2))
+                }
+            }
         }
     }
 

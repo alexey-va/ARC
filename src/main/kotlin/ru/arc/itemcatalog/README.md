@@ -19,6 +19,22 @@ the materials. Only a visit to a physical assembly bench can start an order.
 Each click on the workpiece fits a part. Tightening the clamp completes the order.
 Creative players can try all levels without supplies. The output must still fit.
 
+Nine native `arc:*_cabinet` plans join the home tab when the physical bench and
+their required components are available. They use vanilla item models and packet
+block displays. The placed barrel owns its inventory, owner and facing. The chunk
+index contains positions only. Never copy contents to the kit, claim a nearby
+ordinary barrel, or withdraw from these protected cells in automated construction.
+Only the placer may open or dismantle an empty unit. An occupied throne uses one
+temporary invisible passenger carrier. A native, packet-only skeleton yields
+the throne until the rider steps off the cushion. Its crown and armour follow
+the same visibility rules as the skeleton. No skin, account lookup, new
+resource-pack entries or database are needed.
+
+The organ plays a bounded phrase in a 12-block radius. The library previews a
+copy of the first signed book without a withdrawal. The clock samples local
+world time, starting at 06:00. Its moving hands are a separate display scene,
+so a minute change does not rebuild the case or touch the inventory.
+
 A finished order awards the worker 1 skill point per base material or 2 for
 one assembled item. The book orders plans by skill and previews locked recipes.
 The bench rechecks skill and permission on selection and completion. The rate

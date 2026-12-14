@@ -113,11 +113,15 @@ internal class LoomSites(
         return null
     }
 
+    fun cabinetSpace(player: Player, cells: List<Block>): Boolean =
+        cells.none { occupied(it) || PaperBlockProtection.isProtected(it) } &&
+            allowed(player, cells, placing = true, material = Material.BARREL)
+
     private fun placementIssue(player: Player, site: Site): String? {
         // A neighbouring, not-yet-loaded anchor could project into this footprint.
         if (!site.chunksAround(maxReach).all { it.loaded() }) return "Дождись загрузки площадки"
         obstruction(site)?.let { return it }
-        if (player.world != site.base.world || site.cells.any(PaperBlockProtection::isProtected) ||
+        if (player.world != site.base.world || site.cells.any { PaperBlockProtection.isProtected(it) } ||
             !allowed(player, site.cells, placing = true)
         ) return "Здесь нельзя поставить станок"
         return null
@@ -262,7 +266,9 @@ internal class LoomSites(
         null
     }
 
-    private fun allowed(player: Player, cells: List<Block>, placing: Boolean): Boolean {
+    private fun allowed(
+        player: Player, cells: List<Block>, placing: Boolean, material: Material = Material.LOOM,
+    ): Boolean {
         try {
             val plugins = plugin.server.pluginManager
             plugins.getPlugin("WorldGuard")?.let {
@@ -282,7 +288,7 @@ internal class LoomSites(
                 }
             }
             plugins.getPlugin("Lands")?.let {
-                if (!it.isEnabled || !lands.allowed(player, cells, placing)) return false
+                if (!it.isEnabled || !lands.allowed(player, cells, placing, material)) return false
             }
             return true
         } catch (_: Exception) {
@@ -333,10 +339,10 @@ internal class LoomSites(
 private class LoomLands(plugin: Plugin) {
     private val lands = LandsIntegration.of(plugin)
 
-    fun allowed(player: Player, cells: List<Block>, placing: Boolean): Boolean {
+    fun allowed(player: Player, cells: List<Block>, placing: Boolean, material: Material): Boolean {
         val world = lands.getWorld(player.world) ?: return true
         val user = lands.getLandPlayer(player.uniqueId) ?: return false
         val flag = if (placing) LandsFlags.BLOCK_PLACE else LandsFlags.INTERACT_MECHANISM
-        return cells.all { world.hasRoleFlag(user, it.location, flag, Material.LOOM, false) }
+        return cells.all { world.hasRoleFlag(user, it.location, flag, material, false) }
     }
 }

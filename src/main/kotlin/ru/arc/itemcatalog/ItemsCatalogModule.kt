@@ -13,6 +13,7 @@ import ru.arc.paper.api.ArcItemMaterializationReference
 import ru.arc.paper.api.ArcItemMaterializationRequest
 import ru.arc.paper.api.ArcItemMaterializerCapabilitySnapshot
 import ru.arc.util.Logging.info
+import ru.arc.weaving.CabinetStorage
 import ru.arc.weaving.FurnitureSkills
 import ru.arc.weaving.HomeLoom
 import ru.arc.util.Logging.warn
@@ -33,6 +34,7 @@ object ItemsCatalogModule : PluginModule {
     @Volatile private var collectionSeals: CollectionSealController? = null
     @Volatile private var physicalRewards: PhysicalRewardController? = null
     private var homeLoom: HomeLoom? = null
+    private var cabinets: CabinetStorage? = null
     private var furnitureVendor: FurnitureVendor? = null
     private var loomVendor: LoomVendor? = null
     private var rewardLedger: OneTimeUseLedger? = null
@@ -46,6 +48,10 @@ object ItemsCatalogModule : PluginModule {
 
     override fun init() {
         FurnitureSkills.install(ARC.instance)
+        // Storage outlives recipe refreshes. An unavailable ItemsAdder registry must not unlock barrels.
+        cabinets = CabinetStorage(ARC.instance) { player, cells ->
+            homeLoom?.cabinetSpace(player, cells) == true
+        }.also { it.start() }
         start(
             ItemsCatalogModuleConfig.load(ARC.instance.dataPath).snapshot(),
             loadRewardCatalogOrDefault(),
@@ -60,6 +66,8 @@ object ItemsCatalogModule : PluginModule {
     }
 
     override fun shutdown() {
+        cabinets?.close()
+        cabinets = null
         shutdownRuntime()
         settings = null
     }

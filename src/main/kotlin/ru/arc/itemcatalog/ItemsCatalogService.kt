@@ -119,7 +119,10 @@ class ItemsCatalogService(
         val published =
             plan.snapshot.copy(
                 issues = (scan.issues + plan.snapshot.issues).distinct(),
-                furnitureRecipes = filterFurnitureRecipes(scan.furnitureRecipes, plan.snapshot.registryItemIds),
+                furnitureRecipes = filterFurnitureRecipes(
+                    scan.furnitureRecipes, plan.snapshot.registryItemIds,
+                    includeCabinets = activeSettings.homeLoom && "furnituresplus" in activeSettings.furnitureNamespaces,
+                ),
             )
         if (closed.get() || activeSettings !== settings) return
         if (!edition.compareAndSet(started, Edition(published))) return

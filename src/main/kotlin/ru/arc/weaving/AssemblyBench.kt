@@ -68,7 +68,7 @@ internal object AssemblyBench {
                 val gap = if (i == p.fitted) 1f - p.slide else 0f
                 for (part in step.pieces) {
                     add(part.copy(
-                        material = if (part.material == WHITE_WOOL) fabric else part.material,
+                        material = if (part.material == WHITE_WOOL && !part.key.startsWith("fit/")) fabric else part.material,
                         x = part.x + step.dx * gap, y = part.y + step.dy * gap, z = part.z + step.dz * gap,
                     ))
                 }

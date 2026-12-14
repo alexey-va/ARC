@@ -52,6 +52,7 @@ internal data class FurnitureSkill(
 
         /** Unlock whole sets together, independent of translations, pagination and catalog load order. */
         fun requiredLevel(id: String): Int {
+            Cabinet.byId(id)?.let { return it.level }
             val name = id.substringAfter(':')
             return when (id.substringBefore(':')) {
                 "royal" -> 10
