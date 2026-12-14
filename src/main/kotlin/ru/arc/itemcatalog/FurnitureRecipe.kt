@@ -1,5 +1,8 @@
 package ru.arc.itemcatalog
 
+import org.bukkit.GameMode
+import org.bukkit.entity.Player
+import ru.arc.weaving.ASSEMBLY_ID
 import ru.arc.weaving.Cabinet
 
 data class FurnitureRecipe(
@@ -9,6 +12,15 @@ data class FurnitureRecipe(
     val machine: String? = null,
     val costs: List<Int> = emptyList(),
 )
+
+/** Creative unlocks the standard workshop collections, never private plans or catalog grants. */
+internal fun FurnitureRecipe.allowed(player: Player): Boolean {
+    val node = permission ?: return true
+    if (machine == ASSEMBLY_ID && player.gameMode == GameMode.CREATIVE &&
+        (node == "ia.user.recipe.itemsadder.furnituresplus" || node == "ia.user.recipe.itemsadder.gardenplus")
+    ) return true
+    return player.hasPermission(node)
+}
 
 internal fun filterFurnitureRecipes(
     recipes: Map<String, FurnitureRecipe>,

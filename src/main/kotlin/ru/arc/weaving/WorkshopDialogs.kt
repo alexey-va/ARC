@@ -79,8 +79,10 @@ internal object WorkshopDialogs {
                 else -> "Перед началом"
             }
             add(text(heading, gold).decorate(TextDecoration.BOLD))
-            val progress = skill.nextXp?.let { "  ·  ${skill.xp} / $it опыта" }.orEmpty()
-            add(text("Мебельное дело  ·  Ур. ${skill.level}$progress", mint))
+            if (!creative) {
+                val progress = skill.nextXp?.let { "  ·  ${skill.xp} / $it опыта" }.orEmpty()
+                add(text("Мебельное дело  ·  Ур. ${skill.level}$progress", mint))
+            }
             val bonus = pattern.quantity(skill) - pattern.recipe.amount
             if (skill.bonusPercent > 0) {
                 val hint = if (bonus > 0) "В этой партии дополнительно × $bonus"

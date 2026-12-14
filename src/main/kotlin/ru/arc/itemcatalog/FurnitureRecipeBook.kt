@@ -30,6 +30,7 @@ internal class FurnitureRecipeBook private constructor(
     private val snapshot: () -> ItemsCatalogSnapshot?,
     private val item: (String) -> ItemStack?,
     private val start: ((Player, String, FurnitureRecipe) -> Unit)?,
+    private val take: ((Player, String) -> Unit)?,
     private val parent: (() -> Unit)?,
 ) {
     constructor(
@@ -37,10 +38,13 @@ internal class FurnitureRecipeBook private constructor(
         snapshot: () -> ItemsCatalogSnapshot?,
         item: (String) -> ItemStack?,
         parent: (() -> Unit)? = null,
-    ) : this(settings, snapshot, item, null, parent)
+    ) : this(settings, snapshot, item, null, null, parent)
 
-    fun openAssembly(player: Player, start: (Player, String, FurnitureRecipe) -> Unit) =
-        FurnitureRecipeBook(settings, snapshot, item, start, null).open(player)
+    fun openAssembly(
+        player: Player,
+        take: ((Player, String) -> Unit)? = null,
+        start: (Player, String, FurnitureRecipe) -> Unit,
+    ) = FurnitureRecipeBook(settings, snapshot, item, start, take, null).open(player)
 
     fun openRecipe(player: Player, id: String) {
         val catalog = snapshot() ?: return unavailable(player, settings.loadingMessage)
@@ -84,13 +88,14 @@ internal class FurnitureRecipeBook private constructor(
         val ids = tabs.getValue(tab).sortedBy { FurnitureSkill.requiredLevel(it) }
         val target = focus?.let(ids::indexOf)?.takeIf { it >= 0 }?.div(capacity)
         val model = catalogPage(ids, target ?: page, capacity)
+        val creative = player.gameMode == GameMode.CREATIVE
         val controls = buildMap {
             for (choice in Tab.entries) {
                 val count = tabs[choice]?.size ?: continue
                 val icon = ArcMenus.item(menu, choice.key, values("count" to count))
                 icon.editMeta {
                     it.setEnchantmentGlintOverride(choice == tab)
-                    if (choice == tab) it.lore(it.lore().orEmpty() + skillLore(skill, tabs))
+                    if (choice == tab) it.lore(it.lore().orEmpty() + skillLore(skill, tabs, creative))
                 }
                 put(choice.key, ArcMenus.entry(icon, enabled = choice != tab) { browse(it, choice, 0) })
             }
@@ -103,7 +108,7 @@ internal class FurnitureRecipeBook private constructor(
                 })
             }
         }
-        val materials = if (tab == Tab.FABRIC) null else Materials(player, skill)
+        val materials = if (tab == Tab.FABRIC) null else Materials(player, skill, catalog.registryItemIds)
         val cards = model.entries.map { id ->
             val stack = resolve(id) ?: return@map missing()
             val recipe = catalog.furnitureRecipes.getValue(id)
@@ -118,11 +123,17 @@ internal class FurnitureRecipeBook private constructor(
             start != null -> "Сборка · ${tab.label}"
             else -> "Рецепты мебели · ${tab.label}"
         }
-        ArcMenus.open(player, menu, WorkshopBookTitle.render(heading, skill.level), controls,
+        ArcMenus.open(player, menu, WorkshopBookTitle.render(heading, skill.level, creative), controls,
             mapOf(region to centered(tab, cards, capacity)))
     }
 
-    private fun skillLore(skill: FurnitureSkill, tabs: Map<Tab, List<String>>): List<Component> = buildList {
+    private fun skillLore(skill: FurnitureSkill, tabs: Map<Tab, List<String>>, creative: Boolean): List<Component> = buildList {
+        if (creative) {
+            add(Component.empty())
+            add(line("Все чертежи открыты", 0xF4CB83))
+            add(line("Материалы не нужны", 0x9DDCDF))
+            return@buildList
+        }
         val next = skill.nextXp
         val xp = if (next == null) "${skill.xp} XP" else "${skill.xp} / $next XP"
         add(Component.empty())
@@ -144,9 +155,12 @@ internal class FurnitureRecipeBook private constructor(
     }
 
     /** One stock snapshot per page. Shared ingredients are resolved and counted just once. */
-    private inner class Materials(player: Player, private val skill: FurnitureSkill) {
+    private inner class Materials(
+        player: Player, private val skill: FurnitureSkill, private val registry: List<String>,
+    ) {
         private val storage = player.inventory.storageContents
         private val creative = player.gameMode == GameMode.CREATIVE
+        private val admin = creative && take != null && player.hasPermission(settings.givePermission)
         private val samples = mutableMapOf<String, ItemStack?>()
         private val counts = mutableMapOf<String, Int>()
 
@@ -164,16 +178,19 @@ internal class FurnitureRecipeBook private constructor(
             var shortage = false
             if (pattern != null) {
                 if (creative) lines += line("Материалы не нужны", 0x9DDCDF)
-                val label = if (creative) "В выживании" else "Материалы"
-                lines += line(if (amount > 1) "$label на $amount шт." else label, 0xF4CB83)
-                for (part in pattern.materials) {
-                    val have = if (creative) part.need else counts.getOrPut(part.key) { part.count(storage) }
-                    val missing = (part.need - have).coerceAtLeast(0)
-                    shortage = shortage || missing > 0
-                    lines += materialLine(part, missing)
+                if (!creative || start == null) {
+                    val label = if (creative) "В выживании" else "Материалы"
+                    lines += line(if (amount > 1) "$label на $amount шт." else label, 0xF4CB83)
+                    for (part in pattern.materials) {
+                        val have = if (creative) part.need else counts.getOrPut(part.key) { part.count(storage) }
+                        val missing = (part.need - have).coerceAtLeast(0)
+                        shortage = shortage || missing > 0
+                        lines += materialLine(part, missing)
+                    }
                 }
                 lines += Component.empty()
             }
+            val canTake = admin && id in registry
             val locked = !skill.canAssemble(id, creative)
             val guide = start == null || unit.machine == null
             val footer = when {
@@ -187,7 +204,10 @@ internal class FurnitureRecipeBook private constructor(
             }
             if (footer != null) lines += footer
             if (guide) lines += line("Сборочный верстак · у Макара на спавне", 0x9DDCDF)
-            else if (footer == null) lines += line("ЛКМ · Начать сборку", 0xA6DC98)
+            else if (footer == null) {
+                lines += line("ЛКМ · Начать сборку", 0xA6DC98)
+                if (canTake) lines += line("ПКМ · Получить сразу", 0xF4CB83)
+            }
             output.amount = amount
             output.editMeta { meta ->
                 meta.displayName(displayName(output))
@@ -195,14 +215,19 @@ internal class FurnitureRecipeBook private constructor(
                 if (focused) meta.setEnchantmentGlintOverride(true)
             }
             if (footer != null || pattern == null || guide) return ArcMenus.entry(output, enabled = false)
-            return ArcMenus.entry(output, acceptedClicks = setOf(ClickType.LEFT)) { viewer ->
-                val current = FurnitureSkills.read(viewer) ?: return@entry loadingSkill(viewer)
+            val clicks = if (canTake) setOf(ClickType.LEFT, ClickType.RIGHT) else setOf(ClickType.LEFT)
+            return ArcMenus.entryWithContext(output, acceptedClicks = clicks) { click ->
+                val viewer = click.player
+                val current = FurnitureSkills.read(viewer) ?: return@entryWithContext loadingSkill(viewer)
                 val bypass = viewer.gameMode == GameMode.CREATIVE
                 val result = resolve(id)
-                if (current.canAssemble(id, bypass) && result != null &&
-                    snapshot()?.furnitureRecipes?.get(id) == unit && unit.allowed(viewer) &&
-                    pattern.exchange(viewer.inventory.storageContents, result, bypass, current) is LoomPattern.Exchange.Ready
-                ) start(viewer, id, unit) else refresh(viewer)
+                if (bypass != creative || !current.canAssemble(id, bypass) || result == null ||
+                    snapshot()?.furnitureRecipes?.get(id) != unit || !unit.allowed(viewer) ||
+                    pattern.exchange(viewer.inventory.storageContents, result, bypass, current) !is LoomPattern.Exchange.Ready
+                ) return@entryWithContext refresh(viewer)
+                if (!click.event.isRightClick) start(viewer, id, unit)
+                else if (canTake && viewer.hasPermission(settings.givePermission)) take?.invoke(viewer, id)
+                else refresh(viewer)
             }
         }
 
@@ -332,7 +357,6 @@ internal class FurnitureRecipeBook private constructor(
         return ArcMenus.entry(stack, acceptedClicks = setOf(ClickType.LEFT), action = action)
     }
 
-    private fun FurnitureRecipe.allowed(player: Player) = permission == null || player.hasPermission(permission)
     private fun title(value: String) = Component.text(value, TextColor.color(0x20252B))
     private fun missing() = ArcMenus.entry(ArcMenus.item("recipe-missing"), enabled = false)
     private fun values(vararg entries: Pair<String, Int>) =

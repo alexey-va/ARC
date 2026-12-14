@@ -17,7 +17,19 @@ crafter can issue these results. Hidden items and missing components are omitted
 The small book turns pages with left and right clicks. Hovering over a piece shows
 the materials. Only a visit to a physical assembly bench can start an order.
 Each click on the workpiece fits a part. Tightening the clamp completes the order.
-Creative players can try all levels without supplies. The output must still fit.
+Creative players can try all levels without supplies. Both standard ItemsAdder
+collections (home and garden) open in Creative even without their recipe nodes.
+Private plans keep their permissions. The output must still fit.
+On the physical bench, left-click starts manual assembly. Creative players with
+the catalog give permission can also right-click an eligible plan to receive
+one item immediately. This uses the same inventory check and audit as the
+catalog, without awarding crafting experience or changing the player's level.
+
+The native kits appear in `/arc items → Мебель → Авторская мебель` and in
+the all-items view. A regular click gives an empty kit to authorized staff or
+opens the matching read-only plan for other viewers. The catalog resolves the
+current design directly, without registering an ItemsAdder recipe or copying
+inventory contents or preview lore.
 
 Nine native `arc:*_cabinet` plans join the home tab when the physical bench and
 their required components are available. They use vanilla item models and packet

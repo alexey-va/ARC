@@ -874,6 +874,31 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `admin furniture instructions are searchable and require the catalog grant permission`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("WorkshopGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        every { hook.activeGroups(player) } returns setOf("admin")
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, "arc.items.catalog.give", true)
+        open(HelpCenterPage.ROOT)
+        click("role_admin")
+        body().contains("Авторская мебель") shouldBe true
+        click("back")
+        click("search")
+        click("search", "Авторская мебель")
+        click("result_role_admin")
+        body().contains("ПКМ по чертежу") shouldBe true
+        click("back")
+        grant.setPermission("arc.items.catalog.give", false)
+        click("result_role_admin")
+        body().contains("Авторская мебель") shouldBe false
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `search never lists someone else's role and rechecks access before opening a result`() {
         controller.close()
         val plugin = paper.createSimplePlugin("RoleSearch")

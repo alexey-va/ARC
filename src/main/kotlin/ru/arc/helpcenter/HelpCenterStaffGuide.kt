@@ -98,6 +98,8 @@ internal data class HelpCenterStaffGuide(
                 listOf(
                     StaffSection("Пульт администратора", listOf(
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
+                        StaffLine("arc.items.catalog.give", "/arc items → Мебель → Авторская мебель",
+                            "Нажми на предмет, чтобы получить комплект. В креативе можно нажать ПКМ по чертежу на сборочном верстаке."),
                         StaffLine("justteams.admin", "/team admin", "Управление кланами, их домами и точками телепортации."),
                         StaffLine("arcbuild.admin.reload", "/builder reload", "Перечитать настройки строительных инструментов."),
                         StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),

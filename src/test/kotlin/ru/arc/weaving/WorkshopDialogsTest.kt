@@ -112,6 +112,7 @@ class WorkshopDialogsTest : FunSpec({
                     WorkshopDialogs.recipe(type, pattern, stock, result, creative = true) {}
                 val ready = preview(empty, output)
                 ready.visible().contains("Материалы не нужны") shouldBe true
+                ready.visible().contains("Ур. ") shouldBe false
                 ready.visible().contains("Не хватает") shouldBe false
                 ready.visible().contains("спишутся") shouldBe false
                 ready.buttons.single().id.value shouldBe "workshop_start"

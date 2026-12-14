@@ -266,12 +266,14 @@ object ItemsCatalogModule : PluginModule {
         val gateway = BukkitItemsAdderCatalogGateway(itemsAdder)
         val activeService = ItemsCatalogService(ARC.instance, loaded, gateway)
         service = activeService
-        controller = ItemsCatalogGuiController(loaded, activeService)
+        val catalog = ItemsCatalogGuiController(loaded, activeService)
+        controller = catalog
         activeService.start()
         if (loaded.homeLoom && loaded.furnitureNamespaces.isNotEmpty()) {
             homeLoom = HomeLoom(
                 ARC.instance,
                 book = { FurnitureRecipeBook(loaded, activeService::currentSnapshot, gateway::itemStack) },
+                take = catalog::giveFromBench,
                 recipes = { activeService.currentSnapshot()?.furnitureRecipes.orEmpty() },
             )
             homeLoom?.start()

@@ -257,6 +257,24 @@ class FurnitureRecipeBookTest : StringSpec({
         }
     }
 
+    "creative unlocks the home and garden collections only until the player returns to survival" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("Designer")
+            val recipe = FurnitureRecipe(List(9) { "STICK" }, 1, null, ASSEMBLY_ID)
+            for (pack in listOf("furnituresplus", "gardenplus")) {
+                val plan = recipe.copy(permission = "ia.user.recipe.itemsadder.$pack")
+                player.gameMode = GameMode.SURVIVAL
+                plan.allowed(player) shouldBe false
+                player.gameMode = GameMode.CREATIVE
+                plan.allowed(player) shouldBe true
+                plan.copy(machine = LOOM_ID).allowed(player) shouldBe false
+                plan.copy(permission = "ia.user.recipe.private").allowed(player) shouldBe false
+                player.gameMode = GameMode.SURVIVAL
+                plan.allowed(player) shouldBe false
+            }
+        }
+    }
+
     "mastery orders the visible plans, explains the next level and rechecks the lock on click" {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("FurnitureLevels")
@@ -313,6 +331,10 @@ class FurnitureRecipeBookTest : StringSpec({
                 starts shouldBe listOf(white, sofa)
                 player.gameMode = GameMode.CREATIVE
                 openBench()
+                plain.serialize(player.openInventory.title()).endsWith("Сборка · Дом · Креатив") shouldBe true
+                lore(2).contains("Все чертежи открыты") shouldBe true
+                lore(2).none { "До ур." in it } shouldBe true
+                lore(14).none { " × " in it || "Получить сразу" in it } shouldBe true
                 lore(14).contains("Материалы не нужны") shouldBe true
                 lore(14).none { it.contains("нужен ур.") } shouldBe true
                 click(14)

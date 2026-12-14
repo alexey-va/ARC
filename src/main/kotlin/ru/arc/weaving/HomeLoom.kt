@@ -39,12 +39,14 @@ import ru.arc.core.LifecycleTaskScope
 import ru.arc.gui.ArcMenus
 import ru.arc.itemcatalog.FurnitureRecipe
 import ru.arc.itemcatalog.FurnitureRecipeBook
+import ru.arc.itemcatalog.allowed
 import java.util.UUID
 
 /** Main-thread gameplay. ItemsAdder alone owns the real block, placement cost and native drops. */
 internal class HomeLoom(
     private val plugin: Plugin,
     private val book: () -> FurnitureRecipeBook,
+    private val take: ((Player, String) -> Unit)? = null,
     private val recipes: () -> Map<String, FurnitureRecipe>,
 ) : Listener, AutoCloseable {
     private class Session(
@@ -220,7 +222,10 @@ internal class HomeLoom(
         if (type == LoomType.ASSEMBLY) {
             val creative = player.gameMode == GameMode.CREATIVE
             var selected = false
-            book().openAssembly(player) { viewer, id, unit ->
+            val quickTake = take?.let { give ->
+                { viewer: Player, id: String -> if (!selected && valid(viewer)) give(viewer, id) }
+            }
+            book().openAssembly(player, quickTake) { viewer, id, unit ->
                 if (selected || !valid(viewer)) return@openAssembly
                 selected = true
                 viewer.closeInventory()
@@ -297,7 +302,7 @@ internal class HomeLoom(
         render(player, base, session, forceHint = true)
     }
 
-    private fun WorkshopPattern.allowed(player: Player) = recipe.permission?.let(player::hasPermission) != false
+    private fun WorkshopPattern.allowed(player: Player) = recipe.allowed(player)
 
     private fun registered(id: String): ItemStack? =
         Cabinet.byId(id)?.item()
@@ -347,7 +352,7 @@ internal class HomeLoom(
     private fun levelUp(player: Player, skill: FurnitureSkill) {
         val unlocked = recipes().filter { (id, unit) ->
             unit.machine == ASSEMBLY_ID && FurnitureSkill.requiredLevel(id) == skill.level &&
-                unit.permission?.let(player::hasPermission) != false
+                unit.allowed(player)
         }
         player.sendMessage(Component.text("Мебельное дело  ·  Уровень ${skill.level}", NamedTextColor.GOLD)
             .append(Component.text("  ·  +${skill.bonusPercent}% к выходу материалов", NamedTextColor.GREEN)))

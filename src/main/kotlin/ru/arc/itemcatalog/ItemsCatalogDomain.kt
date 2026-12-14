@@ -1,5 +1,6 @@
 package ru.arc.itemcatalog
 
+import ru.arc.weaving.Cabinet
 import java.util.Locale
 
 data class RawItemsAdderCategory(
@@ -122,6 +123,8 @@ object ItemsCatalogPlanner {
         hiddenCategoryIds: Set<String> = emptySet(),
         hiddenItemPatterns: List<String> = emptyList(),
         recipeResultItemIds: Set<String> = emptySet(),
+        furnitureRecipes: Map<String, FurnitureRecipe> = emptyMap(),
+        includeCabinets: Boolean = false,
     ): CatalogPlan {
         val issues = mutableListOf<CatalogBuildIssue>()
         val hiddenItemMatchers =
@@ -141,10 +144,20 @@ object ItemsCatalogPlanner {
         }
         val registrySet = normalizedRegistry.toHashSet()
 
+        val plans = filterFurnitureRecipes(furnitureRecipes, normalizedRegistry, includeCabinets)
+        // Keep native kits out of the ItemsAdder pattern matcher and /iarecipe index.
+        val kits = Cabinet.entries.filter { it.id in plans && hiddenItemMatchers.none { hide -> hide(it.id) } }
+            .sortedBy { it.level }.map { it.id }
+        val workshop = "arc_workshop_furniture"
+        val native = if (kits.isNotEmpty() && workshop !in hiddenCategoryIds) {
+            CatalogCategory(workshop, "Авторская мебель", Cabinet.CLOCK.id.takeIf { it in kits } ?: kits.first(),
+                emptySet(), kits)
+        } else null
+
         val categories =
             rawCategories
                 .filter(RawItemsAdderCategory::enabled)
-                .filterNot { it.id in hiddenCategoryIds }
+                .filterNot { it.id in hiddenCategoryIds || native != null && it.id.equals(workshop, ignoreCase = true) }
                 .groupBy { it.id.lowercase(Locale.ROOT) }
                 .mapNotNull { (id, definitions) ->
                     val patterns = definitions.flatMap(RawItemsAdderCategory::itemPatterns).distinct()
@@ -173,7 +186,8 @@ object ItemsCatalogPlanner {
                         permissions = permissions.toSet(),
                         itemIds = itemIds,
                     )
-                }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, CatalogCategory::displayName).thenBy(CatalogCategory::id))
+                }.plus(listOfNotNull(native))
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, CatalogCategory::displayName).thenBy(CatalogCategory::id))
 
         val assignments = linkedMapOf<String, MutableList<CatalogCategory>>()
         groupDefinitions.forEach { assignments[it.id] = mutableListOf() }
@@ -204,7 +218,8 @@ object ItemsCatalogPlanner {
 
         return CatalogPlan(
             ItemsCatalogSnapshot(
-                registryItemIds = normalizedRegistry,
+                registryItemIds = if (kits.isEmpty()) normalizedRegistry else (normalizedRegistry + kits).distinct().sorted(),
+                furnitureRecipes = plans,
                 recipeResultItemIds = recipeResultItemIds.filterTo(linkedSetOf()) { it in registrySet },
                 groups = groups,
                 ungroupedCategories = ungrouped,

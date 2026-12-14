@@ -3,8 +3,10 @@ package ru.arc.itemcatalog
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.entity.Player
+import org.bukkit.event.inventory.ClickType
 import org.bukkit.inventory.ItemStack
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
@@ -15,6 +17,8 @@ import ru.arc.util.Logging.info
 import ru.arc.util.TextUtil
 import ru.arc.util.TextUtils
 import ru.arc.util.withCustomModelData
+import ru.arc.weaving.ASSEMBLY_ID
+import ru.arc.weaving.Cabinet
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ItemsCatalogGuiController(
@@ -210,7 +214,7 @@ class ItemsCatalogGuiController(
         back: () -> Unit,
     ): PaperMenuEntry {
         val pattern = snapshot.furnitureRecipes[namespacedId]
-        val inBook = pattern != null && pattern.permission?.let(player::hasPermission) != false
+        val inBook = pattern?.allowed(player) == true
         val liveStack = safeItemStack(namespacedId)
         val stack = liveStack ?: unavailableItem(namespacedId)
         stack.amount = 1
@@ -225,7 +229,7 @@ class ItemsCatalogGuiController(
                 )
             }
         val meta = stack.itemMeta
-        val name = meta?.displayName() ?: Component.text(namespacedId)
+        val name = meta?.displayName() ?: meta?.takeIf { it.hasItemName() }?.itemName() ?: Component.text(namespacedId)
         val original = meta?.lore().orEmpty().take(MAX_ORIGINAL_LORE_LINES).map(::nonItalic)
         val action = when (click) {
             CatalogItemClick.Give -> "Нажмите — получить 1 предмет"
@@ -240,7 +244,9 @@ class ItemsCatalogGuiController(
                 repeats = mapOf("original" to original.map { mapOf("line" to it) }),
             ),
         )
-        return clickable(applyPresentation(stack, rendered)) {
+        val clicks = if (click == CatalogItemClick.Give && Cabinet.byId(namespacedId) != null)
+            setOf(ClickType.LEFT, ClickType.RIGHT) else ArcMenus.STANDARD_CLICKS
+        return ArcMenus.entry(applyPresentation(stack, rendered), acceptedClicks = clicks) {
             if (click == CatalogItemClick.Recipe && inBook && active.get()) {
                 FurnitureRecipeBook(settings, service::currentSnapshot, service.gateway::itemStack, back)
                     .openRecipe(player, namespacedId)
@@ -275,6 +281,15 @@ class ItemsCatalogGuiController(
         }
     }
 
+    /** The physical bench validates its own visit. Use the same permission, fresh stack and audit as /arc items. */
+    internal fun giveFromBench(player: Player, id: String) {
+        if (player.gameMode != GameMode.CREATIVE) return
+        val current = service.currentSnapshot() ?: return
+        val plan = current.furnitureRecipes[id] ?: return
+        if (plan.machine != ASSEMBLY_ID || id !in current.registryItemIds || !plan.allowed(player)) return
+        handleItemClick(player, id, CatalogItemClick.Give)
+    }
+
     private fun giveItem(player: Player, namespacedId: String) {
         val stack = safeItemStack(namespacedId)
         if (stack == null) {
@@ -288,7 +303,8 @@ class ItemsCatalogGuiController(
             leftovers.isNotEmpty() -> sendConfigured(player, settings.inventoryFullMessage, namespacedId)
             else -> {
                 info("Items catalog granted one item: player={} item={}", player.uniqueId, namespacedId)
-                sendConfigured(player, settings.givenMessage, namespacedId)
+                val name = Cabinet.byId(namespacedId)?.let { "«${it.title}»" } ?: namespacedId
+                sendConfigured(player, settings.givenMessage, name)
             }
         }
     }
@@ -387,8 +403,13 @@ class ItemsCatalogGuiController(
             }
         }
 
-    private fun safeItemStack(namespacedId: String): ItemStack? =
-        runCatching { service.gateway.itemStack(namespacedId) }.getOrNull()
+    private fun safeItemStack(namespacedId: String): ItemStack? {
+        val design = Cabinet.byId(namespacedId)
+            ?: return runCatching { service.gateway.itemStack(namespacedId) }.getOrNull()
+        val current = service.currentSnapshot() ?: return null
+        if (current.furnitureRecipes[namespacedId] != design.recipe || namespacedId !in current.registryItemIds) return null
+        return design.item()
+    }
 
     private fun unavailableItem(namespacedId: String): ItemStack =
         styledStack(CatalogIconStyle(Material.BARRIER.name)).also {

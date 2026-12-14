@@ -111,6 +111,8 @@ class ItemsCatalogService(
                     activeSettings.hiddenCategoryIds,
                     activeSettings.hiddenItemPatterns,
                     scan.recipeResultItemIds,
+                    furnitureRecipes = scan.furnitureRecipes,
+                    includeCabinets = activeSettings.homeLoom && "furnituresplus" in activeSettings.furnitureNamespaces,
                 )
             } catch (_: Exception) {
                 warn("Items catalog refresh failed while planning categories; previous item list retained")
@@ -119,10 +121,6 @@ class ItemsCatalogService(
         val published =
             plan.snapshot.copy(
                 issues = (scan.issues + plan.snapshot.issues).distinct(),
-                furnitureRecipes = filterFurnitureRecipes(
-                    scan.furnitureRecipes, plan.snapshot.registryItemIds,
-                    includeCabinets = activeSettings.homeLoom && "furnituresplus" in activeSettings.furnitureNamespaces,
-                ),
             )
         if (closed.get() || activeSettings !== settings) return
         if (!edition.compareAndSet(started, Edition(published))) return
