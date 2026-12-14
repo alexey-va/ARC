@@ -15,14 +15,16 @@ import kotlin.math.abs
 class BackpackDisplaySizingTest : FunSpec({
     test("the placement hint clears the measured top of every model at every tier") {
         val tops = mapOf(BackpackDesign.BEAR to 0.916807384, BackpackDesign.CAT to 0.934334375,
-            BackpackDesign.PUMPKIN to 0.889687500, BackpackDesign.GOTHIC to 0.913667996)
+            BackpackDesign.PUMPKIN to 0.889687500, BackpackDesign.GOTHIC to 0.913667996,
+            BackpackDesign.LEATHER to .7109375, BackpackDesign.HIKER to .76904296875)
+        tops.keys shouldBe BackpackDesign.entries.toSet()
         for ((design, top) in tops) for (tier in BackpackTier.entries) {
             val clearance = BackpackKind(design, tier).groundHintY - top * tier.displayScale
             (abs(clearance - 0.14) < 0.000001) shouldBe true
         }
     }
 
-    test("all four designs grow evenly in both torso positions and on the head") {
+    test("all designs grow evenly in both torso positions and on the head") {
         val expected = mapOf(BackpackTier.ONE to 1f, BackpackTier.TWO to 1.15f, BackpackTier.THREE to 1.3f)
         for (design in BackpackDesign.entries) {
             for (position in listOf(BackpackPosition.BACK, BackpackPosition.FRONT, BackpackPosition.HEAD)) {
@@ -42,7 +44,8 @@ class BackpackDisplaySizingTest : FunSpec({
 
     test("each headpiece rests on its own base through turns, pitch, scale and crouching") {
         val scales = mapOf(BackpackDesign.BEAR to .47f, BackpackDesign.CAT to .49f,
-            BackpackDesign.PUMPKIN to .485f, BackpackDesign.GOTHIC to .64f)
+            BackpackDesign.PUMPKIN to .485f, BackpackDesign.GOTHIC to .64f,
+            BackpackDesign.LEATHER to .64f, BackpackDesign.HIKER to .60f)
         for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
             for (scale in listOf(.75f, 1f, 1.4f)) {
                 val pose = WornPose(tier, 70f, 35f, (if (crouch) 1.5f else 1.8f) * scale, scale, crouch)
@@ -79,6 +82,18 @@ class BackpackDisplaySizingTest : FunSpec({
                 (abs(straight.halfX - .437261 * scale) < .00001) shouldBe true
                 (abs(straight.eyelet.y - .1964f * scale) < .00001f) shouldBe true
             }
+        }
+    }
+
+    test("the leather handle and the bedroll stay at the tow end of the flat packs") {
+        for (tier in BackpackTier.entries) {
+            val scale = .875f * tier.displayScale / 16f
+            val leather = BackpackKind(BackpackDesign.LEATHER, tier).trailPose(0f)
+            val hiker = BackpackKind(BackpackDesign.HIKER, tier).trailPose(0f)
+            (leather.eyelet.distance(Vector3f(0f, 1.75f, 6.25f).mul(scale)) < .00001f) shouldBe true
+            (hiker.eyelet.distance(Vector3f(0f, 2.5f, 6.5f).mul(scale)) < .00001f) shouldBe true
+            (abs(leather.height - 7.4375 * scale) < .00001) shouldBe true
+            (abs(hiker.height - 7.0 * scale) < .00001) shouldBe true
         }
     }
 

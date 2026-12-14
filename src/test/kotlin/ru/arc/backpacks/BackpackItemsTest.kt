@@ -64,6 +64,27 @@ class BackpackItemsTest {
     }
 
     @Test
+    fun `existing packs can switch to each new skin and back at every tier`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val inventory = paper.addPlayer("TravelGear").inventory
+            val ids = mapOf(BackpackDesign.BEAR to "bear_set:backpack", BackpackDesign.LEATHER to "arc:leather_rucksack",
+                BackpackDesign.HIKER to "arc:hiker_backpack")
+            val items = BackpackItems { id -> if (id in ids.values) ItemStack(Material.PAPER) else null }
+            inventory.heldItemSlot = 0
+            for (tier in BackpackTier.entries) {
+                val start = BackpackKind(BackpackDesign.BEAR, tier)
+                inventory.setItem(0, checkNotNull(items.create(start)))
+                for (skin in listOf(BackpackDesign.LEATHER, BackpackDesign.HIKER, BackpackDesign.BEAR)) {
+                    skin.item shouldBe ids.getValue(skin)
+                    items.redesignHeld(inventory, 0, inventory.itemInMainHand.clone(), skin) shouldBe true
+                    items.kind(inventory.itemInMainHand) shouldBe start.copy(design = skin)
+                    items.isBackpack(items.model(skin)) shouldBe false
+                }
+            }
+        }
+    }
+
+    @Test
     fun `refresh replaces only the shipped controls line and preserves stored contents`() {
         MockBukkitTestRuntime.open().use {
             val items = BackpackItems { ItemStack(Material.PAPER) }

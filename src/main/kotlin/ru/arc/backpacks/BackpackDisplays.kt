@@ -440,7 +440,7 @@ private class BackpackFit(
     }
 }
 
-// Model-space contact with the actual opaque faces of the four ItemsAdder designs, in blocks.
+// Model-space contact with the actual opaque faces of the ItemsAdder designs, in blocks.
 // Mounts are measured relative to upright feet; crouched mounts are applied around the native shoulder pivot.
 
 private val BEAR_FIT = BackpackFit(
@@ -471,11 +471,40 @@ private val GOTHIC_FIT = BackpackFit(
     Mounts(Mount(1.0553591f, -0.3637482f), Mount(0.9653591f, -0.4415812f), Mount(1.145043f, 0.4886865f, -0.35f)),
     Mounts(Mount(1.0738842f, -0.3939974f), Mount(0.9538842f, -0.4819824f), Mount(1.2205035f, 0.526817f, -0.5f)),
 )
+
+// Both packs have the same strap depth. Keep the strap against the torso and the top at shoulder level.
+private fun travelMounts(tier: BackpackTier, top: Float): Mounts {
+    val size = TRAVEL_SCALE * tier.displayScale / 16f
+    val y = STANDING_SHOULDER - top * size
+    val z = .119f + 4.25f * size
+    val back = Mount(y, -z)
+    return Mounts(back, back, Mount(y, z))
+}
+
+private const val TRAVEL_SCALE = .875f
+
+private fun TrailMount.scaled(factor: Float) =
+    TrailMount(halfX * factor, halfZ * factor, height * factor, tieY * factor, tieZ * factor)
+
+// Upright and flat envelopes from the pack meshes. The rope meets the handle or the bedroll.
+private val LEATHER_FIT = BackpackFit(
+    TRAVEL_SCALE, 0f, .40625 * TRAVEL_SCALE, .381855 * TRAVEL_SCALE, .8125 * TRAVEL_SCALE,
+    TrailMount(.328125, .40625, .46484375, .109375f, .390625f).scaled(TRAVEL_SCALE), .64f,
+    *BackpackTier.entries.map { travelMounts(it, 6.5f) }.toTypedArray(),
+)
+private val HIKER_FIT = BackpackFit(
+    TRAVEL_SCALE, 0f, .4375 * TRAVEL_SCALE, .435263 * TRAVEL_SCALE, .87890625 * TRAVEL_SCALE,
+    TrailMount(.40625, .44140625, .4375, .15625f, .40625f).scaled(TRAVEL_SCALE), .60f,
+    *BackpackTier.entries.map { travelMounts(it, 7.0625f) }.toTypedArray(),
+)
+
 private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.BEAR -> BEAR_FIT
     BackpackDesign.CAT -> CAT_FIT
     BackpackDesign.PUMPKIN -> PUMPKIN_FIT
     BackpackDesign.GOTHIC -> GOTHIC_FIT
+    BackpackDesign.LEATHER -> LEATHER_FIT
+    BackpackDesign.HIKER -> HIKER_FIT
 }
 
 internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.displayScale + 0.14
