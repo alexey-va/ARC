@@ -46,7 +46,8 @@ internal class DrawerPlacement(private val plugin: Plugin, private val items: Dr
 
     private class NativePlacement {
         init {
-            check(Bukkit.getMinecraftVersion() == "1.21.11") { "Drawer placement requires Paper 1.21.11" }
+            val version = Bukkit.getMinecraftVersion()
+            check(version == "1.21.11" || version == "26.3") { "Unsupported Paper version for drawer placement: $version" }
         }
 
         private val nativePlayer = Class.forName("net.minecraft.world.entity.player.Player")

@@ -52,7 +52,7 @@ Paper/Purpur, ArcCore и PacketEvents. Все рецепты открывают�
 
 ```sh
 ./gradlew -p arc-drawers test shadowJar
-python3 ../arc-core/scripts/verify_consumer_architecture.py arc-drawers --jar "$PWD/arc-drawers/build/libs/ArcDrawers-0.1.6.jar"
+python3 ../arc-core/scripts/verify_consumer_architecture.py arc-drawers --jar "$PWD/arc-drawers/build/libs/ArcDrawers-0.1.8.jar"
 ```
 
 Расположение, настройки, количества и образцы сохраняются в Paper PDC чанка.
