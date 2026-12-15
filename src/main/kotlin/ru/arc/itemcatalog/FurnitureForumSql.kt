@@ -4,6 +4,7 @@ import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.sql.MySqlMigrator
 import ru.arc.sql.SqlConnectionConfig
 import ru.arc.sql.SqlMigration
+import ru.arc.sql.SqlMigrationCompatibility
 import ru.arc.sql.SqlRuntime
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,6 +18,10 @@ import java.util.concurrent.CompletableFuture
 
 internal const val FURNITURE_POSTS = "arc_furniture_posts"
 internal const val FURNITURE_WRITERS = "arc_furniture_writers"
+
+// Published 1.4.609 schema v1 with ON DELETE CASCADE. Already initialized databases
+// keep their constraint. New installations do not require the MySQL REFERENCES grant.
+private const val FORUM_V1_WITH_CASCADE = "1fc603f7006e6aebcad090c42ad8b9c1cdacb9d120d82e5002164059b4516e9c"
 
 /**
  * One bounded worker owns cold acquisition, migration, transactions and final release.
@@ -41,6 +46,7 @@ internal class FurnitureForumSql(private val root: Path, config: SqlConnectionCo
         if (!migrated && runtime != null) {
             MySqlMigrator(runtime.dataSource, "arc_furniture_forum").migrate(
                 listOf(SqlMigration(1, "create furniture discussion and review tables", schema(mysql = true))),
+                SqlMigrationCompatibility(mapOf(1 to setOf(FORUM_V1_WITH_CASCADE))),
             )
             migrated = true
         }
@@ -85,7 +91,11 @@ internal class FurnitureForumSql(private val root: Path, config: SqlConnectionCo
             "furniture_recent" to "(item_id, parent_id, entry_no)",
             "furniture_replies" to "(parent_id, entry_no)",
         )
-        val inline = if (mysql) indexes.entries.joinToString("") { (name, keys) -> ", INDEX $name $keys" } else ""
+        val inline = if (mysql) {
+            indexes.entries.joinToString("") { (name, keys) -> ", INDEX $name $keys" }
+        } else {
+            ", FOREIGN KEY (parent_id) REFERENCES $FURNITURE_POSTS(id) ON DELETE CASCADE"
+        }
         return buildList {
             add("CREATE TABLE IF NOT EXISTS $FURNITURE_WRITERS (author_id CHAR(36) NOT NULL PRIMARY KEY, last_write BIGINT)$options")
             // NULL item IDs deliberately permit any number of ideas and replies by the same author.
@@ -103,8 +113,7 @@ internal class FurnitureForumSql(private val root: Path, config: SqlConnectionCo
                     revision INT NOT NULL,
                     created_at BIGINT NOT NULL,
                     updated_at BIGINT NOT NULL,
-                    UNIQUE (item_id, author_id),
-                    FOREIGN KEY (parent_id) REFERENCES $FURNITURE_POSTS(id) ON DELETE CASCADE$inline
+                    UNIQUE (item_id, author_id)$inline
                 )$options
                 """.trimIndent(),
             )

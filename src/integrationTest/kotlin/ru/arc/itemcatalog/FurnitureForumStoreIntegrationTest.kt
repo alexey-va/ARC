@@ -8,6 +8,7 @@ import ru.arc.itemcatalog.FurnitureWrite.STALE
 import ru.arc.itemcatalog.FurnitureWrite.TOO_FAST
 import ru.arc.sql.SqlConnectionConfig
 import ru.arc.sql.SqlSslMode
+import ru.arc.testing.containers.MySqlInitScript
 import ru.arc.testing.containers.MySqlTestService
 import ru.arc.testing.containers.MySqlTestSettings
 import java.nio.file.Files
@@ -20,7 +21,11 @@ import java.util.concurrent.atomic.AtomicLong
 
 class FurnitureForumStoreIntegrationTest : FreeSpec({
     "Spawn and Survival share atomic reviews, replies and cooldowns, never falling back on a migration error" {
-        MySqlTestService.start(MySqlTestSettings(database = "arc_furniture_test")).use { server ->
+        val settings = MySqlTestSettings(
+            database = "arcfurnituretest",
+            initScripts = listOf(MySqlInitScript("furniture/forum-role.sql")),
+        )
+        MySqlTestService.start(settings).use { server ->
             val endpoint = server.endpoint
             val sql = SqlConnectionConfig(
                 host = endpoint.host, port = endpoint.port, database = endpoint.database,
@@ -81,10 +86,25 @@ class FurnitureForumStoreIntegrationTest : FreeSpec({
                         current.idea.replyCount shouldBe first.idea.replyCount
                         survival.delete(reader, current.idea).join() shouldBe OK
                         spawn.thread(idea.id, 0).join() shouldBe null
+                        spawn.post(author, "Alice", "Ещё ответ", idea.id).join() shouldBe STALE
                         spawn.delete(reader, current.replies.items.single(), moderator = true).join() shouldBe STALE
                     }
                 }
 
+                endpoint.connect().use { db ->
+                    db.createStatement().use { statement ->
+                        statement.executeQuery("SELECT COUNT(*) FROM arc_furniture_posts WHERE parent_id IS NOT NULL").use {
+                            it.next() shouldBe true
+                            it.getInt(1) shouldBe 0
+                        }
+                        // A server upgraded after v1 succeeded with the original foreign key keeps its posts.
+                        val original = "1fc603f7006e6aebcad090c42ad8b9c1cdacb9d120d82e5002164059b4516e9c"
+                        statement.executeUpdate("UPDATE arc_furniture_forum_schema_history SET checksum = '$original'") shouldBe 1
+                    }
+                }
+                node("upgraded").use { upgraded ->
+                    upgraded.reviews(item, author, 0).join().own?.version shouldBe 2
+                }
                 endpoint.connect().use { db ->
                     db.createStatement().use { statement ->
                         statement.executeUpdate("UPDATE arc_furniture_forum_schema_history SET checksum = REPEAT('0', 64)") shouldBe 1

@@ -21,6 +21,7 @@ import ru.arc.itemcatalog.FurnitureForumDialogs.Kind
 import ru.arc.itemcatalog.FurnitureForumDialogs as Screens
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.weaving.FurniturePreview
+import java.sql.SQLException
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -111,7 +112,10 @@ internal class FurnitureForum(
                         return@Runnable
                     }
                     if (failure != null) {
-                        plugin.logger.warning("Furniture forum $id failed: ${(failure.cause ?: failure).javaClass.simpleName}")
+                        val cause = failure.cause ?: failure
+                        val sql = generateSequence(cause) { it.cause }.take(8).filterIsInstance<SQLException>().firstOrNull()
+                        val detail = sql?.let { " state=${it.sqlState} code=${it.errorCode}" }.orEmpty()
+                        plugin.logger.warning("Furniture forum $id failed: ${cause.javaClass.simpleName}$detail")
                         unavailable()
                     } else finish(value)
                 })

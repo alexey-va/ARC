@@ -140,7 +140,11 @@ internal class FurnitureForumStore private constructor(
                 "DELETE FROM $FURNITURE_POSTS WHERE id = ? AND author_id = ? AND revision = ? AND $scope",
                 expected.id, expected.author, expected.version,
             )
-            if (deleted == 1) FurnitureWrite.OK else FurnitureWrite.STALE
+            if (deleted != 1) return@transaction FurnitureWrite.STALE
+            // All reply writers take the same parent lock. Keep cleanup in this transaction
+            // even on MySQL installations without a cascading foreign key.
+            if (idea) forumUpdate("DELETE FROM $FURNITURE_POSTS WHERE parent_id = ?", expected.id)
+            FurnitureWrite.OK
         }
 
     private fun Connection.lockIdea(id: UUID): Boolean =
