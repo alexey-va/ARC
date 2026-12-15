@@ -7,6 +7,7 @@ import java.util.logging.Level
 /** Attach and close on the Paper thread. Callers own the returned encoders and channels. */
 internal interface RadioVoice : AutoCloseable {
     val ready: Boolean
+    fun canListen(id: UUID): Boolean
     fun encoder(): RadioEncoder?
     /** Create on Paper with a fresh channel ID for each playback. */
     fun channel(id: UUID): RadioVoiceChannel?
@@ -19,6 +20,7 @@ internal interface RadioEncoder : AutoCloseable {
 
 /** Update targets on Paper. Closing stops new frames and retires the client stream asynchronously. */
 internal interface RadioVoiceChannel : AutoCloseable {
+    val active: Boolean
     fun updateTargets(players: Set<UUID>)
     fun send(opus: ByteArray)
 }

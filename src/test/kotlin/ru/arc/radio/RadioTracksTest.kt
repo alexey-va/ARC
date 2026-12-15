@@ -87,7 +87,7 @@ private fun withTempDirectory(action: (Path) -> Unit) {
     }
 }
 
-private fun wave(samples: ShortArray, sampleRate: Int = 48_000, channels: Int = 1): ByteArray {
+internal fun wave(samples: ShortArray, sampleRate: Int = 48_000, channels: Int = 1): ByteArray {
     val blockAlign = channels * Short.SIZE_BYTES
     val dataBytes = samples.size * Short.SIZE_BYTES
     // Standard 44-byte WAV header, an odd-sized chunk and pad before data, one chunk after data.

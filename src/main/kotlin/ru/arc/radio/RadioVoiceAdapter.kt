@@ -32,6 +32,9 @@ private class RadioVoiceAdapter : RadioVoice, VoicechatPlugin {
 
     override val ready: Boolean get() = api != null
 
+    override fun canListen(id: UUID): Boolean =
+        api?.getConnectionOf(id)?.let { it.isConnected && !it.isDisabled } == true
+
     override fun getPluginId(): String = CATEGORY
 
     override fun registerEvents(registration: EventRegistration) {
@@ -91,6 +94,8 @@ private class VoiceChannel(
 ) : RadioVoiceChannel {
     private val desiredTargets = AtomicReference<Map<UUID, VoicechatConnection>?>(emptyMap())
     private var appliedTargets = emptyMap<UUID, VoicechatConnection>()
+
+    override val active: Boolean get() = isActive() && desiredTargets.get() != null
 
     override fun updateTargets(players: Set<UUID>) {
         val previous = desiredTargets.get() ?: return

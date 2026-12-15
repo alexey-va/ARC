@@ -4,6 +4,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.plugin.Plugin
 import ru.arc.ARC
 import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.core.Tasks
@@ -17,20 +18,26 @@ private const val FRAME_NANOS = 20_000_000L
 private const val MAX_DENIED_BATCHES = 5
 private const val LIVE_TRACK = "live-radio"
 
-/** Paper owns audience reconciliation. Two bounded audio lanes own file reads, encoding and delivery. */
-internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVoice) : Listener {
+private const val FARM_TRACK = "valley_comes_alive"
+private const val FARM_METADATA = "arcfarms-radio-track"
+
+/** Paper owns audiences. The receiver, presenter and local farm loop each have one bounded audio lane. */
+internal class RadioPlayback(private val plugin: Plugin, private val voice: RadioVoice) : Listener {
     private val scheduler = Tasks.scheduler
     private val trackDirectory = plugin.dataPath.resolve("radio-tracks")
     private val tracks = RadioTracks(trackDirectory)
     private val libraryImport = RadioLibraryImport(trackDirectory)
     private val favorites = RadioStations(trackDirectory)
     private val importWorker = BoundedAsyncExecutor("arc-radio-import", capacity = 4)
-    private val worker = BoundedAsyncExecutor("arc-radio", threads = 2, capacity = 2)
+    private val worker = BoundedAsyncExecutor("arc-radio", threads = 3, capacity = 2)
     private val closed = AtomicBoolean(false)
     private val mute = mutableSetOf<UUID>()
     @Volatile private var incoming = RadioInbox()
     private var network: RadioNetwork? = null
     private var active: Transmission? = null
+    private var farm: Transmission? = null
+    private var farmTargets = emptySet<UUID>()
+    private var farmScanTicks = 0
     @Volatile private var remoteChannels = emptyMap<UUID, RadioVoiceChannel>()
     private val audienceTask = scheduler.runTimer(1, 1, Runnable(::refreshAudience))
     private val catalogTask = scheduler.runTimer(60, 60, Runnable(::refreshCatalog))
@@ -69,6 +76,8 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
 
     fun configure(next: RadioSettings) {
         stop()
+        stopFarm()
+        farmScanTicks = 0
         // A new topic resets lost send acknowledgements. An old callback can only mutate its retired inbox.
         network?.close()
         network = null
@@ -239,9 +248,7 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     fun stop(): Boolean {
         val stream = active ?: return false
         active = null
-        stream.cancelled.set(true)
-        stream.live?.close()
-        stream.local?.close()
+        stream.close()
         return true
     }
 
@@ -254,6 +261,7 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     fun onQuit(event: PlayerQuitEvent) {
         val id = event.player.uniqueId
         mute.remove(id)
+        if (id in farmTargets) setFarmTargets(farmTargets - id)
         if ((active?.scope as? RadioScope.Radius)?.dj == id) stop()
     }
 
@@ -264,7 +272,7 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
                 RadioLiveSource.State.RECONNECTING -> "Переподключение · "
                 else -> if (it.live != null && it.label == "Прямой эфир") "" else "В эфире · "
             }
-            add("${prefix}${it.label} · ${it.scope.description()}")
+            add("${prefix}${it.label} · ${checkNotNull(it.scope).description()}")
         }
         incoming.stations(System.nanoTime()).forEach {
             val label = if (it.track == LIVE_TRACK) "Прямой эфир" else it.track
@@ -278,6 +286,7 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         catalogTask.cancel()
         HandlerList.unregisterAll(this)
         stop()
+        stopFarm()
         closeRemoteChannels()
         network?.close()
         network = null
@@ -291,29 +300,84 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         val stream = active
         if (stations.isEmpty() && stream == null) {
             closeRemoteChannels()
-            return
+            return refreshFarm(emptySet())
         }
         val players = plugin.server.onlinePlayers.map { player ->
             val location = player.location
             RadioListener(player.uniqueId, player.world.uid, location.x, location.y, location.z)
         }
         val localAudience = stream?.scope?.localAudience(ARC.serverName, players).orEmpty() - mute
+        // Local and incoming broadcasts have priority. An incoming station covers all remaining players.
+        val selected = stations.firstOrNull()
+        if (selected == null) refreshFarm(localAudience) else stopFarm()
         stream?.local?.updateTargets(localAudience)
         if (stream?.scope is RadioScope.Radius && players.none { it.id == stream.scope.dj }) stop()
-        // A local broadcast takes precedence for its listeners. A player hears at most one station.
+        if (selected == null || !voice.ready) return closeRemoteChannels()
         val audience = players.mapTo(linkedSetOf(), RadioListener::id) - mute - localAudience
-        val selected = stations.firstOrNull()
         val existing = remoteChannels
-        if (selected == null || !voice.ready) {
-            closeRemoteChannels()
-            return
-        }
         val channel = existing[selected.id] ?: voice.channel(UUID.randomUUID()) ?: return
         channel.updateTargets(audience)
         if (existing[selected.id] == null) {
             remoteChannels = mapOf(selected.id to channel)
             existing.values.forEach(RadioVoiceChannel::close)
         }
+    }
+
+    private fun refreshFarm(excluded: Set<UUID>) {
+        // Discover newcomers twice a second. Recheck current listeners each tick for raids and exits.
+        val discover = --farmScanTicks <= 0
+        if (!discover && farm == null) return
+        if (discover) farmScanTicks = 10
+        if (!voice.ready || trackIds.binarySearch(FARM_TRACK) < 0 ||
+            !plugin.server.pluginManager.isPluginEnabled("ArcFarms")
+        ) return stopFarm()
+        val candidates = if (discover) plugin.server.onlinePlayers else farmTargets.mapNotNull(plugin.server::getPlayer)
+        val audience = buildSet {
+            for (player in candidates) {
+                val id = player.uniqueId
+                if (id in mute || id in excluded || !player.hasMetadata(FARM_METADATA)) continue
+                val marked = player.getMetadata(FARM_METADATA).any {
+                    val owner = it.owningPlugin
+                    owner?.name == "ArcFarms" && owner.isEnabled && it.asString() == FARM_TRACK
+                }
+                if (marked && voice.canListen(id)) add(id)
+            }
+        }
+        setFarmTargets(audience)
+    }
+
+    private fun setFarmTargets(audience: Set<UUID>) {
+        if (audience.isEmpty()) return stopFarm()
+        val current = farm?.local
+        if (current != null && current.active) {
+            farmTargets = audience
+            current.updateTargets(audience)
+            return
+        }
+        stopFarm()
+        val id = UUID.randomUUID()
+        val channel = voice.channel(id) ?: return
+        val stream = Transmission(id, FARM_TRACK, local = channel)
+        channel.updateTargets(audience)
+        farmTargets = audience
+        farm = stream
+        val volume = settings.volume
+        worker.submit { broadcast(stream, volume, remote = null) }.whenComplete { _, failure ->
+            onPaper {
+                if (farm !== stream) return@onPaper
+                stopFarm()
+                if (failure != null) {
+                    farmScanTicks = 20 * 60
+                    plugin.logger.warning("ArcRadio stopped $FARM_TRACK · ${failure.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    private fun stopFarm() {
+        farm?.close()
+        farm = null
+        farmTargets = emptySet()
     }
 
     private fun closeRemoteChannels() {
@@ -326,7 +390,8 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
         if (!closed.get()) scheduler.runSync(Runnable { if (!closed.get()) action() })
     }
 
-    private fun broadcast(stream: Transmission, volume: Int, remote: RadioNetwork?, started: () -> Unit) {
+    private fun broadcast(stream: Transmission, volume: Int, remote: RadioNetwork?, started: () -> Unit = {}) {
+        if (stream.cancelled.get()) return
         val route = (stream.scope as? RadioScope.Server)?.id
         var published = 0L
         var denied = 0
@@ -363,16 +428,22 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
                     if (first) {
                         first = false
                         started()
-                        plugin.logger.info("ArcRadio started ${stream.track} · ${stream.scope.description()}")
+                        stream.scope?.let { plugin.logger.info("ArcRadio started ${stream.track} · ${it.description()}") }
                     }
                     pacer.waitForNext()
                 }
 
                 if (stream.live != null) stream.live.read(::send)
-                else tracks.open(stream.track).use { track ->
-                    while (!cancelled.get()) send(track.nextFrame() ?: break)
-                    check(!first || cancelled.get()) { "Radio track is empty" }
-                }
+                else do {
+                    tracks.open(stream.track).use { track ->
+                        var played = false
+                        while (!cancelled.get()) {
+                            send(track.nextFrame() ?: break)
+                            played = true
+                        }
+                        check(played || cancelled.get()) { "Radio track is empty" }
+                    }
+                } while (stream.scope == null && !cancelled.get())
                 if (!cancelled.get()) publish()
             }
         } finally {
@@ -383,10 +454,17 @@ internal class RadioPlayback(private val plugin: ARC, private val voice: RadioVo
     }
 
     private class Transmission(
-        val id: UUID, val track: String, val label: String, val scope: RadioScope,
-        val local: RadioVoiceChannel?, val live: RadioLiveSource?,
+        val id: UUID, val track: String, val label: String = track,
+        /** No presenter scope for the local background loop. */
+        val scope: RadioScope? = null, val local: RadioVoiceChannel?, val live: RadioLiveSource? = null,
     ) {
         val cancelled = AtomicBoolean(false)
+
+        fun close() {
+            cancelled.set(true)
+            live?.close()
+            local?.close()
+        }
     }
 }
 
