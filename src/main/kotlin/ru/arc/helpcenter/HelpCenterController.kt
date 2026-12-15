@@ -674,7 +674,11 @@ internal class HelpCenterController(
                     button("guide_furniture_recipes", text("guide-furniture-recipes-label")) {
                         if (gateway.canOpenFurnitureRecipes()) {
                             markNavigation(player)
-                            gateway.openFurnitureRecipes(player, reopen)
+                            gateway.openFurnitureRecipes(player) {
+                                // A trip through the forum or a private model leaves the native help flow.
+                                if (!ArcMenus.hasCurrentDialog(player)) ArcMenus.beginDialogFlow(player)
+                                reopen()
+                            }
                         } else reopen()
                     }
                 }

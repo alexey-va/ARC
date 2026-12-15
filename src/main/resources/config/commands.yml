@@ -210,7 +210,9 @@ commands:
     aliases: [мебель]
     permission: arc.furniture.admin
     player-only: true
-    usage: /arc furniture <guide|gallery|recipes|cleanup <1-24> [confirm <token>]>
+    usage: |-
+      /arc furniture <guide|gallery|recipes|bench>
+        /arc furniture cleanup <1-24> [confirm <token>]
   hunt:
     name: hunt
     aliases: [ ]

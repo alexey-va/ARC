@@ -164,7 +164,7 @@ internal class WorkshopMotion(
         movingSince != null -> ""
         else -> stroke!!.hint
     }
-    val count get() = "$index/${strokes.size}"
+    val count get() = "${minOf(index + 1, strokes.size)}/${strokes.size}"
     val followPlane get() = planing
     fun expired(now: Int) = now - lastAction >= 20 * 90
 

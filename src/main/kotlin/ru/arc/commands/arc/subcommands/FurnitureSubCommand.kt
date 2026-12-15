@@ -8,6 +8,7 @@ import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.Location
 import org.bukkit.entity.Player
+import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.checkPermission
 import ru.arc.commands.arc.tabComplete
@@ -23,10 +24,12 @@ import ru.arc.worldcontent.FurnitureDialogs
 import ru.arc.itemcatalog.ItemsCatalogModule
 
 object FurnitureSubCommand : SubCommand {
+    const val ADMIN_PERMISSION = "arc.furniture.admin"
+
     override val configKey = "furniture"
-    override val defaultPermission = "arc.furniture.admin"
-    override val defaultDescription = "Памятка, выставка и безопасная очистка ItemsAdder-мебели"
-    override val defaultUsage = "/arc furniture <guide|gallery|recipes|cleanup <1-24> [confirm <token>]>"
+    override val defaultPermission = ADMIN_PERMISSION
+    override val defaultDescription = "Мебель и сборочный верстак"
+    override val defaultUsage = "/arc furniture <guide|gallery|recipes|bench>\n  /arc furniture cleanup <1-24> [confirm <token>]"
     override val defaultPlayerOnly = true
 
     private val confirmations = CleanupConfirmationRegistry()
@@ -42,6 +45,14 @@ object FurnitureSubCommand : SubCommand {
         if (allowsConsole(args)) return executeConsole(sender, args)
         val player = requirePlayer(sender) ?: return true
         when (args.firstOrNull()?.lowercase()) {
+            "bench" -> {
+                when {
+                    !player.hasPermission(ADMIN_PERMISSION) -> player.sendMessage(CommandConfig.noPermission())
+                    args.size != 1 -> player.sendMessage(CommandConfig.usage("/arc furniture bench"))
+                    else -> ItemsCatalogModule.openFurnitureWorkbench(player)
+                }
+                return true
+            }
             "recipes" -> {
                 if (args.size == 1) ItemsCatalogModule.openFurnitureRecipes(player) else sendUsage(player)
                 return true
@@ -91,7 +102,10 @@ object FurnitureSubCommand : SubCommand {
     internal fun allowsConsole(args: Array<String>): Boolean =
         args.firstOrNull()?.equals("cleanup-at", ignoreCase = true) == true
 
-    /** Public read-only entry points bypass the administrative cleanup permission only at exact arity. */
+    internal fun canShowWorkbench(player: Player): Boolean =
+        player.hasPermission(ADMIN_PERMISSION) && ItemsCatalogModule.furnitureRecipesEnabled()
+
+    /** Public read-only entry points bypass the administrative permission only at exact arity. */
     internal fun isPublicAction(args: Array<String>): Boolean =
         args.size == 1 && args[0].lowercase() in setOf("guide", "gallery", "recipes")
 
@@ -310,8 +324,10 @@ object FurnitureSubCommand : SubCommand {
         val actions = buildList {
             if (sender is Player) addAll(listOf("guide", "gallery", "recipes"))
             if (sender.checkPermission(permission)) {
-                if (sender is Player) add("cleanup")
-                else if (isLocalConsoleSender(sender)) add("cleanup-at")
+                if (sender is Player) {
+                    if (canShowWorkbench(sender)) add("bench")
+                    add("cleanup")
+                } else if (isLocalConsoleSender(sender)) add("cleanup-at")
             }
         }
         if (args.size > 1 && args[0].lowercase() !in actions) return emptyList()

@@ -55,14 +55,15 @@ class LoomVendorTest : FunSpec({
                 instructions shouldContain "Обычный верстак не подойдёт"
                 instructions shouldContain "ПКМ по основанию откроет книгу. Наведи курсор на изделие"
                 instructions shouldContain "какие материалы нужны и сколько не хватает"
-                instructions shouldContain "ЛКМ по изделию запустит сборку. Затем ПКМ по подсвеченным деталям"
+                instructions shouldContain "ЛКМ по изделию запустит сборку. Затем ПКМ по золотой метке ◎"
+                instructions shouldContain "Затяни зажим справа"
                 instructions.contains("«Начать") shouldBe false
                 instructions shouldContain "мебель попадёт в инвентарь, а материалы спишутся"
                 instructions shouldContain "Shift + ПКМ — отмена"
                 instructions shouldContain "В креативе материалы не нужны"
             } else {
                 instructions shouldContain "ПКМ по основанию даже с пустой рукой"
-                instructions shouldContain "ПКМ по подсвеченным деталям станка"
+                instructions shouldContain "ПКМ по золотой метке ◎"
                 instructions shouldContain type.instruction
                 instructions shouldContain "В выживании сырьё спишется после победы"
                 instructions shouldContain "В креативе оно не нужно"

@@ -256,7 +256,7 @@ permissions:
     description: Bypass the cooldown between paid bureau investigations
     default: op
   arc.furniture.admin:
-    description: Preview and confirm ItemsAdder furniture cleanup
+    description: Open the furniture workbench book and manage ItemsAdder furniture cleanup
     default: op
   arc.travelanchors.admin:
     description: Give, edit and use every ARC travel anchor

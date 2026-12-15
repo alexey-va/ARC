@@ -108,6 +108,7 @@ menus:
         fabric: { slot: 6, template: recipe-fabric }
         back: { slot: 45, template: recipe-return }
         next: { slot: 49, template: recipe-next }
+        ideas: { slot: 53, template: recipe-ideas }
       regions:
         catalog-items: { slots: ['10-16', '19-25', '28-34', '37-43'] }
     furniture-recipe:
@@ -582,6 +583,12 @@ menus:
       material: LOOM
       name: '<italic:false><#9ddcdf>Ткани и детали'
       lore: ['<italic:false><gray>Рецептов · <white><count>']
+    recipe-ideas:
+      material: WRITABLE_BOOK
+      name: '<italic:false><#f4cb83>Доска идей'
+      lore:
+        - '<italic:false><gray>Какой мебели не хватает?'
+        - '<italic:false><#9ddcdf>ЛКМ · Предложить или обсудить'
     recipe-return:
       material: OAK_DOOR
       name: '<italic:false><#f4cb83>« Назад'

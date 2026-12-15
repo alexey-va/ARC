@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.entity.Player
+import ru.arc.commands.arc.subcommands.FurnitureSubCommand
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.inventory.ItemStack
 import ru.arc.gui.ArcMenuSchema
@@ -24,7 +25,12 @@ import ru.arc.weaving.LoomType
 import ru.arc.weaving.WorkshopMaterial
 import ru.arc.weaving.WorkshopProduct
 
-/** Only a book opened at a physical bench carries its start action. Previews never grant items. */
+/** The physical bench owns assembly, the catalog owns issue rights and the forum only presents models. */
+internal interface FurnitureDiscussion {
+    fun reviews(player: Player, id: String, sample: ItemStack, back: () -> Unit)
+    fun ideas(player: Player, back: () -> Unit)
+}
+
 internal class FurnitureRecipeBook private constructor(
     private val settings: ItemsCatalogSettings,
     private val snapshot: () -> ItemsCatalogSnapshot?,
@@ -32,19 +38,34 @@ internal class FurnitureRecipeBook private constructor(
     private val start: ((Player, String, FurnitureRecipe) -> Unit)?,
     private val take: ((Player, String) -> Unit)?,
     private val parent: (() -> Unit)?,
+    private val discussion: FurnitureDiscussion?,
+    private val remote: Boolean,
 ) {
     constructor(
         settings: ItemsCatalogSettings,
         snapshot: () -> ItemsCatalogSnapshot?,
         item: (String) -> ItemStack?,
         parent: (() -> Unit)? = null,
-    ) : this(settings, snapshot, item, null, null, parent)
+    ) : this(settings, snapshot, item, null, null, parent, null, false)
+
+    constructor(
+        settings: ItemsCatalogSettings,
+        snapshot: () -> ItemsCatalogSnapshot?,
+        item: (String) -> ItemStack?,
+        parent: (() -> Unit)? = null,
+        discussion: FurnitureDiscussion?,
+    ) : this(settings, snapshot, item, null, null, parent, discussion, false)
+
+    fun openWorkbench(player: Player, take: (Player, String) -> Unit) {
+        if (!player.hasPermission(FurnitureSubCommand.ADMIN_PERMISSION)) return
+        FurnitureRecipeBook(settings, snapshot, item, null, take, null, discussion, true).open(player)
+    }
 
     fun openAssembly(
         player: Player,
         take: ((Player, String) -> Unit)? = null,
         start: (Player, String, FurnitureRecipe) -> Unit,
-    ) = FurnitureRecipeBook(settings, snapshot, item, start, take, null).open(player)
+    ) = FurnitureRecipeBook(settings, snapshot, item, start, take, null, discussion, false).open(player)
 
     fun openRecipe(player: Player, id: String) {
         val catalog = snapshot() ?: return unavailable(player, settings.loadingMessage)
@@ -75,6 +96,7 @@ internal class FurnitureRecipeBook private constructor(
 
     private fun browse(player: Player, selected: Tab, page: Int, focus: String? = null) {
         val catalog = snapshot() ?: return unavailable(player, settings.loadingMessage)
+        if (remote && !player.hasPermission(FurnitureSubCommand.ADMIN_PERMISSION)) return player.closeInventory()
         val skill = FurnitureSkills.read(player) ?: return loadingSkill(player)
         val tabs = catalog.furnitureRecipes.entries.asSequence()
             .filter { (_, recipe) -> recipe.allowed(player) }
@@ -100,6 +122,12 @@ internal class FurnitureRecipeBook private constructor(
                 put(choice.key, ArcMenus.entry(icon, enabled = choice != tab) { browse(it, choice, 0) })
             }
             if (parent != null) put("back", ArcMenus.entry(ArcMenus.item(menu, "back"), action = ::returnToParent))
+            if (discussion != null) {
+                put("ideas", ArcMenus.entry(ArcMenus.item(menu, "ideas"), acceptedClicks = setOf(ClickType.LEFT)) {
+                    if (remote && !it.hasPermission(FurnitureSubCommand.ADMIN_PERMISSION)) it.closeInventory()
+                    else discussion.ideas(it) { browse(it, tab, model.page, focus) }
+                })
+            }
             if (model.pages > 1) {
                 val turn = ArcMenus.item(menu, "next", values("page" to model.page + 1, "pages" to model.pages))
                 put("next", ArcMenus.entryWithContext(turn, acceptedClicks = setOf(ClickType.LEFT, ClickType.RIGHT)) { click ->
@@ -120,6 +148,7 @@ internal class FurnitureRecipeBook private constructor(
         }
         val heading = when {
             tab == Tab.FABRIC -> tab.label
+            remote -> "Верстак · ${tab.label}"
             start != null -> "Сборка · ${tab.label}"
             else -> "Рецепты мебели · ${tab.label}"
         }
@@ -178,7 +207,7 @@ internal class FurnitureRecipeBook private constructor(
             var shortage = false
             if (pattern != null) {
                 if (creative) lines += line("Материалы не нужны", 0x9DDCDF)
-                if (!creative || start == null) {
+                if (!creative || start == null && !remote) {
                     val label = if (creative) "В выживании" else "Материалы"
                     lines += line(if (amount > 1) "$label на $amount шт." else label, 0xF4CB83)
                     for (part in pattern.materials) {
@@ -190,23 +219,36 @@ internal class FurnitureRecipeBook private constructor(
                 }
                 lines += Component.empty()
             }
-            val canTake = admin && id in registry
             val locked = !skill.canAssemble(id, creative)
             val guide = start == null || unit.machine == null
             val footer = when {
                 pattern == null -> line("Рецепт недоступен", 0xFFA397)
                 locked -> line("Мебельное дело · нужен ур. ${FurnitureSkill.requiredLevel(id)}", 0xFFA397)
-                guide -> null
+                guide && (!remote || !creative) -> null
                 shortage -> line("Не хватает материалов", 0xFFA397)
                 pattern.exchange(storage, output, creative, skill) !is LoomPattern.Exchange.Ready ->
                     line("Нет места в инвентаре", 0xFFA397)
                 else -> null
             }
+            val canBuild = !guide && footer == null
+            val canTake = admin && id in registry && unit.machine == ASSEMBLY_ID && footer == null
+            val examine = when {
+                discussion == null -> null
+                !canBuild -> ClickType.LEFT
+                canTake -> ClickType.SHIFT_LEFT
+                else -> ClickType.RIGHT
+            }
             if (footer != null) lines += footer
-            if (guide) lines += line("Сборочный верстак · у Макара на спавне", 0x9DDCDF)
-            else if (footer == null) {
-                lines += line("ЛКМ · Начать сборку", 0xA6DC98)
-                if (canTake) lines += line("ПКМ · Получить сразу", 0xF4CB83)
+            if (guide && !canTake) lines += line("Сборочный верстак · у Макара на спавне", 0x9DDCDF)
+            if (canBuild) lines += line("ЛКМ · Начать сборку", 0xA6DC98)
+            if (canTake) lines += line("ПКМ · Получить сразу", 0xF4CB83)
+            if (examine != null) {
+                val key = when (examine) {
+                    ClickType.SHIFT_LEFT -> "Shift + ЛКМ"
+                    ClickType.RIGHT -> "ПКМ"
+                    else -> "ЛКМ"
+                }
+                lines += line("$key · Осмотр и отзывы", 0xC4A7E7)
             }
             output.amount = amount
             output.editMeta { meta ->
@@ -214,19 +256,28 @@ internal class FurnitureRecipeBook private constructor(
                 meta.lore(lines)
                 if (focused) meta.setEnchantmentGlintOverride(true)
             }
-            if (footer != null || pattern == null || guide) return ArcMenus.entry(output, enabled = false)
-            val clicks = if (canTake) setOf(ClickType.LEFT, ClickType.RIGHT) else setOf(ClickType.LEFT)
+            val clicks = buildSet {
+                if (canBuild) add(ClickType.LEFT)
+                if (canTake) add(ClickType.RIGHT)
+                if (examine != null) add(examine)
+            }
+            if (clicks.isEmpty()) return ArcMenus.entry(output, enabled = false)
             return ArcMenus.entryWithContext(output, acceptedClicks = clicks) { click ->
                 val viewer = click.player
+                if (remote && !viewer.hasPermission(FurnitureSubCommand.ADMIN_PERMISSION)) return@entryWithContext viewer.closeInventory()
+                if (snapshot()?.furnitureRecipes?.get(id) != unit || !unit.allowed(viewer)) return@entryWithContext refresh(viewer)
+                val result = resolve(id) ?: return@entryWithContext refresh(viewer)
+                if (click.event.click == examine && discussion != null) {
+                    discussion.reviews(viewer, id, result) { refresh(viewer) }
+                    return@entryWithContext
+                }
                 val current = FurnitureSkills.read(viewer) ?: return@entryWithContext loadingSkill(viewer)
                 val bypass = viewer.gameMode == GameMode.CREATIVE
-                val result = resolve(id)
-                if (bypass != creative || !current.canAssemble(id, bypass) || result == null ||
-                    snapshot()?.furnitureRecipes?.get(id) != unit || !unit.allowed(viewer) ||
+                if (pattern == null || bypass != creative || !current.canAssemble(id, bypass) ||
                     pattern.exchange(viewer.inventory.storageContents, result, bypass, current) !is LoomPattern.Exchange.Ready
                 ) return@entryWithContext refresh(viewer)
-                if (!click.event.isRightClick) start(viewer, id, unit)
-                else if (canTake && viewer.hasPermission(settings.givePermission)) take?.invoke(viewer, id)
+                if (click.event.click == ClickType.LEFT && canBuild) start(viewer, id, unit)
+                else if (click.event.click == ClickType.RIGHT && canTake && viewer.hasPermission(settings.givePermission)) take?.invoke(viewer, id)
                 else refresh(viewer)
             }
         }

@@ -1,7 +1,9 @@
 package ru.arc.weaving
 
-import org.bukkit.Color
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Axis
+import org.bukkit.Color
 import org.bukkit.DyeColor
 import org.bukkit.Location
 import org.bukkit.Material
@@ -12,6 +14,9 @@ import org.bukkit.block.data.Orientable
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
+import org.bukkit.util.Transformation
+import org.joml.Quaternionf
+import org.joml.Vector3f
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.scene.PacketDisplayScene
@@ -20,6 +25,7 @@ import ru.arc.paper.scene.SceneDisplayStyle
 import ru.arc.paper.scene.SceneFrame
 import ru.arc.paper.scene.ScenePart
 import ru.arc.paper.scene.ScenePose
+import ru.arc.paper.scene.SceneTextStyle
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -67,27 +73,6 @@ internal class LoomDisplay(
         fun render(parts: List<LoomDisplayPart>) {
             body.apply(SceneFrame(parts.map(::part), SceneAudience.Public()))
         }
-
-        /** A player-only brass sight leaves the working part visible through the center. */
-        fun mark(owner: UUID, point: WorkshopTarget) {
-            val size = point.size.toFloat().coerceIn(.24f, .58f)
-            val color = Color.fromRGB(0xffcc53)
-            val style = SceneDisplayStyle(viewRange = .35f, brightness = Display.Brightness(15, 15),
-                glowing = true, glowColor = color, displayWidth = 1f, displayHeight = 1f)
-            val marker = blocks.getOrPut(Material.GOLD_BLOCK) { Material.GOLD_BLOCK.createBlockData() }
-            val at = origin.clone().add(point.x * facing.modZ + point.z * facing.modX, point.y,
-                point.z * facing.modZ - point.x * facing.modX)
-            // The lower pins are behind the interaction plane at the front of the opaque block.
-            val depth = size * .3f - if (model.type == LoomType.TABLE && point.y == WorkshopParts.beam.y) .14f else 0f
-            val dots = buildList {
-                for (u in listOf(-1, 1)) for (v in listOf(-1, 1)) {
-                    val dot = LoomDisplayPart("guide/$u/$v", Material.GOLD_BLOCK, u * size * .32f,
-                        v * size * .32f, depth, size * .127f, size * .127f, .024f, roll = .7854f)
-                    add(ScenePart.Block(dot.key, ScenePose(at, dot.transform(facing)), style, marker))
-                }
-            }
-            cue.apply(SceneFrame(dots, SceneAudience.Private(owner)))
-        }
     }
 
     fun show(base: Block, facing: BlockFace, type: LoomType) {
@@ -111,15 +96,17 @@ internal class LoomDisplay(
         machine.render(machine.model.moving(color, pose))
     }
 
-    fun focus(base: Block, owner: UUID, target: WorkshopTarget?) {
+    fun focus(base: Block, owner: UUID, game: WorkshopMotion, tooFar: Boolean) {
         val machine = machines[base] ?: return
-        if (target == null) {
-            controls?.hide(base)
-            machine.cue.reset()
-        } else {
-            controls?.show(base, owner, machine.facing, target)
-            machine.mark(owner, target)
-        }
+        val point = game.target ?: return clearFocus(base)
+        controls?.show(base, owner, machine.facing, point)
+        machine.cue.apply(workshopGuide(SceneAudience.Private(owner), point.center(base, machine.facing),
+            game.count, game.hint, tooFar))
+    }
+
+    fun clearFocus(base: Block) {
+        controls?.hide(base)
+        machines[base]?.cue?.reset()
     }
 
     fun remove(base: Block) {
@@ -140,4 +127,28 @@ internal class LoomDisplay(
             if (failure != null) logger.log(Level.WARNING, "Could not retire home loom displays", failure)
         }
     }
+}
+
+/** Both billboards originate at the real contact. Offsets in camera space keep the sight
+ * centered and the caption above it, including from the side or directly overhead. */
+internal fun workshopGuide(
+    audience: SceneAudience.Private, center: Location, count: String, action: String, tooFar: Boolean = false, labelY: Float = .16f,
+): SceneFrame<String> {
+    val gold = TextColor.color(0xFFCE55)
+    val style = SceneDisplayStyle(billboard = Display.Billboard.CENTER, viewRange = 10f / 64f,
+        brightness = Display.Brightness(15, 15))
+    fun pose(y: Float, scale: Float) = ScenePose(center,
+        Transformation(Vector3f(0f, y, 0f), Quaternionf(), Vector3f(scale), Quaternionf()))
+    val label = Component.text(count, gold)
+        .append(Component.text("  ·  ", TextColor.color(0xACBFC5)))
+        .append(Component.text(if (tooFar) "Подойди ближе" else "ПКМ", TextColor.color(0x97F0CE)))
+        .append(Component.newline()).append(Component.text(" $action ", TextColor.color(0xFFFFFF)))
+    return SceneFrame(listOf(
+        // A 7 px glyph in a 10 px line, centered 5.5 px above the line anchor.
+        ScenePart.Text("sight", pose(-.1375f, 1f), style, Component.text("◎", gold),
+            SceneTextStyle(background = null, shadowed = true, seeThrough = true)),
+        ScenePart.Text("action", pose(labelY, .43f), style, label,
+            SceneTextStyle(lineWidth = 256, background = Color.fromARGB(202, 20, 28, 35),
+                shadowed = true, seeThrough = true)),
+    ), audience)
 }

@@ -1,6 +1,7 @@
 package ru.arc.itemcatalog
 
 import org.bukkit.entity.Player
+import ru.arc.commands.arc.subcommands.FurnitureSubCommand
 import org.bukkit.Bukkit
 import ru.arc.ARC
 import ru.arc.core.PluginModule
@@ -33,6 +34,8 @@ object ItemsCatalogModule : PluginModule {
     @Volatile private var rewardController: RewardCatalogGuiController? = null
     @Volatile private var collectionSeals: CollectionSealController? = null
     @Volatile private var physicalRewards: PhysicalRewardController? = null
+    internal var furnitureForum: FurnitureForum? = null
+        private set
     private var homeLoom: HomeLoom? = null
     private var cabinets: CabinetStorage? = null
     private var furnitureVendor: FurnitureVendor? = null
@@ -94,7 +97,20 @@ object ItemsCatalogModule : PluginModule {
             back?.invoke()
             return
         }
-        FurnitureRecipeBook(loaded, catalog::currentSnapshot, catalog.gateway::itemStack, back).open(player)
+        FurnitureRecipeBook(loaded, catalog::currentSnapshot, catalog.gateway::itemStack, back, furnitureForum).open(player)
+    }
+
+    fun openFurnitureWorkbench(player: Player) {
+        if (!player.hasPermission(FurnitureSubCommand.ADMIN_PERMISSION)) return
+        val catalog = service
+        val loaded = settings
+        val active = controller
+        if (catalog == null || loaded == null || active == null || !furnitureRecipesEnabled()) {
+            player.sendMessage(TextUtil.mm("<gray>Книга мебели сейчас недоступна.", true))
+            return
+        }
+        FurnitureRecipeBook(loaded, catalog::currentSnapshot, catalog.gateway::itemStack, discussion = furnitureForum)
+            .openWorkbench(player, active::giveFromBench)
     }
 
     fun openRewards(player: Player) {
@@ -277,10 +293,21 @@ object ItemsCatalogModule : PluginModule {
         val catalog = ItemsCatalogGuiController(loaded, activeService)
         controller = catalog
         activeService.start()
+        if (loaded.recipeClicksEnabled && loaded.furnitureNamespaces.isNotEmpty()) {
+            val forumStore = runCatching {
+                FurnitureForumStore.open(ARC.instance.dataPath, if (storage.enabled) storage.sql() else null)
+            }.getOrElse {
+                warn("Furniture discussion unavailable: {}", it.javaClass.simpleName)
+                null
+            }
+            furnitureForum = FurnitureForum(ARC.instance, forumStore) { player, id ->
+                activeService.currentSnapshot()?.furnitureRecipes?.get(id)?.allowed(player) == true
+            }
+        }
         if (loaded.homeLoom && loaded.furnitureNamespaces.isNotEmpty()) {
             homeLoom = HomeLoom(
                 ARC.instance,
-                book = { FurnitureRecipeBook(loaded, activeService::currentSnapshot, gateway::itemStack) },
+                book = { FurnitureRecipeBook(loaded, activeService::currentSnapshot, gateway::itemStack, discussion = furnitureForum) },
                 take = catalog::giveFromBench,
                 recipes = { activeService.currentSnapshot()?.furnitureRecipes.orEmpty() },
             )
@@ -302,6 +329,8 @@ object ItemsCatalogModule : PluginModule {
 
     private fun shutdownRuntime() {
         val closingBackfill = invalidateArchiveWarmup()
+        furnitureForum?.close()
+        furnitureForum = null
         homeLoom?.close()
         homeLoom = null
         furnitureVendor?.close()

@@ -115,11 +115,15 @@ class ArcMenuConfigurationTest : StringSpec({
         Config(root, ArcMenuConfiguration.RESOURCE).apply {
             removeKey("menus.layouts.furniture-recipe.regions.recipe-looms")
             removeKey("menus.templates.recipe-loom-choice")
+            removeKey("menus.layouts.furniture-book.elements.ideas")
+            removeKey("menus.templates.recipe-ideas")
             setInt("menus.layouts.furniture-recipe.elements.back.slot", 46)
             saveStrict()
         }
         val before = Files.readString(target)
-        val menu = ArcMenuConfiguration.load(root).catalog.require(ArcMenuSchema.FURNITURE_RECIPE)
+        val screens = ArcMenuConfiguration.load(root).catalog
+        screens.require(ArcMenuSchema.FURNITURE_BOOK).slot("ideas").index shouldBe 53
+        val menu = screens.require(ArcMenuSchema.FURNITURE_RECIPE)
         menu.region(ArcMenuSchema.RECIPE_LOOMS).map { it.index } shouldContainExactly listOf(37, 39, 41, 43)
         menu.slot("back").index shouldBe 46
         Files.readString(target) shouldBe before

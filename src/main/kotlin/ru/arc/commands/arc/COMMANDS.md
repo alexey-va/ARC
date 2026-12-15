@@ -53,8 +53,11 @@
 # Справка по конкретной команде
 /arc help hunt
 
-# Открыть книгу мебели и тканей без права на выдачу предметов
+# Посмотреть рецепты мебели и тканей
 /arc furniture recipes
+
+# Открыть книгу сборочного верстака с правом `arc.furniture.admin`
+/arc furniture bench
 
 # Посмотреть статус охоты
 /arc hunt
@@ -475,6 +478,14 @@ pouches:
 ---
 
 ## Администрирование
+
+### /arc furniture bench
+
+Открывает игроку с правом `arc.furniture.admin` книгу сборочного верстака.
+Чтобы начать сборку, подойдите к самому верстаку. В творческом режиме
+с отдельным правом `arc.items.catalog.give` можно получить предмет по ПКМ
+на чертеже. Команда `/arc furniture recipes` по-прежнему открывает
+рецепты только для просмотра, в том числе администраторам.
 
 ### /arc commandhide
 
@@ -972,6 +983,7 @@ lp group moderator permission set arc.rtp.respawn true
 |---------------------------|------------------------------------|
 | `arc.admin`               | Reload, repo, logger, emshop, test |
 | `arc.command.hide.admin`  | Управление полным доступом к командам |
+| `arc.furniture.admin`     | Книга сборочного верстака и очистка мебели |
 | `arc.jobs.boost.give` | Выдача бустов                      |
 | `arc.treasure.pool.admin`     | Управление наградами               |
 | `arc.location.pool.admin`       | Управление пулами локаций          |
@@ -1009,6 +1021,7 @@ lp group admin permission set arc.x true
 | `arc.rtp.respawn`         | `/arc respawnonrtp`                                                   | Модератор |
 | `arc.admin`               | `/arc reload`, `/arc repo`, `/arc logger`, `/arc emshop`, `/arc test` | Админ     |
 | `arc.command.hide.admin`  | `/arc commandhide`                                                 | Админ     |
+| `arc.furniture.admin`     | `/arc furniture bench`, `/arc furniture cleanup`                         | Админ     |
 | `arc.jobs.boost.give` | `/arc giveboost`                                                      | Админ     |
 | `arc.treasure.pool.admin`     | `/arc treasures`                                                      | Админ     |
 | `arc.pouch.give`               | `/arc pouch`                                                          | Админ     |

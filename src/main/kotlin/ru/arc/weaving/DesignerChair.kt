@@ -1,5 +1,6 @@
 package ru.arc.weaving
 
+import org.bukkit.GameMode
 import org.bukkit.Material.*
 import org.bukkit.Sound
 import kotlin.math.abs
@@ -54,6 +55,20 @@ internal class DesignerChair : DesignerStation() {
     private var cover = DesignerUpholstery()
     private var pressUntil = 0L
 
+    internal class Guide(val part: LoomDisplayPart, val stage: String, val action: String, val labelY: Float = .16f)
+
+    /** Suggest one free corner without imposing an order or prescribing a button pattern. */
+    fun guide(frame: ExhibitFrame): Guide? {
+        if (finished || pressUntil != 0L) return null
+        fun part(key: String) = frame.boxes.first { it.key == key }
+        val corner = (0..3).firstOrNull { cover.corners and (1 shl it) == 0 }
+        return when {
+            corner != null -> Guide(part("tack$corner"), "Угол ${cover.corners.countOneBits() + 1}/4", "Натяни обивку")
+            !cover.ready -> Guide(part("button4"), "Спинка", "Выбери рисунок пуговиц", .46f)
+            else -> Guide(part("press-knob"), "Пресс", "Закрепи обивку")
+        }
+    }
+
     override fun tick(c: ExhibitContext): Boolean {
         if (pressUntil == 0L || c.now < pressUntil) return false
         pressUntil = 0L
@@ -93,7 +108,8 @@ internal class DesignerChair : DesignerStation() {
             a.x < -.82 -> "Ткань «${colors[cover.fabric]}» · ЛКМ сменить кант"
             !cover.taut -> "Углы ${cover.corners.countOneBits()}/4 · ПКМ по золотым меткам"
             !cover.ready -> "ПКМ по спинке · Выбери рисунок пуговиц"
-            else -> "ПКМ справа · 4 дубовые доски и 3 белой шерсти"
+            a.player.gameMode == GameMode.CREATIVE -> "ПКМ по прессу · Материалы не нужны"
+            else -> "ПКМ по прессу · 4 дубовые доски и 3 белой шерсти"
         })
     }
 

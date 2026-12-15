@@ -53,6 +53,30 @@ class DesignerStationsTest : FunSpec({
         complete.checkDesignerBounds(3, 5)
     }
 
+    test("the upholstery guide follows the remaining real tacks, then a button and the press, never the product") {
+        val chair = DesignerChair()
+        fun guide(cover: DesignerUpholstery, finished: Boolean = false): DesignerChair.Guide? {
+            chair.restore(cover.code(), finished)
+            return chair.guide(ExhibitFrame().also(chair::draw))
+        }
+        for (mask in 0..14) {
+            val cover = DesignerUpholstery(corners = mask)
+            val next = checkNotNull(guide(cover))
+            val part = next.part
+            next.stage shouldBe "Угол ${mask.countOneBits() + 1}/4"
+            val touched = cover.touch(part.x.toDouble(), part.y.toDouble(), false)
+            touched.corners.countOneBits() shouldBe mask.countOneBits() + 1
+        }
+        val taut = DesignerUpholstery(corners = 15)
+        val button = checkNotNull(guide(taut)).part
+        button.key shouldBe "button4"
+        val ready = taut.touch(button.x.toDouble(), button.y.toDouble(), false)
+        val press = checkNotNull(guide(ready)).part
+        press.key shouldBe "press-knob"
+        (press.x > .82f) shouldBe true
+        guide(ready, finished = true) shouldBe null
+    }
+
     test("upholstery requires four different corners and preserves only the buttons actually pressed") {
         var chair = DesignerUpholstery().touch(-1.1, 1.53, false).touch(.0, 2.0, true)
         chair.touch(.0, 2.203, false) shouldBe chair

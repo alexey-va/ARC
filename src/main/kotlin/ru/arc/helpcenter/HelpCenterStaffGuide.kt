@@ -3,6 +3,7 @@ package ru.arc.helpcenter
 import org.bukkit.entity.Player
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
+import ru.arc.commands.arc.subcommands.FurnitureSubCommand
 import ru.arc.hooks.luckperms.LuckPermsHook
 
 /** Authored examples are text only. One permission check feeds both the page and its search terms. */
@@ -28,6 +29,7 @@ internal data class HelpCenterStaffGuide(
             fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
             when (line.permission) {
+                FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
                 BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
                 "arcbuild.crown" -> allowed("arcbuild.use") || allowed(line.permission)
                 "arcgiveaways.start" -> allowed("arcgiveaways.use") && allowed(line.permission)
@@ -101,6 +103,8 @@ internal data class HelpCenterStaffGuide(
                 listOf(
                     StaffSection("Пульт администратора", listOf(
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
+                        StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arc furniture bench",
+                            "Открыть книгу верстака без запуска сборки."),
                         StaffLine("arc.items.catalog.give", "/arc items → Мебель → Авторская мебель",
                             "Нажми на предмет, чтобы получить комплект. В креативе можно нажать ПКМ по чертежу на сборочном верстаке."),
                         StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arc backpack give", "Получить пустой рюкзак на 9 ячеек."),

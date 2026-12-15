@@ -52,7 +52,7 @@ internal class ArcDialogPresentation(font: String) {
             "help.root", "help.highlights", "help.help", "help.catalog", "help.guide", "help.rules",
             "help.goals", "help.goal", "lands.home", "lands.guide", "onboarding.quest" -> HeadingStyle.DIAMOND
             else -> when {
-                id.startsWith("help.settings.") || id.startsWith("backpacks.") ||
+                id.startsWith("furniture.forum.") || id.startsWith("help.settings.") || id.startsWith("backpacks.") ||
                     id.startsWith("travel-anchors.") -> HeadingStyle.PLAIN
                 id.startsWith("help.category.") || id.startsWith("help.guide.") ||
                     id.startsWith("help.guides.") || id.startsWith("help.role.") || id.startsWith("lands.guide-") -> HeadingStyle.DIAMOND

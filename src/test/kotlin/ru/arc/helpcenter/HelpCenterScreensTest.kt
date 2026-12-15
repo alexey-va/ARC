@@ -44,6 +44,7 @@ import ru.arc.backpacks.BackpackTier
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.backpacks.BackpacksRuntime
 import ru.arc.hooks.luckperms.LuckPermsHook
+import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.sidebar.SidebarSection
 import ru.arc.tablist.TablistCapacity
 import ru.arc.tablist.TablistSection
@@ -936,6 +937,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         click("role_admin")
         body().contains("Авторская мебель") shouldBe true
+        body().contains("/arc furniture bench") shouldBe false
         click("back")
         click("search")
         click("search", "Авторская мебель")
@@ -946,6 +948,44 @@ class HelpCenterScreensTest {
         click("result_role_admin")
         body().contains("Авторская мебель") shouldBe false
         executed shouldBe emptyList()
+    }
+
+    @Test
+    fun `workbench instructions in admin help and search follow permission and book availability`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("WorkbenchGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        every { hook.activeGroups(player) } returns setOf("admin")
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, "arc.furniture.admin", true)
+        mockkObject(ItemsCatalogModule) {
+            every { ItemsCatalogModule.furnitureRecipesEnabled() } returns true
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arc furniture bench"
+            body().contains("Авторская мебель") shouldBe false
+            click("back")
+            click("search")
+            click("search", "bench")
+            click("result_role_admin")
+            body() shouldContain "книгу верстака"
+            screen.buttons shouldBe emptyList()
+            click("back")
+            grant.setPermission("arc.furniture.admin", false)
+            click("result_role_admin")
+            body().contains("/arc furniture bench") shouldBe false
+            click("back")
+            click("search", "bench")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.furniture.admin", true)
+            every { ItemsCatalogModule.furnitureRecipesEnabled() } returns false
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body().contains("/arc furniture bench") shouldBe false
+            executed shouldBe emptyList()
+        }
     }
 
     @Test
@@ -1387,11 +1427,11 @@ class HelpCenterScreensTest {
         assertEquals("help.guide.furniture", screen.id)
         val article = body()
         listOf(
-            "На сборочном верстаке 220 чертежей", "В справке — только просмотр",
+            "На сборочном верстаке 220 чертежей", "Осмотр, отзывы и доска идей",
             "ПКМ по Макару в мастерской на спавне", "Ставьте, где можно строить",
             "Сплошной пол 3×2", "3 блока воздуха", "ПКМ сверху по центру ближнего ряда",
             "ПКМ по основанию → книга", "Наведите на изделие — увидите, чего не хватает",
-            "ЛКМ по изделию — начать", "ПКМ по подсвеченным деталям", "Shift + ПКМ — отмена",
+            "ЛКМ по изделию — начать", "ПКМ по золотой метке ◎", "Shift + ПКМ — отмена",
             "В конце сырьё спишется за 1 предмет", "В креативе всё открыто без сырья",
             "Мебельное дело — 10 уровней", "Прогресс — на активной вкладке книги",
             "За отрез, щит или петлю +1 опыта, за мебель +2", "Отмена и бонусы — 0",
@@ -1418,6 +1458,10 @@ class HelpCenterScreensTest {
         assertEquals("help.guide.furniture-workshop", screen.id)
         assertTrue(body().contains("Shift + ПКМ — личный ящик"))
         assertTrue(body().contains("ПКМ по золоту покажет расход"))
+        assertTrue(body().contains("Осмотр и отзывы"))
+        assertTrue(body().contains("затяните зажим справа"))
+        assertTrue(body().contains("Shift вернёт к отзывам"))
+        assertTrue(body().contains("Доска идей"))
         assertFalse(body().contains('<'))
         click("back")
         assertEquals("help.guide.furniture", screen.id)

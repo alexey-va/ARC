@@ -248,7 +248,7 @@ class ItemsCatalogGuiController(
             setOf(ClickType.LEFT, ClickType.RIGHT) else ArcMenus.STANDARD_CLICKS
         return ArcMenus.entry(applyPresentation(stack, rendered), acceptedClicks = clicks) {
             if (click == CatalogItemClick.Recipe && inBook && active.get()) {
-                FurnitureRecipeBook(settings, service::currentSnapshot, service.gateway::itemStack, back)
+                FurnitureRecipeBook(settings, service::currentSnapshot, service.gateway::itemStack, back, ItemsCatalogModule.furnitureForum)
                     .openRecipe(player, namespacedId)
             } else handleItemClick(player, namespacedId, click)
         }

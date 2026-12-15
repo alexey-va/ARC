@@ -86,6 +86,10 @@ object ArcMenus {
 
     internal fun reserveDialogRoot(player: Player): PaperDialogRoot? = dialogRuntime?.reserveRoot(player)
 
+    internal fun hasCurrentDialog(player: Player) = dialogRuntime?.hasCurrentVisit(player) == true
+
+    internal fun ownsCurrentDialog(player: Player) = dialogRuntime?.ownsCurrentVisit(player) == true
+
     fun closeDialog(player: Player) { dialogRuntime?.close(player) }
 
     internal fun openReservedDialog(player: Player, root: PaperDialogRoot, screen: PaperDialogScreen) =

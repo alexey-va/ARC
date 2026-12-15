@@ -95,7 +95,7 @@ object ArcMenuSchema {
             requiredRegions = setOf(CATALOG_ITEMS),
         ),
         FURNITURE_BOOK to MenuContract(
-            requiredElements = elements("home", "garden", "fabric", "back", "next"),
+            requiredElements = elements("home", "garden", "fabric", "back", "next", "ideas"),
             optionalElements = elements("previous", "page"),
             requiredRegions = setOf(CATALOG_ITEMS),
         ),
@@ -239,6 +239,7 @@ object ArcMenuSchema {
         "recipe-garden" to PaperMenuTextContract(values = setOf("count")),
         "recipe-fabric" to PaperMenuTextContract(values = setOf("count")),
         "recipe-next" to PaperMenuTextContract(values = setOf("page", "pages")),
+        "recipe-ideas" to PaperMenuTextContract(),
         "recipe-return" to PaperMenuTextContract(),
         "recipe-previous" to PaperMenuTextContract(),
         "recipe-arrow" to PaperMenuTextContract(),
@@ -441,7 +442,9 @@ object ArcMenuConfiguration {
         val missing = listOf("grave-contents", "furniture-book", "furniture-recipe")
             .filterNot { config.exists("$LAYOUT_ROOT.$it") }
         val looms = "$LAYOUT_ROOT.furniture-recipe.regions.recipe-looms"
-        if (missing.isEmpty() && config.exists(looms) && config.exists("$TEMPLATE_ROOT.recipe-loom-choice") &&
+        val ideas = "$LAYOUT_ROOT.furniture-book.elements.ideas"
+        if (missing.isEmpty() && config.exists(ideas) && config.exists("$TEMPLATE_ROOT.recipe-ideas") &&
+            config.exists(looms) && config.exists("$TEMPLATE_ROOT.recipe-loom-choice") &&
             config.exists("$TEMPLATE_ROOT.recipe-workshop")
         ) return config
         val bundled = requireNotNull(javaClass.classLoader.getResourceAsStream(RESOURCE)).use { stream ->
@@ -450,6 +453,10 @@ object ArcMenuConfiguration {
         val menus = bundled["menus"] as Map<*, *>
         val layouts = menus["layouts"] as Map<*, *>
         missing.forEach { config.setStructured("$LAYOUT_ROOT.$it", requireNotNull(layouts[it])) }
+        if (!config.exists(ideas)) {
+            val book = layouts["furniture-book"] as Map<*, *>
+            config.setStructured(ideas, requireNotNull((book["elements"] as Map<*, *>)["ideas"]))
+        }
         if (!config.exists(looms)) {
             val recipe = layouts["furniture-recipe"] as Map<*, *>
             config.setStructured(looms, requireNotNull((recipe["regions"] as Map<*, *>)["recipe-looms"]))

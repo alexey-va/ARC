@@ -5,12 +5,17 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.DyeColor
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.BlockData
+import org.bukkit.entity.Display
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
@@ -183,6 +188,14 @@ class LoomDisplayTest : FunSpec({
                 spawned += secondArg<BlockData>().material to handle
                 handle
             }
+            val cues = mutableListOf<Triple<Location, String, PacketTextDisplay>>()
+            every { owner.spawnText(any(), any()) } answers {
+                val handle = mockk<PacketTextDisplay>(relaxed = true)
+                every { handle.isValid } returns true
+                val label = PlainTextComponentSerializer.plainText().serialize(secondArg<Component>())
+                cues += Triple(firstArg<Location>(), label, handle)
+                handle
+            }
             every { owner.closeAsync() } returns CompletableFuture.completedFuture(null)
             val scene = LoomDisplay(owner, Logger.getAnonymousLogger())
             val worker = UUID.randomUUID()
@@ -193,33 +206,49 @@ class LoomDisplayTest : FunSpec({
             val post = spawned.first { it.first == Material.STRIPPED_SPRUCE_LOG }.second
             verify(exactly = 1) { post.isVisibleByDefault = true }
             scene.update(base, DyeColor.CYAN, WorkshopPose())
-            val beforeFocus = spawned.size
-            scene.focus(base, worker, WorkshopParts.shuttle(-1))
-            val markers = spawned.drop(beforeFocus)
-            markers.size shouldBe 4
-            markers.forEach { (material, marker) ->
-                material shouldBe Material.GOLD_BLOCK
-                verify(exactly = 1) { marker.isVisibleByDefault = false; marker.showTo(worker) }
-            }
+            val game = WorkshopMotion(LoomType.HOME, 0)
             val peak = spawned.size
+            repeat(3) { scene.focus(base, worker, game, tooFar = false) }
+            val at = checkNotNull(game.target).center(base, BlockFace.SOUTH)
+            cues.map { it.first } shouldBe listOf(at, at)
+            cues.map { it.second.trim() } shouldBe listOf("◎", "1/10  ·  ПКМ\n Пусти челнок вправо")
+            scene.focus(base, worker, game, tooFar = true)
+            cues.size shouldBe 2
+            verify { cues.last().third.text(match {
+                "Подойди ближе" in PlainTextComponentSerializer.plainText().serialize(it)
+            }) }
             scene.update(base, DyeColor.CYAN, WorkshopPose(shuttle = .5))
             scene.update(base, DyeColor.CYAN, WorkshopPose(shuttle = 1.0))
-            scene.focus(base, worker, WorkshopParts.reed)
             spawned.size shouldBe peak
             verify(exactly = 0) { post.remove() }
-            scene.focus(base, worker, null)
-            markers.forEach { (_, marker) -> verify(exactly = 1) { marker.remove() } }
+            game.touch(checkNotNull(game.target), 0)
+            scene.focus(base, worker, game, tooFar = false)
+            cues.forEach { (_, _, handle) -> verify(exactly = 1) { handle.remove() } }
+            game.tick(12)
+            scene.focus(base, worker, game, tooFar = false)
+            cues.last().second.trim() shouldBe "2/10  ·  ПКМ\n Прибей нить планкой по центру"
+            scene.clearFocus(base)
             scene.update(base, null, WorkshopPose())
-            scene.show(base, BlockFace.SOUTH, LoomType.TABLE)
-            verify(exactly = 1) { post.remove() }
-            val lower = WorkshopParts.pins(0)
-            scene.focus(base, worker, lower)
-            val peg = parts(LoomType.TABLE).getValue("wrap0")
-            val guide = spawned.last().second
-            verify {
-                guide.transformation = match { abs(lower.z + it.translation.z - peg.z) < .02 }
+            for (face in listOf(BlockFace.EAST, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST)) {
+                scene.show(base, face, LoomType.ASSEMBLY)
+                val chair = WorkshopMotion(LoomType.ASSEMBLY, 0, assemblyId = "furnituresplus:red_wooden_chair")
+                scene.focus(base, worker, chair, tooFar = false)
+                val center = checkNotNull(chair.target).center(base, face)
+                cues.takeLast(2).map { it.first } shouldBe listOf(center, center)
+                cues.last().second.trim() shouldBe "1/5  ·  ПКМ\n Установи левые ножки"
             }
+            verify(exactly = 1) { post.remove() }
             repeat(2) { scene.remove(base) }
+            cues.forEach { (_, _, handle) ->
+                verify(exactly = 1) {
+                    handle.isVisibleByDefault = false
+                    handle.showTo(worker)
+                    handle.isSeeThrough = true
+                    handle.billboard = Display.Billboard.CENTER
+                    handle.remove()
+                }
+                verify(exactly = 0) { handle.isVisibleByDefault = true }
+            }
             spawned.forEach { (_, handle) -> verify(exactly = 1) { handle.remove() } }
             repeat(2) { scene.close() }
             verify(exactly = 1) { owner.closeAsync() }

@@ -456,11 +456,11 @@ internal class HomeLoom(
         }
         val point = game.target
         val changed = session.marked != point
-        if (changed || (forceHint && point != null)) {
-            display.focus(base, session.owner, point)
+        if (changed) {
+            if (point == null) display.clearFocus(base)
             session.marked = point
         }
-        if ((changed || forceHint) && game.hint.isNotEmpty()) player.progress(base, game)
+        if (!game.finished && (changed || forceHint && game.hint.isNotEmpty())) player.progress(base, game)
     }
 
     private fun Player.inReach(base: Block) = isOnline && !isDead && gameMode != GameMode.SPECTATOR &&
@@ -472,19 +472,20 @@ internal class HomeLoom(
         val target = game.target
         val facing = display.facing(base)
         val tooFar = target != null && facing != null && target.outOfReach(this, base, facing)
-        val verb = when {
-            tooFar -> "Подойди ближе  ·  "
-            target != null -> "ПКМ  ·  "
-            else -> ""
+        if (target != null) display.focus(base, uniqueId, game, tooFar)
+        if (tooFar) return hint("Подойди ближе · ${game.hint}")
+        val message = when {
+            target != null -> "ПКМ по золотой метке ◎"
+            game.followPlane -> game.hint
+            else -> "Шаг ${game.count}"
         }
-        sendActionBar(Component.text("${game.count}  ", NamedTextColor.GOLD)
-            .append(Component.text("$verb${game.hint}", NamedTextColor.WHITE))
-            .append(Component.text(if (tooFar) "" else "  ·  Shift+ПКМ — выход", NamedTextColor.GRAY)))
+        sendActionBar(Component.text(message, NamedTextColor.GOLD)
+            .append(Component.text("  ·  Shift+ПКМ — выход", NamedTextColor.GRAY)))
     }
 
     private fun stop(base: Block) {
-        val session = sessions.remove(base) ?: return
-        display.focus(base, session.owner, null)
+        sessions.remove(base) ?: return
+        display.clearFocus(base)
         display.update(base, null, WorkshopPose())
     }
 

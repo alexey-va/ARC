@@ -16,6 +16,7 @@ class WorkshopMotionTest : FunSpec({
             val parts = mutableSetOf<Triple<Double, Double, Double>>()
             repeat(actions.getValue(type)) {
                 val point = checkNotNull(game.target) { "$type has no contact after $it operations" }
+                game.count shouldBe "${it + 1}/${actions.getValue(type)}"
                 parts.add(Triple(point.x, point.y, point.z))
                 game.hint.isNotBlank() shouldBe true
                 game.touch(point.copy(step = -1), now) shouldBe null
@@ -44,7 +45,9 @@ class WorkshopMotionTest : FunSpec({
         game.tick(6)
         val cord = game.target!!
         game.pose.pedal shouldBe -1f
+        game.count shouldBe "2/8"
         game.tick(100)
+        game.count shouldBe "1/8"
         game.pose.pedal shouldBe 0f
         game.touch(cord, 101) shouldBe null
         game.touch(pedal, 102) shouldBe null

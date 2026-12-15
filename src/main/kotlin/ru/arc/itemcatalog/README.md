@@ -9,14 +9,20 @@ is loading; backend case reward issuance continues to use the same catalogue.
 
 ## Furniture and weaving
 
-`/arc furniture recipes` is a read-only book even for catalog administrators.
+`/arc furniture recipes` and the help article open the book for inspection and discussion.
+`/arc furniture bench` opens it remotely for `arc.furniture.admin` only. Remote access
+does not start assembly or grant items by itself. A right click in Creative with
+`arc.items.catalog.give` follows the same audited issue path as the physical bench.
 The configured home and garden namespaces select the recipes shown in each tab.
 ARC reads `assembly.blueprints` and `weaving` from ItemsAdder configs. Keep furniture
 plans outside `recipes.crafting_table`, so neither the vanilla table nor the automated
 crafter can issue these results. Hidden items and missing components are omitted.
 The small book turns pages with left and right clicks. Hovering over a piece shows
 the materials. Only a visit to a physical assembly bench can start an order.
-Each click on the workpiece fits a part. Tightening the clamp completes the order.
+The maker sees one gold target, its action and the step number. Right-clicking the
+target fits one part. Tightening the clamp on the right completes the order.
+The upholsterer marks the next loose corner, button and press for its owner.
+Players can still fit the corners in any order.
 Creative players can try all levels without supplies. Both standard ItemsAdder
 collections (home and garden) open in Creative even without their recipe nodes.
 Private plans keep their permissions. The output must still fit.
@@ -24,6 +30,31 @@ On the physical bench, left-click starts manual assembly. Creative players with
 the catalog give permission can also right-click an eligible plan to receive
 one item immediately. This uses the same inventory check and audit as the
 catalog, without awarding crafting experience or changing the player's level.
+
+### Viewing and discussing furniture
+
+The tooltip shows the available gesture. Left-click to inspect a plan when assembly
+is unavailable. At the bench use right-click when left-click starts assembly, or
+Shift + left-click when right-click already issues a kit. Viewing a locked plan is
+allowed only when the recipe is visible. The paper dialog opens a private packet
+model for up to 20 seconds. Sneak to return. A preview never places a block,
+reserves a bench, spends materials or grants progress.
+
+A model has one editable review per account with a score of 1–5, a comment,
+or both. Zero leaves the score unset. The average excludes unscored comments.
+The book and quill opens a separate idea board. Select a proposal to discuss it.
+Authors can edit and remove their posts. Staff with `arc.furniture.admin` can
+remove another post after confirmation. The server verifies the observed revision,
+the topic replies and the writer identity before deletion. Writes are limited to
+one submission per account every three seconds. Text is plain and limited to 240
+UTF-16 units.
+
+Spawn and Survival share the existing private SQL connection settings from
+`modules/reward-redemption.yml`. Tables `arc_furniture_posts` and
+`arc_furniture_writers` use the independent `arc_furniture_forum` migration.
+Standalone nodes with this connection disabled use local SQLite. Connection
+failure on a network node leaves the preview available without forking the board.
+Recipe IDs and player UUIDs are the durable identities.
 
 The native kits appear in `/arc items → Мебель → Авторская мебель` and in
 the all-items view. A regular click gives an empty kit to authorized staff or

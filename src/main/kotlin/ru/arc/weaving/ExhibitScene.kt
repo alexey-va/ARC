@@ -2,6 +2,7 @@ package ru.arc.weaving
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
@@ -31,9 +32,34 @@ internal class ExhibitScene(
     private val renderer = ExhibitRenderer(displays, blocks, context.at(0, 0, 0), context.site.facing,
         2f + context.site.design.radius * 2f, context.site.design.height.toFloat())
 
-    fun render() = renderer.render(ExhibitFrame().also(context.model::draw), SceneAudience.Public())
+    private val chair = (context.model as? DesignerChair)?.takeIf { context.product == null }
+    private val cue = chair?.let { PacketDisplayScene<String>(displays) }
+    // A placed chair has no active session. Only guide its owner while facing the workbench up close.
+    private val worker = chair?.let {
+        displays.createAudienceGroup { player ->
+            val eye = player.eyeLocation
+            val center = context.at(0, 2, 0)
+            val offset = center.toVector().subtract(eye.toVector())
+            !player.isDead && !player.isSneaking && player.gameMode != GameMode.SPECTATOR &&
+                offset.lengthSquared() <= 12.25 && context.local(eye).z > .5 &&
+                eye.direction.dot(offset) > .6 * offset.length() && player.hasLineOfSight(center)
+        }
+    }
+
+    fun render() {
+        val frame = ExhibitFrame().also(context.model::draw)
+        renderer.render(frame, SceneAudience.Public())
+        if (chair != null) {
+            val guide = chair.guide(frame)
+            if (guide == null) cue?.reset()
+            else cue?.apply(workshopGuide(SceneAudience.Private(context.owner, worker),
+                context.at(guide.part.x, guide.part.y, chair.faceZ), guide.stage, guide.action, labelY = guide.labelY))
+        }
+    }
 
     override fun close() {
+        cue?.close()
+        worker?.close()
         renderer.close()
         context.model.close()
     }

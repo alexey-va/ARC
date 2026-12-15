@@ -76,7 +76,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.608"
+version = "1.4.609"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion = "2.7.95"
@@ -292,6 +292,7 @@ dependencies {
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
     testImplementation("com.openai:openai-java:3.5.2") // Matches arc-core-ai 2.7.81 runtime for the bounded-search client test.
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.51.3.0") // Paper supplies SQLite on standalone nodes.
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 
     // Kotest
