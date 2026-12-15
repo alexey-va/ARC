@@ -2,6 +2,7 @@ package ru.arc.commands
 
 import io.mockk.every
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
@@ -19,6 +20,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockito.Mockito.mock
 import ru.arc.ARC
 import ru.arc.TestBase
+import ru.arc.audit.AuditManager
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.subcommands.RespawnOnRtpSubCommand
@@ -27,6 +29,7 @@ import ru.arc.gui.ArcMenus
 import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.rtp.RtpCompletionRequest
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import org.bukkit.command.Command as BukkitCommand
 
@@ -52,6 +55,20 @@ class ArcCommandTest : TestBase() {
      * Helper to check if a message was sent (either as String or Component)
      */
     private fun PlayerMock.hasReceivedMessage(): Boolean = nextMessage() != null || nextComponentMessage() != null
+
+    private fun assertAuditCleared() {
+        val plain = PlainTextComponentSerializer.plainText()
+        val expected = plain.serialize(CommandConfig.auditCleared())
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        var message = player.nextComponentMessage()
+        while ((message == null || plain.serialize(message) != expected) && System.nanoTime() < deadline) {
+            server.scheduler.performOneTick()
+            Thread.sleep(1)
+            message = player.nextComponentMessage()
+        }
+        assertNotNull(message, "Should confirm audit cleared")
+        assertEquals(expected, plain.serialize(requireNotNull(message)))
+    }
 
     // ==================== No Args Test ====================
 
@@ -292,21 +309,11 @@ class ArcCommandTest : TestBase() {
         @DisplayName("Clearall clears all audit and confirms")
         fun testClearAll() {
             player.addAttachment(plugin, "arc.audit", true)
-            val plain = PlainTextComponentSerializer.plainText()
-            val expected = plain.serialize(CommandConfig.auditCleared())
 
             val result = arcCommand.onCommand(player, mockCommand, "arc", arrayOf("audit", "clearall"))
 
             assertTrue(result)
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            var message = player.nextComponentMessage()
-            while ((message == null || plain.serialize(message) != expected) && System.nanoTime() < deadline) {
-                server.scheduler.performOneTick()
-                Thread.sleep(1)
-                message = player.nextComponentMessage()
-            }
-            assertNotNull(message, "Should confirm audit cleared")
-            assertEquals(expected, plain.serialize(requireNotNull(message)))
+            assertAuditCleared()
         }
     }
 
@@ -1625,14 +1632,17 @@ class ArcCommandTest : TestBase() {
         }
 
         @Test
-        @DisplayName("Audit clearall requires confirmation")
+        @DisplayName("Audit clearall confirms only after asynchronous completion")
         fun testAuditClearall() {
             player.addAttachment(plugin, "arc.audit", true)
-
-            val result = arcCommand.onCommand(player, mockCommand, "arc", arrayOf("audit", "clearall"))
-
-            assertTrue(result)
-            assertTrue(player.hasReceivedMessage())
+            val pending = CompletableFuture<Int>()
+            mockkStatic(AuditManager::class) {
+                every { AuditManager.clearAll() } returns pending
+                assertTrue(arcCommand.onCommand(player, mockCommand, "arc", arrayOf("audit", "clearall")))
+                assertFalse(player.hasReceivedMessage(), "Do not confirm before the clear completes")
+                pending.complete(1)
+                assertAuditCleared()
+            }
         }
 
         @Test
