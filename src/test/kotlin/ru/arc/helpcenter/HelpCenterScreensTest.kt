@@ -10,6 +10,7 @@ import java.nio.file.Path
 import org.bukkit.plugin.Plugin
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.verify
 import ru.arc.gui.ArcMenus
@@ -40,6 +41,7 @@ import ru.arc.backpacks.BackpackKind
 import ru.arc.backpacks.BackpackScreens
 import ru.arc.backpacks.BackpackSlots
 import ru.arc.backpacks.BackpackTier
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.backpacks.BackpacksRuntime
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.sidebar.SidebarSection
@@ -886,6 +888,39 @@ class HelpCenterScreensTest {
         screen.buttons.none { it.id.value == "role_builder" } shouldBe true
         executed shouldBe emptyList()
         dialogCloses shouldBe 0
+    }
+
+    @Test
+    fun `admin backpack help follows module and permission in role and search`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("BackpackGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        every { hook.activeGroups(player) } returns setOf("admin")
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, "arc.backpack.give", true)
+        mockkObject(BackpacksModule) {
+            every { BackpacksModule.isAvailable() } returns true
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arc backpack give"
+            click("back")
+            click("search")
+            click("search", "backpack give")
+            click("result_role_admin")
+            body() shouldContain "пустой рюкзак на 9 ячеек"
+            click("back")
+            grant.setPermission("arc.backpack.give", false)
+            click("result_role_admin")
+            body().contains("/arc backpack give") shouldBe false
+            grant.setPermission("arc.backpack.give", true)
+            every { BackpacksModule.isAvailable() } returns false
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body().contains("/arc backpack give") shouldBe false
+            executed shouldBe emptyList()
+        }
     }
 
     @Test

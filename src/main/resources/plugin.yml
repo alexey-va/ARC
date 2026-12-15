@@ -127,6 +127,9 @@ permissions:
   arc.reset-charges:
     description: Refill CMI charges through the existing paid service
     default: op
+  arc.backpack.give:
+    description: Give yourself one empty starter backpack
+    default: op
   arc.give-claim-block:
     description: Give an owner-bound Lands claim block
     default: op

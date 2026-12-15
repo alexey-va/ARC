@@ -1,6 +1,8 @@
 package ru.arc.helpcenter
 
 import org.bukkit.entity.Player
+import ru.arc.backpacks.BackpacksModule
+import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.hooks.luckperms.LuckPermsHook
 
 /** Authored examples are text only. One permission check feeds both the page and its search terms. */
@@ -26,6 +28,7 @@ internal data class HelpCenterStaffGuide(
             fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
             when (line.permission) {
+                BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
                 "arcbuild.crown" -> allowed("arcbuild.use") || allowed(line.permission)
                 "arcgiveaways.start" -> allowed("arcgiveaways.use") && allowed(line.permission)
                 else -> allowed(line.permission) && (line !in modes || allowed("cmi.command.gm"))
@@ -100,6 +103,7 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
                         StaffLine("arc.items.catalog.give", "/arc items → Мебель → Авторская мебель",
                             "Нажми на предмет, чтобы получить комплект. В креативе можно нажать ПКМ по чертежу на сборочном верстаке."),
+                        StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arc backpack give", "Получить пустой рюкзак на 9 ячеек."),
                         StaffLine("justteams.admin", "/team admin", "Управление кланами, их домами и точками телепортации."),
                         StaffLine("arcbuild.admin.reload", "/builder reload", "Перечитать настройки строительных инструментов."),
                         StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),

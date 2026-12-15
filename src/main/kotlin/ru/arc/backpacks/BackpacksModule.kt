@@ -216,7 +216,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         val current = slots.get(player) ?: return unavailable(player).let { false }
         val stack = (if (ground) current.ground else current.worn) ?: return false
         val slot = player.inventory.firstEmpty()
-        if (slot < 0) {
+        if (slot !in 0..35) {
             notice(player, "Освободите одну ячейку в инвентаре.")
             return false
         }
