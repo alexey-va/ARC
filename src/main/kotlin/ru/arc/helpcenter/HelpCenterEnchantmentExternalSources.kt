@@ -5,12 +5,12 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.plugin.Plugin
 import ru.arc.ARC
+import ru.arc.hooks.ManagedCrates
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.itemcatalog.RewardCatalogSource
 import ru.arc.ops.BundleDefinition
 import ru.arc.ops.ItemPresetDefinition
 import ru.arc.ops.ItemPresets
-import ru.ruscrafting.ecia.api.CrateLocationService
 import ru.ruscrafting.ranks.api.RankQuestApi
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -71,9 +71,10 @@ internal object HelpCenterEnchantmentExternalSources {
             if (catalogOutcomes == null) add("reward-catalog")
             if (additional == null || bundleDefinitions == null) add("item-presets")
         }
-        val crateProvider = provider("ArcExcellentCrates", "ru.ruscrafting.ecia.api.CrateAcquisitionSnapshot")
-        val crates = if (crateProvider != null && catalogOutcomes != null) {
-            try { Crates.capture(crateProvider, catalogOutcomes) }
+        // Only Spawn owns these recipes. Other backends request final facts, never joining
+        // remote crate IDs with a potentially different local catalogue.
+        val crates = if (local.serverName == HelpCenterEnchantmentAcquisitionWire.SOURCE_SERVER && catalogOutcomes != null) {
+            try { Crates.capture(catalogOutcomes) }
             catch (failure: Exception) { report("crate-rewards", failure); CompletableFuture.completedFuture(CrateSnapshot(emptyList(), listOf("crate-rewards"))) }
             catch (failure: LinkageError) { report("crate-rewards", failure); CompletableFuture.completedFuture(CrateSnapshot(emptyList(), listOf("crate-rewards"))) }
         } else CompletableFuture.completedFuture(CrateSnapshot(emptyList(), listOf("crate-rewards")))
@@ -131,15 +132,10 @@ internal object HelpCenterEnchantmentExternalSources {
     }
 
     private object Crates {
-        fun capture(owner: Plugin, catalog: Map<Pair<String, String>, List<HelpCenterEnchantmentRewardOutcome>>): CompletableFuture<CrateSnapshot> {
-            // The catalogue recipes below belong to this ARC instance. Never resolve remote crate
-            // references through a different backend's catalogue; remote callers request final facts.
-            if (!Bukkit.getPluginManager().isPluginEnabled("ExcellentCrates")) {
-                return CompletableFuture.completedFuture(CrateSnapshot(emptyList(), listOf("crate-rewards")))
-            }
-            val registration = Bukkit.getServicesManager().getRegistration(CrateLocationService::class.java)
-                ?.takeIf { it.plugin === owner } ?: return CompletableFuture.completedFuture(CrateSnapshot(emptyList(), listOf("crate-rewards")))
-            return registration.provider.acquisitionSnapshotsAsync().handle { snapshots, failure ->
+        fun capture(catalog: Map<Pair<String, String>, List<HelpCenterEnchantmentRewardOutcome>>): CompletableFuture<CrateSnapshot> {
+            val service = ManagedCrates.service()
+                ?: return CompletableFuture.completedFuture(CrateSnapshot(emptyList(), listOf("crate-rewards")))
+            return service.acquisitionSnapshotsAsync().handle { snapshots, failure ->
                 if (failure != null) {
                     report("crate-rewards", failure)
                     CrateSnapshot(emptyList(), listOf("crate-rewards"))

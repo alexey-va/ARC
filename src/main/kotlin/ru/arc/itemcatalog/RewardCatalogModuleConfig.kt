@@ -112,8 +112,6 @@ class RewardCatalogModuleConfig(private val config: Config) {
         val name = if ("name" in map) requiredString(map["name"], "$path.name", NAME_LIMIT) else null
         val description = if ("description" in map) stringList(map["description"], "$path.description") else emptyList()
         val rarity = if ("rarity" in map) requiredString(map["rarity"], "$path.rarity", RARITY_LIMIT) else null
-        val requires =
-            if ("requires" in map) pluginList(map["requires"], "$path.requires") else emptyList()
         val sourceKeys = SOURCE_KEYS.filter(map::containsKey)
         require(sourceKeys.size == 1) {
             "$path must contain exactly one reward source"
@@ -142,6 +140,10 @@ class RewardCatalogModuleConfig(private val config: Config) {
                 "personal-map" -> parsePersonalMap(map.getValue(key), "$path.personal-map")
                 else -> error("unreachable source key")
             }
+        // Old catalogues named the native key plugin explicitly. Only these previews moved owners.
+        val requires = if ("requires" in map) pluginList(map["requires"], "$path.requires").map {
+            if (source is RewardCatalogSource.NativeCrateKey && it.equals("ExcellentCrates", ignoreCase = true)) "ArcExcellentCrates" else it
+        } else emptyList()
         val icon = if ("icon" in map) material(map["icon"], "$path.icon") else null
         require(source !is RewardCatalogSource.PersonalMap || icon == null || icon.material == "FILLED_MAP") {
             "$path.icon must use FILLED_MAP for a personal map"

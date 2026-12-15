@@ -304,9 +304,7 @@ internal class BackpackSlotStore(
 
 /** Capture Paper's primary save path on Main. PlayerDataStorage.save logs disk failures and returns void. */
 private fun nativeBackpackReceipt(player: Player, key: NamespacedKey, nonce: String): () -> Unit {
-    val server = player.server
-    val directory = if (server.minecraftVersion.startsWith("1.")) PaperOfflinePlayerData.capture(server).playerDataDirectory
-    else server.levelDirectory.resolve("players/data")
+    val directory = PaperOfflinePlayerData.capture(player.server).playerDataDirectory
     val path = directory.resolve("${player.uniqueId}.dat")
     val name = key.toString()
     return { verifyBackpackSave(path, name, nonce) }

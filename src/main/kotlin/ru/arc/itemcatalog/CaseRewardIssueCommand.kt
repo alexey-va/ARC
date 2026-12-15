@@ -13,7 +13,7 @@ internal fun interface CaseRewardIssuer {
     fun issue(player: Player, categoryId: String, entryId: String): CaseRewardIssueResult
 }
 
-/** Narrow console bridge used by ExcellentCrates command rewards. */
+/** Narrow console bridge used by managed crate command rewards. */
 internal class CaseRewardIssueCommand(
     private val playerLookup: (String) -> Player? = { Bukkit.getPlayerExact(it) },
     private val issuer: CaseRewardIssuer = CaseRewardIssuer(ItemsCatalogModule::issueCaseReward),

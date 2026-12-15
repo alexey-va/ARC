@@ -17,6 +17,7 @@ import ru.arc.backpacks.BackpacksModule
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.ManagedCrates
 import ru.arc.ops.ItemPresets
 import ru.arc.onetime.OneTimeUseFingerprint
 import ru.arc.paper.api.ArcItemMaterializationReference
@@ -501,15 +502,16 @@ class RewardCatalogGuiController internal constructor(
 
     private fun rewardAmount(resolved: ResolvedReward?): String? = resolved?.values?.sumOf { it.amount }?.toString()
 
-    private fun providersEnabled(entry: RewardCatalogEntry): Boolean =
-        (entry.requires + when (entry.source) {
+    private fun providersEnabled(entry: RewardCatalogEntry): Boolean {
+        if (entry.source is RewardCatalogSource.NativeCrateKey && ManagedCrates.service() == null) return false
+        return (entry.requires + when (entry.source) {
             is RewardCatalogSource.ItemsAdder -> listOf("ItemsAdder")
             is RewardCatalogSource.DrawerBackpack -> listOf("ArcDrawers", "ItemsAdder")
-            is RewardCatalogSource.NativeCrateKey -> listOf("ExcellentCrates")
             else -> emptyList()
         }).all { required ->
             Bukkit.getPluginManager().plugins.any { plugin -> plugin.name.equals(required, ignoreCase = true) && plugin.isEnabled }
         }
+    }
 
     private fun hasCapacity(player: Player, resolved: ResolvedReward): Boolean = hasCapacity(player, resolved.values)
 

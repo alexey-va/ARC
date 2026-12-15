@@ -3,15 +3,72 @@ package ru.arc.helpcenter
 import com.google.gson.JsonParser
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import java.util.concurrent.CompletableFuture
+import org.bukkit.Location
+import org.bukkit.plugin.ServicePriority
+import ru.arc.itemcatalog.CatalogIconStyle
+import ru.arc.itemcatalog.ItemsCatalogModule
+import ru.arc.itemcatalog.RewardCatalogCategory
+import ru.arc.itemcatalog.RewardCatalogEntry
+import ru.arc.itemcatalog.RewardCatalogMessages
+import ru.arc.itemcatalog.RewardCatalogSettings
 import ru.arc.itemcatalog.RewardCatalogSource
 import ru.arc.ops.BundleDefinition
 import ru.arc.ops.BundleEntry
 import ru.arc.ops.ItemDefinition
+import ru.arc.ops.ItemPresets
+import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.treasure.core.AeKind
 import ru.arc.treasure.core.Treasure
 import ru.arc.treasure.core.TreasurePool
+import ru.ruscrafting.ecia.api.CrateAcquisitionReward
+import ru.ruscrafting.ecia.api.CrateAcquisitionSnapshot
+import ru.ruscrafting.ecia.api.CrateLocationService
 
 class HelpCenterEnchantmentExternalSourcesTest : StringSpec({
+    "only Spawn joins crate snapshots with its own catalogue, without a third-party crate plugin" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val owner = paper.createSimplePlugin("ArcExcellentCrates")
+            val captures = CompletableFuture<List<CrateAcquisitionSnapshot>>()
+            var calls = 0
+            val service = object : CrateLocationService {
+                override fun isCrateLocation(location: Location) = false
+                override fun acquisitionSnapshotsAsync() = captures.also { calls++ }
+            }
+            val services = owner.server.servicesManager
+            services.register(CrateLocationService::class.java, service, owner, ServicePriority.Normal)
+            val icon = CatalogIconStyle("CHEST")
+            val entry = RewardCatalogEntry("box", "Box", emptyList(), null, emptyList(),
+                RewardCatalogSource.Preset("ae_lootbox"), icon, 1)
+            val category = RewardCatalogCategory("case_test", "Test", emptyList(), icon, listOf(entry), rolls = 1)
+            val preset = ItemDefinition("ae_lootbox", null, JsonParser.parseString("""{"material":"CHEST"}""").asJsonObject)
+            mockkObject(ItemsCatalogModule, ItemPresets)
+            try {
+                every { ItemsCatalogModule.activeRewardSettings() } returns
+                    RewardCatalogSettings(true, "Rewards", listOf(category), RewardCatalogMessages.DEFAULT)
+                every { ItemPresets.loadedDefinitions(any()) } returns listOf(preset)
+                fun describe(server: String) = HelpCenterEnchantmentExternalSources.describeLocal("ae_lootbox",
+                    HelpCenterEnchantmentSourceSnapshot(emptyList(), emptyList(), null, serverName = server))
+                describe("survival").join().facts.any { it.key == "crate-source" } shouldBe false
+                calls shouldBe 0
+                val result = describe("spawn")
+                result.isDone shouldBe false
+                calls shouldBe 1
+                val reward = CrateAcquisitionReward("reward", "Box", 20.0, 0.2, "case_test", "box")
+                captures.complete(listOf(CrateAcquisitionSnapshot("daily", "Daily", true, listOf(reward))))
+                result.join().facts.single { it.key == "crate-source" }.values["chance"] shouldBe "20"
+                services.unregister(CrateLocationService::class.java, service)
+                describe("spawn").join().facts.any { it.values["source"] == "crate-rewards" } shouldBe true
+                calls shouldBe 1
+            } finally {
+                unmockkObject(ItemsCatalogModule, ItemPresets)
+            }
+        }
+    }
+
     "crate chance retains the full native denominator and exclusive alternate reward quantities" {
         val rewards = listOf(
             reward("crate", "case", "Кейс", 0.25, "ae_lootbox", 1),

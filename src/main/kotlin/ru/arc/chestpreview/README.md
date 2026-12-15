@@ -119,7 +119,7 @@ EliteMobs treasure chests, QuickShop shops, AutoSellChests and crate anchors
 remain excluded: their raw inventories need not be the inventories a player
 would see. ArcExcellentCrates supplies the typed
 `CrateLocationService` through Bukkit ServicesManager; absence of that service
-while a crate plugin is installed hides previews. ARC consumes the API with
+while ArcExcellentCrates is installed hides previews. ARC consumes the API with
 `compileOnly`; only ArcExcellentCrates carries its runtime classes.
 
 QuickShop-Hikari 6.3.0.2 (`getShopIncludeAttached(Location)`) and AutoSellChests

@@ -10,6 +10,7 @@ import org.bukkit.block.Block
 import org.bukkit.plugin.Plugin
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.ARC
+import ru.arc.hooks.ManagedCrates
 import ru.arc.hooks.slimefun.SlimefunItemAccess
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -17,7 +18,7 @@ import java.util.UUID
 
 /** Prevents previews from reading blocks whose physical inventories have another owner. */
 internal class ManagedChestExclusions(
-    private val managedCrate: (Block) -> Boolean = ChestPreviewCrates::contains,
+    private val managedCrate: (Block) -> Boolean = { ManagedCrates.contains(it.location) != false },
 ) {
     private val personalLootKey by lazy { NamespacedKey(ARC.instance, PERSONAL_LOOT_UUID_KEY) }
 

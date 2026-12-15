@@ -16,6 +16,8 @@ import org.bukkit.event.inventory.InventoryType
 import io.papermc.paper.datacomponent.DataComponentTypes
 import net.kyori.adventure.key.Key
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.ServicePriority
+import ru.ruscrafting.ecia.api.CrateLocationService
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.treasure.core.Treasure
@@ -32,7 +34,10 @@ class RewardCatalogGuiControllerTest : StringSpec({
     "native crate key preview contributes odds but cannot mint a key even for an operator" {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("NativeKeyPreviewGui")
-            val provider = paper.createSimplePlugin("ExcellentCrates")
+            val provider = paper.createSimplePlugin("ArcExcellentCrates")
+            val service = CrateLocationService { false }
+            val services = plugin.server.servicesManager
+            services.register(CrateLocationService::class.java, service, provider, ServicePriority.Normal)
             val player = paper.addPlayer("NativeKeyViewer")
             player.addAttachment(plugin, "arc.test", true)
             val entry = RewardCatalogEntry("furniture_key", "Furniture Key", emptyList(), null, emptyList(),
@@ -72,6 +77,12 @@ class RewardCatalogGuiControllerTest : StringSpec({
                 val health = controller.healthSnapshot()["categories"] as List<*>
                 (health.single() as Map<*, *>)["unavailable"] shouldBe emptyList<String>()
 
+                services.unregister(CrateLocationService::class.java, service)
+                val missing = controller.healthSnapshot()["categories"] as List<*>
+                (missing.single() as Map<*, *>)["unavailable"] shouldBe listOf("furniture_key")
+                services.register(CrateLocationService::class.java, service, plugin, ServicePriority.Normal)
+                val foreign = controller.healthSnapshot()["categories"] as List<*>
+                (foreign.single() as Map<*, *>)["unavailable"] shouldBe listOf("furniture_key")
                 plugin.server.pluginManager.disablePlugin(provider)
                 controller.openRoot(player)
                 paper.callEvent(InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, categorySlot,

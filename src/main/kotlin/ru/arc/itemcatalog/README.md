@@ -177,9 +177,9 @@ are future case compositions, not automatic daily/rank acquisition. With
 `require-case-coverage: true`, every non-planned base reward (source plus
 explicit enchantments) must occur in a case or the configuration is rejected.
 
-`native-crate-key: key_id` describes an existing native ExcellentCrates key
+`native-crate-key: key_id` describes an existing ArcExcellentCrates key
 outcome in a case. Include its actual weight so all displayed odds match the
-native pool. ARC shows the authored icon when ExcellentCrates is enabled but
+native pool. ARC checks the registered `CrateLocationService` for the preview and
 never grants, freezes or materializes this preview, even for operators; the
 native crate engine remains the sole issuer of that outcome.
 

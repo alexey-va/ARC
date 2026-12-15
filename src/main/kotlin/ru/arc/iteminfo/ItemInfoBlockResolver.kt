@@ -13,6 +13,7 @@ import org.bukkit.entity.Entity
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.inventory.ItemStack
+import ru.arc.hooks.ManagedCrates
 import ru.arc.hooks.economyshop.FURNITURE_GALLERY_WORLD
 import ru.arc.hooks.economyshop.FurnitureGalleryInteractionRuntime
 import ru.arc.hooks.slimefun.SlimefunItemAccess
@@ -65,7 +66,7 @@ internal object ItemInfoHitTargetSelection {
 
 internal class BukkitItemInfoTargetResolver(
     private val distance: Double,
-    private val managedCrate: (Location) -> Boolean = ExcellentCratesItemInfoBridge::contains,
+    private val managedCrate: (Location) -> Boolean = { ManagedCrates.contains(it) == true },
     private val galleryRuntime: FurnitureGalleryInteractionRuntime? = null,
 ) {
     private val resolver = ItemInfoBlockResolver(::itemsAdder, ::slimefun) { managedCrate(it.location) }

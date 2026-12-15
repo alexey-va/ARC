@@ -47,15 +47,19 @@ class RewardCatalogModuleConfigTest : StringSpec({
                     entries:
                       furniture_key:
                         native-crate-key: case_furniture
+                        requires: [ExcellentCrates, ItemsAdder]
                         weight: 200
                       other:
                         planned: other
+                        requires: [ExcellentCrates]
                         weight: 9800
             """.trimIndent()
             writeConfig(root, document)
             val category = RewardCatalogModuleConfig.load(root).snapshot().categories.single()
             val key = category.entries.first()
             key.source shouldBe RewardCatalogSource.NativeCrateKey("case_furniture")
+            key.requires shouldBe listOf("ArcExcellentCrates", "ItemsAdder")
+            category.entries.last().requires shouldBe listOf("ExcellentCrates")
             category.chance(key) shouldBe "2%"
             writeConfig(root, document.replace("rolls: 1", "").replace("weight: 200", "").replace("weight: 9800", ""))
             runCatching { RewardCatalogModuleConfig.load(root).snapshot() }.isFailure shouldBe true
