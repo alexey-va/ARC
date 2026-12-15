@@ -150,7 +150,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     internal fun wornKind(state: BackpackSlots): BackpackKind? = items.kind(state.worn)
     internal fun heldKind(player: Player): BackpackKind? = items.kind(player.inventory.itemInMainHand)
     internal fun groundPlaced(player: Player): Boolean = player.uniqueId in placed
-    internal fun availableDesigns(): List<BackpackDesign> = BackpackDesign.entries.filter { items.model(it) != null }
+    internal fun availableDesigns(): List<BackpackDesign> = BackpackDesign.entries.filter(items::available)
 
     fun setPosition(player: Player, position: BackpackPosition, onSaved: (Boolean) -> Unit) {
         val id = player.uniqueId
@@ -256,25 +256,33 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     }
 
     fun changePlacedDesign(player: Player, anchor: BackpackDisplays.Placed, design: BackpackDesign) {
-        if (!validatePlacement(player, anchor)) return
+        fun keepCurrent(message: String) {
+            notice(player, message)
+            if (!openPlacedSettings(player, anchor)) openManagement(player)
+        }
+        if (!validatePlacement(player, anchor)) {
+            if (canUse(player)) openManagement(player)
+            return
+        }
         storage.close(player)
         val current = slots.get(player) ?: run { unavailable(player); return }
         val stack = current.ground ?: return
         val kind = items.kind(stack) ?: return
         val next = kind.copy(design = design)
         val surface = BackpackDisplays.groundSurface(anchor.support, next)
-            ?: return notice(player, "Для этой модели здесь мало места.")
+            ?: return keepCurrent("Для этой модели здесь мало места.")
         var staged: BackpackDisplays.Placed? = null
         try {
             val updated = items.create(next, items.contents(stack, kind))
-                ?: return notice(player, "Эта модель рюкзака сейчас недоступна.")
+                ?: return keepCurrent("Эта модель рюкзака сейчас недоступна.")
             val replacement = displays.place(anchor.support, surface, next, anchor.facing, player)
-                ?: return notice(player, "Эта модель рюкзака сейчас недоступна.")
+                ?: return keepCurrent("Эта модель рюкзака сейчас недоступна.")
             staged = replacement
             slots.replace(player, current.copy(ground = updated))
         } catch (failure: Exception) {
             staged?.remove()
             unreadable(player, failure)
+            openManagement(player)
             return
         }
         val replacement = checkNotNull(staged)
@@ -396,6 +404,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
                 player, items.name(kind), kind.tier.size, contents,
                 valid = { canUse(player) && (anchor == null || placed[player.uniqueId] === anchor && anchor.inReach(player)) },
                 canDeposit = items::canDeposit,
+                onView = if (kind.design == BackpackDesign.MIMIC) { open ->
+                    displays.showJaw(player, anchor, open)
+                } else null,
             ) { edited ->
                 val latest = checkNotNull(slots.get(player)) { "Backpack slot departed before chest save" }
                 val backing = checkNotNull(if (ground) latest.ground else latest.worn) { "Backpack slot changed during chest save" }

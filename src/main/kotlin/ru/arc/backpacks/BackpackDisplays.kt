@@ -15,6 +15,7 @@ import org.bukkit.entity.Display
 import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
+import org.bukkit.inventory.ItemStack
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Transformation
 import org.bukkit.util.Vector
@@ -99,6 +100,18 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         }
     }
 
+    fun showJaw(player: Player, placed: Placed?, open: Boolean) {
+        if (placed != null) {
+            items.displayModel(BackpackDesign.MIMIC, BackpackPosition.BACK, open)?.let(placed::setModel)
+            return
+        }
+        val wearer = worn[player.uniqueId]?.takeIf { it.player === player && it.kind.design == BackpackDesign.MIMIC } ?: return
+        val model = items.displayModel(BackpackDesign.MIMIC, wearer.position, open) ?: return
+        wearer.display.itemStack = model
+        wearer.ownerDisplay?.itemStack = model
+        wearer.trail?.jawOpen = open
+    }
+
     fun place(support: Block, surface: Location, kind: BackpackKind, facing: Float, owner: Player): Placed? {
         val model = items.model(kind.design) ?: return null
         val fit = kind.design.fit
@@ -152,6 +165,10 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         private val display: PacketItemDisplay,
         private val hint: PacketTextDisplay,
     ) {
+        fun setModel(model: ItemStack) {
+            display.itemStack = model
+        }
+
         fun stillSupported(): Boolean = hitbox.isValid && surface == groundSurface(support, kind)
 
         fun inReach(player: Player): Boolean {
@@ -217,6 +234,13 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         private var settling = false
         private var lastTick: Int? = null
         private var idle = 0
+        private var hopTicks = 0
+        var jawOpen = false
+            set(value) {
+                if (field == value) return
+                field = value
+                lastShape = null // Reattach to the moving handle even if the player is idle.
+            }
 
         fun update(player: Player, kind: BackpackKind, display: PacketItemDisplay, scale: Float, crouch: Boolean) {
             val shape = Triple(kind.tier, scale, crouch)
@@ -235,7 +259,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             val factor = kind.tier.displayScale
             val facing = Math.toDegrees(atan2(candidate.x - feet.x, feet.z - candidate.z)).toFloat()
             val yaw = followYaw(if (anchor == null) null else lastYaw, facing)
-            val pose = kind.trailPose(yaw)
+            val pose = kind.trailPose(yaw, jawOpen)
             val floor = trailFloor(candidate, feet.y, pose)
             display.isVisibleByDefault = floor != null
             rope.forEach { it.isVisibleByDefault = floor != null }
@@ -246,17 +270,27 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
                 settling = false
                 return
             }
+            // The mimic hops only while being pulled. Keep collision and movement on the floor,
+            // and lift both the visual and its tether for the same short arc.
+            val hop = if (kind.design == BackpackDesign.MIMIC) {
+                val moving = anchor != null && hypot(floor.x - anchor.x, floor.z - anchor.z) > .025
+                hopTicks = nextMimicStep(hopTicks, moving)
+                mimicLift(hopTicks) * factor
+            } else 0.0
             previous = floor
             lastYaw = yaw
-            settling = candidate !== target || abs(Location.normalizeYaw(yaw - facing)) > .01f
+            settling = hopTicks != 0 || candidate !== target || abs(Location.normalizeYaw(yaw - facing)) > .01f
             // Strapless meshes pivot at the sole, with the decorated side facing away from the player.
-            display.teleport(floor)
+            val pivot = if (hop > 0 && hasClearance(floor, pose.halfX, pose.halfZ, pose.height + hop)) {
+                floor.clone().add(0.0, hop, 0.0)
+            } else floor
+            display.teleport(pivot)
             display.transformation = fit.transform(Vector3f(), yaw, factor)
 
             val hand = Vector3f(-0.31f, if (crouch) 0.87f else 1.02f, -0.05f).mul(scale).rotateY(radians(-feet.yaw))
             val from = feet.toVector().add(Vector(hand.x, hand.y, hand.z))
             val eyelet = pose.eyelet
-            val end = floor.toVector().add(Vector(eyelet.x, eyelet.y, eyelet.z))
+            val end = pivot.toVector().add(Vector(eyelet.x, eyelet.y, eyelet.z))
             val middle = from.getMidpoint(end).subtract(Vector(0.0, min(0.13 * scale, from.distance(end) * 0.10), 0.0))
             segment(rope[0], from, middle, player.world, scale)
             segment(rope[1], middle, end, player.world, scale)
@@ -359,6 +393,11 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
     }
 }
 
+internal fun nextMimicStep(step: Int, moving: Boolean): Int =
+    if (moving || step != 0) (step + 1) % 10 else 0
+
+internal fun mimicLift(step: Int): Double = .008 * step * (10 - step)
+
 /** Unwrap the angle across +/-180. Limit sharp turns so interpolation follows an arc around the torso. */
 internal fun followYaw(previous: Float?, target: Float): Float =
     if (previous == null) target else previous + Location.normalizeYaw(target - previous).coerceIn(-36f, 36f)
@@ -415,8 +454,10 @@ private class TrailMount(val halfX: Double, val halfZ: Double, val height: Doubl
 
 internal class TrailPose(val halfX: Double, val halfZ: Double, val height: Double, val eyelet: Vector3f)
 
-internal fun BackpackKind.trailPose(yaw: Float): TrailPose {
-    val mount = design.fit.trail
+internal fun BackpackKind.trailPose(yaw: Float): TrailPose = trailPose(yaw, false)
+
+internal fun BackpackKind.trailPose(yaw: Float, jawOpen: Boolean): TrailPose {
+    val mount = if (jawOpen && design == BackpackDesign.MIMIC) MIMIC_OPEN_TRAIL else design.fit.trail
     val scale = tier.displayScale
     val angle = radians(-yaw)
     val x = sin(angle)
@@ -505,6 +546,50 @@ private val COURIER_FIT = BackpackFit(
     *BackpackTier.entries.map { travelMounts(it, 6.5f, strapDepth = 6.25f) }.toTypedArray(),
 )
 
+// Atlas profiles are measured in 1/16 block units. Height and radius cover both jaw positions.
+// Strapless models pivot at ground level. Their tether points are relative to that pivot.
+private fun collectionFit(
+    bottom: Double, top: Double, radius: Double, halfX: Double, halfZ: Double, height: Double,
+    tieY: Double, tieZ: Double, crownScale: Float,
+): BackpackFit {
+    val unit = TRAVEL_SCALE / 16.0
+    return BackpackFit(
+        TRAVEL_SCALE, 0f, (8 - bottom) * unit, radius * unit, (top - bottom) * unit,
+        TrailMount(halfX * unit, halfZ * unit, height * unit, (tieY * unit).toFloat(), (tieZ * unit).toFloat()),
+        crownScale,
+        *BackpackTier.entries.map { tier ->
+            val mounts = travelMounts(tier, (top - 8).toFloat(), strapDepth = 5.235f)
+            if (tier != BackpackTier.THREE) return@map mounts
+            // Clear the floor in a crouch while keeping the top buckle below the chin.
+            val front = mounts.frontCrouched
+            mounts.copy(frontCrouched = Mount(front.y + .185f, front.z + .008f, tilt = .05f))
+        }.toTypedArray(),
+    )
+}
+
+private val MIMIC_FIT = collectionFit(1.83, 14.36, 7.362, 6.18, 5.67, 12.53, 10.43, 0.51, 0.65f)
+// The handle rides on the lid. Both poses use the same sole, footprint and clearance.
+private val MIMIC_OPEN_TRAIL = MIMIC_FIT.trail.let {
+    TrailMount(it.halfX, it.halfZ, it.height, 12.225f * TRAVEL_SCALE / 16f, .54f * TRAVEL_SCALE / 16f)
+}
+private val AQUARIUM_FIT = collectionFit(1.68, 14.48, 7.178, 6.38, 4.21, 12.8, 12.475, 0.33, 0.66f)
+private val SNAIL_FIT = collectionFit(1.66, 14.48, 8.215, 6.45, 5.48, 12.82, 12.5, 1.15, 0.66f)
+private val MINECART_FIT = collectionFit(1.5, 14.48, 7.542, 5.55, 6.48, 12.98, 4.9, 6.2, 0.65f)
+private val PORTAL_FIT = collectionFit(1.5, 14.5, 7.313, 6.16, 6.5, 8.21, 3.8, 5.8, 0.66f)
+private val COTTAGE_FIT = collectionFit(1.53, 14.49, 8.063, 6.5, 6.49, 9.43, 4.3, 5.54, 0.66f)
+private val SCHOOL_FIT = collectionFit(1.9, 14.4, 7.118, 6.5, 6.4, 8.76, 3.0, 6.0, 0.66f)
+private val TACTICAL_FIT = collectionFit(1.66, 14.4, 7.125, 6.5, 6.4, 9.27, 3.0, 6.0, 0.66f)
+private val SUITCASE_FIT = collectionFit(1.5, 14.4, 7.464, 6.43, 4.58, 12.9, 12.5, 0.2, 0.66f)
+private val COSMOS_FIT = collectionFit(1.78, 14.49, 6.955, 6.31, 6.49, 8.47, 3.95, 6.025, 0.66f)
+private val GROCERIES_FIT = collectionFit(1.55, 14.49, 7.106, 6.29, 4.21, 12.94, 11.53, 3.5, 0.66f)
+private val CARRIER_FIT = collectionFit(1.66, 14.48, 7.236, 5.92, 4.85, 12.82, 12.48, 0.4, 0.66f)
+private val LUMBER_FIT = collectionFit(1.68, 14.32, 7.293, 6.01, 6.32, 8.83, 1.55, 1.41, 0.66f)
+private val HARVEST_FIT = collectionFit(1.65, 14.47, 7.419, 6.28, 6.47, 9.23, 1.25, 6.0, 0.66f)
+private val ENCHANTER_FIT = collectionFit(1.9, 14.1, 7.168, 6.5, 6.1, 8.04, 2.2, 5.8, 0.66f)
+private val OUTBREAK_FIT = collectionFit(1.78, 14.5, 7.211, 6.5, 6.5, 8.43, 1.8, 5.6, 0.66f)
+private val WAYSTONE_FIT = collectionFit(1.72, 14.14, 7.335, 6.23, 6.28, 8.83, 1.64, 5.625, 0.66f)
+private val HIVE_FIT = collectionFit(1.63, 14.47, 7.565, 6.35, 6.47, 9.94, 3.0, 6.0, 0.63f)
+
 private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.BEAR -> BEAR_FIT
     BackpackDesign.CAT -> CAT_FIT
@@ -513,6 +598,24 @@ private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.LEATHER -> LEATHER_FIT
     BackpackDesign.HIKER -> HIKER_FIT
     BackpackDesign.EXPRESS, BackpackDesign.PIZZA -> COURIER_FIT
+    BackpackDesign.MIMIC -> MIMIC_FIT
+    BackpackDesign.AQUARIUM -> AQUARIUM_FIT
+    BackpackDesign.SNAIL -> SNAIL_FIT
+    BackpackDesign.MINECART -> MINECART_FIT
+    BackpackDesign.PORTAL -> PORTAL_FIT
+    BackpackDesign.COTTAGE -> COTTAGE_FIT
+    BackpackDesign.SCHOOL -> SCHOOL_FIT
+    BackpackDesign.TACTICAL -> TACTICAL_FIT
+    BackpackDesign.SUITCASE -> SUITCASE_FIT
+    BackpackDesign.COSMOS -> COSMOS_FIT
+    BackpackDesign.GROCERIES -> GROCERIES_FIT
+    BackpackDesign.CARRIER -> CARRIER_FIT
+    BackpackDesign.LUMBER -> LUMBER_FIT
+    BackpackDesign.HARVEST -> HARVEST_FIT
+    BackpackDesign.ENCHANTER -> ENCHANTER_FIT
+    BackpackDesign.OUTBREAK -> OUTBREAK_FIT
+    BackpackDesign.WAYSTONE -> WAYSTONE_FIT
+    BackpackDesign.HIVE -> HIVE_FIT
 }
 
 internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.displayScale + 0.14

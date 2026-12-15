@@ -26,6 +26,29 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackStorageTest : FunSpec({
+    test("jaw follows accepted views once and closes even without inventory edits") {
+        MockBukkitTestRuntime.open().use { paper ->
+            Tasks.withScheduler(TestTaskScheduler()) {
+                val player = paper.addPlayer("Mimic")
+                val changes = mutableListOf<Boolean>()
+                BackpackStorage(paper.createSimplePlugin("MimicTest")).use { storage ->
+                    fun open(allowed: Boolean) = storage.open(
+                        player, TITLE, 9, arrayOfNulls(9), { allowed }, { true }, onView = { changes += it },
+                    ) { error("Unchanged inventory must not be rewritten") }
+                    open(false) shouldBe false
+                    changes shouldBe emptyList()
+                    open(true) shouldBe true
+                    changes shouldBe listOf(true)
+                    player.closeInventory()
+                    storage.close(player)
+                    changes shouldBe listOf(true, false)
+                    open(true) shouldBe true
+                }
+                changes shouldBe listOf(true, false, true, false)
+            }
+        }
+    }
+
     test("checks only incoming stacks and leaves allowed clicks and drag to Paper") {
         MockBukkitTestRuntime.open().use { paper ->
             Tasks.withScheduler(TestTaskScheduler()) {

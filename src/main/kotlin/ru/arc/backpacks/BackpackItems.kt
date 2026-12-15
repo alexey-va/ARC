@@ -13,7 +13,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
 
-internal enum class BackpackDesign(val id: String, val item: String, val label: String) {
+internal enum class BackpackDesign(val id: String, val item: String, val label: String, val rollsUpright: Boolean = false) {
     BEAR("bear", "bear_set:backpack", "Медвежонок"),
     CAT("cat", "littlecatset:littlecat_backpack", "Котёнок"),
     PUMPKIN("pumpkin", "halloween23:pumpkin_warlock_backpack", "Тыква со сладостями"),
@@ -22,6 +22,24 @@ internal enum class BackpackDesign(val id: String, val item: String, val label: 
     HIKER("hiker", "arc:hiker_backpack", "Походный"),
     EXPRESS("express", "arc:express_backpack", "Курьер"),
     PIZZA("pizza", "arc:pizza_backpack", "Доставка пиццы"),
+    MIMIC("mimic", "arc:mimic_backpack", "Мимик", rollsUpright = true),
+    AQUARIUM("aquarium", "arc:aquarium_backpack", "Аквариум", rollsUpright = true),
+    SNAIL("snail", "arc:snail_backpack", "Улитка", rollsUpright = true),
+    MINECART("minecart", "arc:minecart_backpack", "Вагонетка", rollsUpright = true),
+    PORTAL("portal", "arc:portal_backpack", "Карманный портал"),
+    COTTAGE("cottage", "arc:cottage_backpack", "Мини-домик"),
+    SCHOOL("school", "arc:school_backpack", "Школьный"),
+    TACTICAL("tactical", "arc:tactical_backpack", "Тактический"),
+    SUITCASE("suitcase", "arc:suitcase_backpack", "Чемодан", rollsUpright = true),
+    COSMOS("cosmos", "arc:cosmos_backpack", "Космический"),
+    GROCERIES("groceries", "arc:groceries_backpack", "Пакет с продуктами", rollsUpright = true),
+    CARRIER("carrier", "arc:carrier_backpack", "Переноска с котом", rollsUpright = true),
+    LUMBER("lumber", "arc:lumber_backpack", "Лесоруб"),
+    HARVEST("harvest", "arc:harvest_backpack", "Фермер"),
+    ENCHANTER("enchanter", "arc:enchanter_backpack", "Зачарователь"),
+    OUTBREAK("outbreak", "arc:outbreak_backpack", "Апокалипсис"),
+    WAYSTONE("waystone", "arc:waystone_backpack", "Путевой камень"),
+    HIVE("hive", "arc:hive_backpack", "Улей"),
 }
 
 internal enum class BackpackTier(val label: String, val size: Int, val leather: Int, val iron: Int) {
@@ -43,12 +61,23 @@ internal fun backpackGesture(keys: String, action: String): Component =
 internal class BackpackItems(
     private val resolveModel: (String) -> ItemStack? = { CustomStack.getInstance(it)?.itemStack },
 ) {
+    fun available(design: BackpackDesign): Boolean = resolveModel(design.item)?.type == Material.PAPER
+
     fun model(design: BackpackDesign): ItemStack? = resolveModel(design.item)?.clone()
 
-    fun wornModel(design: BackpackDesign, position: BackpackPosition): ItemStack? = model(design)?.apply {
-        if (position == BackpackPosition.HEAD || position == BackpackPosition.TRAIL) {
-            setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "backpacks/head/${design.id}"))
+    fun wornModel(design: BackpackDesign, position: BackpackPosition): ItemStack? =
+        displayModel(design, position, false)
+
+    // A display copy carries no inventory. The real pack never receives a temporary model key.
+    fun displayModel(design: BackpackDesign, position: BackpackPosition, open: Boolean): ItemStack? = model(design)?.apply {
+        val showJaw = open && design == BackpackDesign.MIMIC
+        val id = if (showJaw) "mimic_open" else design.id
+        val folder = when (position) {
+            BackpackPosition.TRAIL -> if (design.rollsUpright) "trail/" else "head/"
+            BackpackPosition.HEAD -> "head/"
+            else -> if (showJaw) "" else return@apply
         }
+        setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "backpacks/$folder$id"))
     }
 
     fun isBackpack(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(DESIGN) == true

@@ -51,6 +51,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         valid: () -> Boolean,
         canDeposit: (ItemStack) -> Boolean,
         heldSlot: Int? = null,
+        onView: ((Boolean) -> Unit)? = null,
         save: (Array<ItemStack?>) -> Unit,
     ): Boolean {
         if (closed || !player.canAccessBackpack() || !valid()) return false
@@ -59,7 +60,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         if (sessions.containsKey(player.uniqueId)) return false
         val chest = plugin.server.createInventory(null, size, title)
         chest.contents = Array(size) { contents[it]?.clone() }
-        val session = Session(player, chest, valid, canDeposit, heldSlot, save)
+        val session = Session(player, chest, valid, canDeposit, heldSlot, onView, save)
         chests += chest
         sessions[player.uniqueId] = session
         try {
@@ -70,6 +71,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
                 return false
             }
             session.view = view
+            session.notifyView(true)
             return true
         } finally {
             if (session.view == null) sessions.remove(player.uniqueId, session)
@@ -212,6 +214,15 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         sessions.remove(session.player.uniqueId, session)
         session.pendingSave?.cancel()
         session.pendingSave = null
+        session.notifyView(false)
+    }
+
+    private fun Session.notifyView(open: Boolean) {
+        try {
+            onView?.invoke(open)
+        } catch (failure: Exception) {
+            plugin.logger.log(Level.WARNING, "Could not update backpack appearance", failure)
+        }
     }
 
     private class Session(
@@ -220,6 +231,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         val valid: () -> Boolean,
         val canDeposit: (ItemStack) -> Boolean,
         val heldSlot: Int?,
+        val onView: ((Boolean) -> Unit)?,
         val save: (Array<ItemStack?>) -> Unit,
     ) {
         var view: InventoryView? = null

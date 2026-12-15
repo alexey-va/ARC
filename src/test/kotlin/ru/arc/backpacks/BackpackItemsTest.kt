@@ -16,6 +16,26 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackItemsTest {
     @Test
+    fun `opening a mimic only swaps its display copy`() {
+        MockBukkitTestRuntime.open().use {
+            val paper = ItemStack(Material.PAPER)
+            val items = BackpackItems { paper }
+            for (position in BackpackPosition.entries) {
+                val folder = when (position) {
+                    BackpackPosition.HEAD -> "head/"
+                    BackpackPosition.TRAIL -> "trail/"
+                    else -> ""
+                }
+                val open = checkNotNull(items.displayModel(BackpackDesign.MIMIC, position, true))
+                open.getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "backpacks/${folder}mimic_open")
+                items.displayModel(BackpackDesign.MIMIC, position, false) shouldBe items.wornModel(BackpackDesign.MIMIC, position)
+                items.displayModel(BackpackDesign.CAT, position, true) shouldBe items.wornModel(BackpackDesign.CAT, position)
+                paper.getData(DataComponentTypes.ITEM_MODEL) shouldBe null
+            }
+        }
+    }
+
+    @Test
     fun `head and trail use the strapless model while torso and source items stay intact`() {
         MockBukkitTestRuntime.open().use {
             val source = ItemStack(Material.PAPER)
@@ -26,7 +46,8 @@ class BackpackItemsTest {
                 for (position in BackpackPosition.entries) {
                     val display = checkNotNull(items.wornModel(design, position))
                     if (position in listOf(BackpackPosition.HEAD, BackpackPosition.TRAIL)) {
-                        display.getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "backpacks/head/${design.id}")
+                        val folder = if (position == BackpackPosition.TRAIL && design.rollsUpright) "trail" else "head"
+                        display.getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "backpacks/$folder/${design.id}")
                     } else {
                         display shouldBe original
                         display.getData(DataComponentTypes.ITEM_MODEL) shouldBe null
@@ -69,16 +90,41 @@ class BackpackItemsTest {
             val inventory = paper.addPlayer("TravelGear").inventory
             val ids = mapOf(BackpackDesign.BEAR to "bear_set:backpack", BackpackDesign.LEATHER to "arc:leather_rucksack",
                 BackpackDesign.HIKER to "arc:hiker_backpack", BackpackDesign.EXPRESS to "arc:express_backpack",
-                BackpackDesign.PIZZA to "arc:pizza_backpack")
+                BackpackDesign.PIZZA to "arc:pizza_backpack",
+                BackpackDesign.MIMIC to "arc:mimic_backpack",
+                BackpackDesign.AQUARIUM to "arc:aquarium_backpack",
+                BackpackDesign.SNAIL to "arc:snail_backpack",
+                BackpackDesign.MINECART to "arc:minecart_backpack",
+                BackpackDesign.PORTAL to "arc:portal_backpack",
+                BackpackDesign.COTTAGE to "arc:cottage_backpack",
+                BackpackDesign.SCHOOL to "arc:school_backpack",
+                BackpackDesign.TACTICAL to "arc:tactical_backpack",
+                BackpackDesign.SUITCASE to "arc:suitcase_backpack",
+                BackpackDesign.COSMOS to "arc:cosmos_backpack",
+                BackpackDesign.GROCERIES to "arc:groceries_backpack",
+                BackpackDesign.CARRIER to "arc:carrier_backpack",
+                BackpackDesign.LUMBER to "arc:lumber_backpack",
+                BackpackDesign.HARVEST to "arc:harvest_backpack",
+                BackpackDesign.ENCHANTER to "arc:enchanter_backpack",
+                BackpackDesign.OUTBREAK to "arc:outbreak_backpack",
+                BackpackDesign.WAYSTONE to "arc:waystone_backpack",
+                BackpackDesign.HIVE to "arc:hive_backpack",
+            )
+            BackpackDesign.entries.map { it.item }.distinct().size shouldBe BackpackDesign.entries.size
+            BackpackDesign.entries.map { it.id }.distinct().size shouldBe BackpackDesign.entries.size
             val items = BackpackItems { id -> if (id in ids.values) ItemStack(Material.PAPER) else null }
             inventory.heldItemSlot = 0
             for (tier in BackpackTier.entries) {
                 val start = BackpackKind(BackpackDesign.BEAR, tier)
-                inventory.setItem(0, checkNotNull(items.create(start)))
+                val contents = arrayOfNulls<ItemStack>(tier.size)
+                contents[0] = ItemStack(Material.APPLE, 7)
+                contents[contents.lastIndex] = ItemStack(Material.EMERALD, 3)
+                inventory.setItem(0, checkNotNull(items.create(start, contents)))
                 for (skin in ids.keys.drop(1) + BackpackDesign.BEAR) {
                     skin.item shouldBe ids.getValue(skin)
                     items.redesignHeld(inventory, 0, inventory.itemInMainHand.clone(), skin) shouldBe true
                     items.kind(inventory.itemInMainHand) shouldBe start.copy(design = skin)
+                    items.contents(inventory.itemInMainHand, start.copy(design = skin)).toList() shouldBe contents.toList()
                     items.isBackpack(items.model(skin)) shouldBe false
                 }
             }

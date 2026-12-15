@@ -428,11 +428,18 @@ class HelpCenterScreensTest {
         click("position")
         screen.id shouldBe "backpacks.position"
         screens["backpack-position"] = screen
-        open(HelpCenterPage.MY)
-        click("now_backpack")
-        click("settings")
-        click("appearance")
-        screens["backpack-appearance"] = screen
+        fun captureDesigns(suffix: String) {
+            open(HelpCenterPage.MY)
+            click("now_backpack")
+            click("settings")
+            click("appearance")
+            screens["backpack-appearance$suffix"] = screen
+            for (page in 2..4) {
+                click("next")
+                screens["backpack-appearance-$page$suffix"] = screen
+            }
+        }
+        captureDesigns("")
         open(HelpCenterPage.MY)
         click("now_backpack")
         click("settings")
@@ -560,6 +567,7 @@ class HelpCenterScreensTest {
         screens["backpack-settings-plain"] = screen
         click("position")
         screens["backpack-position-plain"] = screen
+        captureDesigns("-plain")
         open(HelpCenterPage.NOW)
         click("now_backpack")
         click("settings")
@@ -567,6 +575,9 @@ class HelpCenterScreensTest {
         screens["backpack-controls-plain"] = screen
         backpackScreens.placed(player, placedKind, placedAnchor, canWear = true)
         screens["backpack-placed-plain"] = screen
+        click("appearance")
+        screens["backpack-placed-appearance-plain"] = screen
+        plain(screen.buttons.single { it.id.value == "design_pumpkin" }.label) shouldBe "✔ Тыква со сладостями"
         val pendingPlainProfile = CompletableFuture<HelpCenterProfile>()
         every { gateway.loadProfile(player, any()) } returns pendingPlainProfile
         open(HelpCenterPage.NOW)
@@ -613,6 +624,8 @@ class HelpCenterScreensTest {
             "profile" to "profile-plain", "commands" to "commands-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
+            "backpack-appearance" to "backpack-appearance-plain", "backpack-appearance-4" to "backpack-appearance-4-plain",
+            "backpack-placed-appearance" to "backpack-placed-appearance-plain",
             "backpack-placed" to "backpack-placed-plain")) {
             screens.getValue(fallback).buttons.map { it.id to it.width } shouldBe
                 screens.getValue(decorated).buttons.map { it.id to it.width }

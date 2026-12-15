@@ -99,7 +99,7 @@ class BackpackScreensTest {
             screen.id shouldBe "backpacks.settings"
             ids() shouldBe listOf("appearance", "position", "controls")
             click("appearance")
-            ids() shouldBe BackpackDesign.entries.map { "design_${it.id}" }
+            ids() shouldBe BackpackDesign.entries.take(8).map { "design_${it.id}" } + "next"
             plain.serialize(screen.buttons[1].label) shouldBe "✔ Котёнок"
             click("design_cat")
             screen.id shouldBe "backpacks.appearance"

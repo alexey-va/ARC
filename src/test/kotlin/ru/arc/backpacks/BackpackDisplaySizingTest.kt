@@ -13,11 +13,69 @@ import org.joml.Vector3f
 import kotlin.math.abs
 
 class BackpackDisplaySizingTest : FunSpec({
+    test("the lowest chest accessory clears the floor even when crouching at tier three") {
+        for (size in listOf(.75f, 1f, 1.4f)) {
+            val tier = BackpackTier.THREE
+            val pose = WornPose(tier, 0f, 0f, 1.5f * size, size, true)
+            val front = BackpackKind(BackpackDesign.COTTAGE, tier).wearTransform(BackpackPosition.FRONT, pose)
+            // Lowest corner of the cottage doorstep in the model's fixed display frame.
+            val corner = Vector3f(0f, 1.53f - 8f, 8f - 13.43f).mul(front.scale.x / 16f)
+            val y = corner.rotate(front.leftRotation).y + front.translation.y + pose.height
+            (y / size in 0.018f..0.03f) shouldBe true
+        }
+    }
+
+    test("opening a stationary mimic raises the rope with its handle but keeps the same clearance") {
+        for (tier in BackpackTier.entries) for (yaw in listOf(0f, 90f, -135f)) {
+            val kind = BackpackKind(BackpackDesign.MIMIC, tier)
+            val shut = kind.trailPose(yaw)
+            val open = kind.trailPose(yaw, true)
+            val scale = .875f * tier.displayScale / 16f
+            val handle = Vector3f(0f, 12.225f, .54f).mul(scale).rotateY(Math.toRadians(-yaw.toDouble()).toFloat())
+            (open.eyelet.distance(handle) < .00001f) shouldBe true
+            (open.eyelet.y > shut.eyelet.y) shouldBe true
+            open.height shouldBe shut.height
+            open.halfX shouldBe shut.halfX
+            open.halfZ shouldBe shut.halfZ
+        }
+    }
+
+    test("Mimic bounds a hop and settles on the sole even when the owner stops midway") {
+        var step = nextMimicStep(0, false)
+        step shouldBe 0
+        for (tick in 1..10) {
+            step = nextMimicStep(step, tick < 4)
+            (mimicLift(step) in 0.0..0.2) shouldBe true
+            if (tick == 5) mimicLift(step) shouldBe .2
+        }
+        step shouldBe 0
+        mimicLift(step) shouldBe 0.0
+    }
+
     test("the placement hint clears the measured top of every model at every tier") {
         val tops = mapOf(BackpackDesign.BEAR to 0.916807384, BackpackDesign.CAT to 0.934334375,
             BackpackDesign.PUMPKIN to 0.889687500, BackpackDesign.GOTHIC to 0.913667996,
             BackpackDesign.LEATHER to .7109375, BackpackDesign.HIKER to .76904296875,
-            BackpackDesign.EXPRESS to .7109375, BackpackDesign.PIZZA to .7109375)
+            BackpackDesign.EXPRESS to .7109375, BackpackDesign.PIZZA to .7109375,
+            BackpackDesign.MIMIC to 0.685234375,
+            BackpackDesign.AQUARIUM to 0.7,
+            BackpackDesign.SNAIL to 0.70109375,
+            BackpackDesign.MINECART to 0.70984375,
+            BackpackDesign.PORTAL to 0.7109375,
+            BackpackDesign.COTTAGE to 0.70875,
+            BackpackDesign.SCHOOL to 0.68359375,
+            BackpackDesign.TACTICAL to 0.69671875,
+            BackpackDesign.SUITCASE to 0.70546875,
+            BackpackDesign.COSMOS to 0.695078125,
+            BackpackDesign.GROCERIES to 0.70765625,
+            BackpackDesign.CARRIER to 0.70109375,
+            BackpackDesign.LUMBER to 0.69125,
+            BackpackDesign.HARVEST to 0.70109375,
+            BackpackDesign.ENCHANTER to 0.6671875,
+            BackpackDesign.OUTBREAK to 0.695625,
+            BackpackDesign.WAYSTONE to 0.67921875,
+            BackpackDesign.HIVE to 0.7021875,
+        )
         tops.keys shouldBe BackpackDesign.entries.toSet()
         for ((design, top) in tops) for (tier in BackpackTier.entries) {
             val clearance = BackpackKind(design, tier).groundHintY - top * tier.displayScale
@@ -47,7 +105,26 @@ class BackpackDisplaySizingTest : FunSpec({
         val scales = mapOf(BackpackDesign.BEAR to .47f, BackpackDesign.CAT to .49f,
             BackpackDesign.PUMPKIN to .485f, BackpackDesign.GOTHIC to .64f,
             BackpackDesign.LEATHER to .64f, BackpackDesign.HIKER to .60f,
-            BackpackDesign.EXPRESS to .56f, BackpackDesign.PIZZA to .56f)
+            BackpackDesign.EXPRESS to .56f, BackpackDesign.PIZZA to .56f,
+            BackpackDesign.MIMIC to 0.65f,
+            BackpackDesign.AQUARIUM to 0.66f,
+            BackpackDesign.SNAIL to 0.66f,
+            BackpackDesign.MINECART to 0.65f,
+            BackpackDesign.PORTAL to 0.66f,
+            BackpackDesign.COTTAGE to 0.66f,
+            BackpackDesign.SCHOOL to 0.66f,
+            BackpackDesign.TACTICAL to 0.66f,
+            BackpackDesign.SUITCASE to 0.66f,
+            BackpackDesign.COSMOS to 0.66f,
+            BackpackDesign.GROCERIES to 0.66f,
+            BackpackDesign.CARRIER to 0.66f,
+            BackpackDesign.LUMBER to 0.66f,
+            BackpackDesign.HARVEST to 0.66f,
+            BackpackDesign.ENCHANTER to 0.66f,
+            BackpackDesign.OUTBREAK to 0.66f,
+            BackpackDesign.WAYSTONE to 0.66f,
+            BackpackDesign.HIVE to 0.63f,
+        )
         for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) for (crouch in listOf(false, true)) {
             for (scale in listOf(.75f, 1f, 1.4f)) {
                 val pose = WornPose(tier, 70f, 35f, (if (crouch) 1.5f else 1.8f) * scale, scale, crouch)

@@ -12,6 +12,7 @@ import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 import java.util.UUID
 
@@ -190,19 +191,36 @@ internal class BackpackScreens(
         return button("appearance", "Внешний вид ›", color = VIOLET) { openDesigns(player, current, change) }
     }
 
-    private fun openDesigns(player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit) {
-        val name = text(current.label, GOLD)
-        val model = ArcMenus.dialogDecoration?.headingBody(name, 242, DialogDecoration.HeadingStyle.DIAMOND)
-            ?: PaperDialogBody(name, 242)
-        show(player, PaperDialogScreen(
-            id = "backpacks.appearance", title = text("Внешний вид рюкзака", VIOLET),
-            body = listOf(model, prose("После смены модели вещи и вместимость сохранятся.")),
-            buttons = runtime.availableDesigns().map { design ->
+    private fun openDesigns(
+        player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit, requestedPage: Int? = null,
+    ) {
+        val designs = runtime.availableDesigns()
+        val pages = maxOf(1, (designs.size + DESIGNS_PER_PAGE - 1) / DESIGNS_PER_PAGE)
+        val page = (requestedPage ?: designs.indexOf(current) / DESIGNS_PER_PAGE).coerceIn(0, pages - 1)
+        fun open(index: Int) = openDesigns(player, current, change, index)
+
+        val status = text("Сейчас — ").append(text("«${current.label}»", GOLD))
+        val summary = (if (pages > 1) status.append(text("  ·  Страница ${page + 1} из $pages")) else status)
+            .appendNewline().append(if (designs.any { it != current }) text("Вид изменится сразу. Вещи и вместимость сохранятся.")
+                else text("Другие модели сейчас недоступны."))
+        val panel = if (ArcMenus.dialogDecoration == null) PaperDialogBody(summary, WIDTH)
+            else DialogTables.filledBody(listOf(listOf(summary)), null, 340, listOf(1), DialogTables.PanelSkin.COCOA)
+        val screen = PaperDialogScreen(
+            id = "backpacks.appearance", title = text("Внешний вид рюкзака", WHITE),
+            body = listOf(panel), columns = 2, exitButton = back(),
+            buttons = designs.drop(page * DESIGNS_PER_PAGE).take(DESIGNS_PER_PAGE).map { design ->
                 choice("design_${design.id}", design.label, design == current) {
-                    if (design == current) openDesigns(player, current, change) else change(design)
+                    if (design == current) open(page) else change(design)
                 }
-            }, columns = 2, exitButton = back(),
-        ), { openDesigns(player, current, change) }, {})
+            },
+        )
+        val previous = if (page > 0) PaperDialogNavigation.previous(
+            button("previous", "Предыдущая страница") { open(page - 1) }, text("Предыдущая страница"),
+        ) else null
+        val next = if (page + 1 < pages) PaperDialogNavigation.next(
+            button("next", "Следующая страница") { open(page + 1) }, text("Следующая страница"),
+        ) else null
+        show(player, PaperDialogNavigation.bottom(screen, previous, next), { open(page) }, {})
     }
 
     private fun positionButton(player: Player) =
@@ -271,6 +289,8 @@ internal class BackpackScreens(
         Component.text(value, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
 
     private companion object {
+        const val DESIGNS_PER_PAGE = 8
+
         // arc:dialog_ui confirmation, double-corner and Settings frames from the Dialogue library.
         val EQUIP_FRAME = frame(0xF9000)
         val EQUIP_ICON = DialogDecoration.Glyph(0xF9060, 11)
