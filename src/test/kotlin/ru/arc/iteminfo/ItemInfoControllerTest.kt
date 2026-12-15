@@ -71,6 +71,8 @@ class ItemInfoControllerTest : StringSpec({
             mode = other
             controller.update(player)
         }
+        // Only OFF needs permission to temporarily opt into the shared inspector.
+        verify(exactly = 1) { player.hasPermission("arc.chest-preview") }
         verify(exactly = 3) { icons.update(player, frame, chestOptions.scale, chestOptions) }
         chestOptions = chestOptions.copy(enabled = false, scale = 1.25f)
         controller.update(player)

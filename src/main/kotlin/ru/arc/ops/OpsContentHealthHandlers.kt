@@ -1,7 +1,9 @@
 package ru.arc.ops
 
+import org.bukkit.Bukkit
 import ru.arc.ARC
 import ru.arc.itemcatalog.ItemsCatalogModule
+import java.util.concurrent.TimeUnit
 
 /**
  * Read-only overview for the content catalogs managed through ops HTTP.
@@ -14,16 +16,16 @@ object OpsContentHealthHandlers {
     // HTTP worker entry point: each catalog owns its native capture boundary.
     // In particular, location-pool snapshots wait for asynchronous preparation.
     fun health(cfg: OpsHttpConfig): Map<String, Any?> =
-        collect(cfg, ContentCatalogReaders()) +
-            if (cfg.treasurePoolsReadEnabled) {
-                mapOf("rewardCatalog" to OpsBukkitSync.call { ItemsCatalogModule.rewardHealthSnapshot() })
-            } else {
-                emptyMap()
-            }
+        collect(cfg, ContentCatalogReaders()) {
+            check(!Bukkit.isPrimaryThread()) { "Content health must wait on the HTTP worker" }
+            val report = OpsBukkitSync.call { ItemsCatalogModule.requestRewardHealth() }
+            report.get(15, TimeUnit.SECONDS)
+        }
 
     internal fun collect(
         cfg: OpsHttpConfig,
         readers: ContentCatalogReaders,
+        readRewards: (() -> Map<String, Any?>)? = null,
     ): Map<String, Any?> {
         val components =
             linkedMapOf(
@@ -49,6 +51,15 @@ object OpsContentHealthHandlers {
                     },
             )
 
+        // Keep the existing top-level payload. A cancelled or timed-out scan
+        // must not discard the other five independent diagnostics.
+        val rewards = if (cfg.treasurePoolsReadEnabled && readRewards != null) {
+            component(true, readRewards) { it }
+        } else {
+            null
+        }
+        if (rewards != null && rewards["available"] == false) components["rewardCatalog"] = rewards
+
         val unavailable = components.filterValues { it["available"] != true }.keys.toList()
         val unhealthy =
             components
@@ -56,7 +67,7 @@ object OpsContentHealthHandlers {
                 .keys
                 .toList()
         val issueCount = components.values.sumOf { (it["issueCount"] as? Number)?.toInt() ?: 0 }
-        return linkedMapOf(
+        return linkedMapOf<String, Any?>(
             "source" to "arc-content-health",
             "server" to (ARC.serverName ?: "unknown"),
             "complete" to unavailable.isEmpty(),
@@ -65,7 +76,9 @@ object OpsContentHealthHandlers {
             "unavailableComponents" to unavailable,
             "unhealthyComponents" to unhealthy,
             "components" to components,
-        )
+        ).apply {
+            if (rewards != null) put("rewardCatalog", rewards)
+        }
     }
 
     private fun component(
@@ -84,6 +97,7 @@ object OpsContentHealthHandlers {
         return try {
             analyzer(reader())
         } catch (error: Exception) {
+            if (error is InterruptedException) Thread.currentThread().interrupt()
             mapOf(
                 "available" to false,
                 "healthy" to false,

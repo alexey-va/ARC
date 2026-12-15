@@ -3,6 +3,7 @@ package ru.arc.enchanting
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.advancedplugins.ae.api.AEAPI
@@ -219,6 +220,25 @@ class EquipmentEnchantmentPresentationTest {
                 }
                 assertSame(unowned, EquipmentEnchantmentPresentation.ordinary(unowned))
             } finally { unmockkStatic(AEAPI::class) }
+        }
+    }
+
+    @Test
+    fun `unchanged equipment serializes lore once and still repairs a missing owned flag`() {
+        MockBukkitTestRuntime.open().use {
+            val vanilla = listOf(Component.text(" Прочность III"))
+            fun render(item: ItemStack) =
+                EquipmentEnchantmentPresentation.render(item, vanilla, emptyList(), true, null)
+            val first = render(ItemStack(Material.DIAMOND_PICKAXE))
+            val snapshot = spyk(first.itemMeta)
+            val measured = mockk<ItemStack> { every { itemMeta } returns snapshot }
+            render(measured)
+            verify(exactly = 1) { snapshot.getLore() }
+
+            val stale = first.clone().apply { editMeta { it.removeItemFlags(ItemFlag.HIDE_ENCHANTS) } }
+            assertEquals(first.lore(), stale.lore())
+            assertEquals(first, render(stale))
+            assertFalse(stale.itemMeta.hasItemFlag(ItemFlag.HIDE_ENCHANTS))
         }
     }
 

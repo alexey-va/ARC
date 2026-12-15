@@ -106,12 +106,20 @@ object ItemsCatalogModule : PluginModule {
 
     internal fun activeRewardSettings(): RewardCatalogSettings? = rewardController?.acquisitionSettings()
 
-    fun rewardHealthSnapshot(): Map<String, Any?> {
+    fun rewardHealthSnapshot(): Map<String, Any?> =
+        withArchiveStatus(rewardController?.healthSnapshot() ?: mapOf("enabled" to false))
+
+    internal fun requestRewardHealth(): CompletableFuture<Map<String, Any?>> {
+        val controller = rewardController ?: return CompletableFuture.completedFuture(withArchiveStatus(mapOf("enabled" to false)))
+        return controller.healthSnapshot(ARC.instance.nativeWork).thenApply(::withArchiveStatus)
+    }
+
+    private fun withArchiveStatus(report: Map<String, Any?>): Map<String, Any?> {
         val repository = physicalArchiveRepository
         val sharedStatus = repository?.status()
         val publish = archivePublishResult.get()
         val archiveReady = sharedStatus?.ready == true && sharedStatus.failureCause == null && publish.failureCause == null
-        return (rewardController?.healthSnapshot() ?: mapOf("enabled" to false)) + mapOf(
+        return report + mapOf(
             "physicalRedemptionAvailable" to (physicalRewards?.available == true && archiveReady),
             "physicalRewardIssuanceAvailable" to (physicalRewards?.available == true && archiveReady),
             "physicalArchiveSharedReady" to (sharedStatus?.ready == true),

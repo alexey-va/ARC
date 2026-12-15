@@ -82,12 +82,7 @@ internal class ItemInfoRuntime(
                 furnitureHitboxHint?.update(player, refreshTarget = tick == 1L || tick % 2L == 0L)
                 if (player.uniqueId in failedViewers) return@forEach
                 try {
-                    val chestPreviewEnabled = try {
-                        player.hasPermission("arc.chest-preview")
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (shouldUpdateItemInfo(tick, chestPreviewEnabled)) controller.update(player)
+                    if (shouldUpdateItemInfo(tick, player)) controller.update(player)
                     controller.follow(player)
                 } catch (failure: Exception) {
                     controller.reset(player)
@@ -143,5 +138,11 @@ internal class ItemInfoRuntime(
     }
 }
 
-internal fun shouldUpdateItemInfo(tick: Long, chestPreviewEnabled: Boolean): Boolean =
-    chestPreviewEnabled || tick == 1L || tick % 5L == 0L
+internal fun shouldUpdateItemInfo(tick: Long, player: Player): Boolean {
+    if (tick == 1L || tick % 5L == 0L) return true
+    return try {
+        player.hasPermission("arc.chest-preview")
+    } catch (_: Exception) {
+        false
+    }
+}

@@ -65,11 +65,13 @@ internal object LegacyTreasureItems {
         }
 
     internal fun fingerprint(item: ItemStack, customData: Map<String, String?>): LegacyTreasureFingerprint? {
-        val model = item.customModelDataOrNull ?: return null
-        if (shapes.none { it.material == item.type && it.model == model }) return null
+        val material = item.type
+        if (shapes.none { it.material == material }) return null
         val meta = item.itemMeta ?: return null
+        val model = meta.customModelDataOrNull ?: return null
+        if (shapes.none { it.material == material && it.model == model }) return null
         return LegacyTreasureFingerprint(
-            item.type,
+            material,
             model,
             meta.displayName()?.let(plain::serialize)?.let(::normalize),
             meta.lore().orEmpty().map { normalize(plain.serialize(it)) }.filter(String::isNotEmpty),

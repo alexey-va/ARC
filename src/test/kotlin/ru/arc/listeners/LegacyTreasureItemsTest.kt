@@ -6,6 +6,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -39,6 +40,15 @@ class LegacyTreasureItemsTest : StringSpec({
             LegacyTreasureItems.target(item.copy(name = "Переименованный предмет")) shouldBe null
             LegacyTreasureItems.target(item.copy(lore = emptyList())) shouldBe null
         }
+    }
+
+    "unrelated materials never copy metadata to check legacy models" {
+        val item = mockk<ItemStack> {
+            every { type } returns Material.DIAMOND_PICKAXE
+            every { itemMeta } returns null
+        }
+        LegacyTreasureItems.replacement(item) shouldBe null
+        verify(exactly = 0) { item.itemMeta }
     }
 
     "live untagged AE stack and coin pile match with colored Adventure names and lore" {

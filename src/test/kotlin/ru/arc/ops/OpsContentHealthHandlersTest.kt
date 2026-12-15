@@ -6,6 +6,9 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeoutException
 
 class OpsContentHealthHandlersTest :
     FreeSpec({
@@ -110,6 +113,34 @@ class OpsContentHealthHandlersTest :
                 @Suppress("UNCHECKED_CAST")
                 val unhealthy = result["unhealthyComponents"] as List<String>
                 unhealthy.shouldContainExactly("locationPools", "treasurePools")
+            }
+
+            "keeps the existing reward payload and respects the treasure read gate" {
+                val rewards = mapOf("enabled" to true, "entries" to 3)
+                val result = OpsContentHealthHandlers.collect(TestOpsHttpConfig(), readers()) { rewards }
+                result["rewardCatalog"] shouldBe rewards
+                result["healthy"] shouldBe true
+                (result["components"] as Map<*, *>).size shouldBe 5
+
+                val disabled = OpsContentHealthHandlers.collect(
+                    TestOpsHttpConfig(treasurePoolsReadEnabled = false), readers(),
+                ) { error("Disabled catalog must not be queried") }
+                disabled.containsKey("rewardCatalog") shouldBe false
+                disabled["unavailableComponents"] shouldBe listOf("treasurePools")
+            }
+
+            "reports cancelled or late reward scans without losing other catalogs" {
+                for (failure in listOf(ExecutionException(CancellationException("reload")), TimeoutException())) {
+                    val result = OpsContentHealthHandlers.collect(TestOpsHttpConfig(), readers()) { throw failure }
+                    result["complete"] shouldBe false
+                    result["healthy"] shouldBe false
+                    result["unavailableComponents"] shouldBe listOf("rewardCatalog")
+                    result["issueCount"] shouldBe 1
+                    (result["rewardCatalog"] as Map<*, *>)["reason"] shouldBe "read-failed"
+                    val components = result["components"] as Map<*, *>
+                    components.size shouldBe 6
+                    (components["treasurePools"] as Map<*, *>)["healthy"] shouldBe true
+                }
             }
 
             "isolates failed and disabled component reads" {

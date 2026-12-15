@@ -14,6 +14,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.backpacks.BackpacksModule
+import ru.arc.core.BudgetedTaskQueue
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
@@ -32,6 +33,7 @@ import ru.arc.treasure.pouch.Pouches
 import ru.arc.util.ItemStackFactory
 import ru.arc.util.TextUtil
 import ru.arc.util.withCustomModelData
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** GUI and final-click guard for the operator-selected reward catalogue. */
@@ -149,45 +151,95 @@ class RewardCatalogGuiController internal constructor(
         return CaseRewardIssueResult.OWNED_DROP
     }
 
-    /** Native resolution without grants, for the existing operator content-health endpoint. */
-    fun healthSnapshot(): Map<String, Any?> = mapOf(
-        "enabled" to isAvailable(),
-        "entries" to settings.entryCount,
-        "uncoveredRewards" to settings.uncoveredRewards(),
-        "categories" to settings.categories.map { category ->
-            val planned = category.entries.filter { it.source is RewardCatalogSource.Planned }.map { it.id }
-            val unavailable = category.entries.filter { entry ->
-                entry.source !is RewardCatalogSource.Planned && (
-                    !providersEnabled(entry) || resolve(entry) == null ||
-                        entry.source is RewardCatalogSource.PersonalMap && !physicalCanMaterialize(entry)
-                    )
-            }.map { it.id }
-            mapOf(
-                "id" to category.id,
-                "parent" to category.parentId,
-                "entries" to category.entries.size,
-                "rolls" to category.rolls,
-                "totalWeight" to category.entries.sumOf { it.weight?.toLong() ?: 0L },
-                "planned" to planned,
-                "unavailable" to unavailable,
-                "interactive" to category.entries.mapNotNull { entry ->
-                    val kind = when (entry.source) {
-                        is RewardCatalogSource.Choice -> "choice"
-                        is RewardCatalogSource.PersonalMap -> "personal-map"
-                        else -> return@mapNotNull null
+    // Coverage depends only on this controller's configuration, never on live providers.
+    private val uncoveredRewards by lazy(LazyThreadSafetyMode.NONE) { settings.uncoveredRewards() }
+    private var pendingHealth: CompletableFuture<Map<String, Any?>>? = null
+
+    /** Main-thread admission. Only concurrent readers share a scan, never a later request or a grant. */
+    internal fun healthSnapshot(work: BudgetedTaskQueue): CompletableFuture<Map<String, Any?>> {
+        pendingHealth?.let { return it }
+        val scan = HealthScan()
+        val result = work.submit(active::get, scan::step).thenApply { scan.snapshot() }
+        pendingHealth = result
+        result.whenComplete { _, _ -> pendingHealth = null }
+        return result
+    }
+
+    /** Synchronous compatibility path for callers already on the server thread. */
+    fun healthSnapshot(): Map<String, Any?> {
+        val scan = HealthScan()
+        while (!scan.step()) { /* drain the same report */ }
+        return scan.snapshot()
+    }
+
+    private inner class HealthScan {
+        private val categories = ArrayList<Map<String, Any?>>(settings.categories.size)
+        private val steps = iterator {
+            val available = HashMap<RewardCatalogEntry, Boolean>()
+            val plugins = HashMap<String, Boolean>()
+            for (category in settings.categories) {
+                val planned = mutableListOf<String>()
+                val unavailable = mutableListOf<String>()
+                val interactive = mutableListOf<Map<String, Any?>>()
+                val interactiveEntries = mutableListOf<RewardCatalogEntry>()
+                var totalWeight = 0L
+                for (entry in category.entries) {
+                    totalWeight += entry.weight?.toLong() ?: 0L
+                    if (entry.source is RewardCatalogSource.Choice || entry.source is RewardCatalogSource.PersonalMap) {
+                        interactiveEntries.add(entry)
                     }
+                    if (entry.source is RewardCatalogSource.Planned) {
+                        planned.add(entry.id)
+                    } else {
+                        // The case weight affects the report totals, but never the preview.
+                        val key = if (entry.weight == null) entry else entry.copy(weight = null)
+                        val ready = available.getOrPut(key) {
+                            providersEnabled(entry) { plugins.getOrPut(it) { pluginEnabled(it) } } &&
+                                resolve(entry) != null &&
+                                (entry.source !is RewardCatalogSource.PersonalMap || physicalCanMaterialize(entry))
+                        }
+                        if (!ready) unavailable.add(entry.id)
+                    }
+                    yield(Unit)
+                }
+                for (entry in interactiveEntries) {
+                    val kind = if (entry.source is RewardCatalogSource.Choice) "choice" else "personal-map"
                     val prepared = physicalMaterialization(entry)
-                    mapOf(
+                    interactive.add(mapOf(
                         "id" to entry.id,
                         "type" to kind,
                         "options" to (entry.source as? RewardCatalogSource.Choice)?.options?.size,
                         "sourceKey" to prepared?.sourceKey,
                         "fingerprint" to prepared?.providerFingerprint,
-                    )
-                },
-            )
-        },
-    )
+                    ))
+                    yield(Unit)
+                }
+                categories.add(mapOf(
+                    "id" to category.id,
+                    "parent" to category.parentId,
+                    "entries" to category.entries.size,
+                    "rolls" to category.rolls,
+                    "totalWeight" to totalWeight,
+                    "planned" to planned,
+                    "unavailable" to unavailable,
+                    "interactive" to interactive,
+                ))
+            }
+        }
+
+        fun step(): Boolean {
+            if (!steps.hasNext()) return true
+            steps.next()
+            return false
+        }
+
+        fun snapshot(): Map<String, Any?> = mapOf(
+            "enabled" to isAvailable(),
+            "entries" to settings.entryCount,
+            "uncoveredRewards" to uncoveredRewards.toList(),
+            "categories" to categories,
+        )
+    }
 
     fun openRoot(player: Player, back: () -> Unit = player::closeInventory) {
         if (!active.get()) {
@@ -502,14 +554,16 @@ class RewardCatalogGuiController internal constructor(
 
     private fun rewardAmount(resolved: ResolvedReward?): String? = resolved?.values?.sumOf { it.amount }?.toString()
 
-    private fun providersEnabled(entry: RewardCatalogEntry): Boolean {
+    private fun pluginEnabled(required: String): Boolean =
+        Bukkit.getPluginManager().plugins.any { it.name.equals(required, ignoreCase = true) && it.isEnabled }
+
+    private fun providersEnabled(entry: RewardCatalogEntry, enabled: (String) -> Boolean = ::pluginEnabled): Boolean {
         if (entry.source is RewardCatalogSource.NativeCrateKey && ManagedCrates.service() == null) return false
-        return (entry.requires + when (entry.source) {
-            is RewardCatalogSource.ItemsAdder -> listOf("ItemsAdder")
-            is RewardCatalogSource.DrawerBackpack -> listOf("ArcDrawers", "ItemsAdder")
-            else -> emptyList()
-        }).all { required ->
-            Bukkit.getPluginManager().plugins.any { plugin -> plugin.name.equals(required, ignoreCase = true) && plugin.isEnabled }
+        if (!entry.requires.all(enabled)) return false
+        return when (entry.source) {
+            is RewardCatalogSource.ItemsAdder -> enabled("ItemsAdder")
+            is RewardCatalogSource.DrawerBackpack -> enabled("ArcDrawers") && enabled("ItemsAdder")
+            else -> true
         }
     }
 

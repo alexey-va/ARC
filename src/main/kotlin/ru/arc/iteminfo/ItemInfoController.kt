@@ -28,7 +28,7 @@ internal class ItemInfoController(
                 val options = chestSettings(player)
                 // Resolve through the same priority arbitration even when ordinary item info
                 // is off. Clear that temporary view before the packet owner's next snapshot.
-                val arbitration = if (options.enabled && player.hasPermission("arc.chest-preview") && selected.mode == InspectionViewMode.OFF)
+                val arbitration = if (options.enabled && selected.mode == InspectionViewMode.OFF && player.hasPermission("arc.chest-preview"))
                     selected.copy(mode = InspectionViewMode.HOLOGRAM) else selected
                 val frame = chestPreview.selectedFrame(player) { inspection.update(player, arbitration) }
                 if (selected.mode == InspectionViewMode.OFF) inspection.clear(player)

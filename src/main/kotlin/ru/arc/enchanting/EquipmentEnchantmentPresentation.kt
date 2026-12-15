@@ -30,6 +30,7 @@ internal object EquipmentEnchantmentPresentation {
     private val middleGapKey = NamespacedKey("arc", "middle_gap")
     private val statisticsHeadingKey = NamespacedKey("arc", "statistics_heading")
     private val commonStyle = NamespacedKey("lzblocks", "tooltip/common")
+    private val externalOwners = setOf("elitemobs", "magmacore", "itemsadder", "slimefun")
     private const val ICON_TRANSLATION = "ruscrafting.item_lore.icon"
     private const val ENCHANTMENT_ICON_TRANSLATION = "ruscrafting.item_lore.enchantment_icon"
     private const val MAX_LORE_LINES = 256
@@ -77,11 +78,11 @@ internal object EquipmentEnchantmentPresentation {
         if (item.type.maxDurability <= 0 || item.maxStackSize != 1 || item.amount != 1 || item.type.isAir) return item
         val meta = item.itemMeta ?: return item
         val owned = meta.persistentDataContainer.has(recordKey)
-        val namespaces = meta.persistentDataContainer.keys.mapTo(hashSetOf()) { it.namespace }
-        if (!owned && !meta.hasEnchants() && "advancedenchantments" !in namespaces) return item
+        val keys = meta.persistentDataContainer.keys
+        if (!owned && !meta.hasEnchants() && keys.none { it.namespace == "advancedenchantments" }) return item
         // Existing custom presentation and hidden native stats retain their own owner.
         if (!owned && (meta.hasItemFlag(ItemFlag.HIDE_ENCHANTS) || meta.hasCustomModelData() || meta.hasItemModel())) return item
-        if (namespaces.any { it in setOf("elitemobs", "magmacore", "itemsadder", "slimefun") }) return item
+        if (keys.any { it.namespace in externalOwners }) return item
         // The service can register before EliteMobs finishes starting.
         val keepOriginalLore = dungeonService()?.let { dungeons ->
             if (dungeons.nativeReady()) dungeons.isEliteItem(item)
@@ -163,7 +164,7 @@ internal object EquipmentEnchantmentPresentation {
         val previous = meta.persistentDataContainer.get(recordKey, PersistentDataType.TAG_CONTAINER)
         val tags = meta.persistentDataContainer
         val lore = meta.lore().orEmpty()
-        val serialized = meta.getLore().orEmpty()
+        val serialized = if (previous != null) meta.getLore().orEmpty() else emptyList()
         val oldRows = previous?.get(rowsKey, PersistentDataType.LIST.strings()).orEmpty()
         // Preserve authored color, hover metadata and suffixes on existing native AE rows.
         val available = lore.toMutableList()
@@ -199,14 +200,16 @@ internal object EquipmentEnchantmentPresentation {
                 native ?: old?.let { Component.text(expected.take(2), NamedTextColor.WHITE).append(it) } ?: row
             }
         }
-        var body = removeRows(lore, serialized, oldRows,
-            previous?.get(beforeGapKey, PersistentDataType.BOOLEAN) == true,
-            previous?.get(afterGapKey, PersistentDataType.BOOLEAN) == true,
-            previous?.get(middleGapKey, PersistentDataType.BOOLEAN) == true,
-            recoverVanilla = ordinary && previous?.get(hideKey, PersistentDataType.BOOLEAN) == true,
+        var body = if (previous == null) lore else removeRows(lore, serialized, oldRows,
+            previous.get(beforeGapKey, PersistentDataType.BOOLEAN) == true,
+            previous.get(afterGapKey, PersistentDataType.BOOLEAN) == true,
+            previous.get(middleGapKey, PersistentDataType.BOOLEAN) == true,
+            recoverVanilla = ordinary && previous.get(hideKey, PersistentDataType.BOOLEAN) == true,
             currentVanilla = vanilla)
         // Fresh native AE rows may have been prepended by its apply/organize operation.
-        body = removeRows(body, body.map(legacy::serialize), matchedAdvanced.map(legacy::serialize))
+        if (matchedAdvanced.isNotEmpty()) {
+            body = removeRows(body, body.map(legacy::serialize), matchedAdvanced.map(legacy::serialize))
+        }
         previous?.get(statisticsHeadingKey, PersistentDataType.STRING)?.let { heading ->
             body = removeRows(body, body.map(legacy::serialize), listOf(legacy.serialize(legacy.deserialize(heading))))
         }
@@ -254,9 +257,18 @@ internal object EquipmentEnchantmentPresentation {
         }
         if (generated.isEmpty() && previous == null && withIcons == lore) return item
         val statisticsHeading = combined.indexOfFirst { it === statisticsTitle }
-        meta.lore(combined.takeIf { it.isNotEmpty() })
-        if (withIcons != combined) {
-            val nativeLore = meta.getLore()
+        // Paper converts every component on getLore(). Only reuse this item's native
+        // strings when the full Adventure rows match, including styles and hover data.
+        val unchanged = previous != null && combined.isNotEmpty() && combined == lore
+        if (!unchanged) meta.lore(combined.takeIf { it.isNotEmpty() })
+        val keepRecord = generated.isNotEmpty() || statisticsHeading >= 0
+        val checkIcons = withIcons != combined
+        val nativeLore = when {
+            unchanged -> serialized
+            keepRecord || checkIcons -> meta.getLore().orEmpty()
+            else -> emptyList()
+        }
+        if (checkIcons) {
             meta.lore(withIcons)
             if (meta.getLore() != nativeLore) meta.lore(combined)
         }
@@ -264,12 +276,12 @@ internal object EquipmentEnchantmentPresentation {
             if (vanilla.isNotEmpty()) meta.addItemFlags(ItemFlag.HIDE_ENCHANTS) else meta.removeItemFlags(ItemFlag.HIDE_ENCHANTS)
         }
         if (ownsStyle) meta.tooltipStyle = if (generated.isNotEmpty()) commonStyle else null
-        if (generated.isEmpty() && statisticsHeading < 0) {
+        if (!keepRecord) {
             tags.remove(recordKey)
         } else {
             val record = tags.adapterContext.newPersistentDataContainer()
             // Legacy snapshots also match after AE has flattened Adventure components through getLore/setLore.
-            val ownedRows = meta.getLore().orEmpty().subList(generatedStart, generatedEnd)
+            val ownedRows = nativeLore.subList(generatedStart, generatedEnd)
                 .filter { plain.serialize(legacy.deserialize(it)).isNotBlank() }
             record.set(rowsKey, PersistentDataType.LIST.strings(), ownedRows)
             record.set(hideKey, PersistentDataType.BOOLEAN, ownsHide)
@@ -278,7 +290,7 @@ internal object EquipmentEnchantmentPresentation {
             record.set(afterGapKey, PersistentDataType.BOOLEAN, afterGap)
             record.set(middleGapKey, PersistentDataType.BOOLEAN, vanilla.isNotEmpty() && advanced.isNotEmpty())
             if (statisticsHeading >= 0) {
-                record.set(statisticsHeadingKey, PersistentDataType.STRING, meta.getLore().orEmpty()[statisticsHeading])
+                record.set(statisticsHeadingKey, PersistentDataType.STRING, nativeLore[statisticsHeading])
             }
             tags.set(recordKey, PersistentDataType.TAG_CONTAINER, record)
         }
@@ -368,8 +380,11 @@ internal object EquipmentEnchantmentPresentation {
         recoverVanilla: Boolean = false,
         currentVanilla: List<Component> = emptyList(),
     ): List<Component> {
-        fun canonical(line: String) = legacy.serialize(legacy.deserialize(line))
-        val remaining = owned.groupingBy(::canonical).eachCount().toMutableMap()
+        if (lines.isEmpty() || (owned.isEmpty() && !recoverVanilla)) return lines
+        // Most stored rows are also present verbatim in this very same item.
+        val normalized = hashMapOf<String, String>()
+        fun canonical(line: String) = normalized.getOrPut(line) { legacy.serialize(legacy.deserialize(line)) }
+        val remaining = owned.groupingBy(::canonical).eachCountTo(mutableMapOf())
         val vanillaRows = currentVanilla.mapTo(hashSetOf(), vanillaIdentity::serialize)
         val vanillaNames = if (!recoverVanilla) emptySet() else owned.filter { it.startsWith("§f ") }.mapTo(hashSetOf()) {
             val label = plain.serialize(legacy.deserialize(it)).removePrefix(" ")
