@@ -41,14 +41,14 @@ internal fun bladeParts(style: BladeStyle, age: Int): List<StaffDisplayPart> = w
     BladeStyle.DRAGON -> bladeDragonParts(age)
 }
 
-private fun bladeGrip(player: Player): BladeGrip? {
+internal fun bladeGrip(player: Player): BladeGrip? {
     val inventory = player.inventory
     val item = inventory.itemInMainHand
     if (item.type.isAir) return null
     return BladeGrip(bladeStyle(item) ?: return null, bladeSerial(item) ?: return null, inventory.heldItemSlot)
 }
 
-private fun eligibleBlade(player: Player): Boolean {
+internal fun eligibleBlade(player: Player): Boolean {
     if (!player.isOnline || !player.isValid || player.isDead || player.hasMetadata("NPC") ||
         StaffSpellsModule.mobTargetProtected(player) || player.itemInUse?.type?.name?.endsWith("_SPEAR") == true
     ) return false
@@ -67,6 +67,7 @@ internal class BladeCombat(
     private val tick: () -> Int = Bukkit::getCurrentTick,
     private val grip: (Player) -> BladeGrip? = ::bladeGrip,
     private val allowed: (Player) -> Boolean = ::eligibleBlade,
+    private val arts: BladeArts? = null,
     private val impact: (Player, LivingEntity, BladeStyle) -> Unit = { player, target, style ->
         StaffSpellsModule.activeController()?.bladeImpact(player, target, style)
     },
@@ -75,6 +76,7 @@ internal class BladeCombat(
     private class Swing(val blade: BladeGrip, val tick: Int, val target: UUID) {
         var attack: EntityDamageByEntityEvent? = null
         var next: Series? = null
+        var counter = false
     }
 
     private val series = mutableMapOf<UUID, Series>()
@@ -127,8 +129,9 @@ internal class BladeCombat(
             event.eliteMobEntity?.livingEntity != target || grip(player) != swing.blade || !allowed(player)) return
         val previous = series[id]?.takeIf { it.blade == swing.blade && swing.tick - it.tick in 0..60 }
         val count = (previous?.hits ?: 0) + 1
-        if (count == 3) {
-            val damage = event.damage * 1.12
+        swing.counter = arts?.canCounter(id, swing.blade, swing.target) == true
+        if (count == 3 || swing.counter) {
+            val damage = event.damage * (1.0 + (if (count == 3) .12 else .0) + (if (swing.counter) .45 else .0))
             if (!damage.isFinite()) return
             event.damage = damage
         }
@@ -146,13 +149,15 @@ internal class BladeCombat(
         if (event.isCancelled || !event.finalDamage.isFinite() || event.finalDamage <= 0.0) return
         if (next.hits < 3) series[id] = next else {
             series.remove(id)
-            impact(player, event.entity as LivingEntity, next.blade.style)
+            if (!swing.counter) impact(player, event.entity as LivingEntity, next.blade.style)
         }
+        arts?.confirmed(player, event.entity as LivingEntity, next.blade, next.hits, swing.counter)
     }
 
     private fun reset(player: Player) {
         swings.remove(player.uniqueId)
         series.remove(player.uniqueId)
+        arts?.reset(player.uniqueId)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

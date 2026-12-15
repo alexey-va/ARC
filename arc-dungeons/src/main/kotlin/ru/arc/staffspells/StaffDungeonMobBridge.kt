@@ -195,7 +195,7 @@ internal fun resolveStaffDungeonMob(elite: EliteEntity, returning: (UUID) -> Boo
 }
 
 /** Native roles distinguish authored trash from bosses; scripts keep exclusive control of their actor. */
-private fun staffDungeonTrashAllowed(boss: CustomBossEntity): Boolean {
+internal fun staffDungeonTrashAllowed(boss: CustomBossEntity): Boolean {
     val fields = boss.customBossesConfigFields
     return fields.bossType == BossType.NORMAL && !boss.isReinforcementOrMount && !fields.isReinforcement &&
         fields.eliteScript.isNullOrEmpty() && fields.rawEliteScripts?.getKeys(false).isNullOrEmpty() &&

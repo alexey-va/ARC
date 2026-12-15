@@ -23,6 +23,23 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class BladeCombatTest : FreeSpec({
+    "counter and third-hit bonuses add once, with consumption deferred until an accepted direct hit" {
+        bladeBattle { h ->
+            h.hit()
+            h.hit()
+            h.reply = true
+            h.hit(sweeping = true) shouldBe 100.0
+            h.hit(cancelLate = true) shouldBe (157.0 plusOrMinus .00001)
+            h.hit(zero = true) shouldBe (157.0 plusOrMinus .00001)
+            h.reply shouldBe true
+            h.hit(duplicate = true) shouldBe (157.0 plusOrMinus .00001)
+            h.reply shouldBe false
+            h.responses shouldBe 1
+            h.impacts shouldBe emptyList()
+            h.hit() shouldBe 100.0
+        }
+    }
+
     "only the third accepted hit is boosted once, even across a pack, and every style has the same budget" {
         bladeBattle { h ->
             for (style in BladeStyle.entries) {
@@ -136,7 +153,13 @@ private class BladeBattle {
         every { directEntity } returns player
         every { causingEntity } returns player
     }
-    val listener = BladeCombat({ now }, { blade }, { permitted }) { _, _, style -> impacts += style }
+    var reply = false
+    var responses = 0
+    private val arts = mockk<BladeArts>(relaxed = true) {
+        every { canCounter(any(), any(), any()) } answers { reply }
+        every { confirmed(any(), any(), any(), any(), true) } answers { reply = false; responses++ }
+    }
+    val listener = BladeCombat({ now }, { blade }, { permitted }, arts) { _, _, style -> impacts += style }
 
     fun hit(gap: Int = 12, charge: Float = 1f, otherMob: Boolean = false, duplicate: Boolean = false,
         sweeping: Boolean = false, cancelSwing: Boolean = false, playerTarget: Boolean = false,

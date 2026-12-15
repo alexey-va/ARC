@@ -3,6 +3,7 @@ package ru.arc.staffspells
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.clearConstructorMockk
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.unmockkConstructor
@@ -24,6 +25,35 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class StaffSpellDisplayEffectsTest : FreeSpec({
+    "fifteen blade arts and a successful parry share the melee camera budget and expire without residual handles" {
+        withDisplayHarness { h ->
+            val caster = h.player("blade-arts")
+            val direction = Vector3f(0f, 0f, 1f)
+            fun play(duration: Int, render: (Int) -> List<StaffDisplayPart>) {
+                val offset = h.recorder.records.size
+                val scene = requireNotNull(h.effects.bladeArt(caster.uniqueId, caster.location, direction, duration, render))
+                h.scheduler.tick(duration - 2L)
+                h.effects.isActive(scene) shouldBe true
+                h.scheduler.tick(2)
+                h.effects.isActive(scene) shouldBe false
+                val handles = h.recorder.records.drop(offset)
+                (handles.size in 1..48) shouldBe true
+                handles.all { it.removals == 1 } shouldBe true
+            }
+            play(8, ::bladeGuardParts)
+            for (style in ru.arc.eliteloot.BladeStyle.entries) for (move in BladeMove.entries) {
+                val points = listOf(Vector3f(0f, 0f, 2.4f))
+                val end = if (move == BladeMove.COUNTER) Vector3f() else when (style.id) {
+                    "rift" -> Vector3f(0f, 0f, 5f)
+                    "phoenix" -> Vector3f(0f, 0f, 2.4f)
+                    "wolf" -> Vector3f(0f, 0f, 1.45f)
+                    else -> Vector3f()
+                }
+                play(move.duration) { bladeArtParts(style, it, move, points, end) }
+            }
+        }
+    }
+
     "blade contacts play at the victim for 16 ticks, release all handles and yield to busy casters" {
         withDisplayHarness { h ->
             val caster = h.player("blade-user")
@@ -1075,5 +1105,8 @@ private fun withDisplayHarness(block: (DisplayHarness) -> Unit) = failOnUnsuppor
             }
         }
     }
-    } finally { unmockkConstructor(WorldMock::class) }
+    } finally {
+        clearConstructorMockk(WorldMock::class)
+        unmockkConstructor(WorldMock::class)
+    }
 }

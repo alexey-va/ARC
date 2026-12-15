@@ -234,7 +234,15 @@ class BladeLootTest : FreeSpec({
             prepared.persistentDataContainer.get(lostLootSoulbindKey, PersistentDataType.STRING) shouldBe player.uniqueId.toString()
             (prepared.itemMeta as Damageable).damage shouldBe 7
             plainBladeLore(prepared) shouldBe listOf("Острота", "", "Ледяной лотос",
-                "Каждый 3-й удар по элите +12% урона", "Заряд от 90%, пауза до 3 с", "Бей одним мечом. Цель можно менять.")
+                "Каждый 3-й удар по элите +12% урона", "Заряд от 90%, пауза до 3 с",
+                "Q  Абсолютный ноль · 12 с", "3 попадания  Пробуждают следующий Q",
+                "F  Парирование · 0,35 с · откат 8 с", "ЛКМ  Ответ обидчику за 2 с · +45%")
+            val legacy = prepared.clone()
+            legacy.editMeta { meta ->
+                meta.lore(meta.lore()!!.take(5) + Component.text("Бей одним мечом. Цель можно менять."))
+            }
+            repeat(2) { renderBladeLore(legacy) }
+            plainBladeLore(legacy) shouldBe plainBladeLore(prepared)
             prepared.itemMeta.lore()!!.all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE } shouldBe true
             val nativeCopy = prepared.clone()
             renderBladeLore(nativeCopy, removeOnly = true)

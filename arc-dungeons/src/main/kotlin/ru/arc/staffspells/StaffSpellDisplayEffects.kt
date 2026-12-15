@@ -151,6 +151,10 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
     fun blade(casterId: UUID, origin: Location, direction: Vector3f, parts: (Int) -> List<StaffDisplayPart>): UUID? =
         customScene(casterId, StaffSpell.LUNAR, origin, 16, false, true, staffYawOnlyOrientation(direction), parts)
 
+    fun bladeArt(casterId: UUID, origin: Location, direction: Vector3f, duration: Int,
+        parts: (Int) -> List<StaffDisplayPart>): UUID? =
+        customScene(casterId, StaffSpell.LUNAR, origin, duration, false, false, staffYawOnlyOrientation(direction), parts)
+
     private fun customScene(casterId: UUID, spell: StaffSpell, origin: Location, durationTicks: Int,
         ownerAttachedMotion: Boolean, opportunistic: Boolean, meleeRotation: Quaternionf?,
         parts: (Int) -> List<StaffDisplayPart>): UUID? {

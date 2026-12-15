@@ -90,9 +90,9 @@ tasks.withType<Test>().configureEach {
     jvmArgs("-Djdk.attach.allowAttachSelf=true", "-XX:+EnableDynamicAgentLoading")
 }
 tasks.named<Test>("test") {
-    // A single worker exhausts 2 GiB during the spell matrix at the end of the full suite.
-    // Start fresh JVMs between batches while retaining every test and the same heap limit.
-    forkEvery = 45
+    // With the full blade and staff matrices 45 classes retain more than 2 GiB of mock graphs.
+    // Bound a worker's lifetime independently of the test order. Keep the same heap and all tests.
+    forkEvery = 24
 }
 tasks.register<Test>("integrationTest") {
     testClassesDirs = integrationTestSourceSet.output.classesDirs

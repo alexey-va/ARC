@@ -3,7 +3,9 @@ package ru.arc.staffspells
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.clearConstructorMockk
 import io.mockk.clearMocks
+import io.mockk.excludeRecords
 import io.mockk.every
 import io.mockk.mockkConstructor
 import io.mockk.mockk
@@ -637,6 +639,9 @@ class StaffSpellsTest : FreeSpec({
                 h.controller.cast(player, StaffCastInput.PRIMARY, if (StaffSpell.from(player.inventory.itemInMainHand) == StaffSpell.ICICLE) 0.5 else 0.0)
                 h.captures.size shouldBe index + 1
                 h.scheduler.tick(20)
+                // This matrix asserts captures, hits and recovery, never a world invocation count.
+                // Drop only recorded calls between casts. Keep stubs, blocks and the same player.
+                clearConstructorMockk(WorldMock::class, answers = false, childMocks = false)
             }
 
             h.hits shouldBe emptyList()
@@ -1542,6 +1547,12 @@ internal fun withStaffHarness(
         try {
             // This fixture is a fully loaded combat map; unloaded and partial-shape rays have their own contract spec.
             every { anyConstructed<WorldMock>().isChunkLoaded(any<Int>(), any<Int>()) } returns true
+            // A single visibility ray samples many blocks. No test in this harness verifies
+            // these two reads. Retaining a full MockK stack per sample exhausts the test JVM.
+            excludeRecords {
+                anyConstructed<WorldMock>().getBlockAt(any<Int>(), any<Int>(), any<Int>())
+                anyConstructed<WorldMock>().isChunkLoaded(any<Int>(), any<Int>())
+            }
             every { anyConstructed<WorldMock>().strikeLightningEffect(any()) } answers {
                 mockk<org.bukkit.entity.LightningStrike>(relaxed = true) {
                     every { isEffect } returns true
@@ -1661,6 +1672,7 @@ internal fun withStaffHarness(
                 }
             }
         } finally {
+            clearConstructorMockk(WorldMock::class)
             unmockkConstructor(WorldMock::class)
         }
     }

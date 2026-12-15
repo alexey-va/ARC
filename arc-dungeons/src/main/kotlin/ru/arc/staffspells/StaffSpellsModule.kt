@@ -171,6 +171,11 @@ internal class StaffSpellController(
     private val targeting = StaffSpellTargeting(settings, damage)
     internal val mobCasters = StaffMobCasters(config, mobSettings, effects, particles)
 
+    internal fun bladeArt(owner: UUID, origin: Location, direction: Vector3f, duration: Int,
+        parts: (Int) -> List<StaffDisplayPart>) = effects.bladeArt(owner, origin, direction, duration, parts)
+
+    internal fun removeBladeArt(id: UUID?) = effects.remove(id)
+
     internal fun bladeImpact(player: Player, target: LivingEntity, style: BladeStyle) {
         val at = target.location.add(0.0, (target.height * .52).coerceIn(.45, 1.2), 0.0)
         val from = player.location

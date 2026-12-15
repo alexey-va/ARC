@@ -36,6 +36,9 @@ import ru.arc.paper.runtime.PaperPluginRuntime
 import ru.arc.paper.runtime.PaperPluginHotload
 import ru.arc.staffspells.ArcStaffSpellServiceProvider
 import ru.arc.staffspells.BladeCombat
+import ru.arc.staffspells.BladeArtDamage
+import ru.arc.staffspells.BladeArtInput
+import ru.arc.staffspells.BladeArts
 import ru.arc.staffspells.StaffSpellsModule
 import ru.arc.staffspells.api.ArcStaffSpellService
 import ru.arc.sync.EmSync
@@ -356,7 +359,10 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         listen(DungeonCaseRewards)
         listen(qol)
         listen(ElitePickupListener())
-        listen(BladeCombat())
+        val arts = BladeArts().also(::listen)
+        listen(BladeArtDamage)
+        listen(BladeArtInput(arts.tasks, arts::cast, arts::parry))
+        listen(BladeCombat(arts = arts))
         if (server.pluginManager.isPluginEnabled("CMI")) listen(DungeonAdminExtractor())
         if (server.pluginManager.isPluginEnabled("LootChest")) {
             listen(LootChestListener(ConfigManager.of(legacyDataPath.resolve("lootchests"), "bosses.yml")))
@@ -446,6 +452,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         val actions = mutableListOf<() -> Unit>()
         captureFailure?.let { problem -> actions.add { throw problem } }
         listeners.forEach { listener -> actions.add { HandlerList.unregisterAll(listener) } }
+        listeners.filterIsInstance<BladeArts>().forEach { listener -> actions.add { listener.close() } }
         listeners.filterIsInstance<PrimisOnboardingListener>().forEach { listener -> actions.add { listener.close() } }
         sharedXp?.let { actions.add { it.close() } }
         progressionOwner?.let { actions.add { it.close() } }
