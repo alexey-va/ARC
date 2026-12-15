@@ -214,7 +214,13 @@ internal enum class Cabinet(
             meta.lore(buildList {
                 add(Component.empty())
                 if (product == null) addAll(description())
-                else add(line("Работа мастера · $title", 0x9DDCDF))
+                else {
+                    add(line("Работа мастера · $title", 0x9DDCDF))
+                    if (this@Cabinet == POTTERY) PotteryDesign.decode(product.blueprint)?.let { design ->
+                        add(line("${design.value(PotteryField.GLAZE)} · ${design.value(PotteryField.PATTERN)}", 0xF5D99A))
+                        add(line("Детали · ${design.value(PotteryField.ACCENT)}", 0xB8B8B8))
+                    }
+                }
                 add(Component.empty())
                 add(line("На полу · $space", 0xB8B8B8))
                 if (product == null) add(line("Перед переносом забери вещи", 0xB8B8B8))

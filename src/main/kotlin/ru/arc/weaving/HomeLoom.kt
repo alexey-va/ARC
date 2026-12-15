@@ -66,6 +66,7 @@ internal class HomeLoom(
     private val tasks = LifecycleTaskScope()
     private val work = BudgetedTaskQueue(tasks)
     private val display = LoomDisplay(plugin, work)
+    private var pottery: PotteryStudio? = null
     private val sites = LoomSites(plugin, work, display, ::stop)
 
     fun cabinetSpace(player: Player, cells: List<Block>) = sites.cabinetSpace(player, cells)
@@ -80,12 +81,15 @@ internal class HomeLoom(
             sites.inspectOne()
             if (sessions.isNotEmpty()) tick(plugin.server.currentTick)
         }
+        PotteryStudio.prepare(plugin, work, tasks) { pottery = it }
     }
 
     override fun close() {
         active = false
         sessions.keys.toList().forEach(::stop)
         HandlerList.unregisterAll(this)
+        pottery?.close()
+        pottery = null
         display.close()
         work.close()
         tasks.close()

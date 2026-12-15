@@ -22,7 +22,7 @@ internal abstract class MakerBench(
     private var startPhase = 0.0
     private var pressedAt: Long? = null
     private var pressedBy: UUID? = null
-    private val pressed get() = pressedBy != null
+    protected val pressed get() = pressedBy != null
 
     protected abstract fun valid(value: String): Boolean
     internal abstract fun supplies(): Map<Material, Int>
@@ -33,9 +33,9 @@ internal abstract class MakerBench(
     protected open fun resetTool() {}
     protected open val sample get() = blank
 
-    internal fun blueprint() = prefix + profile
+    internal open fun blueprint() = prefix + profile
 
-    internal fun restore(data: String?, finished: Boolean) {
+    internal open fun restore(data: String?, finished: Boolean) {
         product = finished
         profile = data?.takeIf { it.startsWith(prefix) }?.drop(prefix.length)?.takeIf(::valid)
             ?: if (finished) sample else blank
@@ -71,7 +71,7 @@ internal abstract class MakerBench(
 
     override fun click(c: ExhibitContext, a: ExhibitClick) {
         if (a.sneaking || c.owner != a.player.uniqueId) return
-        if (product) return c.tell(a.player, title)
+        if (product) return c.tell(a.player, c.site.product?.title ?: title)
         if (a.x >= 1.035 && a.y in .82..1.51) {
             missing?.let { return c.tell(a.player, it) }
             if (!confirm(c.owner, a.left, c.now)) {
@@ -119,12 +119,14 @@ internal abstract class MakerBench(
 
     override fun tick(c: ExhibitContext) = advance(c.now)
 
-    protected fun ExhibitFrame.stamp() {
-        box("stamp-base", POLISHED_BLACKSTONE, 1.246, 1.119, .34, .364, .073, .356)
-        box("stamp-band", COPPER_BLOCK, 1.246, 1.169, .34, .303, .036, .295)
-        box("stamp-button", GOLD_BLOCK, 1.246, if (pressed) 1.187 else 1.227, .34,
-            .224, .104, .224, yaw = PI / 4, lit = pressed, ticks = 3)
-    }
+    protected fun ExhibitFrame.stamp() = makerStamp(pressed)
+}
+
+internal fun ExhibitFrame.makerStamp(pressed: Boolean) {
+    box("stamp-base", POLISHED_BLACKSTONE, 1.246, 1.119, .34, .364, .073, .356)
+    box("stamp-band", COPPER_BLOCK, 1.246, 1.169, .34, .303, .036, .295)
+    box("stamp-button", GOLD_BLOCK, 1.246, if (pressed) 1.187 else 1.227, .34,
+        .224, .104, .224, yaw = PI / 4, lit = pressed, ticks = 3)
 }
 
 /** Side trestles leave the owner's central drawer clear. */

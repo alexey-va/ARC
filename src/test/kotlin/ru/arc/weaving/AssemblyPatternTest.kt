@@ -19,11 +19,14 @@ class AssemblyPatternTest : FunSpec({
     fun paper(name: String) = ItemStack(Material.PAPER).apply { editMeta { it.displayName(Component.text(name)) } }
 
     test("only explicit nonempty assembly recipes with all components resolved may run") {
-        for (invalid in listOf(
-            plan, plan.copy(machine = null), plan.copy(machine = LOOM_ID), plan.copy(slots = List(9) { null }),
-            plan.copy(slots = List(9) { table }), plan.copy(amount = 0), plan.copy(slots = listOf("STICK")),
-            plan.copy(slots = List(9) { "AIR" }), plan.copy(costs = listOf(1, 1)),
-        )) AssemblyPattern.create(table, invalid) { null } shouldBe null
+        // A vanilla ingredient can resolve Bukkit's item registry even for a rejected recipe.
+        MockBukkitTestRuntime.open().use {
+            for (invalid in listOf(
+                plan, plan.copy(machine = null), plan.copy(machine = LOOM_ID), plan.copy(slots = List(9) { null }),
+                plan.copy(slots = List(9) { table }), plan.copy(amount = 0), plan.copy(slots = listOf("STICK")),
+                plan.copy(slots = List(9) { "AIR" }), plan.copy(costs = listOf(1, 1)),
+            )) AssemblyPattern.create(table, invalid) { null } shouldBe null
+        }
     }
 
     test("the preview and final withdrawal agree across stacks, leaving the original storage unchanged") {

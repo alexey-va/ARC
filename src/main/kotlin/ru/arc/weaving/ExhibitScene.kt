@@ -2,7 +2,9 @@ package ru.arc.weaving
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
+import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.block.BlockFace
 import org.bukkit.block.data.BlockData
 import org.bukkit.entity.Display
 import org.bukkit.entity.ItemDisplay
@@ -24,15 +26,29 @@ import kotlin.math.atan2
 
 /** Packet displays are keyed per piece. A hand, light or single ball can move independently. */
 internal class ExhibitScene(
-    val context: ExhibitContext, displays: PaperPacketDisplays, private val blocks: MutableMap<Material, BlockData>,
+    val context: ExhibitContext, displays: PaperPacketDisplays, blocks: MutableMap<Material, BlockData>,
+) : AutoCloseable {
+    private val renderer = ExhibitRenderer(displays, blocks, context.at(0, 0, 0), context.site.facing,
+        2f + context.site.design.radius * 2f, context.site.design.height.toFloat())
+
+    fun render() = renderer.render(ExhibitFrame().also(context.model::draw), SceneAudience.Public())
+
+    override fun close() {
+        renderer.close()
+        context.model.close()
+    }
+}
+
+/** The same geometry is used for a placed piece and its in-world, viewer-only preview. */
+internal class ExhibitRenderer(
+    displays: PaperPacketDisplays, private val blocks: MutableMap<Material, BlockData>,
+    private val origin: Location, private val facing: BlockFace, width: Float, height: Float,
 ) : AutoCloseable {
     private val scene = PacketDisplayScene<String>(displays)
-    private val origin = context.at(0, 0, 0)
-    private val facing = context.site.facing
     private val direction = atan2(facing.modX.toFloat(), facing.modZ.toFloat())
     private val style = SceneDisplayStyle(
-        viewRange = 20f / 64f, displayWidth = 2f + context.site.design.radius * 2f,
-        displayHeight = context.site.design.height.toFloat(), brightness = Display.Brightness(11, 11),
+        viewRange = 20f / 64f, displayWidth = width,
+        displayHeight = height, brightness = Display.Brightness(11, 11),
     )
     private val bright = style.copy(brightness = Display.Brightness(15, 15))
     private data class Cached(val geometry: LoomDisplayPart, val part: ScenePart.Block<String>)
@@ -50,9 +66,7 @@ internal class ExhibitScene(
         return ScenePose(origin, Transformation(offset, rotation, Vector3f(p.width), Quaternionf()))
     }
 
-    fun render() {
-        val frame = ExhibitFrame()
-        context.model.draw(frame)
+    fun render(frame: ExhibitFrame, audience: SceneAudience) {
         val parts = ArrayList<ScenePart<String>>(frame.boxes.size + frame.items.size + frame.labels.size)
         for (box in frame.boxes) {
             val old = cache[box.key]
@@ -76,13 +90,10 @@ internal class ExhibitScene(
                 Component.text(label.text, TextColor.color(label.color)),
                 SceneTextStyle(lineWidth = 600, background = null, shadowed = true)))
         }
-        scene.apply(SceneFrame(parts, SceneAudience.Public()))
+        scene.apply(SceneFrame(parts, audience))
     }
 
-    override fun close() {
-        scene.close()
-        context.model.close()
-    }
+    override fun close() = scene.close()
 }
 
 /** A visitor can inspect all display packets. Never copy a book, a shulker's cargo or private plugin tags. */
