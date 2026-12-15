@@ -76,6 +76,106 @@ class ResourcePackVariantsTest(unittest.TestCase):
     def build(self, output="out", upload_name="RusCraftingResource.zip"):
         return variants.build_variants(self.input_zip, self.root / output, self.catalog, upload_name)
 
+    def test_merges_reviewed_private_assets_only_in_resolved_variants(self):
+        self.write_catalog()
+        atlas = "assets/minecraft/atlases/items.json"
+        item = "assets/minecraft/items/apple.json"
+        block = "assets/minecraft/blockstates/test.json"
+        font = "assets/minecraft/font/test.json"
+        texture = "assets/heads/textures/item/example.png"
+        model = "assets/heads/models/item/child.json"
+        files = {
+            "pack.mcmeta": json.dumps(pack_metadata()).encode(),
+            texture: b"old",
+            "modern/" + texture: b"effective",
+            "modern/" + texture + ".mcmeta": b'{"animation":{"frametime":2}}',
+            model: b'{"parent":"heads:item/base","textures":{"layer0":"ia:alias"}}',
+            "assets/heads/models/item/base.json": b'{"parent":"minecraft:item/generated"}',
+            "assets/gardenplus/textures/font/b.png": b"glyph",
+            "assets/unknown/models/item/keep.json": b"{}",
+            "assets/minecraft/models/item/test.json": b'{"overrides":[{"model":"heads:item/child"}]}',
+            "assets/arc/items/public.json": b'{"model":{"model":"heads:item/child"}}',
+            item: b'{"model":{"type":"minecraft:model","model":"heads:item/child"}}',
+            block: b'{"variants":{"":{"model":"heads:item/base"}}}',
+            font: b'{"providers":[{"type":"bitmap","file":"gardenplus:font/b.png"}]}',
+            atlas: make_atlas([
+                {"type": "single", "resource": "heads:item/example"},
+                {"type": "minecraft:single", "resource": "heads:item/example", "sprite": "ia:alias"},
+            ]),
+        }
+        write_pack(self.input_zip, files)
+        manifest = self.build()
+        first = self.root / "out" / manifest["packs"][1]["file"]
+        self.assertEqual(manifest["packs"][1]["stats"]["mergedNamespaces"], ["gardenplus", "heads"])
+        with zipfile.ZipFile(self.root / "out" / manifest["packs"][0]["file"]) as universal:
+            self.assertEqual(universal.read(texture), b"old")
+            self.assertEqual(universal.read("modern/" + texture), b"effective")
+            self.assertEqual(universal.read(model), files[model])
+        with zipfile.ZipFile(first) as archive:
+            def document(name):
+                return json.loads(archive.read(name))
+
+            target = "assets/arc/textures/item/merged/heads/example.png"
+            self.assertEqual(archive.read(target), b"effective")
+            self.assertEqual(archive.read(target + ".mcmeta"), files["modern/" + texture + ".mcmeta"])
+            self.assertNotIn(texture, archive.namelist())
+            self.assertNotIn(model, archive.namelist())
+            self.assertIn("assets/unknown/models/item/keep.json", archive.namelist())
+            for path in (item, "assets/arc/items/public.json"):
+                self.assertEqual(document(path)["model"]["model"], "arc:merged/heads/item/child")
+            self.assertEqual(document(block)["variants"][""]["model"], "arc:merged/heads/item/base")
+            override = document("assets/minecraft/models/item/test.json")["overrides"][0]
+            self.assertEqual(override["model"], "arc:merged/heads/item/child")
+            child = document("assets/arc/models/merged/heads/item/child.json")
+            self.assertEqual(child["parent"], "arc:merged/heads/item/base")
+            self.assertEqual(child["textures"], {"layer0": "ia:alias"})
+            self.assertEqual(document(font)["providers"][0]["file"], "arc:merged/gardenplus/font/b.png")
+            sources = document(atlas)["sources"]
+            self.assertEqual([s["sprite"] for s in sources], ["heads:item/example", "ia:alias"])
+            self.assertEqual({s["resource"] for s in sources}, {"arc:item/merged/heads/example"})
+        second = self.build("again")
+        self.assertEqual(sha256(first), sha256(self.root / "again" / second["packs"][1]["file"]))
+
+    def test_unsafe_consumers_and_collisions_keep_the_entire_original_namespace(self):
+        base = {
+            "assets/heads/textures/example.png": b"png",
+            "assets/heads/models/one.json": b"{}",
+            "assets/minecraft/items/apple.json": b'{"model":{"model":"heads:one"}}',
+        }
+        for path, data in [
+            ("assets/heads/items/public.json", b"{}"),
+            ("assets/heads/textures/gui/sprites/a.png", b"sprite"),
+            ("assets/heads/textures/alone.png.mcmeta", b"{}"),
+            ("assets/arc/textures/merged/heads/example.png", b"collision"),
+            ("assets/arc/textures/merged/heads/example.png.mcmeta", b"{}"),
+            ("assets/arc/models/merged/heads/one.json", b"{}"),
+            ("assets/arc/models/other.json", b'{"parent":"heads:missing"}'),
+            ("assets/arc/models/other.json", b'{"textures":{"model":"heads:one"}}'),
+            ("assets/arc/models/other.json", b'{"textures":{"parent":"heads:one"}}'),
+            ("assets/arc/other.json", b'{"first":["heads:one"]}'),
+            ("assets/arc/other.json", b'{"heads:one":{}}'),
+            ("assets/arc/other.json", b'{"file":"heads:example.png"}'),
+            ("assets/arc/other.json", b"invalid json"),
+        ]:
+            with self.subTest(path=path, data=data):
+                files = {**base, path: data}
+                self.assertEqual(variants._merge_namespaces(files, frozenset()), (files, []))
+
+    def test_unknown_atlas_or_pack_filter_disables_namespace_merge(self):
+        self.write_catalog()
+        for filtered in (True, False):
+            with self.subTest(filtered=filtered):
+                metadata = pack_metadata()
+                files = {"assets/heads/models/one.json": b"{}"}
+                if filtered:
+                    metadata["filter"] = {"block": [{"namespace": "heads"}]}
+                else:
+                    files["assets/minecraft/atlases/blocks.json"] = make_atlas([{"type": "future"}])
+                files["pack.mcmeta"] = json.dumps(metadata).encode()
+                write_pack(self.input_zip, files)
+                manifest = self.build(str(filtered))
+                self.assertEqual(manifest["packs"][1]["stats"]["mergedNamespaces"], [])
+
     def test_flattens_exact_overlay_stack_and_expands_with_filter_equivalence(self):
         atlas = make_atlas([
             {"type": "directory", "source": "items", "prefix": "custom/"},

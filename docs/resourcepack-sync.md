@@ -51,8 +51,8 @@ The pass additionally retains explicit single sources/aliases, every pack PNG
 replacement and IDs referenced by effective non-atlas JSON keys or values
 (including unqualified IDs, `textures/` prefixes and `.png` suffixes).
 Unsupported atlas sources or an unparseable consumer disable this omission.
-A sprite-map check permits only the proved-unused removals. Custom namespaces,
-image files, models and the items atlas remain unchanged. The manifest records
+A sprite-map check permits only the proved-unused removals. This omission leaves
+custom namespaces, image files, models and the items atlas unchanged. The manifest records
 `unusedVanillaBlockSourcesRemoved`; the universal archive retains its imports.
 When updating the pinned client catalogue, recheck its official blocks atlas
 declaration before extending this rule to that client.
@@ -75,6 +75,22 @@ cell has been copied into a sheet, all atlas directories have been resolved,
 and no remaining resource declaration or texture metadata needs the original
 path. It records the count in `warhammerOriginalTexturesRemoved`.
 The universal archive keeps its original font definitions, PNGs and overlays.
+
+After font processing, the publisher consolidates reviewed private model and
+texture namespaces under `arc` in the four client variants. This reduces the
+number of resource namespaces the client must scan. The universal ZIP keeps
+its original paths. The original namespace is a directory in each new path,
+for example `heads:item/one` becomes `arc:merged/heads/item/one` for a model.
+PNG bytes and animation metadata travel together. The pass updates model
+references, bitmap font paths and atlas resources, retaining sprite IDs and
+checking the resolved sprite map. It records `mergedNamespaces` in variant
+statistics. Public item IDs and the paths used by ArcEvents validators remain
+stable.
+
+Only add a namespace to `MERGEABLE_NAMESPACES` after checking external
+consumers as well as pack references. A new asset type, an unknown reference
+or a destination collision keeps that namespace in place. Pack filters,
+unreadable JSON or an unsupported atlas disable consolidation for the variant.
 
 Pillow is the image-decoder dependency, declared in the bundled
 `resourcepack-requirements.txt` (`>=9.0.1,<13`, tested with production 9.0.1 and

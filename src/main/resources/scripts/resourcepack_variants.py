@@ -539,6 +539,141 @@ def _universal_files(files: dict[str, bytes], metadata: dict[str, Any], textures
     return result, totals
 
 
+# Reviewed model/texture collections only. Public item namespaces, tooltip
+# sprites and model IDs used by the event validators stay at their old paths.
+MERGEABLE_NAMESPACES = frozenset("""
+    advancedenchantments arc_pepe arc_workshop autumn_festival bear_set betterranks
+    bonekeeper_set boxpixstudio cosmetics darkworldpack deceaseset dragonsoulset
+    dreadknight ender_eye_set fallenset fantasy_npc food_and_produce furnituresplus
+    galaxy_set gardenplus halloween23 heads iageneric itemshopplus karozpack
+    lemon_vfxdrop littlecatset lzranks lztooltips lztooltips_items mccomputericons
+    mcicons moshields origin_gate_portals park_plus royal ruscrafting_cosmetics
+    spectra_shopgui_plus valerieset voxelspawns_lich voxelspawns_thorns
+""".split())
+
+
+def _merged_path(namespace: str, folder: str, path: str) -> str:
+    # Preserve vanilla's automatic atlas discovery under these directories.
+    head, slash, tail = path.partition("/")
+    if folder == "textures" and slash and head in {"item", "block", "entity", "particle", "mob_effect"}:
+        return f"{head}/merged/{namespace}/{tail}"
+    return f"merged/{namespace}/{path}"
+
+
+def _merge_namespaces(files: dict[str, bytes], vanilla: frozenset[str]) -> tuple[dict[str, bytes], list[str]]:
+    """Move private files only after all overlays, atlas directories and fonts are resolved."""
+    owners: dict[str, str] = {}
+    moves: dict[str, str] = {}
+    models: dict[str, str] = {}
+    textures: dict[str, str] = {}
+    excluded: set[str] = set()
+    for name in files:
+        parts = name.split("/", 3)
+        if len(parts) < 3 or parts[0] != "assets" or parts[1] not in MERGEABLE_NAMESPACES:
+            continue
+        ns, folder = parts[1:3]
+        path = parts[3] if len(parts) == 4 else ""
+        if folder == "models" and path.endswith(".json"):
+            table, suffix = models, ".json"
+        elif folder == "textures" and path.startswith(("gui/", "models/armor/", "trims/")):
+            excluded.add(ns)
+            continue
+        elif folder == "textures" and path.endswith(".png"):
+            table, suffix = textures, ".png"
+        elif folder == "textures" and path.endswith(".png.mcmeta") and name[:-7] in files:
+            table, suffix = None, ""
+        else:
+            excluded.add(ns)
+            continue
+        relative = _merged_path(ns, folder, path)
+        target = f"assets/arc/{folder}/{relative}"
+        if target in files or (suffix == ".png" and target + ".mcmeta" in files):
+            excluded.add(ns)
+            continue
+        owners[name], moves[name] = ns, target
+        if table is not None:
+            table[f"{ns}:{path[:-len(suffix)]}"] = f"arc:{relative[:-len(suffix)]}"
+
+    candidates = set(owners.values()) - excluded
+    if not candidates:
+        return files, []
+    # Record only typed references. An unfamiliar consumer pins its entire
+    # source namespace, even if some of its references were already seen.
+    edits: list[tuple[str, Any, dict, str, str, str]] = []
+
+    def inspect(node: Any, kind: str, name: str, root: Any, field: str = "") -> None:
+        if isinstance(node, list):
+            for value in node:
+                inspect(value, kind, name, root, field)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if ":" in key:
+                    candidates.discard(key.partition(":")[0])
+                if not isinstance(value, str):
+                    inspect(value, kind, name, root, key)
+                    continue
+                ns = value.partition(":")[0]
+                if ":" not in value or ns not in candidates:
+                    continue
+                replacement = None
+                if (
+                    (kind == "models" and key == "parent" and node is root)
+                    or (kind == "models" and field == "overrides" and key == "model")
+                    or (kind in {"items", "blockstates"} and key == "model")
+                ):
+                    replacement = models.get(value)
+                elif kind == "atlases" and _source_kind(node) == "single":
+                    if key == "sprite":
+                        continue  # Sprite names are the public side of the atlas.
+                    if key == "resource":
+                        replacement = textures.get(value)
+                elif kind == "font" and key == "file" and node.get("type") in ("bitmap", "minecraft:bitmap"):
+                    if value.endswith(".png") and value[:-4] in textures:
+                        replacement = textures[value[:-4]] + ".png"
+                if replacement is None:
+                    candidates.discard(ns)
+                else:
+                    edits.append((name, root, node, key, ns, replacement))
+        elif isinstance(node, str) and ":" in node:
+            candidates.discard(node.partition(":")[0])
+
+    for name, data in files.items():
+        if not name.endswith((".json", ".mcmeta")):
+            continue
+        try:
+            document = _load_json(data, name)
+        except PackError:
+            return files, []
+        parts = name.split("/", 3)
+        kind = parts[2] if len(parts) == 4 and parts[0] == "assets" else ""
+        inspect(document, kind, name, document)
+    if not candidates:
+        return files, []
+
+    changed = {}
+    for name, root, node, key, ns, replacement in edits:
+        if ns in candidates:
+            if key == "resource":
+                node.setdefault("sprite", node[key])
+            node[key] = replacement
+            changed[name] = root
+    result = {moves[name] if owners.get(name) in candidates else name: data for name, data in files.items()}
+    if len(result) != len(files):
+        raise PackError("namespace merge would overwrite an asset")
+    restored = {new: old for old, new in textures.items() if old.partition(":")[0] in candidates}
+    before = vanilla | _texture_ids(files)
+    after = vanilla | _texture_ids(result)
+    for name, root in changed.items():
+        if _atlas_path(name, []):
+            prior = _evaluate_sources(_load_json(files[name], name)["sources"], before)
+            current = _evaluate_sources(root["sources"], after)
+            if {sprite: restored.get(resource, resource) for sprite, resource in current.items()} != prior:
+                raise PackError(f"namespace merge changed sprite resolution in {name}")
+        target = moves[name] if owners.get(name) in candidates else name
+        result[target] = json.dumps(root, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return result, sorted(candidates)
+
+
 def _variant_files(
     files: dict[str, bytes],
     metadata: dict[str, Any],
@@ -571,6 +706,9 @@ def _variant_files(
         effective, font_stats = optimize_fonts(effective, prune_warhammer_sources=not totals["atlasesSkipped"])
     except FontOptimizationError as exc:
         raise PackError(f"font optimization failed: {exc}") from exc
+    merged = []
+    if not totals["atlasesSkipped"] and "filter" not in metadata:
+        effective, merged = _merge_namespaces(effective, client.textures)
     metadata_copy = json.loads(json.dumps(metadata))
     metadata_copy.pop("overlays", None)
     pack = metadata_copy.get("pack")
@@ -585,6 +723,7 @@ def _variant_files(
     effective["pack.mcmeta"] = (json.dumps(metadata_copy, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     stats: dict[str, Any] = {
         "activeOverlays": active_overlays,
+        "mergedNamespaces": merged,
         "layersBefore": layers_before,
         "layersAfter": 1,
         "filesBefore": files_before,
