@@ -1,6 +1,7 @@
 package ru.arc.dungeons
 
 import com.magmaguy.elitemobs.api.utils.EliteItemManager
+import com.magmaguy.elitemobs.config.ItemSettingsConfig
 import com.magmaguy.elitemobs.entitytracker.EntityTracker
 import com.magmaguy.elitemobs.items.ItemConsumables
 import com.magmaguy.elitemobs.items.customitems.CustomItem
@@ -15,6 +16,8 @@ import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import ru.arc.dungeons.api.ArcDungeonsService
 import ru.arc.dungeons.menu.DungeonsMenus
+import ru.arc.eliteloot.BladeStyle
+import ru.arc.eliteloot.prepareTestBlades
 import ru.arc.eliteloot.EliteLootGuiFactory
 import ru.arc.eliteloot.EliteLootManager
 import ru.arc.eliteloot.LootType
@@ -51,6 +54,18 @@ internal class DungeonsServiceProvider(private val plugin: ArcDungeonsPlugin) : 
     override fun giveStaffSpells(player: Player, ids: List<String>): Boolean {
         val selected = ids.map { id -> StaffSpell.available.firstOrNull { it.id == id } ?: return false }
         return StaffSpellsModule.give(player, selected)
+    }
+    override fun maxTestBladeLevel() =
+        if (nativeReady() && staffSpellsReady()) ItemSettingsConfig.getMaximumItemLevel() else 0
+    override fun bladeStyleIds() = BladeStyle.entries.map { it.id }
+    override fun createTestBlades(player: Player, styles: List<String>, level: Int): List<ItemStack> {
+        if (level !in ArcDungeonsService.MIN_TEST_BLADE_LEVEL..maxTestBladeLevel()) return emptyList()
+        return try {
+            prepareTestBlades(styles, level, player)
+        } catch (failure: RuntimeException) {
+            plugin.logger.log(java.util.logging.Level.WARNING, "Could not prepare test blades", failure)
+            emptyList()
+        }
     }
     override fun openDecorLoot(player: Player) = EliteLootGuiFactory.open(player)
     override fun decorType(item: ItemStack) = EliteLootManager.toLootType(item)?.name

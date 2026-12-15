@@ -17,6 +17,13 @@ public interface ArcDungeonsService {
     List<String> staffSpellIds();
     boolean giveStaffSpells(Player player, List<String> ids);
     boolean staffSpellsReady();
+
+    /** Test blades are prepared as a complete batch. Older providers cannot issue them. */
+    int MIN_TEST_BLADE_LEVEL = 20;
+    default int maxTestBladeLevel() { return 0; }
+    default List<String> bladeStyleIds() { return List.of(); }
+    default List<ItemStack> createTestBlades(Player player, List<String> styles, int level) { return List.of(); }
+
     void openDecorLoot(Player player);
     String decorType(ItemStack item);
     boolean addDecor(String type, org.bukkit.Material material, double weight, int modelId,

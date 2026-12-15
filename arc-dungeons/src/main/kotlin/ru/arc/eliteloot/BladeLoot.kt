@@ -13,6 +13,15 @@ import org.bukkit.persistence.PersistentDataType
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
 
+/** Both native loot and test swords use the same persistent identity and combat path. */
+internal fun markBladeStyle(stack: ItemStack, style: BladeStyle?) {
+    stack.editMeta { meta ->
+        val pdc = meta.persistentDataContainer
+        pdc.set(bladeStyleKey, PersistentDataType.STRING, style?.id ?: "none")
+        if (style != null) pdc.set(bladeSerialKey, PersistentDataType.STRING, UUID.randomUUID().toString())
+    }
+}
+
 /** One ticket in [0, 100). Each tier awards an equal number of tickets to all five styles. */
 internal fun rolledBladeStyle(level: Int, ticket: Int): BladeStyle? {
     val chance = when {
@@ -103,11 +112,7 @@ internal class BladeLoot(
         if (level < 20) return false
 
         val style = rolledBladeStyle(level, ticket())
-        stack.editMeta { meta ->
-            val pdc = meta.persistentDataContainer
-            pdc.set(bladeStyleKey, PersistentDataType.STRING, style?.id ?: "none")
-            if (style != null) pdc.set(bladeSerialKey, PersistentDataType.STRING, UUID.randomUUID().toString())
-        }
+        markBladeStyle(stack, style)
         return style != null
     }
 }

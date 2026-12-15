@@ -178,6 +178,7 @@ object HelpSubCommand : SubCommand {
             HuntSubCommand,
             TreasuresSubCommand,
             TestSubCommand,
+            BladeTestSubCommand,
             EliteLootSubCommand,
             StoreSubCommand,
             GiveBoostSubCommand,

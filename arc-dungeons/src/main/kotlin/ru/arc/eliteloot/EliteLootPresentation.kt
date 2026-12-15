@@ -83,7 +83,16 @@ private fun eliteEffectHeading(): String? = ItemSettingsConfig.getLoreStructure(
 
 private fun finishEliteEquipmentLore(item: ItemStack) {
     val heading = eliteEffectHeading()
-    item.editMeta { it.lore(separateEliteEffects(sanitizeEliteLore(it.lore().orEmpty()), heading)) }
+    val testBlade = item.persistentDataContainer.has(testBladeKey, PersistentDataType.BYTE)
+    if (testBlade) clearTestBladeValue(item)
+    item.editMeta { meta ->
+        val lore = sanitizeEliteLore(meta.lore().orEmpty())
+        val lines = if (testBlade) {
+            val prefix = plainEliteText(ItemSettingsConfig.getLoreResale().substringBefore("\$resale")).trim()
+            lore.filterNot { prefix.isNotEmpty() && plainEliteTextSerializer.serialize(it).trimStart().startsWith(prefix) }
+        } else lore
+        meta.lore(separateEliteEffects(lines, heading))
+    }
     val presented = ru.arc.enchanting.presentEquipmentEnchantments(item, heading)
     if (presented !== item) item.itemMeta = presented.itemMeta
     renderBladeLore(item)

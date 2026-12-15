@@ -119,6 +119,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
                 // New subcommands
                 TestSubCommand,
                 ru.arc.commands.arc.subcommands.StaffTestSubCommand,
+                ru.arc.commands.arc.subcommands.BladeTestSubCommand,
                 EliteLootSubCommand,
                 StoreSubCommand,
                 BackpackSubCommand,

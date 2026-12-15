@@ -2,7 +2,7 @@
 
 ArcDungeons is the separate plugin for dungeon gameplay, native EliteMobs
 integration, staff spells and lost loot. EliteMobs remains an optional external
-plugin. The Gradle subproject produces `ArcDungeons-0.1.76.jar`. ARC is the host.
+plugin. The Gradle subproject produces `ArcDungeons-0.1.80.jar`. ARC is the host.
 
 ## Ownership
 
@@ -41,6 +41,14 @@ the child retains staff functionality and exposes native dungeon features as
 unavailable. ArcDuels 0.11.9 soft-depends on ArcDungeons so its staff service is
 registered before duel integration starts. Load order is ARC, ArcDungeons,
 ArcDuels; ARC has no dependency on ArcDungeons.
+
+## Blade test command
+
+ARC handles permission, targeting and inventory space for `/arc bladetest`.
+ArcDungeons prepares the requested set of soulbound EliteMobs swords without
+touching the inventory or rolling loot. The ARC-hosted `arc-dungeons-api` 0.1.5
+provides default empty results for older providers. A full command requires
+both the updated host and ArcDungeons 0.1.80. Skill and combat checks still apply.
 
 ## Supplies navigation
 
@@ -126,8 +134,8 @@ plugin. Stage the Java API, sources, POM and Gradle metadata with JDK25:
 ```sh
 ./gradlew :arc-dungeons-api:publishMavenJavaPublicationToApiStagingRepository
 ./scripts/publish-staged-dungeons-api.sh --dry-run build/api-release-repository \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.4/arc-dungeons-api-0.1.4.{jar,pom,module} \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.4/arc-dungeons-api-0.1.4-sources.jar
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.5/arc-dungeons-api-0.1.5.{jar,pom,module} \
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.5/arc-dungeons-api-0.1.5-sources.jar
 ```
 
 After checking the exact committed API, repeat the helper without `--dry-run`.

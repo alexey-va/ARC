@@ -949,6 +949,50 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `blade test examples are read only and searchable only by admins with arc test`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("BladeTestGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        every { hook.activeGroups(player) } returns setOf("admin")
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, "arc.test", true)
+        val before = player.inventory.storageContents.toList()
+        open(HelpCenterPage.ROOT)
+        click("role_admin")
+        body() shouldContain "пять мечей с приёмами"
+        body() shouldContain "5 ячеек"
+        body() shouldContain "/arc bladetest dragon"
+        body() shouldContain "rift, phoenix, lotus, wolf, dragon"
+        click("back")
+        click("search")
+        click("search", "bladetest")
+        click("result_role_admin")
+        screen.id shouldBe "help.role.admin"
+        body() shouldContain "/arc bladetest wolf 60 Ник"
+        body() shouldContain "all — весь набор"
+        screen.buttons shouldBe emptyList()
+        screen.body.forEach { row ->
+            row.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                .none { it.clickEvent() != null } shouldBe true
+        }
+        click("back")
+        grant.setPermission("arc.test", false)
+        click("result_role_admin")
+        body().contains("bladetest") shouldBe false
+        click("back")
+        click("search", "bladetest")
+        screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+        grant.setPermission("arc.test", true)
+        every { hook.activeGroups(player) } returns setOf("tester")
+        click("search", "bladetest")
+        screen.buttons.none { it.id.value.startsWith("result_role_") } shouldBe true
+        executed shouldBe emptyList()
+        player.inventory.storageContents.toList() shouldBe before
+    }
+
+    @Test
     fun `search never lists someone else's role and rechecks access before opening a result`() {
         controller.close()
         val plugin = paper.createSimplePlugin("RoleSearch")
