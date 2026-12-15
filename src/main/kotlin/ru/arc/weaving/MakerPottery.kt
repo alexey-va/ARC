@@ -51,15 +51,16 @@ internal class MakerPottery : MakerBench("v1-", "Ваза ручной рабо�
 
     override fun draw(f: ExhibitFrame): Unit = with(f) {
         design?.let { return it.draw(f, product, phase) }
-        potteryBase(product, phase, pressed)
+        if (!product) potteryWheel(phase, pressed)
+        val first = boxes.size
         val belly = .61 + .107 * profile[0].digitToInt()
         val neck = .225 + .078 * profile[2].digitToInt()
         val lip = .329 + .087 * profile[3].digitToInt()
         val widths = doubleArrayOf(.496, .34 + belly * .34, .17 + belly * .67, .93 * belly, belly,
             .97 * belly, .82 * belly + .18 * neck, .47 * belly + .53 * neck, .14 * belly + .86 * neck,
             neck, neck * .72 + .28 * lip)
-        val base = if (product) 1.169 else 1.381
-        val h = step * if (product) 1.18 else 1.0
+        val base = if (product) .007 else 1.381
+        val h = step
         for ((i, width) in widths.withIndex()) {
             val mat = when (i) {
                 0, 8 -> OXIDIZED_COPPER
@@ -80,33 +81,33 @@ internal class MakerPottery : MakerBench("v1-", "Ваза ручной рабо�
             box("lozenge$i", if (i % 2 == 0) GOLD_BLOCK else WHITE_TERRACOTTA, r * sin(theta),
                 base + h * 4.5, r * cos(theta), h * .72, h * .72, .024, roll = PI / 4, yaw = theta, ticks = 4)
         }
+        if (product) fitFiredVessel(first, .68f)
     }
 }
 
-internal fun ExhibitFrame.potteryBase(product: Boolean, phase: Double, pressed: Boolean = false) {
-    if (product) {
-        makerDisc("platter", STRIPPED_DARK_OAK_WOOD, 0.0, 1.08, 0.0, .852, .098)
-        makerDisc("foot", OXIDIZED_COPPER, 0.0, 1.148, 0.0, .676, .053)
-    } else {
-        makerWorktop(STRIPPED_SPRUCE_WOOD, DARK_OAK_PLANKS)
-        makerStamp(pressed)
-        makerDisc("wheel-bed", DARK_OAK_PLANKS, 0.0, 1.142, 0.0, .948, .104)
-        makerDisc("wheel-pivot", COPPER_BLOCK, 0.0, 1.232, 0.0, .486, .096)
-        makerDisc("wheel", STRIPPED_OAK_WOOD, 0.0, 1.33, 0.0, 1.163, .12, phase, 4)
-        for (i in 0..3) {
-            val theta = phase + i * PI / 2
-            box("wheel-key$i", COPPER_BLOCK, .584 * sin(theta), 1.33, .584 * cos(theta),
-                .103, .066, .017, yaw = theta, ticks = 4)
-        }
-        makerDisc("slip-pot", BROWN_TERRACOTTA, -1.032, 1.204, .1, .563, .237)
-        makerDisc("slip-rim", TERRACOTTA, -1.032, 1.335, .1, .606, .054)
-        makerDisc("slip", LIGHT_BLUE_TERRACOTTA, -1.032, 1.363, .1, .492, .029)
-        box("sponge", YELLOW_TERRACOTTA, -1.117, 1.405, .166, .212, .098, .137, yaw = -.31)
-        for (s in listOf(-1, 1)) {
-            box("rib$s", STRIPPED_BIRCH_WOOD, .944 + s * .108, 1.415, -.206,
-                .088, .587, .068, roll = -.23 * s)
-        }
-        box("tool-pot", CYAN_TERRACOTTA, .944, 1.236, -.206, .351, .288, .351)
-        box("tool-cuff", OXIDIZED_COPPER, .944, 1.374, -.206, .37, .045, .37)
+internal fun ExhibitFrame.potteryWheel(phase: Double, pressed: Boolean = false) {
+    potteryWheelBody(phase)
+    makerStamp(pressed)
+}
+
+internal fun ExhibitFrame.potteryWheelBody(phase: Double) {
+    makerWorktop(STRIPPED_SPRUCE_WOOD, DARK_OAK_PLANKS)
+    makerDisc("wheel-bed", DARK_OAK_PLANKS, 0.0, 1.142, 0.0, .948, .104)
+    makerDisc("wheel-pivot", COPPER_BLOCK, 0.0, 1.232, 0.0, .486, .096)
+    makerDisc("wheel", STRIPPED_OAK_WOOD, 0.0, 1.33, 0.0, 1.163, .12, phase, 4)
+    for (i in 0..3) {
+        val theta = phase + i * PI / 2
+        box("wheel-key$i", COPPER_BLOCK, .584 * sin(theta), 1.33, .584 * cos(theta),
+            .103, .066, .017, yaw = theta, ticks = 4)
     }
+    makerDisc("slip-pot", BROWN_TERRACOTTA, -1.032, 1.204, .1, .563, .237)
+    makerDisc("slip-rim", TERRACOTTA, -1.032, 1.335, .1, .606, .054)
+    makerDisc("slip", LIGHT_BLUE_TERRACOTTA, -1.032, 1.363, .1, .492, .029)
+    box("sponge", YELLOW_TERRACOTTA, -1.117, 1.405, .166, .212, .098, .137, yaw = -.31)
+    for (s in listOf(-1, 1)) {
+        box("rib$s", STRIPPED_BIRCH_WOOD, .944 + s * .108, 1.415, -.206,
+            .088, .587, .068, roll = -.23 * s)
+    }
+    box("tool-pot", CYAN_TERRACOTTA, .944, 1.236, -.206, .351, .288, .351)
+    box("tool-cuff", OXIDIZED_COPPER, .944, 1.374, -.206, .37, .045, .37)
 }

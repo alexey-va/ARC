@@ -5,6 +5,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.block.Barrel
 import org.bukkit.block.Block
@@ -28,6 +30,52 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 
 class CabinetStorageTest : FunSpec({
+    test("fired vessels keep their saved blueprint but release old wheel reservations in either load order") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = paper.addSimpleWorld("pottery")
+            val base = world.getChunkAt(0, -1).getBlock(15, 72, 0)
+            val wing = base.getRelative(1, 0, 0)
+            val edge = wing.chunk
+            val wheel = CabinetSite(Cabinet.POTTERY, UUID.randomUUID(), BlockFace.SOUTH)
+            val plain = PlainTextComponentSerializer.plainText()
+            wheel.area(base).size shouldBe 9
+            val recipes = listOf("v1-4444", PotteryDesign().encode())
+            for (recipe in recipes) for (edgeFirst in listOf(true, false)) {
+                val product = checkNotNull(ExhibitProduct.create(recipe, "Ваза"))
+                val vessel = wheel.copy(product = product)
+                base.type = Material.BARREL
+                val tile = base.state as Barrel
+                vessel.mark(tile)
+                check(tile.update())
+                CabinetSite.read(base.state as Barrel) shouldBe vessel
+                vessel.area(base) shouldBe listOf(base)
+                val kit = vessel.design.item(product)
+                kit.amount shouldBe 1
+                ExhibitProduct.read(kit.clone().persistentDataContainer) shouldBe product
+                val lore = checkNotNull(kit.itemMeta.lore())
+                check(lore.all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE })
+                check(lore.any { "1 × 1 · высота 1 блок" in plain.serialize(it) })
+                plain.serialize(lore.last()) shouldBe "Shift + ЛКМ по сосуду · Снять"
+
+                // Simulate the former 3×1×3 reservation with the original, unmodified barrel data.
+                val old = CabinetAreas()
+                old.remember(base, wheel)
+                old.publishWing(base)
+                old.overlaps(wing) shouldBe true
+                val areas = if (edgeFirst) old else CabinetAreas()
+                areas.remember(base, vessel)
+                if (!edgeFirst) areas.loadWings(edge)
+                areas.overlaps(base) shouldBe true
+                areas.overlaps(wing) shouldBe false
+                areas.overlaps(base.getRelative(BlockFace.UP)) shouldBe false
+                val reloaded = CabinetAreas()
+                reloaded.loadWings(edge)
+                reloaded.overlaps(wing) shouldBe false
+                CabinetSite.read(base.state as Barrel) shouldBe vessel
+            }
+        }
+    }
+
     test("automated builders cannot take supplies or place inside the complete footprint, including across chunk boundaries") {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("ProtectedCabinets")

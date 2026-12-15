@@ -59,7 +59,8 @@ internal class ExhibitRuntime(
         guarded(c) {
             c.model.load(c)
             scene.render()
-            controls.value.show(c)
+            // A fired vessel fits the native anchor. Overlay columns would intercept sneak-mining.
+            if (!site.isVessel) controls.value.show(c)
         }
     }
 

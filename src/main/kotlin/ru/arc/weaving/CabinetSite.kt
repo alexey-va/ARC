@@ -13,8 +13,12 @@ import java.util.UUID
 internal data class CabinetSite(
     val design: Cabinet, val owner: UUID, val facing: BlockFace, val product: ExhibitProduct? = null,
 ) {
+    val isVessel get() = design.isVessel(product)
+    val height get() = if (isVessel) 1 else design.height
+
     fun area(base: Block): List<Block> = buildList {
-        for (dy in 0 until design.height) for (side in -design.radius..design.radius) {
+        val radius = if (isVessel) 0 else design.radius
+        for (dy in 0 until height) for (side in -radius..radius) {
             add(base.getRelative(side * facing.modZ, dy, -side * facing.modX))
         }
     }
@@ -75,6 +79,8 @@ internal class CabinetAreas : ArcBlockProtectionService {
 
     fun remember(base: Block, site: CabinetSite?) {
         forget(base)
+        // Old vessels reserved the entire wheel. Release a loaded neighbour in either chunk load order.
+        if (site?.isVessel == true) dropWing(base)
         // Keep even an unreadable barrel private until its metadata has been restored.
         val cells = site?.area(base)?.map { it.cell() } ?: listOf(base.cell())
         byBase[base] = cells
@@ -128,7 +134,10 @@ internal class CabinetAreas : ArcBlockProtectionService {
             wings[anchor] = cells
             reserve(cells)
             // A forced edit may have removed the barrel while its neighbour was away.
-            if (world.isChunkLoaded(anchor.x shr 4, anchor.z shr 4) && anchor.cabinetBarrel() == null) dropWing(anchor)
+            if (world.isChunkLoaded(anchor.x shr 4, anchor.z shr 4)) {
+                val barrel = anchor.cabinetBarrel()
+                if (barrel == null || CabinetSite.read(barrel)?.isVessel == true) dropWing(anchor)
+            }
         }
     }
 

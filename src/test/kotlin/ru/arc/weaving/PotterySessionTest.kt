@@ -1,67 +1,134 @@
 package ru.arc.weaving
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Barrel
 import org.bukkit.block.BlockFace
 import org.bukkit.inventory.ItemStack
+import ru.arc.paper.actionpanel.ActionPanelPlacement
+import ru.arc.paper.scene.SceneAudience
+import ru.arc.paper.scene.SpatialInputProfile
+import ru.arc.paper.scene.SpatialSceneScope
+import ru.arc.paper.scene.SpatialReach
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.weaving.LoomPattern.Exchange
+import ru.arc.weaving.PotteryButton.*
 import ru.arc.weaving.PotterySession.Action
+import ru.arc.weaving.PotterySession.Page
 import java.util.UUID
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 class PotterySessionTest : FunSpec({
-    test("two potters can adjust every field from both ends without touching the other wheel") {
-        val first = PotterySession(PotteryDesign(), 0)
-        val second = PotterySession(PotteryDesign(), 0)
-        var tick = 0L
-        for (field in PotteryField.entries) {
-            first.field shouldBe field
-            val design = first.design
-            first.touch(0, false, false, false, tick+4) shouldBe Action.SHAPE
-            first.design shouldBe design.adjust(field, 1)
-            first.touch(0, true, false, false, tick+8) shouldBe Action.SHAPE
-            first.design shouldBe design
-            first.touch(0, false, true, false, tick+12) shouldBe Action.SELECT
-            tick += 12
+    test("simple choices and the three detail groups reach all 12 v2 fields without changing a neighbour") {
+        val wheel = PotterySession(PotteryDesign(), 0)
+        val neighbour = PotterySession(PotteryDesign(), 0)
+        val visited = mutableSetOf<PotteryField>()
+        var time = 0L
+        fun tap(button: PotteryButton): Action {
+            time += 6
+            return wheel.click(button, false, time)
         }
-        first.field shouldBe PotteryField.SHAPE
-        first.touch(0, true, true, false, tick+4)
-        first.field shouldBe PotteryField.FOOT
-        first.touch(-1, false, false, false, tick+8)
-        first.field shouldBe PotteryField.GLAZE
-        first.design shouldBe PotteryDesign().adjust(PotteryField.GLAZE, 1)
-        first.advance(tick+40) shouldBe true
-        first.advance(tick+44) shouldBe false
-        first.angle(tick+44) shouldBe 0.0
-        second.design shouldBe PotteryDesign()
-        second.armed shouldBe false
+        fun cycle() {
+            for (button in wheel.page.controls) {
+                val field = button.field ?: continue
+                visited += field
+                val initial = wheel.design
+                repeat(field.count) { i ->
+                    tap(button) shouldBe Action.ADJUST
+                    wheel.design shouldBe initial.adjust(field, i + 1)
+                }
+                wheel.design shouldBe initial
+            }
+        }
+        cycle()
+        tap(DETAILS)
+        for (group in listOf(BODY, EDGES, PAINT)) {
+            tap(group)
+            cycle()
+            tap(BACK)
+            wheel.page shouldBe Page.DETAIL
+        }
+        tap(BACK)
+        wheel.page shouldBe Page.DESIGN
+        visited shouldBe PotteryField.entries.toSet()
+        wheel.advance(time + 60) shouldBe true
+        wheel.advance(time + 64) shouldBe false
+        wheel.angle(time + 64) shouldBe 0.0
+        neighbour.page shouldBe Page.DESIGN
+        neighbour.design shouldBe PotteryDesign()
+        neighbour.lastTouch shouldBe 0L
     }
 
-    test("a held click, a changed design, a stale confirmation or a mode change cannot fire a second pot") {
+    test("six separate aimed presses form a default pot in either mode and a miss never resets it") {
         for (free in listOf(false, true)) {
             val wheel = PotterySession(PotteryDesign(), 0)
-            fun fire(at: Long, left: Boolean, creative: Boolean = free) = wheel.touch(1, left, false, creative, at)
-            fire(5, false) shouldBe Action.TOUCH_CLAY
-            wheel.touch(0, false, false, free, 11)
-            fire(16, false) shouldBe Action.CONFIRM
-            fire(17, true) shouldBe Action.BUSY
-            fire(22, false) shouldBe Action.CONFIRM
-            wheel.touch(0, false, false, free, 27)
-            fire(31, true) shouldBe Action.CONFIRM
-            wheel.armed shouldBe false
-            fire(40, false)
-            fire(45, true, !free) shouldBe Action.CONFIRM
-            wheel.armed shouldBe false
-            fire(51, false)
-            fire(192, true) shouldBe Action.CONFIRM
-            fire(200, false)
-            fire(205, true) shouldBe Action.FIRE
-            fire(210, true) shouldBe Action.CONFIRM
-            wheel.armed shouldBe false
+            wheel.click(KILN, free, 6) shouldBe Action.BUSY
+            wheel.press(true, 7) shouldBe Action.BUSY
+            wheel.click(START, free, 8) shouldBe Action.OPEN
+            wheel.page shouldBe Page.CLAY
+            for (i in 0 until 6) {
+                val t = 14L + i * 12
+                wheel.click(KILN, free, t) shouldBe Action.BUSY
+                wheel.click(GLAZE, free, t) shouldBe Action.BUSY
+                wheel.press(false, t) shouldBe Action.MISS
+                wheel.strokes shouldBe i
+                wheel.press(true, t+1) shouldBe Action.BUSY
+                wheel.press(true, t+6) shouldBe if (i < 5) Action.MOULD else Action.FINISHED
+                wheel.press(true, t+7) shouldBe Action.BUSY
+            }
+            wheel.design shouldBe PotteryDesign()
+            wheel.strokes shouldBe 6
+            wheel.page shouldBe Page.READY
+            wheel.click(PAINT, free, 86) shouldBe Action.OPEN
+            wheel.click(PATTERN, free, 92) shouldBe Action.ADJUST
+            wheel.click(BACK, free, 98) shouldBe Action.OPEN
+            wheel.page shouldBe Page.READY
+            wheel.click(RESET, free, 104) shouldBe Action.OPEN
+            wheel.strokes shouldBe 0
+            wheel.page shouldBe Page.DESIGN
+            wheel.click(KILN, free, 110) shouldBe Action.BUSY
+            wheel.click(START, free, 116) shouldBe Action.OPEN
+            wheel.click(CANCEL, free, 122) shouldBe Action.LEAVE
+        }
+    }
+
+    test("held, hidden, stale, changed-mode and repeated confirmations cannot consume clay") {
+        for (free in listOf(false, true)) {
+            val wheel = PotterySession(PotteryDesign(), 0)
+            wheel.click(START, free, 6)
+            repeat(6) { wheel.press(true, 12L + 6 * it) }
+            wheel.click(FIRE, free, 48) shouldBe Action.BUSY
+            val kiln = wheel.panelLayout("8 комков глины").buttons.single { it.action == KILN }.rect
+            wheel.click(KILN, free, 54) shouldBe Action.OPEN
+            val confirm = wheel.panelLayout("8 комков глины").buttons.single { it.action == FIRE }.rect
+            check(abs(kiln.center.y - confirm.center.y) > kiln.height)
+            wheel.click(KILN, free, 60) shouldBe Action.BUSY
+            wheel.click(FIRE, free, 61) shouldBe Action.BUSY
+            wheel.click(BACK, free, 64) shouldBe Action.OPEN
+            wheel.click(GLAZE, free, 70) shouldBe Action.ADJUST
+            wheel.click(FIRE, free, 76) shouldBe Action.BUSY
+            wheel.click(KILN, free, 82)
+            wheel.click(FIRE, !free, 92) shouldBe Action.OPEN
+            wheel.page shouldBe Page.READY
+            wheel.click(KILN, free, 100)
+            wheel.click(FIRE, free, 241) shouldBe Action.OPEN
+            wheel.page shouldBe Page.READY
+            wheel.click(KILN, free, 250)
+            wheel.advance(391) shouldBe true
+            wheel.page shouldBe Page.READY
+            wheel.click(KILN, free, 400)
+            wheel.click(FIRE, free, 408) shouldBe Action.FIRE
+            wheel.click(FIRE, free, 414) shouldBe Action.BUSY
+            wheel.click(KILN, free, 420)
+            wheel.click(FIRE, free, 560) shouldBe Action.FIRE
         }
     }
 
@@ -110,35 +177,117 @@ class PotterySessionTest : FunSpec({
         }
     }
 
-    test("the stamp is above the table, a hit on the leg or the tool cup cannot buy a piece") {
+    test("guild panel and personal marks rotate with the bench and fit the native interaction from the carpet") {
         MockBukkitTestRuntime.open().use { runtime ->
-            val at = org.bukkit.Location(runtime.addSimpleWorld("studio"), -30.5, 67.0, 9.0)
-            val targets = potteryTargets(at)
-            fun inside(x: Double, y: Double, z: Double): List<Int> = targets.filter {
-                val box = checkNotNull(it.nativeTarget)
-                val point = box.location().subtract(at)
-                kotlin.math.abs(x + point.z) <= box.width * .5 &&
-                    kotlin.math.abs(z - point.x) <= box.width * .5 && y in point.y..(point.y + box.height)
-            }.map { it.action }
-            inside(1.246, 1.227, .34) shouldBe listOf(1)
-            inside(1.24, .80, 0.0) shouldBe emptyList()
-            inside(.944, 1.36, -.20) shouldBe emptyList()
-            inside(0.0, 1.5, 0.0) shouldBe listOf(0)
-            inside(-1.032, 1.36, .1) shouldBe listOf(-1)
+            val at = Location(runtime.addSimpleWorld("studio"), 49.5, 72.0, 32.5)
+            val carrier = checkNotNull(potteryTargets(at).single().nativeTarget)
+            val viewer = SceneAudience.Private(UUID.randomUUID())
+            potteryFacing(" north ") shouldBe BlockFace.NORTH
+            shouldThrow<IllegalArgumentException> { potteryFacing("NORTH_EAST") }
+            shouldThrow<IllegalArgumentException> { potteryFacing("UP") }
+            for (face in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) {
+                val eye = at.potteryPoint(face, 0.0, 1.6825, 2.4)
+                val session = PotterySession(PotteryDesign(), 0)
+                val panel = session.panel(at, face, "8 комков глины")
+                val origin = (panel.placement as ActionPanelPlacement.Fixed).location()
+                val next = session.panel(at, face, "8 комков глины", panel.context)
+                check(next.context === panel.context)
+                check(session.panel(at, face, "8 комков глины").context !== panel.context)
+                val longNeck = checkNotNull(PotteryDesign.decode("v2-363333320101"))
+                val lip = potteryMark(at, face, longNeck.drawClay(ExhibitFrame(), 5, 0.0), viewer)
+                val farEye = at.potteryPoint(face, 0.0, 1.6825, 3.2)
+                val lipDistance = lip.controls.single().planes.single().center().distance(farEye)
+                check(lipDistance > 3.0 && lipDistance <= (lip.reach as SpatialReach.Fixed).blocks)
+                check(3.2 - carrier.width * .5 < 3.0)
+                if (face == BlockFace.NORTH) {
+                    check(abs(eye.x - 49.5) < 1E-6 && abs(eye.z - 30.1) < 1E-6)
+                    check(abs(origin.x - 47.98) < 1E-6 && abs(origin.z - 31.95) < 1E-6)
+                }
+                for (button in panel.layout.buttons) {
+                    val point = origin.clone().add(0.0, button.rect.center.y, 0.0)
+                    check(point.distance(eye) < 3.0)
+                    check(point.distance(eye) < panel.options.reach)
+                    check(1.52 - button.rect.width * .5 > carrier.width * .5)
+                }
+                for (design in PotteryDesign.presets + PotteryStudio.STARTER) for (step in 0..5) {
+                    val mark = design.drawClay(ExhibitFrame(), step, PI / 3)
+                    val target = potteryMark(at, face, mark, viewer)
+                    target.scope shouldBe SpatialSceneScope.Viewer(viewer.viewerId)
+                    target.input shouldBe SpatialInputProfile.EXTERNAL_RAY
+                    val point = target.controls.single().planes.single().center()
+                    check(point.distance(eye) < 3.0)
+                    val local = point.clone().subtract(carrier.location())
+                    check(abs(local.x) < carrier.width * .5 && abs(local.z) < carrier.width * .5)
+                    check(local.y in 0.0..carrier.height.toDouble())
+                }
+            }
         }
     }
 
-    test("the public stall fits the clear street footprint without intersecting the main aisle") {
+    test("the public wheel has no dead gold button and the home bench keeps its stamp") {
+        val design = PotteryStudio.STARTER
+        design.title shouldBe "Кувшин «Бирюза»"
+        design[PotteryField.HANDLES] shouldBe 2
+        for (step in listOf(null, 0, 3, 5)) {
+            val view = ExhibitFrame()
+            val mark = view.studioWheel(design, .0, step)
+            (mark != null) shouldBe (step != null)
+            view.boxes.none { it.key.startsWith("stamp-") } shouldBe true
+            view.boxes.any { it.key == "wheel-0" } shouldBe true
+        }
+        val home = ExhibitFrame().also(MakerPottery()::draw)
+        home.boxes.single { it.key == "stamp-button" }.material shouldBe Material.GOLD_BLOCK
+    }
+
+    test("clay deforms on the wheel, the aim moves and the lit contact remains on the front") {
+        for (preset in PotteryDesign.presets) {
+            for (height in listOf(0, 6)) {
+                val design = preset.adjust(PotteryField.HEIGHT, height - preset[PotteryField.HEIGHT])
+                var previous = 0.0
+                for (step in 0..5) {
+                    val frame = ExhibitFrame()
+                    val mark = design.drawClay(frame, step, PI / 2)
+                    val light = frame.boxes.single { it.key == "touch-light" }
+                    light.x shouldBe mark.x.toFloat()
+                    light.y shouldBe mark.y.toFloat()
+                    light.z shouldBe mark.z.toFloat()
+                    check(light.lit && mark.z > 0.0)
+                    check(mark.x * (if (step % 2 == 0) -1 else 1) > 0)
+                    val raw = frame.boxes.filterNot { it.key.startsWith("touch-") }
+                    val top = raw.maxOf { it.y + it.height * .5 }
+                    if (step == 1) check(top < previous) else check(top > previous)
+                    previous = top
+                    check(raw.all { it.height > 0 && it.width > 0 && it.depth > 0 })
+                    check(abs(raw.minOf { it.y - it.height * .5 } - POTTERY_WHEEL_BASE) < .02)
+                    check(frame.boxes.size <= 59)
+                }
+            }
+        }
+    }
+
+    test("a narrow neck never hides the fifth mark behind the corner of a wide shoulder") {
+        val wide = checkNotNull(PotteryDesign.decode("v2-060660020101"))
+        for (frame in 0 until 14) {
+            val view = ExhibitFrame()
+            val mark = wide.drawClay(view, 4, frame * PI / 7)
+            val front = view.boxes.filter { it.key.startsWith("pot-6-") }.maxOf {
+                (abs(sin(it.yaw)) * it.width + abs(cos(it.yaw)) * it.depth) / 2
+            }
+            check(mark.z > front && mark.z < .61) { "frame=$frame mark=${mark.z} shoulder=$front" }
+        }
+    }
+
+    test("the guild stall stays clear of the bookcases and hanging fence") {
         val frame = ExhibitFrame().apply { potteryStall() }
         val boxes = frame.boxes
         boxes.map { it.key }.distinct().size shouldBe boxes.size
         check(boxes.size in 35..96)
         for (box in boxes) {
-            val t = box.transform(BlockFace.EAST)
+            val t = box.transform(BlockFace.NORTH)
             for (i in 0..7) {
                 val point = org.joml.Vector3f((i and 1).toFloat(), (i shr 1 and 1).toFloat(), (i shr 2).toFloat())
                 t.leftRotation.transform(point.mul(t.scale)).add(t.translation)
-                check(point.x in -1.32f..1.32f && point.z in -2.6f..2.6f && point.y in -.001f..3.54f) { box.key }
+                check(point.x in -2.6f..2.6f && point.z in -1.32f..1.32f && point.y in -.001f..3f) { box.key }
             }
         }
     }

@@ -89,7 +89,7 @@ class ExhibitActivityTest : FunSpec({
                 val parts = CabinetModel.productBase(design)
                 check(parts.none { "drawer" in it.key || "pull" in it.key })
                 check(parts.none { it.key == "case" || it.key == "seal" })
-                if (design in setOf(Cabinet.LATHE, Cabinet.MARQUETRY, Cabinet.DRAFTING)) {
+                if (design in setOf(Cabinet.POTTERY, Cabinet.LATHE, Cabinet.MARQUETRY, Cabinet.DRAFTING)) {
                     check(parts.isEmpty())
                 } else {
                     check(parts.any { it.y - it.height / 2 <= .005 })

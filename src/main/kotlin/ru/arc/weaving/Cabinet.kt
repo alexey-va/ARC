@@ -172,7 +172,9 @@ internal enum class Cabinet(
         CLOCK, THRONE -> 1
         else -> (exhibit?.width ?: 1) / 2
     }
-    val space get() = "${radius * 2 + 1} × 1 · высота $height " + if (height == 5) "блоков" else "блока"
+    fun isVessel(product: ExhibitProduct?) = this == POTTERY && product != null
+    fun space(product: ExhibitProduct?) = if (isVessel(product)) "1 × 1 · высота 1 блок"
+        else "${radius * 2 + 1} × 1 · высота $height " + if (height == 5) "блоков" else "блока"
     val secondaryAction get() = when (this) {
         LIBRARY -> "Читать"
         CLOCK -> "Точное время"
@@ -212,7 +214,9 @@ internal enum class Cabinet(
             meta.itemModel = icon.key
             meta.persistentDataContainer.set(kitKey, PersistentDataType.STRING, id)
             meta.lore(buildList {
-                add(Component.empty())
+                val vessel = isVessel(product)
+                val gap = if (vessel) Component.empty().decoration(TextDecoration.ITALIC, false) else Component.empty()
+                add(gap)
                 if (product == null) addAll(description())
                 else {
                     add(line("Работа мастера · $title", 0x9DDCDF))
@@ -221,11 +225,12 @@ internal enum class Cabinet(
                         add(line("Детали · ${design.value(PotteryField.ACCENT)}", 0xB8B8B8))
                     }
                 }
-                add(Component.empty())
-                add(line("На полу · $space", 0xB8B8B8))
+                add(gap)
+                add(line("На полу · ${space(product)}", 0xB8B8B8))
                 if (product == null) add(line("Перед переносом забери вещи", 0xB8B8B8))
-                add(Component.empty())
+                add(gap)
                 val control = when {
+                    vessel -> "Shift + ЛКМ по сосуду · Снять"
                     openFrame -> "Shift + ЛКМ внизу по центру · Снять"
                     exhibit != null -> "Shift + ЛКМ по основанию · Снять"
                     else -> "ПКМ по основанию · Открыть ящик"

@@ -26,7 +26,7 @@ class MakerBenchTest : FunSpec({
         check(after.getValue("rim0").width > before.getValue("rim0").width)
         check(after.getValue("rim0").y > before.getValue("rim0").y)
         val vase = MakerPottery().apply { restore(wheel.blueprint(), true) }
-        vase.pieces().single { it.key == "clay4-0" }.width shouldBe after.getValue("clay4-0").width
+        vase.pieces().single { it.key == "clay4-0" }.width shouldBe after.getValue("clay4-0").width * .68f
         vase.pieces().any { it.key.startsWith("wheel") } shouldBe false
         wheel.supplies() shouldBe mapOf(CLAY_BALL to 8)
     }

@@ -41,6 +41,12 @@ private val forms = arrayOf(
     Form(.88, .53, .84, .77, .59, .66, .70, .149), // crock
 )
 
+internal const val POTTERY_WHEEL_BASE = 1.382
+
+// Fit even the tallest/widest variation of each form inside its one native block.
+// Fix scale per form so raising the neck or adding handles never shrinks the rest.
+private val firedScales = floatArrayOf(.625f, .76f, .70f, .625f, .66f, .76f)
+
 /** The shelf miniatures and both full-sized views use the same eleven levels. */
 private class Profile(d: PotteryDesign) {
     val glaze = glazes[d[GLAZE]]
@@ -87,10 +93,21 @@ private class Profile(d: PotteryDesign) {
     fun height(i: Int) = y[i + 1] - y[i]
 }
 
+internal fun PotteryDesign.wheelProfile(): Pair<DoubleArray, DoubleArray> = Profile(this).let { it.w to it.y }
+
+internal fun ExhibitFrame.fitFiredVessel(first: Int, scale: Float) {
+    for (i in first until boxes.size) {
+        val p = boxes[i]
+        boxes[i] = p.copy(x = p.x * scale, y = p.y * scale, z = p.z * scale,
+            width = p.width * scale, height = p.height * scale, depth = p.depth * scale, ticks = 0)
+    }
+}
+
 internal fun PotteryDesign.drawVessel(f: ExhibitFrame, product: Boolean, phase: Double) = with(f) {
+    val first = boxes.size
     val p = Profile(this@drawVessel)
-    // Seat all four intersecting foot bars in the support, including their staggered end caps.
-    val base = if (product) 1.168 else 1.382
+    // The longest foot bar extends half the .012 overlap below the first course.
+    val base = if (product) .006 else POTTERY_WHEEL_BASE
     for (i in 0..8) {
         // A slight spiral keeps overlapping facets apart, even with a straight neck or a very short foot.
         // The middle course stays square to the painted panels.
@@ -114,6 +131,7 @@ internal fun PotteryDesign.drawVessel(f: ExhibitFrame, product: Boolean, phase: 
     }
     p.handles(f, base, phase)
     p.paint(f, this@drawVessel[PATTERN], base, phase)
+    if (product) fitFiredVessel(first, firedScales[this@drawVessel[SHAPE]])
 }
 
 private fun Profile.handles(f: ExhibitFrame, base: Double, phase: Double) {
@@ -136,7 +154,7 @@ private fun Profile.handles(f: ExhibitFrame, base: Double, phase: Double) {
             val dr = radius[i + 1] - radius[i]
             val dy = levels[i + 1] - levels[i]
             val r = (radius[i + 1] + radius[i]) * .5
-            val thickness = min(.059, rise * .36) + i * .003
+            val thickness = min(.059, rise * .36) + i * .004
             f.box("handle-$side-$i", if (i == 2) accent else glaze.shade,
                 r * sin(theta), base + (levels[i + 1] + levels[i]) * .5, r * cos(theta),
                 thickness, hypot(dr, dy) + .016, thickness, tilt = atan2(dr, dy), yaw = theta, ticks = 4)
@@ -179,7 +197,7 @@ private fun Profile.paint(f: ExhibitFrame, pattern: Int, base: Double, phase: Do
                 (if (even) 1 else -1) * atan2(.65 * h, width * .86))
             3 -> if (even) {
                 val petal = min(h * .66, width * .63)
-                brush("bud", 0.0, h * .09, petal * .29, h * .65, ink = glaze.shade, lift = .009)
+                brush("bud", 0.0, h * .09, petal * .29, h * .65, ink = glaze.shade, lift = .005)
                 for (s in intArrayOf(-1, 1)) {
                     brush("petal-$s", s * petal * .36, -h * .07, petal * .32, petal, -s * .58, lift = s * .002)
                 }

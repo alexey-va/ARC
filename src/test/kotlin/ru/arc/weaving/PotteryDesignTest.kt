@@ -14,6 +14,21 @@ private fun PotteryDesign.parts(product: Boolean = true, phase: Double = 0.0) =
 
 private fun PotteryDesign.at(field: PotteryField, value: Int) = adjust(field, value - this[field])
 
+private fun List<LoomDisplayPart>.checkFitsAnchor() {
+    var bottom = Float.POSITIVE_INFINITY
+    for (face in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)) for (part in this) {
+        check(part.ticks == 0)
+        val t = part.transform(face)
+        for (x in 0..1) for (y in 0..1) for (z in 0..1) {
+            val point = Vector3f(t.scale).mul(x.toFloat(), y.toFloat(), z.toFloat())
+            t.leftRotation.transform(point).add(t.translation)
+            check(abs(point.x) <= .5 && abs(point.z) <= .5 && point.y in -.000001f..1f) { "$face / $part / $point" }
+            bottom = minOf(bottom, point.y)
+        }
+    }
+    check(abs(bottom) < .000001f)
+}
+
 class PotteryDesignTest : FunSpec({
     test("the versioned recipe is canonical, bounded and rejects unknown choices or Unicode digits") {
         val raw = PotteryDesign().encode()
@@ -58,12 +73,14 @@ class PotteryDesignTest : FunSpec({
             val placed = ExhibitFrame().also(home::draw).boxes
             placed shouldBe d.parts()
             val onWheel = d.parts(product = false).associateBy { it.key }
-            val model = placed.filter { it.key in onWheel }
-            check(model.size >= 56)
-            for (p in model) {
+            placed.checkFitsAnchor()
+            check(placed.size >= 56)
+            val scale = listOf(.625f, .76f, .70f, .625f, .66f, .76f)[d[SHAPE]]
+            for (p in placed) {
                 val shown = onWheel.getValue(p.key)
-                check(abs(shown.y - p.y - .214) < .00001)
-                shown.copy(y = p.y) shouldBe p
+                check(abs((shown.y - POTTERY_WHEEL_BASE + .006) * scale - p.y) < .00001)
+                shown.copy(x = shown.x * scale, y = p.y, z = shown.z * scale, width = shown.width * scale,
+                    height = shown.height * scale, depth = shown.depth * scale, ticks = 0) shouldBe p
             }
             home.restore(item.blueprint, false)
             home.product shouldBe false
@@ -74,14 +91,15 @@ class PotteryDesignTest : FunSpec({
         ExhibitFrame().also(home::draw).boxes.none { it.key == "stamp-button" } shouldBe true
     }
 
-    test("all 625 old vases preserve the v1 digits, original width and editable home wheel") {
+    test("all 625 old vases keep their v1 profile, fit a single block and leave the home wheel editable") {
         val home = MakerPottery()
         for (n in 0 until 625) {
             val profile = n.toString(5).padStart(4, '0')
             home.restore("v1-$profile", true)
             home.blueprint() shouldBe "v1-$profile"
             val old = ExhibitFrame().also(home::draw).boxes
-            old.single { it.key == "clay4-0" }.width shouldBe (.61 + .107 * profile[0].digitToInt()).toFloat()
+            old.checkFitsAnchor()
+            old.single { it.key == "clay4-0" }.width shouldBe (.61 + .107 * profile[0].digitToInt()).toFloat() * .68f
             home.restore("v1-$profile", false)
             home.profile shouldBe profile
         }
@@ -99,7 +117,9 @@ class PotteryDesignTest : FunSpec({
             val keys = scene.map { it.key }
             check(scene.size <= 125 && keys.distinct().size == keys.size)
             d.parts(false, PI * .63).map { it.key } shouldBe keys
-            val visible = d.parts().mapTo(hashSetOf()) { it.key }
+            val product = d.parts()
+            product.checkFitsAnchor()
+            val visible = product.mapTo(hashSetOf()) { it.key }
             for (part in scene) {
                 check(part.width > 0 && part.depth > 0 && part.height > 0)
                 val t = part.transform(BlockFace.SOUTH)

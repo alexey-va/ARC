@@ -38,7 +38,7 @@ internal data class PotteryDesign(private val digits: String = "043333320101") {
     fun encode() = PREFIX + digits
 
     fun draw(f: ExhibitFrame, product: Boolean, phase: Double) {
-        f.potteryBase(product, phase)
+        if (!product) f.potteryWheel(phase)
         drawVessel(f, product, phase)
     }
 

@@ -16,17 +16,6 @@ internal fun ExhibitFrame.workshopSupport(kind: Cabinet, product: Boolean) {
             box("print-hinge$s", CUT_COPPER, s * .474, .563, .03, .223, .198, .218)
             box("print-pin$s", oak, s * .474, .563, .145, .092, .092, .036, roll = PI / 4)
         }
-        Cabinet.POTTERY -> if (product) {
-            // A three-legged flower stand fits inside the octagonal platter.
-            for (s in sides) {
-                beam("vase-leg$s", oak, s * .386, .057, .266, s * .209, 1.052, .141, .115)
-                box("vase-toe$s", OXIDIZED_COPPER, s * .386, .049, .266, .141, .098, .143)
-                beam("vase-stay$s", spruce, s * .341, .311, .234, s * .039, .311, -.376, .061)
-            }
-            beam("vase-rear", oak, 0, .054, -.446, 0, 1.055, -.237, .12)
-            box("vase-heel", OXIDIZED_COPPER, 0, .049, -.446, .144, .098, .147)
-            box("vase-rail", spruce, 0, .314, .234, .683, .068, .064)
-        }
         Cabinet.GLASSWORKS -> if (product) {
             box("lamp-shaft", POLISHED_BLACKSTONE, 0, .692, 0, .153, .714, .153)
             box("lamp-socket", CUT_COPPER, 0, .989, 0, .34, .116, .34)

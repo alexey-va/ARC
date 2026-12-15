@@ -8,6 +8,7 @@ import org.bukkit.Material
 import org.bukkit.block.Barrel
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.BlockSupport
 import org.bukkit.block.Crafter
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -100,14 +101,16 @@ internal class CabinetStorage(
         val barrel = base.getState(false) as? Barrel
         val issue = when {
             barrel == null || barrel.lootTable != null || !barrel.inventory.isEmpty -> "Нужна пустая бочка"
-            base.y <= base.world.minHeight || base.y + design.height > base.world.maxHeight -> "Нужно место · ${design.space}"
+            base.y <= base.world.minHeight || base.y + site.height > base.world.maxHeight -> "Нужно место · ${design.space(product)}"
             else -> {
                 val cells = site.area(base)
                 when {
                     cells.any { !base.world.isChunkLoaded(it.x shr 4, it.z shr 4) } -> "Дождись загрузки площадки"
                     cells.any { !base.world.worldBorder.isInside(it.location.toCenterLocation()) } -> "Здесь проходит граница мира"
+                    site.isVessel && !base.getRelative(BlockFace.DOWN).blockData.isFaceSturdy(BlockFace.UP, BlockSupport.FULL) ->
+                        "Поставь сосуд на ровную поверхность"
                     cells.any { it.y == base.y && !it.getRelative(BlockFace.DOWN).isSolid } -> "Нужен сплошной пол по всей ширине"
-                    cells.any { it != base && !it.type.isAir || areas.overlaps(it) } -> "Освободи место · ${design.space}"
+                    cells.any { it != base && !it.type.isAir || areas.overlaps(it) } -> "Освободи место · ${design.space(product)}"
                     !buildable(player, cells) -> "Здесь нельзя поставить мебель"
                     else -> null
                 }
