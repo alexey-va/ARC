@@ -180,7 +180,7 @@ internal class DomesticTrophy : Exhibit() {
         box("streak", DARK_PRISMARINE, 0, 2.141, -.083, 1.859, 1.067, .055)
         box("keystone", GOLD_BLOCK, 0, 2.836, -.10, .171, .171, .115, roll = PI / 4)
         for (s in listOf(-1, 1)) {
-            box("pedestal-$s", DARK_OAK_PLANKS, s * .987, .121, .008, .444, .216, .815)
+            box("pedestal-$s", DARK_OAK_PLANKS, s * .987, .1145, .008, .444, .229, .815)
             box("ankle-$s", CUT_COPPER, s * .987, .266, .008, .33, .079, .672)
             beam("leg-$s", STRIPPED_SPRUCE_WOOD, s * .987, .292, 0, s * .78, 1.001, 0, .254)
             beam("brace-$s", DARK_OAK_PLANKS, s * .89, .619, 0, s * 1.2, .991, 0, .179)

@@ -5,28 +5,34 @@ import org.bukkit.Material.*
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The block underneath is an ordinary barrel. Only the drawer travels along local +Z. */
+/** Closed cabinets have a sliding drawer. Open frames use the legs or mounts of the actual design. */
 internal object CabinetModel {
     private const val SLIDE = .235f
     private const val TICKS = 6
 
     fun parts(kind: Cabinet, open: Boolean, occupied: Boolean = false, includeExhibit: Boolean = true): List<LoomDisplayPart> = buildList {
+        if (kind.openFrame) {
+            val stand = ExhibitFrame().apply { openSupport(kind) }
+            if (includeExhibit) {
+                checkNotNull(kind.prototype).draw(stand)
+                // No common carcass to assemble. Fit the real structure from its feet up.
+                val pieces = stand.boxes.sortedBy { it.y }
+                pieces.forEachIndexed { index, piece ->
+                    add(piece.copy(key = "exhibit-${index * 6 / pieces.size}-${piece.key}"))
+                }
+            } else addAll(stand.boxes)
+            return@buildList
+        }
         val front = when (kind) {
-            Cabinet.TEA, Cabinet.LIBRARY -> STRIPPED_SPRUCE_WOOD
-            Cabinet.HERBALIST, Cabinet.POST_OWL, Cabinet.DUMBWAITER, Cabinet.MARQUETRY -> STRIPPED_OAK_WOOD
-            Cabinet.OCEANARIUM, Cabinet.CONSERVATORY, Cabinet.SIDEBOARD, Cabinet.SHULKER_RACK,
-            Cabinet.FITTING_MIRROR, Cabinet.SKYWHALE -> STRIPPED_WARPED_HYPHAE
-            Cabinet.BANQUET, Cabinet.PUPPET_STAGE, Cabinet.PHOTO_BOOTH, Cabinet.BILLIARDS,
-            Cabinet.UPHOLSTERY, Cabinet.TAPESTRY -> STRIPPED_MANGROVE_WOOD
-            Cabinet.DUET -> BLACK_CONCRETE
-            Cabinet.PLANETARIUM, Cabinet.STAR_COUNCIL -> PURPLE_TERRACOTTA
+            Cabinet.HERBALIST -> STRIPPED_OAK_WOOD
+            Cabinet.SIDEBOARD, Cabinet.SHULKER_RACK -> STRIPPED_WARPED_HYPHAE
             Cabinet.GRAMOPHONE, Cabinet.ORGAN -> STRIPPED_MANGROVE_WOOD
             Cabinet.RELIQUARY -> CHISELED_TUFF_BRICKS
             Cabinet.ARCHIVE, Cabinet.CLOCK -> POLISHED_TUFF
             Cabinet.THRONE -> POLISHED_DEEPSLATE
-            else -> if (kind.prototype?.metal == true) POLISHED_DEEPSLATE else STRIPPED_SPRUCE_WOOD
+            else -> STRIPPED_SPRUCE_WOOD
         }
-        val metal = kind.prototype?.metal == true || kind == Cabinet.RELIQUARY || kind == Cabinet.ARCHIVE || kind == Cabinet.THRONE || kind == Cabinet.CLOCK
+        val metal = kind == Cabinet.RELIQUARY || kind == Cabinet.ARCHIVE || kind == Cabinet.THRONE || kind == Cabinet.CLOCK
         val frame = if (metal) NETHERITE_BLOCK else DARK_OAK_PLANKS
         val plate = if (metal) POLISHED_BLACKSTONE else STRIPPED_DARK_OAK_WOOD
         val top = if (kind == Cabinet.THRONE) RED_WOOL else frame
@@ -41,9 +47,7 @@ internal object CabinetModel {
         if (metal) {
             val core = when (kind) {
                 Cabinet.ARCHIVE, Cabinet.CLOCK -> EMERALD_BLOCK
-                Cabinet.RELIQUARY, Cabinet.PLANETARIUM, Cabinet.STAR_COUNCIL -> AMETHYST_BLOCK
-                Cabinet.SKYWHALE, Cabinet.OCEANARIUM, Cabinet.STASIS -> SEA_LANTERN
-                Cabinet.SUN_WINDOW, Cabinet.BELFRY -> HONEYCOMB_BLOCK
+                Cabinet.RELIQUARY -> AMETHYST_BLOCK
                 else -> REDSTONE_BLOCK
             }
             add(LoomDisplayPart("lower-face", CHISELED_TUFF_BRICKS, 0f, .326f, .54f, .862f, .37f, .071f))
@@ -86,18 +90,9 @@ internal object CabinetModel {
         }
     }
 
-    /** Finished work has a solid plinth instead of handles suggesting usable storage. */
-    fun productBase(kind: Cabinet): List<LoomDisplayPart> = buildList {
+    fun productBase(kind: Cabinet): List<LoomDisplayPart> {
         require(kind.makesProducts)
-        val cabinet = parts(kind, false, includeExhibit = false)
-        addAll(cabinet.takeWhile { it.key != "lower-face" })
-        val panel = cabinet.first { it.key == "drawer-face" }.material
-        add(LoomDisplayPart("panel", panel, 0f, .537f, .538f, .866f, .785f, .058f))
-        for (sign in listOf(-1, 1)) {
-            add(LoomDisplayPart("fillet$sign", GOLD_BLOCK, sign * .384f, .537f, .573f, .019f, .765f, .019f))
-        }
-        add(LoomDisplayPart("seal", GOLD_BLOCK, 0f, .537f, .576f, .182f, .182f, .031f, roll = .7853982f))
-        add(LoomDisplayPart("enamel", DARK_OAK_PLANKS, 0f, .537f, .596f, .097f, .097f, .021f, roll = .7853982f))
+        return ExhibitFrame().apply { workshopSupport(kind, product = true) }.boxes
     }
 
     private fun MutableList<LoomDisplayPart>.face(

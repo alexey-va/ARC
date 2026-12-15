@@ -73,7 +73,7 @@ internal class GothicOaths : Exhibit() {
         drying = c.now
         age = 0
         c.sound(Sound.BLOCK_DECORATED_POT_INSERT, .84f)
-        c.tell(a.player, if (ribbons.size > 5) "Лента на стене · ЛКМ по тумбе листает записи" else "Печать поставлена · лента слева")
+        c.tell(a.player, if (ribbons.size > 5) "Лента на стене · ЛКМ по нижней планке листает записи" else "Печать поставлена · лента слева")
     }
 
     internal fun sign(signed: GothicOath) {

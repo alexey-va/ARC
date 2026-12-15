@@ -12,10 +12,10 @@ class CabinetModelTest : FunSpec({
         val closed = CabinetModel.parts(kind, false)
         val open = CabinetModel.parts(kind, true)
 
-        test("$kind slides only the drawer, retaining all display identities and materials") {
+        test("$kind moves only a fitted drawer, retaining all display identities and materials") {
             closed.map { it.key }.distinct().size shouldBe closed.size
             open.map { it.key } shouldBe closed.map { it.key }
-            closed.count { it.key.startsWith("drawer-") } shouldBe 6
+            closed.count { it.key.startsWith("drawer-") } shouldBe if (kind.openFrame) 0 else 6
             for ((before, after) in closed.zip(open)) {
                 if (before.key.startsWith("drawer-")) {
                     before.ticks shouldBe 6
@@ -28,7 +28,14 @@ class CabinetModelTest : FunSpec({
             }
         }
 
-        test("$kind has a continuous stationary skin over both sides, front, rear and lid of the barrel") {
+        if (kind.openFrame) test("$kind stands independently without the shared drawer box") {
+            val support = CabinetModel.parts(kind, false, includeExhibit = false)
+            closed shouldBe open
+            check(closed.none { it.key.startsWith("drawer-") || it.key in setOf("case", "back", "frame", "skirt", "inlay") })
+            check(support.none { it.width >= 1 && it.height >= .8 && it.depth >= .95 })
+            check(closed.any { it.y - it.height / 2 <= .005 }) { "$kind stands above the floor" }
+            check(AssemblyPlan(kind.id).steps.take(4).none { "ящик" in it.hint })
+        } else test("$kind has a continuous stationary skin over both sides, front, rear and lid of the barrel") {
             val fixed = open.filter { it.ticks == 0 && it.tilt == 0f && it.roll == 0f }
             val sides = fixed.single { it.key == "case" }
             check(sides.width / 2 - abs(sides.x) > .501f && sides.depth / 2 - abs(sides.z) >= .5f)
@@ -82,6 +89,20 @@ class CabinetModelTest : FunSpec({
                     }
                 }
             }
+        }
+    }
+
+    test("the four built-in storage fronts keep their drawers, tables show clear space") {
+        Cabinet.entries.filter { it.exhibit != null && !it.openFrame }.toSet() shouldBe setOf(
+            Cabinet.WARDROBE, Cabinet.SHULKER_RACK, Cabinet.SECRET_PASSAGE, Cabinet.SIDEBOARD,
+        )
+        for (kind in listOf(Cabinet.BILLIARDS, Cabinet.STAR_COUNCIL, Cabinet.FISHING_PRIZE, Cabinet.BANQUET,
+            Cabinet.DIORAMA, Cabinet.PUPPET_STAGE, Cabinet.PHOTO_BOOTH, Cabinet.POTTERY, Cabinet.DRAFTING)
+        ) {
+            CabinetModel.parts(kind, false, includeExhibit = false) shouldBe emptyList()
+            check(CabinetModel.parts(kind, false).none {
+                abs(it.x) <= .34 && it.y < .8 && it.y + it.height / 2 > .08
+            }) { "$kind lost its open span" }
         }
     }
 

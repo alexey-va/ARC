@@ -88,7 +88,12 @@ class ExhibitActivityTest : FunSpec({
             for (design in Cabinet.entries.filter(Cabinet::makesProducts)) {
                 val parts = CabinetModel.productBase(design)
                 check(parts.none { "drawer" in it.key || "pull" in it.key })
-                check(parts.any { it.key == "seal" })
+                check(parts.none { it.key == "case" || it.key == "seal" })
+                if (design in setOf(Cabinet.LATHE, Cabinet.MARQUETRY, Cabinet.DRAFTING)) {
+                    check(parts.isEmpty())
+                } else {
+                    check(parts.any { it.y - it.height / 2 <= .005 })
+                }
             }
         }
     }

@@ -183,7 +183,11 @@ internal class AssemblyPlan(assemblyId: String?) {
             else -> "Закрепи нижний ящик"
         }
         val lid = if (kind == Cabinet.THRONE) "Уложи сиденье" else "Уложи столешницу"
-        val hints = listOf("Собери корпус", lower, "Задвинь верхний ящик", lid) +
+        val frameHints = if (kind.openFrame) {
+            listOf("Выставь опоры", "Закрепи каркас", "Соедини детали",
+                if (kind.prototype?.metal == true) "Затяни болты" else "Подгони крепления")
+        } else listOf("Собери корпус", lower, "Задвинь верхний ящик", lid)
+        val hints = frameHints +
             when (kind) {
                 Cabinet.TEA -> listOf("Поставь чашку на салфетку", "Установи чайник")
                 Cabinet.HERBALIST -> listOf("Собери полки", "Расставь флаконы")

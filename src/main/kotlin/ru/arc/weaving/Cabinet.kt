@@ -156,6 +156,10 @@ internal enum class Cabinet(
 
     val number get() = exhibit?.number ?: 0
     val prototype by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { exhibit?.create() }
+    val openFrame get() = exhibit != null && when (this) {
+        WARDROBE, SHULKER_RACK, SECRET_PASSAGE, SIDEBOARD -> false
+        else -> true
+    }
     val makesProducts get() = number == 21 || number in 33..40
 
     val height get() = when (this) {
@@ -215,8 +219,11 @@ internal enum class Cabinet(
                 add(line("На полу · $space", 0xB8B8B8))
                 if (product == null) add(line("Перед переносом забери вещи", 0xB8B8B8))
                 add(Component.empty())
-                val control = if (exhibit == null) "ПКМ по основанию · Открыть ящик"
-                    else "Shift + ЛКМ по основанию · Снять"
+                val control = when {
+                    openFrame -> "Shift + ЛКМ внизу по центру · Снять"
+                    exhibit != null -> "Shift + ЛКМ по основанию · Снять"
+                    else -> "ПКМ по основанию · Открыть ящик"
+                }
                 add(line(control, 0xA6DC98))
             })
         }

@@ -159,7 +159,7 @@ internal class ShowAquarium : Exhibit() {
             val x = s * 2.33
             box("leg$s", POLISHED_DEEPSLATE, x * .87, .594, 0, .38, .854, .881)
             box("shoe$s", WAXED_EXPOSED_COPPER, x * .87, .102, .017, .52, .204, 1.021)
-            beam("bracket$s", OXIDIZED_CUT_COPPER, s * .49, .393, -.083, s * 1.899, .982, -.083, .136)
+            beam("bracket$s", OXIDIZED_CUT_COPPER, s * 1.906, .309, -.083, s * 1.092, 1.034, -.083, .136)
             box("side$s", PRISMARINE_BRICKS, x, 2.48, -.016, .161, 2.561, 1.08)
             box("side-edge$s", CUT_COPPER, x, 2.483, .493, .141, 2.539, .182)
             box("seam$s", GOLD_BLOCK, x, 2.483, .59, .044, 2.514, .033)

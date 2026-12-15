@@ -137,9 +137,11 @@ internal class ExhibitRuntime(
         if (mine && !c.allows(player, c.base)) return c.tell(player, "Здесь нет доступа к мебели")
         clicks[player.uniqueId] = c.now
         if (player.isSneaking) {
-            if (left) return c.tell(player, "Чтобы снять, сломай основание с зажатым Shift")
+            if (left) return c.tell(player, if (c.site.design.openFrame)
+                "Shift + ЛКМ внизу по центру · Удерживай, чтобы снять"
+            else "Чтобы снять, сломай основание с зажатым Shift")
             if (c.product != null) return c.tell(player, c.site.product!!.title)
-            if (player.eyeLocation.distanceSquared(c.at(0, .5, 0)) > 36.0) return c.tell(player, "Подойди к ящику ближе")
+            if (player.eyeLocation.distanceSquared(c.at(0, .5, 0)) > 36.0) return c.tell(player, "Подойди к мебели ближе")
             player.openInventory(barrel.inventory)
             return
         }

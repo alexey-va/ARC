@@ -31,6 +31,7 @@ internal class CabinetViews(
     sit: (org.bukkit.entity.Player, Block) -> Unit,
     private val detached: (Block) -> Unit,
 ) : AutoCloseable {
+    private val masks = lazy(LazyThreadSafetyMode.NONE) { CabinetMasks(plugin) }
     private val regents = ThroneRegents(plugin, work, sit)
     private val index = NamespacedKey(plugin, "cabinet_positions")
     private val displays = lazy(LazyThreadSafetyMode.NONE) {
@@ -52,7 +53,7 @@ internal class CabinetViews(
         var showing: Pose? = null
 
         fun show(base: Block, pulled: Boolean) {
-            val pose = Pose(site.design, pulled, site.design == Cabinet.THRONE && seats.hideFigure(base), site.product != null)
+            val pose = Pose(site.design, pulled && !site.design.openFrame, site.design == Cabinet.THRONE && seats.hideFigure(base), site.product != null)
             if (showing == pose) return
             val pieces = parts.getOrPut(pose) {
                 if (pose.product) return@getOrPut CabinetModel.productBase(site.design)
@@ -167,6 +168,7 @@ internal class CabinetViews(
             remember(base, site)
             View(site)
         }
+        if (prev?.site != site && site.design.openFrame) masks.value.show(base, site.owner)
         view.show(base, barrel.inventory.viewers.isNotEmpty())
         exhibits.attach(base, site)
     }
@@ -194,6 +196,7 @@ internal class CabinetViews(
     }
 
     private fun remove(base: Block) {
+        if (masks.isInitialized()) masks.value.remove(base)
         exhibits.detach(base)
         regents.hide(base)
         areas.forget(base)
@@ -203,6 +206,7 @@ internal class CabinetViews(
     }
 
     override fun close() {
+        if (masks.isInitialized()) masks.value.close()
         exhibits.close()
         regents.close()
         clocks.clear()
