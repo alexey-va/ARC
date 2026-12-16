@@ -74,16 +74,21 @@ internal data class HelpCenterStaffGuide(
             } == true
 
         private val pillory = StaffSection("Колодки и клетки на спавне", listOf(
+            StaffLine(PilloryCommand.PERMISSION, "/pillory Ник", "Выбрать в меню причину, срок и тип наказания."),
             StaffLine(PilloryCommand.PERMISSION, "Команды на спавне, Выживании и Паркуре", "Срок — 1–60 минут, без числа — 5."),
             StaffLine(PilloryCommand.PERMISSION, "Игрок должен быть в сети.", "Команда перенесёт его на спавн."),
             StaffLine(PilloryCommand.PERMISSION, "Причина обязательна, до 64 знаков.", "Она видна всем над головой игрока."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory stocks Ник 5 Флуд", "Заковать в колодки."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory cage Ник 5 Обман на торгах", "Посадить в позорную клетку."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory hanging Ник 5 Флуд", "Посадить в подвесную клетку."),
+            StaffLine(PilloryCommand.PERMISSION, "Анонс в чат", "По умолчанию выключен. Для анонса добавь --announce."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory release Ник", "Освободить досрочно, даже если игрок вышел."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory list", "Узнать, кто наказан и сколько времени осталось."),
-            StaffLine(PilloryCommand.PERMISSION, "ЛКМ по кучке", "Любой зритель берёт один тухлый помидор или порцию навоза."),
-            StaffLine(PilloryCommand.PERMISSION, "ЛКМ по наказанному", "Бросить предмет без урона."),
+            StaffLine(PilloryCommand.PERMISSION, "Где найти", "У стены перед «Банком и аукционом»."),
+            StaffLine(PilloryCommand.PERMISSION, "ЛКМ или ПКМ по кучке", "Взять один тухлый помидор или порцию навоза."),
+            StaffLine(PilloryCommand.PERMISSION, "ЛКМ по наказанному", "Любой зритель может бросить предмет без урона."),
+            StaffLine(PilloryCommand.PERMISSION, "ПКМ по наказанному", "Админ переводит в свободную клетку или колодки."),
+            StaffLine(PilloryCommand.PERMISSION, "При переводе", "Срок и пятна сохраняются."),
         ))
         private val history = StaffSection("Сначала разберись, что случилось", listOf(
             StaffLine("litebans.history", "/history Ник", "Посмотреть историю наказаний игрока."),

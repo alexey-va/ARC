@@ -56,11 +56,17 @@ internal object PilloryModule : PluginModule, Listener {
 
 internal object PilloryCommand : TabExecutor {
     const val PERMISSION = "arc.origin.pillory.admin"
+    const val ANNOUNCE = "--announce"
     val assignments = listOf("stocks", "cage", "hanging")
     private val actions = assignments + listOf("list", "release")
 
     fun permitted(sender: CommandSender) =
         sender is ConsoleCommandSender || sender is Player && sender.hasPermission(PERMISSION)
+
+    fun shortcut(args: List<String>): NetworkPlayerName? {
+        if (args.size !in 1..2 || args.size == 2 && args[1] != ANNOUNCE) return null
+        return NetworkPlayerName.parseOrNull(args[0].takeUnless { it.lowercase() in actions })
+    }
 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<String>): Boolean {
         if (!permitted(sender)) return true
@@ -76,11 +82,25 @@ internal object PilloryCommand : TabExecutor {
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<String>): List<String> {
         if (!permitted(sender)) return emptyList()
-        if (args.size == 1) return actions.filter { it.startsWith(args[0], ignoreCase = true) }
+        if (args.size == 1) {
+            val matches = actions.filter { it.startsWith(args[0], ignoreCase = true) }
+            if (sender !is Player) return matches
+            return matches + visibleNames(sender, args[0]).filterNot { it.lowercase() in actions }
+        }
+        if (args.size >= 2 && ANNOUNCE.startsWith(args.last())) {
+            val form = args.size == 2 && sender is Player && shortcut(listOf(args[0])) != null
+            val direct = args.size >= 3 && args[0].lowercase() in assignments &&
+                NetworkPlayerName.parseOrNull(args[1]) != null && ANNOUNCE !in args.dropLast(1)
+            if (form || direct) return listOf(ANNOUNCE)
+        }
         if (args.size != 2 || args[0].lowercase() !in assignments + "release") return emptyList()
-        // The proxy directory contains no visibility data. Suggest only locally verified names.
+        return visibleNames(sender, args[1])
+    }
+
+    // The proxy directory contains no visibility data. Suggest only locally verified names.
+    private fun visibleNames(sender: CommandSender, prefix: String): List<String> {
         return sender.server.onlinePlayers.asSequence()
-            .filter { it.name.startsWith(args[1], ignoreCase = true) && visible(it, sender as? Player) }
+            .filter { it.name.startsWith(prefix, ignoreCase = true) && visible(it, sender as? Player) }
             .map(Player::getName).sorted().toList()
     }
 }
@@ -109,18 +129,36 @@ internal class PilloryRuntime(
 ) : AutoCloseable {
     private val network = redis?.let { PilloryNetwork(it, backend, ::receive) }
 
+    private data class Target(val id: UUID, val server: String)
+
+    private fun find(name: NetworkPlayerName): Target? {
+        server.getPlayerExact(name.value)?.let { return Target(it.uniqueId, backend) }
+        return PlayerManager.findByName(name.value)
+            ?.takeIf { it.server != backend && PilloryModule.supported(it.server) }
+            ?.let { Target(it.uuid, it.server) }
+    }
+
     fun execute(sender: CommandSender, args: List<String>, language: String) {
-        val name = NetworkPlayerName.parseOrNull(args.getOrNull(1))?.value
+        val shortcut = PilloryCommand.shortcut(args)
+        if (sender is Player && shortcut != null) {
+            // Show the typed name even for absent or hidden players. Never reveal a directory match.
+            val original = find(shortcut)?.id
+            PilloryAssignDialog(sender, shortcut, language) { submitted ->
+                submit(sender, submitted, language, find(shortcut)?.takeIf { it.id == original })
+            }.open(announce = args.size == 2)
+            return
+        }
+        val name = NetworkPlayerName.parseOrNull(args.getOrNull(1))
             ?.takeIf { args.first().lowercase() in PilloryCommand.assignments }
-        val local = name?.let(server::getPlayerExact)
-        val remote = if (local == null && name != null) PlayerManager.findByName(name)
-            ?.takeIf { it.server != backend && PilloryModule.supported(it.server) } else null
-        val candidate = local?.uniqueId ?: remote?.uuid
+        submit(sender, args, language, name?.let(::find))
+    }
+
+    private fun submit(sender: CommandSender, args: List<String>, language: String, candidate: Target?) {
         val request = PilloryPacket(
             origin = backend,
-            destination = remote?.server ?: if (local != null) backend else "spawn",
+            destination = candidate?.server ?: "spawn",
             action = if (candidate == null) PilloryAction.EXECUTE else PilloryAction.TARGET,
-            playerId = candidate?.toString(),
+            playerId = candidate?.id?.toString(),
             actor = if (sender is Player) sender.name else "CONSOLE",
             language = language,
             args = args,

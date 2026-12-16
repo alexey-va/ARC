@@ -933,9 +933,12 @@ class HelpCenterScreensTest {
                 ARC.serverName = server
                 open(HelpCenterPage.ROOT)
                 click("role_admin")
+                body() shouldContain "/pillory Ник"
+                body() shouldContain "Выбрать в меню причину, срок и тип наказания."
                 body() shouldContain "/pillory stocks Ник 5 Флуд"
                 body() shouldContain "/pillory cage Ник 5 Обман на торгах"
                 body() shouldContain "/pillory hanging Ник 5 Флуд"
+                body() shouldContain "По умолчанию выключен. Для анонса добавь --announce."
                 body() shouldContain "Игрок должен быть в сети."
                 body() shouldContain "Команда перенесёт его на спавн."
                 body() shouldContain "1–60 минут, без числа — 5"
@@ -943,16 +946,20 @@ class HelpCenterScreensTest {
                 body() shouldContain "видна всем над головой игрока"
                 click("back")
                 click("search")
-                click("search", "/pillory hanging")
+                click("search", "/pillory Ник")
                 click("result_role_moderator")
                 body() shouldContain "Посадить в подвесную клетку."
                 body() shouldContain "/pillory release Ник"
                 body() shouldContain "даже если игрок вышел"
                 body() shouldContain "/pillory list"
-                body() shouldContain "ЛКМ по кучке"
+                body() shouldContain "У стены перед «Банком и аукционом»."
+                body() shouldContain "ЛКМ или ПКМ по кучке"
                 body() shouldContain "один тухлый помидор или порцию навоза"
                 body() shouldContain "ЛКМ по наказанному"
-                body() shouldContain "Бросить предмет без урона."
+                body() shouldContain "бросить предмет без урона."
+                body() shouldContain "ПКМ по наказанному"
+                body() shouldContain "Админ переводит в свободную клетку или колодки."
+                body() shouldContain "Срок и пятна сохраняются."
                 screen.buttons shouldBe emptyList()
                 click("back")
             }
