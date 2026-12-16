@@ -938,6 +938,8 @@ class HelpCenterScreensTest {
                 body() shouldContain "/pillory stocks Ник 5 Флуд"
                 body() shouldContain "/pillory cage Ник 5 Обман на торгах"
                 body() shouldContain "/pillory hanging Ник 5 Флуд"
+                body() shouldContain "/pillory dunk Ник 5 Флуд"
+                body() shouldContain "/pillory spin Ник 5 Флуд"
                 body() shouldContain "По умолчанию выключен. Для анонса добавь --announce."
                 body() shouldContain "Игрок должен быть в сети."
                 body() shouldContain "Команда перенесёт его на спавн."
@@ -949,6 +951,12 @@ class HelpCenterScreensTest {
                 click("search", "/pillory Ник")
                 click("result_role_moderator")
                 body() shouldContain "Посадить в подвесную клетку."
+                body() shouldContain "Посадить на стул над чаном."
+                body() shouldContain "Помидор в мишень у чана"
+                body() shouldContain "Стул опрокинется, игрок плюхнется в воду."
+                body() shouldContain "Игрок всплывёт и вернётся на стул."
+                body() shouldContain "Попадание в игрока раскручивает вертушку."
+                body() shouldContain "Подиум на три места"
                 body() shouldContain "/pillory release Ник"
                 body() shouldContain "даже если игрок вышел"
                 body() shouldContain "/pillory list"
@@ -960,7 +968,7 @@ class HelpCenterScreensTest {
                 body() shouldContain "Место освобождается. Остаток срока ждёт возвращения."
                 body() shouldContain "Показать занятые места и остаток срока."
                 body() shouldContain "ПКМ по наказанному"
-                body() shouldContain "Админ переводит в свободную клетку или колодки."
+                body() shouldContain "Админ может сменить тип наказания."
                 body() shouldContain "Срок и пятна сохраняются."
                 screen.buttons shouldBe emptyList()
                 click("back")

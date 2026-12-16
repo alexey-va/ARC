@@ -55,7 +55,8 @@ class PilloryCommandTest : FreeSpec({
                     execute("stocks", "RealName", "Флуд")
                     service.calls.size shouldBe 0
                     admin.addAttachment(plugin, PilloryCommand.PERMISSION, true)
-                    complete("s") shouldBe listOf("stocks")
+                    complete("s") shouldBe listOf("stocks", "spin")
+                    complete("d") shouldBe listOf("dunk")
                     complete("stocks", "rea") shouldBe listOf("RealName")
                     execute("cage", "realname", "Обман", "на", "торгах")
                     service.calls.single() shouldBe Call("Moderator", listOf("cage", "RealName", "Обман", "на", "торгах"), target.uniqueId)

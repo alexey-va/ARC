@@ -34,7 +34,7 @@ class PilloryAssignDialogTest : FreeSpec({
             paper.addPlayer("CagE")
             complete("ca") shouldBe listOf("cage")
             complete("Rea") shouldBe listOf("RealName")
-            for (word in listOf("STOCKS", "CagE", "hanging", "LIST", "release", "invalid!")) {
+            for (word in listOf("STOCKS", "CagE", "hanging", "DUNK", "spin", "LIST", "release", "invalid!")) {
                 enter(word)
                 screen shouldBe null
                 calls.last().first shouldBe listOf(word)
@@ -49,17 +49,19 @@ class PilloryAssignDialogTest : FreeSpec({
         }
     }
 
-    "both languages expose three compact actions, a public reason and an integer slider" {
+    "both languages expose five compact actions, a public reason and an integer slider" {
         withAssignment {
             grant()
             for ((language, labels) in mapOf(
-                "ru" to listOf("Колодки", "Позорная клетка", "Подвесная клетка"),
-                "en" to listOf("Stocks", "Cage of shame", "Hanging cage"),
+                "ru" to listOf("Колодки", "Позорная клетка", "Подвесная клетка", "Стул над чаном", "Вертушка"),
+                "en" to listOf("Stocks", "Cage of shame", "Hanging cage", "Dunk tank", "Spinning chair"),
             )) {
                 for (kind in PilloryCommand.assignments) {
                     open(language)
                     val dialog = form()
                     dialog.id shouldBe "pillory.assign"
+                    dialog.columns shouldBe 2
+                    dialog.buttons.map { it.id.value } shouldBe listOf("announce") + PilloryCommand.assignments
                     val off = if (language == "en") "Chat announcement · Off" else "Анонс в чат · Выкл"
                     dialog.buttons.map { plain(it.label) } shouldBe listOf(off) + labels
                     dialog.buttons.forEach { (requireNotNull(DialogTextLayout.naturalWidth(it.label)) < it.width - 8) shouldBe true }
@@ -112,6 +114,10 @@ class PilloryAssignDialogTest : FreeSpec({
             screen shouldBe null
             grant()
             complete("stocks", "RealName", "5", "--a") shouldBe listOf("--announce")
+            for (kind in listOf("dunk", "spin")) {
+                complete(kind, "Rea") shouldBe listOf("RealName")
+                complete(kind, "RealName", "5", "--a") shouldBe listOf("--announce")
+            }
             complete("RealName", "--a") shouldBe listOf("--announce")
             complete("cage", "RealName", "Флуд", "--a") shouldBe listOf("--announce")
             complete("release", "RealName", "--a") shouldBe emptyList()
@@ -122,6 +128,13 @@ class PilloryAssignDialogTest : FreeSpec({
             press("announce", "Флуд", 5f)
             press("hanging", "Флуд", 5f)
             calls.single() shouldBe (listOf("hanging", "RealName", "5", "Флуд") to target.uniqueId)
+            for (kind in listOf("dunk", "spin")) {
+                enter(kind, "realname", "5", "Флуд")
+                calls.last() shouldBe (listOf(kind, "RealName", "5", "Флуд") to target.uniqueId)
+                enter("RealName", "--announce")
+                press(kind, "Флуд", 5f)
+                calls.last() shouldBe (listOf(kind, "RealName", "5", "--announce", "Флуд") to target.uniqueId)
+            }
             enter("stocks", "RealName", "5", "--announce", "Флуд")
             calls.last().first shouldBe listOf("stocks", "RealName", "5", "--announce", "Флуд")
             enter("cage", "RealName", "5", "Флуд", "--announce")

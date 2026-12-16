@@ -73,7 +73,7 @@ internal data class HelpCenterStaffGuide(
                     command.permission == PilloryCommand.PERMISSION && command.testPermissionSilent(player)
             } == true
 
-        private val pillory = StaffSection("Колодки и клетки на спавне", listOf(
+        private val pillory = StaffSection("Площадь позора на спавне", listOf(
             StaffLine(PilloryCommand.PERMISSION, "/pillory Ник", "Выбрать в меню причину, срок и тип наказания."),
             StaffLine(PilloryCommand.PERMISSION, "Команды на спавне, Выживании и Паркуре", "Срок — 1–60 минут, без числа — 5."),
             StaffLine(PilloryCommand.PERMISSION, "Игрок должен быть в сети.", "Команда перенесёт его на спавн."),
@@ -81,13 +81,17 @@ internal data class HelpCenterStaffGuide(
             StaffLine(PilloryCommand.PERMISSION, "/pillory stocks Ник 5 Флуд", "Заковать в колодки."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory cage Ник 5 Обман на торгах", "Посадить в позорную клетку."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory hanging Ник 5 Флуд", "Посадить в подвесную клетку."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory dunk Ник 5 Флуд", "Посадить на стул над чаном."),
+            StaffLine(PilloryCommand.PERMISSION, "Помидор в мишень у чана", "Стул опрокинется, игрок плюхнется в воду."),
+            StaffLine(PilloryCommand.PERMISSION, "После падения", "Игрок всплывёт и вернётся на стул."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory spin Ник 5 Флуд", "Попадание в игрока раскручивает вертушку."),
             StaffLine(PilloryCommand.PERMISSION, "Анонс в чат", "По умолчанию выключен. Для анонса добавь --announce."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory release Ник", "Освободить досрочно, даже если игрок вышел."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory list", "Показать занятые места и остаток срока."),
-            StaffLine(PilloryCommand.PERMISSION, "Где найти", "У стены перед «Банком и аукционом»."),
+            StaffLine(PilloryCommand.PERMISSION, "Подиум на три места", "У стены перед «Банком и аукционом»."),
             StaffLine(PilloryCommand.PERMISSION, "ЛКМ или ПКМ по кучке", "Взять один тухлый помидор или порцию навоза."),
             StaffLine(PilloryCommand.PERMISSION, "ЛКМ по наказанному", "Попадание снимает секунду и полсердца. Убить нельзя."),
-            StaffLine(PilloryCommand.PERMISSION, "ПКМ по наказанному", "Админ переводит в свободную клетку или колодки."),
+            StaffLine(PilloryCommand.PERMISSION, "ПКМ по наказанному", "Админ может сменить тип наказания."),
             StaffLine(PilloryCommand.PERMISSION, "При выходе", "Место освобождается. Остаток срока ждёт возвращения."),
             StaffLine(PilloryCommand.PERMISSION, "При переводе", "Срок и пятна сохраняются."),
         ))

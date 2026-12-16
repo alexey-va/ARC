@@ -62,7 +62,7 @@ commands:
   pillory:
     description: Manage sentences at the Spawn pillory
     permission: arc.origin.pillory.admin
-    usage: /pillory <player> [--announce] | /pillory <stocks|cage|hanging> <player> [minutes] [--announce] <reason> | list | release <player>
+    usage: /pillory <player> [--announce] | /pillory <stocks|cage|hanging|dunk|spin> <player> [minutes] [--announce] <reason> | list | release <player>
   graves:
     description: Open your graves across the network
     usage: /graves

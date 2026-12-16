@@ -20,10 +20,18 @@ class PilloryNetworkTest : FreeSpec({
         val codec = PilloryWire.codec
         val packet = command()
         codec.decode(codec.encode(packet)) shouldBe packet
+        for (kind in listOf("dunk", "spin")) {
+            val command = packet.copy(args = listOf(kind, "Player", "5", "--announce", "Флуд"))
+            val lookup = command.copy(action = PilloryAction.TARGET, destination = "parkour")
+            codec.decode(codec.encode(lookup)) shouldBe lookup
+            codec.decode(codec.encode(command)) shouldBe command
+        }
         val maximum = packet.copy(args = listOf("hanging", ".Bedrock_12345678", "60", "🎄".repeat(64)))
         codec.decode(codec.encode(maximum)) shouldBe maximum
         listOf(
             packet.copy(args = listOf("list")),
+            packet.copy(args = listOf("spin_other", "Player", "5", "Флуд")),
+            packet.copy(action = PilloryAction.TARGET, playerId = null, args = listOf("dunk", "Player", "5", "Флуд")),
             packet.copy(args = listOf("release", "Player")),
             packet.copy(args = listOf("cage", "User", "bad\nline")),
             packet.copy(args = listOf("cage", "User", "x".repeat(193))),

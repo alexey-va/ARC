@@ -57,7 +57,7 @@ internal object PilloryModule : PluginModule, Listener {
 internal object PilloryCommand : TabExecutor {
     const val PERMISSION = "arc.origin.pillory.admin"
     const val ANNOUNCE = "--announce"
-    val assignments = listOf("stocks", "cage", "hanging")
+    val assignments = listOf("stocks", "cage", "hanging", "dunk", "spin")
     private val actions = assignments + listOf("list", "release")
 
     fun permitted(sender: CommandSender) =

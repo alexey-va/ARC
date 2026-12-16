@@ -15,7 +15,7 @@ import ru.arc.paper.menu.PaperDialogNumberRangeInput
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
 
-/** The target and the three actions come from the server. The chat announcement is opt-in. */
+/** The target and the available actions come from the server. The chat announcement is opt-in. */
 internal class PilloryAssignDialog(
     private val admin: Player,
     private val target: NetworkPlayerName,
@@ -35,7 +35,7 @@ internal class PilloryAssignDialog(
 
     private fun show(reason: String = "", minutes: Float = 5f, announce: Boolean, error: Component? = null) {
         fun place(kind: String, ru: String, en: String) = PaperDialogButton(
-            PaperDialogActionId.of(kind), label(ru, en, 0x9BD48D), width = 200,
+            PaperDialogActionId.of(kind), label(ru, en, 0x9BD48D), width = BUTTON_WIDTH,
             onClick = { click -> choose(click, kind, announce) },
         )
         ArcMenus.openDialog(admin, PaperDialogScreen(
@@ -47,14 +47,17 @@ internal class PilloryAssignDialog(
                 initial = reason, width = WIDTH, maxLength = 64)),
             numberInputs = listOf(PaperDialogNumberRangeInput(MINUTES,
                 label("Срок в минутах", "Minutes"), 1f, 60f, minutes, step = 1f, width = WIDTH)),
+            columns = 2,
             buttons = listOf(
                 PaperDialogButton(PaperDialogActionId.of("announce"),
                     if (announce) label("Анонс в чат · Вкл", "Chat announcement · On", 0x9BD48D)
                     else label("Анонс в чат · Выкл", "Chat announcement · Off"),
-                    width = 168, onClick = { click -> choose(click, null, announce) }),
+                    width = BUTTON_WIDTH, onClick = { click -> choose(click, null, announce) }),
                 place("stocks", "Колодки", "Stocks"),
                 place("cage", "Позорная клетка", "Cage of shame"),
                 place("hanging", "Подвесная клетка", "Hanging cage"),
+                place("dunk", "Стул над чаном", "Dunk tank"),
+                place("spin", "Вертушка", "Spinning chair"),
             ),
             exitButton = PaperDialogButton(PaperDialogActionId.of("close"), label("Закрыть", "Close"),
                 width = 200, closeDialogBeforeAction = true, onClick = {}),
@@ -91,6 +94,7 @@ internal class PilloryAssignDialog(
 
     private companion object {
         const val WIDTH = 248
+        const val BUTTON_WIDTH = 140
         val REASON = PaperDialogInputId.of("reason")
         val MINUTES = PaperDialogInputId.of("minutes")
     }
