@@ -49,6 +49,38 @@ class PilloryNetworkTest : FreeSpec({
         shouldThrow<IllegalArgumentException> { codec.decode(codec.encode(packet).dropLast(1) + ""","extra":false}""") }
     }
 
+    "Velocity can only check one sentence on Spawn, never execute a command or act as a backend" {
+        val request = PilloryPacket("proxy", "spawn", PilloryAction.ACTIVE, playerId = user, createdAt = now)
+        val codec = PilloryWire.codec
+        val scheduler = TestTaskScheduler()
+        val redis = InMemoryRedis(ServerIdentity { "spawn" })
+        val calls = mutableListOf<PilloryPacket>()
+        PilloryNetwork(redis, "spawn", { packet, reply ->
+            calls += packet
+            reply(Result(true, ""))
+        }, scheduler, clock = { now }).use {
+            redis.deliver(request, "survival")
+            redis.deliver(command(), "proxy")
+            redis.deliver(request)
+            repeat(2) { scheduler.executeImmediate() }
+            calls shouldBe listOf(request)
+            val reply = redis.packet()
+            request.matches(reply, "spawn") shouldBe true
+            reply.destination shouldBe "proxy"
+            reply.transfer shouldBe true
+            listOf(
+                command().copy(origin = "proxy"),
+                command().copy(action = PilloryAction.TARGET, origin = "proxy"),
+                request.copy(destination = "parkour"),
+                request.copy(playerId = null),
+                request.copy(actor = "Moderator"),
+                request.copy(origin = "spawn", destination = "proxy"),
+                request.copy(args = listOf("release", "Someone")),
+                reply.copy(origin = "parkour"),
+            ).forEach { invalid -> shouldThrow<IllegalArgumentException> { codec.encode(invalid) } }
+        }
+    }
+
     "only a fresh correctly addressed request reaches Main once and close cancels queued deliveries" {
         val scheduler = TestTaskScheduler()
         val redis = InMemoryRedis(ServerIdentity { "spawn" })

@@ -77,6 +77,8 @@ internal data class HelpCenterStaffGuide(
             StaffLine(PilloryCommand.PERMISSION, "/pillory Ник", "Выбрать в меню причину, срок и тип наказания."),
             StaffLine(PilloryCommand.PERMISSION, "Команды на спавне, Выживании и Паркуре", "Срок — 1–60 минут, без числа — 5."),
             StaffLine(PilloryCommand.PERMISSION, "Игрок должен быть в сети.", "Команда перенесёт его на спавн."),
+            StaffLine(PilloryCommand.PERMISSION, "Выбор ника по Tab", "Видны игроки со всех трёх серверов."),
+            StaffLine(PilloryCommand.PERMISSION, "Пока идёт срок", "Сменить сервер нельзя. Выход ставит срок на паузу."),
             StaffLine(PilloryCommand.PERMISSION, "Причина обязательна, до 64 знаков.", "Она видна всем над головой игрока."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory stocks Ник 5 Флуд", "Заковать в колодки."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory cage Ник 5 Обман на торгах", "Посадить в позорную клетку."),

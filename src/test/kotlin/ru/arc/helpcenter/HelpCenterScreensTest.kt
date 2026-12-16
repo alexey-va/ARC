@@ -943,6 +943,8 @@ class HelpCenterScreensTest {
                 body() shouldContain "По умолчанию выключен. Для анонса добавь --announce."
                 body() shouldContain "Игрок должен быть в сети."
                 body() shouldContain "Команда перенесёт его на спавн."
+                body() shouldContain "Выбор ника по Tab"
+                body() shouldContain "Сменить сервер нельзя."
                 body() shouldContain "1–60 минут, без числа — 5"
                 body() shouldContain "Причина обязательна, до 64 знаков"
                 body() shouldContain "видна всем над головой игрока"

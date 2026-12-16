@@ -20,6 +20,7 @@ import ru.arc.redis.safety.JsonResourceBounds
 import java.util.UUID
 
 private val ACTIVE_RETRY_TICKS = longArrayOf(200L, 600L, 1_200L)
+private val TRANSFER_RETRY_TICKS = longArrayOf(40L, 80L, 120L)
 
 internal enum class PilloryAction { TARGET, EXECUTE, ACTIVE }
 
@@ -71,7 +72,13 @@ internal object PilloryWire {
     )
 
     private fun validate(packet: PilloryPacket) = with(packet) {
-        require(PilloryModule.supported(origin) && PilloryModule.supported(destination) && origin != destination)
+        // Velocity may only ask Spawn for the current status of one UUID.
+        val proxyCheck = action == PilloryAction.ACTIVE && if (replyTo == null) {
+            origin == "proxy" && destination == "spawn"
+        } else {
+            origin == "spawn" && destination == "proxy"
+        }
+        require(proxyCheck || (PilloryModule.supported(origin) && PilloryModule.supported(destination) && origin != destination))
         require(createdAt > 0 && UUID.fromString(id).toString() == id)
         if (replyTo != null) require(UUID.fromString(replyTo).toString() == replyTo && replyTo != id)
         else require(available && !transfer && message.isEmpty())
@@ -105,7 +112,7 @@ internal class PilloryNetwork(
     private val tasks = LifecycleTaskScope(scheduler)
     private val channel = RedisRequestReplyChannel(
         redis = redis, channel = PilloryWire.CHANNEL, codec = PilloryWire.codec,
-        originAllowed = { it != backend && PilloryModule.supported(it) },
+        originAllowed = { it != backend && (PilloryModule.supported(it) || backend == "spawn" && it == "proxy") },
         embeddedOrigin = PilloryPacket::origin,
         requestId = PilloryPacket::id, replyTo = PilloryPacket::replyTo,
         replyAllowed = { request, reply, origin -> request.matches(reply, origin) && fresh(request) },
@@ -133,6 +140,12 @@ internal class PilloryNetwork(
 
     fun retryActive(attempt: Int, recheck: () -> Unit) {
         val delay = ACTIVE_RETRY_TICKS.getOrNull(attempt) ?: return
+        tasks.runLater(delay, recheck)
+    }
+
+    // A transfer reservation only lives for 20 seconds. Never replay the original command.
+    fun retryTransfer(attempt: Int, recheck: () -> Unit) {
+        val delay = TRANSFER_RETRY_TICKS.getOrNull(attempt) ?: return
         tasks.runLater(delay, recheck)
     }
 
