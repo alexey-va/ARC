@@ -1,10 +1,14 @@
 package ru.arc.helpcenter
 
+import org.bukkit.Bukkit
 import org.bukkit.entity.Player
+import ru.arc.ARC
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
 import ru.arc.hooks.luckperms.LuckPermsHook
+import ru.arc.pillory.PilloryCommand
+import ru.arc.pillory.PilloryModule
 
 /** Authored examples are text only. One permission check feeds both the page and its search terms. */
 internal data class StaffLine(val permission: String, val example: String, val hint: String)
@@ -25,6 +29,7 @@ internal data class HelpCenterStaffGuide(
     val id = "role_$group"
 
     fun visibleSections(player: Player, permissions: LuckPermsHook): List<StaffSection> = sections.mapNotNull { section ->
+        if (section == pillory) return@mapNotNull section.takeIf { canUsePillory(player) }
         val lines = section.lines.filter { line ->
             fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
@@ -62,6 +67,24 @@ internal data class HelpCenterStaffGuide(
             StaffLine("litebans.unmute", "/unmute Ник", "Вернуть голос в чате."),
             StaffLine("litebans.unban", "/unban Ник", "Снова разрешить вход."),
         ))
+        private fun canUsePillory(player: Player) =
+            PilloryModule.supported(ARC.serverName) && Bukkit.getPluginCommand("pillory")?.let { command ->
+                command.plugin.isEnabled && command.executor === PilloryCommand &&
+                    command.permission == PilloryCommand.PERMISSION && command.testPermissionSilent(player)
+            } == true
+
+        private val pillory = StaffSection("Колодки и клетки на спавне", listOf(
+            StaffLine(PilloryCommand.PERMISSION, "Команды на спавне, Выживании и Паркуре", "Срок — 1–60 минут, без числа — 5."),
+            StaffLine(PilloryCommand.PERMISSION, "Игрок должен быть в сети.", "Команда перенесёт его на спавн."),
+            StaffLine(PilloryCommand.PERMISSION, "Причина обязательна, до 64 знаков.", "Она видна всем над головой игрока."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory stocks Ник 5 Флуд", "Заковать в колодки."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory cage Ник 5 Обман на торгах", "Посадить в позорную клетку."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory hanging Ник 5 Флуд", "Посадить в подвесную клетку."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory release Ник", "Освободить досрочно, даже если игрок вышел."),
+            StaffLine(PilloryCommand.PERMISSION, "/pillory list", "Узнать, кто наказан и сколько времени осталось."),
+            StaffLine(PilloryCommand.PERMISSION, "ЛКМ по кучке", "Любой зритель берёт один тухлый помидор или порцию навоза."),
+            StaffLine(PilloryCommand.PERMISSION, "ЛКМ по наказанному", "Бросить предмет без урона."),
+        ))
         private val history = StaffSection("Сначала разберись, что случилось", listOf(
             StaffLine("litebans.history", "/history Ник", "Посмотреть историю наказаний игрока."),
             StaffLine("litebans.warnings", "/warnings Ник", "Проверить предупреждения."),
@@ -95,7 +118,7 @@ internal data class HelpCenterStaffGuide(
             StaffLine("arcbuild.display", "/builder display", "Двигай и поворачивай свой декор. ПКМ применяет, ЛКМ отменяет."),
             StaffLine("arcbuild.display", "/builder display text Привет", "Создать надпись. Для блоков и предметов есть block и item."),
         ), "spawn")
-        private val moderation = listOf(history, penalties, network)
+        private val moderation = listOf(history, penalties, pillory, network)
 
         val all = listOf(
             HelpCenterStaffGuide("admin", "Я Админ",

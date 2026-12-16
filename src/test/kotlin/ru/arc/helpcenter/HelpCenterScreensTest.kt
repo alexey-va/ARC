@@ -27,6 +27,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Material
+import org.bukkit.command.PluginCommand
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import org.mockbukkit.mockbukkit.entity.PlayerMock
+import ru.arc.ARC
 import ru.arc.config.ConfigManager
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackDisplays
@@ -44,6 +46,7 @@ import ru.arc.backpacks.BackpackTier
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.backpacks.BackpacksRuntime
 import ru.arc.hooks.luckperms.LuckPermsHook
+import ru.arc.pillory.PilloryCommand
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.sidebar.SidebarSection
 import ru.arc.tablist.TablistCapacity
@@ -202,6 +205,22 @@ class HelpCenterScreensTest {
     private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
     private fun body() = screen.body.joinToString("\n") { plain(it.text) }
 
+    private fun withPilloryCommand(block: (PluginCommand) -> Unit) {
+        val arc = paper.createSimplePlugin("ARC")
+        val command = PluginCommand::class.java.getDeclaredConstructor(String::class.java, Plugin::class.java)
+            .apply { isAccessible = true }.newInstance("pillory", arc)
+        command.permission = PilloryCommand.PERMISSION
+        command.setExecutor(PilloryCommand)
+        paper.server.commandMap.register("arc", command)
+        val previous = ARC.serverName
+        try {
+            ARC.serverName = "spawn"
+            block(command)
+        } finally {
+            ARC.serverName = previous
+        }
+    }
+
     @Test
     fun `decorated actual screens retain actions and export native preview content`() {
         controller.close()
@@ -291,14 +310,16 @@ class HelpCenterScreensTest {
         every { staff.hasPermissionAt(player, any(), any(), any()) } returns true
         val grants = player.addAttachment(plugin)
         grants.setPermission("arcgiveaways.use", true)
-        for (role in HelpCenterStaffGuide.all) {
-            every { staff.activeGroups(player) } returns setOf(role.group)
-            role.sections.flatMap { it.lines }.forEach { grants.setPermission(it.permission, true) }
-            open(HelpCenterPage.ROOT)
-            if (role.group == "builder") screens["root-staff"] = screen
-            click(role.id)
-            screens[role.id] = screen
-            screen.id shouldBe "help.role.${role.group}"
+        withPilloryCommand {
+            for (role in HelpCenterStaffGuide.all) {
+                every { staff.activeGroups(player) } returns setOf(role.group)
+                role.sections.flatMap { it.lines }.forEach { grants.setPermission(it.permission, true) }
+                open(HelpCenterPage.ROOT)
+                if (role.group == "builder") screens["root-staff"] = screen
+                click(role.id)
+                screens[role.id] = screen
+                screen.id shouldBe "help.role.${role.group}"
+            }
         }
         player.removeAttachment(grants)
         permissions = null
@@ -889,6 +910,71 @@ class HelpCenterScreensTest {
         screen.buttons.none { it.id.value == "role_builder" } shouldBe true
         executed shouldBe emptyList()
         dialogCloses shouldBe 0
+    }
+
+    @Test
+    fun `pillory help follows the network command and staff access in role and search`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("PilloryGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        val groups = mutableSetOf("admin", "moderator")
+        every { hook.activeGroups(player) } returns groups
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns true
+        val node = "arc.origin.pillory.admin"
+        val grant = player.addAttachment(plugin, node, true)
+        fun checkHidden() {
+            click("search", "pillory")
+            screen.buttons.none { it.id.value.startsWith("result_role_") } shouldBe true
+        }
+        withPilloryCommand { command ->
+            for (server in listOf("spawn", "survival", "parkour")) {
+                ARC.serverName = server
+                open(HelpCenterPage.ROOT)
+                click("role_admin")
+                body() shouldContain "/pillory stocks Ник 5 Флуд"
+                body() shouldContain "/pillory cage Ник 5 Обман на торгах"
+                body() shouldContain "/pillory hanging Ник 5 Флуд"
+                body() shouldContain "Игрок должен быть в сети."
+                body() shouldContain "Команда перенесёт его на спавн."
+                body() shouldContain "1–60 минут, без числа — 5"
+                body() shouldContain "Причина обязательна, до 64 знаков"
+                body() shouldContain "видна всем над головой игрока"
+                click("back")
+                click("search")
+                click("search", "/pillory hanging")
+                click("result_role_moderator")
+                body() shouldContain "Посадить в подвесную клетку."
+                body() shouldContain "/pillory release Ник"
+                body() shouldContain "даже если игрок вышел"
+                body() shouldContain "/pillory list"
+                body() shouldContain "ЛКМ по кучке"
+                body() shouldContain "один тухлый помидор или порцию навоза"
+                body() shouldContain "ЛКМ по наказанному"
+                body() shouldContain "Бросить предмет без урона."
+                screen.buttons shouldBe emptyList()
+                click("back")
+            }
+            grant.setPermission(node, false)
+            click("result_role_admin")
+            body().contains("/pillory") shouldBe false
+            click("back")
+            checkHidden()
+            grant.setPermission(node, true)
+            ARC.serverName = "slimefun"
+            checkHidden()
+            ARC.serverName = "spawn"
+            groups.clear()
+            checkHidden()
+            groups += "moderator"
+            command.setExecutor(null)
+            checkHidden()
+            command.setExecutor(PilloryCommand)
+            paper.server.pluginManager.disablePlugin(command.plugin)
+            checkHidden()
+            executed shouldBe emptyList()
+        }
     }
 
     @Test

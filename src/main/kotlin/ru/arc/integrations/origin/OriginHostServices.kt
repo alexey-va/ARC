@@ -16,6 +16,7 @@ import ru.arc.PortalVisualStyle
 import ru.arc.core.modules.RedisModule
 import ru.arc.origin.api.ArcOriginChunkLeases
 import ru.arc.origin.api.ArcOriginConfiguration
+import ru.arc.origin.api.ArcOriginPilloryAudience
 import ru.arc.origin.api.ArcOriginPortalVisuals
 import ru.arc.paper.chunk.PaperChunkKey
 import ru.arc.paper.chunk.PaperChunkTicketAcquireResult
@@ -74,6 +75,7 @@ object OriginHostServices {
             }
         })
         register(ArcOriginPortalVisuals::class.java, OriginPortalVisualProvider())
+        register(ArcOriginPilloryAudience::class.java, OriginPilloryAudience())
         register(ArcOriginNpcHolograms::class.java, OriginNpcHolograms())
         register(ArcOriginEconomy::class.java, object : ArcOriginEconomy {
             override fun isAvailable() = EconomyModule.getEconomy() != null

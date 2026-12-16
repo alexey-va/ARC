@@ -55,6 +55,8 @@ import ru.arc.core.modules.ConfigModule
 import ru.arc.metrics.MetricsModule
 import ru.arc.metrics.SharedServiceMetrics
 import ru.arc.parkour.ArcParkourModule
+import ru.arc.pillory.PilloryCommand
+import ru.arc.pillory.PilloryModule
 import ru.arc.core.modules.CooldownModule
 import ru.arc.core.modules.EconomyModule
 import ru.arc.enchanting.EnchantingModule
@@ -683,6 +685,7 @@ open class ARC : JavaPlugin() {
             HelpCenterModule,
             ru.arc.homemarkers.HomeMarkersModule,
             ru.arc.graves.GravesModule,
+            PilloryModule,
             DialogDemoModule,
             CommandHideModule,
             OnboardingModule,
@@ -728,6 +731,11 @@ open class ARC : JavaPlugin() {
         }
         unregisterOwnedPluginCommand("skyblock")
         registerCommand("x", XCommand, XCommand)
+        if (PilloryModule.supported(serverName)) {
+            registerCommand("pillory", PilloryCommand, PilloryCommand)
+        } else {
+            unregisterOwnedPluginCommand("pillory")
+        }
         ChatModeAliasCommand.register(this)
         registerCommand("menu", MainMenuCommand, null)
         registerCommand("arc-reward-issue", CaseRewardIssueCommand(), null)

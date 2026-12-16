@@ -19,6 +19,7 @@ DOMAINS = {
     )),
     "ArcOrigin": ("origin", "ArcOriginPlugin", "ArcOriginCommands", (
         "modules/origin-spawn.yml", "modules/origin-dining.yml", "modules/origin-scenes.yml",
+        "modules/origin-pillory.yml",
         "modules/origin-furniture-workshop.yml", "modules/origin-workshop-game.yml",
         "modules/origin-workshop-tables.yml", "modules/origin-mount-yard.yml", "modules/origin-mount-care.yml",
         "origin-workshop-reward-pool.json",
@@ -46,8 +47,12 @@ def verify(
         host_descriptor,
         arc_core_descriptor,
     )
-    if f"{api}{service}.class" not in host:
-        errors.append(f"ARC must own {api}{service}.class")
+    contracts = [service]
+    if name == "ArcOrigin":
+        contracts.extend(("ArcOriginPillory", "ArcOriginPillory$Result", "ArcOriginPilloryAudience"))
+    for contract in contracts:
+        if f"{api}{contract}.class" not in host:
+            errors.append(f"ARC must own {api}{contract}.class")
     if any(p.startswith(package) and not p.startswith(api) and p.endswith(".class") for p in host):
         errors.append(f"ARC still contains {domain} implementation")
     if class_entries(arc_core, package):

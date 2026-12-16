@@ -76,7 +76,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.613"
+version = "1.4.614"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion = "2.7.96"
@@ -190,7 +190,7 @@ dependencies {
     implementation(project(":arc-staff-spells-api"))
     implementation(project(":arc-dungeons-api"))
     implementation("ru.ruscrafting.arc:arc-mounts-api:0.1.1")
-    implementation("ru.ruscrafting.arc:arc-origin-api:0.1.2")
+    implementation("ru.ruscrafting.arc:arc-origin-api:0.1.3")
     implementation("ru.ruscrafting.arc:arc-contracts-api:0.1.1")
 
     // snakeyaml-engine comes transitively from arc-core
@@ -646,7 +646,7 @@ val prepareE2ePaper = e2ePaperPin?.let { (name, sha256) ->
 val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.13",
-    "ArcOrigin" to "0.1.38",
+    "ArcOrigin" to "0.1.98",
     "ArcContracts" to "0.1.12",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",

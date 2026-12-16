@@ -44,6 +44,13 @@ class ArtifactOwnershipTest(unittest.TestCase):
                 host = {"ru/arc/ARC.class", api, "ru/arc/paper/api/ArcSidebarService.class"}
                 child = {f"ru/arc/{domain}/{entry}.class", *resources}
                 descriptor = f"name: {name}\ndepend: [ARC]"
+                if name == "ArcOrigin":
+                    contracts = {f"ru/arc/origin/api/ArcOriginPillory{suffix}.class"
+                                 for suffix in ("", "$Result", "Audience")}
+                    host.update(contracts)
+                    for contract in contracts:
+                        self.assertIn(f"ARC must own {contract}", verify(host - {contract}, ARC_CORE_ENTRIES,
+                                      child, ARC_DESCRIPTOR, ARC_CORE_DESCRIPTOR, descriptor, name))
                 self.assertEqual([], verify(host, ARC_CORE_ENTRIES, child, ARC_DESCRIPTOR, ARC_CORE_DESCRIPTOR, descriptor, name))
                 self.assertEqual(
                     [],

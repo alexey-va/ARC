@@ -59,6 +59,10 @@ softdepend:
   - CoreProtect
   - voicechat
 commands:
+  pillory:
+    description: Manage sentences at the Spawn pillory
+    permission: arc.origin.pillory.admin
+    usage: /pillory <stocks|cage|hanging> <player> [minutes] <reason> | list | release <player>
   graves:
     description: Open your graves across the network
     usage: /graves
@@ -106,6 +110,9 @@ commands:
     description: Materialize one exact physical ARC case reward
     usage: /arc-reward-issue <player> <case> <entry>
 permissions:
+  arc.origin.pillory.admin:
+    description: Assign, list and release sentences at the Spawn pillory
+    default: op
   arc.radio.control:
     description: Start and stop ArcRadio broadcasts and list the local music catalog
     default: op
