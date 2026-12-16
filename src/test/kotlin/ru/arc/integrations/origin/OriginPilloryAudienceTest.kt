@@ -67,7 +67,7 @@ class OriginPilloryAudienceTest {
         val body = "Приходи закидать его тухлыми помидорами!"
         val footer = "На спавн — /spawn"
         val indent = "󰼅󰼄󰼃󰼂󰼁"
-        assertEquals("\n$indent$title\n$indent$body\n󰼁\uE532󰼃󰼁$footer\n", TextUtils.plain(component))
+        assertEquals("\n$indent$title\n$indent$body\n󰼁\uE539󰼃󰼁$footer\n", TextUtils.plain(component))
         val links = component.iterable(ComponentIteratorType.DEPTH_FIRST).filter { it.clickEvent() != null }
         assertEquals(listOf(title, body, footer), links.map { TextUtils.plain(it) })
         links.forEach {

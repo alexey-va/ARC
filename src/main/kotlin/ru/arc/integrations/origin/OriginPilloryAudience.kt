@@ -28,15 +28,15 @@ internal class OriginPilloryAudience(
     }
 
     private fun invitation(name: String): String {
-        // Match modules/announce.yml: a 25 px bell anchored on row three, text at x = 31.
+        // Match modules/announce.yml: a 25 px tomato anchored on row three, text at x = 31.
         fun gap(pixels: Int) = TextUtils.plain(DialogTextLayout.spacing.padding(pixels))
         fun link(text: String) =
             """<click:run_command:"/spawn"><hover:show_text:"Нажми, чтобы попасть на спавн.">$text</hover></click>"""
         val indent = gap(31)
-        val bell = "${gap(1)}<white>\uE532</white>${gap(5)}"
+        val tomato = "${gap(1)}<white>\uE539</white>${gap(5)}"
         return "<newline>$indent" + link("<#F28E85>На спавне наказан $name!</#F28E85>") +
             "<newline>$indent" + link("<#E8DFD2>Приходи закидать его тухлыми помидорами!</#E8DFD2>") +
-            "<newline>$bell" + link("<#E8DFD2>На спавн — </#E8DFD2><#FFB2A8>/spawn</#FFB2A8>") +
+            "<newline>$tomato" + link("<#E8DFD2>На спавн — </#E8DFD2><#FFB2A8>/spawn</#FFB2A8>") +
             "<newline>"
     }
 }
