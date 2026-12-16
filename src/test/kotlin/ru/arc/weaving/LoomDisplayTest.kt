@@ -5,8 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Color
 import org.bukkit.DyeColor
 import org.bukkit.Location
 import org.bukkit.Material
@@ -15,8 +14,8 @@ import org.bukkit.block.data.BlockData
 import org.bukkit.entity.Display
 import org.joml.Vector3f
 import ru.arc.paper.display.PacketBlockDisplay
-import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.scene.SceneAudience
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -177,23 +176,50 @@ class LoomDisplayTest : FunSpec({
         }
     }
 
-    test("the body is shared, only the worker sees the sight and moving parts keep their handles") {
+    test("only the personal contact glows, even when the same geometry is reused across audiences") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val at = Location(paper.addSimpleWorld("studio"), 49.5, 72.0, 32.5)
+            val displays = mockk<PaperPacketDisplays>(relaxed = true)
+            val blocks = mutableMapOf<Material, PacketBlockDisplay>()
+            every { displays.spawnBlock(any(), any()) } answers {
+                val handle = mockk<PacketBlockDisplay>(relaxed = true)
+                every { handle.isValid } returns true
+                blocks[secondArg<BlockData>().material] = handle
+                handle
+            }
+            val part = ExhibitFrame().apply { ClayMark(.1, 1.6, .35).draw(this) }
+            val worker = UUID.randomUUID()
+            ExhibitRenderer(displays, mutableMapOf(), at, BlockFace.NORTH, 6f, 4f).use { renderer ->
+                renderer.render(part, SceneAudience.Private(worker))
+                val gold = blocks.getValue(Material.GOLD_BLOCK)
+                verify(exactly = 1) {
+                    gold.isGlowing = true
+                    gold.glowColorOverride = Color.fromRGB(0xFFDC79)
+                    gold.isVisibleByDefault = false
+                    gold.showTo(worker)
+                }
+                blocks.values.filter { it !== gold }.forEach { handle ->
+                    verify(exactly = 0) { handle.isGlowing = true }
+                }
+                renderer.render(part, SceneAudience.Public())
+                verify(exactly = 1) { gold.isGlowing = false; gold.glowColorOverride = null }
+                renderer.render(ExhibitFrame(), SceneAudience.Private(worker))
+                verify(exactly = 1) { gold.remove() }
+            }
+        }
+    }
+
+    test("every machine shows one gold outline at the worker's next contact before aiming and none during motion") {
         MockBukkitTestRuntime.open().use { paper ->
             val base = paper.addSimpleWorld("looms").getBlockAt(15, 64, 15)
             val owner = mockk<PaperPacketDisplays>(relaxed = true)
             val spawned = mutableListOf<Pair<Material, PacketBlockDisplay>>()
+            val positions = mutableListOf<Location>()
             every { owner.spawnBlock(any(), any()) } answers {
                 val handle = mockk<PacketBlockDisplay>(relaxed = true)
                 every { handle.isValid } returns true
                 spawned += secondArg<BlockData>().material to handle
-                handle
-            }
-            val cues = mutableListOf<Triple<Location, String, PacketTextDisplay>>()
-            every { owner.spawnText(any(), any()) } answers {
-                val handle = mockk<PacketTextDisplay>(relaxed = true)
-                every { handle.isValid } returns true
-                val label = PlainTextComponentSerializer.plainText().serialize(secondArg<Component>())
-                cues += Triple(firstArg<Location>(), label, handle)
+                positions += firstArg<Location>()
                 handle
             }
             every { owner.closeAsync() } returns CompletableFuture.completedFuture(null)
@@ -207,48 +233,44 @@ class LoomDisplayTest : FunSpec({
             verify(exactly = 1) { post.isVisibleByDefault = true }
             scene.update(base, DyeColor.CYAN, WorkshopPose())
             val game = WorkshopMotion(LoomType.HOME, 0)
+            fun contact(motion: WorkshopMotion, face: BlockFace): PacketBlockDisplay {
+                val count = spawned.size
+                repeat(3) { scene.focus(base, worker, motion) }
+                spawned.size shouldBe count + 1
+                positions.last() shouldBe checkNotNull(motion.target).center(base, face)
+                val (material, handle) = spawned.last()
+                material shouldBe Material.GOLD_BLOCK
+                verify(exactly = 1) {
+                    handle.isVisibleByDefault = false
+                    handle.showTo(worker)
+                    handle.isGlowing = true
+                    handle.glowColorOverride = Color.fromRGB(0xFFDC79)
+                    handle.billboard = Display.Billboard.CENTER
+                }
+                verify(exactly = 0) { handle.isVisibleByDefault = true }
+                return handle
+            }
+            val first = contact(game, BlockFace.SOUTH)
             val peak = spawned.size
-            repeat(3) { scene.focus(base, worker, game, tooFar = false) }
-            val at = checkNotNull(game.target).center(base, BlockFace.SOUTH)
-            cues.map { it.first } shouldBe listOf(at, at)
-            cues.map { it.second.trim() } shouldBe listOf("◎", "1/10  ·  ПКМ\n Пусти челнок вправо")
-            scene.focus(base, worker, game, tooFar = true)
-            cues.size shouldBe 2
-            verify { cues.last().third.text(match {
-                "Подойди ближе" in PlainTextComponentSerializer.plainText().serialize(it)
-            }) }
             scene.update(base, DyeColor.CYAN, WorkshopPose(shuttle = .5))
             scene.update(base, DyeColor.CYAN, WorkshopPose(shuttle = 1.0))
             spawned.size shouldBe peak
             verify(exactly = 0) { post.remove() }
             game.touch(checkNotNull(game.target), 0)
-            scene.focus(base, worker, game, tooFar = false)
-            cues.forEach { (_, _, handle) -> verify(exactly = 1) { handle.remove() } }
+            scene.focus(base, worker, game)
+            verify(exactly = 1) { first.remove() }
             game.tick(12)
-            scene.focus(base, worker, game, tooFar = false)
-            cues.last().second.trim() shouldBe "2/10  ·  ПКМ\n Прибей нить планкой по центру"
+            contact(game, BlockFace.SOUTH)
             scene.clearFocus(base)
             scene.update(base, null, WorkshopPose())
-            for (face in listOf(BlockFace.EAST, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST)) {
-                scene.show(base, face, LoomType.ASSEMBLY)
-                val chair = WorkshopMotion(LoomType.ASSEMBLY, 0, assemblyId = "furnituresplus:red_wooden_chair")
-                scene.focus(base, worker, chair, tooFar = false)
-                val center = checkNotNull(chair.target).center(base, face)
-                cues.takeLast(2).map { it.first } shouldBe listOf(center, center)
-                cues.last().second.trim() shouldBe "1/5  ·  ПКМ\n Установи левые ножки"
+            val faces = listOf(BlockFace.EAST, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST)
+            for (type in LoomType.entries) for (face in if (type == LoomType.ASSEMBLY) faces else listOf(BlockFace.SOUTH)) {
+                scene.show(base, face, type)
+                contact(WorkshopMotion(type, 0, assemblyId = "furnituresplus:red_wooden_chair"), face)
             }
             verify(exactly = 1) { post.remove() }
             repeat(2) { scene.remove(base) }
-            cues.forEach { (_, _, handle) ->
-                verify(exactly = 1) {
-                    handle.isVisibleByDefault = false
-                    handle.showTo(worker)
-                    handle.isSeeThrough = true
-                    handle.billboard = Display.Billboard.CENTER
-                    handle.remove()
-                }
-                verify(exactly = 0) { handle.isVisibleByDefault = true }
-            }
+            verify(exactly = 0) { owner.spawnText(any(), any()); post.isGlowing = true }
             spawned.forEach { (_, handle) -> verify(exactly = 1) { handle.remove() } }
             repeat(2) { scene.close() }
             verify(exactly = 1) { owner.closeAsync() }

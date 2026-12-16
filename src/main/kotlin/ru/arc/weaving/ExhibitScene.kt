@@ -94,14 +94,17 @@ internal class ExhibitRenderer(
 
     fun render(frame: ExhibitFrame, audience: SceneAudience) {
         val parts = ArrayList<ScenePart<String>>(frame.boxes.size + frame.items.size + frame.labels.size)
+        val focus = frame.focus.takeIf { audience is SceneAudience.Private }
         for (box in frame.boxes) {
             val old = cache[box.key]
-            if (old?.geometry == box) {
+            val highlighted = box.key == focus
+            if (old?.geometry == box && old.part.style.glowing == highlighted) {
                 parts.add(old.part)
                 continue
             }
             val block = blocks.getOrPut(box.material) { box.material.createBlockData() }
-            val part = ScenePart.Block(box.key, ScenePose(origin, box.transform(facing)), style(box), block)
+            val appearance = if (highlighted) style(box).copy(glowing = true, glowColor = workshopGold) else style(box)
+            val part = ScenePart.Block(box.key, ScenePose(origin, box.transform(facing)), appearance, block)
             cache[box.key] = Cached(box, part)
             parts.add(part)
         }

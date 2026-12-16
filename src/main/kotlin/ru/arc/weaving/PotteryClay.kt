@@ -26,6 +26,7 @@ internal data class ClayMark(val x: Double, val y: Double, val z: Double) {
         diamond("touch-shadow", BLACK_TERRACOTTA, .184, -.026)
         diamond("touch-gold", GOLD_BLOCK, .151, -.012)
         diamond("touch-light", OCHRE_FROGLIGHT, .077, .0)
+        f.focus = "touch-gold"
     }
 }
 

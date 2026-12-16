@@ -104,7 +104,7 @@ internal object WorkshopDialogs {
                 LoomPattern.Exchange.Missing -> add(text("Когда соберёшь материалы, нажми ПКМ по основанию.", mint))
                 is LoomPattern.Exchange.Ready -> {
                     add(text(type.instruction))
-                    add(text("Нажимай ").append(text("ПКМ", mint)).append(text(" по подсвеченным деталям.")))
+                    add(text("Нажимай ").append(text("ЛКМ или ПКМ", mint)).append(text(" по золотой метке.")))
                     if (!creative) add(text("Материалы спишутся, когда изделие будет готово.", mint))
                 }
             }

@@ -111,6 +111,7 @@ class WorkshopDialogsTest : FunSpec({
                 fun preview(stock: Array<ItemStack?>, result: ItemStack?) =
                     WorkshopDialogs.recipe(type, pattern, stock, result, creative = true) {}
                 val ready = preview(empty, output)
+                ready.visible().contains("ЛКМ или ПКМ по золотой метке") shouldBe true
                 ready.visible().contains("Материалы не нужны") shouldBe true
                 ready.visible().contains("Ур. ") shouldBe false
                 ready.visible().contains("Не хватает") shouldBe false

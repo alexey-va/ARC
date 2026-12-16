@@ -27,6 +27,12 @@ import org.bukkit.util.Vector
 import ru.arc.paper.display.PacketDisplayCaptureParticipant
 import ru.arc.paper.display.PacketDisplayViewer
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.scene.PaperSpatialControls
+import ru.arc.paper.scene.PaperSpatialSpace
+import ru.arc.paper.scene.SceneAudience
+import ru.arc.paper.scene.SpatialControlController
+import ru.arc.paper.scene.SpatialControlFrame
+import ru.arc.paper.scene.SpatialSceneKey
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -34,7 +40,7 @@ import java.util.function.Consumer
 import java.util.function.Predicate
 
 class WorkshopControlsTest : FunSpec({
-    test("only the owner's uncancelled main-hand right click can consume a highlighted part, even while sneaking") {
+    test("off-hand, visitor, spectator and cancelled clicks on either button cannot consume a part") {
         withWorkshop {
             repeat(3) { show() }
             val part = spawned.single()
@@ -44,19 +50,112 @@ class WorkshopControlsTest : FunSpec({
             click(part, guest)
             click(part, hand = EquipmentSlot.OFF_HAND)
             paper.callEvent(PlayerInteractEntityEvent(owner, part).apply { isCancelled = true })
-            paper.callEvent(PrePlayerAttackEntityEvent(owner, part, true))
+            paper.callEvent(PrePlayerAttackEntityEvent(owner, part, true).apply { isCancelled = true })
+            paper.callEvent(PrePlayerAttackEntityEvent(guest, part, false))
             every { owner.gameMode } returns GameMode.SPECTATOR
             click(part)
+            paper.callEvent(PrePlayerAttackEntityEvent(owner, part, false))
             accepted.size shouldBe 0
 
             every { owner.gameMode } returns GameMode.CREATIVE
             every { owner.isSneaking } returns true
+            paper.callEvent(PrePlayerAttackEntityEvent(owner, part, false))
+            accepted.size shouldBe 0
+            verify(exactly = 0) { part.remove() }
             paper.callEvent(PlayerInteractAtEntityEvent(owner, part, Vector(), EquipmentSlot.HAND))
             click(part)
             show()
             accepted shouldBe listOf(target)
             spawned.size shouldBe 1
             verify(exactly = 1) { part.remove() }
+        }
+    }
+
+    test("both clicks on all seven machines share the same target, visibility and single-use guard in either mode") {
+        withWorkshop {
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                every { owner.gameMode } returns mode
+                for (type in LoomType.entries) for (left in listOf(false, true)) {
+                    val point = checkNotNull(WorkshopMotion(type, 0).target)
+                    show(point = point)
+                    val part = spawned.last()
+                    val before = accepted.size
+                    fun hit() = paper.callEvent(PrePlayerAttackEntityEvent(owner, part, false))
+                    eye = point.center(base, BlockFace.SOUTH).add(0.0, 0.0, 4.0).setDirection(Vector(0, 0, -1))
+                    hit()
+                    click(part)
+                    eye.z -= 2.0
+                    wall = mockk()
+                    hit()
+                    click(part)
+                    wall = null
+                    accepted.size shouldBe before
+                    if (left) hit() else click(part)
+                    accepted.size shouldBe before + 1
+                    accepted.last() shouldBe point
+                    // The client may deliver a second packet for the same gesture.
+                    click(part)
+                    hit()
+                    accepted.size shouldBe before + 1
+                    controls.hide(base)
+                }
+            }
+        }
+    }
+
+    test("alternating hits and uses on the shared wheel resolve just the potter's current mark once per stroke") {
+        withWorkshop {
+            val at = Location(world, 8.5, 100.0, 8.5)
+            val key = SpatialSceneKey("origin:pottery")
+            val markKey = SpatialSceneKey("pottery:mark:${owner.uniqueId}")
+            val carrier = potteryWheelFrame(at)
+            val wheel = PotterySession(PotteryStudio.STARTER, 0)
+            val audience = SceneAudience.Private(owner.uniqueId)
+            val face = BlockFace.SOUTH
+            var tick = 6L
+            var activations = 0
+            var mark: SpatialControlFrame<Location, Int>? = null
+            lateinit var inputs: PaperSpatialControls<Location, Int>
+            val controller = object : SpatialControlController<Location, Int>() {
+                override fun current(player: Player, scene: SpatialSceneKey) = when (scene) {
+                    key -> carrier
+                    markKey -> mark
+                    else -> null
+                }
+
+                override fun activate(player: Player, scene: SpatialSceneKey, context: Location, action: Int) {
+                    activations++
+                    wheel.press(inputs.target(markKey, player) != null, tick)
+                }
+            }
+            every { world.rayTraceBlocks(any(), any(), any(), any(), any(), any()) } returns null
+            inputs = PaperSpatialControls(plugin, displays, controller, PaperSpatialSpace()) { tick * 50_000_000L }
+            inputs.use {
+                inputs.apply(key, carrier)
+                captureViews()
+                val part = spawned.single()
+                fun hit() = inputs.workshopHit(key, PrePlayerAttackEntityEvent(owner, part, false))
+                wheel.click(PotteryButton.START, false, tick)
+                repeat(PotterySession.STROKES) { step ->
+                    tick += 6
+                    val point = wheel.design.drawClay(ExhibitFrame(), step, wheel.angle(tick))
+                    val frame = potteryMark(at, face, point, audience)
+                    mark = frame
+                    inputs.apply(markKey, frame)
+                    eye = at.potteryPoint(face, 0.0, 1.68, 2.4)
+                    eye.direction = frame.controls.single().planes.single().center().toVector().subtract(eye.toVector())
+                    inputs.target(markKey, guest) shouldBe null
+                    inputs.workshopHit(key, PrePlayerAttackEntityEvent(owner, part, true).apply { isCancelled = true })
+                    paper.callEvent(PlayerInteractEntityEvent(owner, part).apply { isCancelled = true })
+                    activations shouldBe step
+                    if (step % 2 == 0) hit() else click(part)
+                    wheel.strokes shouldBe step + 1
+                    hit()
+                    click(part)
+                    activations shouldBe step + 1
+                }
+                wheel.page shouldBe PotterySession.Page.READY
+            }
         }
     }
 
@@ -103,6 +202,7 @@ class WorkshopControlsTest : FunSpec({
             show()
             spawned.size shouldBe 2
             click(old)
+            paper.callEvent(PrePlayerAttackEntityEvent(owner, old, true))
             accepted.size shouldBe 0
             click(spawned.last())
             accepted shouldBe listOf(target)
@@ -216,6 +316,10 @@ private class WorkshopFixture(val paper: MockBukkitTestRuntime) {
 
     fun show(facing: BlockFace = BlockFace.SOUTH, point: WorkshopTarget = target) {
         controls.show(base, owner.uniqueId, facing, point)
+        captureViews()
+    }
+
+    fun captureViews() {
         val viewers = listOf(owner, guest).map { p -> mockk<PacketDisplayViewer> { every { player } returns p } }
         participant.captured.captureSteps(viewers).forEach { }
     }

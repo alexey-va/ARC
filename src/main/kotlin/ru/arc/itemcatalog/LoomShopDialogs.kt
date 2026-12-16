@@ -107,8 +107,8 @@ internal object LoomShopDialogs {
                 .append(Component.text(" откроет книгу. Наведи курсор на изделие.", linen))
                 .appendNewline().append(Component.text("В подсказке видно, какие материалы нужны и сколько не хватает.", linen))
                 .appendNewline().append(Component.text("ЛКМ по изделию", thread))
-                .append(Component.text(" запустит сборку. Затем ", linen)).append(Component.text("ПКМ", thread))
-                .append(Component.text(" по золотой метке ◎.", linen))
+                .append(Component.text(" запустит сборку. Затем ", linen)).append(Component.text("ЛКМ или ПКМ", thread))
+                .append(Component.text(" по золотой метке.", linen))
                 .appendNewline().append(Component.text("Затяни зажим справа.", linen))
             .appendNewline().append(Component.text("Готовая мебель попадёт в инвентарь, а материалы спишутся.", linen))
                 .appendNewline().append(Component.text("Shift + ПКМ", thread))
@@ -116,7 +116,7 @@ internal object LoomShopDialogs {
         }
         return Component.text("ПКМ по основанию даже с пустой рукой", thread)
             .append(Component.text(if (type.isTextile) " → выбери цвет ткани." else " → проверь рецепт.", linen))
-            .appendNewline().append(Component.text("Начни работу, затем нажимай ПКМ по золотой метке ◎.", linen))
+            .appendNewline().append(Component.text("Начни работу, затем нажимай ЛКМ или ПКМ по золотой метке.", linen))
             .appendNewline().append(Component.text(type.instruction, linen))
             .appendNewline().append(Component.text("В выживании сырьё спишется после победы. В креативе оно не нужно.", linen))
     }

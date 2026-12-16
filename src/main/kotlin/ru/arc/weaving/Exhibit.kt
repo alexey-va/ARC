@@ -43,6 +43,8 @@ internal class ExhibitFrame {
     val boxes = ArrayList<LoomDisplayPart>()
     val items = ArrayList<Prop>()
     val labels = ArrayList<Label>()
+    /** One actionable part of a personal scene. Public displays never inherit the outline. */
+    var focus: String? = null
 
     fun box(
         key: String, material: Material, x: Number, y: Number, z: Number, w: Number, h: Number, d: Number,

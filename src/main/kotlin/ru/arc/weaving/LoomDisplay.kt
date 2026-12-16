@@ -29,6 +29,9 @@ import ru.arc.paper.scene.SceneTextStyle
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
+import kotlin.math.PI
+
+internal val workshopGold = Color.fromRGB(0xFFDC79)
 
 /** Main thread only. Core owns viewer range, sent chunks, reconnects and packet retirement. */
 internal class LoomDisplay(
@@ -96,12 +99,21 @@ internal class LoomDisplay(
         machine.render(machine.model.moving(color, pose))
     }
 
-    fun focus(base: Block, owner: UUID, game: WorkshopMotion, tooFar: Boolean) {
+    fun focus(base: Block, owner: UUID, game: WorkshopMotion) {
         val machine = machines[base] ?: return
         val point = game.target ?: return clearFocus(base)
         controls?.show(base, owner, machine.facing, point)
-        machine.cue.apply(workshopGuide(SceneAudience.Private(owner), point.center(base, machine.facing),
-            game.count, game.hint, tooFar))
+        // A camera-facing diamond stays centered even when looking down on a pedal or a peg.
+        // Its outline remains visible when the working part itself surrounds the hit point.
+        val center = point.center(base, machine.facing)
+        val size = minOf(.18f, point.size.toFloat() * .5f)
+        val mark = LoomDisplayPart("contact", Material.GOLD_BLOCK, 0f, 0f, 0f, size, size, .032f,
+            roll = (PI / 4).toFloat())
+        val data = blocks.getOrPut(mark.material) { mark.material.createBlockData() }
+        val part = ScenePart.Block(mark.key, ScenePose(center, mark.transform(BlockFace.SOUTH)),
+            SceneDisplayStyle(billboard = Display.Billboard.CENTER, viewRange = 10f / 64f,
+                brightness = Display.Brightness(15, 15), glowing = true, glowColor = workshopGold), data)
+        machine.cue.apply(SceneFrame(listOf(part), SceneAudience.Private(owner)))
     }
 
     fun clearFocus(base: Block) {
@@ -129,10 +141,9 @@ internal class LoomDisplay(
     }
 }
 
-/** Both billboards originate at the real contact. Offsets in camera space keep the sight
- * centered and the caption above it, including from the side or directly overhead. */
+/** The upholstery designer has distinct left and right actions. Keep its explicit right-click cue. */
 internal fun workshopGuide(
-    audience: SceneAudience.Private, center: Location, count: String, action: String, tooFar: Boolean = false, labelY: Float = .16f,
+    audience: SceneAudience.Private, center: Location, count: String, action: String, labelY: Float = .16f,
 ): SceneFrame<String> {
     val gold = TextColor.color(0xFFCE55)
     val style = SceneDisplayStyle(billboard = Display.Billboard.CENTER, viewRange = 10f / 64f,
@@ -141,7 +152,7 @@ internal fun workshopGuide(
         Transformation(Vector3f(0f, y, 0f), Quaternionf(), Vector3f(scale), Quaternionf()))
     val label = Component.text(count, gold)
         .append(Component.text("  ·  ", TextColor.color(0xACBFC5)))
-        .append(Component.text(if (tooFar) "Подойди ближе" else "ПКМ", TextColor.color(0x97F0CE)))
+        .append(Component.text("ПКМ", TextColor.color(0x97F0CE)))
         .append(Component.newline()).append(Component.text(" $action ", TextColor.color(0xFFFFFF)))
     return SceneFrame(listOf(
         // A 7 px glyph in a 10 px line, centered 5.5 px above the line anchor.

@@ -1,10 +1,16 @@
 package ru.arc.weaving
 
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Vector
 import ru.arc.paper.display.PaperPacketDisplays
@@ -20,6 +26,16 @@ import ru.arc.paper.scene.SpatialReach
 import ru.arc.paper.scene.SpatialSceneKey
 import ru.arc.paper.scene.SpatialSceneScope
 import java.util.UUID
+
+/** Keep the right-click profile: ENTITY_BOTH also accepts cancelled uses. Route a real hit
+ * through the same reach, visibility, current-frame and duplicate checks as a right click. */
+internal fun PaperSpatialControls<*, *>.workshopHit(scene: SpatialSceneKey, event: PrePlayerAttackEntityEvent) {
+    val entity = event.attacked as? Interaction ?: return
+    // Paper starts non-damaging Interaction hits cancelled when willAttack is false.
+    if (event.willAttack() && event.isCancelled || !ownsNative(scene, entity)) return
+    event.isCancelled = true
+    intercept(scene, event.player)
+}
 
 /** Center in model space. Step distinguishes consecutive actions on the very same part. */
 internal data class WorkshopTarget(val x: Double, val y: Double, val z: Double, val size: Double, val step: Int) {
@@ -39,12 +55,14 @@ internal class WorkshopControls(
     plugin: Plugin,
     displays: PaperPacketDisplays,
     private val activate: (Player, Block, WorkshopTarget) -> Unit,
-) : AutoCloseable {
+) : Listener, AutoCloseable {
     private data class Pose(val base: Block, val owner: UUID, val facing: BlockFace, val target: WorkshopTarget) {
         var consumed = false
     }
 
     private val frames = mutableMapOf<SpatialSceneKey, SpatialControlFrame<Pose, WorkshopTarget>>()
+    // HomeLoom allows one active machine per worker.
+    private val byOwner = mutableMapOf<UUID, SpatialSceneKey>()
     private val controls = PaperSpatialControls(plugin, displays, object : SpatialControlController<Pose, WorkshopTarget>() {
         override fun current(player: Player, scene: SpatialSceneKey) = frames[scene]?.takeIf {
             val pose = it.context
@@ -61,6 +79,15 @@ internal class WorkshopControls(
             consume(player, scene, context)
         }
     })
+
+    init { plugin.server.pluginManager.registerEvents(this, plugin) }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    fun hit(event: PrePlayerAttackEntityEvent) {
+        if (event.player.isSneaking) return // Only Shift + right click cancels work.
+        val scene = byOwner[event.player.uniqueId] ?: return
+        controls.workshopHit(scene, event)
+    }
 
     private fun consume(player: Player, scene: SpatialSceneKey, pose: Pose) {
         pose.consumed = true
@@ -81,6 +108,8 @@ internal class WorkshopControls(
         if (previous == pose && (previous.consumed || controls.contains(key))) return
         val frame = SpatialControlFrame(pose, SceneAudience.Private(owner), SpatialSceneScope.Viewer(owner),
             listOf(pose.control()), SpatialInputProfile.ENTITY_RIGHT, SpatialReach.NativeInteraction)
+        if (previous != null && previous.owner != owner) byOwner.remove(previous.owner, key)
+        byOwner[owner] = key
         frames[key] = frame
         controls.apply(key, frame)
     }
@@ -103,11 +132,13 @@ internal class WorkshopControls(
 
     fun hide(base: Block) {
         val key = key(base)
-        frames.remove(key)
+        frames.remove(key)?.let { byOwner.remove(it.context.owner, key) }
         controls.clear(key)
     }
 
     override fun close() {
+        HandlerList.unregisterAll(this)
+        byOwner.clear()
         frames.clear()
         controls.close()
     }

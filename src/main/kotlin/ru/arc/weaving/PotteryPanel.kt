@@ -68,7 +68,9 @@ internal fun ExhibitFrame.potteryTablet(layout: ActionPanelLayout<PotteryButton>
         1.59, top - bottom, .072)
     for (button in layout.buttons) {
         val primary = button.action == START || button.action == KILN || button.action == FIRE
-        box("tablet-" + button.action.name, if (primary) Material.DARK_PRISMARINE else Material.POLISHED_BLACKSTONE,
+        val key = "tablet-" + button.action.name
+        if (primary) focus = key
+        box(key, if (primary) Material.DARK_PRISMARINE else Material.POLISHED_BLACKSTONE,
             PANEL_X, PANEL_Y + button.rect.center.y, PANEL_Z - .035, button.rect.width, button.rect.height, .049)
     }
 }

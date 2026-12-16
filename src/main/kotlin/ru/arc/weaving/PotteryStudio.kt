@@ -1,5 +1,6 @@
 package ru.arc.weaving
 
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Bukkit
@@ -122,9 +123,6 @@ internal class PotteryStudio private constructor(
                         draw(editor, at, now)
                     }
                     panels.refresh(player)
-                    if (editor.wheel.page == Page.CLAY && (now - editor.wheel.lastTouch) % 32 in 28..31) {
-                        guide(player, editor.wheel)
-                    }
                 } catch (failure: Exception) {
                     iterator.remove()
                     release(id, editor)
@@ -144,14 +142,16 @@ internal class PotteryStudio private constructor(
         example = renderer(at)
         example?.render(ExhibitFrame().apply {
             studioWheel(STARTER, 0.0)
-            text("invite", "ПКМ · Гончарный круг", 0, 3.00, 0, .72, 0xFFE0A6)
+            text("invite", "Гончарный круг · ЛКМ или ПКМ", 0, 3.00, 0, .62, 0xFFE0A6)
         }, SceneAudience.Public(idle))
-        val current = SpatialControlFrame(at, SceneAudience.Public(), SpatialSceneScope.World, potteryTargets(at),
-            SpatialInputProfile.ENTITY_RIGHT_EARLY, SpatialReach.NativeInteraction)
+        val current = potteryWheelFrame(at)
         frame = current
         controls.apply(key, current)
         plugin.logger.info("POTTERY_STUDIO ready world=${world.name} $anchor")
     }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    fun hit(event: PrePlayerAttackEntityEvent) = controls.workshopHit(key, event)
 
     private fun edit(player: Player, at: Location, button: PotteryButton?) {
         try {
@@ -203,7 +203,7 @@ internal class PotteryStudio private constructor(
             }
             Action.FIRE -> if (fire(player, wheel.design, at)) return
             Action.MISS -> {
-                hint(player, "Чуть мимо · ПКМ по золотой метке")
+                hint(player, "Чуть мимо · Нажми на золотую метку")
                 return
             }
             Action.MOULD, Action.FINISHED -> {
@@ -237,7 +237,7 @@ internal class PotteryStudio private constructor(
     }
 
     private fun guide(player: Player, wheel: PotterySession) =
-        hint(player, "${wheel.instruction} · ПКМ по метке ${wheel.strokes + 1}/${PotterySession.STROKES}")
+        hint(player, "${wheel.instruction} · ${wheel.strokes + 1}/${PotterySession.STROKES}")
 
     private fun draw(editor: Editor, at: Location, now: Long) {
         val wheel = editor.wheel
@@ -388,7 +388,9 @@ internal fun potteryFacing(raw: String): BlockFace {
 }
 
 /** One public input carrier. It cannot change a design, confirm a purchase or consume clay. */
-internal fun potteryTargets(at: Location) = listOf(exhibitBox(at.clone().add(0.0, .94, 0.0), 0, 1.22f, 2.12f))
+internal fun potteryWheelFrame(at: Location) = SpatialControlFrame(at, SceneAudience.Public(), SpatialSceneScope.World,
+    listOf(exhibitBox(at.clone().add(0.0, .94, 0.0), 0, 1.22f, 2.12f)),
+    SpatialInputProfile.ENTITY_RIGHT_EARLY, SpatialReach.NativeInteraction)
 
 /** Reuse the public carrier's empty-hand gesture, but judge only this player's current mark. */
 internal fun potteryMark(at: Location, face: BlockFace, point: ClayMark, audience: SceneAudience.Private) =

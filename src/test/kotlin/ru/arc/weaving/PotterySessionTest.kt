@@ -180,7 +180,7 @@ class PotterySessionTest : FunSpec({
     test("guild panel and personal marks rotate with the bench and fit the native interaction from the carpet") {
         MockBukkitTestRuntime.open().use { runtime ->
             val at = Location(runtime.addSimpleWorld("studio"), 49.5, 72.0, 32.5)
-            val carrier = checkNotNull(potteryTargets(at).single().nativeTarget)
+            val carrier = checkNotNull(potteryWheelFrame(at).controls.single().nativeTarget)
             val viewer = SceneAudience.Private(UUID.randomUUID())
             potteryFacing(" north ") shouldBe BlockFace.NORTH
             shouldThrow<IllegalArgumentException> { potteryFacing("NORTH_EAST") }
@@ -224,6 +224,31 @@ class PotterySessionTest : FunSpec({
         }
     }
 
+    test("one unhovered part leads from the design through all six contacts to separate firing confirmation") {
+        val wheel = PotterySession(PotteryStudio.STARTER, 0)
+        fun focus(): String? {
+            val view = ExhibitFrame()
+            view.studioWheel(wheel.design, .0, wheel.strokes.takeIf { wheel.page == Page.CLAY })
+            view.potteryTablet(wheel.panelLayout("8 комков глины"))
+            view.focus?.let { key -> view.boxes.count { it.key == key } shouldBe 1 }
+            return view.focus
+        }
+        focus() shouldBe "tablet-START"
+        wheel.click(DETAILS, false, 6)
+        focus() shouldBe null // Free choice of what to customise.
+        wheel.click(BACK, false, 12)
+        wheel.click(START, false, 18)
+        repeat(6) {
+            focus() shouldBe "touch-gold"
+            wheel.press(true, 24L + 6 * it)
+        }
+        focus() shouldBe "tablet-KILN"
+        wheel.click(KILN, false, 60)
+        focus() shouldBe "tablet-FIRE"
+        wheel.advance(201)
+        focus() shouldBe "tablet-KILN"
+    }
+
     test("the public wheel has no dead gold button and the home bench keeps its stamp") {
         val design = PotteryStudio.STARTER
         design.title shouldBe "Кувшин «Бирюза»"
@@ -232,10 +257,12 @@ class PotterySessionTest : FunSpec({
             val view = ExhibitFrame()
             val mark = view.studioWheel(design, .0, step)
             (mark != null) shouldBe (step != null)
+            (view.focus != null) shouldBe (step != null)
             view.boxes.none { it.key.startsWith("stamp-") } shouldBe true
             view.boxes.any { it.key == "wheel-0" } shouldBe true
         }
         val home = ExhibitFrame().also(MakerPottery()::draw)
+        home.focus shouldBe null
         home.boxes.single { it.key == "stamp-button" }.material shouldBe Material.GOLD_BLOCK
     }
 

@@ -472,10 +472,11 @@ internal class HomeLoom(
         val target = game.target
         val facing = display.facing(base)
         val tooFar = target != null && facing != null && target.outOfReach(this, base, facing)
-        if (target != null) display.focus(base, uniqueId, game, tooFar)
+        if (target != null) display.focus(base, uniqueId, game)
         if (tooFar) return hint("Подойди ближе · ${game.hint}")
         val message = when {
-            target != null -> "ПКМ по золотой метке ◎"
+            target?.step == 0 -> "ЛКМ или ПКМ · ${game.hint}"
+            target != null -> "${game.count} · ${game.hint}"
             game.followPlane -> game.hint
             else -> "Шаг ${game.count}"
         }
