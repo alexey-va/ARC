@@ -42,38 +42,48 @@ internal fun PotterySession.panelLayout(cost: String): ActionPanelLayout<Pottery
     fun row(y: Double) = ActionPanelRect(ActionPanelPoint(0.0, y, 0.0), 1.5, .23)
     fun style(scale: Float) = ActionPanelTextStyle.button(scale, 1.50f, .23f)
     val buttons = controls.mapIndexed { index, button ->
-        val y = if (page == Page.CLAY) -.52 else ((controls.size - 1) * .5 - index) * .26
+        val y = when (page) {
+            Page.CLAY -> -.52
+            // The held confirmation now points at the non-interactive price between the two controls.
+            Page.FIRING, Page.FIRED -> if (button == TAKE) .13 else -.39
+            else -> ((controls.size - 1) * .5 - index) * .26
+        }
         val field = button.field
         val label = when {
             field != null -> Component.text(button.label + " · ", TextColor.color(0xDBE9EE))
                 .append(Component.text(design.value(field), TextColor.color(0x97F0CE)))
-            button == START || button == KILN || button == FIRE -> Component.text(button.label, accent)
+            button.primary -> Component.text(button.label, accent)
             else -> Component.text(button.label, TextColor.color(0xF5FAFF))
         }
         ActionPanelButton(button, row(y), label, style(if (field != null) .58f else .80f))
     }
-    val labels = when (page) {
-        Page.DESIGN, Page.READY, Page.CONFIRM -> listOf(ActionPanelLabel("cost",
-            row((controls.size + 1) * .13), Component.text(cost, accent), style(.65f)))
-        else -> emptyList()
+    val labels = buildList {
+        if (page == Page.FIRING) add(ActionPanelLabel("time", row(.13),
+            Component.text("Обжиг · $secondsLeft с", accent), style(.75f)))
+        if (page != Page.CLAY && page != Page.CLOSED) {
+            val y = if (page == Page.FIRING || page == Page.FIRED) -.13 else (controls.size + 1) * .13
+            add(ActionPanelLabel("cost", row(y), Component.text(cost, accent), style(.65f)))
+        }
     }
     return ActionPanelLayout(buttons, labels)
 }
 
-/** Guide a free step at the edge of its button, away from the words. Spending stays a deliberate choice. */
+private val PotteryButton.primary get() = this == START || this == KILN || this == FIRE || this == TAKE
+
+/** Leave the confirmation quiet. After firing, guide the potter to the newly available pickup. */
 internal fun ActionPanelLayout<PotteryButton>.guidePoint(at: Location, facing: BlockFace): Location? {
-    val first = buttons.firstOrNull { it.action == START || it.action == KILN } ?: return null
+    val first = buttons.firstOrNull { it.action.primary && it.action != FIRE } ?: return null
     return at.potteryPoint(facing, PANEL_X - .61, PANEL_Y + first.rect.center.y - .08, PANEL_Z + .032)
 }
 
 /** A single framed tablet keeps short and long hover labels on the same visible button faces. */
 internal fun ExhibitFrame.potteryTablet(layout: ActionPanelLayout<PotteryButton>) {
     val bottom = layout.buttons.last().rect.center.y - .15
-    val top = (layout.labels.firstOrNull()?.rect ?: layout.buttons.first().rect).center.y + .15
+    val top = maxOf(layout.labels.firstOrNull()?.rect?.center?.y ?: -1.0, layout.buttons.first().rect.center.y) + .15
     box("tablet", Material.STRIPPED_DARK_OAK_WOOD, PANEL_X, PANEL_Y + (bottom + top) / 2, PANEL_Z - .09,
         1.59, top - bottom, .072)
     for (button in layout.buttons) {
-        val primary = button.action == START || button.action == KILN || button.action == FIRE
+        val primary = button.action.primary
         val key = "tablet-" + button.action.name
         if (primary) focus = key
         box(key, if (primary) Material.DARK_PRISMARINE else Material.POLISHED_BLACKSTONE,

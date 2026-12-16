@@ -28,11 +28,15 @@ import kotlin.math.sin
 
 class PotterySessionTest : FunSpec({
     test("two optional choices before the clay, then just a pattern, with no submenus") {
-        Page.entries.toList() shouldBe listOf(Page.DESIGN, Page.CLAY, Page.READY, Page.CONFIRM)
+        Page.entries.toList() shouldBe listOf(Page.DESIGN, Page.CLAY, Page.READY, Page.CONFIRM,
+            Page.FIRING, Page.FIRED, Page.CLOSED)
         Page.DESIGN.controls shouldBe listOf(START, SHAPE, GLAZE, CANCEL)
         Page.CLAY.controls shouldBe listOf(CANCEL)
         Page.READY.controls shouldBe listOf(KILN, PATTERN, RESET, CANCEL)
         Page.CONFIRM.controls shouldBe listOf(BACK, FIRE)
+        Page.FIRING.controls shouldBe listOf(CANCEL)
+        Page.FIRED.controls shouldBe listOf(TAKE, CANCEL)
+        Page.CLOSED.controls shouldBe emptyList()
         val wheel = PotterySession(PotteryStudio.STARTER, 0)
         val neighbour = PotterySession(PotteryStudio.STARTER, 0)
         var time = 0L
@@ -139,10 +143,12 @@ class PotterySessionTest : FunSpec({
             wheel.advance(391) shouldBe true
             wheel.page shouldBe Page.READY
             wheel.click(KILN, free, 400)
-            wheel.click(FIRE, free, 408) shouldBe Action.FIRE
+            wheel.click(FIRE, free, 408) { false } shouldBe Action.BLOCKED
+            wheel.page shouldBe Page.READY
             wheel.click(FIRE, free, 414) shouldBe Action.BUSY
             wheel.click(KILN, free, 420)
-            wheel.click(FIRE, free, 560) shouldBe Action.FIRE
+            wheel.click(FIRE, free, 560) { true } shouldBe Action.FIRE
+            wheel.click(FIRE, free, 564) { error("duplicate confirmation") } shouldBe Action.BUSY
         }
     }
 

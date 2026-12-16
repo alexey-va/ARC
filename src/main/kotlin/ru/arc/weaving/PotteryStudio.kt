@@ -25,6 +25,7 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.event.world.WorldUnloadEvent
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
 import org.bukkit.plugin.Plugin
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
@@ -121,8 +122,15 @@ internal class PotteryStudio private constructor(
                 try {
                     val previous = editor.wheel.page
                     if (editor.wheel.advance(now)) {
-                        if (previous != editor.wheel.page) updatePanel(player, editor, at)
+                        val page = editor.wheel.page
+                        if (previous != page || page == Page.FIRING) {
+                            updatePanel(player, editor, at, samePage = previous == page)
+                        }
                         draw(editor, at, now)
+                        if (previous == Page.FIRING && page == Page.FIRED) {
+                            player.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .65f, 1.15f)
+                            hint(player, "Обжиг закончен · Нажми «Забрать»")
+                        }
                     }
                     panels.refresh(player)
                     editor.cue?.let { editor.glint.guide(player, it) }
@@ -189,11 +197,18 @@ internal class PotteryStudio private constructor(
         val wheel = editor.wheel
         val before = wheel.page
         val action = when {
-            button != null -> wheel.click(button, player.gameMode == GameMode.CREATIVE, now)
+            button != null -> wheel.click(button, player.gameMode == GameMode.CREATIVE, now) { collect ->
+                exchange(player, wheel.design, collect)
+            }
             wheel.page == Page.CLAY -> wheel.press(controls.target(editor.markKey, player) != null, now)
             wheel.page == Page.CONFIRM -> wheel.click(PotteryButton.BACK, false, now)
             else -> {
-                hint(player, if (wheel.page == Page.READY) "Для обжига нажми «Обжиг»" else "Выбери действие справа")
+                hint(player, when (wheel.page) {
+                    Page.READY -> "Для обжига нажми «Обжиг»"
+                    Page.FIRING -> "Обжиг · ${wheel.secondsLeft} с"
+                    Page.FIRED -> "Нажми «Забрать» справа"
+                    else -> "Выбери действие справа"
+                })
                 return
             }
         }
@@ -204,7 +219,22 @@ internal class PotteryStudio private constructor(
                 hint(player, "Работа отменена · Глина осталась у тебя")
                 return
             }
-            Action.FIRE -> if (fire(player, wheel.design, at)) return
+            Action.BLOCKED -> Unit // The exchange supplied the exact reason. Keep the work for a retry.
+            Action.FIRE -> {
+                val mouth = at.potteryPoint(anchor.facing, .0, 1.59, .54)
+                player.playSound(mouth, Sound.ITEM_FIRECHARGE_USE, .4f, .85f)
+                player.spawnParticle(Particle.SMALL_FLAME, mouth, 5, .24, .04, .02, .012)
+                hint(player, if (player.gameMode == GameMode.CREATIVE) "Обжиг · ${wheel.secondsLeft} с · Без глины"
+                    else "Обжиг · ${wheel.secondsLeft} с · Глина останется у тебя до выдачи")
+            }
+            Action.TAKE -> {
+                leave(player)
+                player.playSound(at, Sound.BLOCK_DECORATED_POT_INSERT, .6f, 1.4f)
+                player.spawnParticle(Particle.WAX_ON, at.clone().add(0.0, 1.9, 0.0), 4, .14, .20, .14, .01)
+                player.sendMessage(Component.text("${wheel.design.title} в инвентаре", TextColor.color(0xB1E9DD)))
+                hint(player, "Поставь на пол · Снять — Shift + ЛКМ")
+                return
+            }
             Action.MISS -> {
                 hint(player, "Чуть мимо · Нажми на золотую метку")
                 return
@@ -218,7 +248,9 @@ internal class PotteryStudio private constructor(
             }
             Action.OPEN, Action.ADJUST -> {
                 player.playSound(at, Sound.BLOCK_WOODEN_BUTTON_CLICK_ON, .45f, 1.25f)
-                if (wheel.page == Page.CONFIRM) hint(player, "Подтверди обжиг · ${cost(player)}")
+                if (wheel.page == Page.CONFIRM) hint(player, if (player.gameMode == GameMode.CREATIVE)
+                    "Обжиг · ${PotterySession.FIRING_SECONDS} с · Без глины" else
+                    "Обжиг · ${PotterySession.FIRING_SECONDS} с · ${cost(player)} при получении")
                 else if (action == Action.ADJUST) hint(player, "Нажми ещё раз, чтобы сменить вариант")
             }
         }
@@ -247,7 +279,10 @@ internal class PotteryStudio private constructor(
         val wheel = editor.wheel
         val phase = wheel.angle(now)
         val view = ExhibitFrame()
-        val point = view.studioWheel(wheel.design, phase, wheel.strokes.takeIf { wheel.page == Page.CLAY })
+        val point = if (wheel.page == Page.FIRING) {
+            view.studioKiln(wheel.design, wheel.secondsLeft)
+            null
+        } else view.studioWheel(wheel.design, phase, wheel.strokes.takeIf { wheel.page == Page.CLAY })
         if (point != null) {
             val target = potteryMark(at, anchor.facing, point, editor.audience)
             editor.mark = target
@@ -262,23 +297,12 @@ internal class PotteryStudio private constructor(
         editor.view.render(view, editor.audience)
     }
 
-    private fun fire(player: Player, design: PotteryDesign, at: Location): Boolean {
-        val product = checkNotNull(ExhibitProduct.create(design.encode(), design.title))
-        val output = Cabinet.POTTERY.item(product)
-        val inventory = player.inventory
-        when (val exchange = exchangeWorkshop(inventory.storageContents, output, listOf(clay), 1, player.gameMode == GameMode.CREATIVE)) {
-            LoomPattern.Exchange.Missing -> hint(player, "Положи ${clay.need} комков глины в основной инвентарь")
-            LoomPattern.Exchange.Full -> hint(player, "Освободи место и повтори обжиг")
-            is LoomPattern.Exchange.Ready -> {
-                inventory.storageContents = exchange.storage
-                leave(player)
-                player.playSound(at, Sound.BLOCK_FIRE_EXTINGUISH, .45f, 1.55f)
-                player.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .9f, 1.15f)
-                player.spawnParticle(Particle.WAX_ON, at.clone().add(0.0, 1.9, 0.0), 4, .14, .20, .14, .01)
-                player.sendMessage(Component.text("${design.title} в инвентаре", TextColor.color(0xB1E9DD)))
-                hint(player, "Поставь на пол · Снять — Shift + ЛКМ")
-                return true
-            }
+    private fun exchange(player: Player, design: PotteryDesign, collect: Boolean): Boolean {
+        val retry = if (collect) "Забрать" else "Обжиг"
+        when (design.kilnExchange(player.inventory, clay, player.gameMode == GameMode.CREATIVE, collect)) {
+            LoomPattern.Exchange.Missing -> hint(player, "Положи ${clay.need} комков глины в инвентарь · «$retry»")
+            LoomPattern.Exchange.Full -> hint(player, "Освободи место и нажми «$retry»")
+            is LoomPattern.Exchange.Ready -> return true
         }
         return false
     }
@@ -291,6 +315,7 @@ internal class PotteryStudio private constructor(
     }
 
     private fun release(id: UUID, editor: Editor) {
+        editor.wheel.close()
         panels.clear(id)
         controls.clear(editor.markKey)
         editor.view.close()
@@ -383,6 +408,17 @@ internal class PotteryStudio private constructor(
             return Anchor(point("x"), point("y"), point("z"), potteryFacing(config.string("pottery.facing", "EAST")))
         }
     }
+}
+
+/** Plan against fresh storage each time. Ignition discards the plan without reserving any materials. */
+internal fun PotteryDesign.kilnExchange(
+    inventory: PlayerInventory, clay: WorkshopMaterial, creative: Boolean, collect: Boolean,
+): LoomPattern.Exchange {
+    val product = checkNotNull(ExhibitProduct.create(encode(), title))
+    val output = Cabinet.POTTERY.item(product)
+    val exchange = exchangeWorkshop(inventory.storageContents, output, listOf(clay), 1, creative)
+    if (collect && exchange is LoomPattern.Exchange.Ready) inventory.storageContents = exchange.storage
+    return exchange
 }
 
 internal fun potteryFacing(raw: String): BlockFace {
