@@ -13,6 +13,11 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
 
+internal enum class BackpackCollection(val title: String) {
+    CLASSIC("Классика"), DELIVERY("Доставка"), CITY("Город"),
+    COMPANIONS("Спутники"), TRAVEL("В дороге"), CRAFTS("Ремёсла"),
+}
+
 internal enum class BackpackDesign(val id: String, val item: String, val label: String, val rollsUpright: Boolean = false) {
     BEAR("bear", "bear_set:backpack", "Медвежонок"),
     CAT("cat", "littlecatset:littlecat_backpack", "Котёнок"),
@@ -40,6 +45,31 @@ internal enum class BackpackDesign(val id: String, val item: String, val label: 
     OUTBREAK("outbreak", "arc:outbreak_backpack", "Апокалипсис"),
     WAYSTONE("waystone", "arc:waystone_backpack", "Путевой камень"),
     HIVE("hive", "arc:hive_backpack", "Улей"),
+    SAMOKAT("samokat", "arc:samokat_backpack", "Самокат"),
+    WILDBERRIES("wildberries", "arc:wildberries_backpack", "Wildberries"),
+    OZON("ozon", "arc:ozon_backpack", "Ozon"),
+    CDEK("cdek", "arc:cdek_backpack", "СДЭК"),
+    TAXI("taxi", "arc:taxi_backpack", "Такси"),
+    MEDIC("medic", "arc:medic_backpack", "Скорая помощь"),
+    IKEA("ikea", "arc:ikea_backpack", "IKEA", rollsUpright = true),
+    SHUTTLE("shuttle", "arc:shuttle_backpack", "Челнок", rollsUpright = true),
+    PARCEL("parcel", "arc:parcel_backpack", "Посылка", rollsUpright = true),
+    ADIDAS("adidas", "arc:adidas_backpack", "Adidas"),
+    DODO("dodo", "arc:dodo_backpack", "Додо"),
+    POSTMAN("postman", "arc:postman_backpack", "Почтальон"),
+    ENDER_DELIVERY("ender_delivery", "arc:ender_delivery_backpack", "Эндер Доставка"),
+    CREEPER_MARKET("creeper_market", "arc:creeper_market_backpack", "Крипер Маркет"),
+    END_POST("end_post", "arc:end_post_backpack", "Почта Края"),
+    ;
+
+    val collection: BackpackCollection get() = when (this) {
+        BEAR, CAT, PUMPKIN, GOTHIC, LEATHER, HIKER, EXPRESS, PIZZA -> BackpackCollection.CLASSIC
+        SAMOKAT, WILDBERRIES, OZON, CDEK, DODO, ENDER_DELIVERY, CREEPER_MARKET, END_POST -> BackpackCollection.DELIVERY
+        TAXI, MEDIC, IKEA, SHUTTLE, PARCEL, ADIDAS -> BackpackCollection.CITY
+        MIMIC, AQUARIUM, SNAIL, GROCERIES, CARRIER, HIVE -> BackpackCollection.COMPANIONS
+        PORTAL, SCHOOL, TACTICAL, SUITCASE, COSMOS, WAYSTONE -> BackpackCollection.TRAVEL
+        MINECART, COTTAGE, LUMBER, HARVEST, ENCHANTER, OUTBREAK, POSTMAN -> BackpackCollection.CRAFTS
+    }
 }
 
 internal enum class BackpackTier(val label: String, val size: Int, val leather: Int, val iron: Int) {

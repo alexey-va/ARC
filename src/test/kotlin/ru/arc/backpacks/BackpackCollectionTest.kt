@@ -38,8 +38,12 @@ class BackpackCollectionTest {
                 every { ArcMenus.dialogDecoration } returns ArcDialogPresentation("arc:dialog_ui").decoration
                 screens.placed(player, BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE), anchor, canWear = true)
                 click("appearance")
-                val pages = available.chunked(8)
-                pages.map { it.size } shouldBe listOf(8, 8, 8, 2)
+                val pages = available.groupBy { it.collection }.toSortedMap().values.toList()
+                pages.map { it.size } shouldBe listOf(8, 8, 6, 6, 6, 7)
+                pages.flatten().toSet() shouldBe BackpackDesign.entries.toSet()
+                pages[1].map { it.id } shouldBe listOf(
+                    "samokat", "wildberries", "ozon", "cdek", "dodo", "ender_delivery", "creeper_market", "end_post",
+                )
                 for ((page, designs) in pages.withIndex()) {
                     if (page > 0) click("next")
                     screen.id shouldBe "backpacks.appearance"
@@ -48,8 +52,11 @@ class BackpackCollectionTest {
                     screen.exitButton!!.closeDialogBeforeAction shouldBe false
                     screen.buttons.none { it.closeDialogBeforeAction } shouldBe true
                     body() shouldContain "Медвежонок"
-                    body() shouldContain "Страница ${page + 1} из 4"
+                    body() shouldContain "Страница ${page + 1} из 6"
+                    plain.serialize(screen.title) shouldContain designs.first().collection.title
+                    if (page == 0) plain.serialize(screen.buttons.last().label) shouldBe "Доставка ›"
                     val nav = listOfNotNull("previous".takeIf { page > 0 }, "next".takeIf { page < pages.lastIndex })
+                    if (nav.size == 2) designs.size % screen.columns shouldBe 0
                     ids() shouldBe designs.map { "design_${it.id}" } + nav
                     for ((index, design) in designs.withIndex()) {
                         val label = screen.buttons[index].label
@@ -62,7 +69,7 @@ class BackpackCollectionTest {
                     ids() shouldBe before
                 }
                 click("previous")
-                body() shouldContain "Страница 3 из 4"
+                body() shouldContain "Страница 5 из 6"
                 available = listOf(BackpackDesign.BEAR, BackpackDesign.HIVE)
                 reopen()
                 ids() shouldBe listOf("design_bear", "design_hive")
@@ -97,14 +104,15 @@ class BackpackCollectionTest {
                 click("settings")
                 click("appearance")
                 screen.buttons.map { plain.serialize(it.label) } shouldBe
-                    listOf("Путевой камень", "✔ Улей", "‹ Предыдущая страница")
-                screen.buttons[1].label.color()?.value() shouldBe 0x9bd48d
+                    listOf("Мимик", "Аквариум", "Улитка", "Пакет с продуктами", "Переноска с котом", "✔ Улей",
+                        "‹ Город", "В дороге ›")
+                screen.buttons[5].label.color()?.value() shouldBe 0x9bd48d
                 click("design_hive")
                 verify(exactly = 0) { runtime.changeHeldDesign(any(), any(), any(), any()) }
                 player.inventory.heldItemSlot = 4
                 click("previous")
-                click("design_carrier")
-                verify(exactly = 1) { runtime.changeHeldDesign(player, 3, item, BackpackDesign.CARRIER) }
+                click("design_parcel")
+                verify(exactly = 1) { runtime.changeHeldDesign(player, 3, item, BackpackDesign.PARCEL) }
                 verify(exactly = 0) { runtime.changeDesign(any(), any()) }
             }
         }

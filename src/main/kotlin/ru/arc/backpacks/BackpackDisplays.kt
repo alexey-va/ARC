@@ -567,28 +567,43 @@ private fun collectionFit(
     )
 }
 
-private val MIMIC_FIT = collectionFit(1.83, 14.36, 7.362, 6.18, 5.67, 12.53, 10.43, 0.51, 0.65f)
+private val MIMIC_FIT = collectionFit(1.83, 14.36, 7.362, 6.18, 5.49, 12.53, 10.43, 0.51, 0.66f)
 // The handle rides on the lid. Both poses use the same sole, footprint and clearance.
 private val MIMIC_OPEN_TRAIL = MIMIC_FIT.trail.let {
     TrailMount(it.halfX, it.halfZ, it.height, 12.225f * TRAVEL_SCALE / 16f, .54f * TRAVEL_SCALE / 16f)
 }
-private val AQUARIUM_FIT = collectionFit(1.68, 14.48, 7.178, 6.38, 4.21, 12.8, 12.475, 0.33, 0.66f)
+private val AQUARIUM_FIT = collectionFit(1.68, 14.48, 7.178, 5.96, 4.0, 12.8, 12.475, 0.55, 0.66f)
 private val SNAIL_FIT = collectionFit(1.66, 14.48, 8.215, 6.45, 5.48, 12.82, 12.5, 1.15, 0.66f)
-private val MINECART_FIT = collectionFit(1.5, 14.48, 7.542, 5.55, 6.48, 12.98, 4.9, 6.2, 0.65f)
-private val PORTAL_FIT = collectionFit(1.5, 14.5, 7.313, 6.16, 6.5, 8.21, 3.8, 5.8, 0.66f)
-private val COTTAGE_FIT = collectionFit(1.53, 14.49, 8.063, 6.5, 6.49, 9.43, 4.3, 5.54, 0.66f)
-private val SCHOOL_FIT = collectionFit(1.9, 14.4, 7.118, 6.5, 6.4, 8.76, 3.0, 6.0, 0.66f)
-private val TACTICAL_FIT = collectionFit(1.66, 14.4, 7.125, 6.5, 6.4, 9.27, 3.0, 6.0, 0.66f)
-private val SUITCASE_FIT = collectionFit(1.5, 14.4, 7.464, 6.43, 4.58, 12.9, 12.5, 0.2, 0.66f)
-private val COSMOS_FIT = collectionFit(1.78, 14.49, 6.955, 6.31, 6.49, 8.47, 3.95, 6.025, 0.66f)
-private val GROCERIES_FIT = collectionFit(1.55, 14.49, 7.106, 6.29, 4.21, 12.94, 11.53, 3.5, 0.66f)
-private val CARRIER_FIT = collectionFit(1.66, 14.48, 7.236, 5.92, 4.85, 12.82, 12.48, 0.4, 0.66f)
-private val LUMBER_FIT = collectionFit(1.68, 14.32, 7.293, 6.01, 6.32, 8.83, 1.55, 1.41, 0.66f)
-private val HARVEST_FIT = collectionFit(1.65, 14.47, 7.419, 6.28, 6.47, 9.23, 1.25, 6.0, 0.66f)
-private val ENCHANTER_FIT = collectionFit(1.9, 14.1, 7.168, 6.5, 6.1, 8.04, 2.2, 5.8, 0.66f)
-private val OUTBREAK_FIT = collectionFit(1.78, 14.5, 7.211, 6.5, 6.5, 8.43, 1.8, 5.6, 0.66f)
-private val WAYSTONE_FIT = collectionFit(1.72, 14.14, 7.335, 6.23, 6.28, 8.83, 1.64, 5.625, 0.66f)
-private val HIVE_FIT = collectionFit(1.63, 14.47, 7.565, 6.35, 6.47, 9.94, 3.0, 6.0, 0.63f)
+private val MINECART_FIT = collectionFit(1.5, 13.98, 7.542, 4.31, 6.48, 12.48, 4.9, 6.2, 0.66f)
+private val PORTAL_FIT = collectionFit(1.58, 14.4, 6.882, 5.97, 6.42, 7.95, 3.0, 6.0, 0.66f)
+private val COTTAGE_FIT = collectionFit(1.53, 14.49, 8.063, 6.5, 6.49, 9.43, 2.885, 5.92, 0.66f)
+private val SCHOOL_FIT = collectionFit(1.9, 14.4, 7.126, 6.5, 6.4, 8.48, 3.0, 6.0, 0.66f)
+private val TACTICAL_FIT = collectionFit(1.66, 14.4, 7.164, 6.5, 6.4, 9.07, 3.0, 6.0, 0.66f)
+private val SUITCASE_FIT = collectionFit(1.5, 14.4, 7.212, 6.12, 4.7, 12.9, 12.5, 0.54, 0.66f)
+private val COSMOS_FIT = collectionFit(1.78, 14.49, 6.765, 6.29, 6.49, 8.04, 3.21, 6.08, 0.66f)
+private val GROCERIES_FIT = collectionFit(1.55, 14.48, 7.093, 5.87, 4.23, 12.93, 11.48, 1.58, 0.66f)
+private val CARRIER_FIT = collectionFit(1.66, 14.48, 7.3, 5.92, 4.85, 12.82, 12.48, 0.55, 0.66f)
+private val LUMBER_FIT = collectionFit(1.68, 14.32, 7.038, 5.98, 6.32, 8.82, 1.0, 3.67, 0.66f)
+private val HARVEST_FIT = collectionFit(1.65, 14.4, 7.145, 6.12, 6.4, 9.23, 1.16, 5.97, 0.66f)
+private val ENCHANTER_FIT = collectionFit(1.9, 14.18, 6.882, 6.09, 6.18, 8.23, 2.2, 5.84, 0.66f)
+private val OUTBREAK_FIT = collectionFit(1.78, 14.4, 6.934, 6.27, 6.4, 8.04, 1.83, 5.94, 0.66f)
+private val WAYSTONE_FIT = collectionFit(1.72, 14.14, 7.194, 6.07, 6.28, 8.83, 1.83, 5.78, 0.66f)
+private val HIVE_FIT = collectionFit(1.63, 14.47, 7.565, 6.35, 6.47, 9.94, 3.0, 6.07, 0.63f)
+private val SAMOKAT_FIT = collectionFit(1.88, 14.35, 7.041, 6.02, 6.35, 8.34, 3.1, 6.08, 0.66f)
+private val WILDBERRIES_FIT = collectionFit(1.89, 14.35, 7.237, 6.3, 6.35, 8.58, 3.1, 6.08, 0.66f)
+private val OZON_FIT = collectionFit(1.77, 14.35, 7.224, 6.19, 6.35, 8.93, 3.1, 6.08, 0.66f)
+private val CDEK_FIT = collectionFit(1.93, 14.35, 7.298, 6.41, 6.35, 8.31, 3.1, 6.08, 0.66f)
+private val TAXI_FIT = collectionFit(2.14, 14.48, 6.907, 5.63, 6.48, 7.76, 2.86, 5.8, 0.66f)
+private val MEDIC_FIT = collectionFit(2.52, 14.35, 7.232, 6.5, 6.35, 7.58, 2.91, 6.0, 0.66f)
+private val IKEA_FIT = collectionFit(2.4, 14.4, 7.633, 6.5, 4.24, 12.0, 11.64, 1.91, 0.66f)
+private val SHUTTLE_FIT = collectionFit(2.12, 14.18, 7.607, 6.47, 4.0, 12.06, 11.79, 1.29, 0.66f)
+private val PARCEL_FIT = collectionFit(1.93, 14.28, 7.45, 6.16, 4.73, 12.35, 11.9, 0.76, 0.66f)
+private val ADIDAS_FIT = collectionFit(1.66, 14.31, 6.628, 5.82, 6.34, 7.8, 2.15, 6.02, 0.66f)
+private val DODO_FIT = collectionFit(1.79, 14.01, 7.329, 6.05, 6.21, 8.46, 3.24, 5.76, 0.66f)
+private val POSTMAN_FIT = collectionFit(2.38, 14.23, 7.326, 6.27, 6.23, 7.19, 2.86, 5.85, 0.66f)
+private val ENDER_DELIVERY_FIT = collectionFit(1.72, 14.48, 6.947, 6.26, 6.48, 8.17, 3.0, 6.14, 0.66f)
+private val CREEPER_MARKET_FIT = collectionFit(1.96, 14.48, 7.597, 6.2, 6.48, 8.46, 2.95, 6.08, 0.66f)
+private val END_POST_FIT = collectionFit(1.8, 14.4, 7.295, 6.5, 6.4, 6.53, 2.68, 6.05, 0.66f)
 
 private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.BEAR -> BEAR_FIT
@@ -616,6 +631,21 @@ private val BackpackDesign.fit: BackpackFit get() = when (this) {
     BackpackDesign.OUTBREAK -> OUTBREAK_FIT
     BackpackDesign.WAYSTONE -> WAYSTONE_FIT
     BackpackDesign.HIVE -> HIVE_FIT
+    BackpackDesign.SAMOKAT -> SAMOKAT_FIT
+    BackpackDesign.WILDBERRIES -> WILDBERRIES_FIT
+    BackpackDesign.OZON -> OZON_FIT
+    BackpackDesign.CDEK -> CDEK_FIT
+    BackpackDesign.TAXI -> TAXI_FIT
+    BackpackDesign.MEDIC -> MEDIC_FIT
+    BackpackDesign.IKEA -> IKEA_FIT
+    BackpackDesign.SHUTTLE -> SHUTTLE_FIT
+    BackpackDesign.PARCEL -> PARCEL_FIT
+    BackpackDesign.ADIDAS -> ADIDAS_FIT
+    BackpackDesign.DODO -> DODO_FIT
+    BackpackDesign.POSTMAN -> POSTMAN_FIT
+    BackpackDesign.ENDER_DELIVERY -> ENDER_DELIVERY_FIT
+    BackpackDesign.CREEPER_MARKET -> CREEPER_MARKET_FIT
+    BackpackDesign.END_POST -> END_POST_FIT
 }
 
 internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.displayScale + 0.14

@@ -195,8 +195,12 @@ internal class BackpackScreens(
         player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit, requestedPage: Int? = null,
     ) {
         val designs = runtime.availableDesigns()
-        val pages = maxOf(1, (designs.size + DESIGNS_PER_PAGE - 1) / DESIGNS_PER_PAGE)
-        val page = (requestedPage ?: designs.indexOf(current) / DESIGNS_PER_PAGE).coerceIn(0, pages - 1)
+        // Keep small installations on one page and skip collections missing from the current pack.
+        val groups = if (designs.size <= DESIGNS_PER_PAGE) listOf(designs) else
+            designs.groupBy { it.collection }.toSortedMap().values.flatMap { it.chunked(DESIGNS_PER_PAGE) }
+        val pages = groups.size
+        val page = (requestedPage ?: groups.indexOfFirst { current in it }).coerceIn(groups.indices)
+        fun caption(index: Int) = groups[index].first().collection.title
         fun open(index: Int) = openDesigns(player, current, change, index)
 
         val status = text("Сейчас — ").append(text("«${current.label}»", GOLD))
@@ -206,19 +210,20 @@ internal class BackpackScreens(
         val panel = if (ArcMenus.dialogDecoration == null) PaperDialogBody(summary, WIDTH)
             else DialogTables.filledBody(listOf(listOf(summary)), null, 340, listOf(1), DialogTables.PanelSkin.COCOA)
         val screen = PaperDialogScreen(
-            id = "backpacks.appearance", title = text("Внешний вид рюкзака", WHITE),
+            id = "backpacks.appearance",
+            title = text(if (pages == 1) "Внешний вид рюкзака" else "Внешний вид · ${caption(page)}", WHITE),
             body = listOf(panel), columns = 2, exitButton = back(),
-            buttons = designs.drop(page * DESIGNS_PER_PAGE).take(DESIGNS_PER_PAGE).map { design ->
+            buttons = groups[page].map { design ->
                 choice("design_${design.id}", design.label, design == current) {
                     if (design == current) open(page) else change(design)
                 }
             },
         )
         val previous = if (page > 0) PaperDialogNavigation.previous(
-            button("previous", "Предыдущая страница") { open(page - 1) }, text("Предыдущая страница"),
+            button("previous", caption(page - 1)) { open(page - 1) }, text(caption(page - 1)),
         ) else null
         val next = if (page + 1 < pages) PaperDialogNavigation.next(
-            button("next", "Следующая страница") { open(page + 1) }, text("Следующая страница"),
+            button("next", caption(page + 1)) { open(page + 1) }, text(caption(page + 1)),
         ) else null
         show(player, PaperDialogNavigation.bottom(screen, previous, next), { open(page) }, {})
     }

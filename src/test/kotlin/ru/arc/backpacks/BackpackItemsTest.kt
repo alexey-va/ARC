@@ -88,7 +88,12 @@ class BackpackItemsTest {
     fun `existing packs can switch to each new skin and back at every tier`() {
         MockBukkitTestRuntime.open().use { paper ->
             val inventory = paper.addPlayer("TravelGear").inventory
-            val ids = mapOf(BackpackDesign.BEAR to "bear_set:backpack", BackpackDesign.LEATHER to "arc:leather_rucksack",
+            val ids = mapOf(
+                BackpackDesign.BEAR to "bear_set:backpack",
+                BackpackDesign.CAT to "littlecatset:littlecat_backpack",
+                BackpackDesign.PUMPKIN to "halloween23:pumpkin_warlock_backpack",
+                BackpackDesign.GOTHIC to "halloween23:undertaker_backpack",
+                BackpackDesign.LEATHER to "arc:leather_rucksack",
                 BackpackDesign.HIKER to "arc:hiker_backpack", BackpackDesign.EXPRESS to "arc:express_backpack",
                 BackpackDesign.PIZZA to "arc:pizza_backpack",
                 BackpackDesign.MIMIC to "arc:mimic_backpack",
@@ -109,7 +114,23 @@ class BackpackItemsTest {
                 BackpackDesign.OUTBREAK to "arc:outbreak_backpack",
                 BackpackDesign.WAYSTONE to "arc:waystone_backpack",
                 BackpackDesign.HIVE to "arc:hive_backpack",
+                BackpackDesign.SAMOKAT to "arc:samokat_backpack",
+                BackpackDesign.WILDBERRIES to "arc:wildberries_backpack",
+                BackpackDesign.OZON to "arc:ozon_backpack",
+                BackpackDesign.CDEK to "arc:cdek_backpack",
+                BackpackDesign.TAXI to "arc:taxi_backpack",
+                BackpackDesign.MEDIC to "arc:medic_backpack",
+                BackpackDesign.IKEA to "arc:ikea_backpack",
+                BackpackDesign.SHUTTLE to "arc:shuttle_backpack",
+                BackpackDesign.PARCEL to "arc:parcel_backpack",
+                BackpackDesign.ADIDAS to "arc:adidas_backpack",
+                BackpackDesign.DODO to "arc:dodo_backpack",
+                BackpackDesign.POSTMAN to "arc:postman_backpack",
+                BackpackDesign.ENDER_DELIVERY to "arc:ender_delivery_backpack",
+                BackpackDesign.CREEPER_MARKET to "arc:creeper_market_backpack",
+                BackpackDesign.END_POST to "arc:end_post_backpack",
             )
+            ids.keys shouldBe BackpackDesign.entries.toSet()
             BackpackDesign.entries.map { it.item }.distinct().size shouldBe BackpackDesign.entries.size
             BackpackDesign.entries.map { it.id }.distinct().size shouldBe BackpackDesign.entries.size
             val items = BackpackItems { id -> if (id in ids.values) ItemStack(Material.PAPER) else null }
