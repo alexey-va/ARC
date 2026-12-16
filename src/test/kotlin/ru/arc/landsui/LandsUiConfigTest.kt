@@ -45,7 +45,7 @@ class LandsUiConfigTest : StringSpec({
                 "roles-label" to "<#c4a7e7>Роли ›",
                 "territory-label" to "<#9bd48d>Территория ›",
                 "management-settings-label" to "<#f4d87a>Управление ›",
-                "claim-get-label" to "<#9bd48d>Выдать блок привата",
+                "home-claim" to "<#9bd48d>Получить блок привата",
                 "spawn-label" to "<#92bed8>Спавн поселения ›",
             ).forEach { (key, label) ->
                 withClue(key) {

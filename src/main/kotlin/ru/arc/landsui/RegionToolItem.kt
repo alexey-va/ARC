@@ -12,7 +12,9 @@ internal object RegionToolItem {
     private val marker = NamespacedKey("arc", "region_tool")
     private val miniMessage = MiniMessage.miniMessage()
 
-    fun create(settings: LandsUiSettings): ItemStack = ItemStack(Material.DEBUG_STICK).also { stack ->
+    fun create(settings: LandsUiSettings): ItemStack = ItemStack(Material.DEBUG_STICK).also { refresh(it, settings) }
+
+    fun refresh(stack: ItemStack, settings: LandsUiSettings) {
         stack.editMeta { meta ->
             meta.displayName(parsed(settings.text("region-tool-name")))
             meta.lore(

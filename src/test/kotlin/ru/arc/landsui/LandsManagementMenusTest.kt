@@ -41,7 +41,7 @@ class LandsManagementMenusTest : StringSpec({
             )
             var view = landsUiTestView(
                 context, land,
-                permissions = setOf(LandsUiPermission.NATIVE_MENU, LandsUiPermission.DELETE, LandsUiPermission.CREATE_ROLE,
+                permissions = setOf(LandsUiPermission.DELETE, LandsUiPermission.CREATE_ROLE,
                     LandsUiPermission.CREATE_REGION, LandsUiPermission.SET_ROLE),
                 members = members,
                 roles = roles,
@@ -84,7 +84,6 @@ class LandsManagementMenusTest : StringSpec({
             every { gateway.change(player, context, LandsUiChange.Remove(memberId)) } returns LandsUiChangeResult.APPLIED
             every { gateway.change(player, context, LandsUiChange.NativeRoles) } returns LandsUiChangeResult.DISPATCHED
             every { gateway.change(player, context, LandsUiChange.RegionTool) } returns LandsUiChangeResult.DISPATCHED
-            every { gateway.change(player, context, LandsUiChange.NativeMenu) } returns LandsUiChangeResult.DISPATCHED
             val settings = try {
                 ConfigManager.clear()
                 LandsUiConfig.load(data).snapshot()
@@ -103,6 +102,8 @@ class LandsManagementMenusTest : StringSpec({
                 plainText(checkNotNull(screen).title).contains(land.name) shouldBe true
 
                 val details = checkNotNull(screen)
+                details.buttons.none { it.id.value in setOf("native_menu", "claim_get") } shouldBe true
+                details.buttons.last().id.value shouldBe "settings"
                 val exports = linkedMapOf("management" to exportLandsDialogScreen(details))
                 val areas = details.buttons.single { it.id.value == "areas" }
                 areas.closeDialogBeforeAction shouldBe false
@@ -137,7 +138,6 @@ class LandsManagementMenusTest : StringSpec({
                 val roleText = roleScreen.body.joinToString("\n") { plainText(it.text) }
                 readonlyRuleLabels.forEach { (_, label) -> roleText.contains(label) shouldBe true }
                 roleScreen.buttons shouldBe emptyList()
-                verify(exactly = 0) { gateway.change(player, context, LandsUiChange.NativeMenu) }
 
                 roleRules = readonlyRoleRules.map { if (it.key == "block_break") it.copy(editable = true) else it }
                 checkNotNull(screen).exitButton!!.onClick.handle(click)
@@ -211,8 +211,6 @@ class LandsManagementMenusTest : StringSpec({
                 checkNotNull(screen).buttons.single { it.id.value == "confirm" }.onClick.handle(mismatch)
                 checkNotNull(screen).id shouldBe "lands.confirm-delete"
                 verify(exactly = 0) { gateway.change(player, context, LandsUiChange.Delete(playerId)) }
-                details.buttons.single { it.id.value == "native_menu" }.onClick.handle(click)
-                verify(exactly = 1) { gateway.change(player, context, LandsUiChange.NativeMenu) }
                 verify(exactly = 0) { gateway.select(player, any()) }
             } finally {
                 controller.close()
@@ -232,6 +230,7 @@ class LandsManagementMenusTest : StringSpec({
             every { gateway.lands(player) } returns emptyList()
             every { gateway.inspectedLand(player) } returns null
             every { player.hasPermission("lands.admin.command.edit") } returns true
+            every { player.hasPermission("lands.command.menu") } returns true
             val settings = try {
                 ConfigManager.clear()
                 LandsUiConfig.load(data).snapshot()
@@ -245,6 +244,8 @@ class LandsManagementMenusTest : StringSpec({
             try {
                 every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screen = secondArg() }
                 controller.openRoot(player)
+                checkNotNull(screen).buttons.filterNot { it.id.value.startsWith("fill_") }.takeLast(2)
+                    .map { it.id.value } shouldBe listOf("native", "admin_search")
                 val openSearch = mockk<PaperDialogClickContext>(relaxed = true)
                 every { openSearch.player } returns player
                 checkNotNull(screen).buttons.single { it.id.value == "admin_search" }.onClick.handle(

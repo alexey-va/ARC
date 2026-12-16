@@ -198,13 +198,12 @@ internal class LandsUiManagementService(
                 ) return LandsUiChangeResult.DENIED
                 dispatch(player, landPlayer, land, "lands leave confirm", locationSensitive = true)
             }
-            LandsUiChange.NativeMenu, LandsUiChange.NativeRoles -> {
+            LandsUiChange.NativeRoles -> {
                 val menus = nativeMenus ?: return LandsUiChangeResult.REJECTED
-                val roles = change == LandsUiChange.NativeRoles
-                if (!canOpenNative(player, area) || roles && !canCreateRole(player, context, landPlayer, area)) {
+                if (!canOpenNative(player, area) || !canCreateRole(player, context, landPlayer, area)) {
                     return LandsUiChangeResult.DENIED
                 }
-                if (menus.open(landPlayer, land, area, roles)) LandsUiChangeResult.DISPATCHED else LandsUiChangeResult.REJECTED
+                if (menus.openRoles(landPlayer, area)) LandsUiChangeResult.DISPATCHED else LandsUiChangeResult.REJECTED
             }
             LandsUiChange.RegionTool -> {
                 if (!isMember || !canCreateRegion(player, landPlayer, land)) return LandsUiChangeResult.DENIED
@@ -447,7 +446,6 @@ internal class LandsUiManagementService(
         val result = mutableSetOf<LandsUiPermission>()
         if (current && player.hasPermission("lands.command.view")) result += LandsUiPermission.BORDERS
         if ((member || admin) && nativeMenus != null && canOpenNative(player, area)) {
-            result += LandsUiPermission.NATIVE_MENU
             if (canCreateRole(player, context, landPlayer, area)) result += LandsUiPermission.CREATE_ROLE
         }
         if (member && canCreateRegion(player, landPlayer, land)) result += LandsUiPermission.CREATE_REGION

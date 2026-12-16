@@ -3,6 +3,8 @@ package ru.arc.landsui
 import kotlin.math.max
 import kotlin.math.min
 
+internal enum class RegionPlacement { READY, OUTSIDE, OVERLAP }
+
 internal data class RegionPoint(val x: Int, val z: Int)
 
 /** Inclusive block bounds; regions cover the configured world's full height. */
@@ -10,6 +12,15 @@ internal data class RegionBox(val minX: Int, val minZ: Int, val maxX: Int, val m
     val width: Long get() = maxX.toLong() - minX + 1
     val depth: Long get() = maxZ.toLong() - minZ + 1
     val chunkCount: Long get() = ((maxX shr 4).toLong() - (minX shr 4) + 1) * ((maxZ shr 4).toLong() - (minZ shr 4) + 1)
+    /** Both endpoints are included. A region ending at x=3 may border one starting at x=4. */
+    fun intersects(other: RegionBox): Boolean =
+        minX <= other.maxX && maxX >= other.minX && minZ <= other.maxZ && maxZ >= other.minZ
+
+    fun placement(claimedChunks: Int, occupied: Sequence<RegionBox>, owns: (Int, Int) -> Boolean): RegionPlacement {
+        if (chunkCount > claimedChunks || chunks().any { (x, z) -> !owns(x, z) }) return RegionPlacement.OUTSIDE
+        return if (occupied.any(::intersects)) RegionPlacement.OVERLAP else RegionPlacement.READY
+    }
+
     fun chunks(): Sequence<Pair<Int, Int>> = sequence {
         for (x in (minX shr 4)..(maxX shr 4)) for (z in (minZ shr 4)..(maxZ shr 4)) yield(x to z)
     }
@@ -30,7 +41,7 @@ internal data class RegionLine(val x: Double, val z: Double, val length: Double,
 
 internal enum class RegionFrameAxis { X, Y, Z }
 
-/** One edge of the visible, eye-height slice of a full-height region preview. */
+/** One edge of the visible, horizontal slice of a full-height region preview. */
 internal data class RegionFrameEdge(
     val x: Double,
     val z: Double,
@@ -60,9 +71,9 @@ internal fun regionToolLines(box: RegionBox, viewer: RegionPoint, radius: Double
  * edges are emitted only at actual region corners that are inside the same
  * bounded view, so a distance cutoff never creates a misleading fake corner.
  */
-internal fun regionToolFrame(box: RegionBox, viewer: RegionPoint, radius: Double = 48.0): List<RegionFrameEdge> {
+internal fun regionToolFrame(box: RegionBox, viewer: RegionPoint, radius: Double = 48.0, halfHeight: Double = 1.2): List<RegionFrameEdge> {
     require(radius >= 0.0) { "radius must be non-negative" }
-    val halfHeight = 1.2
+    require(halfHeight > 0.0 && halfHeight.isFinite())
     val edges = buildList {
         for (line in regionToolLines(box, viewer, radius)) {
             val axis = if (line.alongX) RegionFrameAxis.X else RegionFrameAxis.Z

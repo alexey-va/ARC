@@ -23,7 +23,7 @@ import java.nio.file.Files
 import java.util.UUID
 
 class LandsUiInspectionTest : StringSpec({
-    "visitor sees current members without land mutations and shares the safe claim-block action with root" {
+    "visitor can inspect members but only the root can issue a claim block" {
         MockBukkitTestRuntime.open().use {
             val data = Files.createTempDirectory("lands-inspection")
             val player = mockk<Player>(relaxed = true)
@@ -85,11 +85,7 @@ class LandsUiInspectionTest : StringSpec({
                 inspection.id shouldBe "lands.inspect"
                 bodyText(inspection).contains("HeadPlayer") shouldBe true
                 bodyText(inspection).contains("1234") shouldBe false
-                inspection.buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory", "claim_get")
-                val cardBlock = inspection.buttons.single { it.id.value == "claim_get" }
-                plainText(cardBlock.label) shouldBe "Выдать блок привата"
-                cardBlock.tooltip shouldBe getBlock.tooltip
-                cardBlock.closeDialogBeforeAction shouldBe true
+                inspection.buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory")
                 verify(exactly = 0) { gateway.giveClaimBlock(player) }
                 mapOf(
                     LandsUiClaimBlockResult.GIVEN to "claim-get-given",
@@ -99,12 +95,11 @@ class LandsUiInspectionTest : StringSpec({
                 ).forEach { (result, key) ->
                     every { gateway.giveClaimBlock(player) } returns result
                     getBlock.onClick.handle(context)
-                    cardBlock.onClick.handle(context)
                     val feedback = MiniMessage.miniMessage().deserialize(settings.text(key))
                         .decoration(TextDecoration.ITALIC, false)
-                    verify(exactly = 2) { player.sendMessage(feedback) }
+                    verify(exactly = 1) { player.sendMessage(feedback) }
                 }
-                verify(exactly = 8) { gateway.giveClaimBlock(player) }
+                verify(exactly = 4) { gateway.giveClaimBlock(player) }
 
                 inspection.buttons.single { it.id.value == "members" }.onClick.handle(context)
                 val firstPage = checkNotNull(screen)
@@ -141,10 +136,10 @@ class LandsUiInspectionTest : StringSpec({
 
                 every { gateway.managementView(player, currentContext) } returns currentView
                 controller.openCurrent(player)
-                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory", "claim_get")
+                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory")
                 every { player.hasPermission("lands.admin.command.edit") } returns true
                 controller.openCurrent(player)
-                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory", "claim_get", "admin")
+                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory", "admin")
 
                 verify(exactly = 0) { gateway.select(any(), any()) }
                 verify(exactly = 0) { gateway.selectAndExecute(any(), any(), any()) }

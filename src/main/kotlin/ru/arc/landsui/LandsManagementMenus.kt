@@ -23,7 +23,6 @@ internal class LandsManagementMenus(
     private val settings: LandsUiSettings,
     private val gateway: LandsUiGateway,
     private val openRoot: (Player) -> Unit,
-    private val claimBlockButton: (Player) -> PaperDialogButton,
 ) {
     fun execute(player: Player, context: LandsUiContext, change: LandsUiChange) =
         apply(player, context, change) { open(player, context) }
@@ -101,12 +100,6 @@ internal class LandsManagementMenus(
             if (LandsUiPermission.SPAWN in view.permissions) {
                 add(actionButton(player, context, "spawn", "spawn-label", LandsUiChange.Spawn))
             }
-            if (context.access != LandsUiAccess.CURRENT && view.permissions.any { it in SETTINGS_PERMISSIONS }) {
-                add(button("settings", "management-settings-label") { openSettings(player, context) })
-            }
-            if (LandsUiPermission.NATIVE_MENU in view.permissions) {
-                add(actionButton(player, context, "native_menu", "native-management-label", LandsUiChange.NativeMenu))
-            }
             if (context.access == LandsUiAccess.MEMBER && !land.selected && player.hasPermission("lands.command.edit")) {
                 add(button("select", "select-for-expansion-label") {
                     if (!player.hasPermission("lands.command.edit") || !gateway.select(player, land.id)) {
@@ -118,7 +111,9 @@ internal class LandsManagementMenus(
                     }
                 })
             }
-            add(claimBlockButton(player))
+            if (context.access != LandsUiAccess.CURRENT && view.permissions.any { it in SETTINGS_PERMISSIONS }) {
+                add(button("settings", "management-settings-label") { openSettings(player, context) })
+            }
             if (context.access != LandsUiAccess.ADMIN && player.hasPermission(ADMIN_PERMISSION)) add(button("admin", "admin-panel-label") {
                 withView(player, context) { open(player, it.context.copy(access = LandsUiAccess.ADMIN)) }
             })
@@ -315,7 +310,7 @@ internal class LandsManagementMenus(
                 if (LandsUiPermission.CLAIM in view.permissions) add(button("mainblock", "mainblock-label") {
                     show(player, PaperDialogScreen(id = "lands.mainblock", title = text("mainblock-title", "land" to view.land.name),
                         body = listOf(DialogTables.framedBody(text("mainblock-body"), DialogTables.Frame.COMMON, width = 400)),
-                        buttons = listOf(claimBlockButton(player)),
+                        buttons = listOf(button("lands", "my-lands-label") { openRoot(player) }),
                         exitButton = back { openTerritory(player, context) }))
                 })
             }, exitButton = back { open(player, context) }, columns = 2,

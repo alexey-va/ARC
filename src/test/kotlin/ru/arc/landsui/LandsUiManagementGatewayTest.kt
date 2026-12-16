@@ -136,25 +136,22 @@ class LandsUiManagementGatewayTest : StringSpec({
         LandsNativeMenus.bind(Role::class.java.classLoader, "8.9.6")
     }
 
-    "native area and role menus recheck rights and open only the requested area without selecting it" {
+    "native role menu rechecks rights and opens only the requested area without selecting it" {
         val fixture = adminFixture()
         val menus = mockk<LandsNativeMenus>()
         val context = LandsUiContext(fixture.landId, LandsUiAccess.ADMIN, fixture.areaId)
         val gateway = BukkitLandsUiGateway(fixture.integration, nativeMenus = menus)
         every { fixture.player.hasPermission("lands.command.menu") } returns true
         every { fixture.player.hasPermission("lands.command.area.menu") } returns true
-        every { menus.open(fixture.landPlayer, fixture.land, fixture.area, any()) } returns true
-        gateway.change(fixture.player, context, LandsUiChange.NativeMenu) shouldBe LandsUiChangeResult.DISPATCHED
+        every { menus.openRoles(fixture.landPlayer, fixture.area) } returns true
         gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.DENIED
         every { fixture.player.hasPermission("lands.admin.setting_edit_role") } returns true
         gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.DISPATCHED
         every { fixture.player.hasPermission("lands.command.area.menu") } returns false
-        gateway.change(fixture.player, context, LandsUiChange.NativeMenu) shouldBe LandsUiChangeResult.DENIED
         gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.DENIED
         every { fixture.land.allAreas } returns emptyList<Area>()
         gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.NOT_FOUND
-        verify(exactly = 1) { menus.open(fixture.landPlayer, fixture.land, fixture.area, false) }
-        verify(exactly = 1) { menus.open(fixture.landPlayer, fixture.land, fixture.area, true) }
+        verify(exactly = 1) { menus.openRoles(fixture.landPlayer, fixture.area) }
         verify(exactly = 0) { fixture.landPlayer.setEditLand(any()) }
         verify(exactly = 0) { fixture.player.performCommand(any()) }
     }

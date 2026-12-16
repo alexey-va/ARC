@@ -193,7 +193,7 @@ class LandsUiCommandMenusTest : StringSpec({
                 checkNotNull(screen).buttons.single { it.id.value == "territory" }.onClick.handle(click)
                 checkNotNull(screen).buttons.single { it.id.value == "mainblock" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.mainblock"
-                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("claim_get")
+                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("lands")
                 exports["claim-block-guide"] = exportLandsDialogScreen(checkNotNull(screen))
                 controller.openDetails(player, land.id)
                 every { gateway.select(player, land.id) } returns false
@@ -227,7 +227,7 @@ class LandsUiCommandMenusTest : StringSpec({
                 controller.openRoot(player)
                 val headings = listOf("settlements", "settlements_right", "actions", "actions_right")
                 val entries = listOf("land_0", "land_1", "land_2", "fill_lands")
-                val actions = listOf("create", "claim_get", "inspect", "guide", "map", "native")
+                val actions = listOf("create", "claim_get", "inspect", "guide", "native", "fill_actions")
                 fun siblingCount(node: Component): Int = maxOf(node.children().size, node.children().maxOfOrNull(::siblingCount) ?: 0)
                 current().buttons.all { siblingCount(it.label) <= 64 } shouldBe true
                 current().columns shouldBe 2
@@ -237,6 +237,12 @@ class LandsUiCommandMenusTest : StringSpec({
                 val filler = current().buttons.single { it.id.value == "fill_lands" }
                 plain(filler.label).codePoints().anyMatch { it == 0xF9090 } shouldBe true
                 capture("root-three")
+                every { player.hasPermission("lands.admin.command.edit") } returns true
+                controller.openRoot(player)
+                ids().takeLast(2) shouldBe listOf("native", "admin_search")
+                capture("root-admin")
+                every { player.hasPermission("lands.admin.command.edit") } returns false
+                controller.openRoot(player)
                 press("guide")
                 fun assertFrame(name: String) {
                     val body = current().body.single().text
@@ -270,7 +276,7 @@ class LandsUiCommandMenusTest : StringSpec({
                 verify(exactly = 0) { gateway.giveClaimBlock(player) }
                 every { gateway.lands(player) } returns sample.take(2)
                 controller.openRoot(player)
-                ids().none { it.startsWith("fill_") } shouldBe true
+                ids().filter { it.startsWith("fill_") } shouldBe listOf("fill_actions")
                 capture("root-two")
                 every { gateway.lands(player) } returns emptyList()
                 every { gateway.inspectedLand(player) } returns null
@@ -346,6 +352,7 @@ internal fun exportLandsDialogScreen(screen: PaperDialogScreen): Map<String, Any
     return mapOf(
         "id" to screen.id, "title" to legacy.serialize(screen.title), "columns" to screen.columns,
         "body" to screen.body.map { mapOf("text" to legacy.serialize(it.text), "font-source" to mini.serialize(it.text), "width" to it.width) },
+        "inputs" to screen.inputs.map { mapOf("id" to it.id.value, "label" to legacy.serialize(it.label), "width" to it.width) },
         "buttons" to screen.buttons.map { mapOf("id" to it.id.value, "text" to legacy.serialize(it.label),
             "tooltip" to legacy.serialize(it.tooltip), "font-source" to mini.serialize(it.label), "width" to it.width) },
         "exit" to mapOf("text" to legacy.serialize(exit?.label ?: Component.text("Закрыть")),

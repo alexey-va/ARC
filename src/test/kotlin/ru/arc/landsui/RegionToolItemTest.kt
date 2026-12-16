@@ -24,10 +24,10 @@ class RegionToolItemTest : FreeSpec({
                 RegionToolItem.matches(item.clone().also { it.type = Material.STICK }) shouldBe false
                 PlainTextComponentSerializer.plainText().serialize(checkNotNull(item.itemMeta.displayName())) shouldBe "Мультитул регионов"
                 item.itemMeta.lore()?.map(PlainTextComponentSerializer.plainText()::serialize) shouldBe listOf(
-                    "ЛКМ по земле — первый угол",
-                    "ПКМ по земле — второй угол",
-                    "Shift + нажми на кнопку — создать",
-                    "Shift + ПКМ мимо кнопки — сбросить",
+                    "ЛКМ — первый угол",
+                    "ПКМ — второй угол",
+                    "С Shift — выбрать точку в воздухе",
+                    "На панели — создать или сбросить",
                 )
                 checkNotNull(item.itemMeta.displayName()).decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
             } finally {

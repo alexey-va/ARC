@@ -26,7 +26,7 @@ class LandsUiController(
     private val tasks = LifecycleTaskScope()
 
     private val management by lazy {
-        LandsManagementMenus(settings, gateway, ::openRoot, ::claimBlockButton)
+        LandsManagementMenus(settings, gateway, ::openRoot)
     }
     private val tools = LandsToolsMenu(settings, gateway)
     private val invitations = lazy { LandsInvitesMenus(settings, gateway, ::openRoot) }
@@ -95,7 +95,7 @@ class LandsUiController(
         // A player with no settlements must always have a path to creation, even after a membership change.
         if (lands.isEmpty() || actionsOpen) {
             grid.action(button("create", text("create-label"), text("create-tooltip")) { openCreate(player) }, 0xF9062)
-            grid.action(claimBlockButton(player).copy(label = text("home-claim")), 0x10A004)
+            grid.action(claimBlockButton(player), 0x10A004)
             if (gateway.inspectedLand(player) != null) {
                 grid.action(button("inspect", text("inspect-label"), text("inspect-tooltip")) {
                     val current = gateway.inspectedLand(player)
@@ -106,21 +106,15 @@ class LandsUiController(
             if (gateway.invitations(player).isNotEmpty()) {
                 grid.action(button("invites", text("invites-root-label")) { invitations.value.open(player) }, 0x10A006)
             }
-            if (player.hasPermission("lands.admin.command.edit")) {
-                grid.action(button("admin_search", text("admin-search-label"), text("admin-search-tooltip")) {
-                    management.openSearch(player)
-                }, 0xF9066)
-            }
-            fun mapAvailable() = player.hasPermission("lands.command.map") && gateway.supportsMap(player)
-            if (mapAvailable()) {
-                grid.action(button("map", text("home-map"), text("home-map-tooltip")) {
-                    if (!mapAvailable() || !gateway.execute(player, "lands map")) player.sendMessage(text("action-failed"))
-                }.closing(), 0x10A011)
-            }
             if (tools.available(player, lands.singleOrNull { it.selected })) {
                 grid.action(button("native", text("home-native"), text("home-native-tooltip")) {
                     tools.open(player)
                 }, 0xF9069)
+            }
+            if (player.hasPermission("lands.admin.command.edit")) {
+                grid.action(button("admin_search", text("admin-search-label"), text("admin-search-tooltip")) {
+                    management.openSearch(player)
+                }, 0xF9066)
             }
             grid.finishSection("actions")
         }
@@ -155,7 +149,7 @@ class LandsUiController(
         management.openCurrent(player, landId)
 
     private fun claimBlockButton(player: Player) =
-        button("claim_get", text("claim-get-label"), text("claim-get-tooltip")) {
+        button("claim_get", text("home-claim"), text("claim-get-tooltip")) {
             val message = when (gateway.giveClaimBlock(player)) {
                 LandsUiClaimBlockResult.GIVEN -> "claim-get-given"
                 LandsUiClaimBlockResult.ALREADY_PRESENT -> "claim-get-already-present"

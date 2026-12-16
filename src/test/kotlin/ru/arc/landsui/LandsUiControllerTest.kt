@@ -19,6 +19,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.entity.Player
 import ru.arc.config.ConfigManager
+import ru.arc.gui.ArcDialogPresentation
 import ru.arc.gui.ArcMenus
 import ru.arc.core.Tasks
 import ru.arc.core.TaskScheduler
@@ -154,7 +155,7 @@ class LandsUiControllerTest : StringSpec({
                     val detailsIds = details.buttons.map { it.id.value }
                     detailsIds shouldContain "add_member"
                     detailsIds shouldBe listOf(
-                        "members", "add_member", "rules", "roles", "territory", "areas", "settings", "claim_get",
+                        "members", "add_member", "rules", "roles", "territory", "areas", "settings",
                     )
                     ("region_tool" in detailsIds) shouldBe false
                     detailsIds.all { '-' !in it } shouldBe true
@@ -214,7 +215,7 @@ class LandsUiControllerTest : StringSpec({
                 LandsUiMember(playerId, "Viewer", "owner", true, true, false, emptySet()),
                 LandsUiMember(memberId, "ExistingMember", "member", true, false, false, emptySet()),
             ))
-            val localCandidates = (1..12).map { index ->
+            val localCandidates = listOf(LandsUiPlayer(UUID.randomUUID(), "IILV")) + (2..12).map { index ->
                 LandsUiPlayer(UUID.randomUUID(), "Local${index.toString().padStart(2, '0')}")
             }
             val remoteCandidate = LandsUiPlayer(UUID.randomUUID(), "SpawnRemote")
@@ -243,16 +244,17 @@ class LandsUiControllerTest : StringSpec({
                 checkNotNull(screen).buttons.single { it.id.value == "add_member" }.onClick.handle(click)
                 val firstPage = checkNotNull(screen)
                 firstPage.id shouldBe "lands.add"
+                exportPlayerDialog("add-player", firstPage)
                 plain.serialize(firstPage.body.single().text).contains("Страница 1 из 2") shouldBe true
                 firstPage.buttons.filter { it.id.value.startsWith("candidate_") }.map { plain.serialize(it.label) } shouldBe
-                    localCandidates.map { "Добавить ${it.name}" }
+                    localCandidates.map { it.name }
                 firstPage.buttons.none { it.id.value == "previous" } shouldBe true
                 firstPage.buttons.single { it.id.value == "next" }.onClick.handle(click)
                 val secondPage = checkNotNull(screen)
                 plain.serialize(secondPage.body.single().text).contains("Страница 2 из 2") shouldBe true
                 secondPage.buttons.map { it.id.value } shouldBe listOf("add_submit", "candidate_0", "previous")
                 secondPage.inputs.size shouldBe 1
-                plain.serialize(secondPage.buttons.single { it.id.value == "candidate_0" }.label) shouldBe "Добавить SpawnRemote"
+                plain.serialize(secondPage.buttons.single { it.id.value == "candidate_0" }.label) shouldBe remoteCandidate.name
 
                 secondPage.buttons.single { it.id.value == "previous" }.onClick.handle(click)
                 checkNotNull(screen).buttons.map { it.id to it.label } shouldBe firstPage.buttons.map { it.id to it.label }
@@ -311,6 +313,7 @@ class LandsUiControllerTest : StringSpec({
             every { gateway.land(player, land.id) } returns land
             every { gateway.inspectedLand(player) } returns land
             every { gateway.currentLandId(player) } returns land.id
+            every { gateway.playerName(owner) } returns "Mira"
             val memberContext = LandsUiContext(land.id, LandsUiAccess.MEMBER)
             val mainContext = memberContext.copy(areaId = "main")
             val currentContext = LandsUiContext(land.id, LandsUiAccess.CURRENT)
@@ -353,13 +356,14 @@ class LandsUiControllerTest : StringSpec({
                     root.buttons.single { it.id.value == "land_0" }.onClick.handle(click)
                     val card = checkNotNull(screen)
                     card.id shouldBe "lands.details"
+                    exportPlayerDialog("card-admin", card)
                     card.buttons.map { it.id.value } shouldBe listOf(
-                        "members", "add_member", "rules", "roles", "territory", "areas", "spawn", "settings", "select", "claim_get", "admin",
+                        "members", "add_member", "rules", "roles", "territory", "areas", "spawn", "select", "settings", "admin",
                     )
                     val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                     card.buttons.map { plain.serialize(it.label) } shouldBe listOf(
                         "Участники ›", "Добавить игрока ›", "Разрешения ›", "Роли ›", "Территория ›", "Регионы ›",
-                        "Спавн поселения ›", "Управление ›", "Выбрать для расширения", "Выдать блок привата", "[Админ] Управление ›",
+                        "Спавн поселения ›", "Выбрать для расширения", "Управление ›", "[Админ] Управление ›",
                     )
                     controller.openCurrent(player)
                     assertSameCard(card)
@@ -391,7 +395,7 @@ class LandsUiControllerTest : StringSpec({
                     every { gateway.change(player, mainContext, LandsUiChange.Spawn) } returns LandsUiChangeResult.DENIED
                     teleport.onClick.handle(click)
                     checkNotNull(screen).buttons.map { it.id.value } shouldBe
-                        listOf("members", "rules", "roles", "territory", "areas", "select", "claim_get", "admin")
+                        listOf("members", "rules", "roles", "territory", "areas", "select", "admin")
                     verify(exactly = 2) { gateway.change(player, mainContext, LandsUiChange.Spawn) }
 
                     // A current-land entry keeps the actual subarea instead of silently using the default region.
@@ -406,7 +410,7 @@ class LandsUiControllerTest : StringSpec({
                     subareaText.contains("Ферма") shouldBe true
                     subareaText.contains("Участник") shouldBe true
                     subarea.buttons.map { it.id.value } shouldBe
-                        listOf("members", "rules", "roles", "territory", "areas", "select", "claim_get", "admin")
+                        listOf("members", "rules", "roles", "territory", "areas", "select", "admin")
                     controller.openPanelAction(player, land.id, LandsUiPanelAction.OVERVIEW)
                     assertSameCard(subarea)
                     subarea.buttons.single { it.id.value == "members" }.onClick.handle(click)
@@ -433,3 +437,10 @@ class LandsUiControllerTest : StringSpec({
         }
     }
 })
+
+private fun exportPlayerDialog(name: String, screen: PaperDialogScreen) {
+    val output = Path.of("build/reports/lands-command-ui/$name.json")
+    Files.createDirectories(output.parent)
+    val presented = ArcDialogPresentation("arc:dialog_ui").screen(screen, true)
+    Files.writeString(output, GsonBuilder().disableHtmlEscaping().create().toJson(mapOf(name to exportLandsDialogScreen(presented))))
+}

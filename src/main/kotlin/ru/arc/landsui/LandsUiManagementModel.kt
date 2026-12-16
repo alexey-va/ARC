@@ -8,7 +8,7 @@ data class LandsUiContext(val landId: String, val access: LandsUiAccess, val are
 
 enum class LandsUiPermission {
     BORDERS, SPAWN, SET_SPAWN, CLAIM, UNCLAIM, TRUST, UNTRUST, SET_ROLE,
-    RENAME, DESCRIPTION, TRANSFER, LEAVE, DELETE, NATIVE_MENU, CREATE_ROLE, CREATE_REGION,
+    RENAME, DESCRIPTION, TRANSFER, LEAVE, DELETE, CREATE_ROLE, CREATE_REGION,
 }
 
 data class LandsUiMember(
@@ -51,7 +51,6 @@ sealed interface LandsUiChange {
     data object SetSpawn : LandsUiChange
     data object Claim : LandsUiChange
     data object Leave : LandsUiChange
-    data object NativeMenu : LandsUiChange
     data object NativeRoles : LandsUiChange
     data object RegionTool : LandsUiChange
     data class Unclaim(val expected: LandsUiClaim) : LandsUiChange

@@ -7,7 +7,7 @@ in a decorative night village with no action. Without a settlement, the player
 sees creation and the other available actions immediately. A settlement's tooltip
 includes the full name and owner when the owner cannot fit beside the name.
 Opening a card preserves the existing edit land. «Выбрать для расширения»
-changes it. The map appears only in worlds registered with Lands.
+changes it. Only the home screen offers a claim block. Admin actions come last.
 
 «Все функции Lands» opens the player tools. The first button opens the original
 Lands main menu. Other entries cover the directory, preferences, invitations,
@@ -55,13 +55,13 @@ focused geometry and dialog-routing tests.
 
 - Overview: head, viewer role, selected region, chunks and online member count.
   The balance and chunk limit are shown in member/admin management, not public inspection.
-  Member controls include roles, regions and the full Lands menu for this card.
+  The settlement card ends with «Управление», followed by the admin entry when permitted.
   Actions without the required permission are omitted. In the two-column layout,
   «Добавить игрока» sits to the right of «Участники» when invitations are allowed.
 - Members: paginated list, online status, actual regional role, player cards,
   invitations, permitted role assignments and removal confirmation.
   Invite suggestions include the network online-player list and paginate all
-  eligible names; `limits.max-listed-players` is the page size (12 by default).
+  eligible names. Candidate buttons show just the nickname. `limits.max-listed-players` is the page size (12 by default).
   Self, existing area members and duplicate UUIDs are filtered before paging.
   Manual nickname entry remains available on every page.
 - Rules: the viewer's permissions; role-specific flags for building, containers,
@@ -74,7 +74,8 @@ focused geometry and dialog-routing tests.
   there to enter a name. Assign roles either from the list or a member card.
   Assignment checks the original role, destination role and exact area ID again.
 - «Регионы» opens the area list. «Создать регион» selects that land and equips
-  the existing tool. Mark opposite corners, then hold Shift to create the region.
+  the region tool. Left and right clicks set opposite corners in either order.
+  Hold Shift to target air. Create or reset the selection from the personal panel.
   Opening a subarea preserves its own history entry and membership scope.
 - Settings: rename, Lands' entry/title message,
   leaving, ownership-transfer proposal and deletion.
@@ -89,11 +90,9 @@ member lookup fail rather than falling back to broader authority. The explicit
 admin button remains available to authorized viewers; simply opening a card never
 enters admin mode.
 
-«Выдать блок привата» is the same action on the root and overview, including
-public inspection. Both use the existing gateway to issue the ARC tool and
-report duplicate-item, full-inventory and unavailable results. Issuance has no
-cooldown; opening a page never issues an item. The dialogs no longer offer
-«Показать границы».
+The root's «Получить блок привата» reports duplicate items, full inventory and
+unavailable issuance. The expansion guide links back to the root. Opening a
+card or guide never gives the player an item.
 Native boundary rendering and the held-block grid/wall guide remain unchanged.
 
 The menu, `/arc claimblock give` and kits using that command share `ClaimBlockItem`.

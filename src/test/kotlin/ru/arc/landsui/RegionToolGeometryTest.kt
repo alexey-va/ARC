@@ -8,6 +8,61 @@ import io.kotest.matchers.doubles.shouldBeExactly
 import io.kotest.matchers.shouldBe
 
 class RegionToolGeometryTest : FreeSpec({
+    "right click can start the draft, left click can move its own corner without dropping the other" {
+        val a = RegionCorner(RegionPoint(4, -2), 86)
+        val b = RegionCorner(RegionPoint(-1, -3), 54)
+        val c = RegionCorner(RegionPoint(7, 5), 28)
+        val rightFirst = RegionSelection().place(b, left = false)
+        rightFirst.first shouldBe null
+        rightFirst.second shouldBe b
+        rightFirst.box() shouldBe null
+        rightFirst.preview(a) shouldBe RegionBox(-1, -3, 4, -2)
+        val complete = rightFirst.place(a, left = true)
+        complete.preview(c) shouldBe complete.box()
+        complete.place(c, left = true) shouldBe RegionSelection(c, b)
+        complete.place(c, left = false) shouldBe RegionSelection(a, c)
+        complete.place(a, left = true) shouldBe complete
+        RegionSelection().preview(c) shouldBe null
+    }
+
+    "the cursor marks exactly the targeted voxel while the area keeps its full-height footprint" {
+        val p = RegionPoint(-17, 15)
+        val box = RegionBox.between(p, p)
+        val cursor = regionToolFrame(box, p, halfHeight = .5)
+        cursor shouldHaveSize 12
+        cursor.map { it.length }.toSet() shouldBe setOf(1.0)
+        cursor.map { it.yOffset }.toSet() shouldBe setOf(-.5, .5)
+        val low = RegionCorner(p, -64)
+        val high = RegionCorner(p, 319)
+        RegionSelection(low, high).box() shouldBe box
+        RegionSelection(high, low).box() shouldBe box
+    }
+
+    "full-height regions reject single-block contact, containment and crossing with no shared corner" {
+        val existing = RegionBox(-5, -2, 5, 2)
+        listOf(RegionBox(5, 2, 7, 4), RegionBox(0, 0, 0, 0), RegionBox(-1, -8, 1, 8), existing).forEach { box ->
+            existing.intersects(box) shouldBe true
+            box.intersects(existing) shouldBe true
+        }
+    }
+
+    "neighboring blocks on any side may share the same face without overlapping" {
+        val existing = RegionBox(-5, -2, 5, 2)
+        listOf(RegionBox(6, -2, 7, 2), RegionBox(-7, -2, -6, 2),
+            RegionBox(-5, 3, 5, 8), RegionBox(-5, -8, 5, -3)).forEach { box ->
+            box.placement(8, sequenceOf(existing)) { _, _ -> true } shouldBe RegionPlacement.READY
+        }
+    }
+
+    "placement checks occupied areas beyond the render budget and every interior chunk" {
+        val box = RegionBox(-1, -1, 16, 16)
+        val occupied = List(70) { RegionBox(90, 90, 91, 91) } + RegionBox(4, 4, 4, 4)
+        box.placement(9, occupied.asSequence()) { _, _ -> true } shouldBe RegionPlacement.OVERLAP
+        box.placement(9, emptySequence()) { x, z -> x != 0 || z != 0 } shouldBe RegionPlacement.OUTSIDE
+        box.placement(8, emptySequence()) { _, _ -> error("capacity precheck") } shouldBe RegionPlacement.OUTSIDE
+        box.placement(9, emptySequence()) { _, _ -> true } shouldBe RegionPlacement.READY
+    }
+
     "covers every interior chunk including negative coordinates" {
         val box = RegionBox.between(RegionPoint(16, 16), RegionPoint(-1, -1))
         box.width shouldBe 18L
