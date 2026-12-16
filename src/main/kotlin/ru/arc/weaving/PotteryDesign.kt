@@ -33,6 +33,22 @@ internal data class PotteryDesign(private val digits: String = "043333320101") {
         return field.names.getOrNull(n) ?: "${n + 1}/${field.count}"
     }
 
+    /** New wheel choices compose an entire silhouette or palette. Never normalise an existing item. */
+    fun nextForm(): PotteryDesign {
+        val shape = (this[PotteryField.SHAPE] + 1) % presets.size
+        val form = if (shape == jug[PotteryField.SHAPE]) jug else presets[shape]
+        return form.withValue(PotteryField.GLAZE, this[PotteryField.GLAZE])
+            .withValue(PotteryField.ACCENT, this[PotteryField.ACCENT])
+            .withValue(PotteryField.PATTERN, this[PotteryField.PATTERN])
+    }
+
+    fun nextGlaze(): PotteryDesign {
+        val next = adjust(PotteryField.GLAZE, 1)
+        return next.withValue(PotteryField.ACCENT, trims[next[PotteryField.GLAZE]])
+    }
+
+    private fun withValue(field: PotteryField, value: Int) = adjust(field, value - this[field])
+
     val title get() = "${value(PotteryField.SHAPE)} «${value(PotteryField.GLAZE)}»"
 
     fun encode() = PREFIX + digits
@@ -47,6 +63,9 @@ internal data class PotteryDesign(private val digits: String = "043333320101") {
 
     companion object {
         private const val PREFIX = "v2-"
+        val jug = PotteryDesign("233432420101")
+        // Gold, cobalt, cream, gold, copper, graphite, gold and cream in the order of the eight glazes.
+        private val trims = intArrayOf(0, 1, 2, 0, 7, 5, 0, 2)
         val presets = listOf(
             PotteryDesign(),                // Амфора «Бирюза»
             PotteryDesign("123444401212"),  // Чаша «Фарфор»

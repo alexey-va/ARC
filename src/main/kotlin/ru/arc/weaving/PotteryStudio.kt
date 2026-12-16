@@ -70,6 +70,8 @@ internal class PotteryStudio private constructor(
     private class Editor(val wheel: PotterySession, val view: ExhibitRenderer, id: UUID) {
         val audience = SceneAudience.Private(id)
         val markKey = SpatialSceneKey("pottery:mark:$id")
+        val glint = WorkshopGlint()
+        var cue: Location? = null
         var mark: SpatialControlFrame<Location, Int>? = null
         var panel: ActionPanelFrame<Any, PotteryButton>? = null
     }
@@ -123,6 +125,7 @@ internal class PotteryStudio private constructor(
                         draw(editor, at, now)
                     }
                     panels.refresh(player)
+                    editor.cue?.let { editor.glint.guide(player, it) }
                 } catch (failure: Exception) {
                     iterator.remove()
                     release(id, editor)
@@ -179,7 +182,7 @@ internal class PotteryStudio private constructor(
             updatePanel(player, fresh, at)
             draw(fresh, at, now)
             panels.refresh(player)
-            hint(player, "Нажми «Лепить» справа")
+            hint(player, "Выбери форму и глазурь или сразу нажми «Лепить»")
             player.playSound(at, Sound.BLOCK_DECORATED_POT_INSERT, .65f, 1.15f)
             return
         }
@@ -210,7 +213,7 @@ internal class PotteryStudio private constructor(
                 player.playSound(at, Sound.BLOCK_MUD_PLACE, .65f, .72f + wheel.strokes * .1f)
                 if (action == Action.FINISHED) {
                     player.playSound(at, Sound.BLOCK_DECORATED_POT_INSERT, .55f, 1.45f)
-                    hint(player, "Форма готова · Выбери «Обжиг»")
+                    hint(player, "Форма готова · Выбери узор или нажми «Обжиг»")
                 }
             }
             Action.OPEN, Action.ADJUST -> {
@@ -219,6 +222,7 @@ internal class PotteryStudio private constructor(
                 else if (action == Action.ADJUST) hint(player, "Нажми ещё раз, чтобы сменить вариант")
             }
         }
+        if (before != wheel.page || action == Action.MOULD) editor.glint.clear()
         if (wheel.page == Page.CLAY) guide(player, wheel)
         if (before != wheel.page || action == Action.ADJUST) {
             updatePanel(player, editor, at, samePage = before == wheel.page)
@@ -237,7 +241,7 @@ internal class PotteryStudio private constructor(
     }
 
     private fun guide(player: Player, wheel: PotterySession) =
-        hint(player, "${wheel.instruction} · ${wheel.strokes + 1}/${PotterySession.STROKES}")
+        hint(player, "${wheel.instruction} · ЛКМ/ПКМ по метке · ${wheel.strokes + 1}/${PotterySession.STROKES}")
 
     private fun draw(editor: Editor, at: Location, now: Long) {
         val wheel = editor.wheel
@@ -252,6 +256,8 @@ internal class PotteryStudio private constructor(
             editor.mark = null
             controls.clear(editor.markKey)
         }
+        editor.cue = point?.let { at.potteryPoint(anchor.facing, it.x, it.y, it.z) }
+            ?: editor.panel?.layout?.guidePoint(at, anchor.facing)
         editor.panel?.let { view.potteryTablet(it.layout) }
         editor.view.render(view, editor.audience)
     }
@@ -268,7 +274,7 @@ internal class PotteryStudio private constructor(
                 leave(player)
                 player.playSound(at, Sound.BLOCK_FIRE_EXTINGUISH, .45f, 1.55f)
                 player.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .9f, 1.15f)
-                player.spawnParticle(Particle.WAX_ON, at.clone().add(0.0, 1.9, 0.0), 24, .33, .45, .33, .02)
+                player.spawnParticle(Particle.WAX_ON, at.clone().add(0.0, 1.9, 0.0), 4, .14, .20, .14, .01)
                 player.sendMessage(Component.text("${design.title} в инвентаре", TextColor.color(0xB1E9DD)))
                 hint(player, "Поставь на пол · Снять — Shift + ЛКМ")
                 return true
@@ -333,7 +339,7 @@ internal class PotteryStudio private constructor(
         private const val WORLD = "rc_origin_spawn"
 
         // A round jug with the turquoise glaze and two gilded handles of the shelf amphora.
-        internal val STARTER = PotteryDesign("233432420101")
+        internal val STARTER = PotteryDesign.jug
         private data class Anchor(val x: Double, val y: Double, val z: Double, val facing: BlockFace)
 
         // Reading an optional Spawn module may touch the disk. Only attach it to the same live generation.

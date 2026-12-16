@@ -27,43 +27,57 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class PotterySessionTest : FunSpec({
-    test("simple choices and the three detail groups reach all 12 v2 fields without changing a neighbour") {
-        val wheel = PotterySession(PotteryDesign(), 0)
-        val neighbour = PotterySession(PotteryDesign(), 0)
-        val visited = mutableSetOf<PotteryField>()
+    test("two optional choices before the clay, then just a pattern, with no submenus") {
+        Page.entries.toList() shouldBe listOf(Page.DESIGN, Page.CLAY, Page.READY, Page.CONFIRM)
+        Page.DESIGN.controls shouldBe listOf(START, SHAPE, GLAZE, CANCEL)
+        Page.CLAY.controls shouldBe listOf(CANCEL)
+        Page.READY.controls shouldBe listOf(KILN, PATTERN, RESET, CANCEL)
+        Page.CONFIRM.controls shouldBe listOf(BACK, FIRE)
+        val wheel = PotterySession(PotteryStudio.STARTER, 0)
+        val neighbour = PotterySession(PotteryStudio.STARTER, 0)
         var time = 0L
         fun tap(button: PotteryButton): Action {
             time += 6
             return wheel.click(button, false, time)
         }
-        fun cycle() {
-            for (button in wheel.page.controls) {
-                val field = button.field ?: continue
-                visited += field
-                val initial = wheel.design
-                repeat(field.count) { i ->
-                    tap(button) shouldBe Action.ADJUST
-                    wheel.design shouldBe initial.adjust(field, i + 1)
+        tap(PATTERN) shouldBe Action.BUSY
+        val forms = mutableSetOf<Int>()
+        val variants = mutableSetOf<String>()
+        repeat(6) {
+            val model = wheel.design
+            forms += model[PotteryField.SHAPE]
+            val profile = model.wheelProfile().first.toList()
+            repeat(8) {
+                val glazed = wheel.design
+                tap(START) shouldBe Action.OPEN
+                repeat(6) { time += 6; wheel.press(true, time) }
+                tap(GLAZE) shouldBe Action.BUSY
+                tap(SHAPE) shouldBe Action.BUSY
+                repeat(6) {
+                    variants += wheel.design.encode()
+                    PotteryDesign.decode(wheel.design.encode()) shouldBe wheel.design
+                    tap(PATTERN) shouldBe Action.ADJUST
                 }
-                wheel.design shouldBe initial
+                wheel.design shouldBe glazed
+                tap(RESET) shouldBe Action.OPEN
+                tap(GLAZE) shouldBe Action.ADJUST
+                wheel.design.wheelProfile().first.toList() shouldBe profile
             }
+            wheel.design shouldBe model
+            tap(SHAPE) shouldBe Action.ADJUST
+            val next = wheel.design
+            next[PotteryField.GLAZE] shouldBe model[PotteryField.GLAZE]
+            next[PotteryField.PATTERN] shouldBe model[PotteryField.PATTERN]
+            check(next.wheelProfile().first.toList() != profile)
         }
-        cycle()
-        tap(DETAILS)
-        for (group in listOf(BODY, EDGES, PAINT)) {
-            tap(group)
-            cycle()
-            tap(BACK)
-            wheel.page shouldBe Page.DETAIL
-        }
-        tap(BACK)
-        wheel.page shouldBe Page.DESIGN
-        visited shouldBe PotteryField.entries.toSet()
+        forms.size shouldBe 6
+        variants.size shouldBe 288
+        wheel.design shouldBe PotteryStudio.STARTER
         wheel.advance(time + 60) shouldBe true
         wheel.advance(time + 64) shouldBe false
         wheel.angle(time + 64) shouldBe 0.0
         neighbour.page shouldBe Page.DESIGN
-        neighbour.design shouldBe PotteryDesign()
+        neighbour.design shouldBe PotteryStudio.STARTER
         neighbour.lastTouch shouldBe 0L
     }
 
@@ -87,9 +101,9 @@ class PotterySessionTest : FunSpec({
             wheel.design shouldBe PotteryDesign()
             wheel.strokes shouldBe 6
             wheel.page shouldBe Page.READY
-            wheel.click(PAINT, free, 86) shouldBe Action.OPEN
+            wheel.click(SHAPE, free, 86) shouldBe Action.BUSY
             wheel.click(PATTERN, free, 92) shouldBe Action.ADJUST
-            wheel.click(BACK, free, 98) shouldBe Action.OPEN
+            wheel.click(BACK, free, 98) shouldBe Action.BUSY
             wheel.page shouldBe Page.READY
             wheel.click(RESET, free, 104) shouldBe Action.OPEN
             wheel.strokes shouldBe 0
@@ -113,7 +127,7 @@ class PotterySessionTest : FunSpec({
             wheel.click(KILN, free, 60) shouldBe Action.BUSY
             wheel.click(FIRE, free, 61) shouldBe Action.BUSY
             wheel.click(BACK, free, 64) shouldBe Action.OPEN
-            wheel.click(GLAZE, free, 70) shouldBe Action.ADJUST
+            wheel.click(PATTERN, free, 70) shouldBe Action.ADJUST
             wheel.click(FIRE, free, 76) shouldBe Action.BUSY
             wheel.click(KILN, free, 82)
             wheel.click(FIRE, !free, 92) shouldBe Action.OPEN
@@ -193,6 +207,17 @@ class PotterySessionTest : FunSpec({
                 val next = session.panel(at, face, "8 комков глины", panel.context)
                 check(next.context === panel.context)
                 check(session.panel(at, face, "8 комков глины").context !== panel.context)
+                val primary = panel.layout.buttons.first().rect
+                val pointAtEdge = checkNotNull(panel.layout.guidePoint(at, face))
+                check(pointAtEdge.distance(origin.clone().add(.0, primary.center.y, .0)) < primary.width / 2)
+                check(pointAtEdge.distance(eye) < 3.0)
+                val confirmation = PotterySession(PotteryStudio.STARTER, 0)
+                confirmation.click(START, false, 8)
+                confirmation.panelLayout("").guidePoint(at, face) shouldBe null
+                repeat(6) { confirmation.press(true, 14L + it * 6) }
+                confirmation.panelLayout("").guidePoint(at, face) shouldBe pointAtEdge
+                confirmation.click(KILN, false, 56)
+                confirmation.panelLayout("").guidePoint(at, face) shouldBe null
                 val longNeck = checkNotNull(PotteryDesign.decode("v2-363333320101"))
                 val lip = potteryMark(at, face, longNeck.drawClay(ExhibitFrame(), 5, 0.0), viewer)
                 val farEye = at.potteryPoint(face, 0.0, 1.6825, 3.2)
@@ -234,9 +259,9 @@ class PotterySessionTest : FunSpec({
             return view.focus
         }
         focus() shouldBe "tablet-START"
-        wheel.click(DETAILS, false, 6)
-        focus() shouldBe null // Free choice of what to customise.
-        wheel.click(BACK, false, 12)
+        wheel.click(SHAPE, false, 6)
+        focus() shouldBe "tablet-START"
+        wheel.click(GLAZE, false, 12)
         wheel.click(START, false, 18)
         repeat(6) {
             focus() shouldBe "touch-gold"

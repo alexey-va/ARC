@@ -4,26 +4,17 @@ import ru.arc.weaving.PotteryButton.*
 import kotlin.math.PI
 
 internal enum class PotteryButton(val label: String, val field: PotteryField? = null) {
-    START("Лепить"), DETAILS("Детали"), BODY("Корпус"), EDGES("Край и ручки"), PAINT("Роспись"),
-    BACK("Назад"), CANCEL("Выйти"), KILN("Обжиг"), FIRE("Обжечь"), RESET("Заново"),
-    SHAPE(PotteryField.SHAPE), HEIGHT(PotteryField.HEIGHT), BASE(PotteryField.BASE),
-    BELLY(PotteryField.BELLY), SHOULDERS(PotteryField.SHOULDERS), NECK(PotteryField.NECK),
-    RIM(PotteryField.RIM), HANDLES(PotteryField.HANDLES), GLAZE(PotteryField.GLAZE),
-    PATTERN(PotteryField.PATTERN), ACCENT(PotteryField.ACCENT), FOOT(PotteryField.FOOT);
-
-    constructor(field: PotteryField) : this(field.label, field)
+    START("Лепить"), SHAPE("Форма", PotteryField.SHAPE), GLAZE("Глазурь", PotteryField.GLAZE),
+    PATTERN("Узор", PotteryField.PATTERN), RESET("Заново"), CANCEL("Выйти"),
+    KILN("Обжиг"), BACK("Назад"), FIRE("Обжечь"),
 }
 
 /** The preview costs nothing. Only a fresh, separate confirmation may reach the inventory exchange. */
 internal class PotterySession(initial: PotteryDesign, now: Long) {
     enum class Page(vararg buttons: PotteryButton) {
-        DESIGN(START, SHAPE, GLAZE, DETAILS, CANCEL),
-        DETAIL(BODY, EDGES, PAINT, BACK),
-        PROFILE(HEIGHT, BASE, BELLY, SHOULDERS, BACK),
-        TRIM(NECK, RIM, HANDLES, FOOT, BACK),
-        DECOR(PATTERN, ACCENT, BACK),
+        DESIGN(START, SHAPE, GLAZE, CANCEL),
         CLAY(CANCEL),
-        READY(KILN, GLAZE, PAINT, RESET, CANCEL),
+        READY(KILN, PATTERN, RESET, CANCEL),
         CONFIRM(BACK, FIRE);
 
         val controls = buttons.toList()
@@ -56,7 +47,12 @@ internal class PotterySession(initial: PotteryDesign, now: Long) {
         lastTouch = now
         armedAt = null
         button.field?.let {
-            design = design.adjust(it, 1)
+            design = when (button) {
+                SHAPE -> design.nextForm()
+                GLAZE -> design.nextGlaze()
+                PATTERN -> design.adjust(it, 1)
+                else -> error("Unbound pottery choice $button")
+            }
             if (spinStart == null) spinStart = now
             return Action.ADJUST
         }
@@ -65,16 +61,7 @@ internal class PotterySession(initial: PotteryDesign, now: Long) {
                 spinStart = now
                 Page.CLAY
             }
-            DETAILS -> Page.DETAIL
-            BODY -> Page.PROFILE
-            EDGES -> Page.TRIM
-            PAINT -> Page.DECOR
-            BACK -> when (page) {
-                Page.DETAIL -> Page.DESIGN
-                Page.CONFIRM -> Page.READY
-                Page.DECOR -> if (strokes == STROKES) Page.READY else Page.DETAIL
-                else -> Page.DETAIL
-            }
+            BACK -> Page.READY
             RESET -> {
                 strokes = 0
                 Page.DESIGN

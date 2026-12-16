@@ -60,6 +60,12 @@ internal fun PotterySession.panelLayout(cost: String): ActionPanelLayout<Pottery
     return ActionPanelLayout(buttons, labels)
 }
 
+/** Guide a free step at the edge of its button, away from the words. Spending stays a deliberate choice. */
+internal fun ActionPanelLayout<PotteryButton>.guidePoint(at: Location, facing: BlockFace): Location? {
+    val first = buttons.firstOrNull { it.action == START || it.action == KILN } ?: return null
+    return at.potteryPoint(facing, PANEL_X - .61, PANEL_Y + first.rect.center.y - .08, PANEL_Z + .032)
+}
+
 /** A single framed tablet keeps short and long hover labels on the same visible button faces. */
 internal fun ExhibitFrame.potteryTablet(layout: ActionPanelLayout<PotteryButton>) {
     val bottom = layout.buttons.last().rect.center.y - .15

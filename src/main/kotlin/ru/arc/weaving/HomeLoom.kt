@@ -9,6 +9,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.DyeColor
 import org.bukkit.GameMode
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.block.Block
@@ -56,6 +57,8 @@ internal class HomeLoom(
         val type get() = game.type
         var shown: WorkshopPose? = null
         var marked: WorkshopTarget? = null
+        val glint = WorkshopGlint()
+        var guidePoint: Location? = null
         var paid = false
     }
 
@@ -459,7 +462,10 @@ internal class HomeLoom(
         if (changed) {
             if (point == null) display.clearFocus(base)
             session.marked = point
+            session.glint.clear()
+            session.guidePoint = point?.let { target -> display.facing(base)?.let { target.center(base, it) } }
         }
+        if (!game.finished) session.guidePoint?.let { session.glint.guide(player, it) }
         if (!game.finished && (changed || forceHint && game.hint.isNotEmpty())) player.progress(base, game)
     }
 
