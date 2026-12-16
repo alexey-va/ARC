@@ -22,6 +22,12 @@ import ru.arc.xserver.playerlist.PlayerManager
 import java.util.UUID
 
 class BukkitLandsUiGatewayTest : StringSpec({
+    // Lands 8 fills these handles at plugin startup. Without it both mock arguments would be null.
+    // The compile-only API 7 fixture already supplies distinct enum constants.
+    val missingLimits = listOf("LAND_SIZE", "LAND_MEMBERS").map { Limit::class.java.getField(it) }
+        .filter { it.get(null) == null }
+    beforeSpec { missingLimits.forEach { it.set(null, mockk<Limit>(name = it.name)) } }
+    afterSpec { missingLimits.forEach { it.set(null, null) } }
     afterTest { PlayerManager.readMessage("[]") }
 
     "suggests local and proxy-wide players once by UUID and falls back to local players" {

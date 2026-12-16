@@ -8,9 +8,7 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.gui.ArcMenus
-import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
-import ru.arc.gui.MenuEscapeBehavior
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -30,6 +28,7 @@ class LandsUiController(
     private val management by lazy {
         LandsManagementMenus(settings, gateway, ::openRoot, ::claimBlockButton)
     }
+    private val tools = LandsToolsMenu(settings, gateway)
     private val invitations = lazy { LandsInvitesMenus(settings, gateway, ::openRoot) }
 
     fun close() {
@@ -62,80 +61,95 @@ class LandsUiController(
     internal fun openArea(player: Player, landId: String, areaId: String) =
         management.open(player, LandsUiContext(landId, LandsUiAccess.MEMBER, areaId))
 
-    fun openRoot(player: Player) {
+    fun openRoot(player: Player) = openHome(player, settlementsOpen = true, actionsOpen = true)
+
+    private fun openHome(player: Player, settlementsOpen: Boolean, actionsOpen: Boolean) {
         val lands = gateway.lands(player)
-        val nearby = gateway.inspectedLand(player)
-        val selected = lands.firstOrNull { it.selected }
-        val body = mutableListOf(
-            DialogTables.factsBody(
-                listOf(
-                    text("table-settlements-label") to text("table-count-value", "count" to lands.size.toString()),
-                    text("table-selected-label") to text(
-                        "table-selected-value",
-                        "land" to (selected?.name ?: settings.text("selected-none")),
-                    ),
-                    text("table-protected-label") to text(
-                        "table-protected-value",
-                        "chunks" to lands.sumOf { it.chunks }.toString(),
-                    ),
-                ).map { (label, value) -> label.append(Component.text(":")) to value },
-                DialogTables.FactsLayout.ROWS,
-                DialogTables.PanelSpec(DialogTables.PanelSkin.NAVY, 320, 1, true),
-            ),
-            PaperDialogBody(DialogDecoration.library().divider(240, DialogDecoration.Divider(
-                DialogDecoration.Glyph(0xF9106, 13), DialogDecoration.Glyph(0xF9106, 13), DialogDecoration.Glyph(0xF9106, 13),
-            )), width = 240),
-            DialogTables.filledBody(
-                rows = listOf(listOf(text("root-body"))),
-                headers = null,
-                width = 400,
-                columnWeights = listOf(1),
-            ),
-        )
-        if (lands.isEmpty()) body += PaperDialogBody(text("root-empty"))
-        val inspect = nearby?.let {
-            button("inspect", text("inspect-label"), text("inspect-tooltip")) {
-                val current = gateway.inspectedLand(player)
-                if (current == null) openRoot(player) else openInspection(player, current.id)
+        val grid = LandsHomeLayout(ArcMenus.dialogDecoration)
+        if (lands.isNotEmpty()) {
+            grid.heading("settlements", text("home-settlements", "count" to lands.size.toString()),
+                sectionHint(settlementsOpen), settlementsOpen) { openHome(player, !settlementsOpen, actionsOpen) }
+            if (settlementsOpen) {
+                lands.forEachIndexed { index, land ->
+                    val owner = gateway.playerName(land.ownerId) ?: settings.text("owner-unknown")
+                    val name = text(if (land.selected) "land-selected-label" else "land-label",
+                        "land" to land.name, "owner" to owner)
+                    val tip = text("home-land-info", "land" to land.name, "owner" to owner)
+                        .appendNewline().append(text(
+                            "land-tooltip",
+                            "chunks" to land.chunks.toString(),
+                            "max_chunks" to land.maxChunks.toString(),
+                            "members" to land.memberIds.size.toString(),
+                            "max_members" to land.maxMembers.toString(),
+                            "balance" to amountFormat.format(land.balance),
+                        ))
+                    val entry = button("land_$index", name, tip) { openDetails(player, land.id) }
+                    grid.settlement(entry, land.name, owner, land.selected)
+                }
+                grid.finishSection("lands")
+            }
+            grid.heading("actions", text("home-actions"), sectionHint(actionsOpen), actionsOpen) {
+                openHome(player, settlementsOpen, !actionsOpen)
             }
         }
-        val create = button("create", text("create-label"), text("create-tooltip")) { openCreate(player) }
-        val guide = button("guide", text("guide-label"), text("guide-tooltip")) { openGuide(player) }
-        val adminSearch = if (player.hasPermission("lands.admin.command.edit")) {
-            button("admin_search", text("admin-search-label"), text("admin-search-tooltip")) { management.openSearch(player) }
-        } else null
-        val inbox = if (gateway.invitations(player).isNotEmpty()) {
-            button("invites", text("invites-root-label")) { invitations.value.open(player) }
-        } else null
-        val technical = listOfNotNull(inspect) + listOf(claimBlockButton(player), create, guide) + listOfNotNull(inbox, adminSearch)
-        val buttons = technical + lands.mapIndexed { index, land ->
-            button(
-                "land_$index",
-                text(if (land.selected) "land-selected-label" else "land-label", "land" to land.name,
-                    "owner" to (gateway.playerName(land.ownerId) ?: settings.text("owner-unknown"))),
-                text(
-                    "land-tooltip",
-                    "chunks" to land.chunks.toString(),
-                    "max_chunks" to land.maxChunks.toString(),
-                    "members" to land.memberIds.size.toString(),
-                    "max_members" to land.maxMembers.toString(),
-                    "balance" to amountFormat.format(land.balance),
-                ),
-            ) { openDetails(player, land.id) }
+        // A player with no settlements must always have a path to creation, even after a membership change.
+        if (lands.isEmpty() || actionsOpen) {
+            grid.action(button("create", text("create-label"), text("create-tooltip")) { openCreate(player) }, 0xF9062)
+            grid.action(claimBlockButton(player).copy(label = text("home-claim")), 0x10A004)
+            if (gateway.inspectedLand(player) != null) {
+                grid.action(button("inspect", text("inspect-label"), text("inspect-tooltip")) {
+                    val current = gateway.inspectedLand(player)
+                    if (current == null) openHome(player, settlementsOpen, actionsOpen) else openInspection(player, current.id)
+                }, 0x10A003)
+            }
+            grid.action(button("guide", text("guide-label"), text("guide-tooltip")) { openGuide(player) }, 0x10A01C)
+            if (gateway.invitations(player).isNotEmpty()) {
+                grid.action(button("invites", text("invites-root-label")) { invitations.value.open(player) }, 0x10A006)
+            }
+            if (player.hasPermission("lands.admin.command.edit")) {
+                grid.action(button("admin_search", text("admin-search-label"), text("admin-search-tooltip")) {
+                    management.openSearch(player)
+                }, 0xF9066)
+            }
+            fun mapAvailable() = player.hasPermission("lands.command.map") && gateway.supportsMap(player)
+            if (mapAvailable()) {
+                grid.action(button("map", text("home-map"), text("home-map-tooltip")) {
+                    if (!mapAvailable() || !gateway.execute(player, "lands map")) player.sendMessage(text("action-failed"))
+                }.closing(), 0x10A011)
+            }
+            if (tools.available(player, lands.singleOrNull { it.selected })) {
+                grid.action(button("native", text("home-native"), text("home-native-tooltip")) {
+                    tools.open(player)
+                }, 0xF9069)
+            }
+            grid.finishSection("actions")
         }
+        val chunks = lands.sumOf { it.chunks }
+        val summary = if (lands.isEmpty()) text("home-empty") else text(
+            "home-summary",
+            "chunks" to chunks.toString(),
+            "unit" to settings.text(when {
+                chunks % 100 in 11..14 -> "home-chunks-many"
+                chunks % 10 == 1 -> "home-chunks-one"
+                chunks % 10 in 2..4 -> "home-chunks-few"
+                else -> "home-chunks-many"
+            }),
+            "land" to (lands.firstOrNull { it.selected }?.name ?: settings.text("selected-none")),
+        )
         show(
             player,
             PaperDialogScreen(
                 id = "lands.home",
                 title = text("root-title"),
-                body = body,
-                buttons = buttons,
-                exitButton = if (MenuEscapeBehavior.goesBack(player)) back("back") {} else null,
+                body = listOf(PaperDialogBody(summary, width = LandsHomeLayout.TOTAL_WIDTH + 8)),
+                buttons = grid.buttons(),
                 columns = 2,
             ),
-            reopen = { openRoot(player) },
+            reopen = { openHome(player, settlementsOpen, actionsOpen) },
         )
     }
+
+    private fun sectionHint(expanded: Boolean) = text(if (expanded) "home-collapse" else "home-expand")
 
     private fun openInspection(player: Player, landId: String) =
         management.openCurrent(player, landId)
@@ -210,13 +224,13 @@ class LandsUiController(
                         } else {
                             val previousIds = gateway.lands(player).mapTo(linkedSetOf()) { it.id }
                             if (gateway.execute(player, command)) {
-                                awaitCreatedLand(player, previousIds, attempt = 0)
+                                awaitCreatedLand(player, previousIds, name)
                             } else {
                                 player.sendMessage(text("action-failed"))
                                 openRoot(player)
                             }
                         }
-                    }.closing(),
+                    },
                 ),
                 exitButton = back("back") { openRoot(player) },
             ),
@@ -226,13 +240,19 @@ class LandsUiController(
     fun openAddMember(player: Player, landId: String) =
         management.openAddMember(player, LandsUiContext(landId, LandsUiAccess.MEMBER))
 
+    private fun guideBody(key: String): PaperDialogBody {
+        val frame = DialogTables.framedBody(text(key), DialogTables.Frame.UNCOMMON, width = 400)
+        // The live dialog loses siblings after the 64th. Merge adjacent tiles into styled runs.
+        return frame.copy(text = frame.text.compact())
+    }
+
     private fun openGuide(player: Player) {
         show(
             player,
             PaperDialogScreen(
                 id = "lands.guide",
                 title = text("guide-title"),
-                body = listOf(DialogTables.framedBody(text("guide-body"), DialogTables.Frame.UNCOMMON, width = 400)),
+                body = listOf(guideBody("guide-body")),
                 buttons = listOf(
                     button("guide_create", text("guide-create-label"), text("guide-create-tooltip")) { openCreationGuide(player) },
                     button("guide_expand", text("guide-expand-label"), text("guide-expand-tooltip")) { openExpansionGuide(player) },
@@ -251,7 +271,7 @@ class LandsUiController(
             PaperDialogScreen(
                 id = "lands.guide-create",
                 title = text("guide-create-title"),
-                body = listOf(DialogTables.framedBody(text("guide-create-body"), DialogTables.Frame.UNCOMMON, width = 400)),
+                body = listOf(guideBody("guide-create-body")),
                 buttons = listOf(button("create", text("create-label")) { openCreate(player) }),
                 exitButton = back("back") { openGuide(player) },
             ),
@@ -264,7 +284,7 @@ class LandsUiController(
             PaperDialogScreen(
                 id = "lands.guide-expand",
                 title = text("guide-expand-title"),
-                body = listOf(DialogTables.framedBody(text("guide-expand-body"), DialogTables.Frame.UNCOMMON, width = 400)),
+                body = listOf(guideBody("guide-expand-body")),
                 buttons = listOf(button("lands", text("my-lands-label")) { openRoot(player) }),
                 exitButton = back("back") { openGuide(player) },
             ),
@@ -277,7 +297,7 @@ class LandsUiController(
             PaperDialogScreen(
                 id = "lands.guide-members",
                 title = text("guide-members-title"),
-                body = listOf(DialogTables.framedBody(text("guide-members-body"), DialogTables.Frame.UNCOMMON, width = 400)),
+                body = listOf(guideBody("guide-members-body")),
                 buttons = listOf(button("lands", text("my-lands-label")) { openRoot(player) }),
                 exitButton = back("back") { openGuide(player) },
             ),
@@ -290,29 +310,38 @@ class LandsUiController(
             PaperDialogScreen(
                 id = "lands.guide-commands",
                 title = text("guide-commands-title"),
-                body = listOf(DialogTables.framedBody(text("guide-commands-body"), DialogTables.Frame.UNCOMMON, width = 400)),
+                body = listOf(guideBody("guide-commands-body")),
                 buttons = listOf(button("lands", text("my-lands-label")) { openRoot(player) }),
                 exitButton = back("back") { openGuide(player) },
             ),
         )
     }
 
-    private fun awaitCreatedLand(player: Player, previousIds: Set<String>, attempt: Int) {
-        tasks.runLater(if (attempt == 0) 2L else 4L) {
-            if (!player.isOnline) return@runLater
-            val created = LandsUiPlanner.createdLand(previousIds, gateway.lands(player))
-            when {
-                created != null -> {
-                    gateway.select(player, created.id)
-                    openCreated(player, created.id)
-                }
-                attempt < CREATE_POLL_ATTEMPTS -> awaitCreatedLand(player, previousIds, attempt + 1)
-                else -> {
-                    player.sendMessage(text("create-not-found"))
-                    openRoot(player)
+    private fun awaitCreatedLand(player: Player, previousIds: Set<String>, name: String) {
+        // Keep this visit alive across ticks. Back, Escape or another root cancels only this result.
+        var active = true
+        ArcMenus.openDialog(player, PaperDialogScreen(
+            id = "lands.create", title = text("create-title"),
+            body = listOf(PaperDialogBody(text("create-pending", "land" to name))),
+            buttons = emptyList(), exitButton = back("back") { openRoot(player) },
+        ), onDismiss = { active = false })
+        fun poll(attempt: Int) {
+            tasks.runLater(if (attempt == 0) 2L else 4L) {
+                if (!active || !player.isOnline || !ArcMenus.ownsCurrentDialog(player)) return@runLater
+                val created = LandsUiPlanner.createdLand(previousIds, gateway.lands(player).filter {
+                    it.ownerId == player.uniqueId && it.name.equals(name, ignoreCase = true)
+                })
+                when {
+                    created != null && gateway.select(player, created.id) -> openCreated(player, created.id)
+                    attempt < CREATE_POLL_ATTEMPTS -> poll(attempt + 1)
+                    else -> {
+                        player.sendMessage(text("create-not-found"))
+                        openRoot(player)
+                    }
                 }
             }
         }
+        poll(0)
     }
 
     private fun openCreated(player: Player, landId: String) {

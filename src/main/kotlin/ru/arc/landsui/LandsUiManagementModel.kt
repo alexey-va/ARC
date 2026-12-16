@@ -8,7 +8,7 @@ data class LandsUiContext(val landId: String, val access: LandsUiAccess, val are
 
 enum class LandsUiPermission {
     BORDERS, SPAWN, SET_SPAWN, CLAIM, UNCLAIM, TRUST, UNTRUST, SET_ROLE,
-    RENAME, DESCRIPTION, TRANSFER, LEAVE, DELETE, NATIVE_MENU,
+    RENAME, DESCRIPTION, TRANSFER, LEAVE, DELETE, NATIVE_MENU, CREATE_ROLE, CREATE_REGION,
 }
 
 data class LandsUiMember(
@@ -19,6 +19,7 @@ data class LandsUiMember(
     val owner: Boolean,
     val removable: Boolean,
     val assignableRoleIds: Set<String>,
+    val roleId: String = role,
 )
 
 data class LandsUiRole(val id: String, val name: String, val visitor: Boolean)
@@ -40,7 +41,9 @@ data class LandsUiManagementView(
     val naturalRules: List<LandsUiRule>,
     val permissions: Set<LandsUiPermission>,
     val currentClaim: LandsUiClaim?,
-)
+) {
+    val isSubarea: Boolean get() = areas.any { it.id == context.areaId && !it.main }
+}
 
 sealed interface LandsUiChange {
     data object Borders : LandsUiChange
@@ -49,12 +52,14 @@ sealed interface LandsUiChange {
     data object Claim : LandsUiChange
     data object Leave : LandsUiChange
     data object NativeMenu : LandsUiChange
+    data object NativeRoles : LandsUiChange
+    data object RegionTool : LandsUiChange
     data class Unclaim(val expected: LandsUiClaim) : LandsUiChange
     data class Rename(val name: String) : LandsUiChange
     data class Description(val text: String) : LandsUiChange
     data class Trust(val name: String) : LandsUiChange
     data class Remove(val memberId: UUID) : LandsUiChange
-    data class AssignRole(val memberId: UUID, val roleId: String) : LandsUiChange
+    data class AssignRole(val memberId: UUID, val roleId: String, val expectedRoleId: String) : LandsUiChange
     data class Transfer(val memberId: UUID, val expectedOwnerId: UUID) : LandsUiChange
     data class Delete(val expectedOwnerId: UUID) : LandsUiChange
     data class NaturalFlag(val key: String, val expected: Boolean) : LandsUiChange

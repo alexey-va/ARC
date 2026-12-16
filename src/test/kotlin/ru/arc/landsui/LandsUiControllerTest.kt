@@ -154,7 +154,7 @@ class LandsUiControllerTest : StringSpec({
                     val detailsIds = details.buttons.map { it.id.value }
                     detailsIds shouldContain "add_member"
                     detailsIds shouldBe listOf(
-                        "members", "add_member", "rules", "roles", "territory", "settings", "claim_get",
+                        "members", "add_member", "rules", "roles", "territory", "areas", "settings", "claim_get",
                     )
                     ("region_tool" in detailsIds) shouldBe false
                     detailsIds.all { '-' !in it } shouldBe true
@@ -354,11 +354,11 @@ class LandsUiControllerTest : StringSpec({
                     val card = checkNotNull(screen)
                     card.id shouldBe "lands.details"
                     card.buttons.map { it.id.value } shouldBe listOf(
-                        "members", "add_member", "rules", "roles", "territory", "spawn", "settings", "select", "claim_get", "admin",
+                        "members", "add_member", "rules", "roles", "territory", "areas", "spawn", "settings", "select", "claim_get", "admin",
                     )
                     val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                     card.buttons.map { plain.serialize(it.label) } shouldBe listOf(
-                        "Участники ›", "Добавить игрока ›", "Разрешения ›", "Роли ›", "Территория ›",
+                        "Участники ›", "Добавить игрока ›", "Разрешения ›", "Роли ›", "Территория ›", "Регионы ›",
                         "Спавн поселения ›", "Управление ›", "Выбрать для расширения", "Выдать блок привата", "[Админ] Управление ›",
                     )
                     controller.openCurrent(player)
@@ -391,7 +391,7 @@ class LandsUiControllerTest : StringSpec({
                     every { gateway.change(player, mainContext, LandsUiChange.Spawn) } returns LandsUiChangeResult.DENIED
                     teleport.onClick.handle(click)
                     checkNotNull(screen).buttons.map { it.id.value } shouldBe
-                        listOf("members", "rules", "roles", "territory", "select", "claim_get", "admin")
+                        listOf("members", "rules", "roles", "territory", "areas", "select", "claim_get", "admin")
                     verify(exactly = 2) { gateway.change(player, mainContext, LandsUiChange.Spawn) }
 
                     // A current-land entry keeps the actual subarea instead of silently using the default region.
@@ -406,7 +406,7 @@ class LandsUiControllerTest : StringSpec({
                     subareaText.contains("Ферма") shouldBe true
                     subareaText.contains("Участник") shouldBe true
                     subarea.buttons.map { it.id.value } shouldBe
-                        listOf("members", "rules", "roles", "territory", "select", "claim_get", "admin")
+                        listOf("members", "rules", "roles", "territory", "areas", "select", "claim_get", "admin")
                     controller.openPanelAction(player, land.id, LandsUiPanelAction.OVERVIEW)
                     assertSameCard(subarea)
                     subarea.buttons.single { it.id.value == "members" }.onClick.handle(click)

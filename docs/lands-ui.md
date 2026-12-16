@@ -1,16 +1,24 @@
 # Lands settlement dialogs
 
 `/mm` → «Приваты», `/privat` and `/arc lands` open the same native Paper dialog.
-The first complete root row holds «Приват под ногами» and «Выдать блок привата»
-when a nearby land exists. Creation and guidance precede the settlement list.
-Settlement buttons show the literal land name followed by the owner in parentheses.
-The three-row summary fits its contents in a compact filled panel (up to 320
-logical pixels). The instruction block has an opaque filled background at 400
-pixels; a thin shared-library rule without decorative end caps separates the two
-groups using the native body spacing, without extra blank bodies.
-Opening any settlement card preserves the selected land for subsequent Lands commands;
-The explicit «Выбрать для расширения» action changes that selection.
-Outside protected land the current-land inspection action is omitted.
+The home screen uses two 202-pixel columns. «Мои поселения» and «Действия»
+each have two adjacent click targets that toggle the same section. Odd rows end
+in a decorative night village with no action. Without a settlement, the player
+sees creation and the other available actions immediately. A settlement's tooltip
+includes the full name and owner when the owner cannot fit beside the name.
+Opening a card preserves the existing edit land. «Выбрать для расширения»
+changes it. The map appears only in worlds registered with Lands.
+
+«Все функции Lands» opens the player tools. The first button opens the original
+Lands main menu. Other entries cover the directory, preferences, invitations,
+settlement settings, claims, members, timed trust, chat, bans, borders, travel,
+rentals, nations and wars. Entries depend on the player's permissions and current
+state. Native commands run as the player. The plugin retains its own checks,
+prompts and charges. Administrator commands are outside this catalog.
+
+The guide compacts adjacent frame glyphs before sending each page. The earlier
+400-pixel frame had 81 sibling components for each edge. Only 64 arrived on
+the client, losing the right corners. Check both edges on all five pages.
 
 Holding an ARC claim block or a previously issued native Lands block inside a land you own or belong to shows a
 personal six-button world menu: add a player, members, rules, territory, settings
@@ -47,8 +55,7 @@ focused geometry and dialog-routing tests.
 
 - Overview: head, viewer role, selected region, chunks and online member count.
   The balance and chunk limit are shown in member/admin management, not public inspection.
-  Buttons follow this order: «Участники», «Добавить игрока», «Разрешения», «Роли»,
-  «Территория», «Спавн поселения», «Управление», «Выдать блок привата», explicit admin entry.
+  Member controls include roles, regions and the full Lands menu for this card.
   Actions without the required permission are omitted. In the two-column layout,
   «Добавить игрока» sits to the right of «Участники» when invitations are allowed.
 - Members: paginated list, online status, actual regional role, player cards,
@@ -60,9 +67,15 @@ focused geometry and dialog-routing tests.
 - Rules: the viewer's permissions; role-specific flags for building, containers,
   doors, trapdoors, mechanisms, animals and villagers; natural flags for
   TNT, fire spread and creature spawning.
-- Territory: home placement, current-chunk claim/unclaim and the existing
-  claim-block expansion guide. Home teleport is a separate overview action; this page has no
-  teleport or additional-region selector.
+- Territory covers home placement, current-chunk claim/unclaim and the
+  claim-block expansion guide. The separate «Чанки и выделение» page handles
+  selection, height, radius, expansion, fill, automatic modes and merge.
+- «Роли» offers creation in the native Lands role list. Choose «Создать роль»
+  there to enter a name. Assign roles either from the list or a member card.
+  Assignment checks the original role, destination role and exact area ID again.
+- «Регионы» opens the area list. «Создать регион» selects that land and equips
+  the existing tool. Mark opposite corners, then hold Shift to create the region.
+  Opening a subarea preserves its own history entry and membership scope.
 - Settings: rename, Lands' entry/title message,
   leaving, ownership-transfer proposal and deletion.
 - Admin: explicit mode for a settlement, with search by land name or
@@ -91,12 +104,13 @@ claim items. `ClaimBlockIdentity` still accepts the previously supported native
 `Selection.claim` path and its permission and limit checks. Item name and lore
 use `text.claim-block-*` in `modules/lands-ui.yml`.
 
-The root and settlement card no longer expose claim-radius or guide-display
-settings. Their screen handlers (`lands.claim-radius`, `lands.claim-display`) and
-the additional-region selector (`lands.areas`) have been removed. Existing text
-keys remain compatible with stored configurations, while claim-block radius,
-guide preferences, current-chunk highlighting and real claim boundaries keep
-their existing mechanics. The hidden region-tool entry stays hidden.
+The plot review records the selected land, world, chunk, selection and native
+mode. Radius and selection operations snapshot up to 1024 chunks per review.
+Unclaim refuses mixed ownership. Native auto-unclaim can affect every eligible
+settlement along the path and its confirmation warns about that scope.
+Unknown native toggle states hide the affected controls. The 8.9.6 contextual
+GUI bridge also fails closed on other versions. The standard Lands menu remains
+accessible through «Все функции Lands».
 
 Targets use Lands ULIDs, not rendered names. The gateway re-resolves land, area,
 role, membership and permissions for every mutation. Current-location inspection
@@ -146,8 +160,10 @@ inventories, administrative commands and unrelated Lands modules are preserved.
 `LandsUiManagementService.commandContext` resolves the configured edit-by-location
 policy or the existing edit land, then the exact requested area. Opening a page
 never selects another land. A missing/revoked target returns to the root; it cannot
-fall back to another settlement. The overview's explicit selection button is the
-only new action that changes which settlement is used for expansion.
+fall back to another settlement. Equipping the region tool explicitly selects
+its target land. While a new settlement is being created, the active dialog
+waits for a matching new land owned by the viewer. Dismissing it cancels
+automatic navigation.
 
 The root and its guides explain the next menu action instead of listing a command
 manual. Regular announcement defaults and HelpCenter guidance use verified menu

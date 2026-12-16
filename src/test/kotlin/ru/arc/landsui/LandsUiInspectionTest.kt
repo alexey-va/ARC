@@ -70,25 +70,24 @@ class LandsUiInspectionTest : StringSpec({
                 controller.openRoot(player)
                 checkNotNull(screen).buttons.any { it.id.value == "inspect" } shouldBe false
                 bodyText(checkNotNull(screen)).contains("Приват под ногами") shouldBe false
-                bodyText(checkNotNull(screen)).contains("Выбранное") shouldBe true
-                bodyText(checkNotNull(screen)).contains("Чанки") shouldBe true
-                bodyText(checkNotNull(screen)).contains("Выбрать для расширения") shouldBe true
+                checkNotNull(screen).buttons.any { it.id.value == "create" } shouldBe true
+                checkNotNull(screen).buttons.none { it.id.value == "settlements" } shouldBe true
                 bodyText(checkNotNull(screen)).contains("/lands ") shouldBe false
                 val getBlock = checkNotNull(screen).buttons.single { it.id.value == "claim_get" }
                 getBlock.closeDialogBeforeAction shouldBe true
 
                 every { gateway.inspectedLand(player) } returns land
                 controller.openRoot(player)
-                checkNotNull(screen).buttons.take(2).map { it.id.value } shouldBe listOf("inspect", "claim_get")
+                val inspect = checkNotNull(screen).buttons.single { it.id.value == "inspect" }
                 bodyText(checkNotNull(screen)).contains("HeadPlayer") shouldBe false
-                checkNotNull(screen).buttons.first().onClick.handle(context)
+                inspect.onClick.handle(context)
                 val inspection = checkNotNull(screen)
                 inspection.id shouldBe "lands.inspect"
                 bodyText(inspection).contains("HeadPlayer") shouldBe true
                 bodyText(inspection).contains("1234") shouldBe false
                 inspection.buttons.map { it.id.value } shouldBe listOf("members", "rules", "roles", "territory", "claim_get")
                 val cardBlock = inspection.buttons.single { it.id.value == "claim_get" }
-                cardBlock.label shouldBe getBlock.label
+                plainText(cardBlock.label) shouldBe "Выдать блок привата"
                 cardBlock.tooltip shouldBe getBlock.tooltip
                 cardBlock.closeDialogBeforeAction shouldBe true
                 verify(exactly = 0) { gateway.giveClaimBlock(player) }

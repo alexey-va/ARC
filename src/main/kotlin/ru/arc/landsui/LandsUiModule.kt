@@ -156,6 +156,7 @@ object LandsUiModule : PluginModule {
         val gateway = BukkitLandsUiGateway(
             roleName = loaded::roleName,
             roleEditing = LandsRoleEditing.bind(lands),
+            nativeMenus = LandsNativeMenus.bind(lands),
             claimBlockSettings = loaded,
         )
         controller = LandsUiController(loaded, gateway)

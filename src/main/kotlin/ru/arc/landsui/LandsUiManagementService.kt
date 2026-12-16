@@ -24,6 +24,7 @@ internal class LandsUiManagementService(
     private val integration: LandsIntegration,
     private val roleName: (Role) -> String,
     private val roleEditing: LandsRoleEditing = LandsRoleEditing.DISABLED,
+    private val nativeMenus: LandsNativeMenus? = null,
 ) {
     fun commandContext(player: Player, areaName: String?): LandsUiContext? {
         val landPlayer = integration.getLandPlayer(player.uniqueId) ?: return null
@@ -34,8 +35,8 @@ internal class LandsUiManagementService(
             player.hasPermission(ADMIN_EDIT_PERMISSION) -> LandsUiAccess.ADMIN
             else -> return null
         }
-        val area = if (areaName == null) land.defaultArea else areas(land).firstOrNull {
-            it.name.equals(areaName, ignoreCase = true) ||
+        val area = if (areaName == null) land.defaultArea else areas(land).singleOrNull {
+            it.name.equals(areaName, ignoreCase = true) || areaToken(it).equals(areaName, ignoreCase = true) ||
                 CMDTarget.parseCMDName(it.name).equals(areaName, ignoreCase = true)
         } ?: return null
         return LandsUiContext(land.ulid.toString(), access, area.ulid.toString())
@@ -47,11 +48,14 @@ internal class LandsUiManagementService(
         val area = resolveArea(player, land, context) ?: return null
         val landArea = land.defaultArea
         val viewerRole = area.getRole(player.uniqueId) ?: area.visitorRole
-        val maySetRoles = canChangeRoleMembership(player, context, landPlayer, land, area)
+        val permissions = permissions(player, context, landPlayer, land, area, landArea)
+        val maySetRoles = LandsUiPermission.SET_ROLE in permissions
         val isAdmin = context.access == LandsUiAccess.ADMIN
+        val bypassPriority = maySetRoles && player.hasPermission("lands.bypass.priority")
         val areaRoles = roles(area)
         val assignableRoles = areaRoles
-            .filter { it.type.canBeSet() && (isAdmin || it.priority < viewerRole.priority) }
+            .filter { maySetRoles && it.type.canBeSet() && (bypassPriority || it.priority < viewerRole.priority) &&
+                roleToken(area, it) != null }
             .mapTo(mutableSetOf()) { roleId(it) }
         val mayUntrust = canUntrust(player, context, landPlayer, area)
         val memberIds = (trustedIds(area) + area.ownerUID).distinct()
@@ -61,11 +65,12 @@ internal class LandsUiManagementService(
                 id = memberId,
                 name = playerName(memberId),
                 role = roleName(memberRole),
+                roleId = roleId(memberRole),
                 online = Bukkit.getPlayer(memberId) != null,
                 owner = memberId == area.ownerUID,
                 removable = memberId != area.ownerUID && mayUntrust && (isAdmin || memberRole.priority < viewerRole.priority),
-                assignableRoleIds = if (memberId != area.ownerUID && maySetRoles && (isAdmin || memberRole.priority < viewerRole.priority)) {
-                    assignableRoles
+                assignableRoleIds = if (memberId != area.ownerUID && maySetRoles && (bypassPriority || memberRole.priority < viewerRole.priority)) {
+                    assignableRoles - roleId(memberRole)
                 } else emptySet(),
             )
         }.sortedWith(compareBy<LandsUiMember> { !it.owner }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
@@ -99,7 +104,7 @@ internal class LandsUiManagementService(
                 .sortedWith(compareBy<LandsUiArea> { !it.main }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }),
             effectiveRules = effectiveRules,
             naturalRules = naturalRules,
-            permissions = permissions(player, context, landPlayer, land, area, landArea),
+            permissions = permissions,
             currentClaim = currentClaim(player, land),
         )
     }
@@ -193,20 +198,21 @@ internal class LandsUiManagementService(
                 ) return LandsUiChangeResult.DENIED
                 dispatch(player, landPlayer, land, "lands leave confirm", locationSensitive = true)
             }
-            LandsUiChange.NativeMenu -> {
-                if (isAdmin && !player.hasPermission(ADMIN_EDIT_PERMISSION)) return LandsUiChangeResult.DENIED
-                val command = if (area.isDefault) {
-                    if (!player.hasPermission("lands.command.menu")) return LandsUiChangeResult.DENIED
-                    "lands menu"
-                } else {
-                    if (!player.hasPermission("lands.command.area.menu")) return LandsUiChangeResult.DENIED
-                    val areaToken = commandToken(CMDTarget.parseCMDName(area.name)) ?: return LandsUiChangeResult.INVALID
-                    "lands area $areaToken menu"
+            LandsUiChange.NativeMenu, LandsUiChange.NativeRoles -> {
+                val menus = nativeMenus ?: return LandsUiChangeResult.REJECTED
+                val roles = change == LandsUiChange.NativeRoles
+                if (!canOpenNative(player, area) || roles && !canCreateRole(player, context, landPlayer, area)) {
+                    return LandsUiChangeResult.DENIED
                 }
-                dispatch(player, landPlayer, land, command)
+                if (menus.open(landPlayer, land, area, roles)) LandsUiChangeResult.DISPATCHED else LandsUiChangeResult.REJECTED
+            }
+            LandsUiChange.RegionTool -> {
+                if (!isMember || !canCreateRegion(player, landPlayer, land)) return LandsUiChangeResult.DENIED
+                LandsUiModule.giveRegionTool(player, context.landId)
+                LandsUiChangeResult.DISPATCHED
             }
             is LandsUiChange.Rename -> {
-                if (!hasAction(player, context, landPlayer, land.defaultArea, "lands.command.rename", Flags.SETTING_EDIT_LAND, "lands.admin.setting_edit_land")) {
+                if (!hasAction(player, context, landPlayer, land.defaultArea, "lands.command.rename", Flags.SETTING_EDIT_VARIOUS, "lands.admin.setting_edit_land")) {
                     return LandsUiChangeResult.DENIED
                 }
                 val command = runCatching { LandsUiCommands.rename(change.name) }.getOrNull()
@@ -229,7 +235,7 @@ internal class LandsUiManagementService(
             is LandsUiChange.Trust -> {
                 val permission = scopedMemberPermission(area, "trust")
                 if (!hasAction(player, context, landPlayer, area, permission, Flags.PLAYER_TRUST)) return LandsUiChangeResult.DENIED
-                val command = runCatching { memberCommand(area, "trust ${LandsUiCommands.member(change.name)}") }.getOrNull()
+                val command = runCatching { memberCommand(land, area, "trust ${LandsUiCommands.member(change.name)}") }.getOrNull()
                     ?: return LandsUiChangeResult.INVALID
                 dispatch(player, landPlayer, land, command, locationSensitive = true)
             }
@@ -243,7 +249,7 @@ internal class LandsUiManagementService(
                 val targetRole = area.getRole(change.memberId) ?: area.visitorRole
                 if (!isAdmin && targetRole.priority >= actorRole.priority) return LandsUiChangeResult.DENIED
                 val name = playerNameOrNull(change.memberId) ?: return LandsUiChangeResult.NOT_FOUND
-                val command = runCatching { memberCommand(area, "untrust ${LandsUiCommands.member(name)}") }.getOrNull()
+                val command = runCatching { memberCommand(land, area, "untrust ${LandsUiCommands.member(name)}") }.getOrNull()
                     ?: return LandsUiChangeResult.INVALID
                 dispatch(player, landPlayer, land, command, locationSensitive = true)
             }
@@ -257,13 +263,18 @@ internal class LandsUiManagementService(
                 val actorRole = area.getRole(player.uniqueId) ?: area.visitorRole
                 val role = roles(area).firstOrNull { roleId(it) == change.roleId } ?: return LandsUiChangeResult.NOT_FOUND
                 if (!role.type.canBeSet()) return LandsUiChangeResult.INVALID
-                if (!isAdmin && (targetRole.priority >= actorRole.priority || role.priority >= actorRole.priority)) {
+                if (roleId(targetRole) != change.expectedRoleId || change.expectedRoleId == change.roleId) return LandsUiChangeResult.STALE
+                if (!player.hasPermission("lands.bypass.priority") &&
+                    (targetRole.priority >= actorRole.priority || role.priority >= actorRole.priority)) {
                     return LandsUiChangeResult.DENIED
                 }
                 val name = playerNameOrNull(change.memberId) ?: return LandsUiChangeResult.NOT_FOUND
-                val cmdRole = commandToken(CMDTarget.parseCMDName(role.name)) ?: return LandsUiChangeResult.INVALID
-                val command = runCatching { memberCommand(area, "setrole ${LandsUiCommands.member(name)} $cmdRole") }
-                    .getOrNull() ?: return LandsUiChangeResult.INVALID
+                val target = runCatching { LandsUiCommands.member(name) }.getOrNull() ?: return LandsUiChangeResult.INVALID
+                val cmdRole = roleToken(area, role) ?: return LandsUiChangeResult.STALE
+                val cmdArea = verifiedAreaToken(land, area) ?: return LandsUiChangeResult.STALE
+                // In 8.9.6 omitting the optional area assigns this role across the entire land.
+                val command = if (area.isDefault) "lands member setrole $target $cmdRole $cmdArea"
+                    else "lands area $cmdArea member setrole $target $cmdRole"
                 dispatch(player, landPlayer, land, command, locationSensitive = true)
             }
             is LandsUiChange.Transfer -> {
@@ -435,11 +446,11 @@ internal class LandsUiManagementService(
         }
         val result = mutableSetOf<LandsUiPermission>()
         if (current && player.hasPermission("lands.command.view")) result += LandsUiPermission.BORDERS
-        val nativeMenuPermission = if (area.isDefault) "lands.command.menu" else "lands.command.area.menu"
-        if ((member || admin) && player.hasPermission(nativeMenuPermission) &&
-            (!admin || player.hasPermission(ADMIN_EDIT_PERMISSION))) {
+        if ((member || admin) && nativeMenus != null && canOpenNative(player, area)) {
             result += LandsUiPermission.NATIVE_MENU
+            if (canCreateRole(player, context, landPlayer, area)) result += LandsUiPermission.CREATE_ROLE
         }
+        if (member && canCreateRegion(player, landPlayer, land)) result += LandsUiPermission.CREATE_REGION
 
         if (member || admin) {
             val command = { node: String -> player.hasPermission(node) && (!admin || player.hasPermission(ADMIN_EDIT_PERMISSION)) }
@@ -458,8 +469,9 @@ internal class LandsUiManagementService(
             }
             if (allowed(scopedMemberPermission(area, "trust"), area, Flags.PLAYER_TRUST)) result += LandsUiPermission.TRUST
             if (allowed(scopedMemberPermission(area, "untrust"), area, Flags.PLAYER_UNTRUST)) result += LandsUiPermission.UNTRUST
-            if (allowed(scopedMemberPermission(area, "setrole"), area, Flags.PLAYER_SETROLE, "lands.admin.setting_edit_role")) result += LandsUiPermission.SET_ROLE
-            if (allowed("lands.command.rename", landArea, Flags.SETTING_EDIT_LAND, "lands.admin.setting_edit_land")) result += LandsUiPermission.RENAME
+            if (allowed(scopedMemberPermission(area, "setrole"), area, Flags.PLAYER_SETROLE, "lands.admin.setting_edit_role") &&
+                verifiedAreaToken(land, area) != null) result += LandsUiPermission.SET_ROLE
+            if (allowed("lands.command.rename", landArea, Flags.SETTING_EDIT_VARIOUS, "lands.admin.setting_edit_land")) result += LandsUiPermission.RENAME
             val mayTransfer = allowed("lands.command.member.setowner", landArea, Flags.SETTING_EDIT_LAND, "lands.admin.land_setowner")
             if (mayTransfer && (admin || member && land.ownerUID == player.uniqueId)) result += LandsUiPermission.TRANSFER
             if (command("lands.command.leave") && member && land.ownerUID != player.uniqueId) result += LandsUiPermission.LEAVE
@@ -473,17 +485,25 @@ internal class LandsUiManagementService(
         return result
     }
 
-    private fun canChangeRoleMembership(
-        player: Player,
-        context: LandsUiContext,
-        landPlayer: LandPlayer,
-        land: Land,
-        area: Area,
-    ): Boolean = if (context.access == LandsUiAccess.ADMIN) {
-        player.hasPermission(ADMIN_EDIT_PERMISSION) && player.hasPermission("lands.admin.setting_edit_role") &&
-            player.hasPermission(scopedMemberPermission(area, "setrole"))
-    } else context.access == LandsUiAccess.MEMBER && land.isTrusted(player.uniqueId) &&
-        player.hasPermission(scopedMemberPermission(area, "setrole")) && area.hasRoleFlag(landPlayer, Flags.PLAYER_SETROLE, null, false)
+    private fun canOpenNative(player: Player, area: Area): Boolean =
+        player.hasPermission("lands.command.menu") && (area.isDefault || player.hasPermission("lands.command.area.menu"))
+
+    private fun canCreateRole(player: Player, context: LandsUiContext, landPlayer: LandPlayer, area: Area): Boolean =
+        hasAction(player, context, landPlayer, area, "lands.command.menu", Flags.SETTING_EDIT_ROLE, "lands.admin.setting_edit_role")
+
+    private fun canCreateRegion(player: Player, landPlayer: LandPlayer, land: Land): Boolean =
+        player.hasPermission("lands.command.area.assign") && player.hasPermission("lands.command.area.create") &&
+            (player.hasPermission("lands.command.edit") || landPlayer.getEditLand(false)?.ulid == land.ulid) &&
+            land.defaultArea.hasRoleFlag(landPlayer, Flags.AREA_ASSIGN, null, false)
+
+    private fun roleToken(area: Area, role: Role): String? =
+        commandToken(CMDTarget.parseCMDName(role.name))?.takeIf { area.getRole(it)?.ulid == role.ulid }
+
+    private fun verifiedAreaToken(land: Land, area: Area): String? =
+        areaToken(area)?.takeIf { (!area.isDefault || !it.equals("all", true)) && land.getArea(it)?.ulid == area.ulid }
+
+    // Unlike role names, the Lands 8.9.6 area resolver removes whitespace.
+    private fun areaToken(area: Area): String? = commandToken(area.name.filterNot(Char::isWhitespace))
 
     private fun canUntrust(player: Player, context: LandsUiContext, landPlayer: LandPlayer, area: Area): Boolean =
         if (context.access == LandsUiAccess.ADMIN) {
@@ -554,9 +574,9 @@ internal class LandsUiManagementService(
     private fun scopedMemberPermission(area: Area, action: String): String =
         if (area.isDefault) "lands.command.member.$action" else "lands.command.area.member.$action"
 
-    private fun memberCommand(area: Area, arguments: String): String {
+    private fun memberCommand(land: Land, area: Area, arguments: String): String {
         if (area.isDefault) return "lands member $arguments"
-        val areaToken = commandToken(CMDTarget.parseCMDName(area.name))
+        val areaToken = verifiedAreaToken(land, area)
             ?: throw IllegalArgumentException("Invalid Lands area command name")
         return "lands area $areaToken member $arguments"
     }

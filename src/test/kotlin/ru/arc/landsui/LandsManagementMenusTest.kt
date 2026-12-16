@@ -33,15 +33,16 @@ class LandsManagementMenusTest : StringSpec({
             val land = LandsUiLand("managed", "<red>SafeLand</red>", playerId, 8, 64,
                 setOf(playerId, memberId), 20, 0.0, true)
             val context = LandsUiContext(land.id, LandsUiAccess.MEMBER)
-            val memberName = "<gold>Builder</gold>"
-            val roles = listOf(LandsUiRole("builder", "Builder", false), LandsUiRole("owner", "Owner", false))
+            val memberName = "<gold>Mira</gold>"
+            val roles = listOf(LandsUiRole("builder", "Строитель", false), LandsUiRole("owner", "Owner", false))
             val members = listOf(
                 LandsUiMember(playerId, "Owner", "owner", true, true, false, emptySet()),
                 LandsUiMember(memberId, memberName, "Visitor", false, false, true, setOf("builder")),
             )
             var view = landsUiTestView(
                 context, land,
-                permissions = setOf(LandsUiPermission.NATIVE_MENU, LandsUiPermission.DELETE),
+                permissions = setOf(LandsUiPermission.NATIVE_MENU, LandsUiPermission.DELETE, LandsUiPermission.CREATE_ROLE,
+                    LandsUiPermission.CREATE_REGION, LandsUiPermission.SET_ROLE),
                 members = members,
                 roles = roles,
             ).copy(
@@ -78,9 +79,12 @@ class LandsManagementMenusTest : StringSpec({
             }
             every { gateway.managementView(player, context) } answers { view }
             every {
-                gateway.change(player, context, LandsUiChange.AssignRole(memberId, "builder"))
+                gateway.change(player, context, LandsUiChange.AssignRole(memberId, "builder", "Visitor"))
             } returns LandsUiChangeResult.APPLIED
             every { gateway.change(player, context, LandsUiChange.Remove(memberId)) } returns LandsUiChangeResult.APPLIED
+            every { gateway.change(player, context, LandsUiChange.NativeRoles) } returns LandsUiChangeResult.DISPATCHED
+            every { gateway.change(player, context, LandsUiChange.RegionTool) } returns LandsUiChangeResult.DISPATCHED
+            every { gateway.change(player, context, LandsUiChange.NativeMenu) } returns LandsUiChangeResult.DISPATCHED
             val settings = try {
                 ConfigManager.clear()
                 LandsUiConfig.load(data).snapshot()
@@ -98,8 +102,33 @@ class LandsManagementMenusTest : StringSpec({
                 controller.openDetails(player, land.id)
                 plainText(checkNotNull(screen).title).contains(land.name) shouldBe true
 
-                checkNotNull(screen).buttons.single { it.id.value == "roles" }.onClick.handle(click)
+                val details = checkNotNull(screen)
+                val exports = linkedMapOf("management" to exportLandsDialogScreen(details))
+                val areas = details.buttons.single { it.id.value == "areas" }
+                areas.closeDialogBeforeAction shouldBe false
+                areas.onClick.handle(click)
+                checkNotNull(screen).id shouldBe "lands.areas"
+                exports["areas"] = exportLandsDialogScreen(checkNotNull(screen))
+                val createRegion = checkNotNull(screen).buttons.single { it.id.value == "create_region" }
+                createRegion.closeDialogBeforeAction shouldBe true
+                verify(exactly = 0) { gateway.change(player, any(), any()) }
+                createRegion.onClick.handle(click)
+                verify(exactly = 1) { gateway.change(player, context, LandsUiChange.RegionTool) }
+                details.buttons.single { it.id.value == "roles" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.roles"
+                val roleList = checkNotNull(screen)
+                exports["roles"] = exportLandsDialogScreen(roleList)
+                roleList.buttons.single { it.id.value == "create_role" }.onClick.handle(click)
+                verify(exactly = 1) { gateway.change(player, context, LandsUiChange.NativeRoles) }
+                roleList.buttons.single { it.id.value == "assign_role" }.onClick.handle(click)
+                checkNotNull(screen).id shouldBe "lands.assign-member"
+                exports["assign-member"] = exportLandsDialogScreen(checkNotNull(screen))
+                checkNotNull(screen).buttons.single().onClick.handle(click)
+                checkNotNull(screen).id shouldBe "lands.assign-role"
+                exports["assign-role"] = exportLandsDialogScreen(checkNotNull(screen))
+                checkNotNull(screen).buttons.single().onClick.handle(click)
+                verify(exactly = 1) { gateway.change(player, context, LandsUiChange.AssignRole(memberId, "builder", "Visitor")) }
+                details.buttons.single { it.id.value == "roles" }.onClick.handle(click)
                 checkNotNull(screen).buttons.single { it.id.value == "role_0" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.role"
                 val roleScreen = checkNotNull(screen)
@@ -121,7 +150,7 @@ class LandsManagementMenusTest : StringSpec({
                 checkNotNull(screen).id shouldBe "lands.role"
                 plainText(checkNotNull(screen).buttons.single().label) shouldBe "✕ Разрушение блоков · запрещено"
 
-                val exports = linkedMapOf("role-mixed" to exportLandsDialogScreen(checkNotNull(screen)))
+                exports["role-mixed"] = exportLandsDialogScreen(checkNotNull(screen))
                 roleRules = roleRules.map { it.copy(editable = true) }
                 checkNotNull(screen).exitButton!!.onClick.handle(click)
                 checkNotNull(screen).buttons.single { it.id.value == "role_0" }.onClick.handle(click)
@@ -166,7 +195,7 @@ class LandsManagementMenusTest : StringSpec({
                 checkNotNull(screen).id shouldBe "lands.assign-role"
                 checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("role_0")
                 checkNotNull(screen).buttons.single().onClick.handle(click)
-                verify { gateway.change(player, context, LandsUiChange.AssignRole(memberId, "builder")) }
+                verify(exactly = 2) { gateway.change(player, context, LandsUiChange.AssignRole(memberId, "builder", "Visitor")) }
 
                 checkNotNull(screen).buttons.single { it.id.value == "remove" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.confirm-remove"
@@ -182,6 +211,9 @@ class LandsManagementMenusTest : StringSpec({
                 checkNotNull(screen).buttons.single { it.id.value == "confirm" }.onClick.handle(mismatch)
                 checkNotNull(screen).id shouldBe "lands.confirm-delete"
                 verify(exactly = 0) { gateway.change(player, context, LandsUiChange.Delete(playerId)) }
+                details.buttons.single { it.id.value == "native_menu" }.onClick.handle(click)
+                verify(exactly = 1) { gateway.change(player, context, LandsUiChange.NativeMenu) }
+                verify(exactly = 0) { gateway.select(player, any()) }
             } finally {
                 controller.close()
                 Tasks.reset()

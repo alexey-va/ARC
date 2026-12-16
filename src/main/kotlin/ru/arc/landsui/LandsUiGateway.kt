@@ -1,6 +1,8 @@
 package ru.arc.landsui
 
 import me.angeschossen.lands.api.LandsIntegration
+import me.angeschossen.lands.api.flags.type.Flags
+import me.angeschossen.lands.api.land.rental.offer.types.RentedState
 import me.angeschossen.lands.api.limits.Limit
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
@@ -20,6 +22,12 @@ interface LandsUiGateway {
     fun selectAndExecute(player: Player, landId: String, command: String): LandsUiCommandResult
     fun unclaimCurrent(player: Player, landId: String): LandsUiCommandResult
     fun currentLandId(player: Player): String?
+    fun supportsMap(player: Player): Boolean
+    fun toolRights(player: Player, landId: String): LandsToolRights? = null
+    fun toolPlace(player: Player): LandsToolPlace? = null
+    fun plotSnapshot(player: Player): LandsPlotSnapshot? = null
+    fun plotMergeTarget(name: String): LandsPlotTarget? = null
+    fun plotOwner(player: Player, x: Int, z: Int): String? = null
     fun inspectedLand(player: Player): LandsUiLand?
     fun administerCurrent(player: Player, landId: String, action: LandsUiAdminAction): LandsUiCommandResult
     fun currentClaim(player: Player): LandsUiClaim?
@@ -57,8 +65,9 @@ class BukkitLandsUiGateway internal constructor(
     roleName: (me.angeschossen.lands.api.role.Role) -> String = { it.name },
     roleEditing: LandsRoleEditing = LandsRoleEditing.DISABLED,
     private val claimBlockSettings: LandsUiSettings = LandsUiConfig.defaults(),
+    nativeMenus: LandsNativeMenus? = null,
 ) : LandsUiGateway {
-    private val management = LandsUiManagementService(integration, roleName, roleEditing)
+    private val management = LandsUiManagementService(integration, roleName, roleEditing, nativeMenus)
     private val invitations = LandsUiInvitations(integration)
 
     override fun giveClaimBlock(player: Player): LandsUiClaimBlockResult {
@@ -136,6 +145,42 @@ class BukkitLandsUiGateway internal constructor(
         return integration.getLandByUnloadedChunk(location.world, location.blockX shr 4, location.blockZ shr 4)
             ?.ulid?.toString()
     }
+
+    override fun supportsMap(player: Player): Boolean = integration.getWorld(player.world) != null
+
+    override fun toolRights(player: Player, landId: String): LandsToolRights? {
+        val viewer = integration.getLandPlayer(player.uniqueId) ?: return null
+        val land = viewer.getEditLand(false)?.takeIf {
+            it.exists() && it.ulid.toString() == landId && it.isTrusted(player.uniqueId)
+        } ?: return null
+        val area = land.defaultArea
+        val nation = land.nation
+        return LandsToolRights(
+            canInvite = area.hasRoleFlag(viewer, Flags.PLAYER_TRUST, null, false),
+            canBan = area.hasRoleFlag(viewer, Flags.PLAYER_BAN, null, false),
+            canManageWar = area.hasRoleFlag(viewer, Flags.WAR_MANAGE, null, false),
+            nationId = nation?.ulid?.toString(),
+            nationName = nation?.name,
+            warId = (nation?.war ?: land.war)?.ulid?.toString(),
+        )
+    }
+
+    override fun toolPlace(player: Player): LandsToolPlace? {
+        val at = player.location
+        val world = at.world ?: return null
+        val area = integration.getArea(at)
+        // SoldState is also an accepted offer. Never route a purchased plot to "cancel rent".
+        val rental = (area?.rentalOffer as? RentedState)?.takeIf { area.tenant == player.uniqueId }
+        return LandsToolPlace(world.uid, world.name, at.blockX, at.blockY, at.blockZ,
+            area?.ulid?.toString(), area?.name, rental, rental?.rentedMinutes)
+    }
+
+    override fun plotSnapshot(player: Player): LandsPlotSnapshot? = landsPlotSnapshot(integration, player)
+
+    override fun plotMergeTarget(name: String): LandsPlotTarget? = landsPlotMergeTarget(integration, name)
+
+    override fun plotOwner(player: Player, x: Int, z: Int): String? =
+        integration.getLandByUnloadedChunk(player.world, x, z)?.ulid?.toString()
 
     override fun inspectedLand(player: Player): LandsUiLand? {
         val location = player.location

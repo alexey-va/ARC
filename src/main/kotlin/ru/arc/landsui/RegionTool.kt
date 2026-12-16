@@ -99,11 +99,14 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
     }
 
     fun give(player: Player, landId: String) {
-        if (!gateway.select(player, landId)) return player.sendMessage(text("land-gone"))
         val inventory = player.inventory
         val existing = (0..35).firstOrNull { RegionToolItem.matches(inventory.getItem(it)) }
         val slot = existing ?: inventory.firstEmpty().takeIf { it in 0..35 }
         if (slot == null) return player.sendMessage(text("region-inventory-full"))
+        if (selected(player)?.ulid?.toString() != landId) {
+            if (!player.hasPermission("lands.command.edit")) return player.sendMessage(text("region-no-permission"))
+            if (!gateway.select(player, landId)) return player.sendMessage(text("land-gone"))
+        }
         if (existing == null) inventory.setItem(slot, RegionToolItem.create(settings))
         // Equip without discarding the previous held item.
         val held = inventory.heldItemSlot
@@ -120,7 +123,7 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
     private fun selected(player: Player): Land? {
         val lp = lands.getLandPlayer(player.uniqueId) ?: return null
         val land = lp.getEditLand(false)?.takeIf { it.exists() } ?: return null
-        return land.takeIf { lp.currentLands().any { member -> member.ulid == land.ulid } }
+        return land.takeIf { it.isTrusted(player.uniqueId) && lp.currentLands().any { member -> member.ulid == land.ulid } }
     }
 
     private fun update(player: Player) {
@@ -266,7 +269,8 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
     private fun create(player: Player, session: Session, revision: Int, name: String, box: RegionBox) {
         val land = selected(player)
         if (sessions[player.uniqueId] !== session || session.revision != revision || session.submitting ||
-            session.world != player.world.uid || land == null || land.ulid.toString() != session.landId || !insideLand(land, player, box)) {
+            session.world != player.world.uid || land == null || land.ulid.toString() != session.landId ||
+            gateway.commandContext(player, null)?.landId != session.landId || !insideLand(land, player, box)) {
             player.sendMessage(text("region-stale")); return
         }
         if (land.getArea(name) != null) { player.sendMessage(text("region-name-used")); return }

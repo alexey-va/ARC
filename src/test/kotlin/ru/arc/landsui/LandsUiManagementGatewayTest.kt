@@ -1,11 +1,15 @@
 package ru.arc.landsui
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.core.test.Enabled
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.runs
+import io.mockk.unmockkObject
 import io.mockk.verify
 import io.mockk.verifyOrder
 import me.angeschossen.lands.api.LandsIntegration
@@ -21,14 +25,19 @@ import me.angeschossen.lands.api.land.Area
 import me.angeschossen.lands.api.land.Land
 import me.angeschossen.lands.api.player.LandPlayer
 import me.angeschossen.lands.api.player.Selection
+import me.angeschossen.lands.api.role.Role
+import me.angeschossen.lands.api.role.enums.RoleType
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Player
+import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 
 class LandsUiManagementGatewayTest : StringSpec({
     val originalFlags = mutableMapOf<String, Any?>()
-    val staticRoleFlags = listOf("PLAYER_TRUST", "PLAYER_UNTRUST", "PLAYER_SETROLE", "LAND_CLAIM", "SETTING_EDIT_LAND")
+    val staticRoleFlags = listOf("PLAYER_TRUST", "PLAYER_UNTRUST", "PLAYER_SETROLE", "LAND_CLAIM",
+        "SETTING_EDIT_LAND", "SETTING_EDIT_ROLE", "SETTING_EDIT_VARIOUS", "AREA_ASSIGN")
 
     beforeSpec {
         staticRoleFlags.forEach { name ->
@@ -52,6 +61,12 @@ class LandsUiManagementGatewayTest : StringSpec({
         val gateway = BukkitLandsUiGateway(fixture.integration)
         gateway.commandContext(fixture.player, "Green_House") shouldBe
             LandsUiContext(fixture.landId, LandsUiAccess.MEMBER, fixture.areaId)
+        gateway.commandContext(fixture.player, "GreenHouse") shouldBe
+            LandsUiContext(fixture.landId, LandsUiAccess.MEMBER, fixture.areaId)
+        val other = mockk<Area>()
+        every { other.name } returns "Green_House"
+        every { fixture.land.allAreas } returns listOf(fixture.area, other)
+        gateway.commandContext(fixture.player, "Green_House") shouldBe null
         gateway.commandContext(fixture.player, "Missing") shouldBe null
         verify(exactly = 0) { fixture.landPlayer.setEditLand(any()) }
         verify(exactly = 0) { fixture.player.performCommand(any()) }
@@ -84,7 +99,8 @@ class LandsUiManagementGatewayTest : StringSpec({
 
     "admin trust targets the selected subarea with the area-scoped native permission" {
         val fixture = adminFixture()
-        val command = "lands area Green_House member trust NewBuilder"
+        val command = "lands area GreenHouse member trust NewBuilder"
+        every { fixture.land.getArea("GreenHouse") } returns fixture.area
         every { fixture.player.hasPermission("lands.command.area.member.trust") } returns true
         every { fixture.player.performCommand(command) } returns true
 
@@ -99,25 +115,151 @@ class LandsUiManagementGatewayTest : StringSpec({
             fixture.landPlayer.setEditLand(fixture.land)
             fixture.player.performCommand(command)
         }
-    }
-
-    "admin subarea native menu uses the area menu command and requires its permission" {
-        val fixture = adminFixture()
-        val command = "lands area Green_House menu"
-        every { fixture.player.hasPermission("lands.command.area.menu") } returns true
-        every { fixture.player.performCommand(command) } returns true
-
-        val result = BukkitLandsUiGateway(fixture.integration).change(
+        every { fixture.land.getArea("GreenHouse") } returns null
+        BukkitLandsUiGateway(fixture.integration).change(
             fixture.player,
             LandsUiContext(fixture.landId, LandsUiAccess.ADMIN, fixture.areaId),
-            LandsUiChange.NativeMenu,
-        )
+            LandsUiChange.Trust("NewBuilder"),
+        ) shouldBe LandsUiChangeResult.INVALID
+        verify(exactly = 1) { fixture.player.performCommand(any()) }
+    }
 
-        result shouldBe LandsUiChangeResult.DISPATCHED
-        verifyOrder {
-            fixture.landPlayer.setEditLand(fixture.land)
-            fixture.player.performCommand(command)
+    "native menus bind only the inspected Lands implementation" {
+        shouldThrow<IllegalArgumentException> { LandsNativeMenus.bind(Role::class.java.classLoader, "8.9.7") }
+    }
+
+    "binds the installed Lands menu constructors and opening method".config(enabledOrReasonIf = {
+        if (runCatching {
+            Class.forName("me.angeschossen.lands.Dgduf.RLHXh.BdHcv.pdjAO", false, Role::class.java.classLoader)
+        }.isSuccess) Enabled.enabled else Enabled.disabled("Requires -PlandsJar=/path/to/Lands-8.9.6.jar")
+    }) {
+        LandsNativeMenus.bind(Role::class.java.classLoader, "8.9.6")
+    }
+
+    "native area and role menus recheck rights and open only the requested area without selecting it" {
+        val fixture = adminFixture()
+        val menus = mockk<LandsNativeMenus>()
+        val context = LandsUiContext(fixture.landId, LandsUiAccess.ADMIN, fixture.areaId)
+        val gateway = BukkitLandsUiGateway(fixture.integration, nativeMenus = menus)
+        every { fixture.player.hasPermission("lands.command.menu") } returns true
+        every { fixture.player.hasPermission("lands.command.area.menu") } returns true
+        every { menus.open(fixture.landPlayer, fixture.land, fixture.area, any()) } returns true
+        gateway.change(fixture.player, context, LandsUiChange.NativeMenu) shouldBe LandsUiChangeResult.DISPATCHED
+        gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.DENIED
+        every { fixture.player.hasPermission("lands.admin.setting_edit_role") } returns true
+        gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.DISPATCHED
+        every { fixture.player.hasPermission("lands.command.area.menu") } returns false
+        gateway.change(fixture.player, context, LandsUiChange.NativeMenu) shouldBe LandsUiChangeResult.DENIED
+        gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.DENIED
+        every { fixture.land.allAreas } returns emptyList<Area>()
+        gateway.change(fixture.player, context, LandsUiChange.NativeRoles) shouldBe LandsUiChangeResult.NOT_FOUND
+        verify(exactly = 1) { menus.open(fixture.landPlayer, fixture.land, fixture.area, false) }
+        verify(exactly = 1) { menus.open(fixture.landPlayer, fixture.land, fixture.area, true) }
+        verify(exactly = 0) { fixture.landPlayer.setEditLand(any()) }
+        verify(exactly = 0) { fixture.player.performCommand(any()) }
+    }
+
+    "role assignments address only the displayed area and reject stale aliases or peers" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val target = paper.addPlayer("Builder")
+            for (main in listOf(true, false)) {
+                val f = adminFixture()
+                val context = LandsUiContext(f.landId, LandsUiAccess.MEMBER, f.areaId)
+                val gateway = BukkitLandsUiGateway(f.integration)
+                val actor = mockk<Role>()
+                val current = mockk<Role>()
+                val role = mockk<Role>()
+                val actorId = f.player.uniqueId
+                val targetId = target.uniqueId
+                val change = LandsUiChange.AssignRole(targetId, "foreman", "worker")
+                val permission = if (main) "lands.command.member.setrole" else "lands.command.area.member.setrole"
+                val command = if (main) "lands member setrole Builder Site_Lead GreenHouse"
+                    else "lands area GreenHouse member setrole Builder Site_Lead"
+                every { f.player.hasPermission(permission) } returns true
+                every { f.landPlayer.lands } returns setOf(f.land)
+                every { f.land.isTrusted(actorId) } returns true
+                every { f.land.getArea("GreenHouse") } returns f.area
+                every { f.area.isDefault } returns main
+                every { f.area.ownerUID } returns actorId
+                every { f.area.hasRoleFlag(f.landPlayer, Flags.PLAYER_SETROLE, null, false) } returns true
+                every { f.area.isTrusted(targetId) } returns true
+                every { f.area.roles } returns listOf(role)
+                every { f.area.getRole(targetId) } returns current
+                every { f.area.getRole(actorId) } returns actor
+                every { f.area.getRole("Site_Lead") } returns role
+                every { actor.priority } returns 10
+                every { current.priority } returns 1
+                val currentId = mockk<ULID>()
+                every { current.ulid } returns currentId
+                every { currentId.toString() } returns "worker"
+                every { role.priority } returns 2
+                every { role.type } returns RoleType.NORMAL
+                every { role.name } returns "Site Lead"
+                val roleId = mockk<ULID>()
+                every { role.ulid } returns roleId
+                every { roleId.toString() } returns "foreman"
+                every { f.player.performCommand(command) } returns true
+                gateway.change(f.player, context, change) shouldBe LandsUiChangeResult.DISPATCHED
+                every { currentId.toString() } returns "farmer"
+                gateway.change(f.player, context, change) shouldBe LandsUiChangeResult.STALE
+                every { currentId.toString() } returns "worker"
+                every { f.land.getArea("GreenHouse") } returns null
+                gateway.change(f.player, context, change) shouldBe LandsUiChangeResult.STALE
+                every { current.priority } returns 10
+                gateway.change(f.player, context, change) shouldBe LandsUiChangeResult.DENIED
+                every { f.player.hasPermission(permission) } returns false
+                gateway.change(f.player, context, change) shouldBe LandsUiChangeResult.DENIED
+                verify(exactly = 1) { f.player.performCommand(command) }
+                verify(exactly = 1) { f.landPlayer.setEditLand(f.land) }
+            }
         }
+    }
+
+    "region tool requires the displayed settlement, current rights and permission to switch in both game modes" {
+        mockkObject(LandsUiModule)
+        try {
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                val f = memberAreaFixture()
+                val gateway = BukkitLandsUiGateway(f.integration)
+                val context = LandsUiContext(f.landId, LandsUiAccess.MEMBER, f.areaId)
+                every { f.player.gameMode } returns mode
+                every { f.land.defaultArea } returns f.area
+                every { f.player.hasPermission("lands.command.area.create") } returns true
+                every { f.player.hasPermission("lands.command.area.assign") } returns true
+                every { f.area.hasRoleFlag(f.landPlayer, Flags.AREA_ASSIGN, null, false) } returns true
+                every { f.landPlayer.getEditLand(false) } returns null
+                every { LandsUiModule.giveRegionTool(f.player, f.landId) } just runs
+                gateway.change(f.player, context, LandsUiChange.RegionTool) shouldBe LandsUiChangeResult.DENIED
+                every { f.landPlayer.getEditLand(false) } returns f.land
+                gateway.change(f.player, context, LandsUiChange.RegionTool) shouldBe LandsUiChangeResult.DISPATCHED
+                every { f.area.hasRoleFlag(f.landPlayer, Flags.AREA_ASSIGN, null, false) } returns false
+                gateway.change(f.player, context, LandsUiChange.RegionTool) shouldBe LandsUiChangeResult.DENIED
+                every { f.land.allAreas } returns emptyList<Area>()
+                gateway.change(f.player, context, LandsUiChange.RegionTool) shouldBe LandsUiChangeResult.NOT_FOUND
+                verify(exactly = 1) { LandsUiModule.giveRegionTool(f.player, f.landId) }
+                verify(exactly = 0) { f.landPlayer.setEditLand(any()) }
+            }
+        } finally {
+            unmockkObject(LandsUiModule)
+        }
+    }
+
+    "rename checks the miscellaneous settings flag and map availability follows the current world" {
+        val f = memberAreaFixture()
+        val gateway = BukkitLandsUiGateway(f.integration)
+        val context = LandsUiContext(f.landId, LandsUiAccess.MEMBER, f.areaId)
+        every { f.land.defaultArea } returns f.area
+        every { f.player.hasPermission("lands.command.rename") } returns true
+        every { f.area.hasRoleFlag(f.landPlayer, Flags.SETTING_EDIT_LAND, null, false) } returns true
+        every { f.area.hasRoleFlag(f.landPlayer, Flags.SETTING_EDIT_VARIOUS, null, false) } returns false
+        gateway.change(f.player, context, LandsUiChange.Rename("Changed")) shouldBe LandsUiChangeResult.DENIED
+        val world = mockk<World>()
+        every { f.player.world } returns world
+        every { f.integration.getWorld(world) } returns null
+        gateway.supportsMap(f.player) shouldBe false
+        every { f.integration.getWorld(world) } returns mockk()
+        gateway.supportsMap(f.player) shouldBe true
+        verify(exactly = 0) { f.player.performCommand(any()) }
     }
 
     "revoked scoped admin permission denies the action before selection or dispatch" {
@@ -369,6 +511,7 @@ private data class AdminAreaFixture(
     val integration: LandsIntegration,
     val landPlayer: LandPlayer,
     val land: Land,
+    val area: Area,
     val player: Player,
     val mainConfig: MainConfig,
     val landId: String,
@@ -407,7 +550,7 @@ private fun adminFixture(): AdminAreaFixture {
     every { area.isDefault } returns false
     every { area.name } returns "Green House"
 
-    return AdminAreaFixture(integration, landPlayer, land, player, mainConfig, landId, areaId)
+    return AdminAreaFixture(integration, landPlayer, land, area, player, mainConfig, landId, areaId)
 }
 
 private data class MemberAreaFixture(

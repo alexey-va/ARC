@@ -3,6 +3,7 @@ package ru.arc.landsui
 import com.google.gson.GsonBuilder
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -16,8 +17,11 @@ import org.bukkit.entity.Player
 import ru.arc.config.ConfigManager
 import ru.arc.core.TaskScheduler
 import ru.arc.core.Tasks
+import ru.arc.gui.ArcDialogPresentation
 import ru.arc.gui.ArcMenus
+import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.PaperDialogClickContext
+import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
@@ -80,6 +84,12 @@ class LandsUiCommandMenusTest : StringSpec({
                 val click = mockk<PaperDialogClickContext>(relaxed = true)
                 checkNotNull(screen).buttons.single { it.id.value == "area_0" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.details"
+                val subarea = context.copy(areaId = "garden")
+                every { gateway.managementView(player, subarea) } returns landsUiTestView(subarea, land).copy(
+                    areas = listOf(LandsUiArea("garden", "Сад", false)),
+                )
+                controller.openArea(player, land.id, "garden")
+                checkNotNull(screen).id shouldBe "lands.area-details"
                 every { gateway.commandContext(player, "missing") } returns null
                 controller.openCommand(player, LandsUiCommandRoute(LandsUiDestination.ADD_MEMBER, "missing"))
                 checkNotNull(screen).id shouldBe "lands.home"
@@ -96,7 +106,7 @@ class LandsUiCommandMenusTest : StringSpec({
         }
     }
 
-    "root starts with a utility row and literal owner labels while expansion selection is explicit" {
+    "root keeps literal names, separates sections and changes expansion only by explicit selection" {
         MockBukkitTestRuntime.open().use {
             val data = Files.createTempDirectory("lands-root-menu")
             val player = mockk<Player>(relaxed = true)
@@ -127,14 +137,17 @@ class LandsUiCommandMenusTest : StringSpec({
                 every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screen = secondArg() }
                 controller.openRoot(player)
                 val root = checkNotNull(screen)
-                root.buttons.map { it.id.value } shouldBe listOf("inspect", "claim_get", "create", "guide", "land_0")
-                plain(root.buttons.last().label) shouldBe "○ <red>Долина</red> (<gold>Builder</gold>) ›"
+                val firstRows = listOf("settlements", "settlements_right", "land_0", "fill_lands", "actions", "actions_right")
+                root.buttons.map { it.id.value } shouldBe firstRows + listOf("create", "claim_get", "inspect", "guide")
+                val first = root.buttons.single { it.id.value == "land_0" }
+                plain(first.label) shouldBe "○ <red>Долина</red> (<gold>Builder</gold>) ›"
+                plain(first.tooltip).contains("<gold>Builder</gold>") shouldBe true
                 root.body.any { plain(it.text).contains("/lands ") } shouldBe false
                 verify(exactly = 0) { gateway.select(player, any()) }
                 verify(exactly = 0) { gateway.giveClaimBlock(player) }
 
                 val click = mockk<PaperDialogClickContext>(relaxed = true)
-                root.buttons.last().onClick.handle(click)
+                first.onClick.handle(click)
                 val card = checkNotNull(screen)
                 card.id shouldBe "lands.details"
                 verify(exactly = 0) { gateway.select(player, any()) }
@@ -144,6 +157,7 @@ class LandsUiCommandMenusTest : StringSpec({
                 checkNotNull(screen).body.any { plain(it.text).contains("✔ Это поселение") } shouldBe true
 
                 land = land.copy(name = "Северная долина")
+                every { ArcMenus.dialogDecoration } returns DialogDecoration.library()
                 every { gateway.playerName(owner) } returns "BuilderAlex"
                 controller.openRoot(player)
                 exports["root-nearby"] = exportLandsDialogScreen(checkNotNull(screen))
@@ -152,18 +166,27 @@ class LandsUiCommandMenusTest : StringSpec({
                     LandsUiInvitation("invited", "Лесная гавань", owner, 123L, LandsUiInviteIntent.TRUST),
                 )
                 controller.openRoot(player)
-                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("inspect", "claim_get", "create", "guide", "invites", "land_0")
+                checkNotNull(screen).buttons.map { it.id.value } shouldBe
+                    firstRows + listOf("create", "claim_get", "inspect", "guide", "invites", "native")
                 exports["root-inbox"] = exportLandsDialogScreen(checkNotNull(screen))
                 checkNotNull(screen).buttons.single { it.id.value == "invites" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.invites"
+                every { player.hasPermission("lands.command.invites.menu") } returns false
                 every { gateway.invitations(player) } returns emptyList()
                 every { gateway.inspectedLand(player) } returns null
                 controller.openRoot(player)
-                checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("claim_get", "create", "guide", "land_0")
+                checkNotNull(screen).buttons.map { it.id.value } shouldBe
+                    firstRows + listOf("create", "claim_get", "guide", "fill_actions")
                 exports["root-away"] = exportLandsDialogScreen(checkNotNull(screen))
+                every { player.hasPermission("lands.command.menu") } returns true
                 land = land.copy(name = "ДолинаСеверныхСтроителей")
                 controller.openRoot(player)
+                checkNotNull(screen).buttons.any { it.id.value == "native" } shouldBe true
                 exports["root-away-long"] = exportLandsDialogScreen(checkNotNull(screen))
+                val longEntry = checkNotNull(screen).buttons.single { it.id.value == "land_0" }
+                plain(longEntry.label).contains(land.name) shouldBe true
+                plain(longEntry.label).contains("BuilderAlex") shouldBe false
+                plain(longEntry.tooltip).contains("BuilderAlex") shouldBe true
                 land = land.copy(name = "Северная долина", selected = false)
                 controller.openDetails(player, land.id)
                 exports["selection-card"] = exportLandsDialogScreen(checkNotNull(screen))
@@ -177,6 +200,128 @@ class LandsUiCommandMenusTest : StringSpec({
                 checkNotNull(screen).buttons.single { it.id.value == "select" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.home"
                 verify(exactly = 0) { gateway.change(player, any(), any()) }
+
+                clearMocks(gateway, answers = false)
+                val bay = UUID.randomUUID()
+                val river = UUID.randomUUID()
+                every { gateway.playerName(owner) } returns "Alexey23"
+                every { gateway.playerName(bay) } returns "Mira"
+                every { gateway.playerName(river) } returns "FoxCraft"
+                every { player.hasPermission("lands.command.menu") } returns true
+                every { player.hasPermission("lands.command.map") } returns true
+                every { gateway.supportsMap(player) } returns true
+                every { gateway.inspectedLand(player) } returns land
+                val sample = listOf(
+                    land.copy(name = "Кедровый бор", selected = true, chunks = 18),
+                    land.copy(id = "bay", name = "Северная бухта", ownerId = bay, chunks = 12),
+                    land.copy(id = "river", name = "Заречье", ownerId = river, chunks = 6),
+                )
+                every { gateway.lands(player) } returns sample
+                val presentation = ArcDialogPresentation("arc:dialog_ui")
+                fun current() = checkNotNull(screen)
+                fun ids() = current().buttons.map { it.id.value }
+                fun press(id: String) = current().buttons.single { it.id.value == id }.onClick.handle(click)
+                fun capture(name: String) {
+                    exports[name] = exportLandsDialogScreen(presentation.screen(current(), false))
+                }
+                controller.openRoot(player)
+                val headings = listOf("settlements", "settlements_right", "actions", "actions_right")
+                val entries = listOf("land_0", "land_1", "land_2", "fill_lands")
+                val actions = listOf("create", "claim_get", "inspect", "guide", "map", "native")
+                fun siblingCount(node: Component): Int = maxOf(node.children().size, node.children().maxOfOrNull(::siblingCount) ?: 0)
+                current().buttons.all { siblingCount(it.label) <= 64 } shouldBe true
+                current().columns shouldBe 2
+                current().buttons.all { it.width == 202 } shouldBe true
+                ids() shouldBe headings.take(2) + entries + headings.drop(2) + actions
+                plain(current().body.single().text) shouldBe "Под защитой 36 чанков  ◆  Для расширения Кедровый бор"
+                val filler = current().buttons.single { it.id.value == "fill_lands" }
+                plain(filler.label).codePoints().anyMatch { it == 0xF9090 } shouldBe true
+                capture("root-three")
+                press("guide")
+                fun assertFrame(name: String) {
+                    val body = current().body.single().text
+                    (siblingCount(body) <= 64) shouldBe true
+                    val lines = plain(body).lines()
+                    lines.first().count { it == '\uE551' } shouldBe 39
+                    lines.first().contains('\uE553') shouldBe true
+                    lines.last().contains('\uE55E') shouldBe true
+                    capture(name)
+                }
+                assertFrame("guide")
+                for (topic in listOf("create", "expand", "members", "commands")) {
+                    press("guide_$topic")
+                    assertFrame("guide-$topic")
+                    controller.openRoot(player)
+                    press("guide")
+                }
+                controller.openRoot(player)
+                repeat(3) {
+                    press("settlements_right")
+                    ids() shouldBe headings + actions
+                    press("actions")
+                    ids() shouldBe headings
+                    capture("root-folded")
+                    press("settlements")
+                    ids() shouldBe headings.take(2) + entries + headings.drop(2)
+                    press("actions_right")
+                    ids() shouldBe headings.take(2) + entries + headings.drop(2) + actions
+                }
+                verify(exactly = 0) { gateway.select(player, any()) }
+                verify(exactly = 0) { gateway.giveClaimBlock(player) }
+                every { gateway.lands(player) } returns sample.take(2)
+                controller.openRoot(player)
+                ids().none { it.startsWith("fill_") } shouldBe true
+                capture("root-two")
+                every { gateway.lands(player) } returns emptyList()
+                every { gateway.inspectedLand(player) } returns null
+                every { gateway.supportsMap(player) } returns false
+                controller.openRoot(player)
+                ids() shouldBe listOf("create", "claim_get", "guide", "native")
+                capture("root-first")
+                every { gateway.execute(player, "lands menu main") } returns true
+                press("native")
+                verify(exactly = 0) { gateway.execute(player, any()) }
+                press("native_main")
+                verify(exactly = 1) { gateway.execute(player, "lands menu main") }
+                controller.openRoot(player)
+                press("native")
+                every { player.hasPermission("lands.command.menu") } returns false
+                press("native_main")
+                verify(exactly = 1) { gateway.execute(player, "lands menu main") }
+                every { player.hasPermission(match<String> { it.startsWith("lands.command.") }) } returns true
+                every { gateway.lands(player) } returns sample
+                every { gateway.land(player, land.id) } returns sample.first()
+                every { gateway.commandContext(player, null) } returns context
+                every { gateway.toolRights(player, land.id) } returns LandsToolRights(true, true, true, null, null, null)
+                every { gateway.toolPlace(player) } returns LandsToolPlace(UUID.randomUUID(), "survival", 3, 5, 6, "1", "Сад", null, null)
+                every { gateway.supportsMap(player) } returns true
+                controller.openRoot(player)
+                press("native")
+                capture("tools")
+                ids().contains("plots") shouldBe true
+                for (section in listOf("settlement", "people", "borders", "travel", "market", "diplomacy")) {
+                    press(section)
+                    capture("tools-$section")
+                    controller.openRoot(player)
+                    press("native")
+                }
+                press("people")
+                press("trust")
+                every { click.text(PaperDialogInputId.of("argument")) } returns "Mira"
+                every { click.text(PaperDialogInputId.of("days")) } returns "4"
+                press("next")
+                capture("tools-review")
+                every { gateway.land(player, land.id) } returns sample.first().copy(selected = false)
+                press("confirm")
+                verify(exactly = 0) { gateway.execute(player, "lands member trust Mira all 4d") }
+                every { gateway.land(player, land.id) } returns sample.first()
+                controller.openRoot(player)
+                press("native")
+                press("people")
+                press("trust")
+                press("next")
+                press("confirm")
+                verify(exactly = 1) { gateway.execute(player, "lands member trust Mira all 4d") }
 
                 val output = Path.of("build/reports/lands-command-ui/screens.json")
                 Files.createDirectories(output.parent)

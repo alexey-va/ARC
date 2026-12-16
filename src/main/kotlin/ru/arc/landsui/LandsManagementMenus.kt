@@ -95,11 +95,17 @@ internal class LandsManagementMenus(
             add(button("rules", "rules-label") { openRules(player, context) })
             add(button("roles", "roles-label") { openRoles(player, context) })
             add(button("territory", "territory-label") { openTerritory(player, context) })
+            if (context.access != LandsUiAccess.CURRENT) {
+                add(button("areas", "areas-label") { openAreas(player, context) })
+            }
             if (LandsUiPermission.SPAWN in view.permissions) {
                 add(actionButton(player, context, "spawn", "spawn-label", LandsUiChange.Spawn))
             }
             if (context.access != LandsUiAccess.CURRENT && view.permissions.any { it in SETTINGS_PERMISSIONS }) {
                 add(button("settings", "management-settings-label") { openSettings(player, context) })
+            }
+            if (LandsUiPermission.NATIVE_MENU in view.permissions) {
+                add(actionButton(player, context, "native_menu", "native-management-label", LandsUiChange.NativeMenu))
             }
             if (context.access == LandsUiAccess.MEMBER && !land.selected && player.hasPermission("lands.command.edit")) {
                 add(button("select", "select-for-expansion-label") {
@@ -119,9 +125,9 @@ internal class LandsManagementMenus(
         }
         show(player, PaperDialogScreen(
             id = when (context.access) {
-                LandsUiAccess.MEMBER -> "lands.details"
+                LandsUiAccess.MEMBER -> if (view.isSubarea) "lands.area-details" else "lands.details"
                 LandsUiAccess.CURRENT -> "lands.inspect"
-                LandsUiAccess.ADMIN -> "lands.admin"
+                LandsUiAccess.ADMIN -> if (view.isSubarea) "lands.area-admin" else "lands.admin"
             },
             title = text(if (context.access == LandsUiAccess.ADMIN) "admin-title" else "details-title", "land" to land.name),
             body = listOf(DialogTables.filledBody(rows.map { (label, value) -> listOf(label, value) },
@@ -135,27 +141,30 @@ internal class LandsManagementMenus(
         )) { open(player, context) }
     }
 
-    private fun openMembers(player: Player, context: LandsUiContext, page: Int = 0): Unit = withView(player, context) { view ->
-        val members = view.members.sortedWith(compareByDescending<LandsUiMember> { it.owner }
+    private fun openMembers(player: Player, context: LandsUiContext, page: Int = 0, assigning: Boolean = false): Unit = withView(player, context) { view ->
+        val members = view.members.filter { !assigning || it.assignableRoleIds.isNotEmpty() }
+            .sortedWith(compareByDescending<LandsUiMember> { it.owner }
             .thenByDescending { it.online }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        if (assigning && members.isEmpty()) return@withView openRoles(player, context)
         val paging = page(members, page)
         show(player, PaperDialogScreen(
-            id = "lands.members",
-            title = text("members-title", "land" to view.land.name),
-            body = listOf(PaperDialogBody(text("management-members-body", "area" to view.areaName,
+            id = if (assigning) "lands.assign-member" else "lands.members",
+            title = if (assigning) text("assign-member-title", "area" to view.areaName) else text("members-title", "land" to view.land.name),
+            body = listOf(PaperDialogBody(text(if (assigning) "assign-member-body" else "management-members-body", "area" to view.areaName,
                 "members" to members.size.toString(), "online" to members.count { it.online }.toString(),
                 "page" to (paging.index + 1).toString(), "pages" to paging.pages.toString()))),
             buttons = paging.items.mapIndexed { index, member ->
                 button("member_$index", text("management-member-label", "player" to member.name,
                     "role" to member.role, "status" to settings.text(if (member.online) "status-online" else "status-offline"))) {
-                    openMember(player, context, member.id, paging.index)
+                    if (assigning) openAssignRole(player, context, member.id, paging.index, true)
+                    else openMember(player, context, member.id, paging.index)
                 }
-            } + pagination(paging) { openMembers(player, context, it) } +
-                if (LandsUiPermission.TRUST in view.permissions) listOf(button("add_member", "add-member-label") {
+            } + pagination(paging) { openMembers(player, context, it, assigning) } +
+                if (!assigning && LandsUiPermission.TRUST in view.permissions) listOf(button("add_member", "add-member-label") {
                     openAddMember(player, context)
                 }) else emptyList(),
-            exitButton = back { open(player, context) }, columns = 2,
-        )) { openMembers(player, context, paging.index) }
+            exitButton = back { if (assigning) openRoles(player, context) else open(player, context) }, columns = 2,
+        )) { openMembers(player, context, paging.index, assigning) }
     }
 
     private fun openMember(player: Player, context: LandsUiContext, memberId: UUID, page: Int = 0): Unit = withView(player, context) { view ->
@@ -172,7 +181,8 @@ internal class LandsManagementMenus(
                 })
                 if (member.removable) add(button("remove", "remove-member-label") {
                     confirm(player, context, "remove", text("remove-title"),
-                        text("remove-body", "land" to view.land.name, "player" to member.name),
+                        text(if (view.isSubarea) "remove-area-body" else "remove-body",
+                            "land" to view.land.name, "area" to view.areaName, "player" to member.name),
                         text("remove-confirm-label", "player" to member.name), LandsUiChange.Remove(memberId),
                         backTo = { openMember(player, context, memberId, page) })
                 })
@@ -187,16 +197,20 @@ internal class LandsManagementMenus(
         )) { openMember(player, context, memberId, page) }
     }
 
-    private fun openAssignRole(player: Player, context: LandsUiContext, memberId: UUID, page: Int): Unit = withView(player, context) { view ->
-        val member = view.members.firstOrNull { it.id == memberId } ?: return@withView openMembers(player, context, page)
+    private fun openAssignRole(player: Player, context: LandsUiContext, memberId: UUID, page: Int, fromRoles: Boolean = false): Unit = withView(player, context) { view ->
+        val member = view.members.firstOrNull { it.id == memberId && it.assignableRoleIds.isNotEmpty() }
+            ?: return@withView openMembers(player, context, page, fromRoles)
+        val backTo = {
+            if (fromRoles) openMembers(player, context, page, true) else openMember(player, context, memberId, page)
+        }
         show(player, PaperDialogScreen(
             id = "lands.assign-role", title = text("assign-role-title", "player" to member.name),
             body = listOf(PaperDialogBody(text("assign-role-body", "role" to member.role, "area" to view.areaName))),
             buttons = view.roles.filter { it.id in member.assignableRoleIds }.mapIndexed { index, role ->
-                actionButton(player, context, "role_$index", text("role-entry", "role" to role.name),
-                    LandsUiChange.AssignRole(memberId, role.id)) { openMember(player, context, memberId, page) }
-            }, exitButton = back { openMember(player, context, memberId, page) }, columns = 2,
-        )) { openAssignRole(player, context, memberId, page) }
+                actionButton(player, context, "role_$index", text("assign-role-entry", "role" to role.name),
+                    LandsUiChange.AssignRole(memberId, role.id, member.roleId), backTo)
+            }, exitButton = back(backTo), columns = 2,
+        )) { openAssignRole(player, context, memberId, page, fromRoles) }
     }
 
     fun openAddMember(player: Player, context: LandsUiContext, page: Int = 0): Unit = withView(player, context) { view ->
@@ -237,7 +251,16 @@ internal class LandsManagementMenus(
         show(player, PaperDialogScreen(
             id = "lands.roles", title = text("roles-title", "area" to view.areaName),
             body = listOf(PaperDialogBody(text("roles-body"))),
-            buttons = view.roles.mapIndexed { index, role ->
+            buttons = buildList {
+                if (LandsUiPermission.CREATE_ROLE in view.permissions) {
+                    add(actionButton(player, context, "create_role", text("create-role-label"), LandsUiChange.NativeRoles) {
+                        openRoles(player, context)
+                    }.copy(tooltip = text("create-role-tooltip", "area" to view.areaName)))
+                }
+                if (view.members.any { it.assignableRoleIds.isNotEmpty() }) {
+                    add(button("assign_role", "assign-role-label") { openMembers(player, context, assigning = true) })
+                }
+            } + view.roles.mapIndexed { index, role ->
                 button("role_$index", text(if (role.visitor) "visitor-role-entry" else "role-entry", "role" to role.name)) {
                     openRole(player, context, role.id)
                 }
@@ -344,7 +367,13 @@ internal class LandsManagementMenus(
         show(player, PaperDialogScreen(
             id = "lands.areas", title = text("region-list-title", "land" to view.land.name),
             body = listOf(PaperDialogBody(text("management-areas-body"))),
-            buttons = paging.items.mapIndexed { index, area ->
+            buttons = buildList {
+                if (LandsUiPermission.CREATE_REGION in view.permissions) {
+                    add(actionButton(player, context, "create_region", text("create-region-label"), LandsUiChange.RegionTool) {
+                        openAreas(player, context, paging.index)
+                    }.copy(tooltip = text("create-region-tooltip", "land" to view.land.name)))
+                }
+            } + paging.items.mapIndexed { index, area ->
                 button("area_$index", text(if (area.main) "main-area-entry" else "region-entry", "area" to area.name)) {
                     open(player, context.copy(areaId = area.id))
                 }
