@@ -13,6 +13,51 @@ import org.joml.Vector3f
 import kotlin.math.abs
 
 class BackpackDisplaySizingTest : FunSpec({
+    test("the four original packs stay close without pushing straps through the other side") {
+        // Model units from the pivot to the backplate and the far end of each strap.
+        val profile = mapOf(
+            BackpackDesign.BEAR to (1.9375f to 4.1635f),
+            BackpackDesign.CAT to (1f to 3.75f),
+            BackpackDesign.PUMPKIN to (1.9f to 4.9f),
+            BackpackDesign.GOTHIC to (1.9f to 5.4f),
+        )
+        for ((design, depths) in profile) for (tier in BackpackTier.entries) {
+            val kind = BackpackKind(design, tier)
+            val pose = WornPose(tier, 0f, 0f, 1.8f, 1f, false)
+            for (position in listOf(BackpackPosition.BACK, BackpackPosition.FRONT)) {
+                val transform = kind.wearTransform(position, pose)
+                val pivot = abs(transform.translation.z)
+                val unit = transform.scale.x / 16f
+                val halfDepth = 2f * .9375f / 16f
+                val gap = pivot - depths.first * unit - halfDepth
+                // The tall gothic lid needs extra room behind the head.
+                val limit = when (design) {
+                    BackpackDesign.BEAR -> .045f
+                    BackpackDesign.GOTHIC -> .135f
+                    else -> .10f
+                }
+                (gap in 0f..limit) shouldBe true
+                (pivot - depths.second * unit > -halfDepth) shouldBe true
+            }
+        }
+    }
+
+    test("the original chest accessories clear the floor when crouched") {
+        // Lowest corners of the visible meshes after the client item flip, in model units.
+        val corners = mapOf(
+            BackpackDesign.BEAR to Vector3f(-2.665508f, -3.25f, 5.053763f),
+            BackpackDesign.CAT to Vector3f(-2.5f, -4.9995f, -3f),
+            BackpackDesign.PUMPKIN to Vector3f(-3f, -5.75f, -4.5f),
+            BackpackDesign.GOTHIC to Vector3f(.781062f, -8.268485f, -2.725f),
+        )
+        for ((design, corner) in corners) for (tier in BackpackTier.entries) for (size in listOf(.4f, 1f)) {
+            val pose = WornPose(tier, 0f, 0f, 1.5f * size, size, true)
+            val front = BackpackKind(design, tier).wearTransform(BackpackPosition.FRONT, pose)
+            val lowest = Vector3f(corner).mul(front.scale.x / 16f).rotate(front.leftRotation)
+            ((lowest.y + front.translation.y + pose.height) / size > .018f) shouldBe true
+        }
+    }
+
     test("the lowest chest accessory clears the floor even when crouching at tier three") {
         for (size in listOf(.75f, 1f, 1.4f)) {
             val tier = BackpackTier.THREE
@@ -111,6 +156,34 @@ class BackpackDisplaySizingTest : FunSpec({
                     current.scale.z shouldBe current.scale.x
                     if (position == BackpackPosition.FRONT) (current.translation.z > 0) shouldBe true
                     if (position == BackpackPosition.BACK) (current.translation.z < 0) shouldBe true
+                }
+            }
+        }
+    }
+
+    test("passenger torso turns with the mount, accounting for look limits and the yaw seam") {
+        seatedBodyYaw(18f, 3f) shouldBe 3f
+        seatedBodyYaw(50f, 0f) shouldBe 0f
+        seatedBodyYaw(55f, 0f) shouldBe 11f
+        seatedBodyYaw(90f, 0f) shouldBe 22f
+        seatedBodyYaw(-90f, 0f) shouldBe -22f
+        seatedBodyYaw(90f, 60f) shouldBe 60f
+        Location.normalizeYaw(seatedBodyYaw(-179f, 179f)) shouldBe 179f
+    }
+
+    test("both the attachment offset and mesh follow the rider the carrier actually sees") {
+        for (design in BackpackDesign.entries) for (tier in BackpackTier.entries) {
+            val kind = BackpackKind(design, tier)
+            for (position in listOf(BackpackPosition.BACK, BackpackPosition.FRONT, BackpackPosition.HEAD)) {
+                for (scale in listOf(.25f, .4f, .75f, 1f, 1.5f)) for (crouch in listOf(false, true)) {
+                    val pose = WornPose(tier, 123f, -39f, (if (crouch) 1.5f else 1.8f) * scale, scale, crouch)
+                    val ratio = minOf(1f, .4f / scale)
+                    val normal = kind.wearTransform(position, pose)
+                    val small = kind.wearTransform(position, pose.forSeat())
+                    (Vector3f(normal.scale).mul(ratio).distance(small.scale) < 1e-5f) shouldBe true
+                    (Vector3f(normal.translation).mul(ratio).distance(small.translation) < 1e-5f) shouldBe true
+                    small.leftRotation shouldBe normal.leftRotation
+                    if (scale <= .4f) (pose === pose.forSeat()) shouldBe true
                 }
             }
         }

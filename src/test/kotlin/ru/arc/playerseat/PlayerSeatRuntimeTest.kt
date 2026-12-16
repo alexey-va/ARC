@@ -108,19 +108,25 @@ class PlayerSeatRuntimeTest : StringSpec({
         }
     }
 
-    "each carrier hides only their direct rider and restores them on dismount or quit" {
+    "only mounted players get a passenger projection and detached branches keep their own link" {
         val view = mockk<SeatPassengerView>(relaxed = true)
         Tasks.withScheduler(TestTaskScheduler()) {
             SeatFixture(passengerView = view).use { f ->
                 f.click()
                 f.click(f.other, f.carrier)
+                f.runtime.viewFor(f.carrier) shouldBe null
+                f.runtime.viewFor(f.rider) shouldBe view
+                f.runtime.viewFor(f.other) shouldBe view
                 verify(exactly = 1) { view.setMounted(f.carrier, f.rider, true) }
                 verify(exactly = 1) { view.setMounted(f.rider, f.other, true) }
                 verify(exactly = 0) { view.setMounted(f.carrier, f.other, any()) }
                 f.bus.fire(PlayerToggleSneakEvent(f.rider, true))
                 verify(exactly = 1) { view.setMounted(f.carrier, f.rider, false) }
+                f.runtime.viewFor(f.rider) shouldBe null
+                f.runtime.viewFor(f.other) shouldBe view
                 verify(exactly = 0) { view.setMounted(f.rider, f.other, false) }
                 f.bus.fire(mockk<PlayerQuitEvent> { every { player } returns f.other })
+                f.runtime.viewFor(f.other) shouldBe null
                 verify(exactly = 1) { view.setMounted(f.rider, f.other, false) }
             }
         }
@@ -558,7 +564,7 @@ private class SeatFixture(directions: SeatDirections? = null, passengerView: Sea
     var dismountSucceeds = true
     var canCarry = true
     val nameTags = mutableListOf<Pair<Player, UUID?>>()
-    private val runtime = PlayerSeatRuntime(bus, { who, carrierId -> nameTags += who to carrierId }, directions, passengerView) { canCarry }
+    val runtime = PlayerSeatRuntime(bus, { who, carrierId -> nameTags += who to carrierId }, directions, passengerView) { canCarry }
 
     init { runtime.start() }
 

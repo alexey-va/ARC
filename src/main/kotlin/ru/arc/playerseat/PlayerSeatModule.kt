@@ -33,6 +33,8 @@ object PlayerSeatModule : PluginModule {
     override val priority = 85
     private var runtime: PlayerSeatRuntime? = null
 
+    internal fun viewFor(rider: Player): SeatPassengerView? = runtime?.viewFor(rider)
+
     override fun init() {
         shutdown()
         val plugin = ARC.instance
@@ -89,6 +91,9 @@ internal class PlayerSeatRuntime(
     private val events = EventScope(bus)
     private val rideByRider = mutableMapOf<UUID, Ride>()
     private val rideByCarrier = mutableMapOf<UUID, Ride>()
+
+    fun viewFor(rider: Player): SeatPassengerView? =
+        passengerView?.takeIf { rideByRider[rider.uniqueId]?.rider === rider }
 
     fun start() {
         events.on<PlayerInteractEntityEvent>(EventPriority.HIGHEST, ignoreCancelled = true, handler = ::interact)

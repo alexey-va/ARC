@@ -89,7 +89,8 @@ class SeatPassengerViewTest : StringSpec({
             every { isOnline } returns false
             every { vehicle } returns null
         }
-        fun checkScale(viewer: Player, target: Player, masked: Boolean) {
+        fun SeatPassengerView.checkScale(viewer: Player, target: Player, masked: Boolean) {
+            (viewer.uniqueId in carriersOf(target)) shouldBe masked
             val event = mockk<PacketSendEvent>(relaxed = true)
             every { event.packetType } returns PacketType.Play.Server.UPDATE_ATTRIBUTES
             every { event.user.uuid } returns viewer.uniqueId
@@ -110,16 +111,21 @@ class SeatPassengerViewTest : StringSpec({
         SeatPassengerView().use { view ->
             view.setMounted(bottom, middle, true)
             view.setMounted(middle, top, true)
-            checkScale(bottom, middle, true)
-            checkScale(bottom, top, true)
-            checkScale(middle, top, true)
-            checkScale(top, middle, false)
-            checkScale(observer, top, false)
+            view.checkScale(bottom, middle, true)
+            view.checkScale(bottom, top, true)
+            view.checkScale(middle, top, true)
+            view.checkScale(top, middle, false)
+            view.checkScale(observer, top, false)
+            view.checkScale(middle, middle, false)
+            view.checkScale(top, top, false)
+            val beforeDetach = view.carriersOf(top)
             every { middle.vehicle } returns null
             view.setMounted(bottom, middle, false)
-            checkScale(bottom, middle, false)
-            checkScale(bottom, top, false)
-            checkScale(middle, top, true)
+            beforeDetach shouldBe setOf(bottom.uniqueId, middle.uniqueId)
+            view.carriersOf(top) shouldBe setOf(middle.uniqueId)
+            view.checkScale(bottom, middle, false)
+            view.checkScale(bottom, top, false)
+            view.checkScale(middle, top, true)
         }
     }
 })

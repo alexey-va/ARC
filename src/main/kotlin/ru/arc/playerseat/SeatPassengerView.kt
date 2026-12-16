@@ -66,6 +66,12 @@ internal class SeatPassengerView : AutoCloseable {
 
     init { packets.eventManager.registerListener(listener) }
 
+    // Inverse of the network mask for attached displays. Publish an immutable audience on
+    // link changes only; a display capture may span more than one server tick.
+    private val carriers = mutableMapOf<Int, Set<UUID>>()
+
+    fun carriersOf(rider: Player): Set<UUID> = carriers[rider.entityId].orEmpty()
+
     /** Called on Paper's main thread. Outgoing native updates pass through the same viewer filter. */
     fun setMounted(carrier: Player, rider: Player, mounted: Boolean) {
         val changed = if (mounted) rides.put(carrier, rider) !== rider else rides.remove(carrier, rider)
@@ -76,8 +82,15 @@ internal class SeatPassengerView : AutoCloseable {
             val previous = views[viewer.uniqueId]?.passengers.orEmpty()
             if (passengers.isEmpty()) views.remove(viewer.uniqueId)
             else views[viewer.uniqueId] = TowerView(viewer, passengers)
-            for ((id, old) in previous) if (passengers[id] !== old) sync(viewer, old)
-            for ((id, new) in passengers) if (previous[id] !== new) sync(viewer, new)
+            for ((id, old) in previous) if (passengers[id] !== old) {
+                val remaining = carriers[id].orEmpty() - viewer.uniqueId
+                if (remaining.isEmpty()) carriers.remove(id) else carriers[id] = remaining
+                sync(viewer, old)
+            }
+            for ((id, new) in passengers) if (previous[id] !== new) {
+                carriers[id] = carriers[id].orEmpty() + viewer.uniqueId
+                sync(viewer, new)
+            }
 
             // Shrinking just the middle player would lower the full-size player above into this viewer's face.
             val below = viewer.vehicle as? Player ?: break
@@ -97,6 +110,7 @@ internal class SeatPassengerView : AutoCloseable {
     override fun close() {
         val previous = views.values.toList()
         rides.clear()
+        carriers.clear()
         views.clear()
         try {
             previous.forEach { view -> view.passengers.values.forEach { sync(view.carrier, it) } }
@@ -109,7 +123,7 @@ internal class SeatPassengerView : AutoCloseable {
 private const val FLAGS = 0
 private const val FIRE_OR_GLOW = 0x01 or 0x40
 // The native seated pose keeps the rider's boots in the upper part of the carrier's view.
-private const val SEATED_SCALE = 0.4
+internal const val SEATED_SCALE = 0.4
 
 private fun smallSeatScale() = Property(Attributes.SCALE, SEATED_SCALE, emptyList())
 

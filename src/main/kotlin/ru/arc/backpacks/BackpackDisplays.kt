@@ -16,17 +16,22 @@ import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Transformation
 import org.bukkit.util.Vector
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.ARC
+import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.playerseat.PlayerSeatModule
+import ru.arc.playerseat.SEATED_SCALE
+import ru.arc.playerseat.SeatPassengerView
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import kotlin.math.abs
@@ -37,8 +42,14 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
 
-internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
-    private val work = plugin.nativeWork
+internal class BackpackDisplays(
+    plugin: Plugin,
+    private val items: BackpackItems,
+    private val work: BudgetedTaskQueue,
+    private val seatViewFor: (Player) -> SeatPassengerView?,
+) {
+    constructor(plugin: ARC, items: BackpackItems) : this(plugin, items, plugin.nativeWork, PlayerSeatModule::viewFor)
+
     private val tasks = LifecycleTaskScope()
     private val worn = mutableMapOf<UUID, Worn>()
     private var frame: CompletableFuture<Unit>? = null
@@ -107,8 +118,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         }
         val wearer = worn[player.uniqueId]?.takeIf { it.player === player && it.kind.design == BackpackDesign.MIMIC } ?: return
         val model = items.displayModel(BackpackDesign.MIMIC, wearer.position, open) ?: return
-        wearer.display.itemStack = model
-        wearer.ownerDisplay?.itemStack = model
+        wearer.setModel(model)
         wearer.trail?.jawOpen = open
     }
 
@@ -187,10 +197,18 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         }
     }
 
-    private class Worn(val player: Player, var kind: BackpackKind, val position: BackpackPosition,
+    private inner class Worn(val player: Player, var kind: BackpackKind, val position: BackpackPosition,
                        val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?) {
         private var previous: WornPose? = null
         private var previousOwner: WornPose? = null
+        private var seated: SeatedBackpack? = null
+        private var riding = false
+
+        fun setModel(model: ItemStack) {
+            display.itemStack = model
+            ownerDisplay?.itemStack = model
+            seated?.miniature?.itemStack = model
+        }
 
         fun update() {
             if (!player.isOnline || player.isDead) return
@@ -202,16 +220,33 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
             }
             val head = position == BackpackPosition.HEAD
             val look = player.location
-            val yaw = followYaw(previous?.yaw, if (head) look.yaw else player.bodyYaw)
+            val seat = seatViewFor(player)
+            val seatedYaw = if (seat != null && !head) (player.vehicle as? Player)?.let {
+                seatedBodyYaw(look.yaw, it.bodyYaw)
+            } else null
+            val changedSeat = riding != (seat != null)
+            riding = seat != null
+            val yaw = followYaw(if (changedSeat) null else previous?.yaw, seatedYaw ?: if (head) look.yaw else player.bodyYaw)
             val pose = WornPose(kind.tier, yaw, if (head) look.pitch else 0f,
                 player.height.toFloat(), scale, crouch)
-            if (pose != previous) {
+            // Mount and dismount can leave every field of a stationary pose unchanged.
+            val carriers = if (scale > SEATED_SCALE.toFloat()) seat?.carriersOf(player).orEmpty() else emptySet()
+            val entering = carriers.isNotEmpty() && seated == null
+            if (entering) seated = SeatedBackpack(displays, display, player)
+            if (carriers.isEmpty() && seated != null) {
+                seated?.close()
+                seated = null
+            }
+            seated?.showTo(carriers)
+            if (pose != previous || entering) {
                 previous = pose
                 display.transformation = kind.wearTransform(position, pose)
+                seated?.miniature?.transformation = kind.wearTransform(position, pose.forSeat())
             }
             if (ownerDisplay != null) {
-                // The wearer follows their own look; other clients draw this pack against the visible torso.
-                val ownerPose = pose.copy(yaw = followYaw(previousOwner?.yaw, look.yaw))
+                // While riding, even the wearer's client turns the torso relative to the carrier.
+                val ownerYaw = followYaw(if (changedSeat) null else previousOwner?.yaw, seatedYaw ?: look.yaw)
+                val ownerPose = pose.copy(yaw = ownerYaw)
                 if (ownerPose != previousOwner) {
                     previousOwner = ownerPose
                     ownerDisplay.transformation = kind.wearTransform(position, ownerPose)
@@ -220,6 +255,7 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
         }
 
         fun remove() {
+            seated?.close()
             ownerDisplay?.remove()
             display.remove()
             trail?.remove()
@@ -393,6 +429,13 @@ internal class BackpackDisplays(plugin: ARC, private val items: BackpackItems) {
     }
 }
 
+// LivingEntityRenderer.solveBodyRot: a seated player's torso follows the mount until
+// the passenger turns their head far enough. Headwear still follows the head itself.
+internal fun seatedBodyYaw(head: Float, carrierBody: Float): Float {
+    val twist = Location.normalizeYaw(head - carrierBody).coerceIn(-85f, 85f)
+    return head - twist + if (abs(twist) > 50f) twist * .2f else 0f
+}
+
 internal fun nextMimicStep(step: Int, moving: Boolean): Int =
     if (moving || step != 0) (step + 1) % 10 else 0
 
@@ -440,6 +483,44 @@ internal val BackpackTier.displayScale: Float get() = when (this) {
 }
 
 internal data class WornPose(val tier: BackpackTier, val yaw: Float, val pitch: Float, val height: Float, val scale: Float, val sneaking: Boolean)
+// The client moves the passenger origin along with the scaled player. Shrink both the
+// offset from that origin and the mesh; the server's physical height stays unchanged.
+internal fun WornPose.forSeat(): WornPose {
+    val size = min(scale, SEATED_SCALE.toFloat())
+    return if (size == scale) this else copy(scale = size, height = height * (size / scale))
+}
+
+/** One extra attached model for the entire stack below this rider, regardless of its depth. */
+private class SeatedBackpack(
+    private val displays: PaperPacketDisplays,
+    private val normal: PacketItemDisplay,
+    rider: Player,
+) : AutoCloseable {
+    private var viewers = emptySet<UUID>()
+    val miniature = displays.spawnItem(rider.location.apply { yaw = 0f; pitch = 0f }, normal.itemStack).apply {
+        audienceGroup = displays.createAudienceGroup { it.uniqueId in viewers }
+        pauseWhenNotObserved = false
+        interpolationDuration = 2
+        attachTo(rider)
+    }
+
+    fun showTo(carriers: Set<UUID>) {
+        if (viewers === carriers) return
+        // Changing a gate invalidates an in-flight frame even when only a lower link
+        // changed. The two models must never be selected from different snapshots.
+        viewers = carriers
+        normal.audienceGroup?.close()
+        normal.audienceGroup = displays.createAudienceGroup { it.uniqueId !in carriers }
+    }
+
+    override fun close() {
+        normal.audienceGroup?.close()
+        normal.audienceGroup = null
+        miniature.audienceGroup?.close()
+        miniature.remove()
+    }
+}
+
 private const val STANDING_SHOULDER = 1.4071875f
 private const val CROUCHING_SHOULDER = 1.0946875f
 // Head mounts sit just inside the base skin, including skins without a hat layer.
@@ -487,30 +568,30 @@ private class BackpackFit(
 private val BEAR_FIT = BackpackFit(
     1.17f, 180f, 0.237656250, 0.4647516, 0.9168074,
     TrailMount(.346923, .302795, .916808, .43875f, .2733f), .47f,
-    Mounts(Mount(0.8266562f, -0.3030053f), Mount(0.7576563f, -0.3963063f), Mount(0.7359106f, 0.6093341f, -0.5f)),
-    Mounts(Mount(0.7433047f, -0.3286807f), Mount(0.6933047f, -0.4359767f), Mount(0.6942972f, 0.6809588f, -0.5f)),
-    Mounts(Mount(0.7589531f, -0.5276292f), Mount(0.6289531f, -0.5016382f), Mount(0.7726838f, 0.8317996f, -0.5f)),
+    Mounts(Mount(0.826656f, -0.289f), Mount(0.64139f, -0.27173f), Mount(0.760789f, 0.448869f, -0.35f)),
+    Mounts(Mount(0.743305f, -0.315f), Mount(0.64777f, -0.24095f, -0.275f), Mount(0.84511f, 0.532445f, -0.375f)),
+    Mounts(Mount(0.661f, -0.341f), Mount(0.57906f, -0.24793f, -0.275f), Mount(0.970067f, 0.672947f, -0.375f)),
 )
 private val CAT_FIT = BackpackFit(
     1.3f, 0f, 0.406209375, 0.3816372, 0.9343344,
     TrailMount(.325, .264063, .934335, .5078125f, .1625f), .49f,
-    Mounts(Mount(1.0362094f, -0.2130859f), Mount(0.9162094f, -0.4030079f), Mount(0.8754356f, 0.5355805f, -0.5f)),
-    Mounts(Mount(0.9971408f, -0.4822264f), Mount(0.8671408f, -0.4436834f), Mount(0.9697509f, 0.6748309f, -0.5f)),
-    Mounts(Mount(0.9780722f, -0.5279299f), Mount(0.8280722f, -0.4843589f), Mount(0.9540663f, 0.7353926f, -0.5f)),
+    Mounts(Mount(1.036209f, -0.213086f), Mount(0.93722f, -0.20897f), Mount(0.884127f, 0.348581f, -0.3f)),
+    Mounts(Mount(0.997141f, -0.246f), Mount(0.88374f, -0.24286f), Mount(0.945016f, 0.330153f, -0.325f)),
+    Mounts(Mount(0.978072f, -0.292f), Mount(0.78876f, -0.27268f, -0.2f), Mount(1.033639f, 0.405772f, -0.425f)),
 )
 private val PUMPKIN_FIT = BackpackFit(
     1.3f, 0f, 0.467187500, 0.4469489, 0.8896875,
     TrailMount(.410761, .24375, .889688, .40625f, .24375f), .485f,
-    Mounts(Mount(1.1271875f, -0.3471489f), Mount(0.9871875f, -0.4933989f), Mount(1.0312721f, 0.5429953f, -0.5f)),
-    Mounts(Mount(1.0672656f, -0.5896802f), Mount(0.9772656f, -0.5476332f), Mount(1.1374629f, 0.6874449f, -0.5f)),
-    Mounts(Mount(1.0573438f, -0.6493984f), Mount(0.9673438f, -0.6018674f), Mount(1.1436537f, 0.7496461f, -0.5f)),
+    Mounts(Mount(1.145f, -0.331f), Mount(1.03455f, -0.33566f, -0.15f), Mount(0.940109f, 0.353584f, -0.425f)),
+    Mounts(Mount(1.159f, -0.351f), Mount(0.98537f, -0.38726f, -0.25f), Mount(1.137204f, 0.413462f, -0.2f)),
+    Mounts(Mount(1.178f, -0.411f), Mount(0.88924f, -0.42305f, -0.25f), Mount(1.209248f, 0.436605f, -0.3f)),
 )
 private val GOTHIC_FIT = BackpackFit(
     0.884f, 0f, 0.456833998, 0.4462678, 0.9136680,
     TrailMount(.437261, .240847, .388538, .1964f, .2282f), .64f,
-    Mounts(Mount(1.066834f, -0.3721729f), Mount(0.976834f, -0.4011799f), Mount(1.0234642f, 0.4356675f, -0.5f)),
-    Mounts(Mount(1.0553591f, -0.3637482f), Mount(0.9653591f, -0.4415812f), Mount(1.145043f, 0.4886865f, -0.35f)),
-    Mounts(Mount(1.0738842f, -0.3939974f), Mount(0.9538842f, -0.4819824f), Mount(1.2205035f, 0.526817f, -0.5f)),
+    Mounts(Mount(1.066834f, -0.351f), Mount(1.02441f, -0.30861f, -0.275f), Mount(0.960665f, 0.327302f, -0.275f)),
+    Mounts(Mount(1.074f, -0.363748f), Mount(0.96306f, -0.31886f, -0.25f), Mount(1.095869f, 0.398622f, -0.05f)),
+    Mounts(Mount(1.104f, -0.377f), Mount(0.88325f, -0.31191f, -0.25f), Mount(1.159545f, 0.407718f, -0.05f)),
 )
 
 // Keep the strap against the torso and the top at shoulder level.
