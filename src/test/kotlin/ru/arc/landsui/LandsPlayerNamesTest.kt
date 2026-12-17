@@ -26,6 +26,13 @@ class LandsPlayerNamesTest : StringSpec({
             Bukkit.getPlayer(member) shouldBe null
             gateway.playerName(owner) shouldBe "OfflineOwner"
             gateway.playerName(member) shouldBe "OfflineMember"
+            gateway.directoryOwner("OfflineMember", setOf(owner, member)) shouldBe member
+            gateway.directoryOwner("offlinemember", setOf(owner, member)) shouldBe member
+            gateway.directoryOwner("OfflineMember", setOf(owner)) shouldBe null
+            gateway.directoryOwner("Offline", setOf(owner, member)) shouldBe null
+            gateway.directoryOwner("Offline Member", setOf(owner, member)) shouldBe null
+            val reused = LandsPlayerNameDirectory({ "Reused" }) { error("must not scan global profiles") }
+            LandsPlayerNames(integration, reused).indexedId("Reused", setOf(owner, member)) shouldBe null
             LandsPlayerNames(integration, directory).commandName(member) shouldBe "OfflineMember"
             verify(exactly = 0) { integration.getOfflineLandPlayer(any()) }
         }

@@ -27,6 +27,18 @@ internal class LandsPlayerNames(
         return lookup?.getNow(null)
     }
 
+    /** Check only the public owners in the current results, never scan every profile on the server. */
+    fun indexedId(name: String, candidates: Set<UUID>): UUID? {
+        val token = runCatching { LandsUiCommands.member(name) }.getOrNull() ?: return null
+        Bukkit.getPlayerExact(token)?.let { return it.uniqueId.takeIf(candidates::contains) }
+        PlayerManager.findByName(token)?.let { return it.uuid.takeIf(candidates::contains) }
+        return candidates.singleOrNull { id ->
+            val known = PlayerManager.getPlayerData(id)?.username.usableName()
+                ?: directory?.name(id).landsName()
+            known?.equals(token, ignoreCase = true) == true
+        }
+    }
+
     fun commandName(id: UUID): String? {
         val current = currentName(id) ?: return null
         val token = runCatching { LandsUiCommands.member(current) }.getOrNull() ?: return null

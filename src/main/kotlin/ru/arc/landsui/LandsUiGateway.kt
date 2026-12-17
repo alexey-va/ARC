@@ -17,6 +17,7 @@ interface LandsUiGateway {
     fun renameCost(): Double? = null
     fun spawnChangeCost(): Double? = null
     fun publicLands(player: Player): List<LandsDirectoryEntry> = emptyList()
+    fun directoryOwner(name: String, candidates: Set<java.util.UUID>): java.util.UUID? = null
     fun territoryMap(player: Player, context: LandsUiContext): LandsTerritoryMap? = null
     fun land(player: Player, id: String): LandsUiLand?
     fun onlinePlayers(viewer: Player): List<LandsUiPlayer>
@@ -96,7 +97,11 @@ class BukkitLandsUiGateway internal constructor(
         if (hasValue(path)) getDouble(path).takeIf { it.isFinite() && it >= 0.0 } else null
     }
 
-    override fun publicLands(player: Player) = landsDirectoryEntries(integration, player)
+    private val directoryRanking = LandsDirectoryRanking()
+    internal fun refreshDirectory() = directoryRanking.refresh(integration)
+
+    override fun publicLands(player: Player) = landsDirectoryEntries(integration, player, directoryRanking.snapshot())
+    override fun directoryOwner(name: String, candidates: Set<java.util.UUID>) = playerNames.indexedId(name, candidates)
 
     override fun territoryMap(player: Player, context: LandsUiContext) = integration.territoryMap(player, context)
 

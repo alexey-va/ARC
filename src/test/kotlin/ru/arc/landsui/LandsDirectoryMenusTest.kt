@@ -80,6 +80,7 @@ class LandsDirectoryMenusTest : StringSpec({
             var permitted = true
             every { player.hasPermission("lands.command.list") } answers { permitted }
             every { gateway.publicLands(player) } answers { entries }
+            every { gateway.directoryOwner(any(), any()) } returns null
             every { gateway.playerName(owner) } returns "Mira"
             val click = mockk<PaperDialogClickContext>()
             var draft = ""
@@ -166,6 +167,34 @@ class LandsDirectoryMenusTest : StringSpec({
                 entries = (1..200).map { LandsDirectoryEntry("new$it", "Хутор $it", owner, it, 1) }
                 menus.open(player, top = true)
                 plain(button("result_0").label).contains("Хутор 200") shouldBe true
+                val other = UUID.randomUUID()
+                every { gateway.playerName(other) } returns "Moss"
+                every { gateway.playerName(owner) } returns "IIILV"
+                every { gateway.directoryOwner("iiiLV", setOf(owner, other)) } returns owner
+                entries = listOf(
+                    LandsDirectoryEntry("old", "IIILV Север", other, 30_000, 4, directoryScore(30_000, 8, 0.25)),
+                    LandsDirectoryEntry("house", "HouseofFallen", owner, 9_663, 19, directoryScore(9_663, 8)),
+                    LandsDirectoryEntry("near", "IIILV Юг", other, 3_000, 3, directoryScore(3_000, 3)),
+                    LandsDirectoryEntry("exact", "IIILV", other, 1, 1),
+                )
+                menus.open(player, top = false)
+                fun result(index: Int) = plain(button("result_$index").label)
+                body().contains("активность участников") shouldBe true
+                result(0).contains("HouseofFallen") shouldBe true
+                result(1).contains("IIILV Юг") shouldBe true
+                capture("directory-ranked")
+                draft = "iiiLV"
+                press("search")
+                result(0).contains("IIILV") shouldBe true
+                result(0).contains("Север") shouldBe false
+                result(0).contains("Юг") shouldBe false
+                result(1).contains("HouseofFallen") shouldBe true
+                result(2).contains("IIILV Юг") shouldBe true
+                result(3).contains("IIILV Север") shouldBe true
+                press("clear")
+                press("top")
+                result(0).contains("IIILV Север") shouldBe true
+                body().contains("активность участников") shouldBe false
                 permitted = false
                 press("result_0")
                 denied shouldBe 1

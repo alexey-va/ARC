@@ -2,7 +2,6 @@ package ru.arc.landsui
 
 import me.angeschossen.lands.api.LandsIntegration
 import me.angeschossen.lands.api.land.Land
-import me.angeschossen.lands.api.land.enums.LandType
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -24,18 +23,25 @@ import ru.arc.paper.menu.PaperDialogTextInput
 import java.util.UUID
 
 /** Public facts only. No management context, balances, coordinates or member identities. */
-data class LandsDirectoryEntry(val id: String, val name: String, val ownerId: UUID, val chunks: Int, val members: Int)
+data class LandsDirectoryEntry(
+    val id: String,
+    val name: String,
+    val ownerId: UUID,
+    val chunks: Int,
+    val members: Int,
+    val score: Double = directoryScore(chunks),
+)
 
 private const val LIST_PERMISSION = "lands.command.list"
 
-internal fun landsDirectoryEntries(integration: LandsIntegration, player: Player): List<LandsDirectoryEntry> {
+internal fun landsDirectoryEntries(
+    integration: LandsIntegration,
+    player: Player,
+    score: (Land) -> Double = { directoryScore(it.chunksAmount) },
+): List<LandsDirectoryEntry> {
     if (!player.hasPermission(LIST_PERMISSION)) return emptyList()
-    // Lands 8.9.6 uses this context for /lands list. Its targets honor top-lands.exclude-uids.
-    // The unrestricted integration.lands collection must never be a fallback here.
-    val targets = integration.getSortingContext("land")?.targets ?: return emptyList()
-    return targets.asSequence().filterIsInstance<Land>()
-        .filter { it.exists() && it.landType == LandType.LAND }
-        .map { LandsDirectoryEntry(it.ulid.toString(), it.name, it.ownerUID, it.chunksAmount, it.playersAmount) }
+    return publicDirectoryLands(integration)
+        .map { LandsDirectoryEntry(it.ulid.toString(), it.name, it.ownerUID, it.chunksAmount, it.playersAmount, score(it)) }
         .toList()
 }
 
@@ -52,9 +58,16 @@ internal class LandsDirectoryMenus(
 
     private fun browse(player: Player, request: View, notice: Component? = null) {
         if (!available(player)) return denied(player)
-        val results = gateway.publicLands(player)
-            .filter { it.name.contains(request.query, ignoreCase = true) }
-            .sortedWith(if (request.top) byChunks else byName)
+        val entries = gateway.publicLands(player)
+        val results = if (request.top) entries.sortedWith(byChunks) else {
+            val query = request.query
+            val owner = if (query.isBlank()) null else gateway.directoryOwner(query, entries.mapTo(linkedSetOf()) { it.ownerId })
+            val order = compareByDescending<LandsDirectoryEntry> { it.name.equals(query, ignoreCase = true) }
+                .thenByDescending { it.ownerId == owner }
+                .thenByDescending { it.score }
+                .then(byChunks)
+            entries.filter { it.ownerId == owner || it.name.contains(query, ignoreCase = true) }.sortedWith(order)
+        }
         // The text input and search controls occupy two extra rows in the directory.
         val limit = if (request.top) 12 else 8
         val pages = ((results.size + limit - 1) / limit).coerceAtLeast(1)
@@ -75,13 +88,14 @@ internal class LandsDirectoryMenus(
             request.query.isNotBlank() -> "directory-found"
             else -> "directory-summary"
         }
+        val heading = text(summary, "count" to results.size.toString(), "page" to (page + 1).toString(),
+            "pages" to pages.toString(), "query" to request.query)
+        val body = if (request.top || results.size < 2) heading else heading.appendNewline().append(text("directory-order"))
         val screen = PaperDialogScreen(
             id = if (request.top) "lands.directory-top" else "lands.directory",
             title = if (request.top) title(FieldIcon.RANK, text("directory-top-title"))
                 else title(FieldIcon.LANDS, text("directory-title")),
-            body = listOfNotNull(notice?.let { PaperDialogBody(it) }, PaperDialogBody(text(summary,
-                "count" to results.size.toString(), "page" to (page + 1).toString(),
-                "pages" to pages.toString(), "query" to request.query), width = 440)),
+            body = listOfNotNull(notice?.let { PaperDialogBody(it) }, PaperDialogBody(body, width = 440)),
             inputs = if (request.top) emptyList() else listOf(PaperDialogTextInput(
                 SEARCH, text("directory-input"), initial = request.draft, maxLength = MAX_QUERY,
             )),

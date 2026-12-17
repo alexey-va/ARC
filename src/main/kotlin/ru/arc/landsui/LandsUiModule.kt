@@ -8,6 +8,8 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.ARC
 import ru.arc.gui.ArcMenus
 import ru.arc.core.PluginModule
+import ru.arc.core.ScheduledTask
+import ru.arc.core.Tasks
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
 import ru.arc.util.TextUtil
@@ -21,6 +23,7 @@ object LandsUiModule : PluginModule {
     @Volatile private var regionTool: RegionTool? = null
     private var commandShortcuts: ClaimMenuCommandListener? = null
     private var claimTool: ClaimBlockTool? = null
+    private var directoryRefresh: ScheduledTask? = null
     private var claimQuote: LandsClaimExpansionQuote? = null
     private var regionAreaLimits: AutoCloseable? = null
 
@@ -29,6 +32,8 @@ object LandsUiModule : PluginModule {
     override fun reload() = start(LandsUiConfig.load(ARC.instance.dataPath).snapshot())
 
     override fun shutdown() {
+        directoryRefresh?.cancel()
+        directoryRefresh = null
         commandShortcuts?.close()
         commandShortcuts = null
         claimTool?.close()
@@ -134,6 +139,8 @@ object LandsUiModule : PluginModule {
     }
 
     private fun start(loaded: LandsUiSettings) {
+        directoryRefresh?.cancel()
+        directoryRefresh = null
         commandShortcuts?.close()
         commandShortcuts = null
         controller?.close()
@@ -171,6 +178,7 @@ object LandsUiModule : PluginModule {
             claimBlockSettings = loaded,
         )
         controller = LandsUiController(loaded, gateway)
+        directoryRefresh = Tasks.scheduler.runTimer(40L, 5L * 60 * 20, gateway::refreshDirectory)
         regionTool = RegionTool(loaded, gateway).also { it.start() }
         claimTool = ClaimBlockTool(loaded).also { it.start() }
         info("Lands UI module initialized")
