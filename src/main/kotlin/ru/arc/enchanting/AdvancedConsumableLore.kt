@@ -11,6 +11,7 @@ import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
+import ru.arc.ui.ControlIcons
 import java.util.logging.Level
 import kotlin.math.abs
 
@@ -71,7 +72,8 @@ internal class AdvancedConsumableLore(
         val meta = source.itemMeta ?: return null
         val name = meta.displayName() ?: return null
         val original = meta.lore()?.takeIf { it.size in 1..32 } ?: return null
-        if (previousBulletEndings != null && original.size > 1 && name.upright() && original.all { it.upright() } &&
+        val formatted = name.upright() && original.all { it.upright() && !ControlIcons.hasRawMouseHint(it) }
+        if (previousBulletEndings != null && original.size > 1 && formatted &&
             plain.serialize(original[1]).startsWith("• ") && plain.serialize(original.last()).trim() !in previousBulletEndings
         ) return null
         var path = paths.getValue(marker.key)
@@ -136,7 +138,7 @@ internal class AdvancedConsumableLore(
         val visible = original.map { plain.serialize(it).trim() }
         val signature = (listOf(visibleName) + visible.filter(String::isNotEmpty)).joinToString("\n")
         val archived = previous.getStringList(path).any { resolve(it) == signature }
-        if (!archived && name.upright() && original.all { it.upright() }) return null
+        if (!archived && formatted) return null
 
         val templateName = render(section.getString("name") ?: return null) ?: return null
         val sameName = visibleName == plain.serialize(templateName)
@@ -145,7 +147,7 @@ internal class AdvancedConsumableLore(
         if (!archived && (!sameName || visible != lore.map(plain::serialize))) return null
 
         meta.displayName(if (sameName) name.decoration(TextDecoration.ITALIC, false) else templateName)
-        meta.lore(lore)
+        meta.lore(lore.map(ControlIcons::bindMouseHint))
         return source.clone().also { it.itemMeta = meta }.takeUnless { it.isSimilar(source) }
     }
 

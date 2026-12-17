@@ -51,6 +51,9 @@ class AdvancedBookPresentationTest {
                     listOf(
                         Component.text("Зачарование II").decoration(TextDecoration.ITALIC, true),
                         Component.text("Успех: 88%").decoration(TextDecoration.ITALIC, true),
+                        Component.text("\uE53B Зачаровать предмет"),
+                        Component.empty(),
+                        Component.text("Белый свиток защитит от разрушения."),
                     ),
                 )
                 meta.addItemFlags(ItemFlag.HIDE_ENCHANTS)
@@ -75,7 +78,9 @@ class AdvancedBookPresentationTest {
             val presentedName = requireNotNull(presentedMeta.displayName())
             assertEquals("Native AE title", plain(presentedName))
             assertEquals(TextDecoration.State.FALSE, presentedName.decoration(TextDecoration.ITALIC))
-            assertEquals(listOf("Зачарование II", "Успех: 88%"), presentedLore.map(::plain))
+            assertEquals(listOf("Зачарование II", "Успех: 88%", "ЛКМ Зачаровать предмет", "",
+                "Белый свиток защитит от разрушения."), presentedLore.map(::plain))
+            assertEquals(presented, copyNativeAdvancedBookPresentation(presented, nativeBook))
             assertTrue(presentedLore.all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE })
 
             assertEquals(sourceMeta.persistentDataContainer.keys - legacyBook, presentedPdc.keys)

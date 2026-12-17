@@ -18,7 +18,7 @@ internal object ControlIcons {
             "$stem(?:ый|ий|ым|им|ого|его|ом|ем)\\h+(?:клик(?:а|ом|е)?|щелч(?:ок|ка|ком))|" +
             "$stem(?:ая|яя|ой|ей|ую|юю)\\h+кнопк(?:а|и|е|у|ой)(?:\\h+мыши)?"
 
-    private enum class Control(val words: String, point: Char, val advance: Int) {
+    private enum class Control(val words: String, val point: Char, val advance: Int) {
         LMB(mouse("лкм", "lmb", "лев", "left"), '\uE53B', 25),
         RMB(mouse("пкм", "rmb", "прав", "right"), '\uE53C', 25),
         SHIFT("shift|шифт(?:а|ом)?", '\uE53D', 23),
@@ -35,6 +35,26 @@ internal object ControlIcons {
 
         // The pack's translation is "%s". Clients without the pack see the original styled words.
         fun icon(words: String) = Component.translatable("arc.ui.control.${name.lowercase()}", words, glyph)
+    }
+
+    // Third-party legacy lore can only carry a bitmap. Bind just the leading mouse
+    // key of an authored action, leaving descriptions and translated components alone.
+    private fun leadingMouse(line: Component): Control? {
+        if (line !is TextComponent) return null
+        return when (line.content().firstOrNull()) {
+            Control.LMB.point -> Control.LMB
+            Control.RMB.point -> Control.RMB
+            null -> line.children().firstOrNull()?.let(::leadingMouse)
+            else -> null
+        }
+    }
+
+    fun hasRawMouseHint(line: Component) = leadingMouse(line) != null
+
+    fun bindMouseHint(line: Component): Component {
+        val key = leadingMouse(line) ?: return line
+        val hint = key.icon(if (key == Control.LMB) "ЛКМ" else "ПКМ")
+        return line.replaceText { it.matchLiteral(key.point.toString()).once().replacement(hint) }
     }
 
     // Consume links and slash-command arguments as opaque ranges. Slashes between buttons are separators.

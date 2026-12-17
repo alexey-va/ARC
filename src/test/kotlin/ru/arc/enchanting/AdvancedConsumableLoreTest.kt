@@ -1,6 +1,8 @@
 package ru.arc.enchanting
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
@@ -32,8 +34,8 @@ class AdvancedConsumableLoreTest {
         set("items.orb.weapon.name", "&6&lСфера Зачарования Оружия &6[&a&n%max%&6]")
         set("items.orb.weapon.material", "IRON_INGOT")
         set("items.orb.weapon.lore", listOf("", "&r• %max% (+%new%)", "&r• %success%%"))
-        set("enchanter-books.name", "%group-color%&l%group-name% Зачарованная Книга &7(ПКМ)")
-        set("enchanter-books.lore", listOf("", "&r• %group-name%"))
+        set("enchanter-books.name", "%group-color%&l%group-name% Зачарованная Книга")
+        set("enchanter-books.lore", listOf("", "&r• %group-name%", "", "&r&f\uE53C&d Открыть", "", "&rДержите книгу в руке."))
         set("slots.max", 7)
     }
 
@@ -128,6 +130,37 @@ class AdvancedConsumableLoreTest {
     }
 
     @Test
+    fun `compact dust and fresh AE glyphs get the same mouse hint once and keep the last tip`() {
+        MockBukkitTestRuntime.open().use {
+            val stats = listOf("", "• Успех  +12%", "• Риск разрушения  −12%", "• Редкость  Редкая", "")
+            val tip = "Выберите книгу той же редкости."
+            val action = "\uE53B Пылью по книге"
+            config.set("items.magic-dust.lore", config.getStringList("items.magic-dust.lore").dropLast(1) +
+                listOf("&r&f\uE53B{#D6ACF8} Пылью по книге", "", "&r$tip"))
+            val renderer = AdvancedConsumableLore(config, groups)
+            fun input(rows: List<String>) = dust().apply {
+                editMeta { meta ->
+                    meta.displayName(Component.text("Магическая пыль").decoration(TextDecoration.ITALIC, false))
+                    meta.lore(rows.map { Component.text(it).decoration(TextDecoration.ITALIC, false) })
+                }
+            }
+            val compact = input(stats + "ЛКМ по книге")
+            val native = input(stats + listOf(action, "", tip))
+            val updated = requireNotNull(renderer.replacement(compact))
+            assertEquals(updated, renderer.replacement(native))
+            val lines = requireNotNull(updated.itemMeta.lore())
+            assertEquals(stats + listOf("ЛКМ Пылью по книге", "", tip), lines.map(plain::serialize))
+            val icon = lines[5].iterable(ComponentIteratorType.DEPTH_FIRST)
+                .filterIsInstance<TranslatableComponent>().single()
+            assertEquals("arc.ui.control.lmb", icon.key())
+            assertEquals("ЛКМ", icon.fallback())
+            assertNull(renderer.replacement(updated))
+            assertNull(renderer.replacement(input(stats + listOf(action, "", "Личная подпись"))))
+            assertNull(renderer.replacement(input(stats + "ЛКМ по книге" + "Личная подпись")))
+        }
+    }
+
+    @Test
     fun `legacy closed books require the same rarity in their marker name and description`() {
         MockBukkitTestRuntime.open().use {
             val renderer = AdvancedConsumableLore(config, groups)
@@ -140,7 +173,11 @@ class AdvancedConsumableLoreTest {
                 }
             }
             val updated = requireNotNull(renderer.replacement(item))
-            assertEquals("Редкая Зачарованная Книга (ПКМ)", plain.serialize(updated.itemMeta.displayName()!!))
+            assertEquals("Редкая Зачарованная Книга", plain.serialize(updated.itemMeta.displayName()!!))
+            val hint = updated.itemMeta.lore()!![3]
+            assertEquals("ПКМ Открыть", plain.serialize(hint))
+            assertEquals("arc.ui.control.rmb", hint.iterable(ComponentIteratorType.DEPTH_FIRST)
+                .filterIsInstance<TranslatableComponent>().single().key())
             assertEquals("• Редкая", plain.serialize(updated.itemMeta.lore()!![1]))
             assertEquals("1;ELITE", updated.itemMeta.persistentDataContainer.get(key("rcbook"), PersistentDataType.STRING))
             assertNull(renderer.replacement(updated))

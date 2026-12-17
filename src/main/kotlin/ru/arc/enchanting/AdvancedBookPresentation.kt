@@ -13,6 +13,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.dungeons.api.ArcBookIdentity.isAdvancedEnchantmentsBook
+import ru.arc.ui.ControlIcons
 import java.lang.reflect.Constructor
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -380,7 +381,7 @@ internal fun copyNativeAdvancedBookPresentation(source: ItemStack, nativeBook: I
     val result = source.clone()
     val resultMeta = result.itemMeta ?: return null
     resultMeta.displayName(nativeName.decoration(TextDecoration.ITALIC, TextDecoration.State.FALSE))
-    resultMeta.lore(nativeLore.map { it.decoration(TextDecoration.ITALIC, TextDecoration.State.FALSE) })
+    resultMeta.lore(nativeLore.map { ControlIcons.bindMouseHint(it).decoration(TextDecoration.ITALIC, false) })
     if (!copyCanonicalAdvancedBookFields(
             resultMeta.persistentDataContainer,
             nativeMeta.persistentDataContainer,

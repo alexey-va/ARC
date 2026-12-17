@@ -84,7 +84,10 @@ AE's public book-factory signature differs from compile-time 8.7.4, so its isola
 reflection adapter binds the verified public methods once at module startup.
 
 AE books show the enchantment, compatibility and stored odds before the effect
-and the application hint. Both book styles retain non-italic roots.
+and the application hint. A brief gameplay tip follows the action. The AE
+templates supply white mouse glyphs for native previews. ARC binds the same
+glyphs to `ControlIcons` translations on inventory items, so clients without the
+pack see the button name. Both book styles retain non-italic roots.
 
 `PickupListener` also refreshes stored AE consumables in its existing player
 inventory pass. `AdvancedConsumableLore` reads AE's loaded config and groups at
