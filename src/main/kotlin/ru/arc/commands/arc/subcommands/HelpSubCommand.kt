@@ -11,7 +11,7 @@ import ru.arc.config.ArcRuntimeProfile
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
-import ru.arc.commands.arc.checkPermission
+import ru.arc.commands.arc.hasSubcommandAccess
 import ru.arc.commands.arc.player
 import ru.arc.commands.arc.tabComplete
 import ru.arc.helpcenter.HelpCenterModule
@@ -163,6 +163,7 @@ object HelpSubCommand : SubCommand {
             HelpSubCommand,
             DialogDemoSubCommand,
             ReloadSubCommand,
+            DebugSubCommand,
             BoardSubCommand,
             BaltopSubCommand,
             AuditSubCommand,
@@ -187,7 +188,7 @@ object HelpSubCommand : SubCommand {
             SoundFollowSubCommand,
             RadioSubCommand,
             SchedulesSubCommand,
-        ).filter { it.isAvailable() && sender.checkPermission(it.permission) }
+        ).filter { it.isAvailable() && sender.hasSubcommandAccess(it) }
     }
 
     override fun tabComplete(sender: CommandSender, args: Array<String>): List<String>? {

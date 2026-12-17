@@ -23,6 +23,7 @@ import ru.arc.commands.arc.subcommands.ChatSubCommand
 import ru.arc.commands.arc.subcommands.ClassGrantSubCommand
 import ru.arc.commands.arc.subcommands.CommandHideSubCommand
 import ru.arc.commands.arc.subcommands.ContractsSubCommand
+import ru.arc.commands.arc.subcommands.DebugSubCommand
 import ru.arc.commands.arc.subcommands.EliteLootSubCommand
 import ru.arc.commands.arc.subcommands.EmshopSubCommand
 import ru.arc.commands.arc.subcommands.FirstRtpSubCommand
@@ -85,6 +86,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
                 DialogDemoSubCommand,
                 BuySubCommand,
                 ReloadSubCommand,
+                DebugSubCommand,
                 BoardSubCommand,
                 ChatSubCommand,
                 ClassGrantSubCommand(),
@@ -176,7 +178,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
 
         if (subCommand == null || !subCommand.isAvailable()) {
             sender.sendMessage(CommandConfig.arcUnknownCommand(subName))
-            sender.sendMessage(CommandConfig.arcAvailable(getAvailableSubcommandNames().sorted().joinToString(", ")))
+            sender.sendMessage(CommandConfig.arcAvailable(getAvailableSubcommandNames(sender).sorted().joinToString(", ")))
             return true
         }
 
@@ -186,7 +188,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         val publicOriginPortalAction =
             subCommand === OriginPortalsSubCommand && OriginPortalsSubCommand.isPublicAction(subArgs)
         // Guide/gallery/recipes are public. The workbench and cleanup require administrative access.
-        if (!publicFurnitureAction && !publicOriginPortalAction && !sender.checkPermission(subCommand.permission)) {
+        if (!publicFurnitureAction && !publicOriginPortalAction && !sender.hasSubcommandAccess(subCommand)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true
         }
@@ -209,11 +211,14 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
     /**
      * Returns unique subcommand names (excludes aliases to avoid duplicates).
      */
-    private fun getAvailableSubcommandNames(): List<String> =
-        subcommands.values.filter { it.isAvailable() }.map { it.name }.distinct()
+    private fun getAvailableSubcommandNames(sender: CommandSender): List<String> =
+        subcommands.values
+            .filter { it.isAvailable() && (it !== DebugSubCommand || sender.hasSubcommandAccess(it)) }
+            .map { it.name }
+            .distinct()
 
     fun availableSubcommands(sender: CommandSender): List<SubCommand> =
-        subcommands.values.distinct().filter { it.isAvailable() && sender.checkPermission(it.permission) }
+        subcommands.values.distinct().filter { it.isAvailable() && sender.hasSubcommandAccess(it) }
 
     override fun onTabComplete(
         sender: CommandSender,
@@ -255,7 +260,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
     }
 
     private fun canComplete(sender: CommandSender, subCommand: SubCommand): Boolean =
-        sender.checkPermission(subCommand.permission) ||
+        sender.hasSubcommandAccess(subCommand) ||
             (sender.player != null && (subCommand === FurnitureSubCommand || subCommand === OriginPortalsSubCommand))
 
     companion object {
@@ -270,3 +275,6 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
             }
     }
 }
+
+internal fun CommandSender.hasSubcommandAccess(subCommand: SubCommand): Boolean =
+    if (subCommand === DebugSubCommand) DebugSubCommand.canUse(this) else checkPermission(subCommand.permission)

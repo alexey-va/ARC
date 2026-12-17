@@ -79,7 +79,8 @@ class PickupListener : Listener {
                     continue
                 }
                 val current = player.inventory.getItem(slot) ?: continue
-                val presented = EquipmentEnchantmentPresentation.ordinary(current)
+                val updated = if (hasAdvancedEnchantments) ru.arc.enchanting.presentAdvancedConsumable(current) else null
+                val presented = updated ?: EquipmentEnchantmentPresentation.ordinary(current)
                 if (!presented.isSimilar(current)) player.inventory.setItem(slot, presented)
             }
         })

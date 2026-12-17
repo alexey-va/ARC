@@ -83,8 +83,17 @@ and AdvancedEnchantments 9.24.15 SHA-256
 AE's public book-factory signature differs from compile-time 8.7.4, so its isolated
 reflection adapter binds the verified public methods once at module startup.
 
-Both book styles use a short title, leading blank row, effects/purpose, a shared
-compatibility/chances block, and one drag-action footer with non-italic roots.
+AE books show the enchantment, compatibility and stored odds before the effect
+and the application hint. Both book styles retain non-italic roots.
+
+`PickupListener` also refreshes stored AE consumables in its existing player
+inventory pass. `AdvancedConsumableLore` reads AE's loaded config and groups at
+module start and recognizes native item markers, material, name and previous
+lore. Only presentation changes. The original amount, model, roll and other
+metadata stay on the clone. There is no container scan or factory reroll.
+After changing AE templates, restart the backend to refresh both AE's cached
+items and the ARC binding. Check with `:test --tests ru.arc.enchanting.AdvancedConsumableLoreTest`.
+
 The EM presentation rebuilds canonical book lore without equipment price, binding,
 source or retired enchanter instructions. Unrelated provider metadata is preserved.
 Focused tests cover custody, stale inputs, probability boundaries, persistent rates

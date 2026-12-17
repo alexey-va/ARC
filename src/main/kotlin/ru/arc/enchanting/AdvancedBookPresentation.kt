@@ -34,6 +34,7 @@ private data class AdvancedBookPresentationBinding(
     val removeWhiteScroll: Method,
     val enchantmentFromApplyEvent: Method,
     val destroyItemEventConstructor: Constructor<*>,
+    val consumables: AdvancedConsumableLore?,
 )
 
 private data class AdvancedBookData(
@@ -124,6 +125,7 @@ internal fun bindAdvancedBookPresentation() {
             removeWhiteScroll,
             enchantmentFromApplyEvent,
             destroyItemEventConstructor,
+            AdvancedConsumableLore.bind(provider),
         )
     } catch (failure: ReflectiveOperationException) {
         logAdvancedBookPresentationFailure(failure)
@@ -139,6 +141,14 @@ internal fun bindAdvancedBookPresentation() {
 internal fun clearAdvancedBookPresentation() {
     advancedBookPresentationBinding = null
 }
+
+internal fun advancedLoreStatus(): String {
+    val binding = advancedBookPresentationBinding?.takeIf { it.provider.isEnabled }
+    return "bookLore=${binding != null} consumableLore=${binding?.consumables != null}"
+}
+
+internal fun presentAdvancedConsumable(item: ItemStack): ItemStack? =
+    advancedBookPresentationBinding?.takeIf { it.provider.isEnabled }?.consumables?.replacement(item)
 
 /** The provider's actual level keys, including gaps; never synthesize unsupported levels. */
 internal fun configuredAdvancedBookLevels(enchantmentId: String): List<Int> {

@@ -997,6 +997,36 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `arc debug help requires arc admin in role and search`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("DebugGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        every { hook.activeGroups(player) } returns setOf("admin")
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, "arc.admin", true)
+
+        open(HelpCenterPage.ROOT)
+        click("role_admin")
+        body() shouldContain "/arc debug"
+        click("back")
+        click("search")
+        click("search", "debug")
+        click("result_role_admin")
+        body() shouldContain "готовность обновления лора"
+        click("back")
+
+        grant.setPermission("arc.admin", false)
+        click("result_role_admin")
+        body().contains("/arc debug") shouldBe false
+        click("back")
+        click("search", "debug")
+        screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `admin backpack help follows module and permission in role and search`() {
         controller.close()
         val plugin = paper.createSimplePlugin("BackpackGuide")
