@@ -10,6 +10,7 @@ import me.angeschossen.lands.api.player.Selection
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
+import ru.arc.ui.ControlIcons
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
@@ -231,7 +232,8 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
             session.selection.first != null -> "region-second"
             else -> "region-first"
         }
-        session.heading = text(key, "width" to (preview?.width ?: 0).toString(), "depth" to (preview?.depth ?: 0).toString())
+        val heading = text(key, "width" to (preview?.width ?: 0).toString(), "depth" to (preview?.depth ?: 0).toString())
+        session.heading = if (key == "region-first" || key == "region-second") ControlIcons.render(heading) else heading
         panels.refresh(player)
         val valid = session.placement == RegionPlacement.READY
         session.preview.show(player, session.selection, target, valid, targetValid && (session.box() != null || valid),

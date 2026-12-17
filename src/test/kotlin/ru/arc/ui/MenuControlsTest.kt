@@ -6,6 +6,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.ComponentIteratorType
 import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
@@ -62,6 +63,18 @@ class MenuControlsTest : StringSpec({
         val tight = Component.empty().append(phrase).append(spacer.padding(5)).append(spacer.padding(16))
         ControlIcons.body(tight) shouldBe tight
         keys(ControlIcons.body(shift)) shouldBe listOf("shift")
+    }
+
+    "typed land names, descriptions and role names remain literal while the authored action is a keycap" {
+        for (page in listOf("lands.details", "lands.inspect", "lands.confirm-delete", "lands.role-delete")) {
+            val data = screen.copy(id = page, body = listOf(PaperDialogBody(Component.text("Назови поселение Shift"))))
+            MenuControls.decorate(data) shouldBe data
+        }
+        val template = ControlIcons.instruction("<white><role> <gray>и нажми <gold>Q. ЛКМ и ПКМ",
+            Placeholder.component("role", Component.text("Shift + Q")))
+        keys(template) shouldBe listOf("q", "lmb", "rmb")
+        PlainTextComponentSerializer.plainText().serialize(template) shouldBe "Shift + Q и нажми Q. ЛКМ и ПКМ"
+        keys(MenuControls.decorate(screen.copy(id = "lands.guide-members")).body.single().text) shouldBe listOf("shift", "rmb")
     }
 
     "window id and top range must both match, including after a reopen" {

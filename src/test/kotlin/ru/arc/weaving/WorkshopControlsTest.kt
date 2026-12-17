@@ -209,6 +209,27 @@ class WorkshopControlsTest : FunSpec({
         }
     }
 
+    test("a finished item keeps a single pickup target across cancelled and nearby teleports") {
+        withWorkshop {
+            val point = AssemblyBench.pickup
+            eye = point.center(base, BlockFace.SOUTH).add(0.0, 0.0, 1.8).setDirection(Vector(0, 0, -1))
+            show(point = point)
+            for (cancelled in listOf(true, false)) {
+                val previous = spawned.last()
+                val count = spawned.size
+                paper.callEvent(PlayerTeleportEvent(owner, eye, eye.clone().add(1.0, 0.0, 0.0)).apply { isCancelled = cancelled })
+                verify(exactly = 1) { previous.remove() }
+                repeat(3) { show(point = point) }
+                spawned.size shouldBe count + 1
+                click(previous)
+                accepted.size shouldBe 0
+            }
+            click(spawned.last())
+            click(spawned.last())
+            accepted shouldBe listOf(point)
+        }
+    }
+
     test("rotation, a new step at the same spot, reentrant replacement, hide and close revoke the old carrier") {
         withWorkshop {
             for ((facing, x, z) in listOf(

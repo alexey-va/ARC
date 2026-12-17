@@ -180,6 +180,9 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
         /** ARC can select by the original screen id, before it is replaced by a per-visit action nonce. */
         fun decorate(screen: PaperDialogScreen): PaperDialogScreen {
             if (screen.id.startsWith("furniture.forum.") || screen.id.startsWith("messages.")) return screen
+            // Lands' confirmation fields, greetings, settlement and role names are free text.
+            // That module marks its own authored instructions before it substitutes those fields.
+            if (screen.id.startsWith("lands.") && !screen.id.startsWith("lands.guide")) return screen
             fun key(button: PaperDialogButton) = button.copy(label = hint(button.label), tooltip = hint(button.tooltip))
             return screen.copy(
                 body = screen.body.map { it.copy(text = ControlIcons.body(it.text)) },

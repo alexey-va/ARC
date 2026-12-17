@@ -4,6 +4,9 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.Style
+import net.kyori.adventure.text.minimessage.MiniMessage
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.paper.menu.DialogTextLayout
 import java.util.regex.Pattern
@@ -59,6 +62,25 @@ internal object ControlIcons {
             }
             yield(Hit(match.start(), match.end(), control))
         }
+    }
+
+    // Bind trusted template words before MiniMessage inserts names, so a role literally called
+    // "Q" remains readable even next to "нажми Q". Never search tag names or their arguments.
+    private val templateKey = Regex("""(?U)<[^>]*>|\b(ЛКМ|ПКМ|Q)\b""")
+    fun instruction(template: String, vararg fields: TagResolver): Component {
+        val tags = mutableMapOf<String, TagResolver>()
+        val marked = templateKey.replace(template) {
+            val key = when (it.groupValues[1]) {
+                "ЛКМ" -> Control.LMB
+                "ПКМ" -> Control.RMB
+                "Q" -> Control.Q
+                else -> return@replace it.value
+            }
+            val tag = "arc_control_" + key.name.lowercase()
+            tags.getOrPut(tag) { Placeholder.component(tag, key.icon(it.value)) }
+            "<$tag>"
+        }
+        return MiniMessage.miniMessage().deserialize(marked, *fields, *tags.values.toTypedArray())
     }
 
     fun hasControl(text: String) = hits(text).any()

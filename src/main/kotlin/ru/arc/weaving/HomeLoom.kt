@@ -433,6 +433,9 @@ internal class HomeLoom(
                 continue
             }
             if (session.offer != null) {
+                // Paper clears viewer-scoped interactions even on a cancelled teleport.
+                // Keep the existing projection and only re-arm a missing click target.
+                if (now % 10 < 2) display.refreshPickup(base, session.owner)
                 if (now % 20 < 2 && session.lastRefusal?.let { now - it < 40 } != true) player.pickupHint(base)
                 continue
             }

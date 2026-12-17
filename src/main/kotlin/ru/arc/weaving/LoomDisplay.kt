@@ -115,6 +115,11 @@ internal class LoomDisplay(
         machine.cue.apply(SceneFrame(listOf(part), SceneAudience.Private(owner)))
     }
 
+    fun refreshPickup(base: Block, owner: UUID) {
+        val facing = machines[base]?.facing ?: return
+        controls?.show(base, owner, facing, AssemblyBench.pickup)
+    }
+
     /** The result replaces the marker. Its pose and click box stay fixed to the bench, even on a retry. */
     fun pickup(base: Block, owner: UUID, point: WorkshopTarget, item: ItemStack, id: String? = null) {
         val machine = machines[base] ?: return

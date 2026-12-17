@@ -7,6 +7,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import org.bukkit.entity.Player
 import ru.arc.gui.ArcMenus
+import ru.arc.ui.ControlIcons
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
@@ -674,9 +675,15 @@ internal class LandsManagementMenus(
             closeButton = button("close", "close-label") {}.copy(width = 200, closeDialogBeforeAction = true), reopen = reopen)
     }
 
-    private fun text(key: String, vararg values: Pair<String, String>): Component = MiniMessage.miniMessage()
-        .deserialize(settings.text(key), *values.map { (name, value) -> Placeholder.component(name, Component.text(value)) }.toTypedArray())
-        .decoration(TextDecoration.ITALIC, false)
+    private fun text(key: String, vararg values: Pair<String, String>): Component {
+        val fields = values.map { (name, value) -> Placeholder.component(name, Component.text(value)) }.toTypedArray()
+        val template = settings.text(key)
+        val message = when (key) {
+            "role-delete-tip", "role-delete-how", "create-region-tooltip" -> ControlIcons.instruction(template, *fields)
+            else -> MiniMessage.miniMessage().deserialize(template, *fields)
+        }
+        return message.decoration(TextDecoration.ITALIC, false)
+    }
 
     private data class Page<T>(val items: List<T>, val index: Int, val pages: Int)
     companion object {

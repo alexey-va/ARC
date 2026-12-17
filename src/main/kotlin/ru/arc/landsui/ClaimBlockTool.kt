@@ -35,7 +35,7 @@ import ru.arc.core.whenCompleteSync
 import ru.arc.util.Logging.error
 import ru.arc.util.TextUtil
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.minimessage.MiniMessage
+import ru.arc.ui.ControlIcons
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -62,7 +62,7 @@ internal class ClaimBlockTool(
     fun start() {
         menu = ClaimLandMenu(
             ARC.instance,
-            title = { name -> MiniMessage.miniMessage().deserialize(
+            title = { name -> ControlIcons.instruction(
                 settings.text("panel-title"), Placeholder.component("land", Component.text(name.take(24))),
             ) },
             labels = LandsUiPanelAction.entries.associateWith {
