@@ -12,6 +12,7 @@ import me.angeschossen.lands.api.land.Area
 import me.angeschossen.lands.api.land.rental.offer.types.RentedState
 import me.angeschossen.lands.api.land.rental.offer.types.SoldState
 import org.bukkit.entity.Player
+import ru.arc.PortalData
 import ru.arc.core.BukkitTaskScheduler
 import ru.arc.core.Tasks
 import ru.arc.gui.ArcMenus
@@ -113,7 +114,16 @@ class LandsToolsMenuTest : StringSpec({
             every { gateway.toolRights(player, land.id) } answers { access }
             val commands = mutableListOf<String>()
             every { gateway.execute(player, capture(commands)) } returns true
-            val menus = LandsToolsMenu(LandsUiConfig.defaults(), gateway)
+            val settings = LandsUiConfig.defaults()
+            val portals = mutableListOf<PortalData>()
+            every { player.isOnline } returns true
+            every { player.world } returns mockk()
+            val menus = LandsToolsMenu(settings, gateway, LandsDirectoryMenus(settings, gateway) {}) { owner, enter ->
+                openLandsSpawnPortal(owner, settings, { true }, enter) { id, data ->
+                    id shouldBe actor
+                    portals.add(data)
+                }
+            }
             val click = mockk<PaperDialogClickContext>(relaxed = true)
             var name = "Mira"
             var days = "3"
@@ -157,21 +167,39 @@ class LandsToolsMenuTest : StringSpec({
                 access = access.copy(nationId = "n", nationName = "Лес", warId = "w")
                 press("confirm")
                 visit("diplomacy")
-                ids().containsAll(listOf("nation", "war", "war_info", "flag", "leave")) shouldBe true
-                ids().any { it in setOf("declare", "join", "decline") } shouldBe false
-                visit("diplomacy", "leave")
-                access = access.copy(nationId = "other")
-                press("confirm")
+                ids().containsAll(listOf("war", "war_info", "flag")) shouldBe true
+                ids().any { it in setOf("declare", "join", "decline", "nation", "leave") } shouldBe false
                 commands.isEmpty() shouldBe true
                 visit("people", "find_land", "next")
                 visit("market", "cancel", "confirm")
                 visit("settlement", "claims")
                 visit("borders", "here")
                 visit("diplomacy", "flag")
+                visit("travel", "destination")
+                for (value in listOf("Белая\nдолина", "Берег;op", "Берег/abc", "<red>", "я".repeat(33))) {
+                    name = value
+                    press("next")
+                    screen.id shouldBe "lands.tools-input-destination"
+                }
+                portals.isEmpty() shouldBe true
+                name = "Белая долина"
+                press("next")
+                val beforeEntry = listOf("lands info land Белая_долина", "lands rental cancel", "lands menu land claims",
+                    "lands view here", "lands war info captureflag")
+                commands shouldBe beforeEntry
+                portals.single().requireEntry shouldBe true
+                every { player.hasPermission("lands.command.spawn") } returns false
+                portals.single().executeOwnerAction(actor, player)
+                commands shouldBe beforeEntry
+                every { player.hasPermission("lands.command.spawn") } returns true
                 visit("travel", "destination", "next")
-                commands shouldBe listOf("lands info land Белая_долина", "lands rental cancel", "lands menu land claims",
-                    "lands view here", "lands war info captureflag", "lands spawn Белая_долина")
+                portals.size shouldBe 2
+                commands shouldBe beforeEntry
+                name = "Другая цель"
+                portals.last().executeOwnerAction(actor, player)
+                commands shouldBe beforeEntry + "lands spawn Белая_долина"
                 verify(exactly = 0) { gateway.select(player, any()) }
+                verify(exactly = 0) { gateway.selectAndExecute(player, any(), any()) }
             } finally {
                 unmockkObject(ArcMenus)
             }

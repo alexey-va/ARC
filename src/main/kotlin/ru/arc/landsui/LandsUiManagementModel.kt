@@ -4,7 +4,13 @@ import java.util.UUID
 
 enum class LandsUiAccess { MEMBER, CURRENT, ADMIN }
 
-data class LandsUiContext(val landId: String, val access: LandsUiAccess, val areaId: String? = null)
+data class LandsUiContext(
+    val landId: String,
+    val access: LandsUiAccess,
+    val areaId: String? = null,
+    /** Explicit area settings must not grant or revoke membership in the entire land. */
+    val areaOnly: Boolean = false,
+)
 
 enum class LandsUiPermission {
     BORDERS, SPAWN, SET_SPAWN, CLAIM, UNCLAIM, TRUST, UNTRUST, SET_ROLE,
@@ -22,7 +28,7 @@ data class LandsUiMember(
     val roleId: String = role,
 )
 
-data class LandsUiRole(val id: String, val name: String, val visitor: Boolean)
+data class LandsUiRole(val id: String, val name: String, val visitor: Boolean, val deletable: Boolean = false)
 
 data class LandsUiArea(val id: String, val name: String, val main: Boolean)
 
@@ -56,7 +62,7 @@ sealed interface LandsUiChange {
     data class Unclaim(val expected: LandsUiClaim) : LandsUiChange
     data class Rename(val name: String) : LandsUiChange
     data class Description(val text: String) : LandsUiChange
-    data class Trust(val name: String) : LandsUiChange
+    data class Trust(val name: String, val expectedPlayerId: UUID? = null) : LandsUiChange
     data class Remove(val memberId: UUID) : LandsUiChange
     data class AssignRole(val memberId: UUID, val roleId: String, val expectedRoleId: String) : LandsUiChange
     data class Transfer(val memberId: UUID, val expectedOwnerId: UUID) : LandsUiChange

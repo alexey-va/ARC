@@ -109,6 +109,16 @@ object LandsUiModule : PluginModule {
         active.openPanelAction(player, landId, action)
     }
 
+    internal fun openSpawnPortal(player: Player, enter: (Player) -> LandsUiChangeResult): LandsUiChangeResult {
+        val active = controller ?: return LandsUiChangeResult.REJECTED
+        val loaded = settings ?: return LandsUiChangeResult.REJECTED
+        return openLandsSpawnPortal(
+            player, loaded,
+            isActive = { controller === active && Bukkit.getPluginManager().isPluginEnabled("Lands") },
+            enter = enter,
+        )
+    }
+
     fun giveRegionTool(player: Player, landId: String) {
         regionTool?.give(player, landId) ?: open(player)
     }
@@ -157,6 +167,7 @@ object LandsUiModule : PluginModule {
             roleName = loaded::roleName,
             roleEditing = LandsRoleEditing.bind(lands),
             nativeMenus = LandsNativeMenus.bind(lands),
+            nameDirectory = LandsPlayerNameDirectory.bind(lands),
             claimBlockSettings = loaded,
         )
         controller = LandsUiController(loaded, gateway)

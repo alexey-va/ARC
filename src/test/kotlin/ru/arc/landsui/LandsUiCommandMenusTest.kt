@@ -82,8 +82,15 @@ class LandsUiCommandMenusTest : StringSpec({
                 checkNotNull(screen).id shouldBe "lands.details"
                 controller.openCommand(player, LandsUiCommandRoute(LandsUiDestination.AREAS))
                 val click = mockk<PaperDialogClickContext>(relaxed = true)
+                val areaContext = context.copy(areaOnly = true)
+                every { gateway.managementView(player, areaContext) } returns
+                    landsUiTestView(areaContext, land, permissions = setOf(LandsUiPermission.TRUST))
                 checkNotNull(screen).buttons.single { it.id.value == "area_0" }.onClick.handle(click)
-                checkNotNull(screen).id shouldBe "lands.details"
+                checkNotNull(screen).id shouldBe "lands.area-default"
+                checkNotNull(screen).buttons.map { it.id.value } shouldBe
+                    listOf("members", "add_member", "roles", "rules", "environment")
+                checkNotNull(screen).buttons.single { it.id.value == "environment" }.onClick.handle(click)
+                checkNotNull(screen).id shouldBe "lands.environment"
                 val subarea = context.copy(areaId = "garden")
                 every { gateway.managementView(player, subarea) } returns landsUiTestView(subarea, land).copy(
                     areas = listOf(LandsUiArea("garden", "Сад", false)),
@@ -154,7 +161,7 @@ class LandsUiCommandMenusTest : StringSpec({
                 card.buttons.single { it.id.value == "select" }.onClick.handle(click)
                 verify(exactly = 1) { gateway.select(player, land.id) }
                 checkNotNull(screen).buttons.any { it.id.value == "select" } shouldBe false
-                checkNotNull(screen).body.any { plain(it.text).contains("✔ Это поселение") } shouldBe true
+                checkNotNull(screen).body.any { plain(it.text).contains("✔ Выбран") } shouldBe true
 
                 land = land.copy(name = "Северная долина")
                 every { ArcMenus.dialogDecoration } returns DialogDecoration.library()
@@ -209,6 +216,7 @@ class LandsUiCommandMenusTest : StringSpec({
                 every { gateway.playerName(river) } returns "FoxCraft"
                 every { player.hasPermission("lands.command.menu") } returns true
                 every { player.hasPermission("lands.command.map") } returns true
+                every { player.hasPermission("lands.command.list") } returns true
                 every { gateway.supportsMap(player) } returns true
                 every { gateway.inspectedLand(player) } returns land
                 val sample = listOf(
@@ -227,16 +235,32 @@ class LandsUiCommandMenusTest : StringSpec({
                 controller.openRoot(player)
                 val headings = listOf("settlements", "settlements_right", "actions", "actions_right")
                 val entries = listOf("land_0", "land_1", "land_2", "fill_lands")
-                val actions = listOf("create", "claim_get", "inspect", "guide", "native", "fill_actions")
+                val actions = listOf("create", "claim_get", "inspect", "guide", "directory", "directory_top", "native", "fill_actions")
                 fun siblingCount(node: Component): Int = maxOf(node.children().size, node.children().maxOfOrNull(::siblingCount) ?: 0)
                 current().buttons.all { siblingCount(it.label) <= 64 } shouldBe true
                 current().columns shouldBe 2
                 current().buttons.all { it.width == 202 } shouldBe true
                 ids() shouldBe headings.take(2) + entries + headings.drop(2) + actions
-                plain(current().body.single().text) shouldBe "Под защитой 36 чанков  ◆  Для расширения Кедровый бор"
+                val summary = plain(current().body.single().text)
+                listOf("Поселения", "Под защитой", "36 чанков", "Выбран приват", "Кедровый бор").forEach {
+                    summary.contains(it) shouldBe true
+                }
+                summary.contains("Для расширения") shouldBe false
+                plain(current().buttons.single { it.id.value == "inspect" }.label).contains("Приват тут") shouldBe true
                 val filler = current().buttons.single { it.id.value == "fill_lands" }
                 plain(filler.label).codePoints().anyMatch { it == 0xF9090 } shouldBe true
                 capture("root-three")
+                val example = sample.zip(listOf("Judas" to 85, "Pacifist" to 20, "Тест" to 8)) { entry, (name, count) ->
+                    entry.copy(name = name, chunks = count)
+                }
+                every { gateway.lands(player) } returns example
+                every { gateway.inspectedLand(player) } returns example[1]
+                controller.openRoot(player)
+                plain(current().body.single().text).contains("113 чанков") shouldBe true
+                plain(current().buttons.single { it.id.value == "inspect" }.label).contains("Pacifist") shouldBe true
+                capture("root-example")
+                every { gateway.lands(player) } returns sample
+                every { gateway.inspectedLand(player) } returns land
                 every { player.hasPermission("lands.admin.command.edit") } returns true
                 controller.openRoot(player)
                 ids().takeLast(2) shouldBe listOf("native", "admin_search")
@@ -282,8 +306,17 @@ class LandsUiCommandMenusTest : StringSpec({
                 every { gateway.inspectedLand(player) } returns null
                 every { gateway.supportsMap(player) } returns false
                 controller.openRoot(player)
-                ids() shouldBe listOf("create", "claim_get", "guide", "native")
+                ids() shouldBe listOf("create", "claim_get", "guide", "directory", "directory_top", "native")
+                plain(current().body.first().text).contains("0 чанков") shouldBe true
                 capture("root-first")
+                press("create")
+                capture("create")
+                every { click.text(any()) } returns ""
+                press("create_submit")
+                current().id shouldBe "lands.create"
+                plain(current().body.last().text).contains("5–24") shouldBe true
+                capture("create-invalid")
+                controller.openRoot(player)
                 every { gateway.execute(player, "lands menu main") } returns true
                 press("native")
                 verify(exactly = 0) { gateway.execute(player, any()) }

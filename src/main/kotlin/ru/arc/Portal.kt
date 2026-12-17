@@ -58,6 +58,13 @@ internal fun hasPortalClearance(
     blockUp2: Block,
 ): Boolean = blockUp.isPassable && blockUp2.isPassable
 
+internal fun PortalData.blindnessTargets(
+    owner: UUID,
+    nearby: Collection<Player>,
+    center: Location,
+    radius: Double,
+): List<Player> = nearby.filter { (!requireEntry || it.uniqueId == owner) && it.location.distance(center) < radius }
+
 internal fun touchesPortalEntrance(
     playerLocation: Location,
     playerBounds: BoundingBox,
@@ -92,6 +99,7 @@ class Portal(uuid: UUID, private val portalData: PortalData) {
     private val removed = AtomicBoolean()
 
     private var centerBlock: Block? = null
+    internal val isOpen: Boolean get() = centerBlock != null && !removed.get()
     private val player: Player?
     private var task: ScheduledTask? = null
     private var originGate: PortalOriginGateController? = null
@@ -119,10 +127,12 @@ class Portal(uuid: UUID, private val portalData: PortalData) {
         if (player == null) {
             error("Player is null")
         } else {
+            // A second explicit request supersedes the old destination, even in a one-portal space.
+            if (portalData.requireEntry) portals[player.uniqueId]?.removePortal()
             centerBlock = findPortalLocation()
 
             if (centerBlock == null) {
-                executeAction(player)
+                if (!portalData.requireEntry) executeAction(player)
                 info("Could not find suitable location for portal near {}", player.name)
             } else {
                 portals[player.uniqueId]?.removePortal()
@@ -142,13 +152,16 @@ class Portal(uuid: UUID, private val portalData: PortalData) {
 
         if (occupiedBlocks.contains(block) || occupiedBlocks.contains(blockUp) || occupiedBlocks.contains(blockUp2)) return false
 
-        return (block.isSolid || block.type == Material.WATER) && hasPortalClearance(blockUp, blockUp2)
+        return (block.isSolid || block.type == Material.WATER) && hasPortalClearance(blockUp, blockUp2) &&
+            (!portalData.requireEntry || player != null && !inPortal(player, block.location))
     }
 
     private fun createTask(): ScheduledTask {
         val cb = centerBlock!!
         return repeating(1.ticks, delay = 1.ticks) {
-            if (phase.get() > animation.lifetimeTicks || player?.isOnline != true) {
+            if (phase.get() > animation.lifetimeTicks || player?.isOnline != true ||
+                portalData.requireEntry && player.world != cb.world
+            ) {
                 removePortal()
                 return@repeating
             }
@@ -165,9 +178,9 @@ class Portal(uuid: UUID, private val portalData: PortalData) {
             if (phase.get() >= animation.blindnessStartTick && config.bool("portal.blindness", true)) {
                 val radius = config.real("portal.blindness-radius", 2.0)
                 val duration = config.integer("portal.blindness-duration", 40)
-                val closePlayers = nearbyPlayers.filter { p ->
-                    p.location.distance(cb.location.clone().add(0.5, 0.0, 0.5)) < radius
-                }
+                val closePlayers = portalData.blindnessTargets(
+                    player.uniqueId, nearbyPlayers, cb.location.add(0.5, 0.0, 0.5), radius,
+                )
                 val potionEffect = PotionEffect(BLINDNESS, duration, 0, false, false, false)
                 for (p in closePlayers) {
                     if (!p.hasPotionEffect(BLINDNESS)) p.addPotionEffect(potionEffect)
@@ -272,7 +285,9 @@ class Portal(uuid: UUID, private val portalData: PortalData) {
     private fun executeAction(player: Player) {
         if (portalData.ownerAction != null) {
             val owner = this.player ?: return
-            sync { portalData.executeOwnerAction(owner.uniqueId, player) }
+            // Entry already runs on the main thread. Consume strict portals before a later request can supersede them.
+            if (portalData.requireEntry) portalData.executeOwnerAction(owner.uniqueId, player)
+            else sync { portalData.executeOwnerAction(owner.uniqueId, player) }
             return
         }
         when (portalData.actionType) {

@@ -31,7 +31,18 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
         return children(children().chunked(32).map { Component.empty().children(it) })
     }
 
-    private fun headerLabels(lands: Boolean, title: Component, expanded: Boolean): Pair<Component, Component>? {
+    fun section(id: String, title: Component, highlighted: Boolean = false) {
+        finishSection(id)
+        val labels = headerLabels(highlighted, title, null) ?: (title to Component.empty())
+        cells += PaperDialogButton.decoration(PaperDialogActionId.of(id), labels.first.bounded(), WIDTH)
+        cells += PaperDialogButton.decoration(PaperDialogActionId.of("${id}_right"), labels.second.bounded(), WIDTH)
+    }
+
+    fun add(button: PaperDialogButton) {
+        cells += button.copy(width = WIDTH)
+    }
+
+    private fun headerLabels(lands: Boolean, title: Component, expanded: Boolean?): Pair<Component, Component>? {
         if (theme == null) return null
         val length = DialogTextLayout.naturalWidth(title) ?: return null
         if (length !in 1..260) return null
@@ -43,9 +54,9 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
         fun DialogDecoration.Row.rule(start: Int, end: Int) {
             for (x in start until end step 8) at(minOf(x, end - 8), line, 9)
         }
-        val arrow = Component.text(if (expanded) "⌵" else "▶", TextColor.color(if (lands) 0xB6F5C8 else 0xA6E5FE))
-            .decoration(TextDecoration.BOLD, expanded)
-        val arrowWidth = if (expanded) 9 else 7
+        val arrow = Component.text(if (expanded == true) "⌵" else "▶", TextColor.color(if (lands) 0xB6F5C8 else 0xA6E5FE))
+            .decoration(TextDecoration.BOLD, expanded == true)
+        val arrowWidth = if (expanded == true) 9 else 7
         val left = (TOTAL_WIDTH - 4 - length) / 2
         val right = left - WIDTH - GAP
         // Meet halfway across the 2px gutter. Draw the title once, after both background halves.
@@ -59,7 +70,8 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
             at(INNER - 14, Glyph(base + 3, 15))
             at(right, title, length)
             rule(right + length + 10, INNER - 31)
-            at(INNER - 15 - arrowWidth / 2, arrow, arrowWidth)
+            if (expanded != null) at(INNER - 15 - arrowWidth / 2, arrow, arrowWidth)
+            else if (lands) at(INNER - 20, field(0x10A003), 9) else at(INNER - 22, Glyph(0xF9069, 11))
         }
     }
 
@@ -83,15 +95,23 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
     }
 
     fun action(button: PaperDialogButton, icon: Int) {
+        cells += decorated(button, icon)
+    }
+
+    fun decorated(button: PaperDialogButton, icon: Int, accent: Boolean = false): PaperDialogButton {
         val caption = button.label.replaceText { it.match(" ?›$").replacement(Component.empty()).once() }
         val length = DialogTextLayout.naturalWidth(caption)
-        val face = if (theme == null || length == null || length > ARROW_X - TEXT_X - 4) button.label
+        val face = if (theme == null || length == null) button.label
+        else if (accent) {
+            val frame = DialogDecoration.ButtonFrame(Glyph(0xF9000, 16), Glyph(0xF9001, 17), Glyph(0xF9003, 15))
+            theme.buttonLabel(caption, WIDTH, frame, Glyph(icon, 11))
+        } else if (length > ARROW_X - TEXT_X - 4) button.label
         else theme.buttonLabel(WIDTH) {
             if (icon < 0x100000) at(11, Glyph(icon, 11)) else at(11, field(icon), 9)
             at(TEXT_X, caption, length)
             if (button.id.value != "claim_get") at(ARROW_X, arrow, 4)
         }
-        cells += button.copy(width = WIDTH, label = face)
+        return button.copy(width = WIDTH, label = face)
     }
 
     fun finishSection(id: String) {

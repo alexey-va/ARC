@@ -104,11 +104,11 @@ class LandsUiInspectionTest : StringSpec({
                 inspection.buttons.single { it.id.value == "members" }.onClick.handle(context)
                 val firstPage = checkNotNull(screen)
                 firstPage.id shouldBe "lands.members"
-                bodyText(firstPage).contains("Страница 1 из 2") shouldBe true
+                bodyText(firstPage).contains("1 из 2") shouldBe true
                 firstPage.buttons.last().id.value shouldBe "next"
                 firstPage.buttons.single { it.id.value == "next" }.onClick.handle(context)
                 val lastPage = checkNotNull(screen)
-                bodyText(lastPage).contains("Страница 2 из 2") shouldBe true
+                bodyText(lastPage).contains("2 из 2") shouldBe true
                 lastPage.buttons.last().id.value shouldBe "previous"
 
                 val memberLabels = (firstPage.buttons + lastPage.buttons)
@@ -116,7 +116,8 @@ class LandsUiInspectionTest : StringSpec({
                     .map { plainText(it.label) }
                 memberLabels.size shouldBe members.size
                 memberLabels.joinToString("\n").contains("HeadPlayer") shouldBe true
-                memberLabels.joinToString("\n").contains(unknown.toString()) shouldBe true
+                memberLabels.joinToString("\n").contains(unknown.toString()) shouldBe false
+                memberLabels.joinToString("\n").contains("неизвестный игрок") shouldBe true
                 members.filter { it != owner && it != unknown }.forEach { id ->
                     memberLabels.joinToString("\n").contains("Player${id.leastSignificantBits}") shouldBe true
                 }

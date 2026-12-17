@@ -97,6 +97,64 @@ class LandsUiManagementGatewayTest : StringSpec({
         verify(exactly = 0) { fixture.landPlayer.setEditLand(any()) }
     }
 
+    "management prices use the active Lands configuration without treating a missing key as free" {
+        val f = adminFixture()
+        val gateway = BukkitLandsUiGateway(f.integration)
+        every { f.mainConfig.hasValue("land.name.rename.costs_5") } returns true
+        every { f.mainConfig.getDouble("land.name.rename.costs_5") } returns 10000.0
+        every { f.mainConfig.hasValue("land.spawn.creation.cost.change") } returns true
+        every { f.mainConfig.getDouble("land.spawn.creation.cost.change") } returns 5000.0
+        gateway.renameCost() shouldBe 10000.0
+        gateway.spawnChangeCost() shouldBe 5000.0
+        every { f.mainConfig.hasValue("land.name.rename.costs_5") } returns false
+        gateway.renameCost() shouldBe null
+    }
+
+    "membership from default region settings must name the area and cannot fall back to all areas" {
+        val f = adminFixture()
+        val scoped = LandsUiContext(f.landId, LandsUiAccess.ADMIN, f.areaId, areaOnly = true)
+        val command = "lands member trust NewBuilder GreenHouse"
+        val gateway = BukkitLandsUiGateway(f.integration)
+        every { f.area.isDefault } returns true
+        every { f.land.getArea("GreenHouse") } returns f.area
+        every { f.player.hasPermission("lands.command.member.trust") } returns true
+        every { f.player.performCommand(command) } returns true
+        gateway.change(f.player, scoped, LandsUiChange.Trust("NewBuilder")) shouldBe LandsUiChangeResult.DISPATCHED
+        every { f.land.getArea("GreenHouse") } returns null
+        gateway.change(f.player, scoped, LandsUiChange.Trust("NewBuilder")) shouldBe LandsUiChangeResult.INVALID
+        gateway.change(f.player, scoped, LandsUiChange.Transfer(UUID.randomUUID(), UUID.randomUUID())) shouldBe
+            LandsUiChangeResult.DENIED
+        verify(exactly = 1) { f.player.performCommand(command) }
+        verify(exactly = 0) { f.player.performCommand("lands member trust NewBuilder") }
+        val global = "lands member trust NewBuilder"
+        every { f.player.performCommand(global) } returns true
+        gateway.change(f.player, scoped.copy(areaOnly = false), LandsUiChange.Trust("NewBuilder")) shouldBe
+            LandsUiChangeResult.DISPATCHED
+        verify(exactly = 1) { f.player.performCommand(global) }
+    }
+
+    "removing a member from default region settings never removes them from the other regions" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val target = paper.addPlayer("Builder").uniqueId
+            val f = adminFixture()
+            val scoped = LandsUiContext(f.landId, LandsUiAccess.ADMIN, f.areaId, areaOnly = true)
+            every { f.area.isDefault } returns true
+            every { f.area.ownerUID } returns f.player.uniqueId
+            every { f.area.isTrusted(target) } returns true
+            every { f.area.getRole(any<UUID>()) } returns mockk<Role>()
+            every { f.land.getArea("GreenHouse") } returns f.area
+            every { f.player.hasPermission("lands.command.member.untrust") } returns true
+            val command = "lands member untrust Builder GreenHouse"
+            every { f.player.performCommand(command) } returns true
+            val gateway = BukkitLandsUiGateway(f.integration)
+            gateway.change(f.player, scoped, LandsUiChange.Remove(target)) shouldBe LandsUiChangeResult.DISPATCHED
+            every { f.land.getArea("GreenHouse") } returns null
+            gateway.change(f.player, scoped, LandsUiChange.Remove(target)) shouldBe LandsUiChangeResult.INVALID
+            verify(exactly = 1) { f.player.performCommand(command) }
+            verify(exactly = 0) { f.player.performCommand("lands member untrust Builder") }
+        }
+    }
+
     "admin trust targets the selected subarea with the area-scoped native permission" {
         val fixture = adminFixture()
         val command = "lands area GreenHouse member trust NewBuilder"
@@ -154,6 +212,33 @@ class LandsUiManagementGatewayTest : StringSpec({
         verify(exactly = 1) { menus.openRoles(fixture.landPlayer, fixture.area) }
         verify(exactly = 0) { fixture.landPlayer.setEditLand(any()) }
         verify(exactly = 0) { fixture.player.performCommand(any()) }
+    }
+
+    "trust from a suggestion keeps the chosen UUID and rejects renamed or reassigned names" {
+        MockBukkitTestRuntime.open().use {
+            val fixture = adminFixture()
+            val target = UUID.randomUUID()
+            val differentPlayer = UUID.randomUUID()
+            val context = LandsUiContext(fixture.landId, LandsUiAccess.ADMIN, fixture.areaId)
+            val change = LandsUiChange.Trust("Builder", target)
+            val command = "lands area GreenHouse member trust Builder"
+            every { fixture.land.getArea("GreenHouse") } returns fixture.area
+            every { fixture.player.hasPermission("lands.command.area.member.trust") } returns true
+            every { fixture.player.performCommand(command) } returns true
+            var targetName = "Builder"
+            var nativeResult = target
+            val directory = LandsPlayerNameDirectory({ targetName }) { nativeResult }
+            val gateway = BukkitLandsUiGateway(fixture.integration, nameDirectory = directory)
+
+            gateway.change(fixture.player, context, change) shouldBe LandsUiChangeResult.DISPATCHED
+            nativeResult = differentPlayer
+            gateway.change(fixture.player, context, change) shouldBe LandsUiChangeResult.STALE
+            targetName = "NewBuilder"
+            nativeResult = target
+            gateway.change(fixture.player, context, change) shouldBe LandsUiChangeResult.STALE
+            verify(exactly = 1) { fixture.player.performCommand(command) }
+            verify(exactly = 1) { fixture.landPlayer.setEditLand(fixture.land) }
+        }
     }
 
     "role assignments address only the displayed area and reject stale aliases or peers" {

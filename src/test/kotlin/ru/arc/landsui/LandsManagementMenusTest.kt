@@ -98,18 +98,21 @@ class LandsManagementMenusTest : StringSpec({
             val controller = LandsUiController(settings, gateway)
             try {
                 every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screen = secondArg() }
+                every { ArcMenus.dialogDecoration } returns ru.arc.paper.menu.DialogDecoration.library()
                 controller.openDetails(player, land.id)
                 plainText(checkNotNull(screen).title).contains(land.name) shouldBe true
 
                 val details = checkNotNull(screen)
                 details.buttons.none { it.id.value in setOf("native_menu", "claim_get") } shouldBe true
                 details.buttons.last().id.value shouldBe "settings"
-                val exports = linkedMapOf("management" to exportLandsDialogScreen(details))
+                val presentation = ru.arc.gui.ArcDialogPresentation("arc:dialog_ui")
+                fun export(screen: PaperDialogScreen) = exportLandsDialogScreen(presentation.screen(screen, true))
+                val exports = linkedMapOf("management" to export(details))
                 val areas = details.buttons.single { it.id.value == "areas" }
                 areas.closeDialogBeforeAction shouldBe false
                 areas.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.areas"
-                exports["areas"] = exportLandsDialogScreen(checkNotNull(screen))
+                exports["areas"] = export(checkNotNull(screen))
                 val createRegion = checkNotNull(screen).buttons.single { it.id.value == "create_region" }
                 createRegion.closeDialogBeforeAction shouldBe true
                 verify(exactly = 0) { gateway.change(player, any(), any()) }
@@ -118,15 +121,19 @@ class LandsManagementMenusTest : StringSpec({
                 details.buttons.single { it.id.value == "roles" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.roles"
                 val roleList = checkNotNull(screen)
-                exports["roles"] = exportLandsDialogScreen(roleList)
+                val ids = roleList.buttons.map { it.id.value }
+                (ids.indexOf("role_actions") < ids.indexOf("create_role")) shouldBe true
+                (ids.indexOf("role_list") in (ids.indexOf("assign_role") + 1) until ids.indexOf("role_0")) shouldBe true
+                plainText(roleList.buttons.single { it.id.value == "create_role" }.label).contains("в Lands") shouldBe false
+                exports["roles"] = export(roleList)
                 roleList.buttons.single { it.id.value == "create_role" }.onClick.handle(click)
                 verify(exactly = 1) { gateway.change(player, context, LandsUiChange.NativeRoles) }
                 roleList.buttons.single { it.id.value == "assign_role" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.assign-member"
-                exports["assign-member"] = exportLandsDialogScreen(checkNotNull(screen))
+                exports["assign-member"] = export(checkNotNull(screen))
                 checkNotNull(screen).buttons.single().onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.assign-role"
-                exports["assign-role"] = exportLandsDialogScreen(checkNotNull(screen))
+                exports["assign-role"] = export(checkNotNull(screen))
                 checkNotNull(screen).buttons.single().onClick.handle(click)
                 verify(exactly = 1) { gateway.change(player, context, LandsUiChange.AssignRole(memberId, "builder", "Visitor")) }
                 details.buttons.single { it.id.value == "roles" }.onClick.handle(click)
@@ -143,21 +150,29 @@ class LandsManagementMenusTest : StringSpec({
                 checkNotNull(screen).exitButton!!.onClick.handle(click)
                 checkNotNull(screen).buttons.single { it.id.value == "role_0" }.onClick.handle(click)
                 checkNotNull(screen).buttons.map { it.id.value } shouldBe listOf("flag_0")
-                plainText(checkNotNull(screen).buttons.single().label) shouldBe "✔ Разрушение блоков · разрешено"
+                plainText(checkNotNull(screen).buttons.single().label) shouldBe "✔ Разрушение блоков"
                 checkNotNull(screen).buttons.single().closeDialogBeforeAction shouldBe false
                 checkNotNull(screen).buttons.single().onClick.handle(click)
                 verify { gateway.change(player, context, LandsUiChange.RoleFlag("builder", "block_break", true)) }
                 checkNotNull(screen).id shouldBe "lands.role"
-                plainText(checkNotNull(screen).buttons.single().label) shouldBe "✕ Разрушение блоков · запрещено"
+                plainText(checkNotNull(screen).buttons.single().label) shouldBe "✕ Разрушение блоков"
 
-                exports["role-mixed"] = exportLandsDialogScreen(checkNotNull(screen))
+                exports["role-mixed"] = export(checkNotNull(screen))
                 roleRules = roleRules.map { it.copy(editable = true) }
                 checkNotNull(screen).exitButton!!.onClick.handle(click)
                 checkNotNull(screen).buttons.single { it.id.value == "role_0" }.onClick.handle(click)
-                exports["role-editor"] = exportLandsDialogScreen(checkNotNull(screen))
+                exports["role-editor"] = export(checkNotNull(screen))
                 val output = Path.of("build/reports/lands-command-ui/roles.json")
                 Files.createDirectories(output.parent)
-                Files.writeString(output, GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(exports))
+                roleRules = (0 until 22).map { readonlyRoleRules[it % readonlyRoleRules.size].copy(editable = true) }
+                checkNotNull(screen).exitButton!!.onClick.handle(click)
+                checkNotNull(screen).buttons.single { it.id.value == "role_0" }.onClick.handle(click)
+                for ((index, count) in listOf(10, 10, 2).withIndex()) {
+                    if (index > 0) checkNotNull(screen).buttons.single { it.id.value == "next" }.onClick.handle(click)
+                    checkNotNull(screen).buttons.count { it.id.value.startsWith("flag_") } shouldBe count
+                }
+                checkNotNull(screen).buttons.none { it.id.value == "next" } shouldBe true
+                roleRules = readonlyRoleRules
 
                 checkNotNull(screen).exitButton!!.onClick.handle(click)
                 checkNotNull(screen).exitButton!!.onClick.handle(click)
@@ -203,6 +218,8 @@ class LandsManagementMenusTest : StringSpec({
                 verify { gateway.change(player, context, LandsUiChange.Remove(memberId)) }
 
                 checkNotNull(screen).buttons.single { it.id.value == "settings" }.onClick.handle(click)
+                exports["settings"] = export(checkNotNull(screen))
+                Files.writeString(output, GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(exports))
                 checkNotNull(screen).buttons.single { it.id.value == "delete" }.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.confirm-delete"
                 val mismatch = mockk<PaperDialogClickContext>(relaxed = true)
@@ -212,6 +229,15 @@ class LandsManagementMenusTest : StringSpec({
                 checkNotNull(screen).id shouldBe "lands.confirm-delete"
                 verify(exactly = 0) { gateway.change(player, context, LandsUiChange.Delete(playerId)) }
                 verify(exactly = 0) { gateway.select(player, any()) }
+
+                view = view.copy(roles = roles.map { it.copy(deletable = it.id == "builder") })
+                details.buttons.single { it.id.value == "roles" }.onClick.handle(click)
+                checkNotNull(screen).buttons.single { it.id.value == "role_0" }.onClick.handle(click)
+                checkNotNull(screen).buttons.single { it.id.value == "delete_role" }.onClick.handle(click)
+                checkNotNull(screen).id shouldBe "lands.role-delete"
+                verify(exactly = 1) { gateway.change(player, context, LandsUiChange.NativeRoles) }
+                checkNotNull(screen).buttons.single { it.id.value == "native_roles" }.onClick.handle(click)
+                verify(exactly = 2) { gateway.change(player, context, LandsUiChange.NativeRoles) }
             } finally {
                 controller.close()
                 Tasks.reset()

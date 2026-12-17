@@ -42,15 +42,20 @@ class BukkitLandsUiGatewayTest : StringSpec({
             )
 
             val gateway = BukkitLandsUiGateway(mockk())
-            val players = gateway.onlinePlayers()
+            val viewer = mockk<Player>()
+            every { viewer.canSee(local) } returns true
+            val players = gateway.onlinePlayers(viewer)
             players.size shouldBe 2
             players.associateBy(LandsUiPlayer::id) shouldBe mapOf(
                 local.uniqueId to LandsUiPlayer(local.uniqueId, "LocalPlayer"),
                 remoteId to LandsUiPlayer(remoteId, "RemotePlayer"),
             )
 
+            every { viewer.canSee(local) } returns false
+            gateway.onlinePlayers(viewer) shouldBe listOf(LandsUiPlayer(remoteId, "RemotePlayer"))
+            every { viewer.canSee(local) } returns true
             PlayerManager.readMessage("[]")
-            gateway.onlinePlayers() shouldBe listOf(LandsUiPlayer(local.uniqueId, "LocalPlayer"))
+            gateway.onlinePlayers(viewer) shouldBe listOf(LandsUiPlayer(local.uniqueId, "LocalPlayer"))
         }
     }
 

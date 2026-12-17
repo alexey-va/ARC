@@ -10,6 +10,8 @@ data class PortalData(
     val huskTeleport: HuskHomesHook.HuskTeleport? = null,
     val location: Location? = null,
     val command: String? = null,
+    /** Require a real entrance away from the owner. Never run the action as a placement fallback. */
+    val requireEntry: Boolean = false,
     /** Personal, server-owned action; foreign players can never consume this portal. */
     val ownerAction: ((Player) -> Unit)? = null,
 ) {

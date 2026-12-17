@@ -14,8 +14,12 @@ import ru.arc.xserver.playerlist.PlayerManager
 
 interface LandsUiGateway {
     fun lands(player: Player): List<LandsUiLand>
+    fun renameCost(): Double? = null
+    fun spawnChangeCost(): Double? = null
+    fun publicLands(player: Player): List<LandsDirectoryEntry> = emptyList()
+    fun territoryMap(player: Player, context: LandsUiContext): LandsTerritoryMap? = null
     fun land(player: Player, id: String): LandsUiLand?
-    fun onlinePlayers(): List<LandsUiPlayer>
+    fun onlinePlayers(viewer: Player): List<LandsUiPlayer>
     fun playerName(id: java.util.UUID): String?
     fun execute(player: Player, command: String): Boolean
     fun select(player: Player, landId: String): Boolean
@@ -66,8 +70,10 @@ class BukkitLandsUiGateway internal constructor(
     roleEditing: LandsRoleEditing = LandsRoleEditing.DISABLED,
     private val claimBlockSettings: LandsUiSettings = LandsUiConfig.defaults(),
     nativeMenus: LandsNativeMenus? = null,
+    nameDirectory: LandsPlayerNameDirectory? = null,
 ) : LandsUiGateway {
-    private val management = LandsUiManagementService(integration, roleName, roleEditing, nativeMenus)
+    private val playerNames = LandsPlayerNames(integration, nameDirectory)
+    private val management = LandsUiManagementService(integration, roleName, roleEditing, nativeMenus, playerNames)
     private val invitations = LandsUiInvitations(integration)
 
     override fun giveClaimBlock(player: Player): LandsUiClaimBlockResult {
@@ -81,6 +87,18 @@ class BukkitLandsUiGateway internal constructor(
         inventory.setItem(slot, ClaimBlockItem.create(player.uniqueId, claimBlockSettings))
         return LandsUiClaimBlockResult.GIVEN
     }
+
+    // Display base prices only. Lands applies any exemptions and is the only party charging the player.
+    override fun renameCost() = baseCost("land.name.rename.costs_5")
+    override fun spawnChangeCost() = baseCost("land.spawn.creation.cost.change")
+
+    private fun baseCost(path: String): Double? = integration.configuration.mainConfig.run {
+        if (hasValue(path)) getDouble(path).takeIf { it.isFinite() && it >= 0.0 } else null
+    }
+
+    override fun publicLands(player: Player) = landsDirectoryEntries(integration, player)
+
+    override fun territoryMap(player: Player, context: LandsUiContext) = integration.territoryMap(player, context)
 
     override fun lands(player: Player): List<LandsUiLand> {
         val landPlayer = integration.getLandPlayer(player.uniqueId) ?: return emptyList()
@@ -106,18 +124,20 @@ class BukkitLandsUiGateway internal constructor(
 
     override fun land(player: Player, id: String): LandsUiLand? = lands(player).firstOrNull { it.id == id }
 
-    override fun onlinePlayers(): List<LandsUiPlayer> {
+    override fun onlinePlayers(viewer: Player): List<LandsUiPlayer> {
         val players = Bukkit.getOnlinePlayers().associateTo(linkedMapOf()) { player ->
             player.uniqueId to LandsUiPlayer(player.uniqueId, player.name)
         }
         PlayerManager.getPlayerUuids().mapNotNull(PlayerManager::getPlayerData).forEach { player ->
             if (player.uuid !in players) players[player.uuid] = LandsUiPlayer(player.uuid, player.username)
         }
-        return players.values.toList()
+        // Filter after merging so a proxy snapshot cannot reveal a locally hidden player.
+        return players.values.filter { candidate ->
+            Bukkit.getPlayer(candidate.id)?.let(viewer::canSee) != false
+        }
     }
 
-    @Suppress("DEPRECATION")
-    override fun playerName(id: java.util.UUID): String? = Bukkit.getOfflinePlayer(id).name
+    override fun playerName(id: java.util.UUID): String? = playerNames.knownName(id)
 
     override fun execute(player: Player, command: String): Boolean = player.performCommand(command)
 

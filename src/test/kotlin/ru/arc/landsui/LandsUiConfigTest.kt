@@ -26,14 +26,14 @@ class LandsUiConfigTest : StringSpec({
             plain("root-body").contains("Выбрать для расширения") shouldBe true
             plain("root-body").contains("/lands ") shouldBe false
             plain("table-settlements-label") shouldBe "Поселения"
-            plain("table-protected-label") shouldBe "Чанки"
+            plain("table-protected-label") shouldBe "Под защитой"
             plain("root-title") shouldBe "Приваты"
             settings.text("guide-commands-body").contains("«Участники»") shouldBe true
             settings.text("guide-commands-body").contains("/lands ") shouldBe false
             settings.text("guide-body").contains("Выбранное поселение", ignoreCase = true) shouldBe true
             settings.text("guide-body").contains("Открытие карточки сохраняет этот выбор") shouldBe true
-            settings.text("add-body").contains("Страница <page> из <pages>") shouldBe true
-            settings.text("add-body").contains("до <limit> игроков на странице") shouldBe true
+            settings.text("page-value").contains("<page> из <pages>") shouldBe true
+            settings.text("add-body").contains("ник") shouldBe true
             listOf("guide-body", "guide-expand-body", "region-select-land").forEach { key ->
                 withClue(key) {
                     settings.text(key).contains("Выбрать для расширения") shouldBe true
@@ -46,7 +46,7 @@ class LandsUiConfigTest : StringSpec({
                 "territory-label" to "<#9bd48d>Территория ›",
                 "management-settings-label" to "<#f4d87a>Управление ›",
                 "home-claim" to "<#9bd48d>Получить блок привата",
-                "spawn-label" to "<#92bed8>Спавн поселения ›",
+                "spawn-label" to "<#92bed8>ТП на спавн поселения ›",
             ).forEach { (key, label) ->
                 withClue(key) {
                     MiniMessage.miniMessage().deserialize(settings.text(key)).compact() shouldBe

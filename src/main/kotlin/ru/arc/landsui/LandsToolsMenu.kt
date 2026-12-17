@@ -18,9 +18,14 @@ import ru.arc.paper.menu.PaperDialogTextInput
 import java.util.UUID
 
 /** Player entry points in Lands 8.9.6. A translated label can never supply command text. */
-internal class LandsToolsMenu(private val settings: LandsUiSettings, private val gateway: LandsUiGateway) {
+internal class LandsToolsMenu(
+    private val settings: LandsUiSettings,
+    private val gateway: LandsUiGateway,
+    private val directory: LandsDirectoryMenus,
+    private val openSpawnPortal: (Player, (Player) -> LandsUiChangeResult) -> LandsUiChangeResult = LandsUiModule::openSpawnPortal,
+) {
     private enum class Input(val key: String) {
-        PLAYER("player"), NAME("name"), NATION("nation-name"), TARGET("target")
+        PLAYER("player"), NAME("name"), TARGET("target")
     }
 
     private enum class Page(val selected: Boolean = false) {
@@ -72,17 +77,13 @@ internal class LandsToolsMenu(private val settings: LandsUiSettings, private val
         RENTAL(Page.MARKET, "rental info"),
         CANCEL(Page.MARKET, "rental cancel", confirm = true, local = true),
 
-        NATION(Page.DIPLOMACY, "nation menu"),
         WAR(Page.DIPLOMACY, "war menu"),
-        JOIN(Page.DIPLOMACY, "nation accept", input = Input.NATION, confirm = true),
-        DECLINE(Page.DIPLOMACY, "nation decline", input = Input.NATION, confirm = true),
         WAR_INFO(Page.DIPLOMACY, "war info"),
         FLAG(Page.DIPLOMACY, "war info captureflag"),
         WAR_SPAWN(Page.DIPLOMACY, "war spawn", confirm = true),
         KOTH(Page.DIPLOMACY, "war koth set", confirm = true, local = true),
         DECLARE(Page.DIPLOMACY, "war declare", input = Input.TARGET, confirm = true),
-        INDEPENDENCE(Page.DIPLOMACY, "war independence", confirm = true),
-        LEAVE(Page.DIPLOMACY, "nation leave", confirm = true);
+        INDEPENDENCE(Page.DIPLOMACY, "war independence", confirm = true);
 
         val id get() = name.lowercase()
         fun allowed(player: Player, land: LandsUiLand?) =
@@ -94,13 +95,9 @@ internal class LandsToolsMenu(private val settings: LandsUiSettings, private val
             if (this == RENTAL) return place?.areaId != null
             if (!selected) return true
             if (land == null || rights == null) return false
-            val owner = land.ownerId == player.uniqueId
             return when (this) {
                 TRUST -> rights.canInvite
                 BAN, UNBAN -> rights.canBan
-                NATION -> rights.nationId != null
-                JOIN, DECLINE -> owner && rights.nationId == null
-                LEAVE -> owner && rights.nationId != null
                 WAR, WAR_INFO, FLAG, WAR_SPAWN -> rights.warId != null
                 KOTH -> rights.warId != null && rights.canManageWar
                 DECLARE, INDEPENDENCE -> rights.canManageWar && rights.warId == null
@@ -137,7 +134,11 @@ internal class LandsToolsMenu(private val settings: LandsUiSettings, private val
                 val request = if (action.selected) Request(action, land, rights) else Request(action)
                 add(button(action.id, text("tools-${action.id}")) {
                     if (!fresh(player, request)) return@button stale(player)
-                    if (action.input != null) form(player, request) else review(player, request)
+                    when {
+                        action == Action.DIRECTORY -> directory.open(player, top = false)
+                        action.input != null -> form(player, request)
+                        else -> review(player, request)
+                    }
                 })
             }
             if (page == Page.TITLE) {
@@ -174,7 +175,7 @@ internal class LandsToolsMenu(private val settings: LandsUiSettings, private val
             if (!fresh(player, request)) return@button stale(player)
             val value = click.text(ARG).orEmpty().trim()
             val valid = if (input == Input.PLAYER) runCatching { LandsUiCommands.member(value) }.isSuccess
-                else NAME.matches(value) && TOKEN.matches(CMDTarget.parseCMDName(value))
+                else validName(value)
             if (!valid) return@button form(player, request, "tools-invalid")
             val days = if (action == Action.TRUST) click.text(DAYS)?.toIntOrNull()?.takeIf { it in 1..30 }
                 ?: return@button form(player, request, "tools-bad-days") else null
@@ -195,7 +196,6 @@ internal class LandsToolsMenu(private val settings: LandsUiSettings, private val
             if (place != null) add(text("tools-place", "world" to place.worldName,
                 "x" to place.x.toString(), "y" to place.y.toString(), "z" to place.z.toString()))
             if (action == Action.CANCEL) add(text("tools-contract", "area" to place?.areaName.orEmpty()))
-            if (action == Action.LEAVE) add(text("tools-argument", "value" to request.rights?.nationName.orEmpty()))
             if (action == Action.CONFIRMTP) add(text("tools-confirmtp-hint"))
         }
         val confirm = button("confirm", text("tools-${action.id}")) {
@@ -225,10 +225,23 @@ internal class LandsToolsMenu(private val settings: LandsUiSettings, private val
         return !action.selected || stillSelected(player, request.land)
     }
 
+    private fun validName(value: String) = NAME.matches(value) && TOKEN.matches(CMDTarget.parseCMDName(value))
+
     private fun run(player: Player, request: Request) {
         if (!fresh(player, request)) return stale(player)
         ArcMenus.closeDialog(player)
-        if (!gateway.execute(player, request.command())) player.sendMessage(text("action-failed"))
+        val sent = if (request.action == Action.DESTINATION) {
+            openSpawnPortal(player) { owner ->
+                // Lands resolves foreign spawns by name without changing the player's edit land.
+                when {
+                    !fresh(owner, request) -> LandsUiChangeResult.DENIED
+                    !validName(request.argument.orEmpty()) -> LandsUiChangeResult.INVALID
+                    gateway.execute(owner, request.command()) -> LandsUiChangeResult.DISPATCHED
+                    else -> LandsUiChangeResult.REJECTED
+                }
+            } == LandsUiChangeResult.DISPATCHED
+        } else gateway.execute(player, request.command())
+        if (!sent) player.sendMessage(text("action-failed"))
     }
 
     private fun stale(player: Player) {
