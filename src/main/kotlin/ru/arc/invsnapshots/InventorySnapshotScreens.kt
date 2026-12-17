@@ -118,7 +118,7 @@ internal object InventorySnapshotScreens {
                 if (snapshot.exactSlotOrder) SnapshotText.get("slot", "<gray>Исходный слот: <white><slot>", "slot" to slotLabel(slot))
                 else SnapshotText.get("legacy-slot", "<gray>Исходная позиция неизвестна"),
                 Component.empty().decoration(TextDecoration.ITALIC, false),
-                if (canCopy) SnapshotText.get("copy-hint", "<green>[▶] ЛКМ <gray>— скопировать стак себе")
+                if (canCopy) ru.arc.ui.ControlIcons.render(SnapshotText.get("copy-hint", "<green>[▶] ЛКМ <gray>— скопировать стак себе"))
                 else SnapshotText.get("view-only", "<gray>Только просмотр"),
             ))
         }

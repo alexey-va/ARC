@@ -16,6 +16,7 @@ internal data class WorkshopPose(
     val assembly: AssemblyPlan? = null,
     val fitted: Int = 0,
     val slide: Float = 0f,
+    val gauge: JointGauge? = null,
 )
 
 /** Centers in LoomDisplayModel space. The bottom pegs sit just in front of the opaque IA anchor. */
@@ -42,7 +43,7 @@ internal class WorkshopMotion(
 ) {
     private val assembly = if (type == LoomType.ASSEMBLY) AssemblyPlan(assemblyId) else null
 
-    enum class Sound { THREAD, SHUTTLE, BEAT, PEDAL, PUNCH, TURN, CLAMP, PLANE, PRESS }
+    enum class Sound { THREAD, SHUTTLE, BEAT, PEDAL, PUNCH, TURN, CLAMP, SLIP, PLANE, PRESS }
     private class Stroke(
         val part: WorkshopTarget, val hint: String, val sound: Sound, val ticks: Int,
         val render: (Float) -> WorkshopPose,
@@ -128,10 +129,15 @@ internal class WorkshopMotion(
                             if (t == 1f) WorkshopPose(assembly = plan, fitted = i + 1)
                             else WorkshopPose(assembly = plan, fitted = i, slide = t)
                         })
+                        val fitted = i + 1
+                        val final = fitted == plan.steps.size
+                        if (final || (plan.steps.size >= 4 && fitted == plan.steps.size / 2)) {
+                            add(Stroke(AssemblyBench.lock, "Метка в скобках → нажми зажим справа", Sound.CLAMP, 12) { t ->
+                                WorkshopPose(assembly = plan, fitted = fitted, clamp = if (final) t else pulse(t),
+                                    progress = if (final && t == 1f) 1 else 0)
+                            })
+                        }
                     }
-                    add(Stroke(AssemblyBench.lock, "Затяни зажим справа", Sound.CLAMP, 12) { t ->
-                        WorkshopPose(assembly = plan, fitted = plan.steps.size, clamp = t, progress = if (t == 1f) 1 else 0)
-                    })
                 }
                 LoomType.PRESS -> for (i in 0 until 8) {
                     val down = i < 4
@@ -153,13 +159,21 @@ internal class WorkshopMotion(
     private var lastAction = started
     private var movingSince: Int? = null
     private var planing = false
+    private var gaugeSince = started
+    private var lastAligned: Int? = null
+    private var contact: WorkshopTarget? = null
     private val stroke get() = strokes.getOrNull(index)
     var pose = WorkshopPose(assembly = assembly)
         private set
     val finished get() = index == strokes.size
-    val target get() = if (movingSince != null || planing) null else stroke?.part?.copy(step = serial)
+    val target: WorkshopTarget? get() {
+        if (movingSince != null || planing || pose.gauge?.slipped == true) return null
+        contact?.takeIf { it.step == serial }?.let { return it }
+        return stroke?.part?.frontContact(type, pose)?.copy(step = serial)?.also { contact = it }
+    }
     val hint get() = when {
         finished -> "Готово"
+        pose.gauge?.slipped == true -> "Мимо · повтори зажим, детали на месте"
         planing -> "Веди прицел вправо вдоль доски"
         movingSince != null -> ""
         else -> stroke!!.hint
@@ -173,6 +187,15 @@ internal class WorkshopMotion(
         if (expired(now) || part != target) return null
         lastAction = now
         serial++
+        if (pose.gauge != null) {
+            // Acknowledge the last frame actually shown, allowing for one interpolated move and network delay.
+            val aligned = lastAligned
+            lastAligned = null
+            if (aligned == null || now - aligned !in 0..4) {
+                pose = pose.copy(gauge = pose.gauge?.copy(slipped = true))
+                return Sound.SLIP
+            }
+        }
         if (current.sound == Sound.PLANE) planing = true else movingSince = now
         return current.sound
     }
@@ -193,6 +216,13 @@ internal class WorkshopMotion(
         }
         val start = movingSince
         if (start == null) {
+            if (pose.gauge != null) {
+                if (pose.gauge?.slipped == true) {
+                    if (now - lastAction < JointGauge.RETRY_TICKS) return
+                    gaugeSince = now
+                }
+                updateGauge(now)
+            }
             // The treadle springs back if the shuttle is not released while the shed is open.
             if (type == LoomType.BROAD && current.sound == Sound.SHUTTLE && now - lastAction >= 100) {
                 index--
@@ -206,7 +236,17 @@ internal class WorkshopMotion(
         if (t == 1f) {
             movingSince = null
             index++
+            if (assembly != null && stroke?.sound == Sound.CLAMP) {
+                gaugeSince = now
+                updateGauge(now)
+            }
         }
+    }
+
+    private fun updateGauge(now: Int) {
+        val gauge = JointGauge.sample(now - gaugeSince, pose.fitted, checkNotNull(assembly).steps.size)
+        if (gauge.aligned) lastAligned = now
+        pose = pose.copy(gauge = gauge)
     }
 
     companion object {

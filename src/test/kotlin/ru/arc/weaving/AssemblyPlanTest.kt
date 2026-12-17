@@ -21,14 +21,21 @@ class AssemblyPlanTest : FunSpec({
             val stages = checkNotNull(game.pose.assembly).steps
             var tick = 0
             fun pose() = model.moving(DyeColor.CYAN, game.pose).associateBy { it.key }
+            var serial = 0
             for ((i, stage) in stages.withIndex()) {
+                if (game.pose.gauge != null) {
+                    tick = game.tighten(tick)
+                    serial++
+                    game.finished shouldBe false
+                    game.pose.progress shouldBe 0
+                    game.pose.fitted shouldBe i
+                }
                 val piece = stage.pieces.first()
                 val start = pose().getValue(piece.key)
                 val point = checkNotNull(game.target)
-                point.step shouldBe i
-                point.x shouldBe start.x.toDouble()
-                point.y shouldBe start.y.toDouble()
-                point.z shouldBe (start.z + start.depth / 2).toDouble()
+                point.step shouldBe serial++
+                point.copy(step = 0) shouldBe stage.target.frontContact(game.type, game.pose)
+                (point.z > start.z + start.depth / 2) shouldBe true
                 game.touch(point, tick) shouldBe WorkshopMotion.Sound.PUNCH
                 game.touch(point, tick) shouldBe null
                 game.tick(tick + 4)
@@ -44,10 +51,7 @@ class AssemblyPlanTest : FunSpec({
                 game.pose.progress shouldBe 0
             }
             game.finished shouldBe false
-            val lock = checkNotNull(game.target)
-            lock.copy(step = 0) shouldBe AssemblyBench.lock
-            game.touch(lock, tick) shouldBe WorkshopMotion.Sound.CLAMP
-            game.tick(tick + 12)
+            game.tighten(tick)
             game.pose.progress shouldBe 1
             game.finished shouldBe true
             val pieces = model.frame + model.moving(DyeColor.CYAN, game.pose)

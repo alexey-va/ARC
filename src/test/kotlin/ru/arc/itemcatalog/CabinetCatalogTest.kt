@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.Material
@@ -90,12 +91,27 @@ class CabinetCatalogTest : StringSpec({
                 val index = ids.indexOf(Cabinet.THRONE.id)
                 category()
                 val pages = ids.chunked(45)
+                val purposes = mutableSetOf<String>()
                 pages.map { it.size } shouldBe listOf(45, 4)
                 for ((page, items) in pages.withIndex()) {
                     if (page > 0) click(50)
                     items.indices.map { plain.serialize(slot(it).itemMeta.displayName()!!) } shouldBe
                         items.map { Cabinet.byId(it)!!.title }
+                    for (i in items.indices) {
+                        val design = Cabinet.byId(items[i])!!
+                        val preview = slot(i)
+                        Cabinet.from(preview) shouldBe design
+                        val lines = preview.itemMeta.lore()!!
+                        val lore = lines.map(plain::serialize)
+                        purposes.add(lore[1]) shouldBe true
+                        lore[1].isNotBlank() shouldBe true
+                        lore shouldBe listOf("", lore[1], "Мебельное дело · с ур. ${design.level}", "", "ЛКМ — открыть чертёж")
+                        (lines + preview.itemMeta.displayName()!!).all {
+                            it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE
+                        } shouldBe true
+                    }
                 }
+                purposes.size shouldBe Cabinet.entries.size
                 click(48)
                 click(index)
                 slot(throneSlot()).itemMeta.hasEnchantmentGlintOverride() shouldBe true
@@ -110,9 +126,17 @@ class CabinetCatalogTest : StringSpec({
                 for ((page, items) in pages.withIndex()) {
                     if (page > 0) click(50)
                     for (i in items.indices) {
+                        val preview = slot(i).itemMeta.lore()!!.map(plain::serialize)
+                        preview.last() shouldBe "ЛКМ — получить предмет"
+                        if (items[i] == Cabinet.POTTERY.id) preview[1] shouldBe "Для лепки глиняных ваз."
                         click(i)
                         val granted = player.inventory.storageContents.filterNotNull().single()
                         granted shouldBe Cabinet.byId(items[i])!!.item()
+                        if (items[i] == Cabinet.POTTERY.id) {
+                            val instructions = granted.itemMeta.lore()!!.map(plain::serialize)
+                            instructions.any { "ПКМ" in it && "обжиг" in it } shouldBe true
+                            instructions.any { "Личный ящик" in it } shouldBe true
+                        }
                         player.inventory.clear()
                     }
                 }
@@ -148,15 +172,16 @@ class CabinetCatalogTest : StringSpec({
                     error("Missing throne in paged furniture book")
                 }
                 val throne = findThrone()
-                slot(throne).itemMeta.lore()!!.map(plain::serialize).contains("ПКМ · Получить сразу") shouldBe false
+                slot(throne).itemMeta.lore()!!.map(plain::serialize).contains("ПКМ — получить сразу") shouldBe false
                 click(throne, ClickType.RIGHT)
                 player.inventory.isEmpty shouldBe true
                 snapshot = plan()
                 bench()
                 findThrone() shouldBe throne
                 val lore = slot(throne).itemMeta.lore()!!.map(plain::serialize)
-                lore.contains("ПКМ · Получить сразу") shouldBe true
-                lore.none { " × " in it || "нужен ур." in it } shouldBe true
+                lore.contains("ПКМ — получить сразу") shouldBe true
+                lore.contains("В выживании · с ур. 10") shouldBe true
+                lore.none { it.startsWith("• ") || "нужен ур." in it } shouldBe true
                 player.gameMode = GameMode.SURVIVAL
                 click(throne, ClickType.RIGHT)
                 player.inventory.isEmpty shouldBe true

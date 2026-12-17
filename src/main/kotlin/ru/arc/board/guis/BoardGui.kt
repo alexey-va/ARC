@@ -3,6 +3,7 @@ package ru.arc.board.guis
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage
 import org.bukkit.entity.Player
+import ru.arc.ui.ControlIcons
 import ru.arc.ARC
 import ru.arc.board.BoardEntryData
 import ru.arc.board.BoardItem
@@ -111,8 +112,8 @@ object BoardGuiFactory {
     private fun buildItemStack(boardItem: BoardItem, player: Player) = boardItem.stack.clone().also { result ->
         val meta = result.itemMeta
         val lore = meta.lore()?.toMutableList() ?: mutableListOf()
-        if (boardItem.entry.canEdit(player)) lore += BoardConfig.editBottom.map { strip(MiniMessage.miniMessage().deserialize(it)) }
-        if (boardItem.entry.canRate(player)) lore += BoardConfig.rateBottom.map { strip(MiniMessage.miniMessage().deserialize(it)) }
+        if (boardItem.entry.canEdit(player)) lore += BoardConfig.editBottom.map { ControlIcons.render(strip(MiniMessage.miniMessage().deserialize(it)) ?: Component.empty()) }
+        if (boardItem.entry.canRate(player)) lore += BoardConfig.rateBottom.map { ControlIcons.render(strip(MiniMessage.miniMessage().deserialize(it)) ?: Component.empty()) }
         meta.lore(lore)
         result.itemMeta = meta
     }

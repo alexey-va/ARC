@@ -68,7 +68,7 @@ internal object FurnitureForumDialogs {
 
     private fun inspect(preview: () -> Unit) =
         button("preview", "Осмотреть в 3D", violet, leave = true,
-            hint = text("Мебель увидишь только ты. Shift — вернуться к отзывам.")) { preview() }
+            hint = ru.arc.ui.ControlIcons.render(text("Мебель увидишь только ты. Shift — вернуться к отзывам."))) { preview() }
 
     private fun book(back: () -> Unit) =
         button("book", "К книге", leave = true, hint = text("Вернуться на ту же страницу")) { back() }

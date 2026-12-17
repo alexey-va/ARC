@@ -230,23 +230,33 @@ class ItemsCatalogGuiController(
             }
         val meta = stack.itemMeta
         val name = meta?.displayName() ?: meta?.takeIf { it.hasItemName() }?.itemName() ?: Component.text(namespacedId)
-        val original = meta?.lore().orEmpty().take(MAX_ORIGINAL_LORE_LINES).map(::nonItalic)
-        val action = when (click) {
-            CatalogItemClick.Give -> "Нажмите — получить 1 предмет"
-            CatalogItemClick.Recipe -> "Нажмите — открыть рецепт"
-            is CatalogItemClick.Action -> "Нажмите — ${click.value.hint}"
-            CatalogItemClick.Unavailable -> "Нет рецепта или действия"
+        val cabinet = Cabinet.byId(namespacedId)
+        val preview = if (cabinet != null) {
+            stack.editMeta {
+                it.displayName(nonItalic(name))
+                it.lore(FurnitureCardLore.catalog(cabinet, player.gameMode == GameMode.CREATIVE, click))
+            }
+            stack
+        } else {
+            val original = meta?.lore().orEmpty().take(MAX_ORIGINAL_LORE_LINES).map(::nonItalic)
+            val action = when (click) {
+                CatalogItemClick.Give -> "Нажмите — получить 1 предмет"
+                CatalogItemClick.Recipe -> "Нажмите — открыть рецепт"
+                is CatalogItemClick.Action -> "Нажмите — ${click.value.hint}"
+                CatalogItemClick.Unavailable -> "Нет рецепта или действия"
+            }
+            val rendered = ArcMenus.item(
+                "catalog-preview",
+                PaperMenuItemRenderContext(
+                    values = mapOf("name" to name, "id" to Component.text(namespacedId), "action" to Component.text(action)),
+                    repeats = mapOf("original" to original.map { mapOf("line" to it) }),
+                ),
+            )
+            applyPresentation(stack, rendered)
         }
-        val rendered = ArcMenus.item(
-            "catalog-preview",
-            PaperMenuItemRenderContext(
-                values = mapOf("name" to name, "id" to Component.text(namespacedId), "action" to Component.text(action)),
-                repeats = mapOf("original" to original.map { mapOf("line" to it) }),
-            ),
-        )
-        val clicks = if (click == CatalogItemClick.Give && Cabinet.byId(namespacedId) != null)
+        val clicks = if (click == CatalogItemClick.Give && cabinet != null)
             setOf(ClickType.LEFT, ClickType.RIGHT) else ArcMenus.STANDARD_CLICKS
-        return ArcMenus.entry(applyPresentation(stack, rendered), acceptedClicks = clicks) {
+        return ArcMenus.entry(preview, acceptedClicks = clicks) {
             if (click == CatalogItemClick.Recipe && inBook && active.get()) {
                 FurnitureRecipeBook(settings, service::currentSnapshot, service.gateway::itemStack, back, ItemsCatalogModule.furnitureForum)
                     .openRecipe(player, namespacedId)

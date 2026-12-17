@@ -12,11 +12,14 @@ import org.bukkit.block.BlockFace
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Orientable
 import org.bukkit.entity.Display
+import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.chestpreview.ChestPreviewIconGeometry
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.scene.PacketDisplayScene
@@ -29,7 +32,7 @@ import ru.arc.paper.scene.SceneTextStyle
 import java.util.UUID
 import java.util.logging.Level
 import java.util.logging.Logger
-import kotlin.math.PI
+import kotlin.math.atan2
 
 internal val workshopGold = Color.fromRGB(0xFFDC79)
 
@@ -41,8 +44,10 @@ internal class LoomDisplay(
     constructor(plugin: Plugin, work: BudgetedTaskQueue) : this(PaperPacketDisplays(plugin, "home-looms", work), plugin.logger)
 
     private val machines = mutableMapOf<Block, Machine>()
-    private val models = LoomType.entries.associateWith(::LoomDisplayModel)
     private val blocks = mutableMapOf<Material, BlockData>()
+    private val pickupModels = mutableMapOf<Cabinet, List<Pair<LoomDisplayPart, Transformation>>>()
+    private val cueStyle = SceneDisplayStyle(billboard = Display.Billboard.FIXED, viewRange = 10f / 64f,
+        brightness = Display.Brightness(15, 15), glowing = true, glowColor = workshopGold)
     private var closed = false
     private var controls: WorkshopControls? = null
 
@@ -82,7 +87,7 @@ internal class LoomDisplay(
         val current = machines[base]
         if (closed || (current?.facing == facing && current.model.type == type)) return
         remove(base)
-        val machine = Machine(base.location.add(.5, 0.0, .5), facing, models.getValue(type))
+        val machine = Machine(base.location.add(.5, 0.0, .5), facing, workshopModels.getValue(type))
         machines[base] = machine
         try {
             // Fixed joinery never participates in the game's two-tick motion updates.
@@ -103,17 +108,49 @@ internal class LoomDisplay(
         val machine = machines[base] ?: return
         val point = game.target ?: return clearFocus(base)
         controls?.show(base, owner, machine.facing, point)
-        // A camera-facing diamond stays centered even when looking down on a pedal or a peg.
-        // Its outline remains visible when the working part itself surrounds the hit point.
         val center = point.center(base, machine.facing)
-        val size = minOf(.18f, point.size.toFloat() * .5f)
-        val mark = LoomDisplayPart("contact", Material.GOLD_BLOCK, 0f, 0f, 0f, size, size, .032f,
-            roll = (PI / 4).toFloat())
+        val mark = point.marker()
         val data = blocks.getOrPut(mark.material) { mark.material.createBlockData() }
-        val part = ScenePart.Block(mark.key, ScenePose(center, mark.transform(BlockFace.SOUTH)),
-            SceneDisplayStyle(billboard = Display.Billboard.CENTER, viewRange = 10f / 64f,
-                brightness = Display.Brightness(15, 15), glowing = true, glowColor = workshopGold), data)
+        val part = ScenePart.Block(mark.key, ScenePose(center, mark.transform(machine.facing)), cueStyle, data)
         machine.cue.apply(SceneFrame(listOf(part), SceneAudience.Private(owner)))
+    }
+
+    /** The result replaces the marker. Its pose and click box stay fixed to the bench, even on a retry. */
+    fun pickup(base: Block, owner: UUID, point: WorkshopTarget, item: ItemStack, id: String? = null) {
+        val machine = machines[base] ?: return
+        val center = point.center(base, machine.facing)
+        val facing = Quaternionf().rotationY(atan2(machine.facing.modX.toFloat(), machine.facing.modZ.toFloat()))
+        val size = point.size.toFloat()
+        val design = Cabinet.from(item)
+        val parts = if (design == null) {
+            // IA authors fit the furniture in GUI. Their FIXED pose is for mounting it on the floor.
+            val pose = pickupIconPose(id, size, facing)
+            listOf(ScenePart.Item("pickup", ScenePose(center, pose), cueStyle, item, ItemDisplay.ItemDisplayTransform.GUI))
+        } else {
+            // A cabinet's inventory item is a barrel. Show the real finished joinery instead.
+            pickupModels.getOrPut(design) { furniturePreviewModel(design) }.map { (part, local) ->
+                val pose = Transformation(facing.transform(Vector3f(local.translation)).mul(size),
+                    Quaternionf(facing).mul(local.leftRotation), Vector3f(local.scale).mul(size), Quaternionf())
+                val data = blocks.getOrPut(part.material) { part.material.createBlockData() }
+                ScenePart.Block("pickup/${part.key}", ScenePose(center, pose), cueStyle, data)
+            }
+        }
+        controls?.show(base, owner, machine.facing, point)
+        machine.cue.apply(SceneFrame(parts, SceneAudience.Private(owner)))
+    }
+
+    /** Fit the pack's authored GUI poses inside the click cube, including their off-centre pivots. */
+    private fun pickupIconPose(id: String?, size: Float, facing: Quaternionf): Transformation {
+        val (scale, lift) = when {
+            id == "royal:royal_carpet_2" -> .66f to 0f
+            id == "furnituresplus:greenpaintb" -> .73f to 0f
+            id == "furnituresplus:radio" -> 1.15f to .29f
+            id?.endsWith("_hanginglamp") == true -> 1f to .18f
+            id?.endsWith("_chair") == true -> .83f to 0f
+            else -> .79f to 0f
+        }
+        return Transformation(Vector3f(0f, size * lift, 0f), facing, Vector3f(size * scale),
+            ChestPreviewIconGeometry.guiFacingRotation(blockIcon = false))
     }
 
     fun clearFocus(base: Block) {

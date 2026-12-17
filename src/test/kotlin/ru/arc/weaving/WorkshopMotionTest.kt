@@ -8,13 +8,14 @@ class WorkshopMotionTest : FunSpec({
     test("all physical sequences require distinct operations, ignore replays and finish once across tick wrap") {
         val actions = mapOf(
             LoomType.TABLE to 7, LoomType.HOME to 10, LoomType.BROAD to 8, LoomType.JACQUARD to 10,
-            LoomType.CARPENTER to 5, LoomType.PRESS to 8, LoomType.ASSEMBLY to 5,
+            LoomType.CARPENTER to 5, LoomType.PRESS to 8, LoomType.ASSEMBLY to 6,
         )
         for (type in LoomType.entries) {
             var now = Int.MAX_VALUE - 30
             val game = WorkshopMotion(type, now, Random(41))
             val parts = mutableSetOf<Triple<Double, Double, Double>>()
             repeat(actions.getValue(type)) {
+                if (game.pose.gauge != null) now = game.waitForMark(now)
                 val point = checkNotNull(game.target) { "$type has no contact after $it operations" }
                 game.count shouldBe "${it + 1}/${actions.getValue(type)}"
                 parts.add(Triple(point.x, point.y, point.z))
@@ -68,7 +69,7 @@ class WorkshopMotionTest : FunSpec({
                 var punched = 0
                 repeat(if (row == 1) 3 else 2) {
                     val point = game.target!!
-                    val bit = (0..3).single { WorkshopParts.card(it) == point.copy(step = 0) }
+                    val bit = (0..3).single { WorkshopParts.card(it).frontContact(game.type, game.pose) == point.copy(step = 0) }
                     punched = punched or (1 shl bit)
                     game.touch(point, tick) shouldBe WorkshopMotion.Sound.PUNCH
                     tick += 6

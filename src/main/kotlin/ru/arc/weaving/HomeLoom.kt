@@ -57,9 +57,11 @@ internal class HomeLoom(
         val type get() = game.type
         var shown: WorkshopPose? = null
         var marked: WorkshopTarget? = null
-        val glint = WorkshopGlint()
+        val glint = WorkshopGlint(workbench = true)
         var guidePoint: Location? = null
         var paid = false
+        var offer: ItemStack? = null
+        var lastRefusal: Int? = null
     }
 
     private var active = false
@@ -208,7 +210,9 @@ internal class HomeLoom(
             if (sessions.values.any { it.owner == id }) return player.hint("Заверши работу за другим станком")
             return browse(player, base, type)
         }
-        if (sessions[base] === session && session.game.hint.isNotEmpty()) player.progress(base, session.game)
+        if (sessions[base] !== session) return
+        if (session.offer != null) player.pickupHint(base)
+        else if (session.game.hint.isNotEmpty()) player.progress(base, session.game)
     }
 
     private fun usable(player: Player, base: Block, type: LoomType): Boolean {
@@ -294,6 +298,11 @@ internal class HomeLoom(
             return player.hint("Работа отменена. Материалы сохранены")
         }
         if (sessions[base] !== session) return
+        if (point == AssemblyBench.pickup) {
+            if (session.offer == null || !session.game.finished || session.game.expired(plugin.server.currentTick)) return
+            complete(player, base, session)
+            return
+        }
         val sound = when (session.game.touch(point, plugin.server.currentTick) ?: return) {
             WorkshopMotion.Sound.THREAD -> Sound.UI_LOOM_SELECT_PATTERN
             WorkshopMotion.Sound.SHUTTLE -> Sound.BLOCK_BAMBOO_WOOD_STEP
@@ -301,6 +310,7 @@ internal class HomeLoom(
             WorkshopMotion.Sound.PEDAL -> Sound.BLOCK_WOODEN_PRESSURE_PLATE_CLICK_ON
             WorkshopMotion.Sound.PUNCH -> Sound.BLOCK_TRIPWIRE_CLICK_ON
             WorkshopMotion.Sound.TURN -> Sound.BLOCK_GRINDSTONE_USE
+            WorkshopMotion.Sound.SLIP -> Sound.BLOCK_NOTE_BLOCK_BASS
             WorkshopMotion.Sound.CLAMP -> Sound.BLOCK_WOODEN_TRAPDOOR_CLOSE
             WorkshopMotion.Sound.PLANE -> Sound.ITEM_AXE_STRIP
             WorkshopMotion.Sound.PRESS -> if (session.game.pose.progress == 0) Sound.BLOCK_PISTON_EXTEND else Sound.BLOCK_PISTON_CONTRACT
@@ -330,7 +340,17 @@ internal class HomeLoom(
         val storage = if (sameMode && usable(player, base, session.type)) plan(player, pattern, result, session.skill) else null
         if (sessions[base] !== session) return false
         if (storage == null) {
-            stop(base)
+            val offer = session.offer
+            if (offer == null || !sameMode || result == null || FurnitureSkills.read(player) != session.skill ||
+                !pattern.allowed(player) || recipes()[pattern.id] != pattern.unit || !usable(player, base, session.type)
+            ) stop(base)
+            else {
+                // The old physical click has been consumed. Re-arm only this player's offer after a full bag
+                // or missing material. No input, XP or output has been committed yet.
+                display.clearFocus(base)
+                session.lastRefusal = plugin.server.currentTick
+                display.pickup(base, session.owner, AssemblyBench.pickup, offer, session.pattern.id)
+            }
             return false
         }
         val skill = session.skill
@@ -342,31 +362,27 @@ internal class HomeLoom(
             return false
         }
         session.paid = true
-        val label = when (pattern) {
-            is LoomPattern -> Component.text(pattern.product.label)
-            is AssemblyPattern -> checkNotNull(result).label()
-        }
         val xp = after.xp - skill.xp
-        val progress = if (xp > 0) "  ·  +$xp опыта" else ""
-        player.sendActionBar(Component.text("Готово  ·  ", NamedTextColor.GREEN)
-            .append(label).append(Component.text(" × ${pattern.quantity(skill)}"))
-            .append(Component.text(progress, NamedTextColor.GOLD)))
-        if (after.level != skill.level) levelUp(player, after)
-        player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
-        return true
-    }
-
-    private fun levelUp(player: Player, skill: FurnitureSkill) {
-        val unlocked = recipes().filter { (id, unit) ->
-            unit.machine == ASSEMBLY_ID && FurnitureSkill.requiredLevel(id) == skill.level &&
-                unit.allowed(player)
+        if (pattern is LoomPattern) {
+            val progress = if (xp > 0) "  ·  +$xp опыта" else ""
+            player.sendActionBar(Component.text("Готово  ·  ", NamedTextColor.GREEN)
+                .append(Component.text("${pattern.product.label} × ${pattern.quantity(skill)}"))
+                .append(Component.text(progress, NamedTextColor.GOLD)))
+            player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, 0.9f, 1.15f)
+        } else {
+            // Clear the pickup prompt. Successful furniture collection never adds a chat line.
+            player.sendActionBar(if (xp > 0) Component.text("Мебельное дело  ·  +$xp опыта", NamedTextColor.GOLD)
+                else Component.empty())
+            player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, .8f, 1.27f)
         }
-        player.sendMessage(Component.text("Мебельное дело  ·  Уровень ${skill.level}", NamedTextColor.GOLD)
-            .append(Component.text("  ·  +${skill.bonusPercent}% к выходу материалов", NamedTextColor.GREEN)))
-        val first = unlocked.keys.firstNotNullOfOrNull(::registered) ?: return
-        val more = if (unlocked.size > 1) " и ещё ${unlocked.size - 1}" else ""
-        player.sendMessage(Component.text("Новые чертежи  ·  ", NamedTextColor.YELLOW)
-            .append(first.label()).append(Component.text(more, NamedTextColor.GRAY)))
+        if (after.level > skill.level) {
+            val unlocked = recipes().filter { (id, unit) ->
+                unit.machine == ASSEMBLY_ID && FurnitureSkill.requiredLevel(id) in (skill.level + 1)..after.level &&
+                    unit.allowed(player)
+            }.keys.mapNotNull { registered(it)?.label() }
+            FurnitureLevelUp.show(player, base.location.toCenterLocation(), after, unlocked, tasks)
+        }
+        return true
     }
 
     private fun plan(
@@ -386,7 +402,7 @@ internal class HomeLoom(
             return null
         }
         val storage = player.inventory.storageContents
-        when (val exchange = pattern.exchange(storage, item, creative, skill)) {
+        when (val exchange = pattern.exchange(storage, item, creative, skill, player.inventory.heldItemSlot)) {
             is LoomPattern.Exchange.Ready -> return exchange.storage
             LoomPattern.Exchange.Missing -> {
                 var message: Component = Component.text("Не хватает", NamedTextColor.GOLD)
@@ -416,20 +432,58 @@ internal class HomeLoom(
                 player.hint("Время вышло. Материалы сохранены")
                 continue
             }
+            if (session.offer != null) {
+                if (now % 20 < 2 && session.lastRefusal?.let { now - it < 40 } != true) player.pickupHint(base)
+                continue
+            }
             val x = if (game.followPlane) aimOnBoard(player, base) else null
             game.tick(now, x)
             render(player, base, session, forceHint = now % 20 < 2)
             if (!game.finished) continue
-            try {
-                if (finish(player, base, session)) {
-                    tasks.runLater(16) { if (sessions[base] === session) stop(base) }
-                }
-            } catch (failure: Exception) {
-                if (sessions[base] === session) stop(base)
-                plugin.logger.log(java.util.logging.Level.WARNING, "Could not finish workshop order ${session.pattern.id}", failure)
-                if (!session.paid) player.hint("Не удалось завершить работу. Открой станок ещё раз")
-            }
+            if (session.pattern is AssemblyPattern) offer(player, base, session)
+            else complete(player, base, session)
         }
+    }
+
+    /** A private projection, never a dropped item. Losing the scene before pickup costs nothing. */
+    private fun offer(player: Player, base: Block, session: Session) {
+        try {
+            val sample = output(session.pattern)
+            if (sample == null) {
+                stop(base)
+                return player.hint("Изделие пока недоступно")
+            }
+            session.offer = sample
+            display.update(base, null, WorkshopPose())
+            display.pickup(base, session.owner, AssemblyBench.pickup, sample, session.pattern.id)
+            player.pickupHint(base)
+            player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, .55f, 1.05f)
+        } catch (failure: Exception) {
+            failed(player, base, session, failure)
+        }
+    }
+
+    private fun Player.pickupHint(base: Block) {
+        val facing = display.facing(base) ?: return
+        val message = if (AssemblyBench.pickup.outOfReach(this, base, facing)) "Подойди ближе к изделию"
+            else "ЛКМ или ПКМ по изделию · забрать в руку"
+        sendActionBar(ru.arc.ui.ControlIcons.render(Component.text(message, NamedTextColor.GOLD)))
+    }
+
+    private fun complete(player: Player, base: Block, session: Session) {
+        try {
+            if (!finish(player, base, session)) return
+            if (session.offer != null) stop(base)
+            else tasks.runLater(16) { if (sessions[base] === session) stop(base) }
+        } catch (failure: Exception) {
+            failed(player, base, session, failure)
+        }
+    }
+
+    private fun failed(player: Player, base: Block, session: Session, failure: Exception) {
+        if (sessions[base] === session) stop(base)
+        plugin.logger.log(java.util.logging.Level.WARNING, "Could not finish workshop order ${session.pattern.id}", failure)
+        if (!session.paid) player.hint("Не удалось завершить работу. Открой станок ещё раз")
     }
 
     /** Project the crosshair onto the plane of the carpenter's workpiece in its own coordinates. */
@@ -483,11 +537,11 @@ internal class HomeLoom(
         val message = when {
             target?.step == 0 -> "ЛКМ или ПКМ · ${game.hint}"
             target != null -> "${game.count} · ${game.hint}"
-            game.followPlane -> game.hint
+            game.followPlane || game.pose.gauge?.slipped == true -> game.hint
             else -> "Шаг ${game.count}"
         }
-        sendActionBar(Component.text(message, NamedTextColor.GOLD)
-            .append(Component.text("  ·  Shift+ПКМ — выход", NamedTextColor.GRAY)))
+        sendActionBar(ru.arc.ui.ControlIcons.render(Component.text(message, NamedTextColor.GOLD)
+            .append(Component.text("  ·  Shift+ПКМ — выход", NamedTextColor.GRAY))))
     }
 
     private fun stop(base: Block) {

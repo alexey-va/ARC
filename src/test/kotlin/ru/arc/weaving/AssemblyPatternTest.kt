@@ -29,6 +29,26 @@ class AssemblyPatternTest : FunSpec({
         }
     }
 
+    test("picking up at the bench preserves a held tool, even when only spent ingredients free a slot") {
+        MockBukkitTestRuntime.open().use {
+            val part = paper("Щит")
+            val result = paper("Стол")
+            val tool = ItemStack(Material.IRON_AXE)
+            val order = checkNotNull(AssemblyPattern.create(table, plan) { part })
+            val source = arrayOf<ItemStack?>(part.asQuantity(3), tool, ItemStack(Material.GOLD_INGOT, 2),
+                ItemStack(Material.STICK, 2))
+            val ready = order.exchange(source, result, heldSlot = 1) as Exchange.Ready
+            ready.storage.toList() shouldBe listOf(tool, result, null, null)
+            source[0]?.amount shouldBe 3
+            source[1] shouldBe tool
+            order.exchange(source, result, creative = true, heldSlot = 1) shouldBe Exchange.Full
+            val creative = order.exchange(arrayOf(null, tool), result, creative = true, heldSlot = 1) as Exchange.Ready
+            creative.storage.toList() shouldBe listOf(tool, result)
+            val stacked = order.exchange(arrayOf(result, tool), result, creative = true, heldSlot = 1) as Exchange.Ready
+            stacked.storage.toList() shouldBe listOf(tool, result.asQuantity(2))
+        }
+    }
+
     test("the preview and final withdrawal agree across stacks, leaving the original storage unchanged") {
         MockBukkitTestRuntime.open().use {
             val part = paper("Щит")

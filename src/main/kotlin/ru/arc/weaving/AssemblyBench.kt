@@ -8,6 +8,7 @@ import kotlin.math.sin
 /** Front-mounted vise and a drawing surface above the full-height ItemsAdder cabinet. */
 internal object AssemblyBench {
     const val DECK = 1.155f
+    val pickup = WorkshopTarget(0.0, 1.86, -.11, .82, -1)
     val lock = WorkshopTarget(1.226, 1.156, .414, .40, 0)
 
     val frame = buildList {
@@ -63,8 +64,23 @@ internal object AssemblyBench {
         }
         if (color == null) return@buildList
         val fabric = valueOf("${color.name}_WOOL")
+        p.gauge?.let { gauge ->
+            // Flush with the front lip. Raised brass stops make the target readable without colour.
+            val unit = .04f
+            val center = (gauge.center - JointGauge.TRAVEL / 2) * unit
+            val limit = (gauge.tolerance + .5f) * unit
+            add(LoomDisplayPart("fit-scale", BLACK_CONCRETE, 0f, 1.132f, .43f, 1.80f, .166f, .022f))
+            add(LoomDisplayPart("fit-zone", OXIDIZED_COPPER, center, 1.132f, .454f, 2 * limit, .139f, .024f, lit = true))
+            for (sign in listOf(-1, 1)) {
+                add(LoomDisplayPart("fit-stop$sign", GOLD_BLOCK, center + sign * (limit + .018f), 1.132f,
+                    .454f, .036f, .20f, .029f, lit = true))
+            }
+            val pin = if (gauge.slipped) RED_CONCRETE else if (gauge.aligned) SEA_LANTERN else WHITE_CONCRETE
+            add(LoomDisplayPart("fit-pin", pin, (gauge.mark - JointGauge.TRAVEL / 2) * unit, 1.132f,
+                .484f, .052f, .248f, .028f, lit = true, ticks = 2))
+        }
         p.assembly?.steps?.forEachIndexed { i, step ->
-            if (i <= p.fitted) {
+            if (i < p.fitted || (i == p.fitted && p.gauge == null && p.clamp == 0f)) {
                 val gap = if (i == p.fitted) 1f - p.slide else 0f
                 for (part in step.pieces) {
                     add(part.copy(

@@ -109,8 +109,8 @@ internal object LoomShopDialogs {
                 .appendNewline().append(Component.text("ЛКМ по изделию", thread))
                 .append(Component.text(" запустит сборку. Затем ", linen)).append(Component.text("ЛКМ или ПКМ", thread))
                 .append(Component.text(" по золотой метке.", linen))
-                .appendNewline().append(Component.text("Затяни зажим справа.", linen))
-            .appendNewline().append(Component.text("Готовая мебель попадёт в инвентарь, а материалы спишутся.", linen))
+                .appendNewline().append(Component.text("Затяни зажим справа, когда бегунок между скобками.", linen))
+                .appendNewline().append(Component.text("Кликни по мебели. Ты возьмёшь её в руку, а материалы спишутся.", linen))
                 .appendNewline().append(Component.text("Shift + ПКМ", thread))
                 .append(Component.text(" — отмена. В креативе материалы не нужны.", linen))
         }

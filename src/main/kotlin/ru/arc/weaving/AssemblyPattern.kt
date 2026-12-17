@@ -20,12 +20,15 @@ internal sealed interface WorkshopPattern {
 
     fun exchange(
         storage: Array<ItemStack?>, output: ItemStack, creative: Boolean = false, skill: FurnitureSkill = FurnitureSkill(),
-    ): LoomPattern.Exchange = exchangeWorkshop(storage, output, materials, quantity(skill), creative)
+        heldSlot: Int? = null,
+    ): LoomPattern.Exchange = exchangeWorkshop(storage, output, materials, quantity(skill), creative,
+        if (this is AssemblyPattern) heldSlot else null)
 }
 
 /** Plan withdrawal and delivery against one snapshot. The caller publishes only a complete exchange. */
 internal fun exchangeWorkshop(
     storage: Array<ItemStack?>, output: ItemStack, materials: List<WorkshopMaterial>, quantity: Int, creative: Boolean,
+    heldSlot: Int? = null,
 ): LoomPattern.Exchange {
     val next = storage.copyOf()
     if (!creative) {
@@ -53,7 +56,15 @@ internal fun exchangeWorkshop(
             if (add <= 0) continue
             next[slot] = output.clone().apply { amount = count + add }
             remaining -= add
-            if (remaining == 0) return LoomPattern.Exchange.Ready(next)
+            if (remaining == 0) {
+                // Commit the hand and the previous stack in the same inventory snapshot.
+                if (heldSlot != null && heldSlot in next.indices && heldSlot != slot) {
+                    val previous = next[heldSlot]
+                    next[heldSlot] = next[slot]
+                    next[slot] = previous
+                }
+                return LoomPattern.Exchange.Ready(next)
+            }
         }
     }
     return LoomPattern.Exchange.Full

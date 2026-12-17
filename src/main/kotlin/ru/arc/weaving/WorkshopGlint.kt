@@ -6,12 +6,12 @@ import org.bukkit.Location
 import org.bukkit.Particle
 import org.bukkit.entity.Player
 
-/** A private pair closes in on the working part, then leaves a beat of quiet. */
-internal class WorkshopGlint {
+/** Private sparks close in on the working part, then leave a beat of quiet. */
+internal class WorkshopGlint(private val workbench: Boolean = false) {
     private var last: Int? = null
     private var mirrored = false
 
-    // A new step resets the pattern, never the cooldown: rapid retargets cannot stack pairs.
+    // A new step resets the pattern, never the cooldown: rapid retargets cannot stack bursts.
     fun clear() { mirrored = false }
 
     fun guide(player: Player, at: Location) {
@@ -29,6 +29,12 @@ internal class WorkshopGlint {
         val high = end.clone().subtract(side).add(.0, .27, .0)
         player.spawnParticle(Particle.TRAIL, low, 1, .0, .0, .0, .0, Particle.Trail(end, GOLD, 7))
         player.spawnParticle(Particle.TRAIL, high, 1, .0, .0, .0, .0, Particle.Trail(end, HONEY, 9))
+        if (workbench) {
+            // Keep the third spark off the crosshair, even looking straight down at the pedal.
+            val up = eye.clone().apply { pitch -= 90f }.direction
+            val crown = end.clone().add(up.multiply(.32))
+            player.spawnParticle(Particle.TRAIL, crown, 1, .0, .0, .0, .0, Particle.Trail(end, PALE_GOLD, 8))
+        }
         last = now
         mirrored = !mirrored
     }
@@ -36,6 +42,7 @@ internal class WorkshopGlint {
     companion object {
         const val INTERVAL_TICKS = 10
         private val GOLD = Color.fromRGB(0xFFE59B)
+        private val PALE_GOLD = Color.fromRGB(0xFFF2C2)
         private val HONEY = Color.fromRGB(0xFFBF65)
     }
 }

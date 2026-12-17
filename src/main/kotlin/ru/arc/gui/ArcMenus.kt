@@ -29,6 +29,7 @@ import ru.arc.paper.menu.PaperMenuTransferHandler
 import ru.arc.paper.menu.PaperCloudStorage
 import ru.arc.paper.menu.PaperCloudStorageContent
 import ru.arc.paper.menu.PaperCloudStorageSession
+import ru.arc.ui.MenuControls
 import java.nio.file.Path
 
 /**
@@ -44,6 +45,7 @@ object ArcMenus {
     private var runtime: PaperMenuRuntime? = null
     private var dialogRuntime: PaperDialogRuntime? = null
     private var shortcuts: MenuShortcutController? = null
+    private var controls: MenuControls? = null
     private var dialogPresentation = ArcDialogPresentation("")
     internal val dialogDecoration get() = dialogPresentation.decoration
 
@@ -57,6 +59,7 @@ object ArcMenus {
         dataRoot = root
         runtime = PaperMenuRuntime(plugin, BukkitTaskScheduler(plugin), ArcMenuConfiguration.bind(prepared))
         dialogRuntime = PaperDialogRuntime(plugin)
+        if (plugin.server.pluginManager.isPluginEnabled("packetevents")) controls = MenuControls(plugin)
         shortcuts = MenuShortcutController(plugin)
     }
 
@@ -64,6 +67,7 @@ object ArcMenus {
     fun initializeDialogRuntime(plugin: Plugin) {
         check(runtime == null && dialogRuntime == null) { "ARC menu runtime is already initialized" }
         dialogRuntime = PaperDialogRuntime(plugin)
+        if (plugin.server.pluginManager.isPluginEnabled("packetevents")) controls = MenuControls(plugin)
     }
 
     fun reload(prepared: Config) {
@@ -119,7 +123,7 @@ object ArcMenus {
         )
         val escapeGoesBack = MenuEscapeBehavior.footerGoesBack(screen, preferBackFooter || MenuEscapeBehavior.goesBack(player))
         val runtime = requireNotNull(dialogRuntime) { "ARC dialog runtime is not initialized" }
-        val prepared = prepareDialog(screen, escapeGoesBack, close)
+        val prepared = MenuControls.decorate(prepareDialog(screen, escapeGoesBack, close))
         if (root == null) runtime.openInFlow(player, prepared, reopen, onDismiss, !escapeGoesBack)
         else runtime.openReservedRoot(player, root, prepared, reopen, onDismiss, !escapeGoesBack)
     }
@@ -203,6 +207,8 @@ object ArcMenus {
 
     fun close() {
         configureDialogDecoration("")
+        controls?.close()
+        controls = null
         shortcuts?.close()
         shortcuts = null
         dialogRuntime?.close()
@@ -213,6 +219,8 @@ object ArcMenus {
 
     internal fun resetForTests() {
         configureDialogDecoration("")
+        controls?.close()
+        controls = null
         shortcuts?.close()
         shortcuts = null
         dialogRuntime?.close()

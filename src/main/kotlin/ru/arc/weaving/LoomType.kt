@@ -32,7 +32,7 @@ internal enum class LoomType(
     PRESS("furnituresplus:screw_press", "Винтовой пресс", 3, 2, 3, 2, 1, 30_000,
         "Штамповка", "Крути маховик за рукоять. Опусти плиту и подними её обратно.", "Петля"),
     ASSEMBLY(ASSEMBLY_ID, "Сборочный верстак", 3, 2, 3, 1, 1, 25_000,
-        "Сборка", "Выбери мебель в книге и закрепи детали по подсветке.", "Мебель");
+        "Сборка", "Ставь детали по ромбу. Нажми зажим, когда бегунок между скобками.", "Мебель");
 
     val isTextile get() = this != CARPENTER && this != PRESS && this != ASSEMBLY
     val recipeMachine get() = if (isTextile) LOOM_ID else id

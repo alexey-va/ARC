@@ -76,4 +76,38 @@ class WorkshopGlintTest : FunSpec({
             verify(exactly = 12) { who.spawnParticle(Particle.TRAIL, any<Location>(), 1, .0, .0, .0, .0, any<Particle.Trail>()) }
         }
     }
+
+    test("home workstations add one short upper trail per pair, even looking straight down") {
+        MockBukkitTestRuntime.open().use { runtime ->
+            val stage = runtime.addSimpleWorld("studio")
+            val who = mockk<Player>(relaxed = true)
+            val aim = Location(stage, .5, 65.0, .5)
+            val eye = aim.clone().add(.0, 1.5, .0).apply { pitch = 90f }
+            var tick = 0
+            every { who.ticksLived } answers { tick }
+            every { who.world } returns stage
+            every { who.isOnline } returns true
+            every { who.isDead } returns false
+            every { who.gameMode } returns GameMode.CREATIVE
+            every { who.eyeLocation } returns eye
+            val starts = mutableListOf<Location>()
+            val paths = mutableListOf<Particle.Trail>()
+            every { who.spawnParticle(Particle.TRAIL, capture(starts), 1, .0, .0, .0, .0, capture(paths)) } returns Unit
+            val glint = WorkshopGlint(workbench = true)
+            for (now in 0 until 120 step 2) {
+                tick = now
+                if (now == 4) glint.clear()
+                glint.guide(who, aim)
+            }
+            starts.size shouldBe 36
+            paths.chunked(3).forEach { burst ->
+                burst.map { it.duration } shouldBe listOf(7, 9, 8)
+                burst.map { it.target }.distinct().size shouldBe 1
+                check(burst.first().target.distance(aim) < .20)
+            }
+            check(starts.all { it.distance(aim) < .52 })
+            check(starts[2].z - aim.z > .30)
+            eye.pitch shouldBe 90f
+        }
+    }
 })

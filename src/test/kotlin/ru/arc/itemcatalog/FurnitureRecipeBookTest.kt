@@ -3,10 +3,14 @@ package ru.arc.itemcatalog
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TranslatableComponent
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.entity.Player
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.inventory.InventoryClickEvent
@@ -17,10 +21,12 @@ import ru.arc.gui.ArcMenuConfiguration
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.weaving.ASSEMBLY_ID
+import ru.arc.weaving.Cabinet
 import ru.arc.weaving.FurnitureSkill
 import ru.arc.weaving.FurnitureSkills
 import ru.arc.weaving.LOOM_ID
 import ru.arc.weaving.LoomType
+import ru.arc.weaving.WorkshopProduct
 import java.nio.file.Files
 
 class FurnitureRecipeBookTest : StringSpec({
@@ -81,8 +87,8 @@ class FurnitureRecipeBookTest : StringSpec({
                 val page = player.openInventory.topInventory
                 click(10)
                 (player.openInventory.topInventory === page) shouldBe true
-                lore().last() shouldBe "Сборочный верстак · у Макара на спавне"
-                lore().any { it.startsWith("2 × ") && it.endsWith("не хватает 2") } shouldBe true
+                lore().last() shouldBe "Верстак у Макара на спавне"
+                lore().any { it.startsWith("• 0/2  ") } shouldBe true
                 click(49, ClickType.RIGHT)
                 slot(11)?.type shouldBe Material.OAK_STAIRS
                 screen.openRecipe(player, "royal:sofa")
@@ -208,15 +214,15 @@ class FurnitureRecipeBookTest : StringSpec({
                 player.inventory.setItem(0, ItemStack(Material.STICK))
                 player.inventory.setItem(1, ItemStack(Material.RED_WOOL))
                 openBench()
-                lore().filter { " × " in it }.map { it.substringBefore(" × ") } shouldBe listOf("2", "3", "1")
-                lore().count { it.endsWith("не хватает 2") } shouldBe 2
+                lore().filter { it.startsWith("• ") }.map { it.substringBefore("  ") } shouldBe
+                    listOf("• 0/2", "• 1/3", "• 1/1")
                 lore().last() shouldBe "Не хватает материалов"
                 click(10)
                 starts.size shouldBe 0
                 player.inventory.setItem(0, ItemStack(Material.STICK, 3))
                 player.inventory.setItem(2, ItemStack(Material.OAK_PLANKS, 2))
                 openBench()
-                lore().last() shouldBe "ЛКМ · Начать сборку"
+                lore().last() shouldBe "ЛКМ — начать сборку"
                 click(10, ClickType.RIGHT)
                 starts.size shouldBe 0
                 click(10)
@@ -228,9 +234,9 @@ class FurnitureRecipeBookTest : StringSpec({
                 starts shouldBe listOf(id)
                 player.gameMode = GameMode.CREATIVE
                 openBench()
-                lore().contains("Материалы не нужны") shouldBe true
+                lore().contains("В креативе · без материалов") shouldBe true
                 lore().none { it.contains("не хватает", ignoreCase = true) } shouldBe true
-                lore().last() shouldBe "ЛКМ · Начать сборку"
+                lore().last() shouldBe "ЛКМ — начать сборку"
                 click(10)
                 starts shouldBe listOf(id, id)
                 player.inventory.contents.filterNotNull().isEmpty() shouldBe true
@@ -240,7 +246,7 @@ class FurnitureRecipeBookTest : StringSpec({
                 click(10)
                 player.inventory.clear()
                 screen.openRecipe(player, id)
-                lore().last() shouldBe "Сборочный верстак · у Макара на спавне"
+                lore().last() shouldBe "Верстак у Макара на спавне"
                 click(10)
                 click(45)
                 returned shouldBe 1
@@ -250,6 +256,62 @@ class FurnitureRecipeBookTest : StringSpec({
                 starts shouldBe listOf(id, id)
                 output.amount shouldBe 1
                 output.itemMeta.lore().isNullOrEmpty() shouldBe true
+            } finally {
+                ArcMenus.close()
+                root.toFile().deleteRecursively()
+            }
+        }
+    }
+
+    "the pottery plan shows stock and only the gestures available on this screen" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("PotteryPlan")
+            val player = paper.addPlayer("Potter")
+            val root = Files.createTempDirectory("pottery-plan")
+            ArcMenus.initialize(plugin, root, ArcMenuConfiguration.prepare(root))
+            try {
+                val settings = ItemsCatalogModuleConfig.load(root).snapshot()
+                player.addAttachment(plugin, settings.givePermission, true)
+                val pot = Cabinet.POTTERY
+                val catalog = ItemsCatalogSnapshot(listOf(pot.id), emptySet(), emptyList(), emptyList(), emptyList(),
+                    mapOf(pot.id to pot.recipe))
+                val forum = object : FurnitureDiscussion {
+                    override fun ideas(player: Player, back: () -> Unit) = Unit
+                    override fun reviews(player: Player, id: String, sample: ItemStack, back: () -> Unit) = Unit
+                }
+                val book = FurnitureRecipeBook(settings, { catalog }, { id ->
+                    ItemStack(if (id == WorkshopProduct.PANEL.id) Material.PAPER else Material.TRIPWIRE_HOOK)
+                }, discussion = forum)
+                val plain = PlainTextComponentSerializer.plainText()
+                fun card() = player.openInventory.topInventory.getItem(10)!!.itemMeta
+                fun lore() = card().lore()!!.map(plain::serialize)
+                fun bench() = book.openAssembly(player, take = { _, _ -> }) { _, _, _ -> }
+                player.inventory.addItem(ItemStack(Material.PAPER), ItemStack(Material.TRIPWIRE_HOOK, 3))
+                bench()
+                val locked = lore()
+                locked.take(5) shouldBe listOf("", "Для лепки глиняных ваз.", "Мебельное дело · нужен ур. 2",
+                    "", "Материалы · есть / нужно")
+                locked.filter { it.startsWith("• ") }.size shouldBe 6
+                locked.subList(5, 7) shouldBe listOf("• 1/2  Мебельный щит", "• 3/1  Мебельная петля")
+                locked.takeLast(2) shouldBe listOf("", "ЛКМ — осмотр и отзывы")
+                locked.none { "обжиг" in it || "ящик" in it || "начать сборку" in it } shouldBe true
+                FurnitureSkills.save(player, FurnitureSkill(4))
+                player.inventory.addItem(ItemStack(Material.PAPER), ItemStack(Material.BARREL), ItemStack(Material.CLAY),
+                    ItemStack(Material.TERRACOTTA), ItemStack(Material.STONE_SLAB))
+                bench()
+                lore().contains("Мебельное дело · с ур. 2") shouldBe true
+                lore().takeLast(3) shouldBe listOf("", "ЛКМ — начать сборку", "ПКМ — осмотр и отзывы")
+                player.gameMode = GameMode.CREATIVE
+                bench()
+                lore() shouldBe listOf("", "Для лепки глиняных ваз.", "В выживании · с ур. 2",
+                    "В креативе · без материалов", "", "ЛКМ — начать сборку", "ПКМ — получить сразу", "Shift + ЛКМ — осмотр и отзывы")
+                val lines = card().lore()!!
+                (lines + card().displayName()!!).all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE } shouldBe true
+                lines.flatMap { it.iterable(ComponentIteratorType.DEPTH_FIRST) }.filterIsInstance<TranslatableComponent>()
+                    .map { it.key() } shouldBe listOf("arc.ui.control.lmb", "arc.ui.control.rmb", "arc.ui.control.shift", "arc.ui.control.lmb")
+                book.open(player)
+                lore().none { it.startsWith("• ") || "получить сразу" in it || "начать сборку" in it } shouldBe true
+                lore().last() shouldBe "ЛКМ — осмотр и отзывы"
             } finally {
                 ArcMenus.close()
                 root.toFile().deleteRecursively()
@@ -313,20 +375,22 @@ class FurnitureRecipeBookTest : StringSpec({
                 (10..14).map { plain.serialize(slot(it).displayName()!!) } shouldBe listOf(white, chair, lamp, sofa, royal)
                 slot(13).enchantmentGlintOverride shouldBe true
                 lore(13).contains("Мебельное дело · нужен ур. 4") shouldBe true
-                lore(13).any { it.startsWith("1 × ") } shouldBe true
-                lore(13).last() shouldBe "Сборочный верстак · у Макара на спавне"
+                lore(13).any { it.startsWith("• 1/1  ") } shouldBe true
+                lore(13).last() shouldBe "Верстак у Макара на спавне"
                 lore(2).containsAll(listOf("Мебельное дело · Ур. 1", "Опыт · 3 / 4 XP", "До ур. 2 · ещё 1 XP",
                     "Новых чертежей · 1", "Следующий бонус · +10%")) shouldBe true
                 openBench()
                 plain.serialize(player.openInventory.title()).endsWith("Сборка · Дом · Ур. 1") shouldBe true
-                lore(13).last() shouldBe "Мебельное дело · нужен ур. 4"
+                lore(13).contains("Мебельное дело · нужен ур. 4") shouldBe true
+                lore(13).none { "начать сборку" in it } shouldBe true
                 click(13)
                 starts.size shouldBe 0
                 click(10)
                 starts shouldBe listOf(white)
                 FurnitureSkills.save(player, FurnitureSkill(24))
                 openBench()
-                lore(13).last() shouldBe "ЛКМ · Начать сборку"
+                lore(13).contains("Мебельное дело · с ур. 4") shouldBe true
+                lore(13).last() shouldBe "ЛКМ — начать сборку"
                 click(13)
                 starts shouldBe listOf(white, sofa)
                 player.gameMode = GameMode.CREATIVE
@@ -334,15 +398,16 @@ class FurnitureRecipeBookTest : StringSpec({
                 plain.serialize(player.openInventory.title()).endsWith("Сборка · Дом · Креатив") shouldBe true
                 lore(2).contains("Все чертежи открыты") shouldBe true
                 lore(2).none { "До ур." in it } shouldBe true
-                lore(14).none { " × " in it || "Получить сразу" in it } shouldBe true
-                lore(14).contains("Материалы не нужны") shouldBe true
+                lore(14).contains("В выживании · с ур. 10") shouldBe true
+                lore(14).none { it.startsWith("• ") || "получить сразу" in it } shouldBe true
+                lore(14).contains("В креативе · без материалов") shouldBe true
                 lore(14).none { it.contains("нужен ур.") } shouldBe true
                 click(14)
                 starts shouldBe listOf(white, sofa, royal)
                 player.gameMode = GameMode.SURVIVAL
                 click(14)
                 starts shouldBe listOf(white, sofa, royal)
-                lore(14).last() shouldBe "Мебельное дело · нужен ур. 10"
+                lore(14).contains("Мебельное дело · нужен ур. 10") shouldBe true
                 FurnitureSkills.save(player, FurnitureSkill(180))
                 screen.open(player)
                 plain.serialize(player.openInventory.title()).endsWith("Рецепты мебели · Дом · Ур. 10") shouldBe true

@@ -39,7 +39,7 @@ class LoomDisplayTest : FunSpec({
             val motion = WorkshopMotion(type, 0)
             val poses = mutableSetOf(motion.pose)
             for (now in 0..800 step 2) {
-                motion.target?.let { motion.touch(it, now) }
+                if (motion.pose.gauge?.aligned != false) motion.target?.let { motion.touch(it, now) }
                 motion.tick(now, .9)
                 poses += motion.pose
                 if (motion.finished) break
@@ -237,7 +237,9 @@ class LoomDisplayTest : FunSpec({
                 val count = spawned.size
                 repeat(3) { scene.focus(base, worker, motion) }
                 spawned.size shouldBe count + 1
-                positions.last() shouldBe checkNotNull(motion.target).center(base, face)
+                val target = checkNotNull(motion.target)
+                positions.last() shouldBe target.center(base, face)
+                val transform = target.marker().transform(face)
                 val (material, handle) = spawned.last()
                 material shouldBe Material.GOLD_BLOCK
                 verify(exactly = 1) {
@@ -245,7 +247,8 @@ class LoomDisplayTest : FunSpec({
                     handle.showTo(worker)
                     handle.isGlowing = true
                     handle.glowColorOverride = Color.fromRGB(0xFFDC79)
-                    handle.billboard = Display.Billboard.CENTER
+                    handle.billboard = Display.Billboard.FIXED
+                    handle.transformation = transform
                 }
                 verify(exactly = 0) { handle.isVisibleByDefault = true }
                 return handle

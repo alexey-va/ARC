@@ -88,13 +88,13 @@ class CabinetTest : FunSpec({
             val game = WorkshopMotion(LoomType.ASSEMBLY, 0, assemblyId = design.id)
             var tick = 0
             repeat(plan.steps.size) {
+                if (game.pose.gauge != null) tick = game.tighten(tick)
                 game.touch(checkNotNull(game.target), tick) shouldBe WorkshopMotion.Sound.PUNCH
                 tick += 8
                 game.tick(tick)
             }
             game.finished shouldBe false
-            game.touch(checkNotNull(game.target), tick) shouldBe WorkshopMotion.Sound.CLAMP
-            game.tick(tick + 12)
+            game.tighten(tick)
             game.finished shouldBe true
         }
     }

@@ -11,8 +11,12 @@ import org.bukkit.event.inventory.ClickType
 import org.bukkit.inventory.ItemStack
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
+import ru.arc.itemcatalog.FurnitureCardLore.gap
+import ru.arc.itemcatalog.FurnitureCardLore.keyHint
+import ru.arc.itemcatalog.FurnitureCardLore.line
 import ru.arc.paper.menu.PaperMenuEntry
 import ru.arc.paper.menu.PaperMenuItemRenderContext
+import ru.arc.ui.ControlIcons
 import ru.arc.util.TextUtil
 import ru.arc.weaving.ASSEMBLY_ID
 import ru.arc.weaving.AssemblyPattern
@@ -142,7 +146,7 @@ internal class FurnitureRecipeBook private constructor(
             val recipe = catalog.furnitureRecipes.getValue(id)
             if (materials != null) {
                 materials.card(id, recipe, stack, id == focus) { browse(it, tab, model.page, focus) }
-            } else preview(stack, if (recipe.machine == LOOM_ID) "Как соткать" else "Как изготовить") { viewer ->
+            } else preview(stack, if (recipe.machine == LOOM_ID) "как соткать" else "как изготовить") { viewer ->
                 detail(viewer, id) { browse(viewer, tab, model.page) }
             }
         }
@@ -158,18 +162,18 @@ internal class FurnitureRecipeBook private constructor(
 
     private fun skillLore(skill: FurnitureSkill, tabs: Map<Tab, List<String>>, creative: Boolean): List<Component> = buildList {
         if (creative) {
-            add(Component.empty())
+            add(gap)
             add(line("Все чертежи открыты", 0xF4CB83))
             add(line("Материалы не нужны", 0x9DDCDF))
             return@buildList
         }
         val next = skill.nextXp
         val xp = if (next == null) "${skill.xp} XP" else "${skill.xp} / $next XP"
-        add(Component.empty())
+        add(gap)
         add(line("Мебельное дело · Ур. ${skill.level}", 0xF4CB83))
         add(line("Опыт · ", 0xB4C4D0).append(line(xp, 0xE2E7EE)))
         add(line("Выход тканей и деталей · ", 0xB4C4D0).append(line("+${skill.bonusPercent}%", 0xA6DC98)))
-        add(Component.empty())
+        add(gap)
         if (next == null) {
             add(line("Максимальный уровень", 0x9DDCDF))
         } else {
@@ -199,56 +203,54 @@ internal class FurnitureRecipeBook private constructor(
             val recipe = if (unit.machine == null) unit.copy(machine = ASSEMBLY_ID) else unit
             val pattern = AssemblyPattern.create(id, recipe) { key -> samples.getOrPut(key) { resolve(key) } }
             val amount = pattern?.quantity(skill) ?: 1
-            val lines = mutableListOf<Component>(Component.empty())
-            Cabinet.byId(id)?.let {
-                lines += it.description()
-                lines += Component.empty()
-            }
+            val locked = !skill.canAssemble(id, creative)
+            val lines = FurnitureCardLore.summary(id, creative, locked).toMutableList()
             var shortage = false
             if (pattern != null) {
-                if (creative) lines += line("Материалы не нужны", 0x9DDCDF)
-                if (!creative || start == null && !remote) {
-                    val label = if (creative) "В выживании" else "Материалы"
-                    lines += line(if (amount > 1) "$label на $amount шт." else label, 0xF4CB83)
+                if (creative) lines += line("В креативе · без материалов", 0xB8B8B8)
+                else {
+                    lines += gap
+                    lines += line("Материалы").append(line(" · есть / нужно", 0xB8B8B8))
                     for (part in pattern.materials) {
-                        val have = if (creative) part.need else counts.getOrPut(part.key) { part.count(storage) }
-                        val missing = (part.need - have).coerceAtLeast(0)
-                        shortage = shortage || missing > 0
-                        lines += materialLine(part, missing)
+                        val have = counts.getOrPut(part.key) { part.count(storage) }
+                        shortage = shortage || have < part.need
+                        lines += materialLine(part, have)
                     }
                 }
-                lines += Component.empty()
             }
-            val locked = !skill.canAssemble(id, creative)
             val guide = start == null || unit.machine == null
-            val footer = when {
-                pattern == null -> line("Рецепт недоступен", 0xFFA397)
-                locked -> line("Мебельное дело · нужен ур. ${FurnitureSkill.requiredLevel(id)}", 0xFFA397)
-                guide && (!remote || !creative) -> null
-                shortage -> line("Не хватает материалов", 0xFFA397)
+            val problem = when {
+                pattern == null -> "Рецепт недоступен"
+                locked || guide && (!remote || !creative) -> null
+                shortage -> "Не хватает материалов"
                 pattern.exchange(storage, output, creative, skill) !is LoomPattern.Exchange.Ready ->
-                    line("Нет места в инвентаре", 0xFFA397)
+                    "Нет места в инвентаре"
                 else -> null
             }
-            val canBuild = !guide && footer == null
-            val canTake = admin && id in registry && unit.machine == ASSEMBLY_ID && footer == null
+            val ready = !locked && problem == null
+            val canBuild = !guide && ready
+            val canTake = admin && id in registry && unit.machine == ASSEMBLY_ID && ready
             val examine = when {
                 discussion == null -> null
                 !canBuild -> ClickType.LEFT
                 canTake -> ClickType.SHIFT_LEFT
                 else -> ClickType.RIGHT
             }
-            if (footer != null) lines += footer
-            if (guide && !canTake) lines += line("Сборочный верстак · у Макара на спавне", 0x9DDCDF)
-            if (canBuild) lines += line("ЛКМ · Начать сборку", 0xA6DC98)
-            if (canTake) lines += line("ПКМ · Получить сразу", 0xF4CB83)
+            if (problem != null || guide && !canTake) {
+                lines += gap
+                if (problem != null) lines += line(problem, 0xFFA397)
+                if (guide && !canTake) lines += line("Верстак у Макара на спавне", 0xB8B8B8)
+            }
+            if (canBuild || canTake || examine != null) lines += gap
+            if (canBuild) lines += keyHint("ЛКМ", "начать сборку")
+            if (canTake) lines += keyHint("ПКМ", "получить сразу")
             if (examine != null) {
                 val key = when (examine) {
                     ClickType.SHIFT_LEFT -> "Shift + ЛКМ"
                     ClickType.RIGHT -> "ПКМ"
                     else -> "ЛКМ"
                 }
-                lines += line("$key · Осмотр и отзывы", 0xC4A7E7)
+                lines += keyHint(key, "осмотр и отзывы")
             }
             output.amount = amount
             output.editMeta { meta ->
@@ -282,12 +284,13 @@ internal class FurnitureRecipeBook private constructor(
             }
         }
 
-        private fun materialLine(part: WorkshopMaterial, missing: Int): Component {
+        private fun materialLine(part: WorkshopMaterial, have: Int): Component {
             val product = WorkshopProduct.entries.find { it.id == part.key }
-            val name = if (product != null) line(product.label, product.tint)
-                else displayName(part.sample).colorIfAbsent(TextColor.color(0xE2E7EE))
-            val cost = line("${part.need} × ", 0xB4C4D0).append(name)
-            return if (missing > 0) cost.append(line("  ·  не хватает $missing", 0xFFA397)) else cost
+            val name = if (product != null) line(product.label, 0xC8D1DA)
+                else displayName(part.sample).colorIfAbsent(TextColor.color(0xC8D1DA))
+            return line("• ", 0x8C8C8C)
+                .append(line("$have", if (have < part.need) 0xFFA397 else 0xA6DC98))
+                .append(line("/", 0x8C8C8C)).append(line("${part.need}  ")).append(name)
         }
     }
 
@@ -348,7 +351,7 @@ internal class FurnitureRecipeBook private constructor(
             "hits" to Component.text(type.goal.toString()), // Compatibility with older operator templates.
             "game" to Component.text(type.gameTitle),
             "amount" to Component.text(skill.output(id, batch.amount).toString()),
-            "action" to Component.text(if (selected) "Выбран" else "ЛКМ · Показать рецепт"),
+            "action" to if (selected) Component.text("Выбран") else ControlIcons.render("ЛКМ — показать рецепт"),
         ))).itemMeta
         icon.editMeta {
             it.displayName(text.displayName())
@@ -390,9 +393,6 @@ internal class FurnitureRecipeBook private constructor(
         if (':' in id) Cabinet.byId(id)?.item() ?: runCatching { item(id)?.clone() }.getOrNull()
         else Material.matchMaterial(id)?.takeIf { it.isItem && !it.isAir }?.let { ItemStack(it) }
 
-    private fun line(text: String, color: Int) =
-        Component.text(text, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
-
     private fun displayName(stack: ItemStack): Component {
         val meta = stack.itemMeta
         val name = meta.displayName() ?: if (meta.hasItemName()) meta.itemName()
@@ -403,7 +403,7 @@ internal class FurnitureRecipeBook private constructor(
     private fun preview(stack: ItemStack, hint: String, action: (Player) -> Unit): PaperMenuEntry {
         stack.editMeta { meta ->
             meta.displayName(displayName(stack))
-            meta.lore(listOf(Component.empty(), line("ЛКМ · $hint", 0x92BED8)))
+            meta.lore(listOf(gap, keyHint("ЛКМ", hint)))
         }
         return ArcMenus.entry(stack, acceptedClicks = setOf(ClickType.LEFT), action = action)
     }
