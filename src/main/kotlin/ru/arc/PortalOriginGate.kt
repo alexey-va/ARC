@@ -16,6 +16,7 @@ import org.bukkit.util.Transformation
 import org.joml.AxisAngle4f
 import org.joml.Vector3f
 import ru.arc.config.Config
+import ru.arc.paper.particle.PaperViewerParticles
 import ru.arc.util.Logging.warn
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -451,6 +452,14 @@ internal fun originGateParticleOffsets(
     }
 }
 
+internal fun PortalOriginGateSettings.pose(multiplier: Float, verticalTranslation: Float = 0f) =
+    Transformation(
+        Vector3f(0f, verticalTranslation, 0f),
+        AxisAngle4f(),
+        Vector3f(width * multiplier, height * multiplier, 1f),
+        AxisAngle4f(),
+    )
+
 internal object BukkitPortalOriginGate {
     fun spawn(
         base: Block,
@@ -482,10 +491,7 @@ internal object BukkitPortalOriginGate {
         viewerLocation: Location?,
         hiddenViewer: Player? = null,
     ): PortalOriginGateHandle? {
-        if (!Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) return null
-
-        val itemId = settings.itemIds[style] ?: return null
-        val portalItem = item(itemId) ?: return missing(itemId)
+        val portalItem = resolveItem(settings, style) ?: return null
         val location = center.clone()
         if (viewerLocation != null) {
             location.yaw =
@@ -517,12 +523,12 @@ internal object BukkitPortalOriginGate {
         }
     }
 
-    private fun item(namespacedId: String): ItemStack? =
-        runCatching { CustomStack.getInstance(namespacedId)?.itemStack?.clone() }.getOrNull()
-
-    private fun missing(namespacedId: String): PortalOriginGateHandle? {
-        warn("Portal origin-gate item '{}' is unavailable; falling back to the legacy visual", namespacedId)
-        return null
+    fun resolveItem(settings: PortalOriginGateSettings, style: PortalVisualStyle): ItemStack? {
+        if (!Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")) return null
+        val itemId = settings.itemIds[style] ?: return null
+        return runCatching { CustomStack.getInstance(itemId)?.itemStack?.clone() }.getOrNull().also {
+            if (it == null) warn("Portal origin-gate item '{}' is unavailable", itemId)
+        }
     }
 
     private fun playOpeningSound(
@@ -558,11 +564,7 @@ internal object BukkitPortalOriginGate {
         display.isInvulnerable = true
         display.interpolationDelay = 0
         display.interpolationDuration = 0
-        display.transformation = transformation(
-            settings.width * settings.animation.minimumScale,
-            settings.height * settings.animation.minimumScale,
-            1f,
-        )
+        display.transformation = settings.pose(settings.animation.minimumScale)
     }
 
     fun renderSuction(
@@ -572,6 +574,7 @@ internal object BukkitPortalOriginGate {
         style: PortalVisualStyle,
         fullReceivers: Collection<Player>,
         reducedReceivers: Collection<Player>,
+        particles: PaperViewerParticles? = null,
     ) {
         if (!settings.suctionEnabled) return
         if (tick % settings.suctionMotion.intervalTicks == 0) {
@@ -583,6 +586,7 @@ internal object BukkitPortalOriginGate {
                 settings,
                 style,
                 fullReceivers,
+                particles,
             )
         }
         if (tick % settings.suctionMotion.reducedIntervalTicks == 0) {
@@ -594,6 +598,7 @@ internal object BukkitPortalOriginGate {
                 settings,
                 style,
                 reducedReceivers,
+                particles,
             )
         }
     }
@@ -606,6 +611,7 @@ internal object BukkitPortalOriginGate {
         settings: PortalOriginGateSettings,
         style: PortalVisualStyle,
         receivers: Collection<Player>,
+        particles: PaperViewerParticles?,
     ) {
         if (receivers.isEmpty()) return
         val palette = particlePalette(style)
@@ -631,9 +637,8 @@ internal object BukkitPortalOriginGate {
             ParticleBuilder(Particle.DUST_COLOR_TRANSITION)
                 .count(1)
                 .location(center.clone().add(offset.x, offset.y, offset.z))
-                .receivers(receivers)
                 .data(if ((offset.stream + offset.trailPoint) % settings.suctionMotion.accentEvery == 0) secondaryDust else primaryDust)
-                .spawn()
+                .sendTo(receivers, particles)
         }
         val fullQuality =
             streams == settings.suctionStreams &&
@@ -648,25 +653,23 @@ internal object BukkitPortalOriginGate {
                     },
                 )
                 .location(center)
-                .receivers(receivers)
                 .offset(settings.width * settings.suctionMotion.coreWidthMultiplier, settings.height * settings.suctionMotion.coreHeightMultiplier, settings.width * settings.suctionMotion.coreWidthMultiplier)
                 .extra(settings.suctionMotion.coreSpeed)
-                .spawn()
+                .sendTo(receivers, particles)
         }
     }
 
-    private fun transformation(
-        x: Float,
-        y: Float,
-        z: Float,
-        verticalTranslation: Float = 0f,
-    ): Transformation =
-        Transformation(
-            Vector3f(0f, verticalTranslation, 0f),
-            AxisAngle4f(),
-            Vector3f(x, y, z),
-            AxisAngle4f(),
-        )
+    /** Temporary teleports retain native delivery. Permanent gates share the same exact samples. */
+    private fun ParticleBuilder.sendTo(viewers: Collection<Player>, particles: PaperViewerParticles?) {
+        if (particles == null) {
+            receivers(viewers).spawn()
+            return
+        }
+        val point = requireNotNull(location())
+        for (viewer in viewers) {
+            particles.emit(viewer, point, particle(), count(), offsetX(), offsetY(), offsetZ(), extra(), data<Any>(), force())
+        }
+    }
 
     private class BukkitPortalOriginGateHandle(
         private val display: ItemDisplay,
@@ -680,12 +683,7 @@ internal object BukkitPortalOriginGate {
 
         override fun updateScale(multiplier: Float, verticalTranslation: Float) {
             if (!isValid) return
-            display.transformation = transformation(
-                settings.width * multiplier,
-                settings.height * multiplier,
-                1f,
-                verticalTranslation,
-            )
+            display.transformation = settings.pose(multiplier, verticalTranslation)
         }
 
         override fun playOpeningSound() {

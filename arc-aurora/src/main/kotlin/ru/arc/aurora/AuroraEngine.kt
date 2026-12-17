@@ -13,6 +13,8 @@ import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.core.LifecycleTaskScope
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import ru.arc.paper.particle.PaperViewerParticles
 import java.util.UUID
 import java.util.Random
@@ -47,6 +49,7 @@ internal class AuroraEngine(
     private val showcaseProfiles: List<AuroraProfile>? = AuroraShowcase.profiles(settings),
     private val onShowcaseBlocked: (Player) -> Unit = {},
     private val showcaseEffects: Map<AuroraShape, AuroraProfile> = showcaseEffects(settings),
+    private val viewDetail: (AuroraSkyView, Player) -> VisualDetail = AuroraSkyView::detail,
 ) : AutoCloseable {
     val showcaseShapes: Set<AuroraShape> get() = showcaseEffects.keys
 
@@ -109,6 +112,19 @@ internal class AuroraEngine(
                 if (profile.shape.isMiniature) AuroraSkyMiniatures.partRadius(profile.shape) * checkNotNull(animation).size
                 else profile.skyModel?.let { 2.0 * it.scale }, terrain = cell.terrain)
         }
+        // Compute the sphere on the planning worker from the same swept geometry as clearance.
+        // Keep XZ at the field anchor so a flying viewer never changes the horizontal range.
+        val viewY = (columns.minOf { it.low } + columns.maxOf { it.high }) * 0.5
+        val viewRadius = sqrt(columns.maxOf {
+            val dx = abs(it.x + 0.5 - x) + 0.5
+            val dz = abs(it.z + 0.5 - z) + 0.5
+            val dy = maxOf(abs(it.low - viewY), abs(it.high - viewY))
+            dx * dx + dy * dy + dz * dz
+        }) + if (cell.terrain) 0.25 else 0.0
+        var view: AuroraSkyView? = null // Main resolves the actual sky/terrain height once.
+        var recipients: MutableSet<UUID>? = null // Only for shared particles, reused across visits.
+        var particleVisit = 0L
+        var hidden = false
         @Volatile var startsAt = Long.MAX_VALUE // Main publishes birth after the full envelope passes.
         var checkedColumns = 0
         var nextAt = born
@@ -134,7 +150,12 @@ internal class AuroraEngine(
         val input: Input, val profile: AuroraProfile, val x: Double, val y: Double, val z: Double,
         val particle: Particle = profile.particle, val particleData: Any? = profile.particleData,
         val support: AuroraSurface? = null,
+        val patch: Patch? = null, val recipients: Set<UUID>? = null,
     )
+    /** One detached random anchor per patch, inspected once on Main even for interleaved points. */
+    private class Patch(val x: Double, val y: Double, val z: Double) {
+        var visible: Boolean? = null
+    }
     private data class SkyInput(
         val input: Input, val scenes: List<SkyScene>, val budget: Int, val showcase: ShowcaseAdmission? = null,
     )
@@ -173,6 +194,9 @@ internal class AuroraEngine(
     private val planning = AtomicBoolean()
     private val completed = AtomicReference<Batch?>()
     private var age = 0L
+    // At most 32 horizontal and 32 vertical blocks plus the existing four-block movement fence.
+    private val patches = PaperVisualAudience(50.0, 50.0, 50.0)
+    private val sightChecks = LongArray(VisualDetail.entries.size)
     private var firstViewer = 0
     private var firstSkyViewer = 0
     // One immutable unit-size animation per configured shape/count, shared by all viewer scenes.
@@ -183,6 +207,15 @@ internal class AuroraEngine(
     @Volatile var pingSkipped = 0L; private set
     @Volatile var submittedPackets = 0L; private set
     private val disabledKey = NamespacedKey(plugin, "disabled")
+
+    /** Main-thread counters since this engine started. A sight check covers a figure, not a particle. */
+    fun debugSnapshot() = mapOf(
+        "ticks" to age.toString(), "viewers" to viewerCount.toString(),
+        "full" to sightChecks[VisualDetail.FULL.ordinal].toString(),
+        "reduced" to sightChecks[VisualDetail.REDUCED.ordinal].toString(),
+        "hidden" to sightChecks[VisualDetail.HIDDEN.ordinal].toString(),
+        "ping" to pingSkipped.toString(), "submitted" to submittedPackets.toString(),
+    )
 
     fun join(player: Player) {
         if (closed.get() || viewers.containsKey(player.uniqueId)) return
@@ -305,7 +338,7 @@ internal class AuroraEngine(
             }.toSet()
         viewer.previewDrain = PreviewDrain(profiles, scenes)
         viewer.particles.invalidatePending()
-        lanterns?.retain(id, scenes)
+        lanterns?.retain(id, scenes.mapNotNullTo(mutableSetOf()) { it.view })
         return scenes.maxOfOrNull { it.startsAt + it.profile.sceneDurationTicks - age } ?: 0L
     }
     fun invalidateWorld(worldId: UUID) {
@@ -509,29 +542,68 @@ internal class AuroraEngine(
                 !it.culled.get() && !it.rejected.get() && if (showcase == null)
                     it.startsAt == Long.MAX_VALUE || age - it.startsAt < it.profile.sceneDurationTicks
                 else it.profile.shape.isStory || it.modelCycle == (age - it.startsAt) / it.profile.sceneDurationTicks
-            }.toSet())
+            }.mapNotNullTo(mutableSetOf()) { it.view })
             var remaining = sky.budget
-            if (scenes.isEmpty() || remaining == 0) continue
+            if (scenes.isEmpty()) continue
             val start = Math.floorMod(viewer.skyTurn++, scenes.size.toLong()).toInt()
+            val current = player.location
+            val limit = settings.skyField.viewDistance + settings.skyField.cullHysteresis
             for (index in scenes.indices) {
                 if (System.nanoTime() >= deadline) return
-                if (remaining == 0) break
                 val scene = scenes[(start + index) % scenes.size]
-                val current = player.location
-                val limit = settings.skyField.viewDistance + settings.skyField.cullHysteresis
+                // Retire already-present models on a turn even after the last submission slot was used.
+                if (remaining == 0 && (scene.view == null || !scene.profile.shape.isModel)) continue
                 if (showcase == null && (scene.x - current.x).let { it * it } + (scene.z - current.z).let { it * it } > limit * limit) {
                     scene.culled.set(true) // Stop the whole figure; its existing native tail expires naturally.
-                    lanterns?.retain(viewer.id, scenes.filter { !it.culled.get() && !it.rejected.get() }.toSet())
+                    scene.view?.let { lanterns?.remove(viewer.id, it) }
                 }
                 if (scene.culled.get() || scene.rejected.get() || !admitSky(scene, player, deadline) || age < scene.startsAt) continue
                 val elapsed = age - scene.startsAt
                 val sceneAge = if (showcase == null) elapsed else showcaseSceneAge(scene, elapsed)
                 if (sceneAge >= scene.profile.sceneDurationTicks) continue
                 val animation = scene.animation
+                val model = scene.profile.shape.isModel
+                if (!model && animation != null && age < scene.nextAt) continue
+                if (animation == null && scene.profile.skyRefreshTicks == 0 && scene.repairIndex < 0 &&
+                    (age < scene.nextAt || scene.cursor.position >= scene.profile.points)) continue
+                val view = scene.view ?: createView(scene, player, showcase != null).also { scene.view = it }
+                val detail = visibleDetail(scene, player, view, showcase != null, deadline) ?: return
+                if (detail == VisualDetail.HIDDEN || detail == VisualDetail.STATIC) {
+                    if (!scene.hidden && model) {
+                        lanterns?.remove(viewer.id, view)
+                        scene.renderedModels = false
+                        scene.storyPose = null
+                        scene.animationCursor = 0
+                        scene.lastStoryPoseAt = Long.MIN_VALUE
+                    }
+                    scene.hidden = true
+                    skipStroke(scene, age)
+                    continue
+                }
+                if (scene.hidden) {
+                    skipStroke(scene, age - 1)
+                    if (animation != null) scene.nextAt = age
+                    scene.hidden = false
+                }
+                if (remaining == 0) continue
+                if (System.nanoTime() >= deadline) return
+                if (!model) {
+                    // Count eligible heads, not wall-clock parity. An even update interval or player
+                    // rotation must not make every single head land on the same side of the throttle.
+                    val due = view.audience.updateDue(detail, scene.particleVisit)
+                    if (age >= scene.nextAt || scene.cursor.position >= scene.profile.points) scene.particleVisit++
+                    if (!due) {
+                        skipStroke(scene, age)
+                        if (animation != null) scene.nextAt = age + scene.profile.updateTicks
+                        continue
+                    }
+                }
+                val cadence = if (model && detail == VisualDetail.REDUCED)
+                    maxOf(scene.profile.updateTicks, view.audience.reducedPeriodTicks) else scene.profile.updateTicks
                 if (animation != null) {
                     if (age < scene.nextAt) continue
                     if (scene.profile.shape.isStory) {
-                        remaining -= emitStory(sky, scene, player, sceneAge, remaining)
+                        remaining -= emitStory(sky, scene, player, sceneAge, remaining, cadence)
                         continue
                     }
                     if (scene.profile.shape.isModel) {
@@ -557,21 +629,21 @@ internal class AuroraEngine(
                                 sky.input.selection.source == Source.ORDINARY && scene.profile !in matching(player, location, settings.profiles)
                         }) {
                             scene.rejected.set(true)
-                            lanterns?.retain(viewer.id, scenes.filter { it !== scene && !it.rejected.get() && !it.culled.get() }.toSet())
+                            lanterns?.remove(viewer.id, view)
                             continue
                         }
                         val displays = displaysFor(sky.input)
                         val yaw = atan2(scene.normalX, scene.normalZ)
                         if (scene.profile.shape.isMiniature) {
-                            displays.updateMiniature(scene, player, scene.profile, firstPart, centers.subList(firstPart, endPart),
-                                progress, yaw, animation.pitch, animation.size)
+                            displays.updateMiniature(view, player, scene.profile, firstPart, centers.subList(firstPart, endPart),
+                                progress, yaw, animation.pitch, animation.size, cadence)
                             scene.animationCursor = endPart % points
                         } else {
-                            displays.update(scene, player, checkNotNull(scene.profile.skyModel), centers, progress, yaw, scene.profile.updateTicks)
+                            displays.update(view, player, checkNotNull(scene.profile.skyModel), centers, progress, yaw, cadence)
                         }
                         scene.renderedModels = progress > 0.0 && progress < 1.0
                         scene.modelCycle = elapsed / scene.profile.sceneDurationTicks
-                        scene.nextAt = age + if (endPart == points) scene.profile.updateTicks else 1
+                        scene.nextAt = age + if (endPart == points) cadence else 1
                         remaining -= endPart - firstPart
                         continue
                     }
@@ -611,7 +683,8 @@ internal class AuroraEngine(
                         remaining--
                         if (deliver(Emission(sky.input, scene.profile, x, y, z,
                             style?.particle ?: scene.profile.particle,
-                            if (style == null) scene.profile.particleData else style.data, support), deadline) == Delivery.OBSTRUCTED) scene.rejected.set(true)
+                            if (style == null) scene.profile.particleData else style.data, support,
+                            recipients = scene.recipients), deadline) == Delivery.OBSTRUCTED) scene.rejected.set(true)
                     }
                     continue
                 }
@@ -629,7 +702,8 @@ internal class AuroraEngine(
                         scene.y + checkNotNull(scene.surfaceY) + offset.y,
                         scene.z - offset.x * scene.normalX + offset.z * scene.normalZ,
                         particle = if (palette.isEmpty()) scene.profile.particle else palette[index % 2],
-                        particleData = if (palette.isEmpty()) scene.profile.particleData else null), deadline) == Delivery.OBSTRUCTED) {
+                        particleData = if (palette.isEmpty()) scene.profile.particleData else null,
+                        recipients = scene.recipients), deadline) == Delivery.OBSTRUCTED) {
                         scene.rejected.set(true) // Relocate a damaged figure instead of carving a permanent hole.
                     }
                 }
@@ -673,7 +747,54 @@ internal class AuroraEngine(
         }
     }
 
-    private fun emitStory(sky: SkyInput, scene: SkyScene, player: Player, sceneAge: Long, remaining: Int): Int {
+    private fun createView(scene: SkyScene, player: Player, showcase: Boolean): AuroraSkyView {
+        // The 64-block showcase subscription is relative to launch, not any one of its outer sectors.
+        val limit = if (showcase) 2 * AuroraShowcase.AUDIENCE_RADIUS
+            else settings.skyField.viewDistance + settings.skyField.cullHysteresis
+        val period = if (scene.profile.shape.isModel) minOf(59, 2 * scene.profile.updateTicks) else 2
+        val policy = PaperVisualAudience(minOf(48.0, limit), limit, limit, period, horizontalDistance = true)
+        val surface = scene.terrainAnchor?.height ?: checkNotNull(scene.surfaceY).toDouble()
+        return AuroraSkyView(policy, Location(player.world, scene.x, scene.viewY + surface, scene.z), scene.viewRadius)
+    }
+
+    private fun inspect(view: AuroraSkyView, player: Player) =
+        viewDetail(view, player).also { sightChecks[it.ordinal]++ }
+
+    /** A show has one clock even if the owner turns away. The display group also samples each client
+     * individually; particle recipients are frozen only for this visit, before sampling any points. */
+    private fun visibleDetail(
+        scene: SkyScene, player: Player, view: AuroraSkyView, showcase: Boolean, deadline: Long,
+    ): VisualDetail? {
+        if (!showcase) return inspect(view, player)
+        val show = showcases.getValue(player.uniqueId)
+        val model = scene.profile.shape.isModel
+        val recipients = if (model) null else scene.recipients ?: mutableSetOf<UUID>().also { scene.recipients = it }
+        recipients?.clear()
+        var best = VisualDetail.HIDDEN
+        for ((id, recipient) in show.audience) {
+            if (System.nanoTime() >= deadline) return null
+            val detail = inspect(view, recipient.player)
+            if (model && detail == VisualDetail.FULL) return detail
+            if (detail > best) best = detail
+            if (view.audience.updateDue(detail, scene.particleVisit)) recipients?.add(id)
+        }
+        return best
+    }
+
+    /** A missed finite head ages in place. Do not repair it or replay a backlog when the camera returns. */
+    private fun skipStroke(scene: SkyScene, through: Long) {
+        if (scene.animation != null) return
+        scene.repairIndex = -1
+        val profile = scene.profile
+        val last = if (profile.skyRefreshTicks == 0) through
+            else minOf(through, scene.startsAt + profile.sceneDurationTicks - scene.exitTicks - 1)
+        if (last < scene.nextAt) return
+        val steps = (last - scene.nextAt) / profile.updateTicks + 1
+        scene.cursor.skip(steps * profile.skyTracers)
+        scene.nextAt += steps * profile.updateTicks
+    }
+
+    private fun emitStory(sky: SkyInput, scene: SkyScene, player: Player, sceneAge: Long, remaining: Int, updateTicks: Int): Int {
         val profile = scene.profile
         val first = scene.animationCursor
         val end = minOf(first + remaining, profile.points)
@@ -727,16 +848,16 @@ internal class AuroraEngine(
                 sky.input.selection.source == Source.ORDINARY && profile !in matching(player, spot, settings.profiles)) {
                 scene.rejected.set(true)
                 scene.storyPose = null
-                lanterns?.retain(player.uniqueId, sky.scenes.filter { !it.rejected.get() && !it.culled.get() }.toSet())
+                lanterns?.remove(player.uniqueId, checkNotNull(scene.view))
                 return 0
             }
         }
-        val cadence = if (sky.showcase == null) profile.updateTicks else maxOf(profile.updateTicks,
+        val cadence = if (sky.showcase == null) updateTicks else maxOf(updateTicks,
             Math.ceilDiv(sky.scenes.size, AuroraShowcase.STORY_COPIES_PER_VISIT))
         val interpolation = if (sky.showcase == null || scene.lastStoryPoseAt == Long.MIN_VALUE) cadence
             else maxOf(cadence, (age - scene.lastStoryPoseAt).coerceAtMost(59).toInt())
         val displays = displaysFor(sky.input)
-        scene.renderedModels = displays.updateStory(scene, player, profile, anchor, parts, first, end, interpolation)
+        scene.renderedModels = displays.updateStory(checkNotNull(scene.view), player, profile, anchor, parts, first, end, interpolation)
         scene.lastStoryPoseAt = age
         scene.animationCursor = end % profile.points
         scene.storyPose = if (end < profile.points) parts else null
@@ -816,9 +937,10 @@ internal class AuroraEngine(
             val z = input.z + sin(angle) * distance
             val y = input.y + if (profile.verticalMin == profile.verticalMax) profile.verticalMin
                 else random.nextDouble(profile.verticalMin, profile.verticalMax)
+            val patch = Patch(x, y, z)
             for (offset in AuroraGeometry.offsets(profile.shape, profile.shapeSize, profile.points, input.age)) {
                 if (output.size >= budget) break
-                output += Emission(input, profile, x + offset.x, y + offset.y, z + offset.z)
+                output += Emission(input, profile, x + offset.x, y + offset.y, z + offset.z, patch = patch)
             }
         }
         return output
@@ -1023,15 +1145,25 @@ internal class AuroraEngine(
     private fun deliver(emission: Emission, deadline: Long): Delivery {
         val input = emission.input
         val viewer = input.viewer
-        if (viewers[viewer.id] !== viewer || viewer.revision != input.revision) return Delivery.SKIPPED
+        if (viewers[viewer.id] !== viewer || viewer.revision != input.revision || emission.patch?.visible == false)
+            return Delivery.SKIPPED
         val player = Bukkit.getPlayer(viewer.id) ?: return Delivery.SKIPPED
         if (player.world.uid != input.world) { viewer.particles.invalidatePending(); return Delivery.SKIPPED }
         val selection = select(player, viewer)
         if (!selection.sameAs(input.selection) || viewer.revision != input.revision) return Delivery.SKIPPED
         if (viewer.previewDrain != null) return Delivery.SKIPPED
         if (!eligible(player, viewer, selection.source)) return Delivery.SKIPPED
-        if (!emission.profile.skyScene && player.location.distanceSquared(Location(player.world, input.x, input.y, input.z)) > 16.0)
-            return Delivery.SKIPPED
+        emission.patch?.let { patch ->
+            if (patch.visible == null) {
+                if (player.location.distanceSquared(Location(player.world, input.x, input.y, input.z)) > 16.0)
+                    return Delivery.SKIPPED
+                val profile = emission.profile
+                val radius = if (profile.shape == AuroraShape.POINT) 0.0 else sqrt(3.0) * profile.shapeSize
+                val view = AuroraSkyView(patches, Location(player.world, patch.x, patch.y, patch.z), radius, transient = true)
+                patch.visible = inspect(view, player) == VisualDetail.FULL
+            }
+            if (patch.visible != true) return Delivery.SKIPPED
+        }
         val world = player.world
         if (emission.y < world.minHeight || emission.y >= world.maxHeight) return Delivery.OBSTRUCTED
         val location = Location(world, emission.x, emission.y, emission.z)
@@ -1061,6 +1193,7 @@ internal class AuroraEngine(
                 if (System.nanoTime() >= deadline) return Delivery.SUBMITTED
                 val id = show.recipientOrder[show.nextRecipient]
                 show.nextRecipient = (show.nextRecipient + 1) % show.recipientOrder.size
+                if (id !in checkNotNull(emission.recipients)) return@repeat
                 val recipient = show.audience.getValue(id)
                 if (location.distanceSquared(recipient.eye) >= eyeClearance * eyeClearance) {
                     submit(show.particles.getOrPut(id, emitterFactory), recipient.player)
@@ -1088,6 +1221,8 @@ internal class AuroraSkyCursor(private val points: Int, initialPosition: Int = 0
     private val acknowledged = AtomicInteger(initialPosition)
 
     val position: Int get() = acknowledged.get()
+
+    fun skip(count: Long) { acknowledged.updateAndGet { minOf(points.toLong(), it + count).toInt() } }
 
     fun plan() = Plan(acknowledged.get())
 

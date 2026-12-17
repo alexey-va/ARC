@@ -27,6 +27,35 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class AuroraCatalogTest : FreeSpec({
+    "debug is a read-only admin and console snapshot on both command labels" {
+        withCatalog { fixture ->
+            val console = fixture.paper.server.consoleSender
+            val guest = fixture.target
+            guest.gameMode = org.bukkit.GameMode.CREATIVE
+            val initial = checkNotNull(fixture.plugin.engine).debugSnapshot()
+            val expected = "debug:0:0:0:0:true"
+            for (label in listOf("arcaurora", "aaurora")) {
+                val command = checkNotNull(fixture.paper.server.commandMap.getCommand(label))
+                command.tabComplete(guest, label, arrayOf("deb")) shouldBe emptyList()
+                command.tabComplete(guest, label, arrayOf("debug", "")) shouldBe emptyList()
+                command.tabComplete(console, label, arrayOf("deb")) shouldBe listOf("debug")
+                command.tabComplete(fixture.admin, label, arrayOf("deb")) shouldBe listOf("debug")
+                for (tail in listOf("debug", "debug help")) {
+                    fixture.paper.server.dispatchCommand(guest, "$label $tail") shouldBe true
+                    guest.message() shouldBe "no-permission"
+                }
+                fixture.paper.server.dispatchCommand(fixture.admin, "$label debug") shouldBe true
+                fixture.admin.message() shouldBe expected
+                fixture.paper.server.dispatchCommand(console, "$label debug") shouldBe true
+                val reply = generateSequence { console.nextComponentMessage() }.last()
+                PlainTextComponentSerializer.plainText().serialize(reply) shouldBe expected
+            }
+            fixture.command(fixture.admin, "debug more")
+            fixture.admin.message() shouldBe "usage"
+            checkNotNull(fixture.plugin.engine).debugSnapshot() shouldBe initial
+        }
+    }
+
     "showcase is a self-only arcaurora subcommand and fills missing profiles from the bundle" {
         withCatalog { fixture ->
             val plugin = fixture.plugin
@@ -401,6 +430,7 @@ private class CatalogFixture(val paper: MockBukkitTestRuntime) {
         command(paper.server.consoleSender, "reload")
         plugin.engine!!.settings.eventPresets.keys shouldBe setOf("treasure-hunt", "test-gallery")
         val templates = mapOf(
+            "debug" to "debug:<ticks>:<full>:<reduced>:<hidden>:<budget>",
             "catalog-presets" to "catalog-presets:<presets>",
             "catalog-profiles" to "catalog-profiles:<preset>:<profiles>",
             "preset-not-found" to "preset-not-found:<preset>",

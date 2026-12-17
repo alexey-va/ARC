@@ -26,3 +26,4 @@ stopped: '<prefix><#E6FFF3>Отправка эффектов остановле�
 usage: '<prefix><#E6FFF3>Команды: <#93C9D8>/arcaurora on|off|toggle|biome<newline>  <#E6FFF3>Администратору: <#93C9D8>/arcaurora status|reload<newline>  /arcaurora catalog [набор]<newline>  /arcaurora preview [игрок|self] [набор] [эффект]<newline>  /arcaurora showcase [эффект|stop]'
 biome: '<prefix><#E6FFF3>Биом: <#93C9D8><biome>'
 status: '<prefix><#E6FFF3>Профилей: <#93C9D8><profiles><newline>  <#E6FFF3>Событий: <#93C9D8><events><newline>  <#E6FFF3>Игроков: <#93C9D8><viewers>'
+debug: '<prefix><#E6FFF3>ArcAurora <version> · работает<newline>  Бюджет пакетов ArcCore · <budget><newline>  Зрителей · <viewers><newline>  Проверки за <ticks> тиков<newline>  <#93C9D8>Полная частота <full><newline>  Реже <reduced><newline>  Скрыто <hidden><newline>  Отклонено по пингу <ping><newline>  Заявок на частицы <submitted>'

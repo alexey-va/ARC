@@ -1,16 +1,13 @@
 package ru.arc.integrations.origin
 
 import org.bukkit.Bukkit
-import org.bukkit.Location
 import org.bukkit.entity.Player
 import org.bukkit.entity.Display
 import org.bukkit.entity.LivingEntity
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.ServicePriority
 import ru.arc.ARC
-import ru.arc.BukkitPortalOriginGate
 import ru.arc.OriginGateOpeningCurve
-import ru.arc.PortalOriginGateController
 import ru.arc.PortalOriginGateSettings
 import ru.arc.PortalVisualStyle
 import ru.arc.core.modules.RedisModule
@@ -21,6 +18,7 @@ import ru.arc.origin.api.ArcOriginPortalVisuals
 import ru.arc.paper.chunk.PaperChunkKey
 import ru.arc.paper.chunk.PaperChunkTicketAcquireResult
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.function.Consumer
 import org.bukkit.block.Block
 import org.bukkit.entity.Entity
@@ -49,6 +47,14 @@ import ru.arc.gui.MenuEscapeBehavior
 
 /** Host-owned shared resources; Origin retains its scenes and gameplay lifecycle. */
 object OriginHostServices {
+    private var portalVisuals: OriginPortalVisualProvider? = null
+
+    fun closeAsync(): CompletableFuture<Void> {
+        val provider = portalVisuals ?: return CompletableFuture.completedFuture(null)
+        portalVisuals = null
+        return provider.closeAsync()
+    }
+
     fun register(plugin: Plugin) {
         val services = plugin.server.servicesManager
         fun <T : Any> register(type: Class<T>, provider: T) =
@@ -74,7 +80,7 @@ object OriginHostServices {
                 }
             }
         })
-        register(ArcOriginPortalVisuals::class.java, OriginPortalVisualProvider())
+        register(ArcOriginPortalVisuals::class.java, OriginPortalVisualProvider(plugin).also { portalVisuals = it })
         register(ArcOriginPilloryAudience::class.java, OriginPilloryAudience())
         register(ArcOriginNpcHolograms::class.java, OriginNpcHolograms())
         register(ArcOriginEconomy::class.java, object : ArcOriginEconomy {
@@ -135,30 +141,6 @@ object OriginHostServices {
                 else viewer?.takeIf(Player::isOnline)?.let { packets.setEntityGlowingFor(entity, it, glowing) }
             }
         })
-    }
-}
-
-internal class OriginPortalVisualProvider : ArcOriginPortalVisuals {
-    override fun open(displayCenter: Location, request: ArcOriginPortalVisuals.Settings): ArcOriginPortalVisuals.Gate? {
-        check(Bukkit.isPrimaryThread()) { "Origin portal visuals require the server thread" }
-        val settings = originPortalSettings(request) ?: return null
-        val center = displayCenter.clone()
-        val style = settings.defaultStyle
-        var spawned = false
-        val controller = PortalOriginGateController(settings) {
-            BukkitPortalOriginGate.spawn(center, settings, style).also { spawned = it != null }
-        }
-        return object : ArcOriginPortalVisuals.Gate {
-            override fun isActive() = controller.isActive
-            override fun gateSpawned() = spawned
-            override fun tick(elapsedTicks: Int) = controller.tickOpening(settings.entryTick + elapsedTicks)
-            override fun updateScale(scale: Float) = controller.updateScale(scale)
-            override fun updateScale(scale: Float, verticalTranslation: Double) =
-                controller.updateScale(scale, verticalTranslation.toFloat())
-            override fun renderSuction(tick: Int, full: List<Player>, reduced: List<Player>) =
-                BukkitPortalOriginGate.renderSuction(center, tick, settings, style, full, reduced)
-            override fun close() = controller.remove()
-        }
     }
 }
 

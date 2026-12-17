@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.HeightMap
+import org.bukkit.FluidCollisionMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
@@ -16,6 +17,8 @@ import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
+import org.bukkit.util.RayTraceResult
+import org.bukkit.util.Vector
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import org.mockbukkit.mockbukkit.ServerMock
@@ -25,6 +28,8 @@ import ru.arc.core.ScheduledTask
 import ru.arc.core.TaskScheduler
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import ru.arc.paper.particle.PaperViewerParticles
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -34,6 +39,151 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 class AuroraEngineTest : FreeSpec({
+    "a turn or opaque wall skips a finite stroke in place without rewinding, repairing or replaying" {
+        val settings = skySettings(points = 64, shape = AuroraShape.WAVE, packets = 8)
+            .copy(nativeBudgetMicros = Int.MAX_VALUE)
+        withEngine(settings, checkSight = true) { fixture ->
+            fixture.event = settings.profiles
+            fixture.advance(8)
+            val world = fixture.player.world as EngineWorld
+            val cursor = fixture.strokeCursors().single()
+            val before = cursor.position
+            (before > 0) shouldBe true
+            val target = fixture.currentScenePoints()[32]
+            fixture.look(target, away = true)
+            val sent = fixture.locations.size
+            val rays = world.rays
+            fixture.advance(5)
+            fixture.locations.size shouldBe sent
+            cursor.position shouldBe before + 5
+            world.rays shouldBe rays
+            fixture.look(target)
+            fixture.advance(1)
+            fixture.locations.size shouldBe sent + 1
+            fixture.locations.last() shouldBe fixture.currentScenePoints()[before + 5]
+
+            world.wall = true
+            fixture.paper.performTicks(6)
+            fixture.advance(4)
+            fixture.locations.size shouldBe sent + 1
+            world.wall = false
+            fixture.paper.performTicks(6)
+            fixture.advance(1)
+            fixture.locations.size shouldBe sent + 2
+            fixture.locations.last() shouldBe fixture.currentScenePoints()[before + 10]
+        }
+    }
+
+    "an even stroke interval still drops alternate distant heads and advances the full path" {
+        val base = skySettings(points = 64, shape = AuroraShape.LINE, packets = 8)
+        val profile = base.profiles.single().copy(updateTicks = 2)
+        withEngine(base.copy(profiles = listOf(profile), nativeBudgetMicros = Int.MAX_VALUE), checkSight = true) { fixture ->
+            fixture.event = fixture.settings.profiles
+            fixture.advance(8)
+            val target = fixture.currentScenePoints()[32]
+            fixture.player.teleport(target.clone().add(0.0, 0.0, -55.0)) shouldBe true
+            fixture.look(target)
+            val cursor = fixture.strokeCursors().single()
+            val before = cursor.position
+            val sent = fixture.locations.size
+            fixture.advance(20)
+            cursor.position shouldBe before + 10
+            fixture.locations.size shouldBe sent + 5
+        }
+    }
+
+    "a private lantern resumes at its current age and slows only with horizontal distance" {
+        val base = skySettings(points = 3, shape = AuroraShape.SKY_LANTERNS, packets = 3)
+        val profile = base.profiles.single().copy(skyModel = AuroraSkyModel(), updateTicks = 3)
+        withEngine(base.copy(profiles = listOf(profile), nativeBudgetMicros = Int.MAX_VALUE), checkSight = true) { fixture ->
+            fixture.preview = fixture.settings.profiles
+            fixture.advance(42)
+            val key = fixture.activeModels.keys.single() as AuroraSkyView
+            // More than 48 blocks vertically, but still full detail in the field's XZ radius.
+            (abs(key.center.y - fixture.player.y) > 48.0) shouldBe true
+            val before = fixture.modelUpdates.size
+            fixture.advance(12)
+            fixture.modelUpdates.size shouldBe before + 4
+            fixture.look(key.center, away = true)
+            val turn = fixture.modelUpdates.size
+            fixture.advance(12)
+            fixture.modelUpdates.size shouldBe turn
+            fixture.activeModels shouldBe emptyMap()
+            fixture.look(key.center)
+            fixture.advance(1)
+            fixture.activeModels.keys shouldBe setOf(key)
+            fixture.modelUpdates.last().progress shouldBe fixture.currentSkyAge().toDouble() / (profile.sceneDurationTicks - 1)
+
+            val far = key.center.clone().add(0.0, 0.0, -55.0)
+            fixture.player.teleport(far) shouldBe true
+            fixture.look(key.center)
+            val start = fixture.modelUpdates.size
+            fixture.advance(24)
+            fixture.modelUpdates.size shouldBe start + 4
+            fixture.activeModels.keys shouldBe setOf(key)
+        }
+    }
+
+    "a shared show follows each spectator's view and skips distant particles while its owner looks away" {
+        val base = skySettings(points = 64, shape = AuroraShape.LINE, packets = 36)
+        withEngine(base.copy(viewersPerTick = 3, nativeBudgetMicros = Int.MAX_VALUE), highSky = true, checkSight = true) { fixture ->
+            fixture.admin(true)
+            val origin = fixture.player.location
+            val near = fixture.joinAdditional("Near")
+            val far = fixture.joinAdditional("Far", origin.clone().add(0.0, 0.0, -32.0))
+            fixture.engine.startShowcase(fixture.player, AuroraShape.LINE) shouldBe true
+            fixture.look(origin.clone().add(0.0, 16.0, 32.0), away = true)
+            fixture.advance(70)
+            val counts = fixture.emissions.groupingBy { it.viewer }.eachCount()
+            counts.keys shouldBe setOf(near.uniqueId, far.uniqueId)
+            (counts.getValue(far.uniqueId) in 1 until counts.getValue(near.uniqueId)) shouldBe true
+            fixture.player.teleport(origin) shouldBe true
+            fixture.advance(80)
+            fixture.emissions.any { it.viewer == fixture.player.uniqueId } shouldBe true
+        }
+    }
+
+    "turning away retires shared models only after the last spectator loses sight" {
+        val base = skySettings(points = 3, shape = AuroraShape.SKY_LANTERNS, packets = 36)
+        val profile = base.profiles.single().copy(skyModel = AuroraSkyModel(), updateTicks = 3)
+        val settings = base.copy(profiles = listOf(profile), viewersPerTick = 2, nativeBudgetMicros = Int.MAX_VALUE)
+        withEngine(settings, highSky = true, checkSight = true) { fixture ->
+            fixture.admin(true)
+            val origin = fixture.player.location
+            val spectator = fixture.joinAdditional("Spectator")
+            fixture.engine.startShowcase(fixture.player, profile.shape) shouldBe true
+            fixture.look(origin.clone().add(0.0, 16.0, 32.0), away = true)
+            fixture.advance(60)
+            val visible = fixture.activeModels.keys.toSet()
+            visible.isNotEmpty() shouldBe true
+            spectator.teleport(fixture.player.location) shouldBe true
+            val before = fixture.modelUpdates.size
+            fixture.advance(8)
+            fixture.activeModels shouldBe emptyMap()
+            fixture.modelUpdates.size shouldBe before
+            spectator.teleport(origin) shouldBe true
+            fixture.advance(4)
+            fixture.activeModels.keys.intersect(visible).isNotEmpty() shouldBe true
+        }
+    }
+
+    "ordinary points share one transient sight test per patch and never reuse it for the next random anchor" {
+        val base = engineSettings(points = 12)
+        val profile = base.profiles.single().copy(verticalMin = 10.0, verticalMax = 10.0)
+        withEngine(base.copy(profiles = listOf(profile), packetsPerViewer = 12, nativeBudgetMicros = Int.MAX_VALUE),
+            checkSight = true) { fixture ->
+            val world = fixture.player.world as EngineWorld
+            fixture.permission(true)
+            fixture.pass()
+            world.rays shouldBe 1
+            fixture.locations.size shouldBe 12
+            world.wall = true
+            fixture.advance(1)
+            world.rays shouldBe 2
+            fixture.locations.size shouldBe 12
+        }
+    }
+
     "selected track finishes all nine strokes under a one-packet cap and restarts until tick 3600" {
         val base = skySettings(points = 24, shape = AuroraShape.TRACK_PAIR)
         val track = base.profiles.single().copy(sceneDurationTicks = 40, skyTracers = 4, skyRefreshTicks = 12)
@@ -234,11 +384,12 @@ class AuroraEngineTest : FreeSpec({
             }
             val displays = AuroraLanternDisplays(packets)
             val centers = List(profile.points) { fixture.player.location.clone().add(it.toDouble(), 2.0, 0.0) }
+            val key = AuroraSkyView(PaperVisualAudience(8.0, 16.0, 16.0), centers.first(), 4.0)
             val yaw = 0.75
             val pitch = 0.3
             val size = 2.5
             for ((index, center) in centers.withIndex()) {
-                displays.updateMiniature("scene", fixture.player, profile, index, listOf(center), 0.4, yaw, pitch, size)
+                displays.updateMiniature(key, fixture.player, profile, index, listOf(center), 0.4, yaw, pitch, size)
             }
             handles.size shouldBe profile.points
             for ((index, handle) in handles.withIndex()) {
@@ -252,7 +403,7 @@ class AuroraEngineTest : FreeSpec({
                 verify { handle.transformation = pose }
                 verify(exactly = 1) { handle.showTo(fixture.player) }
             }
-            displays.updateMiniature("scene", fixture.player, profile, 2, centers.subList(2, 4), 0.6, yaw, pitch, size)
+            displays.updateMiniature(key, fixture.player, profile, 2, centers.subList(2, 4), 0.6, yaw, pitch, size)
             handles.size shouldBe profile.points
             handles.take(2).forEach { handle -> verify(exactly = 0) { handle.teleport(any()) } }
             handles.drop(2).forEach { handle -> verify(exactly = 1) { handle.teleport(any()) } }
@@ -292,6 +443,7 @@ class AuroraEngineTest : FreeSpec({
             fixture.engine.startShowcase(player, shape) shouldBe true
             fixture.advance(shape.storyDurationTicks + 100)
             anchors.size shouldBe 1
+            verify(exactly = 1) { packets.createDetailGroup(any(), any(), any(), any(), any()) }
             handles.size shouldBe AuroraSkyMiniatures.partCount(shape)
             val portrait = handles.filter { (item, _) -> item.itemMeta.hasCustomModelData() }.single().first
             portrait.type shouldBe model.material
@@ -508,7 +660,7 @@ class AuroraEngineTest : FreeSpec({
                 (parts.first().transform.scale.lengthSquared() > 0f) shouldBe true
                 val beam = parts.indexOfFirst { it.material == Material.LIME_STAINED_GLASS }
                 val firing = beam >= 0 && parts[beam].transform.scale.x > 0f
-                val started = key.javaClass.getDeclaredField("startsAt").also { it.isAccessible = true }.getLong(key)
+                val started = fixture.sceneStart(key)
                 val progress = ((tick - started) % shape.storyDurationTicks).toDouble() / (shape.storyDurationTicks - 1)
                 check(actualAnchor.distanceSquared(anchor) < 1e-8) { "Death Star anchor $actualAnchor, expected $anchor" }
                 for (index in if (firing) listOf(0, beam) else listOf(0)) {
@@ -570,7 +722,7 @@ class AuroraEngineTest : FreeSpec({
                 updates.getOrPut(key) { mutableListOf() } += tick
                 val slot = slots.single { abs(it.anchor.x - anchor.x) < 1e-8 && abs(it.anchor.z - anchor.z) < 1e-8 }
                 (anchor.y > slot.anchor.y) shouldBe true
-                val started = key.javaClass.getDeclaredField("startsAt").also { it.isAccessible = true }.getLong(key)
+                val started = fixture.sceneStart(key)
                 val t = ((tick - started) % profile.sceneDurationTicks).toDouble() / (profile.sceneDurationTicks - 1)
                 val eyeNow = player.eyeLocation
                 val normal = Vector3f((eyeNow.x - anchor.x).toFloat(), (eyeNow.y - anchor.y).toFloat(),
@@ -640,8 +792,9 @@ class AuroraEngineTest : FreeSpec({
                 Vector3f(x, 2f, 0f), Quaternionf(), Vector3f(scale), Quaternionf()))
             val first = pose(-1f, 0.6f)
             val moved = pose(2f, 0.6f)
+            val key = AuroraSkyView(PaperVisualAudience(8.0, 16.0, 16.0), anchor, 4.0)
             fun send(part: AuroraLanternDisplays.Part) =
-                displays.updateStory("fox", fixture.player, profile, anchor, listOf(part), 0, 1, 5)
+                displays.updateStory(key, fixture.player, profile, anchor, listOf(part), 0, 1, 5)
             send(first) shouldBe true
             send(moved) shouldBe true
             verify { handle.transformation = moved.transform }
@@ -684,7 +837,7 @@ class AuroraEngineTest : FreeSpec({
                 arg<Int>(7) shouldBe 7
                 val i = slots.indexOfFirst { abs(it.anchor.x - anchor.x) < 1e-8 && abs(it.anchor.z - anchor.z) < 1e-8 }
                 val slot = slots[i]
-                val started = key.javaClass.getDeclaredField("startsAt").also { it.isAccessible = true }.getLong(key)
+                val started = fixture.sceneStart(key)
                 val t = ((tick - started) % profile.sceneDurationTicks).toDouble() / (profile.sceneDurationTicks - 1)
                 for (body in listOf(0, 11, 22)) {
                     val local = AuroraSkyMiniatures.part(shape, body, t)
@@ -737,7 +890,7 @@ class AuroraEngineTest : FreeSpec({
                     sent += arg<Int>(6) - first
                     if (first == 0) {
                         val anchor = arg<Location>(3)
-                        val started = key.javaClass.getDeclaredField("startsAt").also { it.isAccessible = true }.getLong(key)
+                        val started = fixture.sceneStart(key)
                         val t = (tick - started).toDouble() / (profile.sceneDurationTicks - 1)
                         val part = arg<List<AuroraLanternDisplays.Part>>(4).first()
                         val local = AuroraSkyMiniatures.part(shape, 0, t)
@@ -2263,15 +2416,18 @@ class AuroraEngineTest : FreeSpec({
 
 })
 
-private fun withEngine(settings: AuroraSettings = engineSettings(), highSky: Boolean = false, block: (EngineFixture) -> Unit) {
+private fun withEngine(settings: AuroraSettings = engineSettings(), highSky: Boolean = false,
+    checkSight: Boolean = false, block: (EngineFixture) -> Unit) {
     failOnUnsupportedMockBukkitOperation {
         MockBukkitTestRuntime.open().use { paper ->
-            EngineFixture(paper, settings, highSky).use(block)
+            EngineFixture(paper, settings, highSky, checkSight).use(block)
         }
     }
 }
 
-private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: AuroraSettings, highSky: Boolean) : AutoCloseable {
+private class EngineFixture(
+    val paper: MockBukkitTestRuntime, val settings: AuroraSettings, highSky: Boolean, checkSight: Boolean,
+) : AutoCloseable {
     private val mainThread = Thread.currentThread()
     private val plugin = paper.createSimplePlugin("ArcAuroraEngineTest")
     private val world = EngineWorld(highSky).also { it.name = "ambient"; paper.server.addWorld(it) }
@@ -2298,7 +2454,9 @@ private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: Auro
     private val scope = LifecycleTaskScope(scheduler)
     private val attachment = player.addAttachment(plugin, settings.permission, false)
     val engine = AuroraEngine(plugin, scope, settings, { if (it == player.world.uid) event else null }, { emitter },
-        { if (it == player.uniqueId) preview else null }, { lanterns }, onShowcaseBlocked = { blockedShowcases += it.uniqueId })
+        { if (it == player.uniqueId) preview else null }, { lanterns }, onShowcaseBlocked = { blockedShowcases += it.uniqueId },
+        // Geometry/cadence oracles observe every authored point independently of the camera.
+        viewDetail = if (checkSight) AuroraSkyView::detail else { _, _ -> VisualDetail.FULL })
 
     init {
         every { lanterns.update(any(), any(), any(), any(), any(), any(), any()) } answers {
@@ -2310,7 +2468,7 @@ private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: Auro
                 centers.indices.map { AuroraLanternMotion.displayPose(it, progress, arg(5), model.scale, model.pivot).scale },
                 centers.indices, progress))
         }
-        every { lanterns.updateMiniature(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        every { lanterns.updateMiniature(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
             requireMain()
             val shape = arg<AuroraProfile>(2).shape
             val first = arg<Int>(3)
@@ -2319,6 +2477,11 @@ private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: Auro
             val indices = first until first + centers.size
             observeModel(ObservedLantern(arg(0), centers.map { it.clone() }, arg<Player>(1).uniqueId,
                 indices.map { AuroraSkyMiniatures.part(shape, it, progress).scale.length() }, indices, progress))
+        }
+        every { lanterns.remove(any(), any()) } answers {
+            requireMain()
+            activeModels.remove(arg<AuroraSkyView>(1))?.let(retiredModels::add)
+            Unit
         }
         every { lanterns.retain(any(), any()) } answers {
             requireMain()
@@ -2437,6 +2600,14 @@ private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: Auro
 
     fun roof(y: Int) { for (x in -12..12) for (z in -12..12) world.getBlockAt(x, y, z).type = Material.STONE }
 
+    fun sceneStart(view: Any): Long {
+        fun field(target: Any, name: String): Any? = target.javaClass.getDeclaredField(name).also { it.isAccessible = true }.get(target)
+        val viewer = checkNotNull((field(engine, "viewers") as Map<*, *>)[player.uniqueId])
+        val sky = checkNotNull(field(viewer, "sky"))
+        val scene = (field(sky, "scenes") as List<*>).filterNotNull().single { field(it, "view") === view }
+        return field(scene, "startsAt") as Long
+    }
+
     fun currentSkyAge(): Long {
         fun field(target: Any, name: String): Any? = target.javaClass.getDeclaredField(name).also { it.isAccessible = true }.get(target)
         val viewer = (field(engine, "viewers") as Map<*, *>)[player.uniqueId] ?: return -1
@@ -2474,6 +2645,12 @@ private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: Auro
     fun loadChunks(radius: Int) { for (x in -radius..radius) for (z in -radius..radius) world.loadChunk(x, z) }
 
     fun permission(granted: Boolean) = attachment.setPermission(settings.permission, granted)
+
+    fun look(target: Location, away: Boolean = false) {
+        val direction = target.toVector().subtract(player.eyeLocation.toVector())
+        if (away) direction.multiply(-1)
+        player.teleport(player.location.setDirection(direction)) shouldBe true
+    }
 
     fun admin(granted: Boolean) = attachment.setPermission(AURORA_ADMIN_PERMISSION, granted)
 
@@ -2522,10 +2699,21 @@ private class EngineFixture(val paper: MockBukkitTestRuntime, val settings: Auro
     }
 }
 
-private class EngineWorld(highSky: Boolean) : org.mockbukkit.mockbukkit.world.WorldMock(
+internal class EngineWorld(highSky: Boolean) : org.mockbukkit.mockbukkit.world.WorldMock(
     Material.DIRT, 0, if (highSky) 192 else 128, if (highSky) 64 else 5,
 ) {
     var flatHeightMapY: Int? = null
+    var rays = 0
+    var wall = false
+
+    // Pinned MockBukkit lacks Paper's filtered block ray. Simulate a solid wall in the first half block.
+    override fun rayTraceBlocks(start: io.papermc.paper.math.Position, direction: Vector, maxDistance: Double,
+        fluidCollisionMode: FluidCollisionMode, ignorePassableBlocks: Boolean,
+        canCollide: java.util.function.Predicate<in org.bukkit.block.Block>?): RayTraceResult? {
+        rays++
+        return if (!wall || maxDistance < 0.5) null else
+            RayTraceResult(start.toLocation(this).toVector().add(direction.clone().normalize().multiply(0.5)))
+    }
 
     override fun getHighestBlockYAt(x: Int, z: Int, heightMap: HeightMap): Int =
         flatHeightMapY ?: super.getHighestBlockYAt(x, z, heightMap)
@@ -2540,9 +2728,10 @@ private data class ObservedLantern(val key: Any, val centers: List<Location>, va
     val indices: IntRange, val progress: Double)
 
 /** Override the one controlled observation without spying on MockBukkit's inherited entity methods. */
-private class EnginePlayer(server: ServerMock, name: String = "AuroraViewer") : PlayerMock(server, name) {
+internal class EnginePlayer(server: ServerMock, name: String = "AuroraViewer") : PlayerMock(server, name) {
     private val mainThread = Thread.currentThread()
     var observedPing = 50
+    override fun isChunkSent(chunkKey: Long) = true
 
     override fun getPing(): Int {
         check(Thread.currentThread() === mainThread) { "Ping was read outside the main test thread" }

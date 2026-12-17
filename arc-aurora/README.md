@@ -5,7 +5,7 @@ native particles and client-only item displays to individual viewers through
 ArcCore. Bundled defaults use vanilla materials and need no resource pack or terrain
 changes. Runtime profiles can reuse an existing custom item model.
 The build targets **Java 25**, **Paper `1.21.11-R0.1-SNAPSHOT`** and **ArcCore
-`2.7.93`**. The standalone plugin requires ArcCore and PacketEvents at runtime;
+`2.7.97`**. The standalone plugin requires ArcCore and PacketEvents at runtime;
 the PacketEvents compile version comes from the repository's dependency catalog.
 
 ## Visual direction
@@ -233,6 +233,7 @@ bypass. At dawn, new submissions stop and native tails finish fading.
 | `/arcaurora on`, `/arcaurora off` | Same | Save the explicit preference in the player's PDC |
 | `/arcaurora biome` | Player with the configured view permission | Show the exact biome key at the player's block |
 | `/arcaurora status` | `arcaurora.admin` | Configured ordinary profile count, active event leases and tracked players |
+| `/arcaurora debug` | `arcaurora.admin` | Show the build and per-tier visibility counters |
 | `/arcaurora reload` | `arcaurora.admin` | Validate a candidate configuration, then replace the active engine |
 | `/arcaurora preview [player]` | `arcaurora.admin` | Toggle a private sky preview: 60 seconds of new scenes, then visible lanterns finish; console names an online player |
 | `/arcaurora catalog [preset]` | `arcaurora.admin` | List preset IDs, or the profile IDs in one preset |
@@ -469,6 +470,13 @@ retain their individual loaded/passable/profile checks. Native motion is client 
 
 ## Ping and workload limits
 
+Each viewer samples visible sky figures at full frequency within 48 horizontal
+blocks. More distant sky figures use a reduced cadence within the configured
+field. ArcCore checks the camera and opaque obstacles per figure. Ordinary
+bursts share one sight check per cluster. Scene clocks continue through a
+hidden interval. Returning viewers skip past old emissions and see the current
+pose. The same personal visibility rules apply to shared showcases.
+
 Both ping checks must pass, including for event effects. Defaults are a current
 ping of at most **250 ms** and a rolling average of at most **180 ms**. The
 window holds **10 samples**, nominally sampled every **20 ticks** when the
@@ -634,7 +642,7 @@ Run from the repository root with JDK 25:
 ```
 
 The expected local runtime artifact is
-`arc-aurora/build/libs/ArcAurora-0.1.32.jar`. The public Maven API artifact
+`arc-aurora/build/libs/ArcAurora-0.1.33.jar`. The public Maven API artifact
 `ru.ruscrafting.arc:arc-aurora-api:0.1.0` was verified on 2026-10-29 in the
 [RusCrafting repository](https://repo.rus-crafting.ru/grocermc/ru/ruscrafting/arc/arc-aurora-api/0.1.0/arc-aurora-api-0.1.0.pom).
 That API publication does not establish a runtime-plugin build, delivery,

@@ -463,6 +463,7 @@ open class ARC : JavaPlugin() {
         val nativeDrains = mutableListOf<CompletableFuture<*>>(lifecycleDrain)
         if (installedGlobals) {
             info("Stopping ARC plugin")
+            attempt { nativeDrains += ru.arc.integrations.origin.OriginHostServices.closeAsync() }
             attempt { server.servicesManager.unregisterAll(this) }
             attempt { unregisterSlimefunMenuAlias() }
             attempt { unregisterNetworkSpawnAlias() }

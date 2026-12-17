@@ -7,14 +7,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.Location
-import org.bukkit.Material
 import org.bukkit.Particle
 import org.bukkit.World
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
-import org.mockbukkit.mockbukkit.ServerMock
-import org.mockbukkit.mockbukkit.entity.PlayerMock
-import org.mockbukkit.mockbukkit.world.WorldMock
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.ScheduledTask
 import ru.arc.core.TaskScheduler
@@ -136,8 +132,8 @@ private fun withNightEngine(skyScene: Boolean = true, block: (NightEngineFixture
 private class NightEngineFixture(paper: MockBukkitTestRuntime, skyScene: Boolean) : AutoCloseable {
     private val mainThread = Thread.currentThread()
     private val plugin = paper.createSimplePlugin("AuroraNightFixture")
-    val world = WorldMock(Material.DIRT, 0, 128, 5).also { it.name = "night_world"; paper.server.addWorld(it) }
-    val player = NightPlayer(paper.server)
+    val world = EngineWorld(highSky = false).also { it.name = "night_world"; paper.server.addWorld(it) }
+    val player = EnginePlayer(paper.server, "NightViewer")
     val settings = nightlyEngineSettings(skyScene)
     var event: List<AuroraProfile>? = null
     var preview: List<AuroraProfile>? = null
@@ -188,15 +184,6 @@ private class NightEngineFixture(paper: MockBukkitTestRuntime, skyScene: Boolean
     override fun close() {
         engine.close()
         scope.close()
-    }
-}
-
-private class NightPlayer(server: ServerMock) : PlayerMock(server, "NightViewer") {
-    private val mainThread = Thread.currentThread()
-    var observedPing = 50
-    override fun getPing(): Int {
-        check(Thread.currentThread() === mainThread)
-        return observedPing
     }
 }
 

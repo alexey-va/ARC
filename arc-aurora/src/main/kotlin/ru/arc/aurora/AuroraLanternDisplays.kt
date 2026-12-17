@@ -10,43 +10,45 @@ import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.paper.display.PacketDisplayAudienceGroup
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.display.PaperVisualAudience
+import ru.arc.paper.display.VisualDetail
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+
+/** One sight test for the entire swept figure, including all of its animated parts. */
+internal class AuroraSkyView(
+    val audience: PaperVisualAudience, val center: Location, val radius: Double, val transient: Boolean = false,
+) {
+    fun detail(player: Player): VisualDetail = if (transient) audience.transientDetail(player, center, radius)
+        else audience.detail(player, center, radius)
+}
 
 /** Main owns the handles. Core tracks their audience, sends ordered updates and retires them. */
 class AuroraLanternDisplays internal constructor(private val displays: PaperPacketDisplays) {
     constructor(plugin: Plugin) : this(PaperPacketDisplays(plugin, "aurora-lanterns"))
 
-    private class Scene(val model: Any, val world: UUID, count: Int) {
+    private class Scene(val model: Any, val world: UUID, count: Int, val group: PacketDisplayAudienceGroup?) {
         val handles = MutableList<PacketItemDisplay?>(count) { null }
         val visible = BooleanArray(count)
     }
     internal data class Part(val material: Material, val transform: Transformation, val customModelData: Int? = null)
 
-    private val viewers = mutableMapOf<UUID, MutableMap<Any, Scene>>()
-    private class ShowcaseAudience(displays: PaperPacketDisplays, var members: Set<UUID>) {
-        val group = displays.createAudienceGroup { it.uniqueId in members }
-    }
-    private val showcaseAudiences = mutableMapOf<UUID, ShowcaseAudience>()
+    private val viewers = mutableMapOf<UUID, MutableMap<AuroraSkyView, Scene>>()
+    private val showcaseAudiences = mutableMapOf<UUID, Set<UUID>>()
     private var closed = false
     private var retirement: CompletableFuture<Void>? = null
 
-    /** All parts of a show use one gate, including parts that appear after a spectator arrives. */
+    /** A show's membership is shared, but each figure can be in a different viewer's sight. */
     internal fun setShowcaseAudience(owner: UUID, audience: Set<UUID>?) {
         if (closed) return
-        if (audience == null) {
-            showcaseAudiences.remove(owner)?.group?.close()
-        } else {
-            val current = showcaseAudiences[owner]
-            if (current == null) showcaseAudiences[owner] = ShowcaseAudience(displays, audience)
-            else current.members = audience
-        }
+        if (audience == null) showcaseAudiences.remove(owner) else showcaseAudiences[owner] = audience
     }
 
-    fun update(key: Any, player: Player, model: AuroraSkyModel, centers: List<Location>, progress: Double,
+    internal fun update(key: AuroraSkyView, player: Player, model: AuroraSkyModel, centers: List<Location>, progress: Double,
         yawRadians: Double, updateTicks: Int) {
         if (closed) return
         require(centers.size in 1..AuroraLanternMotion.MAX_LANTERNS)
@@ -58,13 +60,13 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
         }
     }
 
-    internal fun updateMiniature(key: Any, player: Player, profile: AuroraProfile, firstPart: Int, centers: List<Location>,
-        progress: Double, yawRadians: Double, pitchRadians: Double, size: Double) {
+    internal fun updateMiniature(key: AuroraSkyView, player: Player, profile: AuroraProfile, firstPart: Int, centers: List<Location>,
+        progress: Double, yawRadians: Double, pitchRadians: Double, size: Double, updateTicks: Int = profile.updateTicks) {
         if (closed) return
         val count = AuroraSkyMiniatures.partCount(profile.shape)
         require(firstPart in 0 until count && centers.size in 1..(count - firstPart))
         val orientation = Quaternionf().rotateY(yawRadians.toFloat()).rotateX(pitchRadians.toFloat())
-        updateParts(key, player, profile.shape, count, firstPart, centers, profile.updateTicks) { index ->
+        updateParts(key, player, profile.shape, count, firstPart, centers, updateTicks) { index ->
             val part = AuroraSkyMiniatures.part(profile.shape, index, progress)
             Part(part.material, Transformation(Vector3f(), Quaternionf(orientation).mul(part.rotation),
                 Vector3f(part.scale).mul(size.toFloat()), Quaternionf()))
@@ -72,7 +74,7 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
     }
 
     /** A shared fixed origin lets every part send its motion in one metadata update. */
-    internal fun updateStory(key: Any, player: Player, profile: AuroraProfile, anchor: Location,
+    internal fun updateStory(key: AuroraSkyView, player: Player, profile: AuroraProfile, anchor: Location,
         parts: List<Part>, firstPart: Int, endPart: Int, interpolation: Int): Boolean {
         if (closed) return false
         val billboard = if (profile.shape.usesBillboard) Display.Billboard.CENTER else Display.Billboard.FIXED
@@ -81,7 +83,7 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
             partAt = parts::get)
     }
 
-    private inline fun updateParts(key: Any, player: Player, model: Any, count: Int, firstPart: Int,
+    private inline fun updateParts(key: AuroraSkyView, player: Player, model: Any, count: Int, firstPart: Int,
         centers: List<Location>, updateTicks: Int, fixedAnchor: Boolean = false,
         billboardMode: Display.Billboard = Display.Billboard.FIXED, partAt: (Int) -> Part): Boolean {
         val viewer = player.uniqueId
@@ -96,7 +98,14 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
             previous.remove()
             scenes.remove(key)
         }
-        val scene = scenes.getOrPut(key) { Scene(model, world, count) }
+        val scene = scenes.getOrPut(key) {
+            val group = if (viewer in showcaseAudiences) {
+                displays.createDetailGroup(key.audience, key.center, key.radius) {
+                    it.uniqueId in showcaseAudiences[viewer].orEmpty()
+                }
+            } else null
+            Scene(model, world, count, group)
+        }
         val interpolation = updateTicks.coerceIn(1, 59)
         for ((offset, location) in centers.withIndex()) {
             val index = firstPart + offset
@@ -122,12 +131,11 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
                 val created = displays.spawnItem(center, item(part))
                 scene.handles[index] = created // Retain ownership even if later metadata preparation fails.
                 created.apply {
-                    val shared = showcaseAudiences[viewer]
-                    if (shared == null) {
+                    if (scene.group == null) {
                         isVisibleByDefault = false
                         showTo(player)
                     } else {
-                        audienceGroup = shared.group
+                        audienceGroup = scene.group
                     }
                     billboard = billboardMode
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.NONE
@@ -156,7 +164,13 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
         return scene.visible.any { it }
     }
 
-    fun retain(viewer: UUID, keys: Set<Any>) {
+    internal fun remove(viewer: UUID, key: AuroraSkyView) {
+        val scenes = viewers[viewer] ?: return
+        scenes.remove(key)?.remove()
+        if (scenes.isEmpty()) viewers.remove(viewer)
+    }
+
+    internal fun retain(viewer: UUID, keys: Set<AuroraSkyView>) {
         val scenes = viewers[viewer] ?: return
         val iterator = scenes.iterator()
         while (iterator.hasNext()) {
@@ -182,7 +196,10 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
         return displays.closeAsync().also { retirement = it }
     }
 
-    private fun Scene.remove() { handles.forEach { it?.remove() } }
+    private fun Scene.remove() {
+        handles.forEach { it?.remove() }
+        group?.close()
+    }
 
     private fun item(part: Part): ItemStack = ItemStack(part.material).also { item ->
         part.customModelData?.let { value ->

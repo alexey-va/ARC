@@ -207,8 +207,16 @@ open class ArcAuroraPlugin : JavaPlugin(), Listener {
 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         val action = args.firstOrNull()?.lowercase(Locale.ROOT) ?: "toggle"
-        if (action in setOf("reload", "status", "preview", "catalog", "showcase")) {
+        if (action in setOf("reload", "status", "debug", "preview", "catalog", "showcase")) {
             if (!sender.hasPermission(AURORA_ADMIN_PERMISSION)) return reply(sender, "no-permission")
+            if (action == "debug") {
+                if (args.size != 1) return reply(sender, "usage")
+                val current = engine ?: return reply(sender, "stopped")
+                return reply(sender, "debug", current.debugSnapshot() + mapOf(
+                    "version" to pluginMeta.version,
+                    "budget" to (server.servicesManager.load(ArcVisualPacketBudget::class.java) != null).toString(),
+                ))
+            }
             if (action == "showcase") {
                 val player = sender as? Player ?: return reply(sender, "players-only")
                 val current = engine ?: return reply(sender, "stopped")
@@ -325,7 +333,7 @@ open class ArcAuroraPlugin : JavaPlugin(), Listener {
         val admin = sender.hasPermission(AURORA_ADMIN_PERMISSION)
         val candidates = if (args.size <= 1) buildList {
             if (sender is Player) addAll(listOf("on", "off", "toggle", "biome"))
-            if (admin) addAll(listOf("reload", "status", "catalog", "preview"))
+            if (admin) addAll(listOf("reload", "status", "debug", "catalog", "preview"))
             if (admin && sender is Player) add("showcase")
         } else {
             if (!admin) return emptyList()

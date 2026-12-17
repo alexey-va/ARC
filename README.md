@@ -8,14 +8,14 @@ McFine **Paper/Purpur** plugin — treasure hunts, board, and cross-server Redis
 
 - **Java 25** (Temurin)
 - **Gradle 9.2.1**
-- Published `arc-core 2.7.93` artifacts from the public RusCrafting repository
+- Published `arc-core 2.7.97` artifacts from the public RusCrafting repository
 - The [ArcCore plugin](https://github.com/alexey-va/ArcCorePlugin) installed
   alongside ARC for shared SQL, Redis and metrics. The integration fixture uses
   `arcCorePluginVersion` from `gradle.properties`.
 
 ARC supplies the shared `arc-dungeons-api 0.1.4` contracts at runtime,
-including `ArcPvpService` and the compass renderer. The plugin and the API
-both build against `arc-core 2.7.93`.
+including `ArcPvpService` and the compass renderer. ARC and ArcAurora build against
+`arc-core 2.7.97`. The dungeon API remains on `2.7.93`.
 
 ## Build
 
@@ -52,6 +52,15 @@ For coordinated local development, opt into source substitution explicitly:
 ```bash
 ./gradlew test shadowJar -ParcCoreDir=/absolute/path/to/arc-core
 ```
+
+## Permanent Origin portals
+
+The host renders permanent gate models and particles through ArcCore under
+`origin-portals`. Each viewer gets the live pulse through 16 blocks, a pose
+every four ticks with client interpolation through 32 blocks, and a neutral
+landmark through 128 blocks where the chunk is visible. Occluded and rear
+views lose the decoration. These thresholds do not control teleportation,
+temporary gates or their owner exclusions.
 
 ## Deploy
 
