@@ -1,5 +1,6 @@
 package ru.arc.enchanting
 
+import io.papermc.paper.datacomponent.DataComponentTypes
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
@@ -72,18 +73,21 @@ internal class AdvancedConsumableLore(
         val meta = source.itemMeta ?: return null
         val name = meta.displayName() ?: return null
         val original = meta.lore()?.takeIf { it.size in 1..32 } ?: return null
-        val formatted = name.upright() && original.all { it.upright() && !ControlIcons.hasRawMouseHint(it) }
-        if (previousBulletEndings != null && original.size > 1 && formatted &&
-            plain.serialize(original[1]).startsWith("• ") && plain.serialize(original.last()).trim() !in previousBulletEndings
-        ) return null
-        var path = paths.getValue(marker.key)
-        val fields = mutableMapOf<String, String>()
         val group = when (marker.key) {
             "rcbook" -> tag.split(';', limit = 3).getOrNull(1) ?: return null
             "rcbook_new" -> tag
             "magic", "randomizationscroll", "secretdust", "slotincreaser" -> value(groupKey) ?: return null
             else -> null
         }
+        val currentStyle = source.getData(DataComponentTypes.TOOLTIP_STYLE)
+        val style = advancedTooltip(if (marker.key == "holywhitescroll") "LEGENDARY" else group, currentStyle)
+        val formatted = currentStyle == style && name.upright() &&
+            original.all { it.upright() && !ControlIcons.hasRawMouseHint(it) }
+        if (previousBulletEndings != null && original.size > 1 && formatted &&
+            plain.serialize(original[1]).startsWith("• ") && plain.serialize(original.last()).trim() !in previousBulletEndings
+        ) return null
+        var path = paths.getValue(marker.key)
+        val fields = mutableMapOf<String, String>()
         if (group != null) {
             if (group !in groups.getKeys(false)) return null
             fields["group-color"] = groups.getString("$group.global-color") ?: return null
@@ -135,20 +139,23 @@ internal class AdvancedConsumableLore(
         }
         // A bullet is shared by several releases. Only an exact archived signature allows a rewrite.
         val visibleName = plain.serialize(name)
-        val visible = original.map { plain.serialize(it).trim() }
+        val visible = original.map { plain.serialize(ControlIcons.bindMouseHint(it)).trim() }
         val signature = (listOf(visibleName) + visible.filter(String::isNotEmpty)).joinToString("\n")
         val archived = previous.getStringList(path).any { resolve(it) == signature }
         if (!archived && formatted) return null
 
         val templateName = render(section.getString("name") ?: return null) ?: return null
         val sameName = visibleName == plain.serialize(templateName)
-        val lore = section.getStringList("lore").map { render(it) ?: return null }
+        val lore = section.getStringList("lore").map { ControlIcons.bindMouseHint(render(it) ?: return null) }
         if (lore.size < 2 || !plain.serialize(lore[1]).startsWith("• ")) return null
         if (!archived && (!sameName || visible != lore.map(plain::serialize))) return null
 
         meta.displayName(if (sameName) name.decoration(TextDecoration.ITALIC, false) else templateName)
-        meta.lore(lore.map(ControlIcons::bindMouseHint))
-        return source.clone().also { it.itemMeta = meta }.takeUnless { it.isSimilar(source) }
+        meta.lore(lore)
+        return source.clone().also { result ->
+            result.itemMeta = meta
+            style?.let { result.setData(DataComponentTypes.TOOLTIP_STYLE, it) }
+        }.takeUnless { currentStyle == style && it.isSimilar(source) }
     }
 
     private fun Component.upright() = decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE

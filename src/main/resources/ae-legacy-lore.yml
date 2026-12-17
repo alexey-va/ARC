@@ -204,6 +204,13 @@ items.black-scroll:
     книгу с шансом в %success%%.
     Перетащите свиток на предмет.
 items.secret-dust:
+  # f111a46b3. Raw mouse glyphs and their translated controls share this text signature.
+  - |-
+    %group-name% Секретная Пыль
+    • Магическая  22% (+1–14% к успеху)
+    • Мистическая  78% (без эффекта)
+    ПКМ Открыть пыль в руке
+    Обмен книг на пыль — /tinkerer.
   - |-
     %group-name% Секретная Пыль (ПКМ)
     • Магическая  22% (+1–14% к успеху)

@@ -1,7 +1,9 @@
 package ru.arc.enchanting
 
+import io.papermc.paper.datacomponent.DataComponentTypes
 import net.advancedplugins.ae.api.AEAPI
 import net.advancedplugins.ae.api.EnchantApplyEvent
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Bukkit
 import org.bukkit.Material
@@ -44,6 +46,16 @@ private data class AdvancedBookData(
     val success: Int,
     val failure: Int,
 )
+
+// Only the six public AE groups have matching frames in the shared resource pack.
+private val advancedFrames = mapOf(
+    "SIMPLE" to "common", "UNIQUE" to "uncommon", "ELITE" to "rare",
+    "ULTIMATE" to "epic", "LEGENDARY" to "legendary", "FABLED" to "artifact",
+).mapValues { Key.key("lzblocks", "tooltip/${it.value}") }
+
+/** A case preview may carry the bundle's frame. Prefer the actual roll, preserving other owners' artwork. */
+internal fun advancedTooltip(group: String?, current: Key?): Key? =
+    if (current != null && current !in advancedFrames.values) current else advancedFrames[group] ?: current
 
 private val advancedBookLegacyKey = NamespacedKey("advancedenchantments", "book")
 private val advancedBookEnchantmentKey = NamespacedKey("advancedenchantments", "ae_book")
@@ -176,6 +188,9 @@ internal fun createFreshAdvancedBook(enchantmentId: String, level: Int, viewer: 
     val data = AdvancedBookData(enchantmentId, level, ThreadLocalRandom.current().nextInt(40, 81), 1)
     return createNativeBook(data, viewer, binding).also {
         check(it.amount == 1 && isAdvancedBookRiskSafe(it)) { "AE returned an unsafe fresh book" }
+        advancedTooltip(AEAPI.getGroup(enchantmentId), it.getData(DataComponentTypes.TOOLTIP_STYLE))?.let { frame ->
+            it.setData(DataComponentTypes.TOOLTIP_STYLE, frame)
+        }
     }
 }
 
@@ -316,7 +331,7 @@ internal fun presentAdvancedBook(item: ItemStack, viewer: Player): ItemStack {
     return try {
         val book = readAdvancedBookData(item, binding)
         val nativeBook = createNativeBook(book.copy(failure = book.failure.coerceIn(0, 1)), viewer, binding)
-        copyNativeAdvancedBookPresentation(item, nativeBook)
+        copyNativeAdvancedBookPresentation(item, nativeBook, AEAPI.getGroup(book.enchantment))
             ?: error("AE native book factory returned incomplete presentation metadata")
     } catch (failure: ReflectiveOperationException) {
         logAdvancedBookPresentationFailure(failure)
@@ -371,7 +386,7 @@ private fun createNativeBook(
 }
 
 /** Copy generated presentation and the canonical AE book fields, dropping the legacy override. */
-internal fun copyNativeAdvancedBookPresentation(source: ItemStack, nativeBook: ItemStack): ItemStack? {
+internal fun copyNativeAdvancedBookPresentation(source: ItemStack, nativeBook: ItemStack, group: String?): ItemStack? {
     if (source.type != Material.ENCHANTED_BOOK || nativeBook.type != Material.ENCHANTED_BOOK) return null
     val nativeMeta = nativeBook.itemMeta ?: return null
     val nativeName = nativeMeta.displayName() ?: return null
@@ -391,6 +406,9 @@ internal fun copyNativeAdvancedBookPresentation(source: ItemStack, nativeBook: I
         return null
     }
     result.itemMeta = resultMeta
+    advancedTooltip(group, source.getData(DataComponentTypes.TOOLTIP_STYLE))?.let {
+        result.setData(DataComponentTypes.TOOLTIP_STYLE, it)
+    }
     return result
 }
 

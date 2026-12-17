@@ -94,6 +94,11 @@ inventory pass. `AdvancedConsumableLore` reads AE's loaded config and groups at
 module start and recognizes native item markers, material, name and previous
 lore. Only presentation changes. The original amount, model, roll and other
 metadata stay on the clone. There is no container scan or factory reroll.
+The native book title contains the enchantment and level. ARC maps public AE
+groups to the six existing `lzblocks:tooltip/` frames on books and grouped
+consumables. It preserves unrelated artwork and does not infer a tier from
+name color. Archived text matching treats a raw mouse icon and the same
+translated control as the same hint.
 After changing AE templates, restart the backend to refresh both AE's cached
 items and the ARC binding. Check with `:test --tests ru.arc.enchanting.AdvancedConsumableLoreTest`.
 

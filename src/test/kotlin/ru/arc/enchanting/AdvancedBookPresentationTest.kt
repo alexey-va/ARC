@@ -1,5 +1,7 @@
 package ru.arc.enchanting
 
+import io.papermc.paper.datacomponent.DataComponentTypes
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
@@ -34,9 +36,9 @@ class AdvancedBookPresentationTest {
             val success = NamespacedKey("advancedenchantments", "ae_book_success")
             val failure = NamespacedKey("advancedenchantments", "ae_book_failure")
             val custom = NamespacedKey("server", "custom_book_data")
-            sourceMeta.persistentDataContainer.set(bookData, PersistentDataType.STRING, "sharpness")
-            sourceMeta.persistentDataContainer.set(legacyBook, PersistentDataType.STRING, "ae_valid;sharpness;2;12;88")
-            sourceMeta.persistentDataContainer.set(level, PersistentDataType.INTEGER, 2)
+            sourceMeta.persistentDataContainer.set(bookData, PersistentDataType.STRING, "experience")
+            sourceMeta.persistentDataContainer.set(legacyBook, PersistentDataType.STRING, "ae_valid;experience;5;12;88")
+            sourceMeta.persistentDataContainer.set(level, PersistentDataType.INTEGER, 5)
             sourceMeta.persistentDataContainer.set(success, PersistentDataType.INTEGER, 99)
             sourceMeta.persistentDataContainer.set(failure, PersistentDataType.INTEGER, 99)
             sourceMeta.persistentDataContainer.set(custom, PersistentDataType.STRING, "keep-exactly")
@@ -46,25 +48,25 @@ class AdvancedBookPresentationTest {
             val nativeBook = ItemStack(Material.ENCHANTED_BOOK)
             val nativeOnly = NamespacedKey("advancedenchantments", "factory_only")
             nativeBook.editMeta { meta ->
-                meta.displayName(Component.text("Native AE title").decoration(TextDecoration.ITALIC, true))
+                meta.displayName(Component.text("\uE1D1 Опыт V").decoration(TextDecoration.ITALIC, true))
                 meta.lore(
                     listOf(
-                        Component.text("Зачарование II").decoration(TextDecoration.ITALIC, true),
+                        Component.text("• Предметы  Кирки, лопаты, топоры").decoration(TextDecoration.ITALIC, true),
                         Component.text("Успех: 88%").decoration(TextDecoration.ITALIC, true),
-                        Component.text("\uE53B Зачаровать предмет"),
+                        Component.text("\uE53B Книгой по предмету"),
                         Component.empty(),
-                        Component.text("Белый свиток защитит от разрушения."),
+                        Component.text("При неудаче книга сгорит."),
                     ),
                 )
                 meta.addItemFlags(ItemFlag.HIDE_ENCHANTS)
                 meta.persistentDataContainer.set(nativeOnly, PersistentDataType.STRING, "must-not-copy")
-                meta.persistentDataContainer.set(bookData, PersistentDataType.STRING, "sharpness")
-                meta.persistentDataContainer.set(level, PersistentDataType.INTEGER, 2)
+                meta.persistentDataContainer.set(bookData, PersistentDataType.STRING, "experience")
+                meta.persistentDataContainer.set(level, PersistentDataType.INTEGER, 5)
                 meta.persistentDataContainer.set(success, PersistentDataType.INTEGER, 88)
                 meta.persistentDataContainer.set(failure, PersistentDataType.INTEGER, 1)
             }
 
-            val presented = requireNotNull(copyNativeAdvancedBookPresentation(source, nativeBook))
+            val presented = requireNotNull(copyNativeAdvancedBookPresentation(source, nativeBook, "SIMPLE"))
             val presentedMeta = presented.itemMeta as EnchantmentStorageMeta
             val originalMeta = original.itemMeta as EnchantmentStorageMeta
             val presentedLore = requireNotNull(presentedMeta.lore())
@@ -75,18 +77,23 @@ class AdvancedBookPresentationTest {
             assertNotSame(source, presented)
             assertEquals(Material.ENCHANTED_BOOK, presented.type)
             assertEquals(3, presented.amount)
+            assertEquals(Key.key("lzblocks:tooltip/common"), presented.getData(DataComponentTypes.TOOLTIP_STYLE))
+            val customStyle = Key.key("server:handpainted")
+            val special = source.clone().apply { setData(DataComponentTypes.TOOLTIP_STYLE, customStyle) }
+            val styled = requireNotNull(copyNativeAdvancedBookPresentation(special, nativeBook, "ELITE"))
+            assertEquals(customStyle, styled.getData(DataComponentTypes.TOOLTIP_STYLE))
             val presentedName = requireNotNull(presentedMeta.displayName())
-            assertEquals("Native AE title", plain(presentedName))
+            assertEquals("\uE1D1 Опыт V", plain(presentedName))
             assertEquals(TextDecoration.State.FALSE, presentedName.decoration(TextDecoration.ITALIC))
-            assertEquals(listOf("Зачарование II", "Успех: 88%", "ЛКМ Зачаровать предмет", "",
-                "Белый свиток защитит от разрушения."), presentedLore.map(::plain))
-            assertEquals(presented, copyNativeAdvancedBookPresentation(presented, nativeBook))
+            assertEquals(listOf("• Предметы  Кирки, лопаты, топоры", "Успех: 88%", "ЛКМ Книгой по предмету", "",
+                "При неудаче книга сгорит."), presentedLore.map(::plain))
+            assertEquals(presented, copyNativeAdvancedBookPresentation(presented, nativeBook, "SIMPLE"))
             assertTrue(presentedLore.all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE })
 
             assertEquals(sourceMeta.persistentDataContainer.keys - legacyBook, presentedPdc.keys)
             assertFalse(presentedPdc.has(legacyBook, PersistentDataType.STRING))
-            assertEquals("sharpness", presentedPdc.get(bookData, PersistentDataType.STRING))
-            assertEquals(2, presentedPdc.get(level, PersistentDataType.INTEGER))
+            assertEquals("experience", presentedPdc.get(bookData, PersistentDataType.STRING))
+            assertEquals(5, presentedPdc.get(level, PersistentDataType.INTEGER))
             assertEquals(88, presentedPdc.get(success, PersistentDataType.INTEGER))
             assertEquals(1, presentedPdc.get(failure, PersistentDataType.INTEGER))
             assertEquals("keep-exactly", presentedPdc.get(custom, PersistentDataType.STRING))
@@ -100,11 +107,24 @@ class AdvancedBookPresentationTest {
             assertEquals(originalMeta.displayName(), normalizedMeta.displayName())
             assertEquals(originalMeta.lore(), normalizedMeta.lore())
             assertFalse(normalizedMeta.persistentDataContainer.has(legacyBook, PersistentDataType.STRING))
-            assertEquals("sharpness", normalizedMeta.persistentDataContainer.get(bookData, PersistentDataType.STRING))
-            assertEquals(2, normalizedMeta.persistentDataContainer.get(level, PersistentDataType.INTEGER))
+            assertEquals("experience", normalizedMeta.persistentDataContainer.get(bookData, PersistentDataType.STRING))
+            assertEquals(5, normalizedMeta.persistentDataContainer.get(level, PersistentDataType.INTEGER))
             assertEquals(1, normalizedMeta.persistentDataContainer.get(failure, PersistentDataType.INTEGER))
             assertEquals(88, normalizedMeta.persistentDataContainer.get(success, PersistentDataType.INTEGER))
         }
+    }
+
+    @Test
+    fun `public AE groups use real pack frames and unranked items keep their original style`() {
+        val tiers = mapOf("SIMPLE" to "common", "UNIQUE" to "uncommon", "ELITE" to "rare",
+            "ULTIMATE" to "epic", "LEGENDARY" to "legendary", "FABLED" to "artifact")
+        val caseFrame = Key.key("lzblocks:tooltip/rare")
+        for ((group, tier) in tiers) {
+            assertEquals(Key.key("lzblocks:tooltip/$tier"), advancedTooltip(group, null))
+            assertEquals(Key.key("lzblocks:tooltip/$tier"), advancedTooltip(group, caseFrame))
+        }
+        assertEquals(null, advancedTooltip("UNKNOWN", null))
+        assertEquals(caseFrame, advancedTooltip(null, caseFrame))
     }
 
     private fun plain(component: Component): String =
