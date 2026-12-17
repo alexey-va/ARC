@@ -27,8 +27,8 @@ class AdvancedConsumableLoreTest {
     private val config = YamlConfiguration().apply {
         set("items.magic-dust.name", "&r%group-color%Магическая пыль")
         set("items.magic-dust.type", "IRON_INGOT")
-        set("items.magic-dust.lore", listOf("", "&r{#8C8C8C}• {#70E0A0}+%percent% п. п.",
-            "&r• %group-color%%group-name%", "", "&rЛКМ по книге"))
+        set("items.magic-dust.lore", listOf("", "&r{#8C8C8C}• Успех  {#70E0A0}+%percent%%",
+            "&r• Риск разрушения  −%percent%%", "&r• Редкость  %group-color%%group-name%", "", "&rЛКМ по книге"))
         set("items.orb.weapon.name", "&6&lСфера Зачарования Оружия &6[&a&n%max%&6]")
         set("items.orb.weapon.material", "IRON_INGOT")
         set("items.orb.weapon.lore", listOf("", "&r• %max% (+%new%)", "&r• %success%%"))
@@ -68,10 +68,36 @@ class AdvancedConsumableLoreTest {
             pdc.keys.forEach { assertEquals(source.itemMeta.persistentDataContainer.get(it, PersistentDataType.STRING),
                 pdc.get(it, PersistentDataType.STRING)) }
             val lines = requireNotNull(updated.itemMeta.lore())
-            assertEquals(listOf("", "• +12 п. п.", "• Редкая", "", "ЛКМ по книге"), lines.map(plain::serialize))
+            assertEquals(listOf("", "• Успех  +12%", "• Риск разрушения  −12%", "• Редкость  Редкая", "", "ЛКМ по книге"),
+                lines.map(plain::serialize))
             assertTrue((lines + requireNotNull(updated.itemMeta.displayName())).all {
                 it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE
             })
+            assertNull(renderer.replacement(updated))
+        }
+    }
+
+    @Test
+    fun `already upright bullets are refreshed only for the exact previous layout`() {
+        MockBukkitTestRuntime.open().use {
+            val renderer = AdvancedConsumableLore(config, groups)
+            val previous = dust().apply {
+                editMeta { meta ->
+                    meta.displayName(Component.text("Магическая пыль").decoration(TextDecoration.ITALIC, false))
+                    meta.lore(listOf("", "• Шанс успеха  +12 п. п. (до 100%)", "• Риск разрушения  −12 п. п. (до 0%)",
+                        "• Редкость книги AE  Редкая", "• Книги EliteMobs  любые", "• Расход  1 порция за усиление", "",
+                        "Обычные книги Minecraft не подходят.", "Отделите одну книгу от стопки.",
+                        "Возьмите пыль на курсор → ЛКМ по книге").map { Component.text(it).decoration(TextDecoration.ITALIC, false) })
+                }
+            }
+            val updated = requireNotNull(renderer.replacement(previous))
+            assertEquals(renderer.replacement(dust()), updated)
+            assertNull(renderer.replacement(updated))
+            previous.editMeta { meta ->
+                meta.lore(meta.lore()!!.toMutableList().apply { set(2, Component.text("• Моя подпись")) })
+            }
+            assertNull(renderer.replacement(previous))
+            updated.editMeta { it.lore(it.lore()!! + Component.text("Подпись")) }
             assertNull(renderer.replacement(updated))
         }
     }

@@ -23,6 +23,14 @@ internal class AdvancedConsumableLore(
         YamlConfiguration().apply { load(it) }
     }
 
+    // Current items are revisited on slot changes. Skip substitution unless an old ending is possible.
+    private val previousBulletEndings = previous.getKeys(true)
+        .flatMap { previous.getStringList(it) }
+        .filter { "\n• " in it }
+        .map { it.substringAfterLast('\n') }
+        .toSet()
+        .takeUnless { endings -> endings.any(placeholder::containsMatchIn) }
+
     // All keys are native item markers, distinct from counters and protection applied to equipment.
     private val paths = mapOf(
         "soultracker" to "souls.item",
@@ -63,8 +71,9 @@ internal class AdvancedConsumableLore(
         val meta = source.itemMeta ?: return null
         val name = meta.displayName() ?: return null
         val original = meta.lore()?.takeIf { it.size in 1..32 } ?: return null
-        val current = original.size > 1 && plain.serialize(original[1]).startsWith("• ")
-        if (current && name.upright() && original.all { it.upright() }) return null
+        if (previousBulletEndings != null && original.size > 1 && name.upright() && original.all { it.upright() } &&
+            plain.serialize(original[1]).startsWith("• ") && plain.serialize(original.last()).trim() !in previousBulletEndings
+        ) return null
         var path = paths.getValue(marker.key)
         val fields = mutableMapOf<String, String>()
         val group = when (marker.key) {
@@ -122,18 +131,18 @@ internal class AdvancedConsumableLore(
             if (placeholder.containsMatchIn(text)) return null
             return legacy.deserialize(hex.replace(text, "&$1")).decoration(TextDecoration.ITALIC, false)
         }
-        val templateName = render(section.getString("name") ?: return null) ?: return null
-        val sameName = plain.serialize(name) == plain.serialize(templateName)
-        if (current && !sameName) return null
+        // A bullet is shared by several releases. Only an exact archived signature allows a rewrite.
+        val visibleName = plain.serialize(name)
         val visible = original.map { plain.serialize(it).trim() }
-        if (!current) {
-            // Require every original row, including the values. Never discard an added or edited description.
-            val signature = (listOf(plain.serialize(name)) + visible.filter(String::isNotEmpty)).joinToString("\n")
-            if (previous.getStringList(path).none { resolve(it) == signature }) return null
-        }
+        val signature = (listOf(visibleName) + visible.filter(String::isNotEmpty)).joinToString("\n")
+        val archived = previous.getStringList(path).any { resolve(it) == signature }
+        if (!archived && name.upright() && original.all { it.upright() }) return null
+
+        val templateName = render(section.getString("name") ?: return null) ?: return null
+        val sameName = visibleName == plain.serialize(templateName)
         val lore = section.getStringList("lore").map { render(it) ?: return null }
         if (lore.size < 2 || !plain.serialize(lore[1]).startsWith("• ")) return null
-        if (current && visible != lore.map(plain::serialize)) return null
+        if (!archived && (!sameName || visible != lore.map(plain::serialize))) return null
 
         meta.displayName(if (sameName) name.decoration(TextDecoration.ITALIC, false) else templateName)
         meta.lore(lore)
