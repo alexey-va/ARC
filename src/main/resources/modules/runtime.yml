@@ -1,7 +1,7 @@
 # Applied at startup. Existing servers keep the full composition.
 # isolated: Config, OpsHttp, Restart, ItemInfo; /arc help, reload and restart.
 # slimefun: utility modules, native menu/sidebar, network chat and proxy player list.
-# Block hints use read-only Slimefun/ItemsAdder APIs without gameplay hooks.
+# Block hints use read-only ItemsAdder APIs without gameplay hooks.
 # Both lightweight profiles have no sync, economy, AI or scheduled commands.
-# Slimefun uses shared ARC Redis for chat and online counts; glyph protection remains opt-in.
+# The island server uses shared ARC Redis for chat and online counts; glyph protection remains opt-in.
 profile: full

@@ -169,7 +169,13 @@ class ArcBaseSidebarConfigTest : StringSpec({
         } shouldBe "&6| %arcranks_quest_board_1%"
     }
 
-    "Slimefun sidebar exposes only its local currency and island navigation" {
+    "island worlds keep their technical IDs out of sidebar and tablist text" {
+        ArcBaseSidebar.islandPlace("slimefun_hub") shouldBe "Хаб SkyBlock"
+        ArcBaseSidebar.islandPlace("slimefun_skyblock_nether") shouldBe "Острова"
+        ArcBaseSidebar.islandPlace("slimefun") shouldBe "Мир ресурсов"
+    }
+
+    "SkyBlock sidebar exposes only its local currency and island navigation" {
         val stream = requireNotNull(javaClass.classLoader.getResourceAsStream("modules/scoreboard.yml"))
         val config = stream.use { YamlConfiguration.loadConfiguration(InputStreamReader(it)) }
         config.getStringList("enabled-servers") shouldContain "slimefun"

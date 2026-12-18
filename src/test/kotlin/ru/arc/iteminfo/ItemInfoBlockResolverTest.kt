@@ -13,40 +13,25 @@ class ItemInfoBlockResolverTest : StringSpec({
         val block = mockk<Block>()
         val resolver = ItemInfoBlockResolver(
             itemsAdder = { null },
-            slimefun = { null },
         )
 
         resolver.resolve(block) shouldBe null
     }
 
-    "ItemsAdder block wins when both integrations recognize the block" {
+    "recognized ItemsAdder blocks expose their title" {
         val block = mockk<Block>()
         val itemsAdder = ItemInfoTarget(Component.text("Стул"), "itemsadder:chair")
-        val slimefun = ItemInfoTarget(Component.text("Механизм"), "slimefun:machine")
         val resolver = ItemInfoBlockResolver(
             itemsAdder = { itemsAdder },
-            slimefun = { slimefun },
         )
 
         resolver.resolve(block) shouldBe itemsAdder
-    }
-
-    "Slimefun block is used when ItemsAdder does not recognize it" {
-        val block = mockk<Block>()
-        val slimefun = ItemInfoTarget(Component.text("Механизм"), "slimefun:machine")
-        val resolver = ItemInfoBlockResolver(
-            itemsAdder = { null },
-            slimefun = { slimefun },
-        )
-
-        resolver.resolve(block) shouldBe slimefun
     }
 
     "registered lootbox location suppresses every fallback target" {
         val block = mockk<Block>()
         val resolver = ItemInfoBlockResolver(
             itemsAdder = { ItemInfoTarget(Component.text("Кейс"), "itemsadder:daily_case") },
-            slimefun = { ItemInfoTarget(Component.text("Механизм"), "slimefun:machine") },
             excluded = { it === block },
         )
 

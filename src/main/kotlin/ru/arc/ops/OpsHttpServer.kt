@@ -2250,7 +2250,7 @@ class OpsHttpServer(
         }
         if (cfg.itemsGiveEnabled) {
             routes += "POST /ops/player/{name}/give {\"item\":{ItemSpec},\"slot\":-1,\"dropOverflow\":true}"
-            routes += "POST /ops/player/{name}/give-preset {\"preset\":\"sf_lootbox\",\"amount\":1,\"dropOverflow\":true}"
+            routes += "POST /ops/player/{name}/give-preset {\"preset\":\"ae_lootbox\",\"amount\":1,\"dropOverflow\":true}"
         }
         if (cfg.itemPresetsReadEnabled) {
             routes += "GET /ops/item-presets[/{id}]"

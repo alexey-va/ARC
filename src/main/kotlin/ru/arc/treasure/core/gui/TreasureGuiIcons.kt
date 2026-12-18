@@ -5,7 +5,6 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.inventory.ItemStack
-import ru.arc.hooks.HookRegistry
 import ru.arc.ops.ItemPresets
 import ru.arc.treasure.core.Treasure
 import ru.arc.treasure.core.TreasureConfig
@@ -67,7 +66,7 @@ object TreasureGuiIcons {
             }
 
             is Treasure.Slimefun -> {
-                slimefunIconStack(treasure)
+                retiredIconStack(treasure)
             }
         }
 
@@ -162,42 +161,11 @@ object TreasureGuiIcons {
             ?.clone()?.apply { amount = 1 }
             ?: itemStack(Material.CHEST) { display("<gray>Набор: <white>${treasure.preset}") }
 
-    private fun slimefunIconStack(treasure: Treasure.Slimefun): ItemStack {
-        val resolved = resolveSlimefunStack(treasure.itemId)
-        if (resolved != null) {
-            return resolved.modify {
-                if (!hasCustomDisplayName(resolved)) {
-                    display(slimefunFallbackDisplay(treasure))
-                }
-                lore(slimefunBaseLore(treasure))
-            }
+    private fun retiredIconStack(treasure: Treasure.Slimefun): ItemStack =
+        itemStack(Material.BARRIER) {
+            display("<gray>Награда снята")
+            lore(listOf("<gray>ID: <white>${treasure.itemId}"))
         }
-        return itemStack(Material.IRON_INGOT) {
-            display(slimefunFallbackDisplay(treasure))
-            lore(slimefunBaseLore(treasure))
-        }
-    }
-
-    private fun resolveSlimefunStack(itemId: String): ItemStack? =
-        HookRegistry.sfHook
-            ?.getSlimefunItemStack(itemId)
-            ?.clone()
-            ?.apply { amount = 1 }
-
-    private fun slimefunFallbackDisplay(treasure: Treasure.Slimefun): String =
-        "${TreasureConfig.GuiIcons.slimefunDisplay}: <white>${treasure.itemId}"
-
-    private fun slimefunBaseLore(treasure: Treasure.Slimefun): List<String> =
-        listOf(
-            formatTemplate(
-                TreasureConfig.GuiIcons.slimefunLoreId,
-                mapOf("item_id" to treasure.itemId),
-            ),
-            formatTemplate(
-                TreasureConfig.GuiIcons.slimefunAmountLore,
-                mapOf("min" to treasure.min.toString(), "max" to treasure.max.toString()),
-            ),
-        )
 
     private fun hasCustomDisplayName(stack: ItemStack): Boolean {
         val name = stack.itemMeta?.displayName() ?: return false

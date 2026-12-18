@@ -27,19 +27,16 @@ class ItemPresetsTest :
 
         describe("ItemPresets") {
 
-            it("should resolve sf lootbox preset amount") {
-                val stacks = ItemPresets.resolveStacks("sf_lootbox", 2).getOrThrow()
-
-                stacks shouldHaveSize 1
-                stacks.first().amount shouldBe 2
-                stacks.first().type.name shouldBe "IRON_INGOT"
-                stacks.first().itemMeta.customModelData shouldBe 73026
+            it("does not grant retired presets") {
+                listOf("sf_lootbox", "sf_lootbox_advanced", "sf_lootbox_master").forEach {
+                    ItemPresets.resolveStacks(it, 2).isFailure shouldBe true
+                }
             }
 
             it("should resolve lootbox bundle preset") {
                 val specs = ItemPresets.resolveSpecs("lootbox_bundle", 1).getOrThrow()
 
-                specs shouldHaveSize 5
+                specs shouldHaveSize 4
             }
 
             it("should resolve every tiered case model through the ItemsAdder fallback map") {
@@ -47,9 +44,6 @@ class ItemPresetsTest :
                     "ae_lootbox" to 73023,
                     "ae_lootbox_enchanted" to 73024,
                     "ae_lootbox_master" to 73025,
-                    "sf_lootbox" to 73026,
-                    "sf_lootbox_advanced" to 73027,
-                    "sf_lootbox_master" to 73029,
                     "money_handful" to 11135,
                     "money_pile" to 11136,
                     "money_heap" to 11137,
@@ -62,11 +56,11 @@ class ItemPresetsTest :
                 }
             }
 
-            it("should scale sf count in large bundle") {
+            it("keeps only the four remaining rewards in the large bundle") {
                 val stacks = ItemPresets.resolveStacks("lootbox_bundle_large", 4).getOrThrow()
 
-                stacks shouldHaveSize 5
-                stacks.count { it.type.name == "IRON_INGOT" && it.amount == 4 } shouldBe 1
+                stacks shouldHaveSize 4
+                stacks.map { it.amount }.sorted() shouldBe listOf(1, 2, 2, 2)
             }
 
             it("should fail for unknown preset") {
@@ -121,7 +115,7 @@ class ItemPresetsTest :
                             {
                               "type":"bundle",
                               "items":[
-                                {"preset":"sf_lootbox","amount":"scaled"},
+                                {"preset":"ae_lootbox","amount":"scaled"},
                                 {"preset":"money_bag","amount":1}
                               ]
                             }
@@ -153,7 +147,7 @@ class ItemPresetsTest :
                         """
                         {
                           "type":"bundle",
-                          "items":[{"preset":"sf_lootbox","amount":"amount"}]
+                          "items":[{"preset":"ae_lootbox","amount":"amount"}]
                         }
                         """.trimIndent(),
                     ).asJsonObject

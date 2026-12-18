@@ -23,9 +23,7 @@ import ru.arc.hooks.economyshop.loadFurnitureGalleryTargets
 import ru.arc.hooks.lands.LandsHook
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.hooks.packetevents.PacketEventsHook
-import ru.arc.hooks.slimefun.BackpackBlockListener
 import ru.arc.hooks.slimefun.SFHook
-import ru.arc.hooks.slimefun.SlimefunTradeListener
 import ru.arc.hooks.viaversion.ViaVersionHook
 import ru.arc.hooks.worldguard.WGHook
 import ru.arc.hooks.yamipa.YamipaHook
@@ -164,7 +162,6 @@ class HookRegistry(
         papiHook?.clearPlaceholderCache()
         if (ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
             registerInterfaceHooks()
-            register("Slimefun", true) { registerListener(SlimefunTradeListener()) }
             return
         }
         registerVanillaEvents()
@@ -350,21 +347,6 @@ class HookRegistry(
         register("WorldGuard", true) {
             wgHook = registerListener(WGHook())
         }
-        register("Slimefun", true) {
-            val hook = registerListener(SFHook())
-            registerListener(SlimefunTradeListener())
-            registerListener(BackpackBlockListener)
-            sfHook = hook
-            runCatching { hook.registerOptionalDenizenTags() }
-                .onSuccess { tags ->
-                    if (tags.isNotEmpty()) {
-                        info("Registered optional Denizen Slimefun tags: {}", tags.joinToString())
-                    }
-                }
-                .onFailure { failure ->
-                    error("Unable to register optional Denizen Slimefun tags", failure)
-                }
-        }
         register("AdvancedEnchantments", true) {
             aeHook = registerListener(AEHook())
         }
@@ -392,7 +374,6 @@ class HookRegistry(
             "zAuctionHouse",
             "zAuctionHouseV3",
         )
-        register("Bank", true) { bankHook = registerListener(BankHook()) }
         register("Parties", true) { partiesHook = PartiesHook() }
         register("RedisEconomy", true) {
             val hook = RedisEcoHook()

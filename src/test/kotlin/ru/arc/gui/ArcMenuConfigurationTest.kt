@@ -35,6 +35,14 @@ class ArcMenuConfigurationTest : StringSpec({
         configuration.catalog.layouts.containsKey(MenuId.of("elite-loot")) shouldBe false
         configuration.catalog.layouts.containsKey(MenuId.of("lost-elite-loot")) shouldBe false
         configuration.catalog.layouts.containsKey(MenuId.of("elite-mobs-shop")) shouldBe false
+        configuration.catalog.require(ArcMenuSchema.BALTOP).apply {
+            elements.keys.map { it.value }.toSet() shouldBe setOf("back", "previous", "next")
+            region(ArcMenuSchema.BALTOP_ENTRIES).size shouldBe 45
+            slot("back").index shouldBe 45
+            slot("previous").index shouldBe 48
+            slot("next").index shouldBe 50
+        }
+        configuration.templates.containsKey("baltop-sort") shouldBe false
         ArcMenuSchema.PERSONAL_LOOT.forEach { (rows, menu) ->
             configuration.catalog.require(menu).apply {
                 this.rows shouldBe rows
@@ -76,6 +84,8 @@ class ArcMenuConfigurationTest : StringSpec({
         legacy.exists("menus.templates.elite-loot-previous") shouldBe true
         legacy.exists("menus.layouts.mount-list") shouldBe true
         legacy.exists("menus.layouts.grave-contents") shouldBe false
+        legacy.exists("menus.layouts.baltop.elements.sort") shouldBe true
+        legacy.exists("menus.templates.baltop-sort") shouldBe true
 
         val loaded = ArcMenuConfiguration.load(root)
 
@@ -90,6 +100,18 @@ class ArcMenuConfigurationTest : StringSpec({
         loaded.templates.containsKey("elite-loot-previous") shouldBe false
         loaded.templates.containsKey("em-shop-item") shouldBe false
         loaded.templates.keys.containsAll(setOf("board-contract-empty", "operator-custom")) shouldBe true
+        loaded.catalog.require(ArcMenuSchema.BALTOP).elements.keys.map { it.value }.toSet() shouldBe
+            setOf("back", "previous", "next")
+        loaded.templates.containsKey("baltop-sort") shouldBe false
+        val baltopItem = PaperMenuItemFactory().create(
+            loaded.template(MenuTemplateId.of("baltop-entry")),
+            PaperMenuItemRenderContext(values = mapOf(
+                "player" to Component.text("Player"),
+                "balance" to Component.text("120"),
+            )),
+        )
+        val plain = PlainTextComponentSerializer.plainText()
+        baltopItem.itemMeta.lore().orEmpty().map(plain::serialize) shouldContainExactly listOf("Баланс: 120💰")
         Files.readString(target) shouldBe beforeLoad
 
         val reloaded = ArcMenuConfiguration.load(root)

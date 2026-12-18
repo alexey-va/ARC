@@ -52,10 +52,6 @@ monitoring:
   rapid-income-amount: 250000.0
   rapid-income-transactions: 40
   anomaly-cooldown-seconds: 300
-  policies:
-    slimefun-buy-only:
-      enabled: false
-      activated-at: 0
 
 messages:
   page-size: 20

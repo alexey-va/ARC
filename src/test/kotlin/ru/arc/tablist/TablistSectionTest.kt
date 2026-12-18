@@ -20,6 +20,8 @@ class TablistSectionTest : StringSpec({
             it.enabled("TRUE") shouldBe true
             it.enabled("false") shouldBe false
         }
+        config.getStringList("slimefun.sections.profile") shouldContainExactly
+            listOf("&#FFFFFF%player% &#7C8596• &#85DFC4SkyBlock")
         config.getStringList("slimefun.sections.balance") shouldContainExactly
             listOf("&#F4F6FAСлаймы: &#9BD48D%rediseco_bal_short_slimes% &#FFFFFF")
         tablistEnabled { it == "tab.tablist20" } shouldBe true

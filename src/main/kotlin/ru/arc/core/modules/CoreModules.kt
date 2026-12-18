@@ -36,7 +36,6 @@ import ru.arc.sync.CMISync
 import ru.arc.sync.duels.DuelStatsBridge
 import ru.arc.sync.duels.DuelsSync
 import ru.arc.sync.SkillsSync
-import ru.arc.sync.SlimefunSync
 import ru.arc.sync.SyncManager
 import ru.arc.treasure.core.Treasures
 import ru.arc.treasure.pouch.Pouches
@@ -660,16 +659,6 @@ object SyncModule : PluginModule {
     override fun init() {
         val config: Config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
         val onlinePlayers = Bukkit.getOnlinePlayers().map { it.uniqueId }
-
-        SyncManager.configureSync(
-            SlimefunSync::class.java,
-            HookRegistry.sfHook != null && config.bool("sync.slimefun", true),
-            onlinePlayers,
-        ) {
-            info("Starting slimefun sync")
-            SlimefunSync()
-        }
-
 
         SyncManager.configureSync(
             CMISync::class.java,

@@ -23,7 +23,6 @@ softdepend:
   - HuskSync
   - ProtectionStones
   - Denizen
-  - Slimefun
   - SuperiorSkyblock2
   - EconomyShopGUI-Premium
   - AutoSellChests
@@ -103,8 +102,8 @@ commands:
     description: Open the player navigation menu
     usage: /menu
   skyblock:
-    description: Open the Slimefun SkyBlock island dialogue
-    usage: /skyblock [guide|shop|hub|spawn]
+    description: Открыть меню островов SkyBlock
+    usage: /skyblock [hub|spawn|top]
     aliases: [sb, islandmenu]
   arc-reward-issue:
     description: Materialize one exact physical ARC case reward

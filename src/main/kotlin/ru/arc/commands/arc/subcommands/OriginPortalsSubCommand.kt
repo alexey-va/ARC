@@ -10,8 +10,8 @@ object OriginPortalsSubCommand : SubCommand {
     override val configKey = "originportals"
     override val defaultName = "originportals"
     override val defaultPermission: String? = null
-    override val defaultDescription = "Войти в портал Slimefun или настроить Origin-порталы"
-    override val defaultUsage = "/arc originportals <enter slimefun|move <survival|mining|vanilla|gallery_exit|slimefun|furniture_entry>>"
+    override val defaultDescription = "Перейти на острова или настроить порталы Origin"
+    override val defaultUsage = "/arc originportals <enter islands|move <survival|mining|vanilla|gallery_exit|islands|furniture_entry>>"
     override val defaultPlayerOnly = true
 
     override fun isAvailable(): Boolean = originService() != null

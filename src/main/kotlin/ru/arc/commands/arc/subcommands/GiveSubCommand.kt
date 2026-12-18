@@ -17,7 +17,7 @@ import ru.arc.util.TextUtil
  * - /arc give <player> <preset> [amount]
  *
  * Примеры:
- * - /arc give Steve sf_lootbox 3
+ * - /arc give Steve ae_lootbox 3
  * - /arc give Steve lootbox_bundle
  * - /arc give Steve lootbox_bundle_large 5
  */
@@ -64,7 +64,7 @@ object GiveSubCommand : SubCommand {
                 sender.sendMessage(
                     CommandConfig.get(
                         "give.hint",
-                        "<gray>Примеры: sf_lootbox_advanced, ae_lootbox_enchanted, enchant_tokens_3, money_bag",
+                        "<gray>Примеры: ae_lootbox_enchanted, enchant_tokens_3, money_bag",
                     ),
                 )
                 return true

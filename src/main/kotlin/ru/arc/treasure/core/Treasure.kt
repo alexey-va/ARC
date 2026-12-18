@@ -354,7 +354,7 @@ sealed class Treasure {
     }
 
     /**
-     * Slimefun item — runs `sf give <player> <item-id> [amount]`.
+     * Legacy item retained for reading existing pools. No new grants.
      */
     data class Slimefun(
         val itemId: String,

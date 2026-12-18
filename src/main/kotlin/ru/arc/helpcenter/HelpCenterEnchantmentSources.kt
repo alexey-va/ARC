@@ -161,7 +161,7 @@ internal object HelpCenterEnchantmentSources {
         val missingPools = (boxes.map(Box::pool) - pools.keys) + outcomes.filterValues { it == null }.keys
         val facts = mutableListOf<HelpCenterEnchantmentSourceFact>()
         val related = linkedSetOf<String>()
-        if (snapshot.serverName.isNotBlank()) facts += fact("scope", "server" to snapshot.serverName)
+        if (snapshot.serverName.isNotBlank()) facts += fact("scope", "server" to helpCenterLocationLabel(snapshot.serverName))
 
         if (topic == "overview" || topic == "ae_lootbox") {
             if (snapshot.survivalDiscoveryUnavailable) facts += unavailable("survival-sources")

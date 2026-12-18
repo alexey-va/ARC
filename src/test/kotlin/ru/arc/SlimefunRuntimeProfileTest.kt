@@ -10,6 +10,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
 import org.bukkit.event.HandlerList
 import org.bukkit.plugin.PluginDescriptionFile
 import org.mockbukkit.mockbukkit.MockBukkit
@@ -28,6 +29,7 @@ import ru.arc.paper.redis.PaperRedisClient
 import ru.arc.redis.ChannelListener
 import ru.arc.xserver.playerlist.PlayerManager
 import ru.arc.slimefunmenu.SlimefunMenuAliasCommand
+import ru.arc.slimefunmenu.SlimefunMenuCommand
 import ru.arc.slimefunmenu.SlimefunMenuModule
 import ru.arc.util.Logging
 import java.io.File
@@ -105,12 +107,17 @@ class SlimefunRuntimeProfileTest : FreeSpec({
             ArcCommand.INSTANCE.availableSubcommands(runtime.server.consoleSender)
                 .map { it.configKey }.toSet() shouldBe setOf("help", "reload", "restart")
 
-            SlimefunMenuModule.ROUTES.associate { it.id to it.invocation } shouldBe mapOf(
-                "guide" to "slimefun:slimefun guide",
+            val player = mockk<Player>()
+            val skyblock = checkNotNull(runtime.server.commandMap.getCommand("skyblock"))
+            SlimefunMenuCommand.onTabComplete(player, skyblock, "skyblock", arrayOf("")) shouldBe listOf("hub", "spawn", "top")
+            SlimefunMenuCommand.onTabComplete(player, skyblock, "skyblock", arrayOf("s")) shouldBe listOf("spawn")
+            // Without the island provider the player can still leave the backend.
+            SlimefunMenuModule.screen(player).buttons.map { it.id.value } shouldBe
+                listOf("hub", "network_spawn", "services", "player_settings")
+            SlimefunMenuModule.ROUTES.associate { it.id to it.namespacedLabel } shouldBe mapOf(
                 "rtp" to "rtp:rtp",
                 "homes" to "huskhomes:homes",
                 "team" to "justteams:team",
-                "shop" to "economyshopgui-premium:shop slimefun_resources",
             )
             SlimefunMenuModule.islandActionIds(hasIsland = false) shouldBe listOf("island_create", "island_top", "visit")
             SlimefunMenuModule.islandActionIds(hasIsland = true) shouldBe listOf(

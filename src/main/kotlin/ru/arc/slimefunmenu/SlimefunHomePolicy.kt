@@ -13,7 +13,7 @@ import ru.arc.ARC
 import ru.arc.config.ArcRuntimeProfile
 import java.util.Locale
 
-/** Keeps the Slimefun SkyBlock return point native to SuperiorSkyblock. */
+/** Keeps the island return point native to SuperiorSkyblock. */
 internal class SlimefunHomePolicy(
     private val plugin: Plugin = ARC.instance,
     private val runtimeProfile: () -> ArcRuntimeProfile = { ARC.instance.runtimeProfile },

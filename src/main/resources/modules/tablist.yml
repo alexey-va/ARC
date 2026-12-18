@@ -42,7 +42,7 @@ sections:
 slimefun:
   sections:
     profile:
-      - '&#FFFFFF%player% &#7C8596• &#85DFC4SkyBlock · Slimefun'
+      - '&#FFFFFF%player% &#7C8596• &#85DFC4SkyBlock'
     balance:
       - '&#F4F6FAСлаймы: &#9BD48D%rediseco_bal_short_slimes% &#FFFFFF'
     location:

@@ -16,17 +16,15 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.hooks.ManagedCrates
 import ru.arc.hooks.economyshop.FURNITURE_GALLERY_WORLD
 import ru.arc.hooks.economyshop.FurnitureGalleryInteractionRuntime
-import ru.arc.hooks.slimefun.SlimefunItemAccess
 import java.util.Locale
 
 /** Resolves only block identities owned by supported custom-content plugins. */
 internal class ItemInfoBlockResolver(
     private val itemsAdder: (Block) -> ItemInfoTarget?,
-    private val slimefun: (Block) -> ItemInfoTarget?,
     private val excluded: (Block) -> Boolean = { false },
 ) {
     fun resolve(block: Block): ItemInfoTarget? =
-        if (excluded(block)) null else itemsAdder(block) ?: slimefun(block)
+        if (excluded(block)) null else itemsAdder(block)
 }
 
 internal class ItemInfoTargetPolicy(
@@ -69,7 +67,7 @@ internal class BukkitItemInfoTargetResolver(
     private val managedCrate: (Location) -> Boolean = { ManagedCrates.contains(it) == true },
     private val galleryRuntime: FurnitureGalleryInteractionRuntime? = null,
 ) {
-    private val resolver = ItemInfoBlockResolver(::itemsAdder, ::slimefun) { managedCrate(it.location) }
+    private val resolver = ItemInfoBlockResolver(::itemsAdder) { managedCrate(it.location) }
     private val policy = ItemInfoTargetPolicy(managedCrate)
 
     fun resolve(player: Player): ItemInfoTarget? {
@@ -134,15 +132,6 @@ internal class BukkitItemInfoTargetResolver(
             savedStack
         }
         return ItemInfoTarget(displayName(labelStack, id), id)
-    }
-
-    private fun slimefun(block: Block): ItemInfoTarget? {
-        if (!Bukkit.getPluginManager().isPluginEnabled("Slimefun")) return null
-        return runCatching {
-            val rawId = SlimefunItemAccess.blockId(block)?.trim()?.takeIf(String::isNotEmpty) ?: return null
-            val namespacedId = "slimefun:${rawId.lowercase(Locale.ROOT)}"
-            ItemInfoTarget(displayName(SlimefunItemAccess.itemStack(rawId), rawId), namespacedId)
-        }.getOrNull()
     }
 
     private fun displayName(stack: ItemStack?, fallbackId: String): Component {

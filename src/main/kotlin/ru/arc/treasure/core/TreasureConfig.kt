@@ -90,11 +90,6 @@ object TreasureConfig {
 
         val subPoolDisplay: String get() = config.string("gui.icons.sub-pool.display", "<purple>Подпул")
         val subPoolLoreId: String get() = config.string("gui.icons.sub-pool.lore-id", "<gray>Пул: <white><pool_id>")
-
-        val slimefunDisplay: String get() = config.string("gui.icons.slimefun.display", "<green>Slimefun")
-        val slimefunLoreId: String get() = config.string("gui.icons.slimefun.lore-id", "<gray>ID: <white><item_id>")
-        val slimefunAmountLore: String
-            get() = config.string("gui.icons.slimefun.amount-lore", "<gray>Количество: <white><min>-<max>")
     }
 
     // ==================== Input Prompts ====================

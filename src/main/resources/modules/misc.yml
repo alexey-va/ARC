@@ -167,7 +167,6 @@ sync:
   cmi: false
   aura-skills: true
   duels: true
-  slimefun: true
 
 # --- Оформление GUI; фразы, ранги и иконки приходят из ProxyARC через Redis ---
 join-message-gui:

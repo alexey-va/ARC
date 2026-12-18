@@ -40,11 +40,11 @@ gui:
   treasure:
     title: <dark_gray>Редактирование
     weight:
-      display: <yellow>Вес: <white>%weight%
+      display: "<yellow>Вес: <white>%weight%"
       lore:
         - <gray>ЛКМ - изменить вес
     amount:
-      display: <yellow>Количество: <white>%min%-%max%
+      display: "<yellow>Количество: <white>%min%-%max%"
       lore:
         - <gray>ЛКМ - изменить количество
     messages:
@@ -70,10 +70,6 @@ gui:
     sub-pool:
       display: <purple>Подпул
       lore-id: '<gray>Пул: <white><pool_id>'
-    slimefun:
-      display: <green>Slimefun
-      lore-id: '<gray>ID: <white><item_id>'
-      amount-lore: '<gray>Количество: <white><min>-<max>'
 
 input:
   weight: <green>Введите вес (число)
@@ -88,7 +84,7 @@ input:
   money-amount-invalid: <red>Неверный формат суммы
 
 defaults:
-  item-received: <green>Вы получили: <yellow>%item% x%amount%
+  item-received: "<green>Вы получили: <yellow>%item% x%amount%"
   money-received: <dark_green>Вы получили <yellow>%amount%<dark_green> монет
   enchant-received: <light_purple>Вы получили зачарованную книгу!
   potion-received: <dark_purple>Вы получили зелье!
@@ -96,8 +92,8 @@ defaults:
   global-announce: <gold>%player% <yellow>получил награду!
 
 messages:
-  pool-created: <green>Пул создан: <yellow>%pool%
-  pool-deleted: <red>Пул удален: <yellow>%pool%
+  pool-created: "<green>Пул создан: <yellow>%pool%"
+  pool-deleted: "<red>Пул удален: <yellow>%pool%"
   treasure-added: <green>Награда добавлена
   treasure-removed: <red>Награда удалена
   treasure-updated: <yellow>Награда обновлена

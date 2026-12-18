@@ -164,7 +164,6 @@ menus:
       elements:
         back: { slot: 45, template: baltop-back }
         previous: { slot: 48, template: menu-previous }
-        sort: { slot: 49, template: baltop-sort }
         next: { slot: 50, template: menu-next }
       regions:
         baltop-entries: { slots: ['0-44'] }
@@ -744,14 +743,7 @@ menus:
       material: PLAYER_HEAD
       name: '<gold><player>'
       lore:
-        - '<gray>Всего: <green><total><white>💰'
-        - ''
         - '<gray>Баланс: <green><balance><white>💰'
-        - '<gray>Банк: <green><bank><white>💰'
-    baltop-sort:
-      material: HOPPER
-      name: '<gray>Сортировка: <white><sort>'
-      lore: ['<aqua>Нажмите — сменить порядок']
     baltop-back:
       material: BLUE_STAINED_GLASS_PANE
       custom-model-data: 11013

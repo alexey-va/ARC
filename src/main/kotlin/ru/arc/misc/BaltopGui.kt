@@ -10,15 +10,12 @@ import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
 import ru.arc.paper.menu.PaperMenuItemRenderContext
-import ru.arc.util.CooldownManager
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
-import ru.arc.util.TextUtil
 import ru.arc.util.TextUtil.formatAmount
 import ru.arc.util.TextUtil.mm
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Balance leaderboard GUI.
@@ -28,37 +25,20 @@ object BaltopGuiFactory {
         val name: String,
         val uuid: UUID,
         val balance: Double,
-        val bank: Double,
-    ) {
-        val total: Double get() = balance + bank
-    }
+    )
 
-    enum class Sort { BALANCE, BANK, TOTAL }
-
-    private val cachedEntries = CopyOnWriteArrayList<BaltopEntry>()
+    @Volatile
+    private var cachedEntries: List<BaltopEntry> = emptyList()
     private var lastUpdate = 0L
     private var refreshInFlight: CompletableFuture<Void>? = null
 
-    fun open(
-        config: Config,
-        player: Player,
-        sort: Sort = Sort.TOTAL,
-    ) {
-        val comparator: Comparator<BaltopEntry> =
-            when (sort) {
-                Sort.BALANCE -> compareByDescending { it.balance }
-                Sort.BANK -> compareByDescending { it.bank }
-                Sort.TOTAL -> compareByDescending { it.total }
-            }
-        val sortedEntries = cachedEntries.sortedWith(comparator)
-        val entries = sortedEntries.map { entry ->
+    fun open(config: Config, player: Player) {
+        val entries = cachedEntries.map { entry ->
             val item = ArcMenus.item(
                 "baltop-entry",
                 PaperMenuItemRenderContext(values = mapOf(
                     "player" to Component.text(entry.name),
                     "balance" to Component.text(formatAmount(entry.balance)),
-                    "bank" to Component.text(formatAmount(entry.bank)),
-                    "total" to Component.text(formatAmount(entry.total)),
                 )),
             )
             (item.itemMeta as? SkullMeta)?.let { meta ->
@@ -67,11 +47,6 @@ object BaltopGuiFactory {
             }
             ArcMenus.entry(item, enabled = false)
         }
-        val sortName = when (sort) {
-            Sort.BALANCE -> config.string("baltop.sort.balance")
-            Sort.BANK -> config.string("baltop.sort.bank")
-            Sort.TOTAL -> config.string("baltop.sort.total")
-        }
         ArcMenus.open(
             player,
             ArcMenuSchema.BALTOP,
@@ -79,21 +54,6 @@ object BaltopGuiFactory {
             elements = mapOf(
                 "back" to ArcMenus.entry(ArcMenus.item(ArcMenuSchema.BALTOP, "back")) { it.closeInventory() },
                 "previous" to ArcMenus.entryWithContext(ArcMenus.item(ArcMenuSchema.BALTOP, "previous")) { it.session.previousPage() },
-                "sort" to ArcMenus.entry(ArcMenus.item(ArcMenuSchema.BALTOP, "sort", PaperMenuItemRenderContext(
-                    values = mapOf("sort" to TextUtil.mm(sortName, true)),
-                ))) { clicker ->
-                    if (CooldownManager.cooldown(clicker.uniqueId, "baltop_sort") != 0L) {
-                        clicker.sendMessage(mm(config.string("baltop.sort.cooldown"), true))
-                    } else {
-                        CooldownManager.addCooldown(clicker.uniqueId, "baltop_sort", 1000L)
-                        val next = when (sort) {
-                            Sort.BALANCE -> Sort.BANK
-                            Sort.BANK -> Sort.TOTAL
-                            Sort.TOTAL -> Sort.BALANCE
-                        }
-                        open(config, clicker, next)
-                    }
-                },
                 "next" to ArcMenus.entryWithContext(ArcMenus.item(ArcMenuSchema.BALTOP, "next")) { it.session.nextPage() },
             ),
             regions = mapOf(ArcMenuSchema.BALTOP_ENTRIES to entries),
@@ -103,14 +63,10 @@ object BaltopGuiFactory {
     /**
      * Update cache if needed and show GUI.
      */
-    fun showAsync(
-        config: Config,
-        player: Player,
-        sort: Sort = Sort.TOTAL,
-    ) {
+    fun showAsync(config: Config, player: Player) {
         updateCacheIfNeeded()
             .thenRun {
-                sync { open(config, player, sort) }
+                sync { open(config, player) }
             }.exceptionally { failure ->
                 error("Failed to show baltop for {}", player.name, failure.cause ?: failure)
                 sync {
@@ -144,28 +100,14 @@ object BaltopGuiFactory {
         refreshInFlight?.takeUnless { it.isDone }?.let { return it }
 
         info("Updating baltop cache")
-        val refresh =
-            redisEco
-            .getTopAccounts(224)
-            .thenAccept { accounts ->
-                val entries =
-                    accounts
-                        .mapNotNull { account ->
-                            val name = account.name ?: return@mapNotNull null
-                            val uuid = account.uuid ?: return@mapNotNull null
-                            val bank = HookRegistry.bankHook?.offlineBalance(uuid.toString()) ?: 0.0
-                            BaltopEntry(
-                                name = name,
-                                uuid = uuid,
-                                balance = account.balance,
-                                bank = bank,
-                            )
-                        }.filter { it.total > 0.0 }
-
-                cachedEntries.clear()
-                cachedEntries.addAll(entries)
-                lastUpdate = System.currentTimeMillis()
+        val refresh = redisEco.getTopAccounts(224).thenAccept { accounts ->
+            cachedEntries = accounts.filter { it.balance > 0.0 }.mapNotNull { account ->
+                val name = account.name ?: return@mapNotNull null
+                val uuid = account.uuid ?: return@mapNotNull null
+                BaltopEntry(name, uuid, account.balance)
             }
+            lastUpdate = System.currentTimeMillis()
+        }
         refreshInFlight = refresh
         refresh.whenComplete { _, _ ->
             synchronized(this) {

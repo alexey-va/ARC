@@ -196,7 +196,7 @@ class TreasureServiceNativeLootTest :
             }
         }
 
-        it("should dispatch slimefun command on give") {
+        it("rejects a retired reward without dispatching a console command") {
             mockkStatic(Bukkit::class)
             val mockServer = mockk<org.bukkit.Server>(relaxed = true)
             val console = mockk<ConsoleCommandSender>(relaxed = true)
@@ -210,10 +210,7 @@ class TreasureServiceNativeLootTest :
             val service = TreasureService(poolProvider = { null }, economyProvider = { null })
             val treasure = Treasure.Slimefun(itemId = "STEEL_INGOT", min = 3, max = 3)
 
-            service.give(treasure, player)
-
-            verify {
-                Bukkit.dispatchCommand(console, "sf give Steve STEEL_INGOT 3")
-            }
+            service.give(treasure, player).shouldBeInstanceOf<GiveResult.Failure>()
+            verify(exactly = 0) { Bukkit.dispatchCommand(any(), any()) }
         }
     })

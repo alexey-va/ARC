@@ -96,7 +96,7 @@ internal data class HelpCenterStaffGuide(
             StaffLine(PilloryCommand.PERMISSION, "Анонс в чат", "По умолчанию выключен. Для анонса добавь --announce."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory release Ник", "Освободить досрочно, даже если игрок вышел."),
             StaffLine(PilloryCommand.PERMISSION, "/pillory list", "Показать занятые места и остаток срока."),
-            StaffLine(PilloryCommand.PERMISSION, "Подиум на три места", "У стены перед «Банком и аукционом»."),
+            StaffLine(PilloryCommand.PERMISSION, "Подиум на три места", "У стены перед аукционом."),
             StaffLine(PilloryCommand.PERMISSION, "ЛКМ или ПКМ по кучке", "Взять один тухлый помидор или порцию навоза."),
             StaffLine(PilloryCommand.PERMISSION, "ЛКМ по наказанному", "Попадание снимает секунду и полсердца. Убить нельзя."),
             StaffLine(PilloryCommand.PERMISSION, "ПКМ по наказанному", "Админ может сменить тип наказания."),

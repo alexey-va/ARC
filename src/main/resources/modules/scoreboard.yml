@@ -43,7 +43,7 @@ sections:
   footer:
     - '&7Онлайн: &a%online% &7• &fПинг: &e%player_ping% мс'
 
-# Slimefun uses the same section preferences with its own currency and island data.
+# SkyBlock uses the same section preferences with its own currency and island data.
 slimefun:
   sections:
     rank:

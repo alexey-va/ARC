@@ -16,7 +16,7 @@ internal sealed interface HelpCenterGuideAction {
     data object FarmingShop : HelpCenterGuideAction
     data object MateoOrders : HelpCenterGuideAction
     data object FurnitureRecipes : HelpCenterGuideAction
-    data object SlimefunMenu : HelpCenterGuideAction
+    data object IslandsMenu : HelpCenterGuideAction
 }
 
 internal data class HelpCenterGuideTopic(
@@ -192,10 +192,10 @@ internal object HelpCenterGuideCatalog {
             HelpCenterGuideText(
                 "Порталы на спавне",
                 "Переходить между игровыми направлениями через порталы.",
-                "Вернитесь на спавн и подойдите к нужному порталу. Направление и условия перехода указаны у него; некоторые переходы требуют находиться рядом.\n\nДля Slimefun используйте его портал. После перехода на сервер технологий откройте местное меню острова и гайд. Дом и обычный случайный телепорт не заменяют этот вход.",
-                "портал порталы спавн сервер сеть переход слизь slimefun skyblock",
+                "Вернитесь на спавн и подойдите к нужному порталу. Направление и условия перехода указаны у него; некоторые переходы требуют находиться рядом.\n\nЧтобы попасть на острова, выберите портал «Острова». После перехода откройте меню командой /skyblock.",
+                "портал порталы спавн сервер сеть переход острова skyblock",
             ),
-            listOf(HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.Topic("slimefun")),
+            listOf(HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.Topic("skyblock")),
         ),
         HelpCenterGuideTopic(
             "lands", HelpCenterCategory.PROTECTION,
@@ -257,10 +257,10 @@ internal object HelpCenterGuideCatalog {
             HelpCenterGuideText(
                 "Деньги и переводы",
                 "Проверить баланс, перевести монеты и различать валюты.",
-                "Монеты, премиальные жетоны и кристаллы данжей — разные валюты. Их балансы и назначения не складываются в одну сумму. Монеты и жетоны видны в профиле.\n\nДля перевода монет найдите игрока, укажите сумму и проверьте получателя на экране подтверждения. Банковский счёт открывается отдельно.",
+                "Монеты, премиальные жетоны и кристаллы данжей — разные валюты. Их балансы и назначения не складываются в одну сумму. Монеты и жетоны видны в профиле.\n\nДля перевода монет найдите игрока, укажите сумму и проверьте получателя на экране подтверждения.",
                 "деньги монеты баланс валюта жетоны токены кристаллы перевод заплатить pay",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.MY, "now-label"), HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label"), HelpCenterGuideAction.Topic("bank"), HelpCenterGuideAction.Topic("earning")),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.MY, "now-label"), HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label"), HelpCenterGuideAction.Topic("earning")),
         ),
         HelpCenterGuideTopic(
             "jobs", HelpCenterCategory.TRADE,
@@ -332,17 +332,6 @@ internal object HelpCenterGuideCatalog {
             ),
             listOf(HelpCenterGuideAction.Command("auction"), HelpCenterGuideAction.Topic("player-shops")),
             setOf("auction"),
-        ),
-        HelpCenterGuideTopic(
-            "bank", HelpCenterCategory.TRADE,
-            HelpCenterGuideText(
-                "Банк",
-                "Управлять личным банковским счётом.",
-                "Откройте банк, проверьте баланс счёта и выберите доступную операцию внесения или снятия. Перед подтверждением смотрите сумму и условия в окне банка.\n\nМонеты на счёте и наличный баланс — разные места хранения. Вклад сам по себе не является заработком. Проценты на денежный вклад сейчас отключены.",
-                "банк банковский счет счёт вклад хранить деньги положить снять bank",
-            ),
-            listOf(HelpCenterGuideAction.Command("bank"), HelpCenterGuideAction.Topic("money")),
-            setOf("bank"),
         ),
         HelpCenterGuideTopic(
             "player-shops", HelpCenterCategory.TRADE,
@@ -619,25 +608,14 @@ internal object HelpCenterGuideCatalog {
             setOf("giveaways"),
         ),
         HelpCenterGuideTopic(
-            "slimefun", HelpCenterCategory.TECHNOLOGY,
-            HelpCenterGuideText(
-                "Slimefun: технологии",
-                "Механизмы, рецепты и развитие на отдельном сервере технологий.",
-                "На спавне найдите портал Slimefun и подойдите к нему для перехода. Уже на сервере Slimefun откройте местное меню: там находятся остров, гайд и игровые сервисы.\n\nИзучайте рецепты и устройство механизмов в гайде технологий. Наличие отдельных предметов Slimefun на спавне не заменяет вход в этот игровой режим.",
-                "slimefun слайм фан слаймфан слаймфун слимфан слимефун sf сф технологии механизмы рецепты",
-            ),
-            listOf(HelpCenterGuideAction.SlimefunMenu, HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.Topic("skyblock")),
-            setOf("slimefun"),
-        ),
-        HelpCenterGuideTopic(
             "skyblock", HelpCenterCategory.TECHNOLOGY,
             HelpCenterGuideText(
-                "Остров Slimefun",
+                "Острова",
                 "Создать остров и управлять его развитием.",
-                "Сначала перейдите через портал Slimefun на спавне. На сервере технологий откройте местное меню /skyblock: выберите создание острова или управление существующим.\n\nГости, участники и сервисы острова настраиваются в местном меню. Перед крупными действиями прочитайте условия; остров не является приватом обычного выживания.",
-                "skyblock sky block скайблок скай блок остров острова island sb slimefun",
+                "На спавне войдите в портал «Острова». После перехода введите /skyblock. В меню можно создать остров или открыть управление своим островом.\n\nЗдесь же можно пригласить участников, настроить доступ для гостей и вернуться домой.",
+                "skyblock sky block скайблок скай блок остров острова island sb",
             ),
-            listOf(HelpCenterGuideAction.SlimefunMenu, HelpCenterGuideAction.Topic("slimefun")),
+            listOf(HelpCenterGuideAction.IslandsMenu, HelpCenterGuideAction.Command("spawn")),
         ),
         HelpCenterGuideTopic(
             "furniture", HelpCenterCategory.TECHNOLOGY,
@@ -802,7 +780,7 @@ internal object HelpCenterGuideCatalog {
                 "Возьмите предмет в основную руку и откройте его раздел. Доступные рецепты, каталог и торговые действия зависят от самого предмета и установленных возможностей.\n\nОписание предмета подсказывает назначение и условия использования. Особые предметы, зачарования и механизмы могут иметь собственные руководства.",
                 "предмет предметы рецепт рецепты крафт itemsadder ia что это назначение в руке",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.ITEM, "context-item-label"), HelpCenterGuideAction.Topic("slimefun"), HelpCenterGuideAction.Topic("enchants")),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.ITEM, "context-item-label"), HelpCenterGuideAction.Topic("enchants")),
             setOf("items"),
         ),
         HelpCenterGuideTopic(

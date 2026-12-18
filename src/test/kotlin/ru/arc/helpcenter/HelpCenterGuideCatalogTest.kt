@@ -27,7 +27,7 @@ class HelpCenterGuideCatalogTest : StringSpec({
                         HelpCenterGuideAction.FarmingShop -> settings.text("guide-farming-shop-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.MateoOrders -> settings.text("guide-mateo-orders-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.FurnitureRecipes -> settings.text("guide-furniture-recipes-label").isNotBlank() shouldBe true
-                        HelpCenterGuideAction.SlimefunMenu -> Unit
+                        HelpCenterGuideAction.IslandsMenu -> settings.text("guide-islands-menu-label").isNotBlank() shouldBe true
                     }
                 }
             }
@@ -196,17 +196,17 @@ class HelpCenterGuideCatalogTest : StringSpec({
             ConfigManager.clear()
             Files.writeString(root.resolve("help-center.yml"), """
                 guides:
-                  bank:
-                    title: 'Личный счёт'
-                    description: 'Проверить банковский баланс'
-                    body: 'Откройте банк и выберите доступную операцию.'
-                    keywords: 'счёт накопления банк'
+                  auction:
+                    title: 'Мои торги'
+                    description: 'Посмотреть свои лоты'
+                    body: 'Откройте аукцион и посмотрите, какие лоты ещё продаются.'
+                    keywords: 'торги лот аукцион'
             """.trimIndent())
             val settings = HelpCenterConfig.load(root).snapshot()
-            val entry = HelpCenterGuideCatalog.searchEntries(settings).single { it.id == "guide-bank" }
-            entry.label shouldBe "Личный счёт"
-            entry.action shouldBe HelpCenterSearchAction.OpenGuide("bank")
-            HelpCenterGuideCatalog.byId.getValue("bank").actions.first() shouldBe HelpCenterGuideAction.Command("bank")
+            val entry = HelpCenterGuideCatalog.searchEntries(settings).single { it.id == "guide-auction" }
+            entry.label shouldBe "Мои торги"
+            entry.action shouldBe HelpCenterSearchAction.OpenGuide("auction")
+            HelpCenterGuideCatalog.byId.getValue("auction").actions.first() shouldBe HelpCenterGuideAction.Command("auction")
         } finally {
             ConfigManager.clear()
             root.toFile().deleteRecursively()

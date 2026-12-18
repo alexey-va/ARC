@@ -162,12 +162,8 @@ internal class ArcBaseSidebar(
                 "%online_spawn%" to serverOnline("spawn").toString(),
                 "%online_survival%" to serverOnline("survival").toString(),
                 "%online_parkour%" to serverOnline("parkour").toString(),
-                "%server%" to serverId,
-                "%slimefun_place%" to when {
-                    player.world.name == "slimefun_hub" -> "Хаб SkyBlock"
-                    player.world.name.startsWith("slimefun_skyblock") -> "Острова"
-                    else -> "Мир Slimefun"
-                },
+                "%server%" to if (serverId.equals("slimefun", ignoreCase = true)) "SkyBlock" else serverId,
+                "%slimefun_place%" to islandPlace(player.world.name),
                 "%server_version%" to Bukkit.getMinecraftVersion(),
                 "%server_tps_5_colored%" to String.format("%.1f", tps),
                 "%server_uptime%" to formatDuration(uptime),
@@ -177,6 +173,12 @@ internal class ArcBaseSidebar(
                 "%time%" to now.format(TIME),
             )
             return replacements.entries.fold(template) { value, (token, replacement) -> value.replace(token, replacement) }
+        }
+
+        internal fun islandPlace(world: String): String = when {
+            world == "slimefun_hub" -> "Хаб SkyBlock"
+            world.startsWith("slimefun_skyblock") -> "Острова"
+            else -> "Мир ресурсов"
         }
 
         private fun formatDuration(milliseconds: Long): String {

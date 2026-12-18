@@ -19,7 +19,6 @@ import ru.arc.paper.api.ArcSidebarService
 import ru.arc.sidebar.SectionedSidebarService
 import ru.arc.metrics.ArcTelemetryProviderBridge
 import ru.arc.audit.autosell.AutoSellAuditModule
-import ru.arc.audit.bank.BankAuditModule
 import ru.arc.commands.XCommand
 import ru.arc.commands.MainMenuCommand
 import ru.arc.commands.arc.ArcCommand
@@ -652,7 +651,6 @@ open class ARC : JavaPlugin() {
             HeadCacheModule,
             AuditModule,
             AutoSellAuditModule,
-            BankAuditModule,
             // Game features (priority 70-89)
             AnnounceModule,
             ScheduledCommandsModule,
@@ -774,7 +772,7 @@ open class ARC : JavaPlugin() {
             slimefunMenuAlias = alias
         } else {
             removeSlimefunMenuAlias(commandMap, alias)
-            warn("Could not register /mm Slimefun menu alias")
+            warn("Could not register /mm SkyBlock menu alias")
         }
     }
 
@@ -828,11 +826,11 @@ open class ARC : JavaPlugin() {
             return
         }
         if (previous != null) {
-            // SLIMEFUN owns the network /spawn route. Remember the prior alias so disabling ARC
+            // The island profile owns the network /spawn route. Remember the prior alias so disabling ARC
             // restores it instead of deleting another plugin's command-map entry.
             previousNetworkSpawnCommand = previous
             commandMap.knownCommands["spawn"] = alias
-            warn("Replacing the existing /spawn label with the Slimefun network route")
+            warn("Replacing the existing /spawn label with the SkyBlock network route")
         }
         if (commandMap.getCommand("spawn") === alias) {
             networkSpawnAlias = alias
@@ -1005,7 +1003,6 @@ open class ARC : JavaPlugin() {
             listOf(
                 "modules/runtime.yml",
                 "modules/audit.yml",
-                "modules/bank-audit.yml",
                 "modules/back-wings.yml",
                 "modules/decor-interactions.yml",
                 "modules/dialog-demo.yml",

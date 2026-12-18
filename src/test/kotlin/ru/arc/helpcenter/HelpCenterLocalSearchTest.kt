@@ -28,7 +28,6 @@ class HelpCenterLocalSearchTest : StringSpec({
                     return result.entries.map { it.id }
                 }
 
-                search("банк").first() shouldBe "bank"
                 search("кедровый двор").first() shouldBe "farms"
                 search("лесопилка").first() shouldBe "farms"
                 for (query in listOf("быстрая продажа", "/sell", "автопродажа", "autosell")) {
@@ -37,13 +36,15 @@ class HelpCenterLocalSearchTest : StringSpec({
                 search("заказы по предмету").first() shouldBe "contracts-hand"
                 search("заработок") shouldContainAll listOf("jobs")
                 search("заработать") shouldContainAll listOf("jobs", "goals")
-                search("деньги") shouldContainAll listOf("bank", "jobs", "my", "resource-contracts")
+                search("деньги") shouldContainAll listOf("jobs", "my", "resource-contracts")
                 search("подработки").contains("dungeons") shouldBe false
                 search("/op") shouldBe emptyList()
             }
 
-            val withoutBank = catalog.filterNot { it.id == "bank" }
-            HelpCenterPlanner.search(withoutBank, "банк", 8).map { it.id }.contains("bank") shouldBe false
+            val retired = Regex("банк|bank|слайм ?фан|slime ?fun|tangled ?maze", RegexOption.IGNORE_CASE)
+            (catalog + HelpCenterGuideCatalog.searchEntries(settings)).none {
+                retired.containsMatchIn("${it.id} ${it.label} ${it.description} ${it.keywords}")
+            } shouldBe true
         } finally {
             ConfigManager.clear()
             directory.toFile().deleteRecursively()
@@ -65,17 +66,17 @@ class HelpCenterLocalSearchTest : StringSpec({
 
     "joined and split configured names outrank a partial matching word" {
         val generic = HelpCenterSearchEntry(
-            "slime", "Слайм Slime", "Обычный моб", "моб слизь", HelpCenterSearchAction.OpenPage(HelpCenterPage.ROOT),
+            "sky", "Небо Sky", "Открытое небо", "скай", HelpCenterSearchAction.OpenPage(HelpCenterPage.ROOT),
         )
-        val technology = HelpCenterSearchEntry(
-            "slimefun", "Книга технологий", "Открыть справочник", "slimefun слаймфан", HelpCenterSearchAction.OpenPage(HelpCenterPage.TECHNOLOGY),
+        val islands = HelpCenterSearchEntry(
+            "skyblock", "Острова", "Создать остров", "skyblock скайблок", HelpCenterSearchAction.OpenPage(HelpCenterPage.TECHNOLOGY),
         )
-        val catalog = listOf(generic, technology)
-        listOf("слайм фан", "слаймфан", "slime fun", "slimefun", "хочу слайм фан").forEach { query ->
-            HelpCenterPlanner.search(catalog, query, 8).first().id shouldBe "slimefun"
+        val catalog = listOf(generic, islands)
+        listOf("скай блок", "скайблок", "sky block", "skyblock", "хочу скай блок").forEach { query ->
+            HelpCenterPlanner.search(catalog, query, 8).first().id shouldBe "skyblock"
         }
-        val split = technology.copy(keywords = "slime fun слайм фан")
-        HelpCenterPlanner.search(listOf(generic, split), "слаймфан", 8).first().id shouldBe "slimefun"
+        val split = islands.copy(keywords = "sky block скай блок")
+        HelpCenterPlanner.search(listOf(generic, split), "скайблок", 8).first().id shouldBe "skyblock"
     }
 
 })

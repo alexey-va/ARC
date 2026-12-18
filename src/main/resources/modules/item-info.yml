@@ -1,4 +1,4 @@
-# Контекстная информация только для блоков ItemsAdder и Slimefun.
+# Контекстная информация только для блоков ItemsAdder.
 enabled: true
 target-distance: 5.0
 # Exact item IDs hidden from ARC's contextual item-info display.

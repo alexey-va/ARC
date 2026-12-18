@@ -132,7 +132,7 @@ internal class HelpCenterHubController(
             HelpCenterWorldKind.VANILLA -> plain("world-kind-vanilla")
             HelpCenterWorldKind.MINING -> plain("world-kind-mining")
             HelpCenterWorldKind.NEW_BIOMES -> plain("world-kind-biomes")
-            HelpCenterWorldKind.OTHER -> snapshot.world
+            HelpCenterWorldKind.OTHER -> helpCenterLocationLabel(snapshot.world)
         }
         val land = snapshot.landName ?: plain("context-outside-privat")
         showDialog(
@@ -144,7 +144,7 @@ internal class HelpCenterHubController(
                     DialogTables.body(
                         rows = listOf(
                             text("table-world-label") to Component.text(world),
-                            text("table-server-label") to Component.text(snapshot.server),
+                            text("table-server-label") to Component.text(helpCenterLocationLabel(snapshot.server)),
                             text("table-coordinates-label") to Component.text("${snapshot.x}, ${snapshot.y}, ${snapshot.z}"),
                             text("table-land-label") to Component.text(land),
                             text("table-held-item-label") to Component.text(snapshot.heldItem?.displayName ?: plain("context-empty-hand")),

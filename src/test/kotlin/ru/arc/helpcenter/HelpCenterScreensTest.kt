@@ -107,8 +107,8 @@ class HelpCenterScreensTest {
         every { gateway.canOpenGardenBook(player) } returns false
         every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
-        every { gateway.canOpenSlimefunMenu() } returns false
-        every { gateway.openSlimefunMenu(player) } returns true
+        every { gateway.canOpenIslandsMenu() } returns false
+        every { gateway.openIslandsMenu(player) } returns true
         every { gateway.openDungeons(player) } answers { dungeonOpenCalls++; true }
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         every { gateway.pendingRequests(player) } returns HelpCenterPendingRequests()
@@ -527,14 +527,14 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         open(HelpCenterPage.FEATURES)
         click("category_technology")
-        click("guide_slimefun")
-        screens["guide-slimefun"] = screen
-        assertFalse(screen.buttons.any { it.id.value == "guide_slimefun_menu" })
-        assertTrue(body().contains("портал Slimefun"))
+        click("guide_skyblock")
+        screens["guide-skyblock"] = screen
+        assertFalse(screen.buttons.any { it.id.value == "guide_islands_menu" })
+        assertTrue(body().contains("портал «Острова»"))
         open(HelpCenterPage.FEATURES)
         click("category_trade")
-        click("guide_bank")
-        screens["guide-bank"] = screen
+        click("guide_money")
+        screens["guide-money"] = screen
         open(HelpCenterPage.FEATURES)
         click("category_activities")
         click("guide_farms")
@@ -542,8 +542,8 @@ class HelpCenterScreensTest {
         controller.close()
         controller = newController(plugin, "arc:dialog_ui", closeEscape = true, ai = false)
         open(HelpCenterPage.COMMANDS)
-        click("search", "слайм фан")
-        screens["search-slimefun"] = screen
+        click("search", "скай блок")
+        screens["search-skyblock"] = screen
         click("search", "подработки")
         screens["search-odd-jobs"] = screen
         controller.close()
@@ -969,7 +969,7 @@ class HelpCenterScreensTest {
                 body() shouldContain "/pillory release Ник"
                 body() shouldContain "даже если игрок вышел"
                 body() shouldContain "/pillory list"
-                body() shouldContain "У стены перед «Банком и аукционом»."
+                body() shouldContain "У стены перед аукционом."
                 body() shouldContain "ЛКМ или ПКМ по кучке"
                 body() shouldContain "один тухлый помидор или порцию навоза"
                 body() shouldContain "ЛКМ по наказанному"
@@ -1764,8 +1764,8 @@ class HelpCenterScreensTest {
         controller = newController(paper.createSimplePlugin("LocalFeatureGuides"), ai = false)
         searchCompletion = { _, _, _, _ -> error("Local guide search must not contact AI") }
         every { gateway.features() } returns emptySet()
-        for ((query, id) in listOf("слайм фан" to "slimefun", "заработок" to "earning", "деньги" to "money",
-            "банк" to "bank", "быстрая продажа" to "resource-contracts", "подработки" to "odd-jobs",
+        for ((query, id) in listOf("скай блок" to "skyblock", "заработок" to "earning", "деньги" to "money",
+            "быстрая продажа" to "resource-contracts", "подработки" to "odd-jobs",
             "/sell" to "resource-contracts", "автопродажа" to "resource-contracts",
             "сообщение при выходе" to "join-messages", "приветствие в чате" to "join-messages",
             "сообшения при входе" to "join-messages")) {
@@ -1777,7 +1777,7 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$id", screen.id)
             assertTrue(body().length > 100)
             assertTrue(executed.isEmpty())
-            assertFalse(screen.buttons.any { it.id.value in setOf("command_bank", "command_jobs", "guide_slimefun_menu") })
+            assertFalse(screen.buttons.any { it.id.value in setOf("command_jobs", "guide_islands_menu") })
             click("back")
             assertEquals("help.search", screen.id)
             assertEquals(query, screen.inputs.single().initial)
@@ -1785,33 +1785,28 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `guide actions recheck permissions and native slimefun is offered only on its server`() {
-        val access = player.addAttachment(paper.createSimplePlugin("GuideActionAccess"), "bank.open.command", true)
+    fun `guide actions recheck permissions and the islands menu is offered only on its server`() {
+        val access = player.addAttachment(paper.createSimplePlugin("GuideActionAccess"), "arcecojobs.use", true)
         open(HelpCenterPage.FEATURES)
         click("category_trade")
-        click("guide_bank")
-        assertTrue(screen.buttons.any { it.id.value == "command_bank" })
-        access.setPermission("bank.open.command", false)
-        click("command_bank")
-        assertTrue(executed.isEmpty())
-
-        open(HelpCenterPage.TECHNOLOGY)
-        click("command_slimefun")
-        assertEquals("help.guide.slimefun", screen.id)
+        click("guide_jobs")
+        assertTrue(screen.buttons.any { it.id.value == "command_jobs" })
+        access.setPermission("arcecojobs.use", false)
+        click("command_jobs")
         assertTrue(executed.isEmpty())
 
         open(HelpCenterPage.FEATURES)
         click("category_technology")
-        click("guide_slimefun")
-        assertFalse(screen.buttons.any { it.id.value == "guide_slimefun_menu" })
-        assertFalse(screen.buttons.any { it.id.value == "command_slimefun" })
-        assertTrue(body().contains("портал Slimefun"))
-        every { gateway.canOpenSlimefunMenu() } returns true
+        click("guide_skyblock")
+        assertFalse(screen.buttons.any { it.id.value == "guide_islands_menu" })
+        assertEquals("Острова", plain(screen.title))
+        assertTrue(body().contains("портал «Острова»"))
+        every { gateway.canOpenIslandsMenu() } returns true
         click("back")
-        click("guide_slimefun")
-        assertFalse(screen.buttons.single { it.id.value == "guide_slimefun_menu" }.closeDialogBeforeAction)
-        click("guide_slimefun_menu")
-        verify(exactly = 1) { gateway.openSlimefunMenu(player) }
+        click("guide_skyblock")
+        assertFalse(screen.buttons.single { it.id.value == "guide_islands_menu" }.closeDialogBeforeAction)
+        click("guide_islands_menu")
+        verify(exactly = 1) { gateway.openIslandsMenu(player) }
         assertTrue(executed.isEmpty())
     }
 
@@ -1985,15 +1980,14 @@ class HelpCenterScreensTest {
 
     @Test
     fun `trade uses a dedicated guide and varied action accents`() {
-        player.addAttachment(paper.createSimplePlugin("BankAccess"), "bank.open.command", true)
         open(HelpCenterPage.ROOT)
         click("root_trade")
         assertTrue(body().contains("итоговую сумму"))
         assertEquals(
-            listOf("command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot", "command_bank"),
+            listOf("command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot"),
             screen.buttons.map { it.id.value },
         )
-        assertTrue(screen.buttons.map { it.label.color() }.distinct().size >= 5)
+        assertTrue(screen.buttons.map { it.label.color() }.distinct().size >= 4)
     }
 
     @Test

@@ -42,57 +42,6 @@ presets:
     description: 16 жемчугов эндера
     material: ENDER_PEARL
     amount: 16
-  sf_lootbox:
-    description: Базовый физический тайник Slimefun — 4–5 наград из полного пула sf
-    itemsadder: arc:scifichest_7
-    display: <#68f7cf>Тайник инженера Slimefun
-    lore:
-      - ''
-      - <#b8b8b8>Набор случайных находок Slimefun.
-      - '<#8c8c8c>Внутри: <#fff2df>4–5 наград'
-      - <#8c8c8c>Материалы, компоненты, припасы
-      - <#8c8c8c>и базовые механизмы.
-      - ''
-      - '<#8c8c8c>[<#68f7cf>▶<#8c8c8c>] <#68f7cf>ПКМ<#b8b8b8> — вскрыть'
-    customData:
-      slimefun_token: 1
-      "arc:treasure_key": sf
-      "arc:treasure_rolls_min": 4
-      "arc:treasure_rolls_max": 5
-  sf_lootbox_advanced:
-    description: Продвинутый тайник Slimefun — 5–6 наград из пула sf_advanced
-    itemsadder: arc:scifichest_8
-    display: <#5fffd2>Усиленный тайник Slimefun
-    lore:
-      - ''
-      - <#b8b8b8>Комплект для опытного инженера.
-      - '<#8c8c8c>Внутри: <#fff2df>5–6 наград'
-      - <#8c8c8c>Усиленные сплавы, генераторы
-      - <#8c8c8c>и продвинутые механизмы.
-      - ''
-      - '<#8c8c8c>[<#5fffd2>▶<#8c8c8c>] <#5fffd2>ПКМ<#b8b8b8> — вскрыть'
-    customData:
-      slimefun_token: 1
-      "arc:treasure_key": sf_advanced
-      "arc:treasure_rolls_min": 5
-      "arc:treasure_rolls_max": 6
-  sf_lootbox_master:
-    description: Мастерский тайник Slimefun — 6–7 наград из пула sf_jackpot
-    itemsadder: arc:scifichest_10
-    display: <#b8ff78>Мастерский тайник Slimefun
-    lore:
-      - ''
-      - <#b8b8b8>Редкий запас Гильдии механиков.
-      - '<#8c8c8c>Внутри: <#fff2df>6–7 наград'
-      - <#8c8c8c>Реакторы, Cargo Manager, крупные
-      - <#8c8c8c>конденсаторы и ценные материалы.
-      - ''
-      - '<#8c8c8c>[<#b8ff78>▶<#8c8c8c>] <#b8ff78>ПКМ<#b8b8b8> — вскрыть'
-    customData:
-      slimefun_token: 1
-      "arc:treasure_key": sf_jackpot
-      "arc:treasure_rolls_min": 6
-      "arc:treasure_rolls_max": 7
   ae_lootbox:
     description: "Базовая шкатулка AdvancedEnchantments — 1–2 случайные награды из пула ae"
     itemsadder: arc:scifichest_4
@@ -292,10 +241,8 @@ bundles:
       - preset: potion_token
         amount: 3
   lootbox_bundle:
-    description: SF×2, AE×1, enchant×1, potion×1, money tier 4
+    description: AE×1, enchant×1, potion×1, money tier 4
     items:
-      - preset: sf_lootbox
-        amount: 2
       - preset: ae_lootbox
         amount: 1
       - preset: enchant_token
@@ -305,10 +252,8 @@ bundles:
       - preset: money_bag
         amount: 1
   lootbox_bundle_large:
-    description: SF×N, AE×2, enchant×2, potion×2, money tier 4
+    description: AE×2, enchant×2, potion×2, money tier 4
     items:
-      - preset: sf_lootbox
-        amount: scaled
       - preset: ae_lootbox
         amount: 2
       - preset: enchant_token

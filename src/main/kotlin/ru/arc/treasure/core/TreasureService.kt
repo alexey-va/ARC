@@ -66,7 +66,7 @@ class TreasureService(
                 is Treasure.Potion -> givePotion(treasure, player)
                 is Treasure.Ae -> giveAe(treasure, player)
                 is Treasure.Preset -> givePreset(treasure, player)
-                is Treasure.Slimefun -> giveSlimefun(treasure, player)
+                is Treasure.Slimefun -> GiveResult.Failure("Эта награда больше не выдаётся")
             }
 
         sendMessages(treasure, player, null, config, result)
@@ -101,7 +101,7 @@ class TreasureService(
                 is Treasure.Potion -> givePotion(treasure, player)
                 is Treasure.Ae -> giveAe(treasure, player)
                 is Treasure.Preset -> givePreset(treasure, player)
-                is Treasure.Slimefun -> giveSlimefun(treasure, player)
+                is Treasure.Slimefun -> GiveResult.Failure("Эта награда больше не выдаётся")
             }
 
         sendMessages(treasure, player, pool.takeIf { config.sendPoolMessages }, config, result)
@@ -255,15 +255,6 @@ class TreasureService(
             return GiveResult.Success(treasure)
         }
         val command = AeLoot.buildCommand(player.name, treasure)
-        return giveCommand(Treasure.Command(listOf(command)), player)
-    }
-
-    private fun giveSlimefun(
-        treasure: Treasure.Slimefun,
-        player: Player,
-    ): GiveResult {
-        val amount = treasure.rolledAmount
-        val command = "sf give ${player.name} ${treasure.itemId} $amount"
         return giveCommand(Treasure.Command(listOf(command)), player)
     }
 

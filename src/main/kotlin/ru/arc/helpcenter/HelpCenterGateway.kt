@@ -63,9 +63,9 @@ interface HelpCenterGateway {
 
     fun openFurnitureRecipes(player: Player, back: () -> Unit)
 
-    fun canOpenSlimefunMenu(): Boolean = false
+    fun canOpenIslandsMenu(): Boolean = false
 
-    fun openSlimefunMenu(player: Player): Boolean = false
+    fun openIslandsMenu(player: Player): Boolean = false
 }
 
 class BukkitHelpCenterGateway : HelpCenterGateway {
@@ -268,13 +268,13 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
 
     override fun openFurnitureRecipes(player: Player, back: () -> Unit) = ItemsCatalogModule.openFurnitureRecipes(player, back)
 
-    override fun canOpenSlimefunMenu(): Boolean =
+    override fun canOpenIslandsMenu(): Boolean =
         ARC.instance.isEnabled && ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN
 
     override fun openBackpack(player: Player): Boolean = ru.arc.backpacks.BackpacksModule.openManagement(player)
 
-    override fun openSlimefunMenu(player: Player): Boolean {
-        if (!player.isOnline || !canOpenSlimefunMenu()) return false
+    override fun openIslandsMenu(player: Player): Boolean {
+        if (!player.isOnline || !canOpenIslandsMenu()) return false
         SlimefunMenuModule.open(player)
         return true
     }

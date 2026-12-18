@@ -37,6 +37,10 @@ class HelpCenterConfigTest : StringSpec({
             resolveHelpCenterWorldLabel(HelpCenterWorldKind.VANILLA, "world", aliases) shouldBe "Ванильный мир"
             resolveHelpCenterWorldLabel(HelpCenterWorldKind.OTHER, "world_nether", aliases) shouldBe "Нижний мир"
             resolveHelpCenterWorldLabel(HelpCenterWorldKind.OTHER, "ag", aliases) shouldBe "Гильдия приключений"
+            resolveHelpCenterWorldLabel(HelpCenterWorldKind.OTHER, "slimefun_skyblock", aliases) shouldBe "Острова"
+            helpCenterLocationLabel("slimefun") shouldBe "Острова"
+            helpCenterLocationLabel("slimefun_hub") shouldBe "Хаб островов"
+            helpCenterLocationLabel("survival") shouldBe "survival"
             resolveHelpCenterWorldLabel(HelpCenterWorldKind.OTHER, "unknown_internal_name", aliases) shouldBe "Другой мир"
             val profileBodies = listOf(
                 settings.text("now-identity"),

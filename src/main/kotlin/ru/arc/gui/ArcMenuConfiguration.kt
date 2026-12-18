@@ -117,7 +117,7 @@ object ArcMenuSchema {
             optionalElements = elements("run-now"),
         ),
         BALTOP to MenuContract(
-            requiredElements = elements("back", "previous", "sort", "next"),
+            requiredElements = elements("back", "previous", "next"),
             requiredRegions = setOf(BALTOP_ENTRIES),
         ),
         JOIN_MESSAGES to MenuContract(
@@ -274,8 +274,7 @@ object ArcMenuSchema {
         "scheduled-edit-back" to PaperMenuTextContract(),
         "scheduled-edit-run-now" to PaperMenuTextContract(),
         "scheduled-edit-save" to PaperMenuTextContract(),
-        "baltop-entry" to PaperMenuTextContract(values = setOf("player", "balance", "bank", "total")),
-        "baltop-sort" to PaperMenuTextContract(values = setOf("sort")),
+        "baltop-entry" to PaperMenuTextContract(values = setOf("player", "balance")),
         "baltop-back" to PaperMenuTextContract(),
         "menu-previous" to PaperMenuTextContract(),
         "menu-next" to PaperMenuTextContract(),
@@ -394,9 +393,45 @@ object ArcMenuConfiguration {
     }
 
     /** Worker-only disk/YAML projection. Material validation remains in [bind] on Paper. */
-    internal fun prepare(dataRoot: Path): Config = withSnapshotDefaults(filterToArcMenus(withScreenDefaults(Config(dataRoot, RESOURCE))))
+    internal fun prepare(dataRoot: Path): Config = Config(dataRoot, RESOURCE)
+        .let(::withScreenDefaults)
+        .let(::filterToArcMenus)
+        .let(::withoutLegacyBaltopOptions)
+        .let(::withSnapshotDefaults)
 
     internal fun bind(config: Config): PaperMenuConfiguration = parse(config)
+
+    /** Retire the old bank presentation from the in-memory view of existing catalogs. */
+    private fun withoutLegacyBaltopOptions(config: Config): Config {
+        config.removeKey("$LAYOUT_ROOT.baltop.elements.sort")
+        config.removeKey("$TEMPLATE_ROOT.baltop-sort")
+
+        val entry = "$TEMPLATE_ROOT.baltop-entry"
+        val retiredTags = Regex("</?(bank|total)(?=[>:])", RegexOption.IGNORE_CASE)
+        val name = config.stringOrNull("$entry.name")
+        if (name != null && retiredTags.containsMatchIn(name)) {
+            config.setString("$entry.name", "<gold><player>")
+        }
+
+        fun loreText(line: Any?): String? = when (line) {
+            is String -> line
+            is Map<*, *> -> line["text"] as? String
+            else -> null
+        }
+
+        val lore = config.map<Any>(entry, emptyMap())["lore"] as? List<*> ?: return config
+        val currentLore = lore.filterNot { loreText(it)?.let(retiredTags::containsMatchIn) == true }
+        if (currentLore.size != lore.size) {
+            val trimmedLore = currentLore
+                .dropWhile { loreText(it)?.isBlank() == true }
+                .dropLastWhile { loreText(it)?.isBlank() == true }
+            config.setStructured(
+                "$entry.lore",
+                trimmedLore.ifEmpty { listOf("<gray>Баланс: <green><balance><white>💰") },
+            )
+        }
+        return config
+    }
 
     /** Overlay the newly added inspector without replacing or saving operator-defined layouts. */
     private fun withSnapshotDefaults(config: Config): Config {

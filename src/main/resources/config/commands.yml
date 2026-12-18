@@ -187,7 +187,7 @@ commands:
     aliases: [origin-portals]
     permission: ""
     player-only: true
-    usage: /arc originportals <enter slimefun|move <survival|mining|vanilla|gallery_exit|slimefun>>
+    usage: /arc originportals <enter islands|move <survival|mining|vanilla|gallery_exit|islands>>
   grave:
     name: grave
     aliases: []
@@ -444,5 +444,5 @@ messages:
     list-item: <gray>• <white>%pool_id% <gray>(%size% предметов)
   give:
     unknown-preset: '<red>Неизвестный пресет: <white>%preset%<gray>. Список: <white>/arc give list'
-    hint: '<gray>Примеры: sf_lootbox, ae_lootbox, enchant_token, money_bag, lootbox_bundle'
+    hint: '<gray>Примеры: ae_lootbox, enchant_token, money_bag, lootbox_bundle'
     success: '<green>Выдано <white>%count%<green> предмет(ов) пресета <white>%preset%<green> игроку <white>%player%'

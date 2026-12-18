@@ -68,7 +68,7 @@ object ItemInfoModule : PluginModule {
             Bukkit.getPluginManager().registerEvents(it, ARC.instance)
             it.start()
         }
-        if (settings.enabled) info("Item info module initialized for ItemsAdder and Slimefun blocks")
+        if (settings.enabled) info("Item info module initialized for ItemsAdder blocks")
         else info("Item info source disabled; shared inspection service initialized")
     }
 }

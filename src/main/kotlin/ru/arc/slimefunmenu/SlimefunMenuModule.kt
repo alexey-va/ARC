@@ -33,7 +33,7 @@ import ru.arc.paper.menu.PaperDialogTextInput
 import ru.arc.util.Logging.warn
 import ru.arc.util.TextUtil
 
-/** Native dialogue entry points for the Slimefun SkyBlock backend. */
+/** Native island dialogues backed by SuperiorSkyblock2. */
 object SlimefunMenuModule : PluginModule {
     override val name = "SlimefunMenu"
     override val priority = 85
@@ -59,7 +59,6 @@ object SlimefunMenuModule : PluginModule {
 
     fun open(player: Player) {
         if (!ready(player)) return
-        if (delegateToSkyblockAddon(player, emptyArray())) return
         if (!ensureConfig(player)) return
         ArcMenus.beginDialogFlow(player)
         openRoot(player)
@@ -67,7 +66,6 @@ object SlimefunMenuModule : PluginModule {
 
     fun handleCommand(player: Player, args: Array<String>) {
         if (!ready(player)) return
-        if (delegateToSkyblockAddon(player, args)) return
         if (!ensureConfig(player)) return
         if (args.size > 1) {
             player.sendMessage(text("usage"))
@@ -76,14 +74,9 @@ object SlimefunMenuModule : PluginModule {
 
         when (args.firstOrNull()?.lowercase()) {
             null -> open(player)
-            "guide" -> {
-                ArcMenus.beginDialogFlow(player)
-                openRoot(player)
-                openGuide(player)
-            }
-            "shop" -> runLocalRoute(player, ROUTES.first { it.id == "shop" })
             "hub" -> teleportToHub(player)
             "spawn" -> sendToNetworkSpawn(player)
+            "top" -> runIslandCommand(player, "top")
             else -> player.sendMessage(text("usage"))
         }
     }
@@ -104,15 +97,6 @@ object SlimefunMenuModule : PluginModule {
     private fun ready(player: Player): Boolean =
         player.isOnline && ARC.instance.isEnabled && ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN
 
-    /** Preserve the network entry aliases while the optional addon owns the complete SkyBlock UI. */
-    private fun delegateToSkyblockAddon(player: Player, args: Array<String>): Boolean {
-        if (args.size > 1 || args.any { it.lowercase() !in ADDON_ROUTES }) return false
-        val addon = Bukkit.getPluginManager().getPlugin("ArcSkyblock") ?: return false
-        val command = ARC.instance.server.commandMap.getCommand("arcskyblock:arcskyblock") as? PluginCommand ?: return false
-        if (!addon.isEnabled || command.plugin !== addon) return false
-        return Bukkit.dispatchCommand(player, (listOf("arcskyblock:arcskyblock") + args).joinToString(" "))
-    }
-
     private fun ensureConfig(player: Player): Boolean {
         if (config != null) return true
         player.sendMessage(text("unavailable"))
@@ -131,8 +115,6 @@ object SlimefunMenuModule : PluginModule {
             null -> text("state.unavailable")
         }
         val sharedButtons = listOf(
-            button("guide", "buttons.guide", close = false) { openGuide(it.player) },
-            button("shop", "buttons.shop", close = true) { runLocalRoute(it.player, ROUTES.first { route -> route.id == "shop" }) },
             button("hub", "buttons.hub", close = true) { teleportToHub(it.player) },
             button("network_spawn", "buttons.network-spawn", close = true) { sendToNetworkSpawn(it.player) },
             button("services", "buttons.services", close = false) { openServices(it.player) },
@@ -147,27 +129,6 @@ object SlimefunMenuModule : PluginModule {
                 DialogTables.filledBody(listOf(listOf(stateText)), null, 420, listOf(1))),
             buttons = islandButtons + sharedButtons,
             columns = 2,
-        )
-    }
-
-    private fun openGuide(player: Player) {
-        ArcMenus.openDialog(
-            player,
-            PaperDialogScreen(
-                id = "slimefun.skyblock.guide",
-                title = text("guide.title"),
-                body = listOf(
-                    PaperDialogBody(text("guide.body"), width = 420),
-                    PaperDialogBody(text("guide.progression"), width = 420),
-                ),
-                buttons = listOf(
-                    button("guide_catalog", "guide.catalog", close = true) {
-                        runLocalRoute(it.player, ROUTES.first { route -> route.id == "guide" })
-                    },
-                ),
-                columns = 1,
-            ),
-            reopen = { openGuide(player) },
         )
     }
 
@@ -239,14 +200,13 @@ object SlimefunMenuModule : PluginModule {
     }
 
     private fun openServices(player: Player) {
-        val serviceRoutes = ROUTES.filter { it.id in SERVICE_ROUTE_IDS }
         ArcMenus.openDialog(
             player,
             PaperDialogScreen(
                 id = "slimefun.skyblock.services",
                 title = text("services.title"),
                 body = listOf(PaperDialogBody(text("services.body"), width = 420)),
-                buttons = serviceRoutes.map { route ->
+                buttons = ROUTES.map { route ->
                     PaperDialogButton(
                         id = PaperDialogActionId.of("service_${route.id}"),
                         label = text("buttons.${route.id}.label"),
@@ -338,7 +298,7 @@ object SlimefunMenuModule : PluginModule {
             player.sendMessage(text("unavailable"))
             return
         }
-        if (!Bukkit.dispatchCommand(player, route.invocation)) player.sendMessage(text("unavailable"))
+        if (!Bukkit.dispatchCommand(player, route.namespacedLabel)) player.sendMessage(text("unavailable"))
     }
 
     private fun teleportToHub(player: Player) {
@@ -417,17 +377,12 @@ object SlimefunMenuModule : PluginModule {
         val id: String,
         val providerName: String,
         val namespacedLabel: String,
-        val arguments: List<String> = emptyList(),
-    ) {
-        val invocation: String get() = (listOf(namespacedLabel) + arguments).joinToString(" ")
-    }
+    )
 
     internal val ROUTES = listOf(
-        MenuRoute("guide", "Slimefun", "slimefun:slimefun", listOf("guide")),
         MenuRoute("rtp", "RTP", "rtp:rtp"),
         MenuRoute("homes", "HuskHomes", "huskhomes:homes"),
         MenuRoute("team", "justTeams", "justteams:team"),
-        MenuRoute("shop", "EconomyShopGUI-Premium", "economyshopgui-premium:shop", listOf("slimefun_resources")),
     )
 
     internal val NO_ISLAND_ACTIONS = listOf("island_create", "island_top", "visit")
@@ -436,12 +391,12 @@ object SlimefunMenuModule : PluginModule {
     )
 
     private val DEFAULT_TEXT = mapOf(
-        "title" to "<#e6bc76>Остров и Слаймфан</#e6bc76>",
-        "intro" to "<#e8dfd2>SkyBlock, развитие острова и мир технологий Slimefun.</#e8dfd2>",
+        "title" to "<#e6bc76>Острова SkyBlock</#e6bc76>",
+        "intro" to "<#e8dfd2>Развивайте свой остров и ходите в гости к другим игрокам.</#e8dfd2>",
         "unavailable" to "<#e8dfd2>Сервис временно недоступен. Попробуйте позже.</#e8dfd2>",
-        "usage" to "<#e8dfd2>Использование: /skyblock [guide|shop|hub|spawn]</#e8dfd2>",
+        "usage" to "<#e8dfd2>Использование: /skyblock [hub|spawn|top]</#e8dfd2>",
         "state.own-island" to "<#92bed8>Ваш остров: управление и команда.</#92bed8>",
-        "state.no-island" to "<#e8dfd2>Остров ещё не создан — начните с создания.</#e8dfd2>",
+        "state.no-island" to "<#e8dfd2>Выберите стартовый остров.</#e8dfd2>",
         "state.unavailable" to "<#e8dfd2>Данные SkyBlock сейчас недоступны.</#e8dfd2>",
         "buttons.create.label" to "<#c4a7e7>Создать остров ›</#c4a7e7>",
         "buttons.create.tooltip" to "<#e8dfd2>Начать путь на своём острове.</#e8dfd2>",
@@ -463,34 +418,25 @@ object SlimefunMenuModule : PluginModule {
         "buttons.top.tooltip" to "<#e8dfd2>Посмотреть рейтинг островов.</#e8dfd2>",
         "buttons.visit.label" to "<#92bed8>Посетить остров ›</#92bed8>",
         "buttons.visit.tooltip" to "<#e8dfd2>Ввести имя игрока для посещения острова.</#e8dfd2>",
-        "buttons.guide.label" to "<#85dfc4>Гайд Slimefun ›</#85dfc4>",
-        "buttons.guide.tooltip" to "<#e8dfd2>Открыть шаги технологического развития.</#e8dfd2>",
-        "buttons.shop.label" to "<#f4d87a>Магазин ресурсов ›</#f4d87a>",
-        "buttons.shop.tooltip" to "<#e8dfd2>Покупать ресурсы для Slimefun.</#e8dfd2>",
         "buttons.hub.label" to "<#92bed8>Хаб SkyBlock ›</#92bed8>",
         "buttons.hub.tooltip" to "<#e8dfd2>Перейти в локальный хаб этого сервера.</#e8dfd2>",
         "buttons.network-spawn.label" to "<#92bed8>На спавн сети ›</#92bed8>",
-        "buttons.network-spawn.tooltip" to "<#e8dfd2>Перейти на общий сервер spawn.</#e8dfd2>",
+        "buttons.network-spawn.tooltip" to "<#e8dfd2>Вернуться на общий спавн сети.</#e8dfd2>",
         "buttons.services.label" to "<#ffffff>Другие сервисы ›</#ffffff>",
         "buttons.services.tooltip" to "<#e8dfd2>Открыть RTP, дома и команды.</#e8dfd2>",
         "buttons.rtp.label" to "<#92bed8>Случайная телепортация ›</#92bed8>",
-        "buttons.rtp.tooltip" to "<#e8dfd2>Найти безопасное место в мире Slimefun.</#e8dfd2>",
+        "buttons.rtp.tooltip" to "<#e8dfd2>Найти безопасное место для исследования.</#e8dfd2>",
         "buttons.homes.label" to "<#92bed8>Мои дома ›</#92bed8>",
         "buttons.homes.tooltip" to "<#e8dfd2>Посмотреть и выбрать сохранённый дом.</#e8dfd2>",
         "buttons.team.label" to "<#ffffff>Команды JustTeams ›</#ffffff>",
         "buttons.team.tooltip" to "<#e8dfd2>Открыть общее меню команд.</#e8dfd2>",
-        "guide.title" to "<#85dfc4>Путь технологий</#85dfc4>",
-        "guide.body" to "<#e8dfd2>1. Создайте остров и начните с доступных базовых ресурсов.</#e8dfd2>",
-        "guide.progression" to "<#85dfc4>2. Откройте гайд Slimefun: изучите базовые рецепты и многоблочные механизмы.\n3. Собирайте ресурсы на острове, а нужные материалы приобретайте за слаймы в местном магазине.</#85dfc4>",
-        "guide.catalog.label" to "<#85dfc4>Открыть гайд Slimefun ›</#85dfc4>",
-        "guide.catalog.tooltip" to "<#e8dfd2>Открыть каталог предметов и рецептов.</#e8dfd2>",
         "visit.title" to "<#92bed8>Посещение острова</#92bed8>",
         "visit.body" to "<#e8dfd2>Укажите имя игрока, чей остров хотите посетить.</#e8dfd2>",
         "visit.player-input" to "<#e8dfd2>Имя игрока</#e8dfd2>",
         "visit.submit.label" to "<#92bed8>Найти остров ›</#92bed8>",
         "visit.submit.tooltip" to "<#e8dfd2>Найти остров игрока по имени.</#e8dfd2>",
         "visit.invalid-body" to "<#e8dfd2>Проверьте имя: 3–16 букв, цифр или символов _. Исправьте значение и попробуйте снова.</#e8dfd2>",
-        "services.title" to "<#ffffff>Сервисы Slimefun</#ffffff>",
+        "services.title" to "<#ffffff>Другие сервисы</#ffffff>",
         "services.body" to "<#e8dfd2>Полезные команды этого мира.</#e8dfd2>",
         "hub.invalid" to "<#e8dfd2>Координаты хаба в конфигурации заданы неверно.</#e8dfd2>",
         "hub.unavailable" to "<#e8dfd2>Хаб SkyBlock временно недоступен.</#e8dfd2>",
@@ -500,7 +446,6 @@ object SlimefunMenuModule : PluginModule {
         "starters.empty" to "<#e8dfd2>Сейчас нет доступных стартовых вариантов. Попробуйте позже.</#e8dfd2>",
     )
 
-    private val SERVICE_ROUTE_IDS = setOf("rtp", "homes", "team")
     private val ISLAND_ROUTES = mapOf(
         "island_home" to ("buttons.home" to "teleport"),
         "island_manage" to ("buttons.manage" to "panel"),
@@ -515,7 +460,6 @@ object SlimefunMenuModule : PluginModule {
     private val STARTER_ID = Regex("[A-Za-z0-9_-]{1,48}")
     private const val MAX_STARTER_CHOICES = 12
     private const val RESOURCE = "modules/slimefun-menu.yml"
-    private val ADDON_ROUTES = setOf("guide", "shop", "hub", "spawn", "progress", "resources", "top")
     private const val SSB_PLUGIN = "SuperiorSkyblock2"
     private const val NETWORK_SPAWN_SERVER = "spawn"
     private val WORLD_NAME = Regex("[a-zA-Z0-9_-]{1,128}")
@@ -537,7 +481,7 @@ object SlimefunMenuCommand : CommandExecutor, TabCompleter {
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<String>): List<String> =
         if (sender is Player && command.name.equals("skyblock", ignoreCase = true) && args.size == 1) {
-            listOf("guide", "shop", "hub", "spawn", "progress", "resources", "top").filter { it.startsWith(args[0], ignoreCase = true) }
+            listOf("hub", "spawn", "top").filter { it.startsWith(args[0], ignoreCase = true) }
         } else {
             emptyList()
         }

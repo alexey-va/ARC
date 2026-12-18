@@ -105,11 +105,12 @@ class PouchDefinitionTest :
 
         describe("bundled pouch catalog") {
             it("loads the complete catalog and builds a pouch ItemSpec") {
-                Pouches.all().size shouldBe 11
-                val stack = Pouches.createStack("Slimefun-Starter", 3).getOrThrow()
+                Pouches.all().size shouldBe 6
+                Pouches.createStack("Slimefun-Starter", 3).isFailure shouldBe true
+                val stack = Pouches.createStack("builder", 3).getOrThrow()
 
                 stack.amount shouldBe 3
-                stack.type.name shouldBe "IRON_INGOT"
+                stack.type.name shouldBe "CHEST"
             }
         }
     })

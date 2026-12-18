@@ -92,7 +92,7 @@ object OpsConfigHasher {
         if (prefixes.isEmpty()) {
             return mapOf(
                 "error" to "Query param prefix required",
-                "examples" to listOf("plugins/ARC/modules", "plugins/Denizen/scripts", "plugins/Bank"),
+                "examples" to listOf("plugins/ARC/modules", "plugins/Denizen/scripts"),
             )
         }
 

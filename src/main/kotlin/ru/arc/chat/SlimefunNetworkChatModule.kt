@@ -9,7 +9,7 @@ import ru.arc.xserver.playerlist.PlayerListMessager
 
 /**
  * Adds shared chat rendering and the proxy player list without loading the
- * FULL HooksModule or Lands-backed NetworkModule in the Slimefun profile.
+ * FULL HooksModule or Lands-backed NetworkModule in the island profile.
  */
 object SlimefunNetworkChatModule : PluginModule {
     override val name = "SlimefunNetworkChat"
