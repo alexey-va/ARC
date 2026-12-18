@@ -116,7 +116,7 @@ class LandsTerritoryMapTest : StringSpec({
                 every { ArcMenus.dialogDecoration } returns ru.arc.paper.menu.DialogDecoration.library()
                 lateinit var shown: PaperDialogScreen
                 every { ArcMenus.openDialog(f.player, any(), any(), any(), any()) } answers { shown = secondArg() }
-                LandsManagementMenus(LandsUiConfig.defaults(), gateway) {}
+                LandsManagementMenus(LandsUiConfig.defaults(), gateway, mockk()) {}
                     .openPanelAction(f.player, f.context, LandsUiPanelAction.TERRITORY)
                 shown.id shouldBe "lands.territory"
                 shown.buttons.none { it.id.value == "map" } shouldBe true

@@ -6,6 +6,8 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import org.bukkit.entity.Player
+import ru.arc.core.LifecycleTaskScope
+import ru.arc.core.whenCompleteSync
 import ru.arc.gui.ArcMenus
 import ru.arc.ui.ControlIcons
 import ru.arc.paper.menu.DialogTables
@@ -23,6 +25,7 @@ import java.text.DecimalFormat
 internal class LandsManagementMenus(
     private val settings: LandsUiSettings,
     private val gateway: LandsUiGateway,
+    private val tasks: LifecycleTaskScope,
     private val openRoot: (Player) -> Unit,
 ) {
     fun execute(player: Player, context: LandsUiContext, change: LandsUiChange) =
@@ -88,6 +91,7 @@ internal class LandsManagementMenus(
         ) + if (context.access != LandsUiAccess.MEMBER) emptyList() else listOf(
             text("table-expansion-label") to text(if (land.selected) "expansion-selected" else "expansion-not-selected"),
         )
+        val overview = managementCard(rows, view, ArcMenus.dialogDecoration != null)
         val buttons = buildList {
             if (context.access == LandsUiAccess.MEMBER && !land.selected && player.hasPermission("lands.command.edit")) {
                 add(button("select", "select-for-expansion-label") {
@@ -113,7 +117,7 @@ internal class LandsManagementMenus(
             if (context.access != LandsUiAccess.CURRENT) {
                 add(button("areas", "areas-label") { openAreas(player, context) })
             }
-            if (context.access != LandsUiAccess.CURRENT && view.permissions.any { it in SETTINGS_PERMISSIONS }) {
+            if (context.access != LandsUiAccess.CURRENT && (view.canEditMotto(player.uniqueId) || view.permissions.any { it in SETTINGS_PERMISSIONS })) {
                 add(button("settings", "management-settings-label") { openSettings(player, context) })
             }
             if (context.access != LandsUiAccess.ADMIN && player.hasPermission(ADMIN_PERMISSION)) add(button("admin", "admin-panel-label") {
@@ -127,7 +131,7 @@ internal class LandsManagementMenus(
                 LandsUiAccess.ADMIN -> if (view.isSubarea) "lands.area-admin" else "lands.admin"
             },
             title = text(if (context.access == LandsUiAccess.ADMIN) "admin-title" else "details-title", "land" to land.name),
-            body = listOf(table(*rows.toTypedArray())) +
+            body = listOf(overview) +
                 listOfNotNull(view.description.takeIf { it.isNotBlank() }?.let {
                     PaperDialogBody(text("management-description", "description" to it), width = 460)
                 }) + if (context.access == LandsUiAccess.ADMIN) listOf(PaperDialogBody(text("admin-body"))) else emptyList(),
@@ -393,7 +397,7 @@ internal class LandsManagementMenus(
     }
 
     private fun openSettings(player: Player, context: LandsUiContext): Unit = withView(player, context) { view ->
-        if (context.access == LandsUiAccess.CURRENT || view.permissions.none { it in SETTINGS_PERMISSIONS }) {
+        if (context.access == LandsUiAccess.CURRENT || (!view.canEditMotto(player.uniqueId) && view.permissions.none { it in SETTINGS_PERMISSIONS })) {
             return@withView denied(player, context)
         }
         show(player, PaperDialogScreen(
@@ -407,6 +411,7 @@ internal class LandsManagementMenus(
             ), PaperDialogBody(text("management-settings-body"), width = LandsHomeLayout.TOTAL_WIDTH)),
             buttons = buildList {
                 if (LandsUiPermission.RENAME in view.permissions) add(button("rename", "rename-label") { openEditText(player, context, false) })
+                if (view.canEditMotto(player.uniqueId)) add(button("motto", "motto-label") { openMotto(player, context) })
                 if (LandsUiPermission.DESCRIPTION in view.permissions) add(button("description", "description-label") { openEditText(player, context, true) })
                 if (LandsUiPermission.TRANSFER in view.permissions) add(button("transfer", "transfer-label") { openMembers(player, context) })
                 if (LandsUiPermission.LEAVE in view.permissions) add(button("leave", "leave-label") { openLeave(player, context) })
@@ -474,6 +479,55 @@ internal class LandsManagementMenus(
                 add(button("environment", "environment-label") { openEnvironment(player, context) })
             }, exitButton = back { openAreas(player, context.copy(areaOnly = false)) }, columns = 2,
         )) { openDefaultArea(player, context) }
+    }
+
+    private fun openMotto(
+        player: Player, context: LandsUiContext, draft: String? = null, notice: String? = null,
+    ): Unit = withView(player, context) { view ->
+        if (!view.canEditMotto(player.uniqueId)) return@withView denied(player, context)
+        val current = view.motto
+        val title = text("motto-title", "land" to view.land.name)
+        val caption = PaperDialogBody(text("motto-body", "limit" to LAND_MOTTO_LIMIT.toString()), width = 340)
+        fun save(value: String?) {
+            // The async write may outlive this particular visit, e.g. after Back or a module reload.
+            var waiting = true
+            ArcMenus.openDialog(player, PaperDialogScreen(
+                id = "lands.motto", title = title, body = listOf(PaperDialogBody(text("motto-saving"))),
+                buttons = emptyList(), exitButton = back { openSettings(player, context) },
+            ), onDismiss = { waiting = false })
+            gateway.saveMotto(player, context, current, value).whenCompleteSync(tasks) { result, failure ->
+                if (!waiting || !player.isOnline) return@whenCompleteSync
+                when (if (failure == null) result else null) {
+                    LandsUiChangeResult.APPLIED -> open(player, context)
+                    LandsUiChangeResult.DENIED -> denied(player, context)
+                    LandsUiChangeResult.NOT_FOUND -> openRoot(player)
+                    LandsUiChangeResult.STALE -> openMotto(player, context, notice = "motto-stale")
+                    else -> openMotto(player, context, value.orEmpty(), "motto-failed")
+                }
+            }
+        }
+        show(player, PaperDialogScreen(
+            id = "lands.motto", title = title,
+            body = listOfNotNull(
+                settlementCard(caption, view.panorama, current, large = false, decorated = ArcMenus.dialogDecoration != null),
+                notice?.let { PaperDialogBody(text(it)) },
+            ),
+            inputs = listOf(PaperDialogTextInput(INPUT, text("motto-input"),
+                initial = draft ?: current.orEmpty(), maxLength = LAND_MOTTO_LIMIT)),
+            buttons = buildList {
+                add(inputButton("save", "save-label") { click ->
+                    val entered = click.text(INPUT)?.trim()
+                    when {
+                        entered == null || entered.isNotEmpty() && !validLandMotto(entered) ->
+                            openMotto(player, context, entered?.filterNot(Char::isISOControl)?.take(LAND_MOTTO_LIMIT), "motto-invalid")
+                        entered == current.orEmpty() -> open(player, context)
+                        else -> save(entered.ifEmpty { null })
+                    }
+                })
+                if (current != null) add(button("clear_motto", "motto-remove") { save(null) })
+            },
+            exitButton = back { openSettings(player, context) }, columns = if (current == null) 1 else 2,
+        )) { openMotto(player, context) }
     }
 
     private fun openEditText(
@@ -693,7 +747,7 @@ internal class LandsManagementMenus(
             "territory" to 0x10A004, "areas" to 0x10A003, "spawn" to 0x10A011, "admin" to 0xF9069,
             "role" to 0x10A001, "assign_role" to 0x10A000, "remove" to 0x10A000, "transfer" to 0x10A012,
             "claim" to 0xF9062, "unclaim" to 0x10A005, "setspawn" to 0x10A002, "mainblock" to 0x10A004,
-            "rename" to 0x10A003, "description" to 0x10A006, "leave" to 0x10A011, "environment" to 0x10A004,
+            "rename" to 0x10A003, "motto" to 0x10A006, "description" to 0x10A006, "leave" to 0x10A011, "environment" to 0x10A004,
             "lands" to 0x10A003, "delete_role" to 0x10A001, "native_roles" to 0x10A001,
         )
         private const val RULES_PER_PAGE = 10

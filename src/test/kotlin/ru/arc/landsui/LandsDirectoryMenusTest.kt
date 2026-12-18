@@ -41,6 +41,9 @@ class LandsDirectoryMenusTest : StringSpec({
             every { public.ownerUID } returns owner
             every { public.chunksAmount } returns 12
             every { public.playersAmount } returns 5
+            val first = mockk<me.angeschossen.lands.api.levels.Level>()
+            every { first.previous } returns null
+            every { public.level } returns first
             val deleted = mockk<Land>()
             every { deleted.exists() } returns false
             val others = listOf(LandType.ADMIN, LandType.CAMP).map { type ->
@@ -75,7 +78,8 @@ class LandsDirectoryMenusTest : StringSpec({
                 "Лесная речка", "Лесной порт", "Лесная дача", "Зимний лес", "Белый лес", "Тихий лес",
                 "Заречье", "Вершина", "Лесные холмы", "Чайная роща")
             var entries = names.mapIndexed { i, name ->
-                LandsDirectoryEntry("land$i", name, owner, if (i == 10 || i == 11) 121 else i + 1, i + 2)
+                LandsDirectoryEntry("land$i", name, owner, if (i == 10 || i == 11) 121 else i + 1, i + 2,
+                    panorama = 4, motto = "За мостом всегда горит свет")
             }
             var permitted = true
             every { player.hasPermission("lands.command.list") } answers { permitted }
@@ -131,6 +135,8 @@ class LandsDirectoryMenusTest : StringSpec({
                 screen.buttons.isEmpty() shouldBe true
                 screen.exitButton!!.closeDialogBeforeAction shouldBe false
                 body().contains("Mira") shouldBe true
+                body().contains("«За мостом всегда горит свет»") shouldBe true
+                body().codePointAt(0) shouldBe 0x10C014
                 capture("directory-details")
                 restore()
                 screen.id shouldBe "lands.directory"

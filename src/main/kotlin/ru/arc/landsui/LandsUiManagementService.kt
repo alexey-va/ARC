@@ -29,6 +29,7 @@ internal class LandsUiManagementService(
     private val roleEditing: LandsRoleEditing = LandsRoleEditing.DISABLED,
     private val nativeMenus: LandsNativeMenus? = null,
     private val playerNames: LandsPlayerNames = LandsPlayerNames(integration),
+    private val mottos: LandsMottos? = null,
     private val openSpawnPortal: (Player, (Player) -> LandsUiChangeResult) -> LandsUiChangeResult = LandsUiModule::openSpawnPortal,
 ) {
     fun commandContext(player: Player, areaName: String?): LandsUiContext? {
@@ -98,6 +99,8 @@ internal class LandsUiManagementService(
             areaName = area.name,
             viewerRole = roleName(viewerRole),
             description = titleText(land.getTitleMessage(landPlayer)),
+            panorama = panoramaStage(land.level),
+            motto = mottos?.get(context.landId),
             members = members,
             roles = areaRoles.map {
                 LandsUiRole(roleId(it), roleName(it), it.type == RoleType.VISITOR,

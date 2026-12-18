@@ -9,6 +9,15 @@ includes the full name and owner when the owner cannot fit beside the name.
 Opening a card preserves the existing edit land. «Выбрать для расширения»
 changes it. Only the home screen offers a claim block. Admin actions come last.
 
+Settlement cards use the five existing Lands levels for the skyline. The public
+card uses a 288×104 image, the management card uses 144×52. Both sizes use
+the same textures in the `arc:lands_panorama` font. Region pages stay compact.
+The owner can set or clear a public, 36-character motto under «Управление» →
+«Девиз». The admin edit path also requires the ordinary land settings permission.
+The entry greeting stays separate. Mottos follow the land ULID across renames
+and are updated with a conditional write to the shared Redis hash. The other
+backend picks up changes on its next 20-second refresh.
+
 «Все функции Lands» opens the player tools. The first button opens the original
 Lands main menu. Other entries cover the directory, preferences, invitations,
 settlement settings, claims, members, timed trust, chat, bans, borders, travel,

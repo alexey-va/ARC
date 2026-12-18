@@ -24,6 +24,7 @@ object LandsUiModule : PluginModule {
     private var commandShortcuts: ClaimMenuCommandListener? = null
     private var claimTool: ClaimBlockTool? = null
     private var directoryRefresh: ScheduledTask? = null
+    private var mottoRefresh: ScheduledTask? = null
     private var claimQuote: LandsClaimExpansionQuote? = null
     private var regionAreaLimits: AutoCloseable? = null
 
@@ -32,6 +33,8 @@ object LandsUiModule : PluginModule {
     override fun reload() = start(LandsUiConfig.load(ARC.instance.dataPath).snapshot())
 
     override fun shutdown() {
+        mottoRefresh?.cancel()
+        mottoRefresh = null
         directoryRefresh?.cancel()
         directoryRefresh = null
         commandShortcuts?.close()
@@ -139,6 +142,8 @@ object LandsUiModule : PluginModule {
     }
 
     private fun start(loaded: LandsUiSettings) {
+        mottoRefresh?.cancel()
+        mottoRefresh = null
         directoryRefresh?.cancel()
         directoryRefresh = null
         commandShortcuts?.close()
@@ -170,7 +175,9 @@ object LandsUiModule : PluginModule {
         }
         regionAreaLimits = RegionAreaLimits.install()
         claimQuote = LandsClaimExpansionQuote(LandsIntegration.of(ARC.instance), lands)
+        val mottos = LandsMottos(ARC.redisManager)
         val gateway = BukkitLandsUiGateway(
+            mottos = mottos,
             roleName = loaded::roleName,
             roleEditing = LandsRoleEditing.bind(lands),
             nativeMenus = LandsNativeMenus.bind(lands),
@@ -178,6 +185,7 @@ object LandsUiModule : PluginModule {
             claimBlockSettings = loaded,
         )
         controller = LandsUiController(loaded, gateway)
+        mottoRefresh = Tasks.scheduler.runTimer(1L, 20L * 20) { mottos.refresh() }
         directoryRefresh = Tasks.scheduler.runTimer(40L, 5L * 60 * 20, gateway::refreshDirectory)
         regionTool = RegionTool(loaded, gateway).also { it.start() }
         claimTool = ClaimBlockTool(loaded).also { it.start() }

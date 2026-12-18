@@ -30,6 +30,8 @@ data class LandsDirectoryEntry(
     val chunks: Int,
     val members: Int,
     val score: Double = directoryScore(chunks),
+    val panorama: Int = 0,
+    val motto: String? = null,
 )
 
 private const val LIST_PERMISSION = "lands.command.list"
@@ -38,10 +40,15 @@ internal fun landsDirectoryEntries(
     integration: LandsIntegration,
     player: Player,
     score: (Land) -> Double = { directoryScore(it.chunksAmount) },
+    mottos: LandsMottos? = null,
 ): List<LandsDirectoryEntry> {
     if (!player.hasPermission(LIST_PERMISSION)) return emptyList()
     return publicDirectoryLands(integration)
-        .map { LandsDirectoryEntry(it.ulid.toString(), it.name, it.ownerUID, it.chunksAmount, it.playersAmount, score(it)) }
+        .map {
+            val id = it.ulid.toString()
+            LandsDirectoryEntry(id, it.name, it.ownerUID, it.chunksAmount, it.playersAmount, score(it),
+                panoramaStage(it.level), mottos?.get(id))
+        }
         .toList()
 }
 
@@ -150,7 +157,9 @@ internal class LandsDirectoryMenus(
             DialogTables.PanelSpec(DialogTables.PanelSkin.EVERGREEN, 240, 1, true))
         ArcMenus.openDialog(player, PaperDialogScreen(
             id = "lands.directory-details", title = title(FieldIcon.LANDS, text("directory-detail-title", "land" to land.name)),
-            body = listOf(panel), buttons = emptyList(), exitButton = back { browse(player, view) },
+            body = listOf(settlementCard(panel, land.panorama, land.motto, large = true,
+                decorated = ArcMenus.dialogDecoration != null)),
+            buttons = emptyList(), exitButton = back { browse(player, view) },
         ), reopen = { details(player, id, view) })
     }
 

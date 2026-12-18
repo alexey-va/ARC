@@ -27,7 +27,7 @@ class LandsUiController(
     private val tasks = LifecycleTaskScope()
 
     private val management by lazy {
-        LandsManagementMenus(settings, gateway, ::openRoot)
+        LandsManagementMenus(settings, gateway, tasks, ::openRoot)
     }
     private val directory = LandsDirectoryMenus(settings, gateway, ::openRoot)
     private val tools = LandsToolsMenu(settings, gateway, directory)

@@ -4,6 +4,7 @@ import me.angeschossen.lands.api.LandsIntegration
 import me.angeschossen.lands.api.flags.type.Flags
 import me.angeschossen.lands.api.land.rental.offer.types.RentedState
 import me.angeschossen.lands.api.limits.Limit
+import java.util.concurrent.CompletableFuture
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import ru.arc.ARC
@@ -40,6 +41,7 @@ interface LandsUiGateway {
     fun respondToInvitation(player: Player, invitation: LandsUiInvitation, accept: Boolean): java.util.concurrent.CompletableFuture<LandsUiChangeResult>
     fun commandContext(player: Player, areaName: String?): LandsUiContext?
     fun managementView(player: Player, context: LandsUiContext): LandsUiManagementView?
+    fun saveMotto(player: Player, context: LandsUiContext, expected: String?, value: String?): CompletableFuture<LandsUiChangeResult>
     fun roleRules(player: Player, context: LandsUiContext, roleId: String): List<LandsUiRule>
     fun searchLands(player: Player, query: String): List<LandsUiLand>
     fun change(player: Player, context: LandsUiContext, change: LandsUiChange): LandsUiChangeResult
@@ -72,9 +74,10 @@ class BukkitLandsUiGateway internal constructor(
     private val claimBlockSettings: LandsUiSettings = LandsUiConfig.defaults(),
     nativeMenus: LandsNativeMenus? = null,
     nameDirectory: LandsPlayerNameDirectory? = null,
+    private val mottos: LandsMottos? = null,
 ) : LandsUiGateway {
     private val playerNames = LandsPlayerNames(integration, nameDirectory)
-    private val management = LandsUiManagementService(integration, roleName, roleEditing, nativeMenus, playerNames)
+    private val management = LandsUiManagementService(integration, roleName, roleEditing, nativeMenus, playerNames, mottos)
     private val invitations = LandsUiInvitations(integration)
 
     override fun giveClaimBlock(player: Player): LandsUiClaimBlockResult {
@@ -100,7 +103,7 @@ class BukkitLandsUiGateway internal constructor(
     private val directoryRanking = LandsDirectoryRanking()
     internal fun refreshDirectory() = directoryRanking.refresh(integration)
 
-    override fun publicLands(player: Player) = landsDirectoryEntries(integration, player, directoryRanking.snapshot())
+    override fun publicLands(player: Player) = landsDirectoryEntries(integration, player, directoryRanking.snapshot(), mottos)
     override fun directoryOwner(name: String, candidates: Set<java.util.UUID>) = playerNames.indexedId(name, candidates)
 
     override fun territoryMap(player: Player, context: LandsUiContext) = integration.territoryMap(player, context)
@@ -265,6 +268,16 @@ class BukkitLandsUiGateway internal constructor(
 
     override fun managementView(player: Player, context: LandsUiContext): LandsUiManagementView? =
         management.managementView(player, context)
+
+    override fun saveMotto(
+        player: Player, context: LandsUiContext, expected: String?, value: String?,
+    ): CompletableFuture<LandsUiChangeResult> {
+        val current = managementView(player, context)
+            ?: return CompletableFuture.completedFuture(LandsUiChangeResult.NOT_FOUND)
+        if (!current.canEditMotto(player.uniqueId)) return CompletableFuture.completedFuture(LandsUiChangeResult.DENIED)
+        return mottos?.save(current.land.id, expected, value)
+            ?: CompletableFuture.completedFuture(LandsUiChangeResult.REJECTED)
+    }
 
     override fun roleRules(player: Player, context: LandsUiContext, roleId: String): List<LandsUiRule> =
         management.roleRules(player, context, roleId)

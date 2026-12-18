@@ -47,6 +47,8 @@ data class LandsUiManagementView(
     val naturalRules: List<LandsUiRule>,
     val permissions: Set<LandsUiPermission>,
     val currentClaim: LandsUiClaim?,
+    val panorama: Int = 0,
+    val motto: String? = null,
 ) {
     val isSubarea: Boolean get() = areas.any { it.id == context.areaId && !it.main }
 }
