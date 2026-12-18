@@ -160,11 +160,13 @@ distribution against both servers. The territory overview visits a bounded
 window first and uses the claimed home next. Only an unanchored remote view
 requires the world's chunk snapshot from `Container.getChunks()`.
 
-AdvancedEnchantments 9.25.1 invokes a removed Lands block permission method.
-For that release paired with Lands 9.4.0, ARC registers the replacement using
-the AE protection registry. The original PvP, area and other plugin checks
-remain in effect. Test the land owner and an unrelated player on a claimed
-chunk in both Creative and Survival. Verify that only the owner can break it.
+AdvancedEnchantments 9.24.15 and 9.25.1 invoke a removed Lands block permission
+method. With Lands 9.4.0, ARC registers the replacement in the AE protection
+registry for both versions, including a rollback of AE alone. The bridge denies
+effects when the installed Lands plugin is disabled. Normal PvP, area and
+other plugin checks remain in effect when Lands is enabled. Test the land owner
+and an unrelated player on a claimed chunk in both Creative and Survival.
+Verify that only the owner can break it.
 
 Stop both backends before switching the shared Lands database to 9.x. Take
 a consistent database backup and copies of both Lands directories. Ensure

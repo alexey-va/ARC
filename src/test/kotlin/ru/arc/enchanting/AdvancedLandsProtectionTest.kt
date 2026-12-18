@@ -18,7 +18,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import java.util.UUID
 
 class AdvancedLandsProtectionTest : StringSpec({
-    "only the incompatible pair needs the bridge" {
+    "leave other Lands releases and unknown AE versions untouched" {
         val ae = mockk<Plugin>()
         val lands = mockk<Plugin>()
         val owner = mockk<JavaPlugin>()
@@ -26,7 +26,7 @@ class AdvancedLandsProtectionTest : StringSpec({
         every { lands.description.version } returns "8.9.6"
         bindAdvancedLandsProtection(owner, ae, null) shouldBe null
         bindAdvancedLandsProtection(owner, ae, lands) shouldBe null
-        every { ae.description.version } returns "9.24.15"
+        every { ae.description.version } returns "9.25.2"
         every { lands.description.version } returns "9.4.0"
         bindAdvancedLandsProtection(owner, ae, lands) shouldBe null
     }

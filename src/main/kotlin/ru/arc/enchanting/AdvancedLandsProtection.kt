@@ -12,12 +12,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 
 /**
- * AE 9.25.1 still calls the removed LandWorld.hasFlag(Player, ...) on block effects.
+ * AE 9.24.15 and 9.25.1 still call the removed LandWorld.hasFlag(Player, ...) on block effects.
  * The public ProtectionHandler.register API replaces one check by name. Leave other
  * providers in place and restore AE's stateless check when this module stops.
  */
 internal fun bindAdvancedLandsProtection(owner: JavaPlugin, ae: Plugin, lands: Plugin?): AutoCloseable? {
-    if (ae.description.version != "9.25.1" || lands?.description?.version != "9.4.0") return null
+    if (lands?.description?.version != "9.4.0" || !isVerifiedAdvancedEnchantments(ae.description.version)) return null
     val loader = ae.javaClass.classLoader
     fun type(path: String) = Class.forName("net.advancedplugins.ae.impl.$path", false, loader)
     val check = type("utils.protection.ProtectionType")
@@ -26,7 +26,9 @@ internal fun bindAdvancedLandsProtection(owner: JavaPlugin, ae: Plugin, lands: P
     val effects = type("effects.effects.EffectsHandler")
     val registry = checkNotNull(effects.getMethod("getProtection").invoke(null))
     val register = registry.javaClass.getMethod("register", JavaPlugin::class.java, check)
-    val integration = LandsIntegration.of(owner)
+    // Resolve only after the enabled check on the primary thread. A failed Lands
+    // startup must neither break the shop guards nor let a block effect through.
+    val integration by lazy(LazyThreadSafetyMode.NONE) { LandsIntegration.of(owner) }
     val warned = AtomicBoolean()
     fun reject(cause: Throwable): Boolean {
         if (warned.compareAndSet(false, true)) {
@@ -49,7 +51,8 @@ internal fun bindAdvancedLandsProtection(owner: JavaPlugin, ae: Plugin, lands: P
                 reject(failure)
             }
             // AE's own PvP and area queries use API methods supported in both Lands releases.
-            "canAttack", "isProtected" -> method.invoke(original, *args)
+            "canAttack" -> if (lands.isEnabled) method.invoke(original, *args) else false
+            "isProtected" -> if (lands.isEnabled) method.invoke(original, *args) else true
             else -> error("Unexpected AE protection method: $method")
         }
     }
