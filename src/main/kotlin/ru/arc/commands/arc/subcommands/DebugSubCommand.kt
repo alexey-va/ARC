@@ -11,6 +11,7 @@ import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.enchanting.advancedLoreStatus
+import ru.arc.landsui.LandsUiModule
 
 internal object DebugSubCommand : SubCommand {
     const val ADMIN_PERMISSION = "arc.admin"
@@ -43,7 +44,8 @@ internal object DebugSubCommand : SubCommand {
             null -> "absent"
         }
         val version = ARC.instance.pluginMeta.version
-        sender.sendMessage(Component.text("ARC=$version · AdvancedEnchantments=$advancedEnchantments · ${advancedLoreStatus()}"))
+        val claims = LandsUiModule.claimTool?.let { " · ${it.diagnostics()}" }.orEmpty()
+        sender.sendMessage(Component.text("ARC=$version · AdvancedEnchantments=$advancedEnchantments · ${advancedLoreStatus()}$claims"))
         return true
     }
 }

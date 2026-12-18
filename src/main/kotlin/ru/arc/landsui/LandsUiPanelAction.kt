@@ -1,7 +1,7 @@
 package ru.arc.landsui
 
 enum class LandsUiPanelAction {
-    ADD_MEMBER,
+    CLAIM,
     MEMBERS,
     RULES,
     TERRITORY,

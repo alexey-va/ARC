@@ -22,10 +22,10 @@ object LandsUiModule : PluginModule {
     @Volatile private var controller: LandsUiController? = null
     @Volatile private var regionTool: RegionTool? = null
     private var commandShortcuts: ClaimMenuCommandListener? = null
-    private var claimTool: ClaimBlockTool? = null
+    internal var claimTool: ClaimBlockTool? = null
+        private set
     private var directoryRefresh: ScheduledTask? = null
     private var mottoRefresh: ScheduledTask? = null
-    private var claimQuote: LandsClaimExpansionQuote? = null
     private var regionAreaLimits: AutoCloseable? = null
 
     override fun init() = start(LandsUiConfig.load(ARC.instance.dataPath).snapshot())
@@ -41,7 +41,6 @@ object LandsUiModule : PluginModule {
         commandShortcuts = null
         claimTool?.close()
         claimTool = null
-        claimQuote = null
         regionTool?.close()
         regionTool = null
         regionAreaLimits?.close()
@@ -60,7 +59,7 @@ object LandsUiModule : PluginModule {
     internal fun isClaimMenuTarget(player: Player): Boolean = claimTool?.isMenuTarget(player) == true
 
     internal fun claimExpansionCost(player: Player, target: Location, radius: Int): Double? =
-        claimQuote?.quote(player, target, radius)
+        claimTool?.pricing?.quote(player, target, radius)
 
     fun createClaimBlockItem(player: Player): ItemStack? {
         if (claimTool == null || !Bukkit.getPluginManager().isPluginEnabled("Lands")) return null
@@ -152,7 +151,6 @@ object LandsUiModule : PluginModule {
         controller = null
         claimTool?.close()
         claimTool = null
-        claimQuote = null
         regionTool?.close()
         regionTool = null
         regionAreaLimits?.close()
@@ -174,7 +172,8 @@ object LandsUiModule : PluginModule {
             return
         }
         regionAreaLimits = RegionAreaLimits.install()
-        claimQuote = LandsClaimExpansionQuote(LandsIntegration.of(ARC.instance), lands)
+        val integration = LandsIntegration.of(ARC.instance)
+        val claimQuote = LandsClaimExpansionQuote(integration, lands)
         val mottos = LandsMottos(ARC.redisManager)
         val gateway = BukkitLandsUiGateway(
             mottos = mottos,
@@ -188,7 +187,7 @@ object LandsUiModule : PluginModule {
         mottoRefresh = Tasks.scheduler.runTimer(1L, 20L * 20) { mottos.refresh() }
         directoryRefresh = Tasks.scheduler.runTimer(40L, 5L * 60 * 20, gateway::refreshDirectory)
         regionTool = RegionTool(loaded, gateway).also { it.start() }
-        claimTool = ClaimBlockTool(loaded).also { it.start() }
+        claimTool = ClaimBlockTool(loaded, integration, claimQuote).also { it.start() }
         info("Lands UI module initialized")
     }
 }

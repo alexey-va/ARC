@@ -1022,6 +1022,7 @@ class HelpCenterScreensTest {
         click("search", "debug")
         click("result_role_admin")
         body() shouldContain "готовность обновления лора"
+        body() shouldContain "заявки на приват"
         click("back")
 
         grant.setPermission("arc.admin", false)

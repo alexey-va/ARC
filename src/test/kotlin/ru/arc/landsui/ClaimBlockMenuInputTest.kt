@@ -14,6 +14,7 @@ import io.papermc.paper.event.player.PlayerArmSwingEvent
 import me.angeschossen.lands.api.LandsIntegration
 import me.angeschossen.lands.api.applicationframework.util.ULID
 import me.angeschossen.lands.api.land.Land
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.BlockFace
@@ -41,7 +42,7 @@ class ClaimBlockMenuInputTest : StringSpec({
 
             mockkObject(LandsUiModule)
             try {
-                every { LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.ADD_MEMBER) } just runs
+                every { LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.CLAIM) } just runs
 
                 val mainHand = interact(fixture.player, EquipmentSlot.HAND, null)
                 fixture.tool.interact(mainHand)
@@ -58,7 +59,7 @@ class ClaimBlockMenuInputTest : StringSpec({
 
                 verify { swing.isCancelled = true }
                 verify(exactly = 1) {
-                    LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.ADD_MEMBER)
+                    LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.CLAIM)
                 }
                 verify(exactly = 3) { fixture.lands.getWorld(fixture.player.world) }
                 verify(exactly = 3) {
@@ -78,7 +79,7 @@ class ClaimBlockMenuInputTest : StringSpec({
         withFixture { fixture ->
             mockkObject(LandsUiModule)
             try {
-                every { LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.ADD_MEMBER) } just runs
+                every { LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.CLAIM) } just runs
 
                 val offHand = interact(fixture.player, EquipmentSlot.OFF_HAND, fixture.claimBlock)
                 fixture.tool.interact(offHand)
@@ -89,13 +90,31 @@ class ClaimBlockMenuInputTest : StringSpec({
                 fixture.tool.interact(mainHand)
                 mainHand.isCancelled shouldBe true
                 verify(exactly = 1) {
-                    LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.ADD_MEMBER)
+                    LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.CLAIM)
                 }
                 verify(exactly = 0) { fixture.lands.getLandPlayer(fixture.player.uniqueId) }
                 verify(exactly = 0) { fixture.scheduler.runSync(any()) }
             } finally {
                 unmockkObject(LandsUiModule)
             }
+        }
+    }
+
+    "selected trusted land keeps the panel over wilderness in Creative and Survival only while selected" {
+        withFixture(action = LandsUiPanelAction.MEMBERS) { f ->
+            val lp = mockk<me.angeschossen.lands.api.player.LandPlayer>()
+            every { f.lands.getLandPlayer(f.player.uniqueId) } returns lp
+            every { f.lands.getLandByUnloadedChunk(f.player.world, any(), any()) } returns null
+            every { lp.getEditLand(false) } returns f.land
+            for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
+                f.player.gameMode = mode
+                f.tool.isMenuTarget(f.player) shouldBe true
+            }
+            every { lp.getEditLand(false) } returns null
+            f.tool.isMenuTarget(f.player) shouldBe false
+            every { lp.getEditLand(false) } returns f.land
+            f.landState.ownerId = UUID.randomUUID()
+            f.tool.isMenuTarget(f.player) shouldBe false
         }
     }
 
@@ -108,9 +127,10 @@ class ClaimBlockMenuInputTest : StringSpec({
             try {
                 every { LandsUiModule.openPanelAction(any(), any(), any()) } just runs
 
-                val revoked = interact(fixture.player, EquipmentSlot.HAND, null)
+                val revoked = interact(fixture.player, EquipmentSlot.OFF_HAND, fixture.claimBlock)
+                    .apply { setUseItemInHand(Event.Result.ALLOW) }
                 fixture.tool.interact(revoked)
-                revoked.isCancelled shouldBe false
+                revoked.isCancelled shouldBe true
 
                 val movedLand = mockk<Land>(relaxed = true)
                 val movedUlid = mockk<ULID>()
@@ -122,9 +142,16 @@ class ClaimBlockMenuInputTest : StringSpec({
                 fixture.landState.ownerId = fixture.player.uniqueId
                 fixture.landState.land = movedLand
 
-                val moved = interact(fixture.player, EquipmentSlot.HAND, null)
+                fixture.player.inventory.setItemInMainHand(fixture.claimBlock)
+                val moved = interact(fixture.player, EquipmentSlot.HAND, fixture.claimBlock)
+                    .apply { setUseItemInHand(Event.Result.ALLOW) }
                 fixture.tool.interact(moved)
-                moved.isCancelled shouldBe false
+                moved.isCancelled shouldBe true
+                fixture.player.inventory.setItemInMainHand(null)
+                fixture.player.inventory.setItemInOffHand(null)
+                val emptyHand = interact(fixture.player, EquipmentSlot.HAND, null)
+                fixture.tool.interact(emptyHand)
+                emptyHand.isCancelled shouldBe false
 
                 verify(exactly = 0) { LandsUiModule.openPanelAction(any(), any(), any()) }
                 verify(exactly = 0) { fixture.lands.getLandPlayer(fixture.player.uniqueId) }
@@ -148,13 +175,13 @@ class ClaimBlockMenuInputTest : StringSpec({
                 fixture.tool.interact(memberClick)
                 memberClick.isCancelled shouldBe true
                 verify(exactly = 1) {
-                    LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.ADD_MEMBER)
+                    LandsUiModule.openPanelAction(fixture.player, fixture.landId, LandsUiPanelAction.CLAIM)
                 }
 
                 fixture.landState.trustedIds.remove(fixture.player.uniqueId)
                 val revokedClick = interact(fixture.player, EquipmentSlot.HAND, null)
                 fixture.tool.interact(revokedClick)
-                revokedClick.isCancelled shouldBe false
+                revokedClick.isCancelled shouldBe true
 
                 verify(exactly = 1) { LandsUiModule.openPanelAction(any(), any(), any()) }
                 verify(exactly = 2) { fixture.land.isTrusted(fixture.player.uniqueId) }
@@ -263,7 +290,7 @@ private data class ClaimBlockMenuFixture(
 )
 
 private fun withFixture(
-    action: LandsUiPanelAction? = LandsUiPanelAction.ADD_MEMBER,
+    action: LandsUiPanelAction? = LandsUiPanelAction.CLAIM,
     run: (ClaimBlockMenuFixture) -> Unit,
 ) {
     MockBukkitTestRuntime.open().use { paper ->

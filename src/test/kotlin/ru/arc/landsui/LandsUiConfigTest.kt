@@ -28,6 +28,9 @@ class LandsUiConfigTest : StringSpec({
             plain("table-settlements-label") shouldBe "Поселения"
             plain("table-protected-label") shouldBe "Под защитой"
             plain("root-title") shouldBe "Приваты"
+            plain("panel-claim") shouldBe "Заприватить"
+            plain("panel-members") shouldBe "Участники"
+            plain("guide-expand-body").contains("«Заприватить»") shouldBe true
             settings.text("guide-commands-body").contains("«Участники»") shouldBe true
             settings.text("guide-commands-body").contains("/lands ") shouldBe false
             settings.text("guide-body").contains("Выбранное поселение", ignoreCase = true) shouldBe true

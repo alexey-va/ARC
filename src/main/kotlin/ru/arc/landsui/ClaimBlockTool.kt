@@ -3,14 +3,16 @@ package ru.arc.landsui
 import io.papermc.paper.event.player.PlayerArmSwingEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import me.angeschossen.lands.api.LandsIntegration
+import me.angeschossen.lands.api.events.land.claiming.selection.LandClaimSelectionEvent
+import me.angeschossen.lands.api.flags.type.Flags
 import me.angeschossen.lands.api.land.Land
 import me.angeschossen.lands.api.land.enums.LandType
+import me.angeschossen.lands.api.limits.Limit
 import me.angeschossen.lands.api.player.Selection
 import me.angeschossen.lands.api.player.claiming.ClaimResult
 import org.bukkit.Location
 import org.bukkit.GameMode
 import org.bukkit.Material
-import me.angeschossen.lands.api.flags.type.Flags
 import org.bukkit.Bukkit
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -26,6 +28,8 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.inventory.EquipmentSlot
+import ru.arc.lands.bypassesClaimLimits
+import ru.arc.lands.claimedChunkCount
 import ru.arc.onboarding.ClaimBlockIdentity
 import ru.arc.onboarding.OnboardingModule
 import org.bukkit.entity.Player
@@ -40,10 +44,20 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
+internal data class ClaimRadiusPreview(
+    val center: LandsUiClaim,
+    val landName: String,
+    val radius: Int,
+    val additional: Int = 0,
+    val price: Double? = null,
+    val problem: String? = null,
+)
+
 /** Owns the reusable claim-block request without touching the held item. */
 internal class ClaimBlockTool(
     private val settings: LandsUiSettings,
     private val lands: LandsIntegration = LandsIntegration.of(ARC.instance),
+    val pricing: LandsClaimExpansionQuote? = null,
 ) : AutoCloseable, Listener {
     private val tasks = LifecycleTaskScope()
     private val pending = mutableMapOf<UUID, Pending>()
@@ -56,6 +70,7 @@ internal class ClaimBlockTool(
         val player: UUID,
         val target: Location,
         val radius: Int,
+        val expected: ClaimRadiusPreview?,
         var selection: Selection? = null,
     )
 
@@ -76,9 +91,10 @@ internal class ClaimBlockTool(
                 if (tick < (menuRetries[player.uniqueId] ?: 0L)) return@forEach
                 try {
                     val land = menuLand(player)
-                    if (land == null) clearMenu(player)
-                    else menu?.show(player, land.ulid.toString(), land.name,
-                        OnboardingModule.claimGuide?.expansionCostText(player))
+                    if (land == null) clearMenu(player) else {
+                        val id = land.ulid.toString()
+                        menu?.show(player, id, land.name, OnboardingModule.claimGuide?.expansionCostText(player, id))
+                    }
                     menuRetries.remove(player.uniqueId)
                 } catch (failure: Exception) {
                     clearMenu(player)
@@ -96,38 +112,39 @@ internal class ClaimBlockTool(
             ClaimBlockIdentity.heldRadius(player) == null || lands.getWorld(player.world) == null
         ) return null
         val at = player.location
-        return lands.getLandByUnloadedChunk(player.world, at.blockX shr 4, at.blockZ shr 4)
-            ?.takeIf { it.exists() && it.isTrusted(player.uniqueId) }
+        // Only wilderness falls back to the selected settlement. A foreign claim always wins.
+        val land = lands.getLandByUnloadedChunk(player.world, at.blockX shr 4, at.blockZ shr 4)
+            ?: lands.getLandPlayer(player.uniqueId)?.getEditLand(false)
+        return land?.takeIf { it.exists() && it.isTrusted(player.uniqueId) }
     }
+
+    fun diagnostics() = "claimPanels=${menu?.activeCount ?: 0} pendingClaims=${pending.size} panelRetries=${menuRetries.size}"
 
     fun hasMenu(player: Player): Boolean = menu?.contains(player.uniqueId) == true
 
     fun isLookingAtMenu(player: Player): Boolean = menu?.isLookingAt(player) == true
 
-    private fun menuTarget(player: Player): Pair<String, LandsUiPanelAction>? {
-        val active = menu ?: return null
-        val action = active.target(player) ?: return null
-        val id = active.landId(player.uniqueId) ?: return null
-        if (menuLand(player)?.ulid?.toString() != id) return null
-        return id to action
+    fun isMenuTarget(player: Player): Boolean {
+        val active = menu ?: return false
+        if (active.target(player) == null) return false
+        val id = active.landId(player.uniqueId) ?: return false
+        return menuLand(player)?.ulid?.toString() == id
     }
 
-    fun isMenuTarget(player: Player): Boolean = menuTarget(player) != null
-
-    private fun clickMenu(player: Player): Boolean {
-        val (id, action) = menuTarget(player) ?: return false
-        // Consume duplicate swing/block events too; a menu click must never place or break blocks.
-        if (tick >= (menuClickAfter[player.uniqueId] ?: 0L)) {
+    private fun interceptMenu(player: Player, hand: EquipmentSlot?): Boolean {
+        if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) return false
+        val active = menu ?: return false
+        val action = active.target(player) ?: return false
+        if (ClaimBlockIdentity.heldRadius(player) == null || RegionToolItem.matches(player.inventory.itemInMainHand)) return false
+        // A visible button may outlive its settlement or permissions by one tick. Swallow the
+        // stale gesture, including the off-hand duplicate, before it can claim the block behind it.
+        val id = active.landId(player.uniqueId) ?: return true
+        if (menuLand(player)?.ulid?.toString() != id) return true
+        if (hand == EquipmentSlot.HAND && tick >= (menuClickAfter[player.uniqueId] ?: 0L)) {
             menuClickAfter[player.uniqueId] = tick + 5
             LandsUiModule.openPanelAction(player, id, action)
         }
         return true
-    }
-
-    private fun interceptMenu(player: Player, hand: EquipmentSlot?): Boolean = when (hand) {
-        EquipmentSlot.HAND -> clickMenu(player)
-        EquipmentSlot.OFF_HAND -> isMenuTarget(player)
-        else -> false
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -160,8 +177,63 @@ internal class ClaimBlockTool(
         place(player, target.location, radius)
     }
 
+    /** The dialog targets the chunk underfoot, independently of the block currently under the crosshair. */
+    fun preview(player: Player, landId: String, radius: Int): ClaimRadiusPreview? {
+        val land = menuLand(player)?.takeIf { it.ulid.toString() == landId } ?: return null
+        val at = player.location
+        val center = LandsUiClaim(landId, player.world.uid, at.blockX shr 4, at.blockZ shr 4)
+        val lp = lands.getLandPlayer(player.uniqueId) ?: return null
+        val item = player.inventory.itemInMainHand.takeIf(ClaimBlockIdentity::matches) ?: player.inventory.itemInOffHand
+        fun blocked(reason: String, count: Int = 0) = ClaimRadiusPreview(center, land.name, radius, count, problem = reason)
+        if (lands.configuration.mainConfig.getBoolean("land.claimblock.only-owner") && !ClaimBlockIdentity.usableBy(item, player))
+            return blocked("claim-place-owner")
+        if (lp.selection != null) return blocked("claim-place-selection-active")
+        if (!land.defaultArea.hasRoleFlag(lp, Flags.LAND_CLAIM, Material.GRASS_BLOCK, false))
+            return blocked("claim-place-no-permission")
+        val calculator = pricing ?: return blocked("claim-radius-no-price")
+        val square = calculator.square(at, radius, land)
+        square.problem?.let { return blocked(it) }
+        val additional = square.additional
+        if (additional == 0) return blocked("claim-radius-owned")
+        if (!lp.bypassesClaimLimits()) {
+            val playerLimit = lp.getLimit(Limit.PLAYER_CHUNKS)
+            if (playerLimit >= 0 && additional > playerLimit - lp.claimedChunkCount())
+                return blocked("claim-radius-player-limit", additional)
+            if (land.landType == LandType.LAND) {
+                val landLimit = land.getLimit(Limit.LAND_SIZE)
+                val used = if (lands.configuration.mainConfig.getBoolean("land.claim-limits-per-world"))
+                    land.getContainer(player.world)?.chunks?.size ?: 0 else land.chunksAmount
+                if (landLimit >= 0 && additional > landLimit - used)
+                    return blocked("claim-radius-land-limit", additional)
+            }
+        }
+        val price = calculator.fee(player, lp, land, additional, cached = false) ?: return blocked("claim-radius-no-price", additional)
+        return ClaimRadiusPreview(center, land.name, radius, additional, price)
+    }
+
+    // Lands filters vetoed chunks before dispatching this event. Only guard our dialog's
+    // own selection. Other tools and ordinary placement retain their native behavior.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun checkClaimSquare(event: LandClaimSelectionEvent) {
+        val request = pending.values.firstOrNull { it.selection === event.selection } ?: return
+        val expected = request.expected ?: return
+        if (event.affectedChunks.size != expected.additional || event.land.ulid.toString() != expected.center.landId)
+            event.isCancelled = true
+    }
+
+    fun confirm(player: Player, preview: ClaimRadiusPreview) {
+        if (preview.problem != null || preview.price == null || preview.additional <= 0) return
+        val at = player.location
+        val center = preview.center
+        if (player.world.uid != center.worldId || at.blockX shr 4 != center.chunkX || at.blockZ shr 4 != center.chunkZ) {
+            player.sendMessage(TextUtil.mm(settings.text("claim-radius-stale")))
+            return
+        }
+        place(player, at, preview.radius, preview)
+    }
+
     /** Starts one native, aggregate Lands claim. The item is deliberately unchanged. */
-    fun place(player: Player, target: Location, radius: Int) {
+    fun place(player: Player, target: Location, radius: Int, expected: ClaimRadiusPreview? = null) {
         require(radius in 0..4) { "Claim radius must be in 0..4" }
         val snapshot = target.clone()
         tasks.runSync {
@@ -180,7 +252,7 @@ internal class ClaimBlockTool(
                 return@runSync
             }
 
-            val request = Pending(player.uniqueId, snapshot, radius)
+            val request = Pending(player.uniqueId, snapshot, radius, expected)
             pending[player.uniqueId] = request
             try {
                 val occupied = lands.getLandByUnloadedChunk(
@@ -188,7 +260,13 @@ internal class ClaimBlockTool(
                     snapshot.blockX shr 4,
                     snapshot.blockZ shr 4,
                 )
-                val selected = lp.getEditLand(false)?.takeIf { it.exists() }
+                // A panel confirmation must never create a new settlement or silently switch targets.
+                val selected = if (expected == null) lp.getEditLand(false)?.takeIf { it.exists() }
+                    else menuLand(player)?.takeIf { it.ulid.toString() == expected.center.landId }
+                if (expected != null && selected == null) {
+                    finish(request, player, "claim-radius-stale")
+                    return@runSync
+                }
                 if (occupied != null && (selected == null || occupied.ulid != selected.ulid)) {
                     finish(request, player, "claim-place-occupied")
                     return@runSync
@@ -211,6 +289,10 @@ internal class ClaimBlockTool(
                             finish(request, player, "claim-place-failed")
                             return@whenCompleteSync
                         }
+                        if (expected != null && preview(player, expected.center.landId, radius) != expected) {
+                            finish(request, player, "claim-radius-stale")
+                            return@whenCompleteSync
+                        }
                         if (selected == null && lp.getEditLand(false) == null) lp.setEditLand(land)
                         val selection = Selection.of(lp, false, false, true)
                         request.selection = selection
@@ -218,10 +300,13 @@ internal class ClaimBlockTool(
                         selection.setPos1(edge.first)
                         selection.setPos2(edge.second)
                         selection.claim(land, false, true).whenCompleteSync(tasks, token) { result, claimFailure ->
-                            if (claimFailure != null || result == null || result != ClaimResult.SUCCESS && result != ClaimResult.IGNOREABLE) {
+                            if (claimFailure != null || result != ClaimResult.SUCCESS && result != ClaimResult.IGNOREABLE) {
                                 finish(request, player, "claim-place-failed", claimFailure)
-                            } else {
-                                finish(request, player, "claim-place-done")
+                            } else try {
+                                val complete = expected == null || pricing?.square(snapshot, radius, land) == ClaimSquare(0)
+                                finish(request, player, if (complete) "claim-place-done" else "claim-radius-incomplete")
+                            } catch (failure: Exception) {
+                                finish(request, player, "claim-place-failed", failure)
                             }
                         }
                     } catch (failure: Exception) {
@@ -260,7 +345,7 @@ internal class ClaimBlockTool(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun attackMenu(event: PrePlayerAttackEntityEvent) {
-        if (clickMenu(event.player)) event.isCancelled = true
+        if (interceptMenu(event.player, EquipmentSlot.HAND)) event.isCancelled = true
     }
 
     private fun clearMenu(player: Player) {

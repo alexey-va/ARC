@@ -139,7 +139,7 @@ internal data class HelpCenterStaffGuide(
         private val moderation = listOf(history, penalties, pillory, network)
         private val debug = StaffLine(
             DebugSubCommand.ADMIN_PERMISSION, "/arc debug",
-            "Версия ARC, состояние AdvancedEnchantments и готовность обновления лора.",
+            "Версия ARC, состояние AdvancedEnchantments, готовность обновления лора, панели и заявки на приват.",
         )
 
         val all = listOf(

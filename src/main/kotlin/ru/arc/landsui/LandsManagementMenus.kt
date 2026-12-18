@@ -33,7 +33,7 @@ internal class LandsManagementMenus(
 
     fun openPanelAction(player: Player, context: LandsUiContext, action: LandsUiPanelAction) {
         when (action) {
-            LandsUiPanelAction.ADD_MEMBER -> openAddMember(player, context)
+            LandsUiPanelAction.CLAIM -> openClaimRadius(player, context.landId)
             LandsUiPanelAction.MEMBERS -> openMembers(player, context)
             LandsUiPanelAction.RULES -> openRules(player, context)
             LandsUiPanelAction.TERRITORY -> openTerritory(player, context)
@@ -351,6 +351,46 @@ internal class LandsManagementMenus(
                 }
             }, exitButton = back { openRules(player, context) }, columns = 2,
         )) { openEnvironment(player, context) }
+    }
+
+    private fun openClaimRadius(player: Player, landId: String, radius: Int = if (gateway.currentLandId(player) == null) 0 else 1) {
+        val tool = LandsUiModule.claimTool
+        val preview = tool?.preview(player, landId, radius)
+        if (preview == null) {
+            ArcMenus.closeDialog(player)
+            player.sendMessage(text("claim-radius-stale"))
+            return
+        }
+        val center = preview.center
+        val count = if (preview.additional > 0 || preview.problem == "claim-radius-owned") preview.additional.toString() else "—"
+        val cost = when (val price = preview.price) {
+            null -> value("—")
+            0.0 -> text("claim-radius-free")
+            else -> text("table-coins-value", "value" to java.math.BigDecimal.valueOf(price).stripTrailingZeros().toPlainString())
+        }
+        val choices = LandsHomeLayout(ArcMenus.dialogDecoration)
+        for (r in 0..4) {
+            val option = if (r == 0) settings.text("claim-radius-current") else settings.text("claim-radius-ring")
+                .replace("<radius>", r.toString()).replace("<size>", (r * 2 + 1).toString())
+            val label = text(if (r == radius) "claim-radius-selected" else "claim-radius-option", "option" to option)
+            choices.add(button("radius_$r", label) { openClaimRadius(player, landId, r) })
+        }
+        // Keep the five radii under the cursor even when confirmation is unavailable.
+        if (preview.problem == null) choices.add(button("claim_confirm", "claim-radius-confirm") {
+            tool.confirm(player, preview)
+        }.copy(closeDialogBeforeAction = true)) else choices.finishSection("claim")
+        show(player, PaperDialogScreen(
+            id = "lands.claim-radius", title = text("claim-radius-title"),
+            body = listOf(table(
+                text("table-land-label") to value(preview.landName),
+                text("claim-radius-center") to value("${center.chunkX}, ${center.chunkZ}"),
+                text("claim-radius-new") to value(count),
+                text("claim-radius-cost") to cost,
+            ), PaperDialogBody(text(preview.problem ?: "claim-radius-body"))),
+            buttons = choices.buttons(),
+            exitButton = button("close", "close-label") {}.copy(width = 200, closeDialogBeforeAction = true),
+            columns = 2,
+        )) { openClaimRadius(player, landId, radius) }
     }
 
     private fun openTerritory(player: Player, context: LandsUiContext): Unit = withView(player, context) { view ->
@@ -718,7 +758,7 @@ internal class LandsManagementMenus(
             val id = item.id.value
             when {
                 id == "select" -> layout.decorated(item, 0xF9060, accent = true)
-                id == "add_submit" || id == "create_role" || id == "create_region" ->
+                id == "claim_confirm" || id == "add_submit" || id == "create_role" || id == "create_region" ->
                     layout.decorated(item, 0xF9062, accent = true)
                 id.startsWith("role_") && id.removePrefix("role_").toIntOrNull() != null -> layout.decorated(item, 0x10A001)
                 id.startsWith("area_") -> layout.decorated(item, 0x10A003)

@@ -17,3 +17,11 @@ internal fun Land.trustedPlayerIds(): Set<UUID> =
 @Suppress("UNCHECKED_CAST")
 internal fun LandsIntegration.offlineLandPlayer(playerId: UUID): CompletableFuture<OfflinePlayer?> =
     getOfflineLandPlayer(playerId) as CompletableFuture<OfflinePlayer?>
+
+// Lands 8 exposes these on LandPlayer, while the public compile API (7.25.4) does not.
+// On the older API preview only the minimum required capacity. Lands still enforces the claim.
+private val claimedChunksGetter = LandPlayer::class.java.methods.firstOrNull { it.name == "getChunksClaimed" && it.parameterCount == 0 }
+private val adminEditorGetter = LandPlayer::class.java.methods.firstOrNull { it.name == "isAdminEditor" && it.parameterCount == 0 }
+
+internal fun LandPlayer.claimedChunkCount(): Int = (claimedChunksGetter?.invoke(this) as? Collection<*>)?.size ?: 0
+internal fun LandPlayer.bypassesClaimLimits(): Boolean = adminEditorGetter?.invoke(this) == true

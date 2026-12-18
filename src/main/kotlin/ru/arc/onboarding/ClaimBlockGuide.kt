@@ -54,6 +54,7 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
         var aimed: GuideChunk? = null
         var radius = 0
         var expansionCost: Component? = null
+        var costLandId: String? = null
     }
 
     fun start() {
@@ -227,6 +228,7 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
                 }
             }
         }
+        session.costLandId = selected?.ulid?.toString()
         session.expansionCost = if (holding && !success && selected != null && placement != null) {
             claimGuideCostText(text.getValue("cost"), LandsUiModule.claimExpansionCost(player, placement.location, session.radius))
         } else null
@@ -443,7 +445,8 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
     fun hasHologram(player: Player): Boolean = LandsUiModule.hasClaimMenu(player) ||
         hud.hasHologram(player.uniqueId) || sessions[player.uniqueId]?.label?.isValid == true
 
-    fun expansionCostText(player: Player): Component? = sessions[player.uniqueId]?.expansionCost
+    fun expansionCostText(player: Player, landId: String): Component? =
+        sessions[player.uniqueId]?.takeIf { it.costLandId == landId }?.expansionCost
 
     private fun clear(player: Player) {
         particles?.holding(player.uniqueId, false)

@@ -12,6 +12,8 @@ import ru.arc.util.Logging.warn
 import java.lang.reflect.Modifier
 import java.util.UUID
 
+internal data class ClaimSquare(val additional: Int, val problem: String? = null)
+
 /** Read-only fee preview; placement still performs Lands' native validation and payment. */
 internal class LandsClaimExpansionQuote internal constructor(
     private val integration: LandsIntegration,
@@ -29,27 +31,46 @@ internal class LandsClaimExpansionQuote internal constructor(
     private val cache = linkedMapOf<UUID, Cached>()
 
     fun quote(player: Player, target: Location, radius: Int): Double? {
+        if (nativeQuote == null || radius !in 0..4 || !player.isOnline || player.world != target.world ||
+            integration.getWorld(player.world) == null) return null
+        val lp = integration.getLandPlayer(player.uniqueId) ?: return null
+        if (lp.selection != null) return null
+        val selected = lp.getEditLand(false)?.takeIf { it.exists() }
+        val square = square(target, radius, selected)
+        if (square.problem != null) return null
+        return fee(player, lp, selected, square.additional, cached = true)
+    }
+
+    /** Lands tests the chunk origin against the world border before counting a free chunk. */
+    fun square(target: Location, radius: Int, land: Land?): ClaimSquare {
+        require(radius in 0..4)
+        val world = requireNotNull(target.world)
+        val border = world.worldBorder
+        val centerX = target.blockX shr 4
+        val centerZ = target.blockZ shr 4
+        var additional = 0
+        for (x in centerX - radius..centerX + radius) {
+            for (z in centerZ - radius..centerZ + radius) {
+                val claimed = integration.getLandByUnloadedChunk(world, x, z)
+                if (claimed != null) {
+                    if (land == null || claimed.ulid != land.ulid) return ClaimSquare(0, "claim-radius-foreign")
+                    continue
+                }
+                if (!border.isInside(Location(world, (x shl 4).toDouble(), 63.0, (z shl 4).toDouble())))
+                    return ClaimSquare(0, "claim-radius-border")
+                additional++
+            }
+        }
+        return ClaimSquare(additional)
+    }
+
+    fun fee(player: Player, landPlayer: LandPlayer, selected: Land?, additional: Int, cached: Boolean): Double? {
         val calculate = nativeQuote ?: return null
         try {
-            val world = target.world ?: return null
-            if (radius !in 0..4 || !player.isOnline || player.world != world || integration.getWorld(world) == null) return null
-            val landPlayer = integration.getLandPlayer(player.uniqueId) ?: return null
-            if (landPlayer.selection != null) return null
-            val selected = landPlayer.getEditLand(false)?.takeIf { it.exists() }
             // These are the native charging guard's free paths, including administrator land.
-            if (selected != null && (!selected.isTrusted(player.uniqueId) || selected.landType == LandType.ADMIN)) return 0.0
-            val centerX = target.blockX shr 4
-            val centerZ = target.blockZ shr 4
-            var additional = 0
-            for (x in centerX - radius..centerX + radius) {
-                for (z in centerZ - radius..centerZ + radius) {
-                    val claimed = integration.getLandByUnloadedChunk(world, x, z)
-                    if (claimed == null) additional++
-                    else if (selected == null || claimed.ulid != selected.ulid) return null
-                }
-            }
-            if (additional == 0) return 0.0
-
+            if (additional == 0 || selected != null && (!selected.isTrusted(player.uniqueId) || selected.landType == LandType.ADMIN)) return 0.0
+            // A confirmed dialog must never rely on the advisory HUD cache.
+            if (!cached) return calculate(landPlayer, selected, additional).takeIf { it.isFinite() && it >= 0.0 }
             val now = clock()
             cache.entries.removeIf { now - it.value.createdAt >= CACHE_NANOS }
             val key = Key(selected, selected?.chunksAmount ?: 0, landPlayer.getLimit(Limit.PLAYER_CHUNKS_FREE), additional)

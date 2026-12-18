@@ -215,12 +215,15 @@ class LandsUiController(
         management.open(player, LandsUiContext(landId, LandsUiAccess.MEMBER))
 
     fun openPanelAction(player: Player, landId: String, action: LandsUiPanelAction) {
-        if (gateway.currentLandId(player) != landId || gateway.land(player, landId) == null) {
+        val current = gateway.currentLandId(player)
+        val land = gateway.land(player, landId)
+        val target = current ?: land?.takeIf { it.selected }?.id
+        if (land == null || target != landId) {
             player.sendMessage(text("land-gone"))
             openRoot(player)
             return
         }
-        if (action == LandsUiPanelAction.OVERVIEW) {
+        if (action == LandsUiPanelAction.OVERVIEW && current != null) {
             openInspection(player, landId)
             return
         }

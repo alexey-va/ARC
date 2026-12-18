@@ -61,7 +61,6 @@ class LandsUiControllerTest : StringSpec({
                 val controller = LandsUiController(settings, gateway)
                 try {
                     mapOf(
-                        LandsUiPanelAction.ADD_MEMBER to "lands.add",
                         LandsUiPanelAction.MEMBERS to "lands.members",
                         LandsUiPanelAction.RULES to "lands.rules",
                         LandsUiPanelAction.TERRITORY to "lands.territory",
@@ -72,6 +71,16 @@ class LandsUiControllerTest : StringSpec({
                         checkNotNull(screen).id shouldBe expectedScreen
                     }
 
+                    every { gateway.currentLandId(player) } returns null
+                    controller.openPanelAction(player, land.id, LandsUiPanelAction.MEMBERS)
+                    checkNotNull(screen).id shouldBe "lands.members"
+                    controller.openPanelAction(player, land.id, LandsUiPanelAction.OVERVIEW)
+                    checkNotNull(screen).id shouldBe "lands.details"
+                    every { gateway.land(player, land.id) } returns land.copy(selected = false)
+                    controller.openPanelAction(player, land.id, LandsUiPanelAction.MEMBERS)
+                    checkNotNull(screen).id shouldBe "lands.home"
+                    every { gateway.land(player, land.id) } returns land
+
                     every { gateway.currentLandId(player) } returns "moved-land"
                     controller.openPanelAction(player, land.id, LandsUiPanelAction.OVERVIEW)
                     checkNotNull(screen).id shouldBe "lands.home"
@@ -81,7 +90,7 @@ class LandsUiControllerTest : StringSpec({
                     controller.openPanelAction(player, land.id, LandsUiPanelAction.MEMBERS)
                     checkNotNull(screen).id shouldBe "lands.home"
 
-                    verify(exactly = 6) { gateway.managementView(player, context) }
+                    verify(exactly = 7) { gateway.managementView(player, context) }
                     verify(exactly = 1) { gateway.managementView(player, currentContext) }
                     verify(exactly = 0) { gateway.select(player, any()) }
                     verify(exactly = 0) { gateway.change(player, any(), any()) }
@@ -250,7 +259,7 @@ class LandsUiControllerTest : StringSpec({
                 exportPlayerDialog("add-player", styledForm)
                 val submit = styledForm.buttons.single { it.id.value == "add_submit" }
                 submit.closeDialogBeforeAction shouldBe false
-                plain.serialize(submit.label).contains("Добавить игрока по имени") shouldBe true
+                plain.serialize(submit.label).contains("Пригласить по имени") shouldBe true
                 every { click.text(any()) } returns ""
                 submit.onClick.handle(click)
                 checkNotNull(screen).id shouldBe "lands.add"
@@ -383,7 +392,7 @@ class LandsUiControllerTest : StringSpec({
                     )
                     val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                     card.buttons.map { plain.serialize(it.label) } shouldBe listOf(
-                        "Выбрать для расширения", "ТП на спавн поселения ›", "Участники ›", "Добавить игрока ›",
+                        "Выбрать для расширения", "ТП на спавн поселения ›", "Участники ›", "Пригласить игрока ›",
                         "Разрешения ›", "Роли ›", "Территория ›", "Регионы ›", "Управление ›", "[Админ] Управление ›",
                     )
                     controller.openCurrent(player)
@@ -459,9 +468,9 @@ class LandsUiControllerTest : StringSpec({
     }
 })
 
-private fun exportPlayerDialog(name: String, screen: PaperDialogScreen) {
+internal fun exportPlayerDialog(name: String, screen: PaperDialogScreen) {
     val output = Path.of("build/reports/lands-command-ui/$name.json")
     Files.createDirectories(output.parent)
-    val presented = ArcDialogPresentation("arc:dialog_ui").screen(screen, true)
+    val presented = ArcDialogPresentation("arc:dialog_ui").screen(screen, screen.exitButton?.closeDialogBeforeAction != true)
     Files.writeString(output, GsonBuilder().disableHtmlEscaping().create().toJson(mapOf(name to exportLandsDialogScreen(presented))))
 }

@@ -141,6 +141,9 @@ private class ClaimQuoteFixture {
         val id = UUID.randomUUID()
         every { player.uniqueId } returns id
         every { player.world } returns world
+        val border = mockk<org.bukkit.WorldBorder>()
+        every { world.worldBorder } returns border
+        every { border.isInside(any()) } returns true
         every { player.isOnline } returns true
         every { integration.getWorld(world) } returns mockk()
         every { integration.getLandPlayer(id) } returns landPlayer
