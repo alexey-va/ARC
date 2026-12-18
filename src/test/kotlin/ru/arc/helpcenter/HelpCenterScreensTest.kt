@@ -277,6 +277,13 @@ class HelpCenterScreensTest {
             click("guide_$topic")
             screens["highlights-$topic"] = screen
             screen.id shouldBe "help.guide.$topic"
+            if (topic == "drawers") {
+                click("guide_drawer_controller")
+                screens["drawer-controller"] = screen
+                screen.id shouldBe "help.guide.drawer-controller"
+                click("back")
+                screen.id shouldBe "help.guide.drawers"
+            }
             if (topic == "furniture") {
                 val article = body()
                 article.codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
@@ -1027,6 +1034,50 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `drawer debug help requires the active command, admin role and permission in role and search`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("DrawerDebugGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        val groups = mutableSetOf("admin")
+        every { hook.activeGroups(player) } returns groups
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, "arcdrawers.admin", true)
+        val drawers = paper.createSimplePlugin("ArcDrawers")
+        val command = PluginCommand::class.java.getDeclaredConstructor(String::class.java, Plugin::class.java)
+            .apply { isAccessible = true }.newInstance("arcdrawers", drawers)
+        command.setExecutor { _, _, _, _ -> error("Staff help is read-only") }
+        paper.server.commandMap.register("arcdrawers", command)
+
+        open(HelpCenterPage.ROOT)
+        click("role_admin")
+        body() shouldContain "/arcdrawers debug"
+        click("back")
+        click("search")
+        click("search", "arcdrawers debug")
+        click("result_role_admin")
+        body() shouldContain "открытых окон склада"
+        click("back")
+        grant.setPermission("arcdrawers.admin", false)
+        click("result_role_admin")
+        body().contains("/arcdrawers debug") shouldBe false
+        click("back")
+        fun checkHidden() {
+            click("search", "arcdrawers debug")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+        }
+        checkHidden()
+        grant.setPermission("arcdrawers.admin", true)
+        groups.clear()
+        checkHidden()
+        groups += "admin"
+        paper.server.pluginManager.disablePlugin(drawers)
+        checkHidden()
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `admin backpack help follows module and permission in role and search`() {
         controller.close()
         val plugin = paper.createSimplePlugin("BackpackGuide")
@@ -1676,7 +1727,8 @@ class HelpCenterScreensTest {
         for ((query, topic) in listOf(
             "шкаф" to "drawers", "бочка" to "drawers", "ящик" to "drawers",
             "крафт" to "drawer-recipes", "как скрафтить бочку" to "drawer-recipes",
-            "контроллер" to "drawer-controller", "утилизация" to "drawer-upgrades",
+            "контроллер" to "drawer-controller", "общий склад" to "drawer-controller",
+            "сложить похожее" to "drawer-controller", "утилизация" to "drawer-upgrades",
         )) {
             click("search", query)
             val result = "result_guide_${topic.replace('-', '_')}"
@@ -1684,10 +1736,18 @@ class HelpCenterScreensTest {
             click(result)
             assertEquals("help.guide.$topic", screen.id)
             assertFalse(body().contains("<color:"), topic)
-            if (topic == "drawers") assertTrue(body().contains("ломает бочку с любой грани"))
+            if (topic == "drawers") {
+                assertTrue(body().contains("ломает бочку с любой грани"))
+                assertTrue(body().contains("Двойной ПКМ — все такие предметы"))
+                assertTrue(body().contains("ПКМ по фасаду контроллера откроет общий склад"))
+            }
             if (topic == "drawer-controller") {
                 assertTrue(body().contains("только вы видите контур"))
                 assertTrue(body().contains("на лицевой панели контроллера"))
+                assertTrue(body().contains("ПКМ по фасаду печи — открыть склад"))
+                assertTrue(body().contains("Shift + ПКМ — положить стопку из руки"))
+                assertTrue(body().contains("Сложить похожее"))
+                assertFalse(body().contains("Двойной ПКМ"))
             }
             val (label, color) = accents.getValue(topic)
             val components = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)

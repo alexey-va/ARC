@@ -1,0 +1,5 @@
+# Custom model data. Zero keeps the vanilla pane and arrows.
+menu:
+  background: 0
+  previous: 0
+  next: 0

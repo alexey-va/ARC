@@ -11,6 +11,8 @@ internal data class ControllerDeposit(val consumed: Int, val discarded: Int) {
     val stored get() = consumed - discarded
 }
 
+internal data class ControllerStock(val item: ItemStack, val count: Int)
+
 internal data class ControllerOverview(val drawers: Set<Block>, val slots: Int, val occupied: Int)
 
 /** Main-thread index of connected drawers. Neither topology discovery nor item routing has a tick task. */
@@ -18,22 +20,59 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
     private data class ChunkPosition(val world: UUID, val x: Int, val z: Int)
     private data class Slot(val block: Block, val index: Int)
     private data class Candidate(val slot: Slot, val drawer: Drawer, val room: Int)
-    private data class Entry(val key: ItemStack, val writable: Boolean, val voiding: Boolean)
+    private data class Entry(val key: ItemStack?, val count: Int, val writable: Boolean, val voiding: Boolean)
 
-    private class Network(val controller: Block) {
+    private class Network(val controller: Block, var revision: Long) {
         val parents = LinkedHashMap<Block, Block>()
         val chunks = HashSet<ChunkPosition>()
-        val writable = HashMap<ItemStack, LinkedHashSet<Slot>>()
+        val stored = LinkedHashMap<ItemStack, LinkedHashMap<Slot, Int>>()
+        // Null denotes an unassigned, unlocked compartment. Automation never requests it.
+        val writable = HashMap<ItemStack?, LinkedHashSet<Slot>>()
         val voiding = HashMap<ItemStack, LinkedHashSet<Slot>>()
         lateinit var overview: ControllerOverview
         var dirty = false
     }
 
+    private var revision = 0L
     private val networks = HashMap<Block, Network>()
     private val watchingChunks = HashMap<ChunkPosition, MutableSet<Network>>()
     private val watchingDrawers = HashMap<Block, MutableSet<Network>>()
 
-    fun size(controller: Block): Int = current(controller)?.parents?.size ?: 0
+    val size: Int get() = networks.size
+
+    fun revision(controller: Block): Long? = current(controller)?.revision
+
+    fun stock(controller: Block, allows: (Block) -> Boolean): List<ControllerStock>? {
+        val network = current(controller) ?: return null
+        return network.stored.mapNotNull { (item, slots) ->
+            val total = slots.entries.sumOf { (slot, count) -> if (allows(slot.block)) count else 0 }
+            if (total > 0) ControllerStock(item, total) else null
+        }
+    }
+
+    /** Drain the smallest matching stocks first so an unlocked cell can be reused. */
+    fun take(controller: Block, item: ItemStack, amount: Int, allows: (Block) -> Boolean, credit: (Int) -> Unit): Int {
+        require(amount in 1..item.maxStackSize)
+        val network = current(controller) ?: return 0
+        val key = item.asOne()
+        val slots = network.stored[key] ?: return 0
+        var remaining = amount
+        // Saving a drawer also mutates the index. Only the matching slots need a snapshot.
+        for ((slot, _) in slots.entries.sortedBy { it.value }) {
+            if (!allows(slot.block)) continue
+            val drawer = connected(network, slot) ?: break
+            val source = drawer.slots.getOrNull(slot.index) ?: break
+            if (source.sample?.item != key || source.count <= 0) break
+            val moved = minOf(remaining, source.count)
+            val next = drawer.take(slot.index, moved)
+            store.save(slot.block, next, drawer)
+            credit(moved)
+            remaining -= moved
+            refresh(slot.block, next, slot.index)
+            if (remaining == 0) break
+        }
+        return amount - remaining
+    }
 
     fun overview(controller: Block): ControllerOverview? = current(controller)?.overview
 
@@ -43,14 +82,22 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         return key in network.writable || key in network.voiding
     }
 
-    fun insert(controller: Block, item: ItemStack, amount: Int): ControllerDeposit {
+    /** Player transfers bypass void upgrades and debit only after each individual write. */
+    fun insert(
+        controller: Block,
+        item: ItemStack,
+        amount: Int,
+        allows: ((Block) -> Boolean)? = null,
+        assign: Boolean = false,
+        debit: (Int) -> Unit = {},
+    ): ControllerDeposit {
         require(amount > 0)
         var network = current(controller) ?: return ControllerDeposit(0, 0)
         val key = item.asOne()
         var remaining = amount
         var discarded = 0
         while (remaining > 0) {
-            val destination = choose(network, key) ?: break
+            val destination = choose(network, key, allows, assign) ?: break
             // choose can rebuild after a native change that did not fire a Bukkit block event.
             network = networks.getValue(controller)
             val (slot, drawer, room) = destination
@@ -58,6 +105,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             val wanted = if (room > 0) minOf(room, remaining) else remaining
             val result = drawer.insert(slot.index, key, wanted) ?: break
             store.save(slot.block, result.drawer, drawer)
+            debit(result.consumed)
             remaining -= result.consumed
             discarded += result.discarded
             if (result.drawer !== drawer) refresh(slot.block, result.drawer, slot.index)
@@ -73,10 +121,11 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         val watchers = watchingDrawers[block] ?: return
         val occupiedChange = next.slots.count { it.count > 0 } - previous.slots.count { it.count > 0 }
         if (occupiedChange != 0) for (network in watchers) {
+            if (network.dirty) continue
             val before = network.overview
             network.overview = before.copy(occupied = before.occupied + occupiedChange)
         }
-        val rulesChanged = previous.capacity != next.capacity || previous.voidOverflow != next.voidOverflow
+        val rulesChanged = previous.capacity != next.capacity || previous.voidOverflow != next.voidOverflow || previous.locked != next.locked
         for (index in next.slots.indices) {
             if (!rulesChanged && previous.slots[index] === next.slots[index]) continue
             val before = entry(previous, index)
@@ -84,8 +133,16 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             if (before == after) continue
             val slot = Slot(block, index)
             for (network in watchers) {
-                removeEntry(network, slot, before)
-                addEntry(network, slot, after)
+                if (network.dirty) continue
+                network.revision = ++revision
+                // Keep destination priority stable while hoppers are filling a cell.
+                if (before != null && after != null && before.key == after.key && before.count > 0 &&
+                    after.count > 0 && before.writable == after.writable && before.voiding == after.voiding) {
+                    network.stored.getValue(requireNotNull(after.key))[slot] = after.count
+                } else {
+                    removeEntry(network, slot, before)
+                    addEntry(network, slot, after)
+                }
             }
         }
     }
@@ -123,35 +180,48 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         return networks[controller]?.takeUnless { it.dirty } ?: discover(controller)
     }
 
-    private fun choose(network: Network, key: ItemStack): Candidate? {
-        val slot = preferredSlot(network, key) ?: return null
-        validate(network, slot, key)?.let { return it }
-        val refreshed = discover(network.controller)
-        val replacement = preferredSlot(refreshed, key) ?: return null
-        return validate(refreshed, replacement, key)
+    private fun choose(network: Network, key: ItemStack, allows: ((Block) -> Boolean)?, assign: Boolean): Candidate? {
+        var current = network
+        repeat(2) {
+            fun first(slots: Set<Slot>?) = if (allows == null) slots?.firstOrNull()
+                else slots?.firstOrNull { allows(it.block) }
+            val slot = first(current.writable[key])
+                ?: when {
+                    allows == null -> first(current.voiding[key])
+                    assign -> first(current.writable[null])
+                    else -> null
+                } ?: return null
+            val target = connected(current, slot)
+            val cell = target?.slots?.getOrNull(slot.index)
+            if (target != null && cell != null &&
+                (cell.sample?.item == key || (assign && cell.sample == null && !target.locked))) {
+                val room = target.limit(key) - cell.count
+                if (room > 0 || (allows == null && target.voidOverflow)) return Candidate(slot, target, room)
+            }
+            if (it == 0) current = discover(network.controller)
+        }
+        return null
     }
 
-    private fun preferredSlot(network: Network, key: ItemStack): Slot? =
-        network.writable[key]?.firstOrNull() ?: network.voiding[key]?.firstOrNull()
-
-    private fun validate(network: Network, slot: Slot, key: ItemStack): Candidate? {
-        val target = drawerAt(slot.block) ?: return null
-        val drawerSlot = target.slots.getOrNull(slot.index) ?: return null
-        if (drawerSlot.sample?.item != key) return null
-        val room = target.limit(key) - drawerSlot.count
-        if (room <= 0 && !target.voidOverflow) return null
-        // Only the chosen branch is rechecked. The first missing link invalidates this cached topology.
-        var parent = network.parents.getValue(slot.block)
-        while (parent != network.controller) {
-            if (drawerAt(parent) == null) return null
-            parent = network.parents.getValue(parent)
+    // Only re-read the selected path. An out-of-band break invalidates this topology.
+    private fun connected(network: Network, slot: Slot): Drawer? {
+        var block = slot.block
+        var target: Drawer? = null
+        while (block != network.controller) {
+            val drawer = drawerAt(block)
+            if (drawer == null) {
+                network.dirty = true
+                return null
+            }
+            if (block == slot.block) target = drawer
+            block = network.parents.getValue(block)
         }
-        return Candidate(slot, target, room)
+        return target
     }
 
     private fun discover(controller: Block): Network {
         remove(controller)
-        val network = Network(controller)
+        val network = Network(controller, ++revision)
         val seen = HashSet<Block>().apply { add(controller) }
         val queue = ArrayDeque<Pair<Block, Int>>().apply { add(controller to 0) }
         network.chunks += chunkOf(controller)
@@ -186,21 +256,25 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
 
     private fun entry(drawer: Drawer, index: Int): Entry? {
         val slot = drawer.slots[index]
-        val key = slot.sample?.item ?: return null
-        val writable = slot.count < drawer.limit(key)
-        return if (writable || drawer.voidOverflow) Entry(key, writable, drawer.voidOverflow) else null
+        val key = slot.sample?.item
+        if (key == null && drawer.locked) return null
+        return Entry(key, slot.count, key == null || slot.count < drawer.limit(key), drawer.voidOverflow)
     }
 
     private fun addEntry(network: Network, slot: Slot, entry: Entry?) {
         if (entry == null) return
         if (entry.writable) network.writable.getOrPut(entry.key, ::LinkedHashSet).add(slot)
-        if (entry.voiding) network.voiding.getOrPut(entry.key, ::LinkedHashSet).add(slot)
+        val key = entry.key ?: return
+        if (entry.voiding) network.voiding.getOrPut(key, ::LinkedHashSet).add(slot)
+        if (entry.count > 0) network.stored.getOrPut(key, ::LinkedHashMap)[slot] = entry.count
     }
 
     private fun removeEntry(network: Network, slot: Slot, entry: Entry?) {
         if (entry == null) return
         unwatch(network.writable, entry.key, slot)
-        unwatch(network.voiding, entry.key, slot)
+        val key = entry.key ?: return
+        unwatch(network.voiding, key, slot)
+        network.stored[key]?.let { if (it.remove(slot) != null && it.isEmpty()) network.stored.remove(key) }
     }
 
     private fun chunkOf(block: Block) = ChunkPosition(block.world.uid, block.x shr 4, block.z shr 4)

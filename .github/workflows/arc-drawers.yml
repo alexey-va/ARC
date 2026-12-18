@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths: &drawer_paths
       - arc-drawers/**
+      - src/main/kotlin/ru/arc/protection/**
       - gradlew
       - gradle/wrapper/**
       - .github/workflows/arc-drawers.yml

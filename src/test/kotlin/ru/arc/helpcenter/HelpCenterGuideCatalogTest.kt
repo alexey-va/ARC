@@ -125,6 +125,71 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "warehouse help replaces only unedited ArcDrawers 0.1.8 defaults on disk" {
+        val previous = mapOf(
+            "drawers.body" to """
+            <color:#f4bd6a>На верстаке</color>
+            <color:#f4bd6a>Кусочек железа</color> + <color:#f4bd6a>1, 2 или 4 обычные бочки</color>. Сколько бочек возьмёте, столько отделений и получите.
+
+            <color:#f4bd6a>Как пользоваться</color>
+            <color:#85dfc4>ПКМ</color> — положить стопку. <color:#85dfc4>Двойной ПКМ</color> — все такие предметы. <color:#85dfc4>ПКМ пустой рукой</color> покажет остаток и вместимость.
+            <color:#85dfc4>ЛКМ</color> — взять предмет, <color:#85dfc4>Shift + ЛКМ</color> — стопку. Лишнее выпадет у ног.
+            <color:#85dfc4>СКМ</color> по значку выбирает предмет из инвентаря, по корпусу — такую же бочку.
+
+            <color:#f4bd6a>Как собрать и разобрать шкаф</color>
+            Поставьте бочки вплотную к контроллеру или друг к другу. Разложите по ячейкам образцы и дважды нажмите <color:#85dfc4>ПКМ по контроллеру</color>, чтобы рассортировать вещи.
+            Чтобы снять бочку, удерживайте <color:#85dfc4>ЛКМ</color>. Содержимое выпадет. В творческом <color:#85dfc4>ЛКМ</color> ломает бочку с любой грани, даже по ячейке.
+            """.trimIndent(),
+            "drawer-controller.description" to "Один блок распределяет предметы по бочкам.",
+            "drawer-controller.keywords" to "контроллер ящиков шкаф ящик бочка сеть склад сортировка автосортировка разложить воронка загрузка выгрузка автоматизация крафт рецепт компаратор arcdrawers",
+            "drawer-controller.body" to """
+            Рецепт — <color:#f4bd6a>плавильная печь + редстоуновый компаратор + медный слиток</color>.
+            Соедините контроллер и бочки грань к грани. Радиус — <color:#f4bd6a>12 шагов</color> по цепочке в загруженных чанках.
+            При наведении только вы видите контур бочек и сводку на лицевой панели контроллера. В сводке видно, сколько бочек подключено и сколько ячеек занято.
+
+            Положите по одному предмету в нужные ячейки, чтобы контроллер знал, куда складывать такие же.
+            <color:#85dfc4>ПКМ</color> по фасаду — разложить стопку из руки.
+            <color:#85dfc4>Двойной ПКМ</color> — разложить всё подходящее из инвентаря.
+            Для загрузки направьте воронку в контроллер, для выгрузки поставьте её под бочкой.
+            """.trimIndent(),
+            "drawer-upgrades.body" to """
+            <color:#f4bd6a>×2</color> — сундук + <color:#f4bd6a>4 железных слитка</color>.
+            <color:#f4bd6a>×4</color> — расширение ×2 + <color:#f4bd6a>4 золотых слитка</color>.
+            <color:#f4bd6a>×8</color> — расширение ×4 + <color:#f4bd6a>2 алмаза</color>.
+            Утилизация — <color:#f4bd6a>ведро лавы + 2 блока обсидиана + огненный порошок</color>.
+            <color:#ff6b61>Уничтожает излишки</color> своего вида, когда ячейка заполнена.
+
+            <color:#85dfc4>ПКМ улучшением</color> по фасаду — установить. Более мощное расширение вернёт прежнее.
+            <color:#85dfc4>ПКМ пустой рукой в присяде</color> по боку — снять улучшения. Расширение снимается, если всё вмещается без него.
+            """.trimIndent(),
+        )
+        val root = Files.createTempDirectory("help-drawer-warehouse")
+        try {
+            fun reload(suffix: String): HelpCenterSettings {
+                val config = ConfigManager.ofModule(root, "help-center.yml")
+                previous.forEach { (key, value) -> config.setString("guides.$key", value + suffix) }
+                config.saveStrict()
+                ConfigManager.clear()
+                return HelpCenterConfig.load(root).snapshot()
+            }
+            val updated = reload("")
+            ConfigManager.clear()
+            val persisted = HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot()
+            for (id in listOf("drawers", "drawer-controller", "drawer-upgrades")) {
+                updated.guide(id) shouldBe HelpCenterGuideCatalog.byId.getValue(id).defaults
+                persisted.guide(id) shouldBe updated.guide(id)
+            }
+
+            val suffix = " Местная памятка."
+            reload(suffix)
+            val authored = ConfigManager.ofModule(root, "help-center.yml")
+            previous.forEach { (key, value) -> authored.string("guides.$key") shouldBe value + suffix }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "feature explanations can be overridden without changing their action authority" {
         val root = Files.createTempDirectory("help-guide-override")
         try {

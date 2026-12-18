@@ -10,7 +10,7 @@ import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
-import ru.arc.ARC
+import org.bukkit.plugin.java.JavaPlugin
 
 /** Shared, read-only WorldGuard and Lands access policy for physical containers. */
 internal class ContainerProtection {
@@ -52,7 +52,7 @@ internal class ContainerProtection {
 
 /** Loaded only when an enabled Lands plugin is present. */
 private class LandsProtectionAdapter {
-    private val integration by lazy { LandsIntegration.of(ARC.instance) }
+    private val integration by lazy { LandsIntegration.of(JavaPlugin.getProvidingPlugin(ContainerProtection::class.java)) }
 
     fun allows(player: Player, block: Block): Boolean {
         val landWorld = integration.getWorld(block.world) ?: return true

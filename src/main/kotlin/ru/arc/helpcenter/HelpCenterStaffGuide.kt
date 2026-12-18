@@ -38,6 +38,10 @@ internal data class HelpCenterStaffGuide(
             when (line.permission) {
                 FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
                 BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
+                "arcdrawers.admin" -> allowed(line.permission) && Bukkit.getPluginCommand("arcdrawers")?.let { command ->
+                    command.plugin.name == "ArcDrawers" && command.plugin.isEnabled &&
+                        command.executor !== command.plugin && command.testPermissionSilent(player)
+                } == true
                 "arcbuild.crown" -> allowed("arcbuild.use") || allowed(line.permission)
                 "arcgiveaways.start" -> allowed("arcgiveaways.use") && allowed(line.permission)
                 else -> allowed(line.permission) && (line !in modes || allowed("cmi.command.gm"))
@@ -144,6 +148,7 @@ internal data class HelpCenterStaffGuide(
                 listOf(
                     StaffSection("Пульт администратора", listOf(
                         debug,
+                        StaffLine("arcdrawers.admin", "/arcdrawers debug", "Версия ArcDrawers, число сетей в памяти и открытых окон склада."),
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
                         StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arc furniture bench",
                             "Открыть книгу верстака без запуска сборки."),

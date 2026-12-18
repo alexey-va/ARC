@@ -72,7 +72,8 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
             if (type == DrawerItem.CONTROLLER) {
                 val gap = Component.empty().decoration(TextDecoration.ITALIC, false)
                 val use = DrawerText.message("controller.use").decoration(TextDecoration.ITALIC, false)
-                it.lore(listOf(gap, hint, gap, use))
+                val quick = DrawerText.message("controller.quick").decoration(TextDecoration.ITALIC, false)
+                it.lore(listOf(gap, hint, gap, use, quick))
             } else {
                 it.lore(listOf(hint))
             }
@@ -119,8 +120,9 @@ internal object DrawerText {
         "drawer_2.hint" to "<gray>16 стопок в каждом отделении",
         "drawer_4.hint" to "<gray>8 стопок в каждом отделении",
         "controller" to "<italic:false><white>Контроллер ящиков",
-        "controller.hint" to "<gray>Поставьте вплотную к бочке с отделениями.",
-        "controller.use" to "<#92bed8>ПКМ <gray>— разложить стопку по подходящим ячейкам.",
+        "controller.hint" to "<#b8b8b8>Поставьте вплотную к бочке с отделениями.",
+        "controller.use" to "<#92bed8>ПКМ по фасаду <#b8b8b8>— открыть общий склад.",
+        "controller.quick" to "<#92bed8>Shift + ПКМ <#b8b8b8>— положить стопку из руки.",
         "lock_key" to "<gold>Ключ фиксации",
         "lock_key.hint" to "<gray>ПКМ по бочке закрепляет образцы",
         "count_key" to "<gold>Ключ индикации",
@@ -149,13 +151,14 @@ internal object DrawerText {
         "void_on" to "<yellow>Лишние предметы теперь утилизируются",
         "void_present" to "<gray>Улучшение утилизации уже установлено",
         "discarded" to "<yellow>Утилизировано <count>",
+        "controller_inventory_full" to "<yellow>Освободите место в инвентаре",
+        "controller_full" to "<yellow>Нет свободных ячеек. Добавьте бочку или освободите место",
+        "controller_changed" to "<yellow>Предмета больше нет в доступных бочках",
         "controller_empty" to "<yellow>Приставьте к контроллеру бочку с отделениями",
-        "controller_status" to "<gray>Бочек в сети <dark_gray>·</dark_gray> <white><count></white>",
         "controller_overview" to "<#e8dfd2>Бочек <#9de2d2><barrels></#9de2d2>\nЗанято <#9de2d2><occupied>/<slots>",
         "controller_disconnected" to "<#e5ba73>Нет бочек в сети",
         "controller_no_match" to "<yellow>Нет подходящего отделения со свободным местом",
         "controller_moved" to "<green>Сложено в бочки <count> шт.",
-        "controller_discarded" to "<gray>Сложено <white><count></white> шт. <dark_gray>·</dark_gray> <yellow>утилизировано <discarded> шт.",
         "too_many" to "<yellow>Освободите место, чтобы снять улучшение вместимости",
         "removed" to "<gray>Улучшения сняты",
         "status" to "<white><name> <gray>· <count>/<limit> <flags>",
@@ -182,9 +185,14 @@ internal object DrawerText {
             ПКМ с бочкой в руке — поставить её на бочку или контроллер.
             Снять улучшения — присядьте и нажмите ПКМ
               пустой рукой по боку бочки.
-            <white>Контроллер</white> принимает стопки по ПКМ и из воронки.
-            Двойной ПКМ по нему — разложить всё по подходящим ячейкам.
-            Взгляд на контроллер покажет сеть и выделит подключённые бочки.
+            <white>Контроллер ящиков</white>
+            <#92bed8>ПКМ по фасаду печи</#92bed8> — открыть общий склад.
+            <#92bed8>Shift + ПКМ</#92bed8> — положить стопку из руки.
+            Сверху берите вещи, снизу кладите.
+            ЛКМ — стопка, ПКМ — один предмет.
+            «Сложить похожее» — по образцам, без хотбара.
+            Воронка загружает вещи по образцам.
+            Наведите прицел на печь, чтобы увидеть сеть бочек.
             Все рецепты есть в книге рецептов. Ищите «Шкафы» в /mm.</gray>
         """.trimIndent(),
         "gave" to "<gray>Выдано: <item> ×<count>",

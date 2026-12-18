@@ -6,17 +6,29 @@ plugins {
 }
 
 group = "ru.ruscrafting"
-version = "0.1.8"
+version = "0.1.9"
 
 repositories {
     mavenCentral()
+    maven("https://jitpack.io") { content { includeGroup("com.github.angeschossen") } }
+    exclusiveContent {
+        forRepository { maven("https://maven.enginehub.org/repo/") }
+        filter {
+            includeGroupByRegex("com[.]sk89q([.].*)?")
+            includeGroupByRegex("org[.]enginehub([.].*)?")
+        }
+    }
     maven("https://repo.rus-crafting.ru/grocermc/") { content { includeGroup("ru.ruscrafting.arc") } }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.codemc.io/repository/maven-public/") { content { includeGroup("com.github.retrooper") } }
 }
 
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
-kotlin { jvmToolchain(25) }
+kotlin {
+    jvmToolchain(25)
+    // Keep virtual and physical container permissions identical without requiring ARC at runtime.
+    sourceSets.main { kotlin.srcDir("../src/main/kotlin/ru/arc/protection") }
+}
 
 val packetEvents = "com.github.retrooper:packetevents-spigot:2.12.1"
 
@@ -33,6 +45,9 @@ dependencies {
 
     compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly("com.github.angeschossen:LandsAPI:7.25.4")
+    compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.9")
+    compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.0-SNAPSHOT")
     compileOnly(packetEvents) { exclude(group = "io.netty") }
 
     testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.93")

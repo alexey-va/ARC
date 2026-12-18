@@ -5,6 +5,8 @@ import io.kotest.assertions.throwables.shouldThrowAny
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -107,6 +109,23 @@ class DrawerTest : FunSpec({
                     items.identify(paper.server.getRecipe(key)?.result) shouldBe type
                 }
             }
+        }
+    }
+
+    test("the controller item and help distinguish opening storage from depositing a stack") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val items = DrawerItems(paper.createSimplePlugin("ArcDrawers"))
+            val meta = items.create(DrawerItem.CONTROLLER).itemMeta
+            val plain = PlainTextComponentSerializer.plainText()
+            val tooltip = listOf(checkNotNull(meta.itemName())) + checkNotNull(meta.lore())
+            tooltip.all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE } shouldBe true
+            tooltip.map(plain::serialize) shouldBe listOf(
+                "Контроллер ящиков", "", "Поставьте вплотную к бочке с отделениями.", "",
+                "ПКМ по фасаду — открыть общий склад.", "Shift + ПКМ — положить стопку из руки.",
+            )
+            val help = plain.serialize(DrawerText.message("help"))
+            help.contains("ПКМ по фасаду печи — открыть общий склад") shouldBe true
+            help.contains("Shift + ПКМ — положить стопку из руки") shouldBe true
         }
     }
 

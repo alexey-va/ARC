@@ -3,11 +3,12 @@ version: '${version}'
 main: ru.arc.drawers.ArcDrawersPlugin
 api-version: '1.21.11'
 depend: [ArcCore, packetevents]
+softdepend: [WorldGuard, Lands]
 commands:
   arcdrawers:
     description: Справка по ящикам
     usage: /arcdrawers [help]
 permissions:
   arcdrawers.admin:
-    description: Выдавать ящики командой /arcdrawers give
+    description: Выдавать ящики и просматривать диагностику
     default: op
