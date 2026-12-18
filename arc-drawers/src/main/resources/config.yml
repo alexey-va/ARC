@@ -1,5 +1,12 @@
-# Custom model data. Zero keeps the vanilla pane and arrows.
+# Optional 176x222 inventory font. An empty value keeps the vanilla window.
+# Model ID 0 uses the original material. A panel replaces the filler panes.
 menu:
+  panel-font: ""
   background: 0
   previous: 0
   next: 0
+  previous-disabled: 0
+  next-disabled: 0
+  help: 0
+  matching: 0
+  page: 0

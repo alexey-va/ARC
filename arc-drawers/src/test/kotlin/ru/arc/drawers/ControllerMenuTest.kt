@@ -53,9 +53,13 @@ class ControllerMenuTest : FunSpec({
                 top.contents.take(45).map { it!!.type } shouldBe items.take(45).map { it.type }
                 top.getItem(0)!!.amount shouldBe 48
                 top.getItem(0)!!.tooltip() shouldContain "На складе  48"
-                top.getItem(45)!!.itemMeta.customModelData shouldBe 11009
-                top.getItem(53)!!.itemMeta.customModelData shouldBe 11008
-                top.getItem(46)!!.itemMeta.isHideTooltip shouldBe true
+                listOf(45, 47, 49, 51, 53).map { top.getItem(it)!!.itemMeta.customModelData } shouldBe
+                    listOf(51812, 51814, 51815, 51816, 51811)
+                top.getItem(46) shouldBe null
+                val title = GsonComponentSerializer.gson().serialize((top as InventoryMock).title)
+                title shouldContain "arc.ui.drawers.panel"
+                title shouldContain "arc:drawers"
+                title shouldContain "Склад"
                 top.getItem(45)!!.tooltip() shouldContain "первая страница"
                 top.getItem(49)!!.tooltip() shouldContain "Сложить похожее"
                 top.getItem(51)!!.tooltip() shouldContain "Страница 1 из 2"
@@ -65,7 +69,10 @@ class ControllerMenuTest : FunSpec({
                 click(53)
                 (player.openInventory.topInventory === top) shouldBe true
                 top.contents.take(3).map { it!!.type } shouldBe items.drop(45).map { it.type }
-                top.getItem(3)!!.itemMeta.customModelData shouldBe 11000
+                top.getItem(3) shouldBe null
+                top.getItem(45)!!.itemMeta.customModelData shouldBe 51810
+                top.getItem(53)!!.itemMeta.customModelData shouldBe 51813
+                top.getItem(51)!!.amount shouldBe 2
                 top.getItem(53)!!.tooltip() shouldContain "последняя страница"
                 inspect("last", top)
                 repeat(3) { click(it) }
@@ -75,7 +82,7 @@ class ControllerMenuTest : FunSpec({
                 click(45)
                 click(0)
                 stock().containsKey(items[0]) shouldBe false
-                top.getItem(0)!!.type shouldBe Material.GRAY_STAINED_GLASS_PANE
+                top.getItem(0) shouldBe null
                 player.inventory.setItem(10, stone)
                 storage.deposit(player, controller, 10, single = false)
                 menu.tick()
@@ -106,7 +113,7 @@ class ControllerMenuTest : FunSpec({
             withMenu {
                 val top = player.openInventory.topInventory
                 val icon = top.getItem(0)!!
-                icon.amount shouldBe 1
+                icon.amount shouldBe 64
                 icon.tooltip() shouldContain "Северный алмаз"
                 icon.tooltip() shouldContain "1 081 344"
                 icon.tooltip() shouldContain "Из ледяной пещеры"
@@ -121,6 +128,22 @@ class ControllerMenuTest : FunSpec({
                 stock()[named] shouldBe 1_081_279
                 player.openInventory.cursor.isEmpty shouldBe true
             }
+        }
+    }
+
+    test("the default theme needs no pack and the configured panel must be a valid font key") {
+        withWarehouse {
+            put(1, Drawer(DrawerLayout.ONE))
+            withMenu {
+                val top = player.openInventory.topInventory
+                val title = GsonComponentSerializer.gson().serialize((top as InventoryMock).title)
+                title.contains("arc.ui.drawers.panel") shouldBe false
+                top.getItem(45)!!.type shouldBe Material.ARROW
+                top.getItem(46)!!.itemMeta.isHideTooltip shouldBe true
+                top.getItem(49)!!.itemMeta.hasCustomModelData() shouldBe false
+            }
+            plugin.config.set("menu.panel-font", "bad font")
+            shouldThrow<IllegalArgumentException> { ControllerMenu(plugin, storage) }
         }
     }
 
@@ -267,9 +290,9 @@ class ControllerMenuTest : FunSpec({
 })
 
 private fun Warehouse.theme() {
-    plugin.config.set("menu.background", 11000)
-    plugin.config.set("menu.previous", 11009)
-    plugin.config.set("menu.next", 11008)
+    plugin.config.set("menu.panel-font", "arc:drawers")
+    listOf("previous", "next", "previous-disabled", "next-disabled", "help", "matching", "page")
+        .forEachIndexed { index, key -> plugin.config.set("menu.$key", 51810 + index) }
 }
 
 private fun Warehouse.withMenu(check: (ControllerMenu) -> Unit) {

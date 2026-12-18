@@ -1,7 +1,9 @@
 package ru.arc.drawers
 
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
@@ -46,23 +48,29 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
     private val left = key("lmb", "ЛКМ", '\uE53B')
     private val right = key("rmb", "ПКМ", '\uE53C')
     private val shift = key("shift", "Shift", '\uE53D')
-    private val title = line("Склад  ", INK).append(left).append(Component.text(" стопка  ")).append(right).append(Component.text(" по 1"))
-    private val filler = icon(ItemStack.of(Material.GRAY_STAINED_GLASS_PANE)) {
+    private val panel = plugin.config.getString("menu.panel-font").orEmpty().takeIf { it.isNotBlank() }?.let {
+        require(Key.parseable(it)) { "ArcDrawers config.yml: invalid menu.panel-font '$it'" }
+        Key.key(it)
+    }
+    private val title = title()
+    private val filler = if (panel != null) null else icon(ItemStack.of(Material.GRAY_STAINED_GLASS_PANE)) {
         model("background")?.let(::setCustomModelData)
         isHideTooltip = true
     }
     private val previous = arrow("previous", "Предыдущая страница", "Это первая страница")
     private val next = arrow("next", "Следующая страница", "Это последняя страница")
-    private val help = button(Material.BOOK, "Как пользоваться складом",
+    private val pageModel = model("page")
+    private val help = button(Material.BOOK, model("help"), "Как пользоваться складом",
         line("Сверху — взять со склада."), line("Снизу — положить на склад."), GAP,
+        line("Число на значке — размер стопки."), line("Наведите курсор, чтобы узнать запас."), GAP,
         action(left, "перенести стопку"), action(right, "перенести 1 предмет"),
         action(shift.append(Component.text(" + ")).append(left), "положить стопку"),
     )
-    private val matching = button(Material.HOPPER, "Сложить похожее",
+    private val matching = button(Material.HOPPER, model("matching"), "Сложить похожее",
         line("Только по образцам в бочках."), line("Быстрая панель не изменится."), GAP,
         action(left, "сложить из 27 ячеек"),
     )
-    private val empty = button(Material.BARREL, "Склад пуст",
+    private val empty = button(Material.BARREL, null, "Склад пуст",
         line("Нужна бочка у контроллера."), line("Нажмите на предмет внизу."),
     )
 
@@ -161,7 +169,7 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
         var invalid = false
 
         init {
-            repeat(SIZE) { top.setItem(it, filler) }
+            if (filler != null) repeat(SIZE) { top.setItem(it, filler) }
             top.setItem(47, help)
             top.setItem(MATCHING, matching)
         }
@@ -225,15 +233,17 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
                 top.setItem(slot, when {
                     entry != null -> sample(entry)
                     slot == 22 && fresh.isEmpty() -> empty
-                    slot == 22 && pageEmpty -> button(Material.PAPER, "На странице пусто",
+                    slot == 22 && pageEmpty -> button(Material.PAPER, pageModel, "На странице пусто",
                         line(if (page > 0) "Вернитесь стрелкой слева." else "Нажмите стрелку справа."))
                     else -> filler
                 })
             }
             top.setItem(PREVIOUS, if (page > 0) previous.first else previous.second)
             top.setItem(NEXT, if (page < lastPage) next.first else next.second)
-            top.setItem(51, button(Material.PAPER, "Страница ${page + 1} из ${lastPage + 1}",
-                value("Видов на складе", fresh.size.toLong()), value("Всего предметов", fresh.sumOf { it.count.toLong() })))
+            val counter = button(Material.PAPER, pageModel, "Страница ${page + 1} из ${lastPage + 1}",
+                value("Видов на складе", fresh.size.toLong()), value("Всего предметов", fresh.sumOf { it.count.toLong() }))
+            if (page + 1 <= counter.maxStackSize) counter.amount = page + 1
+            top.setItem(51, counter)
             return true
         }
 
@@ -250,7 +260,7 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
         }
     }
 
-    private fun sample(entry: ControllerStock) = icon(entry.item.asQuantity(entry.count.takeIf { it <= entry.item.maxStackSize } ?: 1)) {
+    private fun sample(entry: ControllerStock) = icon(entry.item.asQuantity(minOf(entry.count, entry.item.maxStackSize))) {
         isHideTooltip = false
         customName()?.let { customName(it.decoration(TextDecoration.ITALIC, false)) }
         if (hasItemName()) itemName(itemName().decoration(TextDecoration.ITALIC, false))
@@ -276,6 +286,19 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
         }
     }
 
+    private fun title(): Component {
+        fun heading(color: TextColor, hint: TextColor) = line("Склад  ", color)
+            .append(left).append(line(" стопка  ", hint)).append(right).append(line(" по 1", hint))
+        val plain = heading(INK, INK)
+        val font = panel ?: return plain
+        // The font moves from the chest's x=8 to x=0, draws the panel and returns to x=8.
+        val cover = Component.text("\uE120\uE121\uE122", NamedTextColor.WHITE)
+            .font(font).shadowColor(ShadowColor.none())
+        val themed = Component.empty().append(cover).append(heading(TextColor.color(0xFFDC90), BODY))
+        // A client with the panel pack selects the second argument. Other clients use the first.
+        return Component.translatable("arc.ui.drawers.panel", "%s", plain, themed)
+    }
+
     private fun model(key: String): Int? {
         val value = plugin.config.get("menu.$key", 0)
         require(value is Int && value in 0..16_777_216) { "ArcDrawers config.yml: menu.$key must be a non-negative model ID" }
@@ -283,16 +306,18 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
     }
 
     private fun arrow(key: String, name: String, boundary: String): Pair<ItemStack, ItemStack> {
-        val model = model(key)
-        fun render(active: Boolean) = icon(ItemStack.of(if (model == null) Material.ARROW else Material.BLUE_STAINED_GLASS_PANE)) {
-            model?.let(::setCustomModelData)
+        val normal = model(key)
+        val disabled = model("$key-disabled") ?: normal
+        fun render(active: Boolean) = icon(ItemStack.of(Material.ARROW)) {
+            (if (active) normal else disabled)?.let(::setCustomModelData)
             itemName(line(name, if (active) ACCENT else MUTED))
             lore(listOf(GAP, if (active) action(left, "перейти") else line(boundary)))
         }
         return render(true) to render(false)
     }
 
-    private fun button(material: Material, label: String, vararg description: Component) = icon(ItemStack.of(material)) {
+    private fun button(material: Material, model: Int?, label: String, vararg description: Component) = icon(ItemStack.of(material)) {
+        model?.let(::setCustomModelData)
         itemName(line(label, ACCENT))
         lore(listOf(GAP, *description))
     }
