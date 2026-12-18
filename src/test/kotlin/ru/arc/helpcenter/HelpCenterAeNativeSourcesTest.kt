@@ -28,6 +28,32 @@ class HelpCenterAeNativeSourcesTest : StringSpec({
         HelpCenterAeNativeSources.nativeMobFacts("whitescroll", config) shouldBe emptyList()
     }
 
+    "9.25.1 kit and mob aliases follow loaded items without guessing a missing definition" {
+        val config = YamlConfiguration()
+        val loaded = mutableMapOf("randomization-scroll" to "randomizer", "itemnametag" to "renametag", "orb" to "orb")
+        val groups = setOf("ELITE")
+        config.set("gkits-enabled", true)
+        config.set("kits.Test.permission", "gkit.test")
+        config.set("kits.Test.content.1.command", "ae giveitem %player% randomization-scroll 2 ELITE")
+        config.set("kits.Test.content.2.command", "ae giveitem %player% whitescroll 3")
+        config.set("mobs.ZOMBIE.chance", 50)
+        config.set("mobs.ZOMBIE.items", listOf("itemnametag:2", "orb:1:ARMOR", "orb:4", "whitescroll:5"))
+        fun kit(id: String) = HelpCenterAeNativeSources.nativeGkitFacts(id, config, groups, loaded::get)
+        fun mob(id: String) = HelpCenterAeNativeSources.nativeMobFacts(id, config, loaded::get)
+        kit("randomizer").single().values["amount"] shouldBe "2"
+        mob("itemnametag").single().values["amount"] shouldBe "2"
+        mob("orb_armor").single().values["amount"] shouldBe "1"
+        mob("orb_weapon").single().values["amount"] shouldBe "4"
+        mob("whitescroll") shouldBe emptyList()
+        kit("whitescroll") shouldBe emptyList()
+        loaded.clear()
+        kit("randomizer") shouldBe emptyList()
+        mob("itemnametag") shouldBe emptyList()
+        HelpCenterAeNativeSources.nativeGkitFacts("randomizer", config, groups) shouldBe emptyList()
+        HelpCenterAeNativeSources.nativeMobFacts("itemnametag", config) shouldBe emptyList()
+        HelpCenterAeNativeSources.nativeMobFacts("orb_armor", config) shouldBe emptyList()
+    }
+
     "tinkerer source follows the loaded book reward replacement flag" {
         val config = YamlConfiguration()
         config.set("general.give-item-instead-of-dust.enabled", false)

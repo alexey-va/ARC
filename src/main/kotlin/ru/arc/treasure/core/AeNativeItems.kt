@@ -1,8 +1,12 @@
 package ru.arc.treasure.core
 
 import org.bukkit.Bukkit
+import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -10,14 +14,14 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 
-private val VERIFIED_AE_PLUGIN_VERSIONS = setOf("9.24.13", "9.24.15")
+private val VERIFIED_AE_PLUGIN_VERSIONS = setOf("9.24.13", "9.24.15", "9.25.1")
 private val PUBLIC_MAGIC_DUST_GROUPS = setOf("SIMPLE", "UNIQUE", "ELITE", "ULTIMATE", "LEGENDARY")
 
 /**
  * Materializes the small allowlist of AE rewards as AE-owned ItemStacks.
  *
- * AE 9.24.13 has no public item factory in AEAPI, so this adapter binds the
- * verified implementation factories once against that exact plugin classloader.
+ * Bind the legacy static factories or the loaded 9.25.1 item registry once
+ * against the owning plugin classloader. Read back the exact native markers.
  * It never dispatches a command or manufactures AE metadata itself.
  */
 object AeNativeItems {
@@ -113,7 +117,7 @@ internal class AeNativeItemMaterializer(
 
                 NativeAeKind.WHITE_SCROLL -> factories.whiteScroll()
                 NativeAeKind.BLACK_SCROLL -> factories.blackScroll(value(request.valueArg, preview) ?: return null)
-                NativeAeKind.RANDOMIZER -> factories.randomizer(group(request.groupArg, preview) ?: return null)
+                NativeAeKind.RANDOMIZATION_SCROLL -> factories.randomizer(group(request.groupArg, preview) ?: return null)
                 NativeAeKind.HOLY_WHITE_SCROLL -> factories.holyWhiteScroll()
             } ?: return null
 
@@ -141,7 +145,7 @@ internal class AeNativeItemMaterializer(
 
             "randomizer" ->
                 if (treasure.args == listOf(AeArg.RandomTier)) {
-                    NativeAeRequest(NativeAeKind.RANDOMIZER, treasure.amount, groupArg = AeArg.RandomTier)
+                    NativeAeRequest(NativeAeKind.RANDOMIZATION_SCROLL, treasure.amount, groupArg = AeArg.RandomTier)
                 } else {
                     null
                 }
@@ -202,135 +206,162 @@ private data class NativeAeRequest(
     val valueArg: AeArg.IntRange? = null,
 )
 
-private enum class NativeAeKind {
-    MAGIC_DUST,
-    WHITE_SCROLL,
-    BLACK_SCROLL,
-    RANDOMIZER,
-    HOLY_WHITE_SCROLL,
+internal enum class NativeAeKind(marker: String) {
+    MAGIC_DUST("magic"),
+    WHITE_SCROLL("whitescroll-item"),
+    BLACK_SCROLL("blackscroll"),
+    RANDOMIZATION_SCROLL("randomizationscroll"),
+    HOLY_WHITE_SCROLL("holywhitescroll"),
+    ;
+
+    private val key = NamespacedKey("advancedenchantments", marker)
+
+    fun matches(item: ItemStack, group: String?, success: Int?): Boolean {
+        if (item.type.isAir || item.amount != 1) return false
+        val tags = item.itemMeta?.persistentDataContainer ?: return false
+        if (entries.any { it != this && tags.has(it.key) }) return false
+        fun value(key: NamespacedKey) = if (tags.has(key, PersistentDataType.STRING)) tags.get(key, PersistentDataType.STRING) else null
+        if (this == MAGIC_DUST) {
+            if (success == null || value(key) != success.toString()) return false
+        } else if (value(key) != "true") return false
+        if (this == BLACK_SCROLL && (success == null || value(successKey) != success.toString())) return false
+        if (this == MAGIC_DUST || this == RANDOMIZATION_SCROLL) return group != null && value(groupKey) == group
+        return true
+    }
+
+    private companion object {
+        val groupKey = NamespacedKey("advancedenchantments", "grouptype")
+        val successKey = NamespacedKey("advancedenchantments", "success")
+    }
 }
 
+private typealias AeItemFactory = (NativeAeKind, Any?, Int?) -> ItemStack?
+
 private class ReflectiveAeNativeItemFactories(
-    private val groupClass: Class<*>,
     private val matchGroup: Method,
-    private val magicDustNonRandom: Method,
-    private val whiteScrollMake: Method,
-    private val blackScroll: Method,
-    private val randomizationScroll: Method,
-    private val holyWhiteScroll: Method,
+    private val groupName: Method,
+    private val create: AeItemFactory,
 ) : AeNativeItemFactories {
     private val failureLogged = AtomicBoolean(false)
 
-    override fun magicDust(group: String, successPercent: Int): ItemStack? {
-        val nativeGroup = resolveGroup(group) ?: return null
-        return invokeItem(magicDustNonRandom, nativeGroup, successPercent)
-    }
+    override fun magicDust(group: String, successPercent: Int) = item(NativeAeKind.MAGIC_DUST, group, successPercent)
 
-    override fun whiteScroll(): ItemStack? = invokeItem(whiteScrollMake)
+    override fun whiteScroll() = item(NativeAeKind.WHITE_SCROLL)
 
-    override fun blackScroll(successPercent: Int): ItemStack? = invokeItem(blackScroll, successPercent)
+    override fun blackScroll(successPercent: Int) = item(NativeAeKind.BLACK_SCROLL, success = successPercent)
 
-    override fun randomizer(group: String): ItemStack? {
-        val nativeGroup = resolveGroup(group) ?: return null
-        return invokeItem(randomizationScroll, nativeGroup)
-    }
+    override fun randomizer(group: String) = item(NativeAeKind.RANDOMIZATION_SCROLL, group)
 
-    override fun holyWhiteScroll(): ItemStack? = invokeItem(holyWhiteScroll, 1)
+    override fun holyWhiteScroll() = item(NativeAeKind.HOLY_WHITE_SCROLL)
 
-    private fun resolveGroup(name: String): Any? =
-        invoke(matchGroup, null, name)?.takeIf(groupClass::isInstance)
-
-    private fun invokeItem(
-        method: Method,
-        vararg args: Any,
-    ): ItemStack? = invoke(method, null, *args) as? ItemStack
-
-    private fun invoke(
-        method: Method,
-        receiver: Any?,
-        vararg args: Any,
-    ): Any? =
-        try {
-            method.invoke(receiver, *args)
+    private fun item(kind: NativeAeKind, group: String? = null, success: Int? = null): ItemStack? {
+        return try {
+            // AE matchGroup substitutes the first loaded group for an unknown name.
+            val nativeGroup = group?.let { name ->
+                matchGroup.invoke(null, name)?.takeIf { groupName.invoke(it) == name } ?: return null
+            }
+            val stack = create(kind, nativeGroup, success) ?: return null
+            require(kind.matches(stack, group, success)) { "AE returned a mismatched $kind reward" }
+            stack
         } catch (failure: ReflectiveOperationException) {
-            logFailure(method, failure)
+            logFailure(kind, failure)
             null
-        } catch (failure: IllegalArgumentException) {
-            logFailure(method, failure)
+        } catch (failure: RuntimeException) {
+            logFailure(kind, failure)
             null
         } catch (failure: LinkageError) {
-            logFailure(method, failure)
+            logFailure(kind, failure)
             null
         }
+    }
 
-    private fun logFailure(
-        method: Method,
-        failure: Throwable,
-    ) {
+    private fun logFailure(kind: NativeAeKind, failure: Throwable) {
         if (failureLogged.compareAndSet(false, true)) {
             val cause = (failure as? InvocationTargetException)?.targetException ?: failure
-            Bukkit.getLogger().log(
-                Level.WARNING,
-                "ARC could not create an AdvancedEnchantments native item through ${method.declaringClass.name}.${method.name}.",
-                cause,
-            )
+            Bukkit.getLogger().log(Level.WARNING, "ARC could not create the requested AdvancedEnchantments item $kind.", cause)
         }
     }
 
     companion object {
         private const val GROUP_CLASS = "net.advancedplugins.ae.enchanthandler.enchantments.AdvancedGroup"
-        private const val TINKERER_ITEMS_CLASS = "net.advancedplugins.ae.features.tinkerer.TinkererItems"
-        private const val WHITE_SCROLL_CLASS = "net.advancedplugins.ae.items.WhiteScroll"
-        private const val OTHER_ITEMS_CLASS = "net.advancedplugins.ae.items.OtherItems"
-        private const val HOLY_WHITE_SCROLL_CLASS = "net.advancedplugins.ae.items.HolyWhiteScroll"
 
         fun bind(provider: Plugin): AeNativeItemFactories? =
             try {
                 val loader = provider.javaClass.classLoader
                 fun load(name: String): Class<*> = Class.forName(name, false, loader)
-
-                val itemStackClass = ItemStack::class.java
                 val group = load(GROUP_CLASS)
-                val matchGroup = method(load(GROUP_CLASS), "matchGroup", group, String::class.java)
-                val magicDust = method(load(TINKERER_ITEMS_CLASS), "magicDustNonRandom", itemStackClass, group, Int::class.javaPrimitiveType!!)
-                val whiteScroll = method(load(WHITE_SCROLL_CLASS), "make", itemStackClass)
-                val otherItems = load(OTHER_ITEMS_CLASS)
-                val blackScroll = method(otherItems, "BlackScroll", itemStackClass, Int::class.javaPrimitiveType!!)
-                val randomizer = method(otherItems, "RandomizationScroll", itemStackClass, group)
-                val holyWhiteScroll = method(load(HOLY_WHITE_SCROLL_CLASS), "get", itemStackClass, Int::class.javaPrimitiveType!!)
-
-                ReflectiveAeNativeItemFactories(
-                    group,
-                    matchGroup,
-                    magicDust,
-                    whiteScroll,
-                    blackScroll,
-                    randomizer,
-                    holyWhiteScroll,
-                )
+                val matchGroup = method(group, "matchGroup", group, String::class.java)
+                val groupName = method(group, "getName", String::class.java, static = false)
+                val factory = when (provider.description.version) {
+                    "9.24.13", "9.24.15" -> legacyFactory(group, ::load)
+                    "9.25.1" -> registryFactory(group, ::load)
+                    else -> throw IllegalArgumentException("Unverified AE version")
+                }
+                ReflectiveAeNativeItemFactories(matchGroup, groupName, factory)
             } catch (failure: ReflectiveOperationException) {
                 logIncompatibleSurface(failure)
                 null
             } catch (failure: LinkageError) {
                 logIncompatibleSurface(failure)
                 null
-            } catch (failure: SecurityException) {
-                logIncompatibleSurface(failure)
-                null
-            } catch (failure: IllegalArgumentException) {
+            } catch (failure: RuntimeException) {
                 logIncompatibleSurface(failure)
                 null
             }
+
+        private fun legacyFactory(group: Class<*>, load: (String) -> Class<*>): AeItemFactory {
+            val stack = ItemStack::class.java
+            val tinkerer = load("net.advancedplugins.ae.features.tinkerer.TinkererItems")
+            val magic = method(tinkerer, "magicDustNonRandom", stack, group, Int::class.java)
+            val white = method(load("net.advancedplugins.ae.items.WhiteScroll"), "make", stack)
+            val other = load("net.advancedplugins.ae.items.OtherItems")
+            val black = method(other, "BlackScroll", stack, Int::class.java)
+            val randomizer = method(other, "RandomizationScroll", stack, group)
+            val holy = method(load("net.advancedplugins.ae.items.HolyWhiteScroll"), "get", stack, Int::class.java)
+            return { kind, tier, success ->
+                when (kind) {
+                    NativeAeKind.MAGIC_DUST -> magic.invoke(null, tier, success)
+                    NativeAeKind.WHITE_SCROLL -> white.invoke(null)
+                    NativeAeKind.BLACK_SCROLL -> black.invoke(null, success)
+                    NativeAeKind.RANDOMIZATION_SCROLL -> randomizer.invoke(null, tier)
+                    NativeAeKind.HOLY_WHITE_SCROLL -> holy.invoke(null, 1)
+                } as? ItemStack
+            }
+        }
+
+        private fun registryFactory(group: Class<*>, load: (String) -> Class<*>): AeItemFactory {
+            val type = load("net.advancedplugins.ae.items.AEItemType")
+            val types = NativeAeKind.entries.associateWith { type.getField(it.name).get(null) }
+            val loader = load("net.advancedplugins.ae.items.ItemLoader")
+            val context = load("net.advancedplugins.ae.items.ItemContext")
+            // Core also declares optional Vault methods. Only resolve this exact descriptor.
+            val current = MethodHandles.publicLookup().findStatic(
+                load("net.advancedplugins.ae.Core"), "getItemLoader", MethodType.methodType(loader),
+            )
+            val empty = method(context, "of", context)
+            val withGroup = method(context, "group", context, group, static = false)
+            val withSuccess = method(context, "success", context, Int::class.javaObjectType, static = false)
+            val create = method(loader, "create", ItemStack::class.java, type, context, static = false)
+            return { kind, tier, success ->
+                // ItemContext is immutable. Re-read the active registry after an AE reload.
+                var request = empty.invoke(null)
+                if (tier != null) request = withGroup.invoke(request, tier)
+                if (success != null) request = withSuccess.invoke(request, success)
+                create.invoke(current.invoke(), types.getValue(kind), request) as? ItemStack
+            }
+        }
 
         private fun method(
             owner: Class<*>,
             name: String,
             expectedReturn: Class<*>,
             vararg parameters: Class<*>,
+            static: Boolean = true,
         ): Method {
             val method = owner.getMethod(name, *parameters)
-            require(Modifier.isStatic(method.modifiers)) { "${owner.name}.$name must be static" }
-            require(expectedReturn.isAssignableFrom(method.returnType)) { "${owner.name}.$name has an unexpected return type" }
+            require(method.declaringClass === owner && Modifier.isStatic(method.modifiers) == static && method.returnType === expectedReturn) {
+                "Unexpected AE method: ${owner.name}.$name"
+            }
             return method
         }
 

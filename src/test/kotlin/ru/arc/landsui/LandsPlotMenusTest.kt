@@ -20,7 +20,7 @@ import java.util.UUID
 
 class LandsPlotMenusTest : StringSpec({
     "unknown Lands bindings cannot enable a toggle" {
-        for (version in listOf(null, "8.9.6", "8.9.7")) {
+        for (version in listOf(null, "8.9.6", "8.9.7", "9.4.0", "9.4.1")) {
             plotAutoMode(version, Any()) shouldBe null
             plotFullHeight(version, Any()) shouldBe null
         }

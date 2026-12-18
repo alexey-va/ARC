@@ -32,7 +32,7 @@ internal class CreativeWhiteScrollGuard(
     }
 
     constructor(provider: Plugin, config: EnchantingConfig) : this(config, kotlin.run {
-        require(provider.description.version == "9.24.15") { "Unverified AE white-scroll event contract" }
+        require(isVerifiedAdvancedEnchantments(provider.description.version)) { "Unverified AE white-scroll event contract" }
         // ItemApplyEvent is absent from the published compile-time AE 8.7.4 API.
         Class.forName("net.advancedplugins.ae.api.ItemApplyEvent", false, provider.javaClass.classLoader)
             .asSubclass(Event::class.java)

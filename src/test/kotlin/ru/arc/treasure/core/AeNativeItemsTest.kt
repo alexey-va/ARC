@@ -38,9 +38,42 @@ class AeNativeItemsTest {
     fun `accepts only AE versions with verified native factory signatures`() {
         assertTrue(AeNativeItems.supportsPluginVersion("9.24.13"))
         assertTrue(AeNativeItems.supportsPluginVersion("9.24.15"))
+        assertTrue(AeNativeItems.supportsPluginVersion("9.25.1"))
 
-        listOf("9.24.12", "9.24.14", "9.24.16", "9.24.15-SNAPSHOT").forEach {
+        listOf("9.24.12", "9.24.14", "9.24.16", "9.24.15-SNAPSHOT", "9.25.0", "9.25.1-SNAPSHOT", "9.25.2").forEach {
             assertFalse(AeNativeItems.supportsPluginVersion(it))
+        }
+    }
+
+    @Test
+    fun `native rewards must match the requested item group and fixed percentage before cloning`() {
+        MockBukkitTestRuntime.open().use {
+            fun stack(vararg fields: Pair<String, String>) = ItemStack(Material.PAPER).apply {
+                itemMeta = itemMeta.apply {
+                    for ((key, value) in fields) {
+                        persistentDataContainer.set(NamespacedKey("advancedenchantments", key), PersistentDataType.STRING, value)
+                    }
+                }
+            }
+            val dust = stack("magic" to "3", "grouptype" to "ELITE")
+            assertTrue(NativeAeKind.MAGIC_DUST.matches(dust, "ELITE", 3))
+            assertFalse(NativeAeKind.MAGIC_DUST.matches(dust, "SIMPLE", 3))
+            assertFalse(NativeAeKind.MAGIC_DUST.matches(dust, "ELITE", 4))
+            val black = stack("blackscroll" to "true", "success" to "87")
+            assertTrue(NativeAeKind.BLACK_SCROLL.matches(black, null, 87))
+            assertFalse(NativeAeKind.BLACK_SCROLL.matches(black, null, 88))
+            val randomizer = stack("randomizationscroll" to "true", "grouptype" to "FABLED")
+            assertTrue(NativeAeKind.RANDOMIZATION_SCROLL.matches(randomizer, "FABLED", null))
+            assertFalse(NativeAeKind.RANDOMIZATION_SCROLL.matches(randomizer, "SIMPLE", null))
+            val white = stack("whitescroll-item" to "true")
+            assertTrue(NativeAeKind.WHITE_SCROLL.matches(white, null, null))
+            assertFalse(NativeAeKind.HOLY_WHITE_SCROLL.matches(white, null, null))
+            assertTrue(NativeAeKind.HOLY_WHITE_SCROLL.matches(stack("holywhitescroll" to "true"), null, null))
+            val mixed = stack("whitescroll-item" to "true", "holywhitescroll" to "true")
+            assertFalse(NativeAeKind.WHITE_SCROLL.matches(mixed, null, null))
+            white.amount = 2
+            assertFalse(NativeAeKind.WHITE_SCROLL.matches(white, null, null))
+            assertFalse(NativeAeKind.WHITE_SCROLL.matches(ItemStack(Material.AIR), null, null))
         }
     }
 

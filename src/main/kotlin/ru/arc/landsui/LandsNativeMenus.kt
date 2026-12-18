@@ -7,7 +7,7 @@ import ru.arc.util.Logging.warn
 import java.util.concurrent.CompletableFuture
 
 /**
- * Lands 8.9.6 (b0057ed700bda1ed190beb4b7d8e38ead8f2c4221999d8021f1445947ad273ca).
+ * Lands 8.9.6 and 9.4.0 share the same area_roles menu entry point.
  * The menu command reads the player's edit land and has no roles destination.
  * Bind only the same public role list constructor and open method used by Lands.
  * Its own create prompt, role limit, validation and writes stay inside Lands.
@@ -41,7 +41,7 @@ internal class LandsNativeMenus(
         }
 
         internal fun bind(loader: ClassLoader, version: String): LandsNativeMenus {
-            require(version == "8.9.6") { "Unsupported Lands menu version: $version" }
+            LandsNativeVersion.requireKnown(version)
             fun type(name: String) = Class.forName("me.angeschossen.lands.$name", false, loader)
             val viewer = type("framework.rndpt.Dgduf")
             val area = type("Dgduf.RLHXh.ztTjN.RLHXh.RLHXh.RLHXh")

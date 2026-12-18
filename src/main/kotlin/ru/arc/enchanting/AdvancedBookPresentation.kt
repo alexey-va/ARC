@@ -26,6 +26,9 @@ import java.util.logging.Level
 
 private const val advancedEnchantmentsPluginName = "AdvancedEnchantments"
 
+internal fun isVerifiedAdvancedEnchantments(version: String): Boolean =
+    version == "9.24.15" || version == "9.25.1"
+
 private data class AdvancedBookPresentationBinding(
     val provider: Plugin,
     val createBook: Method,
@@ -76,8 +79,8 @@ internal fun bindAdvancedBookPresentation() {
     if (!provider.isEnabled) return
 
     try {
-        require(provider.description.version == "9.24.15") {
-            "AdvancedEnchantments application contract is only verified for 9.24.15"
+        require(isVerifiedAdvancedEnchantments(provider.description.version)) {
+            "Unverified AdvancedEnchantments application contract for ${provider.description.version}"
         }
         val api = AEAPI::class.java
         val integer = Int::class.javaPrimitiveType!!

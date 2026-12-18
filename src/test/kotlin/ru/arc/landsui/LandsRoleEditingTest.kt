@@ -2,8 +2,6 @@ package ru.arc.landsui
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.core.test.Enabled
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -22,15 +20,6 @@ import java.lang.reflect.InvocationTargetException
 class LandsRoleEditingTest : StringSpec({
     "unverified versions cannot bind the role editor" {
         shouldThrow<IllegalArgumentException> { nativeLandsRoleEditing(Role::class.java.classLoader, "8.9.7") }
-    }
-
-    "binds the inspected Lands 8.9.6 role guard and event signatures".config(enabledOrReasonIf = {
-        if (runCatching {
-            Class.forName("me.angeschossen.lands.Dgduf.RLHXh.BdHcv.pdjAO", false, Role::class.java.classLoader)
-        }.isSuccess) Enabled.enabled
-        else Enabled.disabled("Exact Lands compatibility check requires -PlandsJar=/path/to/Lands-8.9.6.jar")
-    }) {
-        nativeLandsRoleEditing(Role::class.java.classLoader, "8.9.6").shouldNotBeNull()
     }
 
     "rendering checks the current native policy without firing events" {

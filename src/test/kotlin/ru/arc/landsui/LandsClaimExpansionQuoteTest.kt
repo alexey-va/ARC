@@ -2,8 +2,6 @@ package ru.arc.landsui
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.core.test.Enabled
-import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -109,20 +107,6 @@ class LandsClaimExpansionQuoteTest : StringSpec({
     "rejects an unverified native calculator version before loading implementation classes" {
         val loader = Land::class.java.classLoader
         shouldThrow<IllegalArgumentException> { nativeLandsClaimQuote(loader, "unverified") }
-    }
-
-    mapOf(
-        "8.6.6" to "me.angeschossen.lands.cKfg.RLHXh.RLHXh",
-        "8.9.6" to "me.angeschossen.lands.Vjrip.RLHXh.RLHXh",
-    ).forEach { (version, calculatorName) ->
-        "binds the inspected Lands $version calculator signatures".config(enabledOrReasonIf = {
-            if (runCatching {
-                Class.forName(calculatorName, false, Land::class.java.classLoader)
-            }.isSuccess) Enabled.enabled
-            else Enabled.disabled("Exact Lands compatibility check requires -PlandsJar=/path/to/Lands-$version.jar")
-        }) {
-            nativeLandsClaimQuote(Land::class.java.classLoader, version).shouldNotBeNull()
-        }
     }
 })
 

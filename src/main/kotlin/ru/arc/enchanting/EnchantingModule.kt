@@ -25,6 +25,7 @@ object EnchantingModule : PluginModule {
     private var creativeWhiteScrollGuard: CreativeWhiteScrollGuard? = null
     private var bookShop: AdvancedBookShop? = null
     private var nativeShopGuard: NativeEnchanterLocationGuard? = null
+    private var landsProtection: AutoCloseable? = null
     private var advancedLoot: AdvancedEnchantmentLoot? = null
     private var miningLoot: EnchantmentMiningLoot? = null
     private var farmingLoot: EnchantmentFarmingLoot? = null
@@ -43,11 +44,11 @@ object EnchantingModule : PluginModule {
         val startup = LifecycleTaskScope(Tasks.scheduler).also { startupScope = it }
         val startupToken = startup.token()
         bindAdvancedBookPresentation()
-        if (Bukkit.getPluginManager().isPluginEnabled("AdvancedEnchantments")) {
+        val provider = Bukkit.getPluginManager().getPlugin("AdvancedEnchantments")
+        if (provider?.isEnabled == true) {
+            landsProtection = bindAdvancedLandsProtection(ARC.instance, provider, Bukkit.getPluginManager().getPlugin("Lands"))
             try {
-                creativeWhiteScrollGuard = CreativeWhiteScrollGuard(
-                    requireNotNull(Bukkit.getPluginManager().getPlugin("AdvancedEnchantments")), config,
-                ).also { it.start(ARC.instance) }
+                creativeWhiteScrollGuard = CreativeWhiteScrollGuard(provider, config).also { it.start(ARC.instance) }
             } catch (failure: ReflectiveOperationException) {
                 ARC.instance.logger.log(java.util.logging.Level.WARNING, "AE creative white-scroll guard unavailable", failure)
             }
@@ -58,9 +59,9 @@ object EnchantingModule : PluginModule {
                 Bukkit.getPluginManager().registerEvents(it, ARC.instance)
             }
             bookShop = AdvancedBookShop(config).also { it.start() }
-            nativeShopGuard = NativeEnchanterLocationGuard(
-                requireNotNull(Bukkit.getPluginManager().getPlugin("AdvancedEnchantments")), config,
-            ).also { Bukkit.getPluginManager().registerEvents(it, ARC.instance) }
+            nativeShopGuard = NativeEnchanterLocationGuard(provider, config).also {
+                Bukkit.getPluginManager().registerEvents(it, ARC.instance)
+            }
             try {
                 advancedLoot = AdvancedEnchantmentLoot(config.lootSettings).also {
                     Bukkit.getPluginManager().registerEvents(it, ARC.instance)
@@ -231,6 +232,8 @@ object EnchantingModule : PluginModule {
         advancedSafety = null
         advancedGrindstone?.let { HandlerList.unregisterAll(it) }
         advancedGrindstone = null
+        landsProtection?.close()
+        landsProtection = null
         clearAdvancedBookPresentation()
     }
 }

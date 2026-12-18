@@ -116,8 +116,8 @@ The plot review records the selected land, world, chunk, selection and native
 mode. Radius and selection operations snapshot up to 1024 chunks per review.
 Unclaim refuses mixed ownership. Native auto-unclaim can affect every eligible
 settlement along the path and its confirmation warns about that scope.
-Unknown native toggle states hide the affected controls. The 8.9.6 contextual
-GUI bridge also fails closed on other versions. The standard Lands menu remains
+Unknown native toggle states hide the affected controls. The contextual GUI
+bridge accepts Lands 8.9.6 and 9.4.0. The standard Lands menu remains
 accessible through «Все функции Lands».
 
 Targets use Lands ULIDs, not rendered names. The gateway re-resolves land, area,
@@ -129,12 +129,11 @@ again. Deletion and transfer bind the owner snapshot and require typed land-name
 confirmation in the dialog. Lands ownership transfer remains an offer that the
 recipient must accept.
 
-The integration is checked against the exact deployed Lands 8.9.6 JAR. Native player
-commands preserve Lands' own limits, economy and mutation checks; accepting a
-command is not reported as completed mutation. Role ACTION flags are edited in ARC dialogs. `LandsRoleEditing` binds the audited
-8.9.6 native allow-toggle-flags, holder, owner/tenant/priority and event checks
-once at startup. Unknown versions or mismatched bindings leave only role editing
-read-only with an actionable warning; they cannot bypass native policy.
+Lands still validates native commands, limits, fees and membership. ARC waits for
+the result before reporting a completed action. The role editor uses the native
+flag allowlist, holder checks, role priority, owner and tenant rules, and the
+cancellable event. Unknown versions and mismatched signatures disable the
+affected controls. Missing price information also blocks expansion confirmation.
 Natural-flag edits preserve native actor permission, toggle permission, display,
 subarea/war restrictions and persistence rules.
 No console command or administrator impersonation is used.
@@ -144,13 +143,35 @@ as plain Adventure components, not parsed as MiniMessage. Kotlin owns typed
 actions; configuration cannot execute arbitrary commands. The module starts
 only when Lands is enabled and closes through ARC's normal module lifecycle.
 
-Focused menu verification: `./gradlew :test --tests ru.arc.landsui.ClaimLandMenuTest
---tests ru.arc.landsui.ClaimBlockMenuInputTest --tests ru.arc.landsui.LandsUiControllerTest
---tests ru.arc.landsui.LandsUiInspectionTest --tests ru.arc.landsui.LandsUiConfigTest
---tests ru.arc.landsui.LandsManagementMenusTest --tests ru.arc.landsui.LandsUiManagementGatewayTest
--PlandsJar=/path/to/Lands-8.9.6.jar`. A build/test pass does not establish live
-activation or ordinary-client visual acceptance; report those separately.
+## Compatibility checks
 
+`LandsNativeVersion` maps each audited runtime to its own role, player lookup,
+selection and pricing methods. The two JARs were checked by SHA-256.
+
+| Lands | SHA-256 |
+|---|---|
+| 8.9.6 | `b0057ed700bda1ed190beb4b7d8e38ead8f2c4221999d8021f1445947ad273ca` |
+| 9.4.0 | `0b2346ce172905baeb7839804f3284c64a301d2181f674e2fa2ac242fc48e99d` |
+
+Run `./gradlew :test --tests 'ru.arc.landsui.*' -PlandsJar=/path/to/Lands.jar`
+against each original JAR. The compatibility suite reads the embedded version.
+Use the normal public API dependency to build the distribution. Test the same
+distribution against both servers. The territory overview visits a bounded
+window first and uses the claimed home next. Only an unanchored remote view
+requires the world's chunk snapshot from `Container.getChunks()`.
+
+AdvancedEnchantments 9.25.1 invokes a removed Lands block permission method.
+For that release paired with Lands 9.4.0, ARC registers the replacement using
+the AE protection registry. The original PvP, area and other plugin checks
+remain in effect. Test the land owner and an unrelated player on a claimed
+chunk in both Creative and Survival. Verify that only the owner can break it.
+
+Stop both backends before switching the shared Lands database to 9.x. Take
+a consistent database backup and copies of both Lands directories. Ensure
+the two level definitions match. Check the migration, translated messages,
+levels, expiry policy and protection checks before admitting players. If
+an upgrade has already changed storage, restore data, configs and JARs as
+one set with both backends down. A file-only rollback is insufficient.
 
 ## Command entrypoints and guidance (2026-10-28)
 
@@ -178,8 +199,7 @@ manual. Regular announcement defaults and HelpCenter guidance use verified menu
 entrypoints. Runtime copies preserve per-node presentation and the single Spawn
 announcement producer; Survival continues receiving the network rotation.
 
-Source checks use the exact unmodified Lands 8.9.6 runtime JAR (SHA-256
-`b0057ed700bda1ed190beb4b7d8e38ead8f2c4221999d8021f1445947ad273ca`).
+Run the source checks against both unmodified JARs listed above.
 Focused checks include `LandsUiCommandRouteTest`, `LandsUiCommandMenusTest`,
 `LandsUiInvitationsTest`, the existing Lands UI tests, `DenizenReplacementSubCommandsTest`,
 `HelpCenterConfigTest` and `AnnounceManagerReloadTest`. Source tests, config/JAR

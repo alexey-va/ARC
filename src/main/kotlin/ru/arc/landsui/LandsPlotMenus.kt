@@ -45,13 +45,13 @@ data class LandsPlotSnapshot(
     data class Selection(val first: Point?, val second: Point?, val valid: Boolean, val fullHeight: Boolean?)
 }
 
-// Neither state is exposed by LandsAPI 7.25.4. Bind only the two public readers in 8.9.6.
+// Neither state is exposed by LandsAPI 7.25.4. Use only the two audited readers.
 // An unknown state must never be treated as OFF: both native commands are toggles.
 private const val LAND_IMPL = "me.angeschossen.lands.Dgduf.RLHXh"
-private inline fun <T> readPlotMode(version: String?, read: () -> T): T? {
-    if (version != "8.9.6") return null
+private inline fun <T> readPlotMode(version: String?, read: (LandsNativeVersion) -> T): T? {
+    val names = LandsNativeVersion.find(version) ?: return null
     return try {
-        read()
+        read(names)
     } catch (_: ReflectiveOperationException) {
         null
     } catch (_: LinkageError) {
@@ -62,7 +62,7 @@ private inline fun <T> readPlotMode(version: String?, read: () -> T): T? {
 }
 
 internal fun plotAutoMode(version: String?, actor: Any): LandsPlotAuto? = readPlotMode(version) {
-    val read = actor.javaClass.getMethod("nEN")
+    val read = actor.javaClass.getMethod(it.autoMode)
     if (read.declaringClass.name != "$LAND_IMPL.lGdKv.RLHXh.Dgduf" ||
         read.returnType.name != "$LAND_IMPL.lGdKv.UhzX") return@readPlotMode null
     val type = read.returnType.getField("RLHXh")
@@ -76,7 +76,7 @@ internal fun plotAutoMode(version: String?, actor: Any): LandsPlotAuto? = readPl
 }
 
 internal fun plotFullHeight(version: String?, selection: Any): Boolean? = readPlotMode(version) {
-    val read = selection.javaClass.getMethod("cKfg")
+    val read = selection.javaClass.getMethod(it.fullHeight)
     if (read.declaringClass.name != "$LAND_IMPL.OvlG.pdjAO" || read.returnType != Boolean::class.javaPrimitiveType)
         return@readPlotMode null
     read.invoke(selection) as? Boolean

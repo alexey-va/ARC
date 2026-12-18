@@ -28,7 +28,7 @@ internal class LandsPlayerNameDirectory(
 
     companion object {
         fun bind(plugin: Plugin): LandsPlayerNameDirectory? = try {
-            bind(plugin.javaClass.classLoader, plugin.description.version)
+            resolve(plugin.javaClass.classLoader, plugin.description.version).invoke()
         } catch (failure: Exception) {
             warn("Could not bind Lands player index: {}", failure.message)
             null
@@ -37,11 +37,13 @@ internal class LandsPlayerNameDirectory(
             null
         }
 
-        private fun bind(loader: ClassLoader, version: String): LandsPlayerNameDirectory {
-            require(version == "8.9.6") { "Unsupported Lands player index version: $version" }
+        // Validate the entire lookup chain before touching the running Lands singleton.
+        internal fun resolve(loader: ClassLoader, version: String): () -> LandsPlayerNameDirectory {
+            val names = LandsNativeVersion.requireKnown(version)
             val framework = Class.forName("me.angeschossen.lands.framework.RLHXh", false, loader)
-            val players = framework.getMethod("wGFda")
-            val directory = checkNotNull(players.invoke(framework.getMethod("BdHcv").invoke(null)))
+            val instance = framework.getMethod(names.frameworkInstance)
+            check(instance.returnType == framework && java.lang.reflect.Modifier.isStatic(instance.modifiers))
+            val players = framework.getMethod(names.playerIndex)
             val findById = players.returnType.getMethod("ztTjN", UUID::class.java)
             val findForCommand = players.returnType.getMethod("RLHXh", String::class.java, Boolean::class.javaPrimitiveType)
             val record = findById.returnType
@@ -51,13 +53,16 @@ internal class LandsPlayerNameDirectory(
             // Read the nullable stored name before Lands' own display fallback substitutes "unresolved".
             val name = profile.returnType.getMethod("pdjAO")
             check(id.returnType == UUID::class.java && name.returnType == String::class.java)
-            return LandsPlayerNameDirectory(
-                byId = { uuid ->
-                    val entry = findById.invoke(directory, uuid)
-                    entry?.let { profile.invoke(it) }?.let { name.invoke(it) as String? }
-                },
-                byName = { token -> findForCommand.invoke(directory, token, false)?.let { id.invoke(it) as UUID } },
-            )
+            return {
+                val directory = checkNotNull(players.invoke(instance.invoke(null)))
+                LandsPlayerNameDirectory(
+                    byId = { uuid ->
+                        val entry = findById.invoke(directory, uuid)
+                        entry?.let { profile.invoke(it) }?.let { name.invoke(it) as String? }
+                    },
+                    byName = { token -> findForCommand.invoke(directory, token, false)?.let { id.invoke(it) as UUID } },
+                )
+            }
         }
     }
 }

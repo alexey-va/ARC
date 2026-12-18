@@ -28,7 +28,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 
-@Suppress("DEPRECATION")
 class LandsTerritoryMapTest : StringSpec({
     "north is up, negative coordinates floor and viewport edges are not land borders" {
         val f = TerritoryFixture { x, z -> x <= -1 && z <= -2 }
@@ -38,7 +37,6 @@ class LandsTerritoryMapTest : StringSpec({
         grid[4] shouldBe "▒".repeat(15)
         verify(exactly = 153) { f.container.hasChunk(any(), any()) }
         verify(exactly = 0) {
-            f.land.getChunks(any())
             f.container.chunks
             f.integration.getLandByUnloadedChunk(any(), any(), any())
             f.world.getChunkAt(any<Int>(), any<Int>())
@@ -60,7 +58,7 @@ class LandsTerritoryMapTest : StringSpec({
         val grid = f.map().grid("Вы за краем карты")
         grid[3][7] shouldBe '█'
         grid.none { '◎' in it } shouldBe true
-        verify(exactly = 0) { f.land.getChunks(any()) }
+        verify(exactly = 0) { f.container.chunks }
     }
 
     "same coordinates in another world do not reveal or mark the player's world" {
@@ -74,13 +72,13 @@ class LandsTerritoryMapTest : StringSpec({
         every { f.land.getContainer(f.world) } returns null
         every { f.land.containers } returns listOf(f.container)
         every { f.land.spawnPosition } returns null
-        every { f.land.getChunks(other) } returns listOf(anchor)
+        every { f.container.chunks } returns listOf(anchor)
         every { anchor.x } returns -1
         every { anchor.z } returns -2
         val grid = f.map().grid("Вы в другом мире")
         grid[3][7] shouldBe '█'
         grid.none { '◎' in it } shouldBe true
-        every { f.land.getChunks(other) } returns emptyList<ChunkCoordinate>()
+        every { f.container.chunks } returns emptyList<ChunkCoordinate>()
         f.integration.territoryMap(f.player, f.context) shouldBe null
     }
 

@@ -22,7 +22,7 @@ import java.lang.reflect.Modifier
 
 /**
  * The public API can toggle a flag, but cannot enforce roles.yml's allow-toggle-flags
- * or the native owner/tenant/priority checks. Bind the audited 8.9.6 checks once.
+ * or the native owner/tenant/priority checks. Bind the audited checks once.
  * Unknown versions keep the role page readable and cannot write role flags.
  */
 internal class LandsRoleEditing internal constructor(
@@ -85,23 +85,21 @@ internal data class NativeLandsRoleEditing(
 )
 
 /**
- * Exact names/signatures from Lands 8.9.6 (SHA-256
- * b0057ed700bda1ed190beb4b7d8e38ead8f2c4221999d8021f1445947ad273ca).
  * No private fields, menu construction or write-by-reflection. The role menu's
  * five-argument static helper also mutates state, so it must never be used as a guard.
  */
 internal fun nativeLandsRoleEditing(loader: ClassLoader, version: String): NativeLandsRoleEditing {
-    require(version == "8.9.6") { "Unsupported Lands role editor version: $version" }
+    val names = LandsNativeVersion.requireKnown(version)
     val nativeRole = Class.forName("me.angeschossen.lands.Dgduf.RLHXh.BdHcv.pdjAO", false, loader)
     val nativeHolder = Class.forName("me.angeschossen.lands.Dgduf.RLHXh.BdHcv.RLHXh", false, loader)
     val nativePlayer = Class.forName("me.angeschossen.lands.Dgduf.RLHXh.lGdKv.RLHXh.Dgduf", false, loader)
-    val nativeConfig = Class.forName("me.angeschossen.lands.pdjAO.Dgduf.pdjAO", false, loader)
-    val events = Class.forName("me.angeschossen.lands.framework.MNeU.wybtH", false, loader)
+    val nativeConfig = Class.forName("me.angeschossen.lands.${names.roleConfigType}", false, loader)
+    val events = Class.forName("me.angeschossen.lands.${names.eventDispatcher}", false, loader)
     check(Role::class.java.isAssignableFrom(nativeRole) && LandPlayer::class.java.isAssignableFrom(nativePlayer)) {
         "Lands role editor types do not match the installed API"
     }
     val booleanType = Boolean::class.javaPrimitiveType!!
-    val roleConfig = nativeRole.getMethod("SknVT")
+    val roleConfig = nativeRole.getMethod(names.roleConfigGetter)
     val configured = nativeConfig.getMethod("RLHXh", RoleFlag::class.java)
     val settingAllowed = nativeHolder.getMethod("RLHXh", nativePlayer, RoleFlag::class.java, booleanType)
     val validateRole = nativeHolder.getMethod("RLHXh", nativePlayer, booleanType, nativeRole, booleanType, booleanType)
@@ -109,7 +107,7 @@ internal fun nativeLandsRoleEditing(loader: ClassLoader, version: String): Nativ
     check(roleConfig.returnType == nativeConfig && configured.returnType == booleanType &&
         settingAllowed.returnType == booleanType && validateRole.returnType == Void.TYPE &&
         callEvent.returnType == booleanType && Modifier.isStatic(callEvent.modifiers)) {
-        "Lands 8.9.6 role editor contract changed"
+        "Lands $version role editor contract changed"
     }
     return NativeLandsRoleEditing(
         canEdit = { player, land, area, role, flag ->

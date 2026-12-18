@@ -72,9 +72,8 @@ internal fun LandsIntegration.territoryMap(player: Player, context: LandsUiConte
     }
 }
 
-// In Lands 8.9.6 getChunks(world) exposes the index view. Container.getChunks() copies the entire
-// settlement. Only read the first coordinate, on the main thread, when there is no claimed home.
-@Suppress("DEPRECATION")
+// Lands 9 removed Land.getChunks(world). Both versions snapshot the world's chunks on
+// Container.getChunks(), so request this only if neither the nearby window nor the home works.
 private fun Land.overview(container: Container, world: World, status: String): LandsTerritoryMap? {
     val home = spawnPosition
     if (home != null && home.worldName == world.name) {
@@ -83,7 +82,7 @@ private fun Land.overview(container: Container, world: World, status: String): L
         val z = floor(home.z).toInt() shr 4
         if (container.hasChunk(x, z)) return container.window(x, z, status)
     }
-    val first = getChunks(world)?.asSequence()?.filterIsInstance<ChunkCoordinate>()?.firstOrNull() ?: return null
+    val first = container.chunks.asSequence().filterIsInstance<ChunkCoordinate>().firstOrNull() ?: return null
     return container.window(first.x, first.z, status)
 }
 

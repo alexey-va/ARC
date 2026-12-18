@@ -60,8 +60,6 @@ class ClaimBlockToolTest {
                 every { firstSelection.claim(selected, false, true) } returns firstClaim
                 every { secondSelection.claim(selected, false, true) } returns secondClaim
 
-                // Reproduce the runtime's broken Bukkit Player overload; only LandPlayer is valid.
-                every { selected.defaultArea.hasRoleFlag(player, any(), any(), any()) } throws ClassCastException("Player is not LandPlayer")
                 val tool = ClaimBlockTool(settings(), lands)
                 try {
                     // A failed preflight must release pending state so the next click can retry.
@@ -72,6 +70,8 @@ class ClaimBlockToolTest {
                     every { selected.defaultArea.hasRoleFlag(landPlayer, any(), Material.GRASS_BLOCK, false) } returns true
                     tool.place(player, target, radius = 1)
                     paper.performTicks(3)
+                    // The Player overload fails in Lands 8 and was removed in 9. Use the native actor.
+                    verify(atLeast = 2) { selected.defaultArea.hasRoleFlag(landPlayer, any(), Material.GRASS_BLOCK, false) }
                     verify(exactly = 1) { firstSelection.claim(selected, false, true) }
                     verify(exactly = 0) { Land.of(any(), any(), any(), any(), any(), any(), any()) }
 

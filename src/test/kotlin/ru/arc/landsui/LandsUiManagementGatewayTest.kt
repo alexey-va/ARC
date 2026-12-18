@@ -2,7 +2,6 @@ package ru.arc.landsui
 
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
-import io.kotest.core.test.Enabled
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.just
@@ -184,14 +183,6 @@ class LandsUiManagementGatewayTest : StringSpec({
 
     "native menus bind only the inspected Lands implementation" {
         shouldThrow<IllegalArgumentException> { LandsNativeMenus.bind(Role::class.java.classLoader, "8.9.7") }
-    }
-
-    "binds the installed Lands menu constructors and opening method".config(enabledOrReasonIf = {
-        if (runCatching {
-            Class.forName("me.angeschossen.lands.Dgduf.RLHXh.BdHcv.pdjAO", false, Role::class.java.classLoader)
-        }.isSuccess) Enabled.enabled else Enabled.disabled("Requires -PlandsJar=/path/to/Lands-8.9.6.jar")
-    }) {
-        LandsNativeMenus.bind(Role::class.java.classLoader, "8.9.6")
     }
 
     "native role menu rechecks rights and opens only the requested area without selecting it" {

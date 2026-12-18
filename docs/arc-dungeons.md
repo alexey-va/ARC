@@ -73,7 +73,7 @@ EliteMobs book tooltip. Effect descriptions come from
 generated enchantment-name block contiguous: its native refresh identifies
 that block using the recorded line count and position.
 
-AdvancedEnchantments books use AE 9.24.15's native `BookMaker` through ARC's
+AdvancedEnchantments 9.24.15 and 9.25.1 use the native `BookMaker` through ARC's
 `enchanting/AdvancedBookPresentation.kt`. Their effect text belongs to
 `plugins/AdvancedEnchantments/enchantments.yml`; the native book layout belongs
 to `enchantment-book.lore` in AE's `config.yml`. Do not add a second AE effect
