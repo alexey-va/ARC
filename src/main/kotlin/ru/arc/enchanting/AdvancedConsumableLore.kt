@@ -21,7 +21,7 @@ internal class AdvancedConsumableLore(
     private val config: ConfigurationSection,
     private val groups: ConfigurationSection,
 ) {
-    private val previous = requireNotNull(javaClass.getResourceAsStream("/ae-legacy-lore.yml")).bufferedReader().use {
+    private val previous = requireNotNull(javaClass.getResourceAsStream("/enchanting/ae-legacy-lore.yml")).bufferedReader().use {
         YamlConfiguration().apply { load(it) }
     }
 
