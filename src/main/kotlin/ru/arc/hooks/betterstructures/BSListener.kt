@@ -4,41 +4,48 @@ import com.magmaguy.betterstructures.api.BuildPlaceEvent
 import com.magmaguy.betterstructures.api.ChestFillEvent
 import com.magmaguy.betterstructures.config.generators.GeneratorConfigFields
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import ru.arc.bschests.PersonalLootModule
-import java.util.concurrent.ConcurrentSkipListSet
+import java.util.UUID
 
 class BSListener : Listener {
 
-    private val genCoords = ConcurrentSkipListSet<ChunkCoords>()
+    private val genCoords = mutableMapOf<UUID, MutableSet<ChunkCoords>>()
     private val r = 7
 
-    private data class ChunkCoords(val x: Int, val z: Int) : Comparable<ChunkCoords> {
-        override fun compareTo(other: ChunkCoords): Int =
-            if (x == other.x) z.compareTo(other.z) else x.compareTo(other.x)
-    }
+    private data class ChunkCoords(val x: Int, val z: Int)
 
     @EventHandler
     fun onChestFill(event: ChestFillEvent) {
         PersonalLootModule.processChestGen(event.container.block)
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @Synchronized
     fun onStructureGen(event: BuildPlaceEvent) {
+        if (event.isCancelled) return
         val structureTypes = event.fitAnything.schematicContainer.generatorConfigFields.structureTypes
         if (!structureTypes.contains(GeneratorConfigFields.StructureType.SURFACE)) return
-        if (event.fitAnything.location.y() < 64) return
+        val location = event.fitAnything.location
+        if (location.y() < 64) return
+        val worldId = location.world?.uid ?: return
 
-        val chunk = event.fitAnything.location.clone().chunk
-        val coords = ChunkCoords(chunk.x, chunk.z)
+        val coords = ChunkCoords(location.blockX shr 4, location.blockZ shr 4)
+        val occupied = genCoords.getOrPut(worldId) { mutableSetOf() }
 
         for (x in -r..r) {
             for (z in -r..r) {
-                if (genCoords.contains(ChunkCoords(coords.x + x, coords.z + z))) {
+                if (ChunkCoords(coords.x + x, coords.z + z) in occupied) {
                     event.isCancelled = true
+                    return
                 }
             }
         }
-        genCoords.add(coords)
+        occupied.add(coords)
     }
+
+    @Synchronized
+    fun diagnostics(): String =
+        "BetterStructures radiusChunks=$r worlds=${genCoords.size} occupiedChunks=${genCoords.values.sumOf { it.size }}"
 }

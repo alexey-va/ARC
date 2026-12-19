@@ -76,7 +76,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.646"
+version = "1.4.647"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion = "2.7.97"
@@ -305,6 +305,7 @@ dependencies {
     testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:$arcCoreVersion")
     testImplementation(landsCompileDependency)
     testImplementation(libs.net.advancedplugins.advancedenchantments) { isTransitive = false }
+    testImplementation(libs.com.magmaguy.betterstructures) { isTransitive = false }
     testImplementation(project(":arc-aurora-api"))
     testImplementation(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
     testImplementation("org.mockito:mockito-core:5.14.2")

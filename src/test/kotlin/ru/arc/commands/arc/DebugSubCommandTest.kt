@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
+import ru.arc.ARC
 import ru.arc.TestBase
 import ru.arc.enchanting.advancedLoreStatus
+import ru.arc.hooks.betterstructures.BSListener
 
 class DebugSubCommandTest : TestBase() {
     @Test
@@ -36,14 +38,18 @@ class DebugSubCommandTest : TestBase() {
             assertEquals("ARC=$version · AdvancedEnchantments=absent · $lore", console.nextMessage())
             assertEquals("ignore=off", console.nextMessage())
 
+            requireNotNull(ARC.hookRegistry).bsListener = BSListener()
+            val structures = "BetterStructures radiusChunks=7 worlds=0 occupiedChunks=0"
             val ae = MockBukkit.createMockPlugin("AdvancedEnchantments")
             assertTrue(command.execute(admin, "arc", arrayOf("DEBUG")))
             assertEquals("ARC=$version · AdvancedEnchantments=enabled · $lore", admin.nextMessage())
             assertEquals("ignore=off", admin.nextMessage())
+            assertEquals(structures, admin.nextMessage())
             server.pluginManager.disablePlugin(ae)
             assertTrue(command.execute(console, "arc", arrayOf("debug")))
             assertEquals("ARC=$version · AdvancedEnchantments=disabled · $lore", console.nextMessage())
             assertEquals("ignore=off", console.nextMessage())
+            assertEquals(structures, console.nextMessage())
 
             assertTrue(command.execute(admin, "arc", arrayOf("debug", "extra")))
             assertTrue(requireNotNull(admin.nextMessage()).contains("/arc debug"))

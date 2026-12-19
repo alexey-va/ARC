@@ -49,6 +49,7 @@ internal object DebugSubCommand : SubCommand {
         sender.sendMessage(Component.text("ARC=$version · AdvancedEnchantments=$advancedEnchantments · ${advancedLoreStatus()}$claims"))
         sender.sendMessage(Component.text(HookRegistry.ignoreVisibility?.diagnostics() ?: "ignore=off"))
         HookRegistry.myWorldsHook?.commandStatus()?.let { sender.sendMessage(Component.text(it)) }
+        ARC.hookRegistry?.bsListener?.diagnostics()?.let { sender.sendMessage(Component.text(it)) }
         return true
     }
 }
