@@ -7,14 +7,53 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.Component
+import org.bukkit.event.server.PluginDisableEvent
 import ru.arc.paper.api.ArcSidebarFrame
 import ru.arc.paper.api.ArcSidebarHandle
 import ru.arc.paper.api.ArcSidebarPriorities
 import ru.arc.paper.api.ArcSidebarSelectionSnapshot
 import ru.arc.paper.api.ArcSidebarService
+import ru.arc.paper.sidebar.PaperArcSidebarService
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class SectionedSidebarServiceTest : StringSpec({
+    "disabling an activity refreshes the base once but disabling ARC never reopens its retired source" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            val host = runtime.createSimplePlugin("ARC")
+            val owner = runtime.createSimplePlugin("ArcEvents")
+            val player = runtime.addPlayer("Viewer")
+            val previousBoard = player.scoreboard
+            val native = PaperArcSidebarService(host)
+            SectionedSidebarService(host, native).use { service ->
+                val base = service.register(host, "base", ArcSidebarPriorities.BASE)
+                val activity = service.register(owner, "event", ArcSidebarPriorities.EVENT)
+                val frame = ArcSidebarFrame(Component.text("Base"), emptyList())
+                base.show(player, frame)
+                activity.show(player, frame)
+                var refreshes = 0
+                service.refreshPlayer = {
+                    refreshes++
+                    base.show(it, frame)
+                }
+                // Native registered its MONITOR listener first. Paper invokes both before plugin.onDisable().
+                fun disable(event: PluginDisableEvent) {
+                    native.onPluginDisable(event)
+                    service.onDisable(event)
+                }
+                disable(PluginDisableEvent(owner))
+                refreshes shouldBe 1
+                service.active(player.uniqueId)?.id shouldBe "base"
+                disable(PluginDisableEvent(host))
+                refreshes shouldBe 1
+                service.refreshPlayer shouldBe null
+                service.active(player.uniqueId) shouldBe null
+                player.scoreboard shouldBe previousBoard
+                base.close()
+                activity.close()
+            }
+        }
+    }
+
     "hiding an absent activity keeps native cleanup without refreshing the base sidebar" {
         MockBukkitTestRuntime.open().use { runtime ->
             val host = runtime.createSimplePlugin("ARC")

@@ -82,16 +82,25 @@ internal class SectionedSidebarService(
 
     @EventHandler fun onQuit(event: PlayerQuitEvent) { sources.values.forEach { it.frames.remove(event.player.uniqueId) } }
     @EventHandler(priority = EventPriority.MONITOR) fun onDisable(event: PluginDisableEvent) {
+        // Core retires the host's base handle in this same event, before ARC.onDisable().
+        if (event.plugin === host) {
+            stopRefreshing()
+            return
+        }
         val affected = sources.values.filter { it.owner === event.plugin }.flatMap { it.frames.keys }.distinct()
         sources.entries.removeIf { it.value.owner === event.plugin }
         affected.mapNotNull(Bukkit::getPlayer).forEach { refreshPlayer?.invoke(it) }
     }
 
-    override fun close() {
+    private fun stopRefreshing() {
         refreshPlayer = null
-        HandlerList.unregisterAll(this)
         sources.values.forEach { it.frames.clear() }
         sources.clear()
+    }
+
+    override fun close() {
+        stopRefreshing()
+        HandlerList.unregisterAll(this)
         (native as? AutoCloseable)?.close()
     }
 
