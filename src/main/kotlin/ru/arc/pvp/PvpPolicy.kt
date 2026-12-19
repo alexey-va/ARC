@@ -1,5 +1,6 @@
 package ru.arc.pvp
 
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -33,6 +34,7 @@ internal class PvpPolicy(
     private val teamResult: (Player, Player, Entity) -> Result,
     private val message: (Result) -> Component,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val blocksPvp: (UUID, UUID) -> Boolean = { _, _ -> false },
 ) : ArcPvpService, Listener, AutoCloseable {
     private val lastHint = mutableMapOf<UUID, Long>()
     private var failureLogged = false
@@ -41,7 +43,8 @@ internal class PvpPolicy(
         check(Bukkit.isPrimaryThread()) { "PvP policy belongs to the server thread" }
         if (attacker.uniqueId == victim.uniqueId) return Result.ALLOWED
         return try {
-            if (settlementProhibits(attacker.location) || settlementProhibits(victim.location)) Result.SETTLEMENT
+            if (blocksPvp(attacker.uniqueId, victim.uniqueId)) Result.IGNORED
+            else if (settlementProhibits(attacker.location) || settlementProhibits(victim.location)) Result.SETTLEMENT
             else teamResult(attacker, victim, source)
         } catch (failure: RuntimeException) {
             unavailable(failure)
@@ -57,6 +60,16 @@ internal class PvpPolicy(
         if (lastHint[attacker.uniqueId]?.let { now - it < 2_000 } == true) return
         lastHint[attacker.uniqueId] = now
         attacker.sendMessage(message(reason))
+    }
+
+    // Stop the swing before weapons can trigger secondary effects. Damage and spells also
+    // check the pair at impact for projectiles, sweeps and changes during the attack.
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    fun onPreAttack(event: PrePlayerAttackEntityEvent) {
+        val victim = event.attacked as? Player ?: return
+        if (!event.willAttack() || !blocksPvp(event.player.uniqueId, victim.uniqueId)) return
+        event.isCancelled = true
+        notifyDenied(event.player, Result.IGNORED)
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = false)

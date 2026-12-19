@@ -1477,7 +1477,7 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `chat help explains one way ignore in the catalog and search without changing the list`() {
+    fun `chat help explains one way visibility and mutual PvP protection for world ignore`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("IgnoreGuide"), ai = false)
         ignores = TestIgnores(player)
@@ -1487,7 +1487,9 @@ class HelpCenterScreensTest {
         click("guide_messages")
         assertEquals("help.guide.messages", screen.id)
         listOf("Настройки → Общение → Игнор", "его сообщения", "ник в TAB", "самого игрока в мире",
-            "Игрок по-прежнему видит вас", "Игнор не защищает от урона", "/ignore Ник", "Повторите команду",
+            "Игрок по-прежнему видит вас", "Если один из вас скрыл другого в мире, PvP выключено в обе стороны",
+            "Скрытие чата и ника в TAB на PvP не влияет", "/ignore Ник", "Повторите команду",
+            "/ignore all скроет всех игроков и отключит PvP со всеми",
             "/ignorelist покажет, чьи сообщения вы скрыли")
             .forEach { body() shouldContain it }
         click("settings_ignore")
@@ -1536,7 +1538,9 @@ class HelpCenterScreensTest {
         click("ignore_player_0")
         screen.id shouldBe "help.settings.ignore.player"
         body() shouldContain "о входе и выходе"
-        body() shouldContain "не защищает от урона"
+        body() shouldContain "Игрок по-прежнему видит вас"
+        body() shouldContain "Скрытие игрока в мире отключает PvP в обе стороны"
+        body() shouldContain "Чат и TAB на PvP не влияют"
         fun label(id: String) = plain(screen.buttons.single { it.id.value == id }.label)
         label("ignore_chat") shouldBe "✔ Чат и личные сообщения"
         label("ignore_tab") shouldBe "○ Список игроков (TAB)"
@@ -1641,6 +1645,8 @@ class HelpCenterScreensTest {
         ignore.rules[IGNORE_ALL] = IgnoreOptions.FULL
         click("ignore_chat")
         plain(screen.title) shouldContain "Все игроки"
+        body() shouldContain "Они по-прежнему видят вас"
+        body() shouldContain "PvP со всеми выключено в обе стороны"
         screen.buttons.map { it.id.value } shouldBe listOf("ignore_unblock_all")
         click("ignore_unblock_all")
         ignore.rules.containsKey(IGNORE_ALL) shouldBe false

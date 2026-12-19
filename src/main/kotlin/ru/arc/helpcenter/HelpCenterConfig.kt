@@ -136,14 +136,34 @@ class HelpCenterConfig(private val config: Config) {
             }
             val messages = HelpCenterGuideCatalog.byId.getValue("messages").defaults
             // Islands use the same HelpCenter resource without the full CMI hooks.
-            fun chatDefault(field: String, full: String, basic: String) {
-                if (profile == ArcRuntimeProfile.FULL) replaceDefault("guides.messages.$field", full, basic)
-                else replaceDefault("guides.messages.$field", basic, full)
+            fun chatDefault(field: String, full: String, basic: String, vararg previous: String) {
+                if (profile == ArcRuntimeProfile.FULL) replaceDefault("guides.messages.$field", full, basic, *previous)
+                else replaceDefault("guides.messages.$field", basic, full, *previous)
             }
             val basicChat = HelpCenterGuideCatalog.basicChat
             chatDefault("description", messages.description, basicChat.description)
-            chatDefault("body", messages.body, basicChat.body)
+            chatDefault("body", messages.body, basicChat.body,
+                """
+                В <color:#f4bd6a>локальном чате</color> вы пишете игрокам рядом, в <color:#f4bd6a>глобальном</color> — всей сети.
+                Канал можно сменить в настройках.
+                Чтобы написать лично, выберите собеседника в разделе «Игроки».
+
+                Откройте <color:#f4bd6a>Настройки → Общение → Игнор</color> и выберите игрока.
+                Отдельно можно скрыть его сообщения, ник в TAB и самого игрока в мире.
+                Игрок по-прежнему видит вас. Игнор не защищает от урона.
+
+                <color:#85dfc4>/ignore Ник</color> скроет всё сразу. Повторите команду, чтобы снять игнор.
+                <color:#85dfc4>/ignorelist</color> покажет, чьи сообщения вы скрыли.
+                """.trimIndent(),
+            )
             chatDefault("keywords", messages.keywords, basicChat.keywords)
+            // Config expands MiniMessage hex shorthand when reading an existing YAML file.
+            replaceDefault("text.ignore-player-body", DEFAULT_TEXT.getValue("ignore-player-body"),
+                "<color:#ffffff>○ Видно    <color:#9bd48d>✔ Скрыто для вас<newline><color:#e8dfd2>Чат включает сообщения о входе и выходе.<newline>Игнор не скрывает вас и не защищает от урона.",
+            )
+            replaceDefault("text.ignore-all-body", DEFAULT_TEXT.getValue("ignore-all-body"),
+                "<color:#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><color:#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков.",
+            )
             replaceDefault("guides.backpack.description", defaults.description, "Надеть рюкзак и открыть его содержимое.")
             replaceDefault("guides.backpack.body", defaults.body,
                 """
@@ -813,7 +833,7 @@ class HelpCenterConfig(private val config: Config) {
             "ignore-online" to "<#e8dfd2>В сети",
             "ignore-offline" to "<#e8dfd2>Сейчас не в сети",
             "ignore-player-title" to "<#e5ba73>Игнор · <player>",
-            "ignore-player-body" to "<#ffffff>○ Видно    <#9bd48d>✔ Скрыто для вас<newline><#e8dfd2>Чат включает сообщения о входе и выходе.<newline>Игнор не скрывает вас и не защищает от урона.",
+            "ignore-player-body" to "<color:#ffffff>○ Видно    <color:#9bd48d>✔ Скрыто для вас<newline><color:#e8dfd2>Чат включает сообщения о входе и выходе.<newline>Игрок по-прежнему видит вас.<newline>Скрытие игрока в мире <color:#f4bd6a>отключает PvP в обе стороны.<newline><color:#e8dfd2>Чат и TAB на PvP не влияют.",
             "ignore-chat" to "Чат и личные сообщения",
             "ignore-tab" to "Список игроков (TAB)",
             "ignore-world" to "Игрок в мире",
@@ -822,7 +842,7 @@ class HelpCenterConfig(private val config: Config) {
             "ignore-hide-all" to "<#ffffff>Скрыть всё",
             "ignore-reset" to "<#ff6b61>Сбросить настройки",
             "ignore-all-title" to "<#e5ba73>Игнор · Все игроки",
-            "ignore-all-body" to "<#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков.",
+            "ignore-all-body" to "<color:#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><color:#e8dfd2>Они по-прежнему видят вас.<newline><color:#f4bd6a>PvP со всеми выключено в обе стороны.<newline><color:#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков.",
             "ignore-unblock-all" to "<#ffffff>Отключить общий игнор",
             "ignore-failed" to "<#ff6b61>Не удалось сохранить настройки. Попробуйте ещё раз.",
             "settings-join-messages-label" to "<#c4a7e7>Сообщения при входе ›",

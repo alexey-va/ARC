@@ -1,6 +1,7 @@
 # One settlement's main-region flag protects its entire claim, including subareas.
 # Native justTeams settings and every other damage listener retain their vetoes.
 messages:
+  ignored: '<#e7a9a9>Пока один из вас скрывает другого в мире, PvP между вами отключено.'
   settlement: '<#e7a9a9>В этом поселении PvP запрещено.'
   team: '<#e7a9a9>В вашем клане отключён урон своим.'
   ally: '<#e7a9a9>Союзный клан защищён от вашего урона.'

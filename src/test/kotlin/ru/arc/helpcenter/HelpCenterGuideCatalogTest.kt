@@ -55,6 +55,61 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "only shipped ignore instructions migrate to the world visibility PvP rule" {
+        val root = Files.createTempDirectory("help-ignore-pvp")
+        try {
+            ConfigManager.clear()
+            val old = mapOf(
+                "text.ignore-player-body" to "<#ffffff>○ Видно    <#9bd48d>✔ Скрыто для вас<newline><#e8dfd2>Чат включает сообщения о входе и выходе.<newline>Игнор не скрывает вас и не защищает от урона.",
+                "text.ignore-all-body" to "<#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков.",
+                "guides.messages.body" to """
+                В <color:#f4bd6a>локальном чате</color> вы пишете игрокам рядом, в <color:#f4bd6a>глобальном</color> — всей сети.
+                Канал можно сменить в настройках.
+                Чтобы написать лично, выберите собеседника в разделе «Игроки».
+
+                Откройте <color:#f4bd6a>Настройки → Общение → Игнор</color> и выберите игрока.
+                Отдельно можно скрыть его сообщения, ник в TAB и самого игрока в мире.
+                Игрок по-прежнему видит вас. Игнор не защищает от урона.
+
+                <color:#85dfc4>/ignore Ник</color> скроет всё сразу. Повторите команду, чтобы снять игнор.
+                <color:#85dfc4>/ignorelist</color> покажет, чьи сообщения вы скрыли.
+                """.trimIndent(),
+            )
+            fun savePrevious(suffix: String = "") {
+                val source = ConfigManager.ofModule(root, "help-center.yml")
+                old.forEach { (key, value) -> source.setString(key, value + suffix) }
+                source.saveStrict()
+                ConfigManager.clear()
+            }
+
+            val fresh = HelpCenterConfig.load(root).snapshot()
+            savePrevious()
+            val updated = HelpCenterConfig.load(root).snapshot()
+            updated.text("ignore-player-body") shouldBe fresh.text("ignore-player-body")
+            updated.text("ignore-all-body") shouldBe fresh.text("ignore-all-body")
+            updated.guide("messages") shouldBe fresh.guide("messages")
+            ConfigManager.clear()
+            val saved = ConfigManager.ofModule(root, "help-center.yml")
+            saved.string("text.ignore-player-body") shouldBe fresh.text("ignore-player-body")
+            saved.string("text.ignore-all-body") shouldBe fresh.text("ignore-all-body")
+            saved.string("guides.messages.body") shouldBe fresh.guide("messages").body
+
+            savePrevious()
+            HelpCenterConfig.load(root, ArcRuntimeProfile.SLIMEFUN).snapshot().guide("messages") shouldBe HelpCenterGuideCatalog.basicChat
+
+            val suffix = " Местная памятка."
+            savePrevious(suffix)
+            val authored = HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot()
+            val custom = HelpCenterConfig.load(root).snapshot()
+            custom.text("ignore-player-body") shouldBe authored.text("ignore-player-body")
+            custom.text("ignore-all-body") shouldBe authored.text("ignore-all-body")
+            custom.guide("messages").body shouldBe authored.guide("messages").body
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "persisted chat and backpack help gets the new controls while authored text survives" {
         val root = Files.createTempDirectory("help-backpack-guide-update")
         try {

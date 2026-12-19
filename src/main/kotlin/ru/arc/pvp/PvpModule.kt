@@ -12,6 +12,7 @@ import ru.arc.config.ConfigManager
 import ru.arc.core.PluginModule
 import ru.arc.dungeons.api.ArcPvpService
 import ru.arc.dungeons.api.ArcPvpService.Result
+import ru.arc.hooks.HookRegistry
 import ru.arc.logging.ArcLogging
 import ru.arc.util.TextUtil
 
@@ -53,7 +54,9 @@ object PvpModule : PluginModule, ArcPvpService {
             ArcLogging.error("PvP message configuration rejected; protection uses bundled messages. Repair modules/pvp.yml and reload ARC.", failure)
             DEFAULT_MESSAGES.mapValues { TextUtil.mm(it.value) }
         }
-        val policy = PvpPolicy(settlement, team, { messages.getValue(it) })
+        val policy = PvpPolicy(settlement, team, { messages.getValue(it) }, blocksPvp = { first, second ->
+            HookRegistry.ignoreVisibility?.blocksPvp(first, second) == true
+        })
         try {
             manager.registerEvents(policy, ARC.instance)
         } catch (failure: RuntimeException) {
@@ -82,6 +85,7 @@ object PvpModule : PluginModule, ArcPvpService {
     override fun notifyDenied(attacker: Player, reason: Result) { runtime?.notifyDenied(attacker, reason) }
 
     private val DEFAULT_MESSAGES = mapOf(
+        Result.IGNORED to "<#e7a9a9>Пока один из вас скрывает другого в мире, PvP между вами отключено.",
         Result.SETTLEMENT to "<#e7a9a9>В этом поселении PvP запрещено.",
         Result.TEAM to "<#e7a9a9>В вашем клане отключён урон своим.",
         Result.ALLY to "<#e7a9a9>Союзный клан защищён от вашего урона.",

@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import org.bukkit.Location
 import org.bukkit.damage.DamageSource
@@ -14,6 +15,7 @@ import org.bukkit.entity.Projectile
 import org.bukkit.entity.AreaEffectCloud
 import org.bukkit.entity.ThrownPotion
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent
+import org.bukkit.event.entity.EntityCombustByEntityEvent
 import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.entity.PotionSplashEvent
 import org.bukkit.potion.PotionEffect
@@ -23,6 +25,55 @@ import ru.arc.dungeons.api.ArcPvpService.Result
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class PvpPolicyTest : StringSpec({
+    "world ignore blocks melee before weapon effects and rechecks the owner at impact" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val attacker = paper.server.addPlayer()
+            val victim = paper.server.addPlayer()
+            val other = paper.server.addPlayer()
+            val arrow = mockk<Projectile>()
+            every { arrow.shooter } returns attacker
+            val melee = mockk<PrePlayerAttackEntityEvent>(relaxed = true)
+            every { melee.player } returns attacker
+            every { melee.attacked } returns victim
+            every { melee.willAttack() } returns true
+            val hit = mockk<EntityDamageByEntityEvent>(relaxed = true)
+            every { hit.entity } returns victim
+            every { hit.damageSource.causingEntity } returns null
+            every { hit.damager } returns arrow
+            val burn = mockk<EntityCombustByEntityEvent>(relaxed = true)
+            every { burn.entity } returns victim
+            every { burn.combuster } returns arrow
+            val pair = setOf(attacker.uniqueId, victim.uniqueId)
+            var hidden = false
+            PvpPolicy({ false }, { _, _, _ -> Result.ALLOWED }, { Component.text(it.name) },
+                blocksPvp = { a, b -> hidden && setOf(a, b) == pair }).use { policy ->
+                policy.check(attacker, victim, arrow) shouldBe Result.ALLOWED
+                hidden = true
+                policy.check(attacker, victim, arrow) shouldBe Result.IGNORED
+                policy.check(victim, attacker, victim) shouldBe Result.IGNORED
+                policy.check(other, victim, other) shouldBe Result.ALLOWED
+                policy.check(attacker, attacker, arrow) shouldBe Result.ALLOWED
+                attacker.nextMessage() shouldBe null
+                policy.onPreAttack(melee)
+                policy.onDamage(hit)
+                policy.onCombust(burn)
+                verify(exactly = 1) { melee.isCancelled = true }
+                verify(exactly = 1) { hit.isCancelled = true }
+                verify(exactly = 1) { burn.isCancelled = true }
+                attacker.nextMessage() shouldBe "IGNORED"
+                victim.nextMessage() shouldBe null
+                hidden = false
+                policy.onPreAttack(melee)
+                policy.onDamage(hit)
+                policy.onCombust(burn)
+                verify(exactly = 1) { melee.isCancelled = any() }
+                verify(exactly = 1) { hit.isCancelled = any() }
+                verify(exactly = 1) { burn.isCancelled = any() }
+                policy.check(victim, attacker, victim) shouldBe Result.ALLOWED
+            }
+        }
+    }
+
     "either settlement blocks the same attack for every identity and a query stays silent" {
         MockBukkitTestRuntime.open().use { paper ->
             val world = paper.server.addSimpleWorld("pvp")
@@ -128,6 +179,7 @@ class PvpPolicyTest : StringSpec({
         MockBukkitTestRuntime.open().use { paper ->
             val attacker = paper.server.addPlayer()
             val victim = paper.server.addPlayer()
+            val other = paper.server.addPlayer()
             val effectType = mockk<PotionEffectType>()
             every { effectType.category } returns PotionEffectTypeCategory.HARMFUL
             val effect = PotionEffect(effectType, 40, 0)
@@ -136,22 +188,29 @@ class PvpPolicyTest : StringSpec({
             every { potion.effects } returns listOf(effect)
             val splash = mockk<PotionSplashEvent>(relaxed = true)
             every { splash.potion } returns potion
-            every { splash.affectedEntities } returns listOf(victim)
+            every { splash.affectedEntities } returns listOf(victim, other)
             val cloud = mockk<AreaEffectCloud>()
             every { cloud.source } returns attacker
             every { cloud.customEffects } returns listOf(effect)
-            val remaining = mutableListOf<org.bukkit.entity.LivingEntity>(victim)
+            val remaining = mutableListOf<org.bukkit.entity.LivingEntity>(victim, other)
             val apply = mockk<AreaEffectCloudApplyEvent>()
             every { apply.entity } returns cloud
             every { apply.affectedEntities } returns remaining
-            PvpPolicy({ false }, { _, _, _ -> Result.TEAM }, { Component.text(it.name) }).use { policy ->
+            var teamProtection = false
+            PvpPolicy({ false }, { _, _, _ -> if (teamProtection) Result.TEAM else Result.ALLOWED }, { Component.text(it.name) },
+                blocksPvp = { a, b -> a == attacker.uniqueId && b == victim.uniqueId }).use { policy ->
                 policy.onSplash(splash)
                 verify(exactly = 1) { splash.setIntensity(victim, 0.0) }
+                verify(exactly = 0) { splash.setIntensity(other, any()) }
+                policy.onCloud(apply)
+                remaining shouldBe listOf(other)
+                attacker.nextMessage() shouldBe "IGNORED"
+                attacker.nextMessage() shouldBe null
+                teamProtection = true
+                policy.onSplash(splash)
+                verify(exactly = 1) { splash.setIntensity(other, 0.0) }
                 policy.onCloud(apply)
                 remaining shouldBe emptyList()
-                attacker.nextMessage() shouldBe "TEAM"
-                attacker.nextMessage() shouldBe null
-                policy.onCloud(apply)
                 attacker.nextMessage() shouldBe null
             }
         }

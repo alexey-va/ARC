@@ -29,6 +29,8 @@ class IgnoreVisibilityTest : FreeSpec({
             rules.entityIds(viewer.uniqueId) shouldBe setOf(42)
             rules.ignoresProfile(viewer.uniqueId, target.uniqueId) shouldBe true
             rules.ignoresProfile(target.uniqueId, viewer.uniqueId) shouldBe false
+            rules.blocksPvp(target.uniqueId, viewer.uniqueId) shouldBe true
+            rules.blocksPvp(viewer.uniqueId, target.uniqueId) shouldBe true
             verify(exactly = 1) { viewer.hidePlayer(f.plugin, target) }
             verify(exactly = 0) { target.hidePlayer(any(), any()) }
             val console = mockk<Audience>()
@@ -45,11 +47,13 @@ class IgnoreVisibilityTest : FreeSpec({
             rules.join(fresh)
             rules.onQuit(mockk { every { player } returns target })
             rules.entityIds(viewer.uniqueId) shouldBe setOf(51)
+            rules.blocksPvp(fresh.uniqueId, viewer.uniqueId) shouldBe true
             verify { viewer.hidePlayer(f.plugin, fresh) }
             f.chat.clear()
             rules.changed(f.owner)
             rules.entityIds(viewer.uniqueId) shouldBe emptySet()
             rules.ignoresChat(viewer.uniqueId, target.uniqueId) shouldBe false
+            rules.blocksPvp(fresh.uniqueId, viewer.uniqueId) shouldBe false
             verify(exactly = 1) { viewer.showPlayer(f.plugin, fresh) }
         }
     }
@@ -67,6 +71,9 @@ class IgnoreVisibilityTest : FreeSpec({
             rules.options(viewer, other) shouldBe choice
             rules.ignoresProfile(id, other) shouldBe (choice.tab && choice.world)
             rules.ignoresChat(id, other) shouldBe choice.chat
+            rules.blocksPvp(id, other) shouldBe choice.world
+            rules.blocksPvp(other, id) shouldBe choice.world
+            rules.blocksPvp(id, id) shouldBe false
             (other in f.chat) shouldBe choice.chat
             (42 in rules.entityIds(id)) shouldBe choice.world
             val track = mockk<PlayerTrackEntityEvent>(relaxed = true)
@@ -77,9 +84,33 @@ class IgnoreVisibilityTest : FreeSpec({
             val unlist = if (choice.tab && !choice.world) 1 else 0
             verify(exactly = unlist) { viewer.unlistPlayer(target) }
             rules.update(viewer, other, IgnoreOptions.NONE) shouldBe true
+            rules.blocksPvp(id, other) shouldBe false
+            rules.blocksPvp(other, id) shouldBe false
             rules.configured(viewer) shouldBe emptyMap()
             verify(exactly = unlist) { viewer.listPlayer(target) }
             verify(exactly = if (choice.chat) 2 else 0) { f.owner.addForDelayedSave() }
+        }
+    }
+
+    "PvP resumes only after the last world rule is cleared, without affecting a third player" {
+        Fixture().use { f ->
+            val first = f.viewer.uniqueId
+            val second = f.target.uniqueId
+            val third = playerFixture(43)
+            f.saved[second] = mapOf(first to IgnoreOptions(world = true))
+            f.users[second] = mockk(relaxed = true) { every { ignores } returns mutableSetOf<UUID>() }
+            f.join()
+            val rules = f.visibility
+            rules.join(third)
+            rules.update(f.viewer, second, IgnoreOptions.FULL) shouldBe true
+            rules.blocksPvp(first, third.uniqueId) shouldBe false
+            rules.blocksPvp(third.uniqueId, second) shouldBe false
+            rules.update(f.viewer, second, IgnoreOptions(chat = true)) shouldBe true
+            rules.blocksPvp(first, second) shouldBe true
+            rules.blocksPvp(second, first) shouldBe true
+            rules.update(f.target, first, IgnoreOptions(tab = true)) shouldBe true
+            rules.blocksPvp(first, second) shouldBe false
+            rules.blocksPvp(second, first) shouldBe false
         }
     }
 
@@ -115,6 +146,7 @@ class IgnoreVisibilityTest : FreeSpec({
             f.users.remove(f.viewer.uniqueId)
             f.join()
             f.visibility.entityIds(f.viewer.uniqueId) shouldBe setOf(42)
+            f.visibility.blocksPvp(f.target.uniqueId, f.viewer.uniqueId) shouldBe true
             f.users[f.viewer.uniqueId] = f.owner
             every { f.viewer.listeningPluginChannels } returns setOf(IgnoreVisibility.CHANNEL)
             f.visibility.onChannel(PlayerRegisterChannelEvent(f.viewer, IgnoreVisibility.CHANNEL))
@@ -130,15 +162,25 @@ class IgnoreVisibilityTest : FreeSpec({
             f.join()
             val v = f.viewer
             val rules = f.visibility
+            val third = playerFixture(43)
+            rules.join(third)
+            rules.blocksPvp(v.uniqueId, v.uniqueId) shouldBe false
+            rules.blocksPvp(v.uniqueId, UUID.randomUUID()) shouldBe false
+            rules.blocksPvp(third.uniqueId, v.uniqueId) shouldBe true
+            rules.blocksPvp(v.uniqueId, third.uniqueId) shouldBe true
+            rules.blocksPvp(f.target.uniqueId, third.uniqueId) shouldBe false
             rules.ignoresProfile(v.uniqueId, UUID.randomUUID()) shouldBe false
             rules.ignoresProfile(v.uniqueId, v.uniqueId) shouldBe false
             rules.ignoresProfile(v.uniqueId, f.target.uniqueId) shouldBe true
             rules.update(v, f.target.uniqueId, IgnoreOptions.NONE) shouldBe false
             rules.update(v, IGNORE_ALL, IgnoreOptions.NONE) shouldBe true
+            rules.blocksPvp(v.uniqueId, third.uniqueId) shouldBe false
+            rules.blocksPvp(f.target.uniqueId, v.uniqueId) shouldBe true
             rules.options(v, f.target.uniqueId) shouldBe IgnoreOptions.FULL
             every { f.target.isVisibleByDefault } returns false
             rules.close()
-            verify(exactly = 0) { v.showPlayer(any(), any()) }
+            verify(exactly = 1) { v.showPlayer(f.plugin, third) }
+            verify(exactly = 0) { v.showPlayer(any(), f.target) }
         }
     }
 

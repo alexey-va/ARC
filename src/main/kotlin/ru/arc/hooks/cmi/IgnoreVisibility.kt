@@ -275,8 +275,17 @@ internal class IgnoreVisibility(
     internal fun ignoresChat(viewer: UUID, target: UUID) =
         viewer != target && views[viewer]?.rules?.effective(target)?.chat == true
 
+    /** Use the same applied snapshot as entity tracking, including legacy CMI and /ignore all. */
+    fun blocksPvp(first: UUID, second: UUID): Boolean =
+        first != second && (hidesInWorld(first, second) || hidesInWorld(second, first))
+
+    private fun hidesInWorld(viewer: UUID, target: UUID): Boolean {
+        val view = views[viewer] ?: return false
+        return target in view.local && view.rules.effective(target).world
+    }
+
     fun diagnostics() = "ignore viewers=${views.size} hidden=${views.values.sumOf { it.entities.size }} " +
-        "mirror=${mirror != null} pending=${pending.size} ${packets?.diagnostics() ?: "packets=off"}"
+        "pvp=mutual-when-hidden mirror=${mirror != null} pending=${pending.size} ${packets?.diagnostics() ?: "packets=off"}"
 
     override fun close() {
         if (closed) return
