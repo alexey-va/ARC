@@ -180,8 +180,15 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         val rows = values.map { text(it.first) to it.second }
         if (theme == null) return PaperDialogBody(Component.join(
             JoinConfiguration.newlines(), rows.map { it.first.appendSpace().append(it.second) }))
-        return DialogTables.factsBody(rows, DialogTables.FactsLayout.METRICS,
+        val summary = DialogTables.factsBody(rows, DialogTables.FactsLayout.METRICS,
             DialogTables.PanelSpec(DialogTables.PanelSkin.ORNATE, WIDTH, rows.size, true))
+        // Core paints the whole frame on the first baseline. Omit only the trailing spacer
+        // so the seventh button row fits the 512 × 288 viewport without scrolling.
+        val padding = DialogTextLayout.spacing.padding(summary.width - 10)
+        val emptyRow = Component.empty().children(listOf(padding)).decoration(TextDecoration.ITALIC, false)
+        val parts = summary.text.children()
+        if (parts.takeLast(2) != listOf(Component.newline(), emptyRow)) return summary
+        return summary.copy(text = summary.text.children(parts.dropLast(2)))
     }
 
     private fun row(name: String, value: Component, icon: Int? = null): Component {

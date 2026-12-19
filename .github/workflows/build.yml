@@ -139,48 +139,26 @@ jobs:
           if-no-files-found: ignore
 
   e2e:
-    name: >-
-      Paper ${{ matrix.minecraft }} / ${{ matrix.container-preview-only == 'true' && 'container preview' || matrix.dungeons-only == 'true' && 'ArcDungeons' || matrix.crash-only == 'true' && 'contract crash' || matrix.dialog-only == 'true' && 'dialog designs' || matrix.cleanup-only == 'true' && 'entity cleanup' || matrix.parkour-only == 'true' && 'Parkour' || 'contracts and Parkour' }}
+    name: Paper ${{ matrix.minecraft }} / ${{ matrix.profile.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
+      # Limit simultaneous cold downloads from the shared plugin repository.
+      max-parallel: 4
       matrix:
-        include:
-          - minecraft: '26.1.2'
-            cleanup-only: 'false'
-            parkour-only: 'false'
-            dialog-only: 'false'
-          - minecraft: '26.1.2'
-            cleanup-only: 'false'
-            parkour-only: 'true'
-            dialog-only: 'false'
-          - minecraft: '26.1.2'
-            cleanup-only: 'false'
-            parkour-only: 'false'
-            dialog-only: 'false'
-            container-preview-only: 'true'
-          - minecraft: '1.21.11'
-            cleanup-only: 'true'
-            parkour-only: 'false'
-            dialog-only: 'false'
-          - minecraft: '1.21.11'
-            cleanup-only: 'false'
-            parkour-only: 'false'
-            dialog-only: 'true'
-          - minecraft: '1.21.11'
-            cleanup-only: 'false'
-            parkour-only: 'false'
-            dialog-only: 'false'
-            dungeons-only: 'true'
-          - minecraft: '1.21.11'
-            cleanup-only: 'false'
-            parkour-only: 'false'
-            dialog-only: 'false'
-            crash-only: 'true'
+        minecraft: ['26.3']
+        profile:
+          - { name: contracts and Parkour, id: contracts, flag: '' }
+          - { name: Parkour, id: parkour, flag: '-PparkourE2e=true' }
+          - { name: container preview, id: containers, flag: '-PcontainerPreviewE2e=true' }
+          - { name: entity cleanup, id: cleanup, flag: '-PcleanupE2e=true' }
+          - { name: dialog designs, id: dialogs, flag: '-PdialogE2e=true' }
+          - { name: ArcDungeons, id: dungeons, flag: '-PdungeonsE2e=true' }
+          - { name: contract crash, id: crash, flag: '-PcontractCrashE2e=true' }
     env:
-      TEST_TIMEOUT: ${{ matrix.crash-only == 'true' && '900000' || '60000' }}
-      ARC_CONTRACT_CRASH_FIXTURE: ${{ matrix.crash-only == 'true' && '1' || '0' }}
+      TEST_TIMEOUT: ${{ matrix.profile.id == 'crash' && '900000' || '60000' }}
+      ARC_CONTRACT_CRASH_FIXTURE: ${{ matrix.profile.id == 'crash' && '1' || '0' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
@@ -193,9 +171,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          ./gradlew --no-daemon plugwrightTest -Pe2eMinecraftVersion=${{ matrix.minecraft }} -PcleanupE2e=${{ matrix.cleanup-only }} -PparkourE2e=${{ matrix.parkour-only }} -PdialogE2e=${{ matrix.dialog-only }} -PdungeonsE2e=${{ matrix.dungeons-only || 'false' }} -PcontractCrashE2e=${{ matrix.crash-only || 'false' }} -PcontainerPreviewE2e=${{ matrix.container-preview-only || 'false' }} 2>&1 | tee build/plugwright-e2e.log
+          ./gradlew --no-daemon plugwrightTest -Pe2eMinecraftVersion=${{ matrix.minecraft }} ${{ matrix.profile.flag }} 2>&1 | tee build/plugwright-e2e.log
           git diff --exit-code -- src/test/e2e/package-lock.json
-      - name: Reject LinkageError in Paper log
+      - name: Verify the running Paper version and reject linkage errors
         if: always()
         shell: bash
         run: |
@@ -206,6 +184,11 @@ jobs:
               exit 1
             fi
           done
+          actual=$(awk '/Starting minecraft server version / {version=$NF} END {print version}' build/plugwright/logs/latest.log)
+          if [[ "$actual" != '${{ matrix.minecraft }}' ]]; then
+            echo "Expected Minecraft ${{ matrix.minecraft }}, observed ${actual:-no startup version}" >&2
+            exit 1
+          fi
           if grep -nF 'LinkageError' "${paper_logs[@]}"; then
             echo "Paper logs contain LinkageError" >&2
             exit 1
@@ -224,7 +207,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: arc-paper-e2e-${{ matrix.minecraft }}-cleanup-${{ matrix.cleanup-only }}-parkour-${{ matrix.parkour-only }}-dialog-${{ matrix.dialog-only }}-dungeons-${{ matrix.dungeons-only || 'false' }}-crash-${{ matrix.crash-only || 'false' }}-container-${{ matrix.container-preview-only || 'false' }}
+          name: arc-paper-e2e-${{ matrix.minecraft }}-${{ matrix.profile.id }}
           retention-days: 7
           path: |
             build/plugwright-e2e.log
@@ -237,7 +220,7 @@ jobs:
             build/e2e-jar-sha256.txt
           if-no-files-found: ignore
       - name: Preserve ArcDungeons Paper artifacts
-        if: always() && matrix.dungeons-only == 'true'
+        if: always() && matrix.profile.id == 'dungeons'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: arc-dungeons-paper-e2e-${{ github.sha }}

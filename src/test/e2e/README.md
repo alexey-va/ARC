@@ -1,6 +1,6 @@
 # Real Paper command tests
 
-Run `./gradlew plugwrightTest` with Java 25. Gradle downloads Paper 26.1.2,
+Run `./gradlew plugwrightTest` with Java 25. Gradle downloads Paper 26.3 build 277,
 Node 22.14.0 and Plugwright 2.0.4. The disposable server binds only to
 127.0.0.1:25565; do not run another Paper test suite on that port concurrently.
 Fixtures live under `build/plugwright` and are recreated for each run. The
@@ -29,11 +29,12 @@ policy during Paper's async pass removed commands before the fresh permission
 check could restore them. Filtering must use the synchronous pass, as allowed
 by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.html).
 
-The GitHub Actions `build` workflow runs MySQL and three Paper profiles alongside
-unit tests on matching pushes/PRs and on manual dispatch, including E2E-only
-changes. The normal profile includes contracts and Parkour; an isolated Parkour
-profile and the 1.21.11 cleanup profile provide separate evidence. Each profile
-uploads distinctly named runner output and Paper logs on success or failure.
+The GitHub Actions `build` workflow runs seven Paper 26.3 profiles. Each
+checks the server startup log and uploads its own results. The server comes
+from the pinned Paper JAR. Plugwright passes the separate client version to
+Mineflayer. The locked protocol library supports clients through 26.1, so the
+test server loads ViaVersion and ViaBackwards 5.13.2. These checks cover
+server behavior through translation. Verify native 26.3 rendering separately.
 Do not run the container-backed contract fixture on the owner’s local workstation.
 
 For the isolated Parkour acceptance run, use
@@ -47,7 +48,7 @@ retained with the CI artifacts.
 
 ## Container preview acceptance
 
-Run `TEST_TIMEOUT=60000 ./gradlew --no-daemon plugwrightTest -PcontainerPreviewE2e=true -Pe2eMinecraftVersion=26.1.2`.
+Run `TEST_TIMEOUT=60000 ./gradlew --no-daemon plugwrightTest -PcontainerPreviewE2e=true -Pe2eMinecraftVersion=26.3`.
 This isolated profile disables Redis and runs only `container-preview.spec.js`.
 Two non-OP Mineflayer clients compare real furnace, blast-furnace and smoker slots
 with ARC's private item-display and count packets. Another client's ordinary
@@ -60,8 +61,8 @@ not establish native-client visual acceptance.
 
 ## Entity cleanup acceptance
 
-CI also runs `entity-cleanup.spec.js` on Paper 1.21.11 using
-`./gradlew plugwrightTest -PcleanupE2e=true -Pe2eMinecraftVersion=1.21.11` and stages
+CI also runs `entity-cleanup.spec.js` on Paper 26.3 using
+`./gradlew plugwrightTest -PcleanupE2e=true -Pe2eMinecraftVersion=26.3` and stages
 `fixtures/entity-cleanup.yml`. The fixture enables only the configured mob
 equipment rule with a 40-tick remaining lifetime for vanilla zombie/skeleton drops in
 the disposable `rc_origin_spawn` world.
@@ -78,8 +79,8 @@ roots and the invest subcommand are absent from an operator's command tree.
 
 ## Resource-contract process crashes
 
-The dedicated CI profile runs on Paper 1.21.11 with
-`ARC_CONTRACT_CRASH_FIXTURE=1 ./gradlew plugwrightTest -PcontractCrashE2e=true -Pe2eMinecraftVersion=1.21.11`
+The dedicated CI profile runs on Paper 26.3 with
+`ARC_CONTRACT_CRASH_FIXTURE=1 ./gradlew plugwrightTest -PcontractCrashE2e=true -Pe2eMinecraftVersion=26.3`
 and `TEST_TIMEOUT=900000`. Do not run this container/server profile on the local
 workstation. `contractCrashFixtureJar` is a separate test artifact and is never
 included in the production shadow JAR.

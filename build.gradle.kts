@@ -4,6 +4,7 @@ import org.gradle.api.services.BuildServiceParameters
 import org.gradle.internal.os.OperatingSystem
 import ru.arc.testing.containers.RedisTestService
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.util.Properties
 import java.net.Socket
@@ -22,7 +23,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("ru.ruscrafting.arc:arc-core-integration-testing:2.7.98")
+        classpath("ru.ruscrafting.arc:arc-core-integration-testing:2.7.100")
     }
 }
 
@@ -76,10 +77,10 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.652"
+version = "1.4.653"
 description = "ARC"
 val pluginVersion = version.toString()
-val arcCoreVersion = "2.7.98"
+val arcCoreVersion = "2.7.100"
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)
@@ -603,7 +604,8 @@ val parkourE2e = providers.gradleProperty("parkourE2e").map(String::toBoolean).o
 val dungeonsE2e = providers.gradleProperty("dungeonsE2e").map(String::toBoolean).orElse(false).get()
 val contractCrashE2e = providers.gradleProperty("contractCrashE2e").map(String::toBoolean).orElse(false).get()
 val containerPreviewE2e = providers.gradleProperty("containerPreviewE2e").map(String::toBoolean).orElse(false).get()
-val e2eMinecraftVersion = providers.gradleProperty("e2eMinecraftVersion").orElse("26.1.2").get()
+val e2eMinecraftVersion = providers.gradleProperty("e2eMinecraftVersion").orElse("26.3").get()
+require(e2eMinecraftVersion == "26.3") { "Expected the current Paper 26.3 E2E profile, got $e2eMinecraftVersion" }
 val standardE2eTestFiles = fileTree("src/test/e2e") {
     include("**/*.spec.js")
     exclude("**/dungeons-real-paper.spec.js", "**/container-preview.spec.js", "**/node_modules/**")
@@ -618,21 +620,28 @@ fun pinnedE2eDownload(taskName: String, destination: File, url: String, sha256: 
         fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
         if (destination.isFile && digest(destination.readBytes()) == sha256) return@doLast
-        val response = HttpClient.newBuilder()
+        val client = HttpClient.newBuilder()
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(30))
             .build()
-            .send(
-                HttpRequest.newBuilder(URI(url))
-                    .timeout(Duration.ofMinutes(2))
-                    .GET()
-                    .build(),
-                HttpResponse.BodyHandlers.ofByteArray(),
-            )
-        check(response.statusCode() in 200..299) {
-            "${destination.name} download failed with HTTP ${response.statusCode()}"
+        val request = HttpRequest.newBuilder(URI(url))
+            .header("User-Agent", "RusCrafting-CI/1.0 (https://github.com/alexey-va/ARC)")
+            .timeout(Duration.ofMinutes(2))
+            .GET()
+            .build()
+        fun download(attempt: Int = 1): ByteArray = try {
+            val response = client.send(request, HttpResponse.BodyHandlers.ofByteArray())
+            val status = response.statusCode()
+            if (status == 429 || status >= 500) throw IOException("HTTP $status")
+            check(status in 200..299) { "${destination.name} download failed with HTTP $status" }
+            response.body()
+        } catch (failure: IOException) {
+            if (attempt >= 3) throw failure
+            logger.warn("Retrying ${destination.name} download after ${failure.message}")
+            Thread.sleep(attempt * 1000L)
+            download(attempt + 1)
         }
-        val bytes = response.body()
+        val bytes = download()
         val actual = digest(bytes)
         check(actual == sha256) {
             "Unexpected ${destination.name} SHA-256: $actual"
@@ -643,25 +652,29 @@ fun pinnedE2eDownload(taskName: String, destination: File, url: String, sha256: 
         }
     }
 }
-val contractCitizensJar = layout.buildDirectory.file("plugwright-e2e-generated/Citizens-2.0.43-b4246.jar")
+val contractCitizensJar = contractE2eFiles.map { it.file("Citizens-2.0.45-b4287.jar") }
 val prepareContractCitizens = pinnedE2eDownload(
     "prepareContractCitizens", contractCitizensJar.get().asFile,
-    "https://ci.citizensnpcs.co/job/Citizens2/4246/artifact/dist/target/Citizens-2.0.43-b4246.jar",
-    "738b617c79d2d5a797676c1a398587b1f1f5547e2206aae558d98aac78ef74db",
+    "https://ci.citizensnpcs.co/job/Citizens2/4287/artifact/dist/target/Citizens-2.0.45-b4287.jar",
+    "35cbb4c4e987c149f7db4b38ef56452cf3887081d0475f275ac217e79555c3ce",
 )
-// Plugwright 2.0.4 selects builds.last(), but the Paper v3 API is newest-first.
-// Pin the CI matrix's server builds instead of silently testing its oldest entries.
-val e2ePaperPin = when (e2eMinecraftVersion) {
-    "1.21.11" -> "paper-1.21.11-132.jar" to "5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba"
-    "26.1.2" -> "paper-26.1.2-74.jar" to "1d70b1dab9cf4a6de615209a536f3a45a2186240253c428213ce2188ab95e5f7"
-    else -> null
-}
-val e2ePaperJar = e2ePaperPin?.let { (name, _) -> layout.buildDirectory.file("plugwright-e2e-generated/$name") }
-val prepareE2ePaper = e2ePaperPin?.let { (name, sha256) ->
-    pinnedE2eDownload(
-        "prepareE2ePaper", requireNotNull(e2ePaperJar).get().asFile,
-        "https://fill-data.papermc.io/v1/objects/$sha256/$name", sha256,
-    )
+// Pin the server independently of the client. Plugwright 2.0.4 passes minecraftVersion to Mineflayer.
+val e2ePaperJar = contractE2eFiles.map { it.file("paper-$e2eMinecraftVersion-277.jar") }
+val paperSha256 = "7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425"
+val prepareE2ePaper = pinnedE2eDownload(
+    "prepareE2ePaper", e2ePaperJar.get().asFile,
+    "https://fill-data.papermc.io/v1/objects/$paperSha256/${e2ePaperJar.get().asFile.name}", paperSha256,
+)
+val e2eProtocolPlugins = listOf(
+    Triple("ViaVersion", "ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar",
+        "89272f936bc2248a0329a35962f1d8ef56ce0fb4f1bab203ecb6145502f4dc00"),
+    Triple("ViaBackwards", "ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar",
+        "5fa205c1fc9d2c87553bae9ef6f97a1519f4c17c71b5438ae58a46ac0e600dc0"),
+    Triple("PacketEvents", "retrooper/packetevents/releases/download/v2.15.1/packetevents-spigot-2.15.1.jar",
+        "7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53"),
+).associate { (name, path, sha) ->
+    val jar = contractE2eFiles.get().file(path.substringAfterLast('/')).asFile
+    jar to pinnedE2eDownload("prepareE2e$name", jar, "https://github.com/$path", sha)
 }
 
 // These immutable artifacts were built and tested in their owning repositories.
@@ -697,7 +710,6 @@ tasks.named<Test>("test") {
 plugwright {
     minecraftVersion.set(e2eMinecraftVersion)
     downloadPlugins {
-        url("https://github.com/retrooper/packetevents/releases/download/v2.12.1/packetevents-spigot-2.12.1.jar")
         url("https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar")
         url("https://github.com/A5H73Y/Parkour/releases/download/Parkour-7.2.8-RELEASE.136/Parkour-7.2.8-RELEASE.jar")
     }
@@ -708,6 +720,7 @@ plugwright {
     acceptEula.set(true)
     jvmArgs.set(listOf("-Xms512M", "-Xmx2G", "-XX:ActiveProcessorCount=2"))
     writeFiles {
+        e2eProtocolPlugins.keys.forEach { jar -> file("plugins/${jar.name}", jar) }
         file("plugins/ArcCore-$arcCorePluginVersion.jar", extractedJar("ArcCore").get().asFile)
         file("server.properties", projectDir.resolve("src/test/e2e/fixtures/server.properties"))
         file("permissions.yml", projectDir.resolve(if (containerPreviewE2e) {
@@ -725,18 +738,18 @@ plugwright {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
             file("plugins/ArcDungeons-$arcDungeonsPluginVersion.jar", projectDir.resolve("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPluginVersion.jar"))
             file("plugins/ArcDungeonsE2eFixture.jar", arcDungeonsE2eFixtureJar.get().archiveFile.get().asFile)
-            file("plugins/Citizens-2.0.43-b4246.jar", contractCitizensJar.get().asFile)
+            file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
         } else if (cleanupE2e || parkourE2e || dialogE2e || containerPreviewE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
             if (cleanupE2e) {
-                file("plugins/Citizens-2.0.43-b4246.jar", contractCitizensJar.get().asFile)
+                file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
             }
         } else {
             file("plugins/ARC/modules/redis.yml", contractE2eFiles.get().file("redis.yml").asFile)
             file("plugins/ARC/modules/contracts.yml", contractE2eFiles.get().file("contracts.yml").asFile)
             file("plugins/RedisEconomy/config.yml", contractE2eFiles.get().file("rediseconomy.yml").asFile)
             file("plugins/RedisEconomy.jar", contractE2eFiles.get().file("RedisEconomy.jar").asFile)
-            file("plugins/Citizens-2.0.43-b4246.jar", contractCitizensJar.get().asFile)
+            file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
             file("plugins/ARCContractTestFixture.jar", extractedJar("ArcContractsContractTestFixture").get().asFile)
             if (contractCrashE2e) {
                 file("plugins/ARCContractCrashFixture.jar", extractedJar("ArcContractsContractCrashFixture").get().asFile)
@@ -890,10 +903,10 @@ val prepareContractE2e = tasks.register("prepareContractE2e") {
 
 tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     dependsOn(prepareExtractedPluginArtifacts)
-    prepareE2ePaper?.let {
-        dependsOn(it)
-        serverJarPath.set(requireNotNull(e2ePaperJar).map { jar -> jar.asFile.absolutePath })
-    }
+    dependsOn(prepareE2ePaper, e2eProtocolPlugins.values)
+    serverJarPath.set(e2ePaperJar.map { jar -> jar.asFile.absolutePath })
+    // minecraft-protocol 1.68.0 stops at 26.1. ViaBackwards translates only the test clients.
+    minecraftVersion.set("26.1")
     if (containerPreviewE2e) {
         testFiles.set("container-preview")
     } else if (dialogE2e) {

@@ -67,6 +67,11 @@ class AdaptDialogTest : StringSpec({
         val root = layout.skills(view, 0, {}, {})
         root.buttons.size shouldBe 13
         root.buttons.last().id.value shouldBe "next"
+        // A fifth 9px line pushes the pagination button below the 26.3 viewport at 512 × 288.
+        val summary = root.bodyText().lines()
+        summary.size shouldBe 4
+        summary[1] shouldContain "Свободная сила"
+        summary.last() shouldContain "13"
         val last = layout.skills(view, 999, {}, {})
         last.buttons.map { it.id.value } shouldBe listOf("skill_0", "previous")
         val item = last.buttons.first()
