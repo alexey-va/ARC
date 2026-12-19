@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, waitUntil } from '@drownek/plugwright';
+import { test, waitUntil } from './paper-client.js';
 
 test('retired investment commands are absent even from the operator command tree', async ({ player, signal }) => {
   let commands;

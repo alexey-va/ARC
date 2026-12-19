@@ -10,6 +10,14 @@ mapped port and copies the resolved RedisEconomy 4.5.12 JAR (SHA-256
 `7ccd1c5fbc43ab1a3345f4c9705b71aa39fbbbd457647c1808629bc86884e51f`) into the
 disposable server. No production Redis or credentials are used.
 
+The loopback-only fixture explicitly accepts Plugwright's randomly named bots.
+On a clean Paper 26.3 server the default allowlist blocks them. Keep the
+loopback binding with this fixture. Every profile loads Citizens for ArcOrigin.
+Use `test` from `./paper-client.js` in specs. It finishes Mineflayer's
+movement ticks, including consecutive teleports. Paper 26.3 rejects two
+position packets in one tick. After `player.rejoin()`, call
+`finishClientTicks(player.bot)` for that new connection.
+
 These tests exercise blocked commands, namespaced aliases, OP bypass and the
 Brigadier command tree actually sent to a Minecraft client, plus a real
 Parkour 7.2.8 course created in the synthetic flat world. The Parkour test

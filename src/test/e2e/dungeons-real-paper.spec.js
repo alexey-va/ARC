@@ -1,4 +1,4 @@
-import { test, expect } from '@drownek/plugwright';
+import { test, expect } from './paper-client.js';
 
 test('ArcDungeons owns its services and reports native unavailability to an operator when EliteMobs is absent', async ({ player }) => {
   await player.makeOp();

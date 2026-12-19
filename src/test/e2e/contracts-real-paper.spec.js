@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, expect, waitUntil } from '@drownek/plugwright';
+import { test, expect, waitUntil } from './paper-client.js';
 import {
   clickContractDesk,
   contractDeskContents,

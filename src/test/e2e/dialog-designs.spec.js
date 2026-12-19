@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, waitUntil } from '@drownek/plugwright';
+import { test, waitUntil } from './paper-client.js';
 
 function unwrap(value) {
   if (Array.isArray(value)) return value.map(unwrap);

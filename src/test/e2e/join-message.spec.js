@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import { createRequire } from 'node:module';
-import { test, waitUntil } from '@drownek/plugwright';
+import { test, waitUntil } from './paper-client.js';
 
 const require = createRequire(import.meta.url);
 

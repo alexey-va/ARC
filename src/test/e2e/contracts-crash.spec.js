@@ -4,7 +4,7 @@ import { createWriteStream } from 'node:fs';
 import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
-import { test, expect, waitUntil, ServerWrapper } from '@drownek/plugwright';
+import { test, expect, waitUntil, ServerWrapper, finishClientTicks } from './paper-client.js';
 import {
   clickContractDesk,
   CONTRACT_DESK_SELL_SLOT,
@@ -106,6 +106,7 @@ async function startReplacement(player, generation, signal) {
     }, { signal, timeout: 120000, message: `Replacement Paper ${generation} did not become ready` });
     player.setServerWrapper(new ServerWrapper(command => child.stdin.write(`${command}\n`)));
     await player.rejoin();
+    finishClientTicks(player.bot);
     return child;
   } catch (error) {
     child.kill('SIGKILL');

@@ -734,22 +734,19 @@ plugwright {
         for (name in listOf("ArcMounts", "ArcOrigin", "ArcContracts")) {
             file("plugins/$name-${extractedArtifactVersions.getValue(name)}.jar", extractedJar(name).get().asFile)
         }
+        // Every profile loads ArcOrigin, which resolves CitizensAPI when its scene task ticks.
+        file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
         if (dungeonsE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
             file("plugins/ArcDungeons-$arcDungeonsPluginVersion.jar", projectDir.resolve("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPluginVersion.jar"))
             file("plugins/ArcDungeonsE2eFixture.jar", arcDungeonsE2eFixtureJar.get().archiveFile.get().asFile)
-            file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
         } else if (cleanupE2e || parkourE2e || dialogE2e || containerPreviewE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
-            if (cleanupE2e) {
-                file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
-            }
         } else {
             file("plugins/ARC/modules/redis.yml", contractE2eFiles.get().file("redis.yml").asFile)
             file("plugins/ARC/modules/contracts.yml", contractE2eFiles.get().file("contracts.yml").asFile)
             file("plugins/RedisEconomy/config.yml", contractE2eFiles.get().file("rediseconomy.yml").asFile)
             file("plugins/RedisEconomy.jar", contractE2eFiles.get().file("RedisEconomy.jar").asFile)
-            file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
             file("plugins/ARCContractTestFixture.jar", extractedJar("ArcContractsContractTestFixture").get().asFile)
             if (contractCrashE2e) {
                 file("plugins/ARCContractCrashFixture.jar", extractedJar("ArcContractsContractCrashFixture").get().asFile)
@@ -903,7 +900,7 @@ val prepareContractE2e = tasks.register("prepareContractE2e") {
 
 tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     dependsOn(prepareExtractedPluginArtifacts)
-    dependsOn(prepareE2ePaper, e2eProtocolPlugins.values)
+    dependsOn(prepareE2ePaper, prepareContractCitizens, e2eProtocolPlugins.values)
     serverJarPath.set(e2ePaperJar.map { jar -> jar.asFile.absolutePath })
     // minecraft-protocol 1.68.0 stops at 26.1. ViaBackwards translates only the test clients.
     minecraftVersion.set("26.1")
@@ -912,18 +909,15 @@ tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     } else if (dialogE2e) {
         testFiles.set("dialog-designs")
     } else if (cleanupE2e) {
-        dependsOn(prepareContractCitizens)
         testFiles.set("entity-cleanup")
     } else if (parkourE2e) {
         testFiles.set("parkour-real-paper")
     } else if (dungeonsE2e) {
-        dependsOn(prepareContractCitizens)
         dependsOn(":arc-dungeons:shadowJar")
         dependsOn(arcDungeonsE2eFixtureJar)
         testFiles.set("dungeons-real-paper")
     } else {
         dependsOn(prepareContractE2e)
-        dependsOn(prepareContractCitizens)
         usesService(e2eRedis)
         if (contractCrashE2e) {
             testFiles.set("contracts-crash")

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, expect } from '@drownek/plugwright';
+import { test, expect } from './paper-client.js';
 
 test('measurement rollover requires explicit permission and generation confirmation', async ({ player }) => {
   await player.deOp();

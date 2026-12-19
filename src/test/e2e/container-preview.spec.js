@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { expect, test, waitUntil } from '@drownek/plugwright';
+import { expect, test, waitUntil } from './paper-client.js';
 import { plain } from './native-dialog.js';
 
 function unwrap(value) {

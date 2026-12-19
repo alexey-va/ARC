@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, expect, waitUntil } from '@drownek/plugwright';
+import { test, expect, waitUntil } from './paper-client.js';
 
 function titleText(packet) {
   const text = packet?.text;
@@ -22,6 +22,15 @@ test('real Parkour run emits ARC HUD for join, checkpoint, death and finish', as
       below: player.bot.blockAt(position.offset(0, -1, 0))?.name }));
   };
   const walkToCheckpoint = async z => {
+    // At walking speed the 250 ms polling loop can miss the whole plate.
+    // Release forward on the actual movement step, before reaching the next plate.
+    let arrived = false;
+    const stopOnPlate = () => {
+      if (Math.abs(player.bot.entity.position.z - z) < 0.25) {
+        arrived = true;
+        player.bot.clearControlStates();
+      }
+    };
     try {
       // Creating a checkpoint while standing there presses its plate before
       // joining. Native pressure-plate polling must release it before this run.
@@ -31,11 +40,13 @@ test('real Parkour run emits ARC HUD for join, checkpoint, death and finish', as
       });
       logPosition(`Before walking to ${z}`);
       await player.bot.lookAt(player.bot.entity.position.clone().set(0.5, 66.5, z), true);
+      player.bot.on('move', stopOnPlate);
       player.bot.setControlState('forward', true);
-      await waitUntil(() => Math.abs(player.bot.entity.position.z - z) < 0.25, {
+      await waitUntil(() => arrived, {
         signal, timeout: 10000, message: `Player must physically reach checkpoint at z=${z}`,
       });
     } finally {
+      player.bot.off('move', stopOnPlate);
       player.bot.clearControlStates();
       logPosition(`After walking to ${z}`);
     }

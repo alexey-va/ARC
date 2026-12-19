@@ -19,6 +19,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Retry transient Maven requests inside Gradle, never whole tests or database fixtures.
+  GRADLE_OPTS: >-
+    -Dorg.gradle.internal.repository.max.tentatives=5
+    -Dorg.gradle.internal.repository.initial.backoff=5000
+
 concurrency:
   group: build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -171,7 +177,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
+          grep -Fxq 'server-ip=127.0.0.1' src/test/e2e/fixtures/server.properties
           ./gradlew --no-daemon plugwrightTest -Pe2eMinecraftVersion=${{ matrix.minecraft }} ${{ matrix.profile.flag }} 2>&1 | tee build/plugwright-e2e.log
+          if [[ '${{ matrix.profile.id }}' == 'dialogs' ]]; then
+            node --test src/test/e2e/paper-client.test.js
+          fi
           git diff --exit-code -- src/test/e2e/package-lock.json
       - name: Verify the running Paper version and reject linkage errors
         if: always()
