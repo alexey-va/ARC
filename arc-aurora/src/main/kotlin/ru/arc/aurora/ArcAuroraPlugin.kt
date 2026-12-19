@@ -4,6 +4,8 @@ import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import org.bukkit.command.ConsoleCommandSender
+import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -24,6 +26,7 @@ import ru.arc.logging.LoggingConfigSource
 import ru.arc.logging.paper.PaperLoggingPlatform
 import ru.arc.observability.RuntimeHealthContribution
 import ru.arc.observability.RuntimeHealthState
+import ru.arc.observability.StructuredDebugLine
 import ru.arc.paper.runtime.PaperPluginRuntime
 import ru.arc.paper.runtime.PaperPluginHotload
 import ru.arc.paper.api.ArcVisualPacketBudget
@@ -205,18 +208,51 @@ open class ArcAuroraPlugin : JavaPlugin(), Listener {
         if (event.from.world?.uid != event.to.world?.uid) engine?.invalidate(event.player.uniqueId)
     }
 
+    private fun CommandSender.localConsole() = this is ConsoleCommandSender && this !is RemoteConsoleCommandSender
+    private fun CommandSender.adminOverview() = localConsole() ||
+        (this is Player && isOnline && hasPermission(AURORA_ADMIN_PERMISSION))
+
+    private fun overview(sender: CommandSender, debug: Boolean): Boolean {
+        val current = engine
+        val budget = server.servicesManager.load(ArcVisualPacketBudget::class.java) != null
+        val packets = server.pluginManager.isPluginEnabled("packetevents")
+        val stage = when {
+            pendingEngine != null -> "switching"
+            current == null -> "stopped"
+            !packets -> "packets_unavailable"
+            !budget -> "budget_unavailable"
+            else -> "running"
+        }
+        if (debug) {
+            val counters = current?.debugSnapshot()?.toList() ?: listOf("counters" to "unavailable")
+            sender.sendMessage(StructuredDebugLine("ARCAURORA_DEBUG").line(listOf(
+                "version" to pluginMeta.version, "ready" to (stage == "running"), "stage" to stage,
+                "packet_events" to packets, "budget" to budget, "events" to eventCount, "previews" to previewCount,
+            ) + counters))
+            return true
+        }
+        if (current == null) return reply(sender, if (pendingEngine != null) "admin-switching" else "stopped")
+        if (stage == "running") {
+            reply(sender, "admin-ready", mapOf("viewers" to current.viewerCount.toString(),
+                "events" to eventCount.toString(), "previews" to previewCount.toString()))
+        } else reply(sender, "admin-unavailable")
+        if (sender.hasPermission(AURORA_ADMIN_PERMISSION)) reply(sender, "admin-actions")
+        return true
+    }
+
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         val action = args.firstOrNull()?.lowercase(Locale.ROOT) ?: "toggle"
-        if (action in setOf("reload", "status", "debug", "preview", "catalog", "showcase")) {
-            if (!sender.hasPermission(AURORA_ADMIN_PERMISSION)) return reply(sender, "no-permission")
-            if (action == "debug") {
-                if (args.size != 1) return reply(sender, "usage")
-                val current = engine ?: return reply(sender, "stopped")
-                return reply(sender, "debug", current.debugSnapshot() + mapOf(
-                    "version" to pluginMeta.version,
-                    "budget" to (server.servicesManager.load(ArcVisualPacketBudget::class.java) != null).toString(),
-                ))
+        if (action == "debug" || action == "admin") {
+            val allowed = if (action == "debug") sender.localConsole() else sender.adminOverview()
+            if (!allowed) return reply(sender, "no-permission")
+            if (args.size != 1) {
+                sender.sendMessage("/arcaurora $action")
+                return true
             }
+            return overview(sender, action == "debug")
+        }
+        if (action in setOf("reload", "status", "preview", "catalog", "showcase")) {
+            if (!sender.hasPermission(AURORA_ADMIN_PERMISSION)) return reply(sender, "no-permission")
             if (action == "showcase") {
                 val player = sender as? Player ?: return reply(sender, "players-only")
                 val current = engine ?: return reply(sender, "stopped")
@@ -292,11 +328,11 @@ open class ArcAuroraPlugin : JavaPlugin(), Listener {
                 if (sender !== target) reply(sender, "preview-on")
                 return reply(target, "preview-on")
             }
+            val current = engine ?: return reply(sender, "stopped")
             if (action == "status") return reply(sender, "status", mapOf(
-                "profiles" to (engine?.settings?.profiles?.size ?: 0).toString(),
-                "events" to eventCount.toString(), "viewers" to (engine?.viewerCount ?: 0).toString(),
+                "profiles" to current.settings.profiles.size.toString(),
+                "events" to eventCount.toString(), "viewers" to current.viewerCount.toString(),
             ))
-            if (engine == null) return reply(sender, "stopped")
             try {
                 val candidate = loadSettings()
                 require(events.values.flatMap { it.values }.all(candidate.eventPresets::containsKey)) {
@@ -330,10 +366,13 @@ open class ArcAuroraPlugin : JavaPlugin(), Listener {
     }
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
+        if (args.size > 1 && (args[0].equals("debug", true) || args[0].equals("admin", true))) return emptyList()
         val admin = sender.hasPermission(AURORA_ADMIN_PERMISSION)
         val candidates = if (args.size <= 1) buildList {
             if (sender is Player) addAll(listOf("on", "off", "toggle", "biome"))
-            if (admin) addAll(listOf("reload", "status", "debug", "catalog", "preview"))
+            if (sender.adminOverview()) add("admin")
+            if (sender.localConsole()) add("debug")
+            if (admin) addAll(listOf("reload", "status", "catalog", "preview"))
             if (admin && sender is Player) add("showcase")
         } else {
             if (!admin) return emptyList()

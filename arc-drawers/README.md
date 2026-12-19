@@ -104,9 +104,13 @@ Paper/Purpur, ArcCore и PacketEvents. Все рецепты открывают�
 диска хранится в данных самого предмета. Установленные диски лежат в инвентаре
 выбрасывателя с меткой стойки. Отдельной копии запаса стойка не хранит.
 
-Команда `/arcdrawers debug` показывает версию плагина, состояние зависимостей,
-число сетей в памяти, проиндексированных стоек и открытых окон склада.
-Команда доступна из консоли и игрокам с правом `arcdrawers.admin`.
+Команда `/arcdrawers admin` доступна в игре с правом `arcdrawers.admin` и в локальной консоли.
+Она показывает доступность хранения, число открытых терминалов и подсказку по выдаче.
+
+Только локальная консоль может вызвать `/arcdrawers debug`. Снимок показывает версию,
+зависимости, сети в памяти, открытые терминалы и чанки в очереди обновления фасадов.
+При числе сетей больше 64 или числе ссылок на стойки больше 128 вместо подсчёта
+уникальных стоек выводится `indexedRacks=limit`.
 
 ## Сборка
 
@@ -114,7 +118,7 @@ Paper/Purpur, ArcCore и PacketEvents. Все рецепты открывают�
 
 ```sh
 ./gradlew -p arc-drawers test shadowJar
-python3 ../arc-core/scripts/verify_consumer_architecture.py arc-drawers --jar "$PWD/arc-drawers/build/libs/ArcDrawers-0.1.12.jar"
+python3 ../arc-core/scripts/verify_consumer_architecture.py arc-drawers --jar "$PWD/arc-drawers/build/libs/ArcDrawers-0.1.13.jar"
 ```
 
 Расположение, настройки, количества и образцы сохраняются в Paper PDC чанка.

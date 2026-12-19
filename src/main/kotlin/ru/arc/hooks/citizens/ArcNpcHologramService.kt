@@ -17,7 +17,9 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.Location
+import org.bukkit.World
 import org.bukkit.entity.Display
+import org.bukkit.entity.Entity
 import org.bukkit.entity.TextDisplay
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -33,6 +35,15 @@ import ru.arc.util.Common
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
 import java.util.UUID
+
+/** Last observed live layers and cumulative lifecycle counts, without querying Bukkit. */
+internal data class NpcHologramDebugSnapshot(
+    val stacks: Int,
+    val activeLayers: Int,
+    val createdLayers: Long,
+    val invalidatedLayers: Long,
+    val rejectedSpawns: Long,
+)
 
 internal fun npcHologramSource(
     presentation: NpcPresentation,
@@ -82,13 +93,20 @@ internal class ArcNpcHologramService(
         val forceNameVisible: Boolean? = null,
     )
 
-    private data class Stack(
+    private class RejectedSpawn(val world: World, val chunkX: Int, val chunkZ: Int, val retryAt: Long)
+
+    private class Layer(val tag: String) {
+        var display: TextDisplay? = null
+        var rejected: RejectedSpawn? = null
+    }
+
+    private class Stack(
         val npcId: Int,
         val npcUuid: UUID,
         val state: NpcHologramState,
         var presentation: NpcPresentation,
-        var name: TextDisplay? = null,
-        var body: TextDisplay? = null,
+        val name: Layer = Layer(NAME_TAG),
+        val body: Layer = Layer(BODY_TAG),
         var nameComponent: Component? = null,
         var sourceBodyComponent: Component? = null,
         var bubbleBodyComponent: Component? = null,
@@ -106,6 +124,15 @@ internal class ArcNpcHologramService(
     private var reconcileTask: ScheduledTask? = null
     private var closed = false
     private var reconciliationReported = false
+    private var followSequence = 0L
+    private var activeLayers = 0
+    private var createdLayers = 0L
+    private var invalidatedLayers = 0L
+    private var rejectedSpawns = 0L
+
+    fun debugSnapshot() = NpcHologramDebugSnapshot(
+        stacks.size, activeLayers, createdLayers, invalidatedLayers, rejectedSpawns,
+    )
 
     fun start() {
         if (followTask != null || !config.enabled) return
@@ -265,6 +292,10 @@ internal class ArcNpcHologramService(
         if (!isPrimaryNpc(event.npc)) return
         tasks.runLater(1L) {
             importPresentations(listOf(event.npc))
+            stacks[event.npc.id]?.let {
+                resetRejectedLayer(it.name)
+                resetRejectedLayer(it.body)
+            }
             reconcile(event.npc)
         }
     }
@@ -425,6 +456,7 @@ internal class ArcNpcHologramService(
 
     private fun tickStacks() {
         if (closed || !config.enabled) return
+        followSequence++
         stacks.values.toList().forEach { stack ->
             val npc = CitizensAPI.getNPCRegistry().getById(stack.npcId)
             if (npc == null || npc.uniqueId != stack.npcUuid) {
@@ -451,54 +483,76 @@ internal class ArcNpcHologramService(
     }
 
     private fun updateDisplays(stack: Stack, npc: NPC, refreshText: Boolean = false) {
+        val name = stack.nameComponent
+        val body = stack.bubbleBodyComponent ?: stack.sourceBodyComponent
+        if (name == null && body == null) {
+            removeDisplays(stack)
+            return
+        }
         val entity = npc.entity
         if (!npc.isSpawned || entity == null || !entity.isValid) {
             removeDisplays(stack)
             return
         }
         val source = stack.state.source() ?: return
-        val nameLocation = entity.location.add(0.0, entity.height + config.nameOffset, 0.0)
-        val bodyLines = stack.state.visibleLines().size.coerceAtLeast(1)
-        val bodyOffset = npcHologramBodyOffset(config.bodyGap, source.lineHeight, bodyLines)
+        val nameY = entity.y + (entity.height + config.nameOffset)
+        val bodyY = if (name == null || body == null) nameY else
+            nameY + npcHologramBodyOffset(config.bodyGap, source.lineHeight, stack.state.visibleLines().size)
         val viewRange = npcHologramViewRange(source.viewRange, config.viewRange)
-        val body = stack.bubbleBodyComponent ?: stack.sourceBodyComponent
-        val bodyLocation = if (stack.nameComponent == null || body == null) nameLocation
-            else nameLocation.clone().add(0.0, bodyOffset, 0.0)
-        stack.name = updateLayer(stack.name, nameLocation, stack.nameComponent, NAME_TAG, 0, viewRange, refreshText)
-        stack.body = updateLayer(
-            stack.body,
-            bodyLocation,
-            body,
-            BODY_TAG,
-            config.backgroundAlpha,
-            viewRange,
-            refreshText,
-        )
+        updateLayer(stack.name, entity, nameY, name, 0, viewRange, refreshText)
+        updateLayer(stack.body, entity, bodyY, body, config.backgroundAlpha, viewRange, refreshText)
     }
 
     private fun updateLayer(
-        current: TextDisplay?,
-        location: Location,
+        layer: Layer,
+        entity: Entity,
+        targetY: Double,
         component: Component?,
-        tag: String,
         backgroundAlpha: Int,
         viewRange: Float,
         refreshText: Boolean,
-    ): TextDisplay? {
+    ) {
         if (component == null) {
-            current?.remove()
-            return null
+            removeLayer(layer)
+            return
         }
-        val display = current?.takeIf { it.isValid && it.world == location.world } ?: run {
-            current?.remove()
-            spawnDisplay(location, component, tag, backgroundAlpha, viewRange)
+        val current = layer.display
+        val rejected = layer.rejected
+        val valid = current != null && current.isValid
+        if (valid && current.world == entity.world) {
+            // A display can become valid after spawn. Check this even during a retry delay.
+            if (rejected != null) {
+                layer.rejected = null
+                activeLayers++
+            }
+            if (refreshText) {
+                current.text(component)
+                current.viewRange = viewRange
+            }
+            follow(current, entity, targetY)
+            return
         }
-        if (refreshText && display === current) {
-            display.text(component)
-            display.viewRange = viewRange
+
+        val location = entity.location.apply { y = targetY }
+        val repeated = !valid && !refreshText && rejected != null && rejected.world == location.world &&
+            rejected.chunkX == location.blockX shr 4 && rejected.chunkZ == location.blockZ shr 4
+        if (repeated && followSequence < rejected.retryAt) return
+        if (current != null && !valid && rejected == null) invalidatedLayers++
+        removeLayer(layer)
+        val display = spawnDisplay(location, component, layer.tag, backgroundAlpha, viewRange)
+        createdLayers++
+        layer.display = display
+        if (display.isValid) {
+            activeLayers++
+            follow(display, entity, targetY)
+        } else {
+            rejectedSpawns++
+            // Only consecutive immediate failures may skip one follow, at most four ticks between tries.
+            val delay = if (repeated && config.followIntervalTicks <= 2L) 2L else 0L
+            layer.rejected = RejectedSpawn(
+                requireNotNull(location.world), location.blockX shr 4, location.blockZ shr 4, followSequence + delay,
+            )
         }
-        follow(display, location)
-        return display
     }
 
     private fun spawnDisplay(
@@ -528,15 +582,15 @@ internal class ArcNpcHologramService(
             it.addScoreboardTag(tag)
         }
 
-    private fun follow(display: TextDisplay, destination: Location) {
-        // updateLayer already checked the world. The native coordinate getters avoid a Location per layer.
-        val dx = display.x - destination.x
-        val dy = display.y - destination.y
-        val dz = display.z - destination.z
+    private fun follow(display: TextDisplay, entity: Entity, targetY: Double) {
+        // Materialize a Location (including the NPC's yaw and pitch) only for an actual move.
+        val dx = display.x - entity.x
+        val dy = display.y - targetY
+        val dz = display.z - entity.z
         val distanceSquared = dx * dx + dy * dy + dz * dz
         if (distanceSquared <= 0.0001) return
         display.teleportDuration = if (distanceSquared > 64.0) 0 else config.teleportDurationTicks
-        display.teleport(destination)
+        display.teleport(entity.location.apply { y = targetY })
     }
 
     private fun hasUnsupportedRenderer(trait: HologramTrait): Boolean {
@@ -567,10 +621,20 @@ internal class ArcNpcHologramService(
     }
 
     private fun removeDisplays(stack: Stack) {
-        stack.name?.remove()
-        stack.body?.remove()
-        stack.name = null
-        stack.body = null
+        removeLayer(stack.name)
+        removeLayer(stack.body)
+    }
+
+    private fun resetRejectedLayer(layer: Layer) {
+        if (layer.rejected != null && layer.display?.isValid != true) removeLayer(layer)
+    }
+
+    private fun removeLayer(layer: Layer) {
+        val display = layer.display ?: return
+        if (layer.rejected == null) activeLayers--
+        layer.display = null
+        layer.rejected = null
+        display.remove()
     }
 
     private fun removeStackOnly(id: Int, forgetNameHides: Boolean = true) {

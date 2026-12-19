@@ -1,7 +1,10 @@
 package ru.arc.commands.arc.subcommands
 
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
+import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
+import ru.arc.commands.arc.isLocalConsole
 import ru.arc.integrations.contracts.contractsService
 import ru.arc.util.TextUtil
 
@@ -18,6 +21,10 @@ object ContractsSubCommand : SubCommand {
     override fun isAvailable(): Boolean = contractsService()?.isAvailable == true
 
     override fun execute(sender: CommandSender, args: Array<String>): Boolean {
+        if (!allowed(sender, args)) {
+            sender.sendMessage(CommandConfig.noPermission())
+            return true
+        }
         val service = contractsService()
         if (service == null) sender.sendMessage(TextUtil.mm("<red>Контракты сейчас недоступны."))
         else service.execute(sender, args)
@@ -25,5 +32,13 @@ object ContractsSubCommand : SubCommand {
     }
 
     override fun tabComplete(sender: CommandSender, args: Array<String>): List<String>? =
-        contractsService()?.complete(sender, args)
+        if (allowed(sender, args)) contractsService()?.complete(sender, args).orEmpty() else emptyList()
+
+    internal fun operatorAction(action: String?) = action.equals("debug", true) || action.equals("admin", true)
+
+    private fun allowed(sender: CommandSender, args: Array<String>): Boolean = when (args.firstOrNull()?.lowercase()) {
+        "debug" -> sender.isLocalConsole()
+        "admin" -> sender.isLocalConsole() || sender is Player && sender.isOnline && sender.hasPermission("arccontracts.admin")
+        else -> true
+    }
 }

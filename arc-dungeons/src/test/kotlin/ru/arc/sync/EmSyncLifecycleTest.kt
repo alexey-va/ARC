@@ -96,6 +96,7 @@ class EmSyncLifecycleTest : FreeSpec({
         Fixture().use { fixture ->
             val player = fixture.paper.addPlayer("ReceiptQuit")
             fixture.startReady(player)
+            fixture.sync.debugDetails() shouldBe listOf("loaded_profiles" to 1, "waiting_for_player_data" to 0, "saving_profiles" to 0)
             fixture.sync.markLootCredit(player.uniqueId, "credit-quit-1")
             val pendingSave = CompletableFuture<Any?>()
             fixture.lease.queuedSaves += pendingSave
@@ -108,6 +109,7 @@ class EmSyncLifecycleTest : FreeSpec({
                 .lostLootCreditReceipt shouldBe "credit-quit-1"
             fixture.sync.isReady(player.uniqueId) shouldBe false
             fixture.sync.lootCreditReceipt(player.uniqueId) shouldBe null
+            fixture.sync.debugDetails() shouldBe listOf("loaded_profiles" to 0, "waiting_for_player_data" to 0, "saving_profiles" to 1)
 
             pendingSave.complete(Unit)
             fixture.closeSync()

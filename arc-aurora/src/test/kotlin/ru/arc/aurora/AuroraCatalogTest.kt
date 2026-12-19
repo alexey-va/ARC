@@ -3,6 +3,7 @@ package ru.arc.aurora
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.mockk.mockk
 import io.mockk.every
 import io.mockk.verify
@@ -10,6 +11,8 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.command.CommandSender
+import org.bukkit.command.ConsoleCommandSender
+import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerChangedWorldEvent
@@ -22,36 +25,71 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import ru.arc.text.LocaleCatalog
 import ru.arc.text.LocalizedMiniMessage
+import java.net.InetSocketAddress
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class AuroraCatalogTest : FreeSpec({
-    "debug is a read-only admin and console snapshot on both command labels" {
-        withCatalog { fixture ->
-            val console = fixture.paper.server.consoleSender
+    "admin overview and local-only debug use both labels without advancing the engine" {
+        withCatalog(realMessages = true) { fixture ->
+            val server = fixture.paper.server
+            val console = server.consoleSender
+            val rcon = object : ConsoleCommandSender by console, RemoteConsoleCommandSender {
+                override fun getAddress() = InetSocketAddress(0)
+            }
+            val other = object : CommandSender by console {}
             val guest = fixture.target
             guest.gameMode = org.bukkit.GameMode.CREATIVE
+            guest.setLocale(Locale.forLanguageTag("ru"))
+            fixture.admin.setLocale(Locale.forLanguageTag("ru"))
             val initial = checkNotNull(fixture.plugin.engine).debugSnapshot()
-            val expected = "debug:0:0:0:0:true"
+            val plain = PlainTextComponentSerializer.plainText()
+            fun consoleText() = generateSequence { console.nextComponentMessage() }.joinToString("\n", transform = plain::serialize)
+            consoleText()
             for (label in listOf("arcaurora", "aaurora")) {
-                val command = checkNotNull(fixture.paper.server.commandMap.getCommand(label))
-                command.tabComplete(guest, label, arrayOf("deb")) shouldBe emptyList()
-                command.tabComplete(guest, label, arrayOf("debug", "")) shouldBe emptyList()
-                command.tabComplete(console, label, arrayOf("deb")) shouldBe listOf("debug")
-                command.tabComplete(fixture.admin, label, arrayOf("deb")) shouldBe listOf("debug")
-                for (tail in listOf("debug", "debug help")) {
-                    fixture.paper.server.dispatchCommand(guest, "$label $tail") shouldBe true
-                    guest.message() shouldBe "no-permission"
+                val command = checkNotNull(server.commandMap.getCommand(label))
+                for (sender in listOf(guest, fixture.admin, rcon, other)) {
+                    command.tabComplete(sender, label, arrayOf("deB")) shouldBe emptyList()
+                    command.tabComplete(sender, label, arrayOf("debug", "")) shouldBe emptyList()
+                    command.execute(sender, label, arrayOf("dEbUg")) shouldBe true
+                    command.execute(sender, label, arrayOf("debug", "help")) shouldBe true
+                    if (sender !== fixture.admin) {
+                        command.tabComplete(sender, label, arrayOf("adm")) shouldBe emptyList()
+                        command.execute(sender, label, arrayOf("admin")) shouldBe true
+                    }
                 }
-                fixture.paper.server.dispatchCommand(fixture.admin, "$label debug") shouldBe true
-                fixture.admin.message() shouldBe expected
-                fixture.paper.server.dispatchCommand(console, "$label debug") shouldBe true
-                val reply = generateSequence { console.nextComponentMessage() }.last()
-                PlainTextComponentSerializer.plainText().serialize(reply) shouldBe expected
+                repeat(3) { guest.message() shouldBe "Атмосфера · Нет доступа к этой команде." }
+                repeat(2) { fixture.admin.message() shouldBe "Атмосфера · Нет доступа к этой команде." }
+                consoleText().contains("version=") shouldBe false
+                command.tabComplete(fixture.admin, label, arrayOf("adm")) shouldBe listOf("admin")
+                command.tabComplete(console, label, arrayOf("deb")) shouldBe listOf("debug")
+                server.dispatchCommand(fixture.admin, "$label ADMIn") shouldBe true
+                val summary = fixture.admin.message()
+                summary shouldBe "Атмосфера · Эффекты работают.\n  Игроков ${initial.getValue("viewers")} · Событий 0 · Предпросмотров 0"
+                val hints = fixture.admin.message()
+                hints shouldBe "/arcaurora catalog — список наборов\n  /arcaurora reload — обновить настройки"
+                server.dispatchCommand(console, "$label admin") shouldBe true
+                consoleText() shouldBe "$summary\n$hints"
+                server.dispatchCommand(console, "$label debug") shouldBe true
+                val snapshot = consoleText()
+                snapshot shouldContain "ARCAURORA_DEBUG version=${fixture.plugin.pluginMeta.version} ready=true stage=running"
+                snapshot shouldContain "packet_events=true budget=true events=0 previews=0"
+                snapshot shouldContain "presets=2 night_sky=false"
+                snapshot shouldContain "native_budget_micros="
+                snapshot shouldContain "showcases=0 planning=false batch_ready=false"
+                snapshot shouldContain "full=0 reduced=0 hidden=0 ping=0 submitted=0"
+                server.dispatchCommand(console, "$label debug more") shouldBe true
+                consoleText() shouldBe "/arcaurora debug"
             }
-            fixture.command(fixture.admin, "debug more")
-            fixture.admin.message() shouldBe "usage"
+            val budget = checkNotNull(server.servicesManager.load(ArcVisualPacketBudget::class.java))
+            server.servicesManager.unregister(ArcVisualPacketBudget::class.java, budget)
+            fixture.command(console, "debug")
+            consoleText() shouldContain "ready=false stage=budget_unavailable packet_events=true budget=false"
+            server.servicesManager.register(ArcVisualPacketBudget::class.java, budget,
+                checkNotNull(server.pluginManager.getPlugin("ArcCore")), ServicePriority.Normal)
+            fixture.command(console, "debug")
+            consoleText() shouldContain "ready=true stage=running"
             checkNotNull(fixture.plugin.engine).debugSnapshot() shouldBe initial
         }
     }
@@ -395,13 +433,13 @@ class AuroraCatalogTest : FreeSpec({
     }
 })
 
-private fun withCatalog(block: (CatalogFixture) -> Unit) {
+private fun withCatalog(realMessages: Boolean = false, block: (CatalogFixture) -> Unit) {
     failOnUnsupportedMockBukkitOperation {
-        MockBukkitTestRuntime.open().use { paper -> block(CatalogFixture(paper)) }
+        MockBukkitTestRuntime.open().use { paper -> block(CatalogFixture(paper, realMessages)) }
     }
 }
 
-private class CatalogFixture(val paper: MockBukkitTestRuntime) {
+private class CatalogFixture(val paper: MockBukkitTestRuntime, realMessages: Boolean) {
     val plugin: ArcAuroraPlugin
     val admin: PlayerMock
     val target: PlayerMock
@@ -430,7 +468,6 @@ private class CatalogFixture(val paper: MockBukkitTestRuntime) {
         command(paper.server.consoleSender, "reload")
         plugin.engine!!.settings.eventPresets.keys shouldBe setOf("treasure-hunt", "test-gallery")
         val templates = mapOf(
-            "debug" to "debug:<ticks>:<full>:<reduced>:<hidden>:<budget>",
             "catalog-presets" to "catalog-presets:<presets>",
             "catalog-profiles" to "catalog-profiles:<preset>:<profiles>",
             "preset-not-found" to "preset-not-found:<preset>",
@@ -442,7 +479,7 @@ private class CatalogFixture(val paper: MockBukkitTestRuntime) {
             override fun scalar(path: String): String? = if (path == "prefix") "" else templates[path] ?: path
             override fun lines(path: String): List<String>? = null
         }
-        ArcAuroraPlugin::class.java.getDeclaredField("messages").apply { isAccessible = true }.set(plugin,
+        if (!realMessages) ArcAuroraPlugin::class.java.getDeclaredField("messages").apply { isAccessible = true }.set(plugin,
             LocalizedMiniMessage(mapOf("ru" to catalog, "en" to catalog), { "en" }))
         admin = paper.addPlayer("CatalogAdmin").apply { isOp = true }
         target = paper.addPlayer("CatalogTarget")

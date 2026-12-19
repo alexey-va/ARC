@@ -4,13 +4,12 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
-import org.bukkit.command.ConsoleCommandSender
-import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.Location
 import org.bukkit.entity.Player
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.checkPermission
+import ru.arc.commands.arc.isLocalConsole
 import ru.arc.commands.arc.tabComplete
 import ru.arc.worldcontent.CleanupConfirmationRegistry
 import ru.arc.worldcontent.CleanupConfirmationResult
@@ -109,14 +108,11 @@ object FurnitureSubCommand : SubCommand {
     internal fun isPublicAction(args: Array<String>): Boolean =
         args.size == 1 && args[0].lowercase() in setOf("guide", "gallery", "recipes")
 
-    internal fun isLocalConsoleSender(sender: CommandSender): Boolean =
-        sender is ConsoleCommandSender && sender !is RemoteConsoleCommandSender
-
     private fun executeConsole(
         sender: CommandSender,
         args: Array<String>,
     ): Boolean {
-        if (!isLocalConsoleSender(sender)) {
+        if (!sender.isLocalConsole()) {
             sender.sendMessage(Component.text("cleanup-at доступна только локальной серверной консоли.", NamedTextColor.RED))
             return true
         }
@@ -327,7 +323,7 @@ object FurnitureSubCommand : SubCommand {
                 if (sender is Player) {
                     if (canShowWorkbench(sender)) add("bench")
                     add("cleanup")
-                } else if (isLocalConsoleSender(sender)) add("cleanup-at")
+                } else if (sender.isLocalConsole()) add("cleanup-at")
             }
         }
         if (args.size > 1 && args[0].lowercase() !in actions) return emptyList()

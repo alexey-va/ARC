@@ -24,6 +24,7 @@ import ru.arc.onboarding.OnboardingModule
 import ru.arc.paper.inspection.PaperArcInspectionService
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.util.Logging.error
+import java.util.UUID
 
 internal class ItemInfoRuntime(
     settings: ItemInfoSettings,
@@ -37,13 +38,7 @@ internal class ItemInfoRuntime(
     private val failedViewers = mutableSetOf<java.util.UUID>()
     private val preferencesReader = if (Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) LuckPermsHook() else null
     private val resolver = BukkitItemInfoTargetResolver(settings.targetDistance, galleryRuntime = galleryRuntime)
-    private val readPreferences: (Player) -> ItemInfoPreferences = { player ->
-        ItemInfoPreferences.fromStored { key -> preferencesReader?.getCachedMeta(player.uniqueId, key) }
-    }
-    private val readChestPreferences: (Player) -> ChestPreviewSettings = { player ->
-        ChestPreviewPreferences.fromStored { key -> preferencesReader?.getCachedMeta(player.uniqueId, key) }
-            .applyTo(settings.chestPreview)
-    }
+    private val preferences = InspectionPreferences(settings.chestPreview) { preferencesReader?.cachedMetaLookup(it) }
     private val suppressedViewer: (Player) -> Boolean = { player ->
         player.isDead || player.gameMode == GameMode.SPECTATOR || ru.arc.landsui.LandsUiModule.hasClaimMenu(player) ||
             OnboardingModule.claimGuide?.hasHologram(player) == true
@@ -51,11 +46,11 @@ internal class ItemInfoRuntime(
     private val itemInfoProvider = ItemInfoInspectionProvider(
         settings = settings,
         resolveTarget = resolver::resolve,
-        preferences = readPreferences,
+        preferences = preferences::item,
         galleryPurchasePrice = galleryPurchasePrice,
     )
     private val providerRegistration = inspection.register(ARC.instance, "item-info", 0, itemInfoProvider)
-    private val chestPreview = ChestPreviewProvider(settings.chestPreview, chestPreviewResolver, readChestPreferences)
+    private val chestPreview = ChestPreviewProvider(settings.chestPreview, chestPreviewResolver, preferences::chest)
     private val chestIcons = ChestPreviewIcons(PaperPacketDisplays(ARC.instance, "chest-preview"), settings.chestPreview)
     private val chestPreviewRegistration = inspection.register(
         ARC.instance,
@@ -64,14 +59,15 @@ internal class ItemInfoRuntime(
         chestPreview,
     )
     private val controller = ItemInfoController(
-        preferences = readPreferences,
+        preferences = preferences::item,
         inspection = inspection,
         suppressed = suppressedViewer,
         chestPreview = chestPreview,
         chestIcons = chestIcons,
-        chestSettings = readChestPreferences,
+        chestSettings = preferences::chest,
         clearPreparation = itemInfoProvider::clear,
     )
+    private val updateViewer = controller::update
     private var tick = 0L
 
     fun start() {
@@ -82,7 +78,7 @@ internal class ItemInfoRuntime(
                 furnitureHitboxHint?.update(player, refreshTarget = tick == 1L || tick % 2L == 0L)
                 if (player.uniqueId in failedViewers) return@forEach
                 try {
-                    if (shouldUpdateItemInfo(tick, player)) controller.update(player)
+                    if (shouldUpdateItemInfo(tick, player)) preferences.during(player, updateViewer)
                     controller.follow(player)
                 } catch (failure: Exception) {
                     controller.reset(player)
@@ -122,7 +118,7 @@ internal class ItemInfoRuntime(
 
     private fun refreshSoon(player: Player) {
         tasks.runLater(1L) {
-            if (player.isOnline && player.uniqueId !in failedViewers) controller.update(player)
+            if (player.isOnline && player.uniqueId !in failedViewers) preferences.during(player, updateViewer)
         }
     }
 
@@ -136,6 +132,43 @@ internal class ItemInfoRuntime(
         providerRegistration.close()
         failedViewers.clear()
     }
+}
+
+/** The controller and both providers share one synchronous arbitration. Never retain player data across it. */
+internal class InspectionPreferences(
+    private val defaults: ChestPreviewSettings,
+    private val metadata: (UUID) -> ((String) -> String?)?,
+) {
+    private class Selection(val item: ItemInfoPreferences, val chest: ChestPreviewSettings)
+    private val fallback = Selection(ItemInfoPreferences.DEFAULT, defaults)
+    private var viewer: UUID? = null
+    private var selected: Selection? = null
+
+    fun during(player: Player, update: (Player) -> Unit) {
+        val previousViewer = viewer
+        val previousSelection = selected
+        viewer = player.uniqueId
+        selected = null
+        try {
+            update(player)
+        } finally {
+            selected = previousSelection
+            viewer = previousViewer
+        }
+    }
+
+    private fun read(player: Player): Selection {
+        val id = player.uniqueId
+        if (id == viewer) selected?.let { return it }
+        val result = metadata(id)?.let {
+            Selection(ItemInfoPreferences.fromStored(it), ChestPreviewPreferences.settingsFor(defaults, it))
+        } ?: fallback
+        if (id == viewer) selected = result
+        return result
+    }
+
+    fun item(player: Player): ItemInfoPreferences = read(player).item
+    fun chest(player: Player): ChestPreviewSettings = read(player).chest
 }
 
 internal fun shouldUpdateItemInfo(tick: Long, player: Player): Boolean {

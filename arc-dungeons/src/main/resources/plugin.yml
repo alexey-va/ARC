@@ -25,3 +25,7 @@ commands:
     description: Open the lost loot mailbox
     usage: /loot
     aliases: [добыча]
+permissions:
+  arc.dungeon.admin:
+    description: Проверять доступность данжей и хранилища добычи
+    default: op

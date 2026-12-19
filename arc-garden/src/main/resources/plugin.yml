@@ -10,3 +10,7 @@ commands:
     description: Открыть Садовую книгу
     aliases: [сад, огород]
     usage: /garden
+permissions:
+  arcgarden.admin:
+    description: Проверять доступность Садовой книги и селекции
+    default: op

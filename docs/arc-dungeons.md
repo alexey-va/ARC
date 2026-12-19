@@ -2,7 +2,11 @@
 
 ArcDungeons is the separate plugin for dungeon gameplay, native EliteMobs
 integration, staff spells and lost loot. EliteMobs remains an optional external
-plugin. The Gradle subproject produces `ArcDungeons-0.1.81.jar`. ARC is the host.
+plugin. The Gradle subproject produces `ArcDungeons-0.1.82.jar`. ARC is the host.
+
+`/dungeon admin` reports dungeon and lost-loot readiness to players with
+`arc.dungeon.admin` and the local console. `/dungeon debug` is local-console
+only and includes module, transfer and synchronization state.
 Both packages embed NBT-API 2.16.2 for item data on 1.21.11 and 26.3.
 
 ## Ownership

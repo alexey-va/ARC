@@ -97,6 +97,12 @@ class EmSync private constructor(
     @Volatile private var closing = false
     private var saveRegistration: AutoCloseable? = null
 
+    /** Counts only. Never load a native profile or wait for a Redis write on the command path. */
+    internal fun debugDetails() = listOf(
+        "loaded_profiles" to loaded.size, "waiting_for_player_data" to joinTasks.size,
+        "saving_profiles" to synchronized(saveMonitor) { saveTails.size },
+    )
+
     /** Register this listener and begin loading players already online. Call once from plugin onEnable. */
     fun start() {
         requirePrimaryThread()

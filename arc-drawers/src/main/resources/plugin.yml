@@ -10,5 +10,5 @@ commands:
     usage: /arcdrawers [help]
 permissions:
   arcdrawers.admin:
-    description: Выдавать ящики и просматривать диагностику
+    description: Выдавать ящики и проверять доступность хранения
     default: op

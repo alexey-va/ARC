@@ -7,6 +7,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
 import io.mockk.mockk
+import ru.arc.commands.arc.isLocalConsole
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
 import java.time.Instant
 import java.util.UUID
@@ -74,8 +75,8 @@ class FurnitureCleanupSafetyTest :
             it("accepts only local console and routes cleanup-at syntax") {
                 FurnitureSubCommand.allowsConsole(arrayOf("cleanup-at", "spawn", "0", "70", "0", "4")) shouldBe true
                 FurnitureSubCommand.allowsConsole(arrayOf("cleanup", "4")) shouldBe false
-                FurnitureSubCommand.isLocalConsoleSender(mockk<ConsoleCommandSender>()) shouldBe true
-                FurnitureSubCommand.isLocalConsoleSender(mockk<RemoteConsoleCommandSender>()) shouldBe false
+                mockk<ConsoleCommandSender>().isLocalConsole() shouldBe true
+                mockk<RemoteConsoleCommandSender>().isLocalConsole() shouldBe false
             }
         }
 

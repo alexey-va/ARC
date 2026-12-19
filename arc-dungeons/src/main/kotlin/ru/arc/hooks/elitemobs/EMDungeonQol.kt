@@ -91,6 +91,7 @@ internal class EMDungeonQol(
     private val lastHint = mutableMapOf<UUID, Long>()
     private val lastSave = mutableMapOf<UUID, Long>()
     private val pending = mutableMapOf<UUID, UUID>()
+    internal val pendingPortals get() = pending.size
     internal val supplies by lazy { DungeonSupplyShop(
         offers = { DEFAULT_SUPPLY_OFFERS.filter { config.bool("dungeon-qol.shop.stock.${it.id}.enabled", true) }.map {
             it.copy(amount = config.integer("dungeon-qol.shop.stock.${it.id}.amount", it.amount),

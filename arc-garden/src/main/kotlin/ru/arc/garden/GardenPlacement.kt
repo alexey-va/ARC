@@ -21,7 +21,8 @@ import java.io.File
  * Check the same live entity marker while the cancellable plant event still owns the original seed.
  */
 internal class GardenPlacement(private val itemsAdder: Plugin) : Listener {
-    @Volatile private var limit = readLimit()
+    @Volatile var limit = readLimit()
+        private set
 
     private fun readLimit(): Int = YamlConfiguration().apply {
         load(File(itemsAdder.dataFolder, "config.yml"))

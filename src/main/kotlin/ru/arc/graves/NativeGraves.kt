@@ -82,6 +82,9 @@ internal class NativeGraves(
     private val usesSync = plugin.server.pluginManager.isPluginEnabled("HuskSync")
     private val inventoryScope = if (persistence.sharedInventory) "network" else "local:$server"
 
+    fun diagnostics(): String = "graves ready=$ready failed=$failed records=${records.size} reads=${changesDuringReads.size} " +
+        (repository?.refreshDiagnostics() ?: "storage=unavailable")
+
     fun start() {
         Bukkit.getPluginManager().registerEvents(this, plugin)
         opened.thenCombine(restoration) { value, _ -> value }.whenCompleteSync(tasks) { value, failure ->

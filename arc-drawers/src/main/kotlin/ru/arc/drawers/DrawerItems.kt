@@ -242,6 +242,10 @@ internal object DrawerText {
             На диске 16 ячеек по 64 стопки. Вещи остаются на диске.
             Все рецепты есть в книге рецептов. Ищите «Шкафы» в /mm.</gray>
         """.trimIndent(),
+        "denied" to "<#e58a88>Нет доступа к этой команде.",
+        "admin.ready" to "<#9de2d2>Хранение доступно<gray> · Открыто терминалов <white><count>",
+        "admin.unavailable" to "<#e5ba73>Хранение недоступно<gray> · Открыто терминалов <white><count>",
+        "admin.give" to "<#92bed8>/arcdrawers give Ник drawer_1<gray> — выдать бочку",
         "gave" to "<gray>Выдано: <item> ×<count>",
     )
     private val catalog = object : LocaleCatalog {

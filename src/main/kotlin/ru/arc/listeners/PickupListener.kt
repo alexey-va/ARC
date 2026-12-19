@@ -14,6 +14,8 @@ import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import io.papermc.paper.event.player.PlayerInventorySlotChangeEvent
 import ru.arc.enchanting.EquipmentEnchantmentPresentation
+import java.util.BitSet
+import java.util.UUID
 
 class PickupListener : Listener {
 
@@ -48,41 +50,66 @@ class PickupListener : Listener {
     fun onJoin(event: PlayerJoinEvent) = refreshLater(event.player)
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun onSlotChange(event: PlayerInventorySlotChangeEvent) = refreshLater(event.player)
+    fun onSlotChange(event: PlayerInventorySlotChangeEvent) = refreshLater(event.player, event.slot)
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onHeldItemChange(event: PlayerItemHeldEvent) = refreshLater(event.player)
 
-    private val pending = mutableSetOf<java.util.UUID>()
+    // An empty selection means a full lifecycle refresh. It wins over individual slot events.
+    private val pending = mutableMapOf<UUID, BitSet>()
+    private var fullPasses = 0L
+    private var partialPasses = 0L
+    private var slotsChecked = 0L
 
-    private fun refreshLater(player: Player) {
-        if (!pending.add(player.uniqueId)) return
+    internal fun diagnostics() =
+        "inventoryRefresh pending=${pending.size} full=$fullPasses partial=$partialPasses slotsChecked=$slotsChecked"
+
+    private fun refreshLater(player: Player, slot: Int? = null) {
+        val id = player.uniqueId
+        val existing = pending[id]
+        val valid = slot != null && slot in 0 until player.inventory.size
+        if (existing != null) {
+            if (!valid) existing.clear()
+            else if (!existing.isEmpty) existing.set(slot)
+            return
+        }
+        pending[id] = BitSet().apply { if (valid) set(slot) }
         Bukkit.getScheduler().runTask(ARC.instance, Runnable {
-            pending.remove(player.uniqueId)
-            if (!player.isOnline) return@Runnable
-            val hasAdvancedEnchantments = Bukkit.getPluginManager().isPluginEnabled("AdvancedEnchantments")
-            val hasItemsAdder = Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")
-            // One coalesced, main-thread pass over this player's fixed inventory; no container/world scans.
-            for (slot in 0 until player.inventory.size) {
-                val original = player.inventory.getItem(slot) ?: continue
-                LegacyTreasureItems.replacement(original)?.let { replacement ->
-                    player.inventory.setItem(slot, replacement)
-                }
-                if (hasItemsAdder) {
-                    LegacyItemsAdderAttributes.replacement(original)?.let { replacement ->
-                        player.inventory.setItem(slot, replacement)
-                    }
-                }
-                if (hasAdvancedEnchantments && ru.arc.dungeons.api.ArcBookIdentity.isAdvancedEnchantmentsBook(original)) {
-                    val updated = ru.arc.enchanting.presentAdvancedBook(original, player)
-                    if (!updated.isSimilar(original)) player.inventory.setItem(slot, updated)
-                    continue
-                }
-                val current = player.inventory.getItem(slot) ?: continue
-                val updated = if (hasAdvancedEnchantments) ru.arc.enchanting.presentAdvancedConsumable(current) else null
-                val presented = updated ?: EquipmentEnchantmentPresentation.ordinary(current)
-                if (!presented.isSimilar(current)) player.inventory.setItem(slot, presented)
-            }
+            val changed = pending.remove(id) ?: return@Runnable
+            // A quit and reconnect can share one tick. Resolve the current session, not a stale player.
+            val online = Bukkit.getPlayer(id)?.takeIf { it.isOnline } ?: return@Runnable
+            refresh(online, changed)
         })
+    }
+
+    private fun refresh(player: Player, changed: BitSet) {
+        val inventory = player.inventory
+        val full = changed.isEmpty || changed.length() > inventory.size
+        if (full) fullPasses++ else partialPasses++
+        val hasAdvancedEnchantments = Bukkit.getPluginManager().isPluginEnabled("AdvancedEnchantments")
+        val hasItemsAdder = Bukkit.getPluginManager().isPluginEnabled("ItemsAdder")
+        // Paper already converts the raw menu slot. Read the final item on the next tick.
+        for (slot in 0 until inventory.size) {
+            if (!full && !changed[slot]) continue
+            slotsChecked++
+            val original = inventory.getItem(slot) ?: continue
+            LegacyTreasureItems.replacement(original)?.let { replacement ->
+                inventory.setItem(slot, replacement)
+            }
+            if (hasItemsAdder) {
+                LegacyItemsAdderAttributes.replacement(original)?.let { replacement ->
+                    inventory.setItem(slot, replacement)
+                }
+            }
+            if (hasAdvancedEnchantments && ru.arc.dungeons.api.ArcBookIdentity.isAdvancedEnchantmentsBook(original)) {
+                val updated = ru.arc.enchanting.presentAdvancedBook(original, player)
+                if (!updated.isSimilar(original)) inventory.setItem(slot, updated)
+                continue
+            }
+            val current = inventory.getItem(slot) ?: continue
+            val updated = if (hasAdvancedEnchantments) ru.arc.enchanting.presentAdvancedConsumable(current) else null
+            val presented = updated ?: EquipmentEnchantmentPresentation.ordinary(current)
+            if (presented !== current && !presented.isSimilar(current)) inventory.setItem(slot, presented)
+        }
     }
 }

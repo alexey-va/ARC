@@ -9,6 +9,9 @@
 - **GuiDsl** — [`src/main/kotlin/ru/arc/gui/GUI.md`](src/main/kotlin/ru/arc/gui/GUI.md)
 - **ItemsAdder catalog** — [`src/main/kotlin/ru/arc/itemcatalog/README.md`](src/main/kotlin/ru/arc/itemcatalog/README.md)
 - **Commands** — [`src/main/kotlin/ru/arc/commands/arc/COMMANDS.md`](src/main/kotlin/ru/arc/commands/arc/COMMANDS.md)
+- Keep `admin` useful for the online administrator and local console. Restrict
+  `debug` to the local console before resolving services. Apply the same gate
+  to aliases, completion and help. Follow the [shared command contract](../ruscrafting-ops/.agents/skills/develop-minecraft-plugins/references/implementation.md#admin-and-console-debug).
 - **Staff help** — when changing a staff command, its syntax, permissions or worlds,
   update `src/main/kotlin/ru/arc/helpcenter/HelpCenterStaffGuide.kt` and check its role
   and search paths in `HelpCenterScreensTest`. Keep the instructions read-only.
@@ -79,6 +82,7 @@ cd ~/RusCrafting/ruscrafting-ops && ./scripts/mc arc classic classic_survival
 
 ## Dependencies
 
-The public `ru.ruscrafting.arc:*:2.7.79` release is the default dependency path.
+Use the public `ru.ruscrafting.arc` version pinned in `build.gradle.kts`.
+Keep its integration-test classpath on the same release as `arcCoreVersion`.
 Use `-ParcCoreDir=/absolute/path/to/arc-core` only when a task intentionally
 tests coordinated local core changes through explicit composite substitution.

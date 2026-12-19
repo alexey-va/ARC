@@ -19,7 +19,7 @@ class LegacySubCommandExecutor(
         label: String,
         args: Array<String>,
     ): Boolean {
-        if (!sender.checkPermission(subCommand.permission)) {
+        if (!sender.hasSubcommandAccess(subCommand)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true
         }
@@ -38,7 +38,7 @@ class LegacySubCommandExecutor(
         label: String,
         args: Array<String>,
     ): List<String> {
-        if (!subCommand.isAvailable() || !sender.checkPermission(subCommand.permission) ||
+        if (!subCommand.isAvailable() || !sender.hasSubcommandAccess(subCommand) ||
             (subCommand.playerOnly && sender.player == null) || args.isEmpty()
         ) {
             return emptyList()

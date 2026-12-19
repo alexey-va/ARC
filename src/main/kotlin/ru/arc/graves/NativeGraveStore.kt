@@ -44,6 +44,7 @@ internal interface NativeGraveRepository : AutoCloseable {
         loadActive(now).thenApply { rows -> rows.firstOrNull { it.id == id } }
     /** Local or requested-owner graves: live ACTIVE plus durable unfinished/import/review records. */
     fun loadCurrent(server: String, owners: Set<UUID>, now: Long): CompletableFuture<List<NativeGraveRecord>>
+    fun refreshDiagnostics(): String = "refresh=none"
     fun loadWatermarks(owners: Set<UUID>): CompletableFuture<Map<UUID, NativeGraveWatermark>>
     /** Positive globally ordered receipt number; exact retries retain it, another owner is exceptional. Gaps are allowed. */
     fun reserveSequence(operationId: UUID, ownerId: UUID): CompletableFuture<Long>
@@ -62,9 +63,11 @@ internal class MySqlNativeGraveRepository private constructor(
     private val lifecycle = Any()
     private var closing = false
     private var inFlight = 0
+    private val refresh = NativeGraveRefresh()
     private val drained = CompletableFuture<Unit>()
     private val cleanup = BoundedAsyncExecutor("ARC-native-graves-close", 1, 1)
     private val closed = drained.thenCompose {
+        refresh.clear()
         cleanup.closeAsync {
             runtime.executor.closeAsync().join()
             runtime.close()
@@ -111,17 +114,18 @@ internal class MySqlNativeGraveRepository private constructor(
 
     override fun loadCurrent(server: String, owners: Set<UUID>, now: Long): CompletableFuture<List<NativeGraveRecord>> = admit {
         val requested = owners.toSet()
+        val read = refresh.begin()
         migration.thenCompose {
             runtime.executor.read { connection ->
                 require(BackendServerId.parseOrNull(server) != null) { "Grave query server is invalid" }
                 require(now >= 0) { "Grave query time is invalid" }
                 buildList {
-                    addAll(queryRecords(connection, "server = ? AND $CURRENT") {
+                    addAll(queryRecords(connection, "server = ? AND $CURRENT", read) {
                         it.setString(1, server)
                         it.setLong(2, now)
                     })
                     requested.chunked(OWNER_QUERY_BATCH).forEach { batch ->
-                        addAll(queryRecords(connection, "owner_id IN (${placeholders(batch.size)}) AND server <> ? AND $CURRENT") { statement ->
+                        addAll(queryRecords(connection, "owner_id IN (${placeholders(batch.size)}) AND server <> ? AND $CURRENT", read) { statement ->
                             batch.forEachIndexed { index, owner -> statement.setString(index + 1, owner.toString()) }
                             statement.setString(batch.size + 1, server)
                             statement.setLong(batch.size + 2, now)
@@ -129,8 +133,10 @@ internal class MySqlNativeGraveRepository private constructor(
                     }
                 }
             }
-        }
+        }.whenComplete { _, failure -> read.finish(failure == null) }
     }
+
+    override fun refreshDiagnostics(): String = refresh.diagnostics()
 
     override fun loadWatermarks(owners: Set<UUID>): CompletableFuture<Map<UUID, NativeGraveWatermark>> = admit {
         val requested = owners.toSet()
@@ -230,10 +236,15 @@ internal class MySqlNativeGraveRepository private constructor(
         }
     }
 
-    private fun queryRecords(connection: Connection, where: String, bind: (PreparedStatement) -> Unit): List<NativeGraveRecord> =
+    private fun queryRecords(
+        connection: Connection,
+        where: String,
+        read: NativeGraveRefresh.Read? = null,
+        bind: (PreparedStatement) -> Unit,
+    ): List<NativeGraveRecord> =
         connection.prepareStatement("SELECT $COLUMNS, appearance_payload FROM $READ_FROM WHERE $where ORDER BY id").use { statement ->
             bind(statement)
-            statement.executeQuery().use { rows -> buildList { while (rows.next()) add(decodeRow(rows).record) } }
+            statement.executeQuery().use { rows -> buildList { while (rows.next()) add(read?.decode(rows) ?: decodeRow(rows).record) } }
         }
 
     private fun advanceWatermark(connection: Connection, watermark: NativeGraveWatermark) {
@@ -295,29 +306,8 @@ internal class MySqlNativeGraveRepository private constructor(
     }
 
     private data class Encoded(val bytes: ByteArray, val hash: String)
-    private data class Stored(val record: NativeGraveRecord, val bytes: ByteArray, val hash: String)
 
     private fun encode(record: NativeGraveRecord): Encoded = NativeGravePayload.encode(record).let { Encoded(it, it.sha256()) }
-
-    private fun decodeRow(rows: ResultSet): Stored {
-        val id = rows.getString("id")
-        try {
-            check(rows.getInt("payload_version") == NativeGravePayload.VERSION) { "Unsupported grave payload version" }
-            val bytes = requireNotNull(rows.getBytes("payload")) { "Grave payload is missing" }
-            check(bytes.size <= NativeGravePayload.MAX_BYTES) { "Grave payload is too large" }
-            val hash = rows.getString("payload_hash")
-            check(hash == bytes.sha256()) { "Grave payload checksum differs" }
-            val record = NativeGravePayload.decode(bytes)
-            check(record.id.toString() == id && record.ownerId.toString() == rows.getString("owner_id") &&
-                record.server == rows.getString("server") && record.phase.name == rows.getString("phase") &&
-                record.revision == rows.getLong("revision") && record.expiresAt == rows.getLong("expires_at") &&
-                record.pendingOwnerId() == rows.getString("pending_owner")
-            ) { "Grave indexed fields differ from payload" }
-            return Stored(record.copy(appearance = GraveAppearancePayload.decodeOrNull(rows.getString("appearance_payload"))), bytes, hash)
-        } catch (failure: Exception) {
-            throw IllegalStateException("Native grave row is corrupt id=$id", failure)
-        }
-    }
 
     private fun bindRecord(statement: PreparedStatement, record: NativeGraveRecord, payload: Encoded) {
         statement.setString(1, record.id.toString())
@@ -412,6 +402,84 @@ internal class MySqlNativeGraveRepository private constructor(
                 throw failure
             }
         }
+    }
+}
+
+/**
+ * Repository-local hint for loadCurrent only. The 16 MiB budget counts retained payload
+ * bytes, not total heap; the row limit also bounds references to immutable decoded records.
+ * A forced read can overlap an older one. Only the newest request may publish, once all
+ * owner batches succeed. Never hold a lock while reading SQL or validating a payload.
+ */
+internal class NativeGraveRefresh(
+    private val maxPayloadBytes: Int = 16 * 1024 * 1024,
+    private val maxRows: Int = 1024,
+) {
+    @Volatile private var last: Read? = null
+    @Volatile private var latest: Read? = null
+
+    @Synchronized fun begin(): Read = Read().also { latest = it }
+    @Synchronized fun clear() { latest = null; last = null }
+    fun diagnostics(): String = last?.diagnostics() ?: "refresh=none"
+
+    inner class Read {
+        private val entries = HashMap<String, Stored>()
+        private var cachedBytes = 0
+        private var reused = 0
+        private var decoded = 0
+
+        fun decode(rows: ResultSet): NativeGraveRecord {
+            val id = rows.getString("id")
+            val previous = last?.entries?.get(id)
+            val stored = decodeRow(rows, id, previous)
+            if (latest === this) {
+                if (stored === previous) reused++ else decoded++
+                if (entries.size < maxRows && stored.bytes.size <= maxPayloadBytes - cachedBytes && id !in entries) {
+                    // Own the exact bytes independently of JDBC buffers. A hit already owns its copy.
+                    entries[id] = if (stored === previous) stored else stored.copy(bytes = stored.bytes.copyOf())
+                    cachedBytes += stored.bytes.size
+                }
+            }
+            return stored.record
+        }
+
+        fun finish(success: Boolean) = synchronized(this@NativeGraveRefresh) {
+            if (latest === this) {
+                last = if (success) this else null
+                latest = null
+            }
+        }
+
+        fun diagnostics() = "reused=$reused decoded=$decoded cachedRows=${entries.size} cachedBytes=$cachedBytes"
+    }
+}
+
+private data class Stored(val record: NativeGraveRecord, val bytes: ByteArray, val hash: String)
+
+private fun decodeRow(rows: ResultSet, id: String = rows.getString("id"), previous: Stored? = null): Stored {
+    try {
+        check(rows.getInt("payload_version") == NativeGravePayload.VERSION) { "Unsupported grave payload version" }
+        val bytes = requireNotNull(rows.getBytes("payload")) { "Grave payload is missing" }
+        check(bytes.size <= NativeGravePayload.MAX_BYTES) { "Grave payload is too large" }
+        val hash = rows.getString("payload_hash")
+        val appearance = GraveAppearancePayload.decodeOrNull(rows.getString("appearance_payload"))
+        // A stored hash alone cannot attest to the bytes just returned by SQL.
+        val stored = previous?.takeIf {
+            it.hash == hash && it.bytes.contentEquals(bytes) && it.record.appearance == appearance
+        } ?: run {
+            check(hash == bytes.sha256()) { "Grave payload checksum differs" }
+            val record = NativeGravePayload.decode(bytes)
+            Stored(if (appearance == null) record else record.copy(appearance = appearance), bytes, hash)
+        }
+        val record = stored.record
+        check(record.id.toString() == id && record.ownerId.toString() == rows.getString("owner_id") &&
+            record.server == rows.getString("server") && record.phase.name == rows.getString("phase") &&
+            record.revision == rows.getLong("revision") && record.expiresAt == rows.getLong("expires_at") &&
+            record.pendingOwnerId() == rows.getString("pending_owner")
+        ) { "Grave indexed fields differ from payload" }
+        return stored
+    } catch (failure: Exception) {
+        throw IllegalStateException("Native grave row is corrupt id=$id", failure)
     }
 }
 

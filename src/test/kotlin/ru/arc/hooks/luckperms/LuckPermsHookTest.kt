@@ -1,5 +1,7 @@
 package ru.arc.hooks.luckperms
 
+import net.luckperms.api.cacheddata.CachedDataManager
+import net.luckperms.api.cacheddata.CachedMetaData
 import net.luckperms.api.model.group.Group
 import net.luckperms.api.model.user.User
 import net.luckperms.api.model.user.UserManager
@@ -17,6 +19,31 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class LuckPermsHookTest {
+    @Test
+    fun `a render resolves one cached context for multiple keys and never loads an absent user`() {
+        val users = mock<UserManager>()
+        val id = UUID.randomUUID()
+        val user = mock<User>()
+        val data = mock<CachedDataManager>()
+        val first = mock<CachedMetaData>()
+        val next = mock<CachedMetaData>()
+        whenever(users.getUser(id)).thenReturn(user)
+        whenever(user.cachedData).thenReturn(data)
+        whenever(data.metaData).thenReturn(first, next)
+        whenever(first.getMetaValue("mode")).thenReturn("off")
+        whenever(first.getMetaValue("layout")).thenReturn("wide")
+        whenever(next.getMetaValue("mode")).thenReturn("bossbar")
+        val hook = LuckPermsHook(users)
+        val render = requireNotNull(hook.cachedMetaLookup(id))
+        assertEquals("off", render("mode"))
+        assertEquals("wide", render("layout"))
+        verify(users).getUser(id)
+        verify(data).metaData
+        assertEquals("bossbar", hook.cachedMetaLookup(id)?.invoke("mode"))
+        assertEquals(null, hook.cachedMetaLookup(UUID.randomUUID()))
+        verify(users, never()).loadUser(any<UUID>())
+    }
+
     @Test
     fun `staff roles use current query options and never load a missing user`() {
         val users = mock<UserManager>()

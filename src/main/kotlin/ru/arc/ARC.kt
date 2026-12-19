@@ -198,6 +198,14 @@ open class ARC : JavaPlugin() {
         CompletableFuture.failedFuture(IllegalStateException("ARC is stopped"))
     } else ready.copy()
 
+    internal fun runtimeState(): String = when {
+        stopped -> "stopped"
+        ready.isCompletedExceptionally -> "failed"
+        pendingReload?.isDone == false -> "reloading"
+        !ready.isDone -> "starting"
+        else -> "ready"
+    }
+
     internal fun closeCompletion(): CompletableFuture<Unit> = lifecycleDrain.copy()
 
     internal fun fullRuntimeReadiness(): CompletableFuture<Void> = readiness().thenApply {

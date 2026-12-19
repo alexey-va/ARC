@@ -2,6 +2,8 @@ package ru.arc.commands.arc
 
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
+import org.bukkit.command.ConsoleCommandSender
+import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.entity.Player
 
 /**
@@ -148,6 +150,8 @@ interface SubCommand {
 }
 
 // ==================== Extensions ====================
+
+internal fun CommandSender.isLocalConsole() = this is ConsoleCommandSender && this !is RemoteConsoleCommandSender
 
 /**
  * Extension to safely cast sender to Player.

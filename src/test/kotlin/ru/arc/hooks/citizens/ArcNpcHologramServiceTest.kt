@@ -10,13 +10,20 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
 import net.citizensnpcs.api.CitizensAPI
+import net.citizensnpcs.api.event.NPCSpawnEvent
 import net.citizensnpcs.api.npc.MetadataStore
 import net.citizensnpcs.api.npc.NPC
 import net.citizensnpcs.api.npc.NPCRegistry
 import net.citizensnpcs.trait.HologramTrait
 import net.citizensnpcs.trait.text.Text
-import java.util.UUID
+import net.kyori.adventure.text.Component
+import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.entity.Entity
+import org.bukkit.entity.TextDisplay
 import ru.arc.core.TestTaskScheduler
+import java.util.UUID
+import java.util.function.Consumer
 
 class ArcNpcHologramServiceTest : StringSpec({
     "repeated reconciliation must not remove a reattached empty Citizens trait" {
@@ -150,6 +157,137 @@ class ArcNpcHologramServiceTest : StringSpec({
         }
     }
 
+    "empty stacks release their last layer once and resume immediately for speech and name changes" {
+        withHologram { f ->
+            val scene = DisplayScene(f)
+            val name = scene.displays.single()
+            f.service.setNameHiddenTemporarily(12, "sleep", true) shouldBe true
+            f.scheduler.tick(10)
+            verify(exactly = 1) { name.remove() }
+            verify(exactly = 1) { f.npc.entity }
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 0, 1, 0, 0)
+
+            f.service.showTemporaryBubble(12, listOf("Доброе утро"), 2) shouldBe true
+            val bubble = scene.displays.last()
+            bubble.y shouldBe 66.0
+            f.scheduler.tick()
+            f.service.hasTemporaryBubble(12) shouldBe false
+            verify(exactly = 1) { bubble.remove() }
+            verify(exactly = 2) { f.npc.entity }
+
+            f.service.setNameHiddenTemporarily(12, "sleep", false) shouldBe true
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 3, 0, 0)
+            f.service.close()
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(0, 0, 3, 0, 0)
+        }
+    }
+
+    "stable layers avoid location allocations and still follow movement, invalidation and world changes" {
+        withHologram(listOf("Мастер", "§6Эдгар")) { f ->
+            val scene = DisplayScene(f)
+            val (name, body) = scene.displays
+            f.scheduler.tick(5)
+            name.y shouldBe 66.0
+            body.y shouldBe 66.26
+            verify(exactly = 2) { scene.entity.location }
+            verify(exactly = 1) { name.text(any<Component>()) }
+            verify(exactly = 0) { body.teleport(any<Location>()) }
+
+            scene.position.x += 1.0
+            f.scheduler.tick(2)
+            name.x shouldBe scene.position.x
+            body.x shouldBe scene.position.x
+            scene.position.x += 10.0
+            f.scheduler.tick(2)
+            verify { name.teleportDuration = 0 }
+            verify { body.teleportDuration = 0 }
+            every { body.isValid } returns false
+            f.scheduler.tick(2)
+            verify(exactly = 1) { body.remove() }
+            verify(exactly = 0) { name.remove() }
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 2, 3, 1, 0)
+
+            scene.position.world = scene.world()
+            f.scheduler.tick(2)
+            verify(exactly = 1) { name.remove() }
+            scene.displays.last().world shouldBe scene.position.world
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 2, 5, 1, 0)
+            every { f.npc.isSpawned } returns false
+            f.scheduler.tick(2)
+            f.service.debugSnapshot().activeLayers shouldBe 0
+            every { f.npc.isSpawned } returns true
+            f.scheduler.tick(2)
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 2, 7, 1, 0)
+        }
+    }
+
+    "two immediate rejections skip one follow only, even when reconciliation also runs" {
+        withHologram { f ->
+            val scene = DisplayScene(f, acceptSpawns = false)
+            f.scheduler.tick()
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 0, 2, 0, 2)
+            scene.acceptSpawns = true
+            f.service.reconcileAll()
+            f.scheduler.tick(3)
+            scene.displays.size shouldBe 2
+            f.scheduler.tick()
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 3, 0, 2)
+            every { scene.displays.last().isValid } returns false
+            f.scheduler.tick(2)
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 4, 1, 2)
+        }
+    }
+
+    "a rejected display that becomes valid during the delay is kept and followed immediately" {
+        withHologram { f ->
+            val scene = DisplayScene(f, acceptSpawns = false)
+            f.scheduler.tick()
+            val delayed = scene.displays.last()
+            every { delayed.isValid } returns true
+            scene.position.x += 1.0
+            f.scheduler.tick(2)
+            delayed.x shouldBe scene.position.x
+            f.scheduler.tick(2)
+            verify(exactly = 0) { delayed.remove() }
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 2, 0, 2)
+        }
+    }
+
+    "a change of chunk, world, content or NPC spawn immediately clears repeated failures" {
+        withHologram { f ->
+            val scene = DisplayScene(f, acceptSpawns = false)
+            f.scheduler.tick()
+            scene.position.x = -0.5
+            f.scheduler.tick(2)
+            scene.displays.size shouldBe 3
+            f.scheduler.tick(2)
+            scene.displays.size shouldBe 4
+            scene.position.world = scene.world()
+            f.scheduler.tick(2)
+            scene.displays.size shouldBe 5
+            f.scheduler.tick(2)
+            f.service.patchName(f.npc, "Новое имя") shouldBe true
+            scene.displays.size shouldBe 7
+            f.scheduler.tick(2)
+            scene.displays.size shouldBe 8
+            scene.acceptSpawns = true
+            f.service.onSpawn(mockk<NPCSpawnEvent> { every { npc } returns f.npc })
+            f.scheduler.tick()
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 9, 0, 8)
+        }
+    }
+
+    "longer follow intervals never add a retry delay" {
+        withHologram { f ->
+            val scene = DisplayScene(f, acceptSpawns = false, followTicks = 3)
+            f.scheduler.tick(2)
+            scene.displays.size shouldBe 2
+            scene.acceptSpawns = true
+            f.scheduler.tick(3)
+            f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 3, 0, 2)
+        }
+    }
+
     "a reused numeric ID does not inherit the old UUID's presentation" {
         withHologram { f ->
             f.service.reconcileAll()
@@ -171,6 +309,7 @@ private class HologramFixture(nativeLines: List<String>, legacyBackup: String) {
     val trait = mockk<HologramTrait>(relaxed = true)
     val store = mockk<NpcPresentationStore>()
     var records = emptyMap<UUID, NpcPresentationRecord>()
+    val scheduler = TestTaskScheduler()
     val service: ArcNpcHologramService
 
     init {
@@ -198,7 +337,49 @@ private class HologramFixture(nativeLines: List<String>, legacyBackup: String) {
         every { trait.viewRange } returns -1
         every { store.load() } answers { records }
         every { store.save(any()) } answers { records = firstArg() }
-        service = ArcNpcHologramService(hologramConfig(), store, TestTaskScheduler())
+        service = ArcNpcHologramService(hologramConfig(), store, scheduler)
+    }
+}
+
+private class DisplayScene(f: HologramFixture, var acceptSpawns: Boolean = true, followTicks: Long = 2) {
+    val displays = mutableListOf<TextDisplay>()
+    val entity = mockk<Entity>()
+    val position = Location(world(), 1.0, 64.0, 1.0, 25f, 15f)
+
+    init {
+        every { f.npc.owningRegistry } returns f.registry
+        every { f.npc.entity } returns entity
+        every { f.npc.isSpawned } returns true
+        every { entity.isValid } returns true
+        every { entity.height } returns 1.8
+        every { entity.world } answers { requireNotNull(position.world) }
+        every { entity.x } answers { position.x }
+        every { entity.y } answers { position.y }
+        every { entity.z } answers { position.z }
+        every { entity.location } answers { position.clone() }
+        f.service.reload(hologramConfig().copy(followIntervalTicks = followTicks))
+        f.scheduler.tick() // Initial reconciliation at tick 1.
+    }
+
+    fun world(): World {
+        val world = mockk<World>()
+        every { world.spawn(any<Location>(), eq(TextDisplay::class.java), any<Consumer<TextDisplay>>()) } answers {
+            var at = firstArg<Location>().clone()
+            val display = mockk<TextDisplay>(relaxed = true)
+            every { display.world } returns world
+            every { display.isValid } returns acceptSpawns
+            every { display.x } answers { at.x }
+            every { display.y } answers { at.y }
+            every { display.z } answers { at.z }
+            every { display.teleport(any<Location>()) } answers {
+                at = firstArg<Location>().clone()
+                true
+            }
+            thirdArg<Consumer<TextDisplay>>().accept(display)
+            displays += display
+            display
+        }
+        return world
     }
 }
 

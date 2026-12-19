@@ -70,6 +70,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
     private var arenaLevels: NativeArenaLevels? = null
     private var primisEncounters: PrimisEncounterGuard? = null
     private var nativeInitializationListener: Listener? = null
+    private var nativeStartupFailed = false
     private var retiredSync: CompletableFuture<Void> = CompletableFuture.completedFuture(null)
     private var awaitingSync: Any? = null
     private var runtime: PaperPluginRuntime? = null
@@ -261,7 +262,28 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         ModuleRegistry.getRuntimeStatuses(), LostLootModule.isReady,
     )
 
+    internal fun commandStatus(): DungeonCommandStatus {
+        val qol = dungeonQol
+        val native = when {
+            !server.pluginManager.isPluginEnabled("EliteMobs") -> "absent"
+            nativeStartupFailed -> "failed"
+            emHook == null || qol == null -> "waiting"
+            else -> "ready"
+        }
+        val sync = when {
+            awaitingSync != null -> "waiting_for_previous_save"
+            emSync != null -> "running"
+            redisManager == null -> "no_redis"
+            native != "ready" -> "no_native"
+            else -> "off"
+        }
+        return DungeonCommandStatus(pluginMeta.version, health, native, LostLootModule.isReady,
+            qol?.pendingPortals, qol?.scoreboard?.viewerCount, runtime?.tasks?.trackedTaskCount(),
+            redisManager != null, sync, emSync?.debugDetails())
+    }
+
     private fun reloadNative() {
+        nativeStartupFailed = false
         if (!server.pluginManager.isPluginEnabled("EliteMobs")) {
             closeNative()
             return
@@ -469,6 +491,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
     }
 
     private fun logNativeStartupFailure(failure: Throwable) {
+        nativeStartupFailed = true
         logger.log(
             Level.SEVERE,
             "EliteMobs integration is unavailable; ArcDungeons remains enabled and /arc reload will retry",

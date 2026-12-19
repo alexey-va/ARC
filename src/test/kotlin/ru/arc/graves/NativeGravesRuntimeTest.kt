@@ -239,6 +239,7 @@ class NativeGravesRuntimeTest : FunSpec({
             f.start()
             val second = CompletableFuture<List<NativeGraveRecord>>().also { f.store.nextCurrent = it }
             f.engine.synchronized(f.player.uniqueId)
+            repeat(2) { f.engine.diagnostics() shouldBe "graves ready=false failed=false records=0 reads=2 refresh=none" }
             val added = f.active(listOf(ItemStack(Material.DIAMOND)))
             f.store.backing.insert(added).join() shouldBe true
             f.engine.synchronized(f.player.uniqueId)
@@ -249,6 +250,7 @@ class NativeGravesRuntimeTest : FunSpec({
             second.complete(emptyList())
             f.flush()
             f.engine.find(added.id) shouldBe added
+            f.engine.diagnostics() shouldBe "graves ready=true failed=false records=1 reads=0 refresh=none"
 
             f.store.nextCurrent = CompletableFuture.completedFuture(emptyList())
             f.engine.synchronized(f.player.uniqueId)

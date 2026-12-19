@@ -5,7 +5,7 @@ import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
-import ru.arc.commands.arc.subcommands.DebugSubCommand
+import ru.arc.commands.arc.subcommands.AdminSubCommand
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.pillory.PilloryCommand
@@ -32,7 +32,6 @@ internal data class HelpCenterStaffGuide(
     fun visibleSections(player: Player, permissions: LuckPermsHook): List<StaffSection> = sections.mapNotNull { section ->
         if (section == pillory) return@mapNotNull section.takeIf { canUsePillory(player) }
         val lines = section.lines.filter { line ->
-            if (line == debug) return@filter DebugSubCommand.isAvailable() && DebugSubCommand.canUse(player)
             fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
             when (line.permission) {
@@ -137,19 +136,15 @@ internal data class HelpCenterStaffGuide(
             StaffLine("arcbuild.display", "/builder display text Привет", "Создать надпись. Для блоков и предметов есть block и item."),
         ), "spawn")
         private val moderation = listOf(history, penalties, pillory, network)
-        private val debug = StaffLine(
-            DebugSubCommand.ADMIN_PERMISSION, "/arc debug",
-            "Версия ARC, состояние AdvancedEnchantments, готовность обновления лора, панели и заявки на приват, сводка по игнору.",
-        )
 
         val all = listOf(
             HelpCenterStaffGuide("admin", "Я Админ",
                 "Ты хранитель большой красной кнопки. Прежде чем нажать, загляни в историю. Вдруг ещё всё чинится словами?",
                 listOf(
                     StaffSection("Пульт администратора", listOf(
-                        debug,
-                        StaffLine(DebugSubCommand.ADMIN_PERMISSION, "/proxyarc debug", "Проверить, как работает фильтр игнора в TAB."),
-                        StaffLine("arcdrawers.admin", "/arcdrawers debug", "Версия ArcDrawers, число сетей в памяти и открытых окон склада."),
+                        StaffLine(AdminSubCommand.permission, "/arc admin", "Проверить готовность сервера и открыть список доступных команд."),
+                        StaffLine(AdminSubCommand.permission, "/proxyarc admin", "Число игроков в сети и время до перезапуска прокси."),
+                        StaffLine("arcdrawers.admin", "/arcdrawers admin", "Доступность хранилища и число открытых окон склада."),
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
                         StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arc furniture bench",
                             "Открыть книгу верстака без запуска сборки."),

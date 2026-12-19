@@ -1066,7 +1066,7 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `ARC and ProxyARC debug help requires arc admin in role and search`() {
+    fun `ARC and ProxyARC admin help requires arc admin in role and search`() {
         controller.close()
         val plugin = paper.createSimplePlugin("DebugGuide")
         controller = newController(plugin, ai = false)
@@ -1078,22 +1078,21 @@ class HelpCenterScreensTest {
 
         open(HelpCenterPage.ROOT)
         click("role_admin")
-        body() shouldContain "/arc debug"
-        body() shouldContain "/proxyarc debug"
+        body() shouldContain "/arc admin"
+        body() shouldContain "/proxyarc admin"
         click("back")
         click("search")
-        click("search", "/proxyarc debug")
+        click("search", "/proxyarc admin")
         click("result_role_admin")
-        body() shouldContain "готовность обновления лора"
-        body() shouldContain "заявки на приват"
-        body() shouldContain "сводка по игнору"
-        body() shouldContain "фильтр игнора в TAB"
+        body() shouldContain "готовность сервера"
+        body() shouldContain "время до перезапуска прокси"
+        body().contains("debug") shouldBe false
         click("back")
 
         grant.setPermission("arc.admin", false)
         click("result_role_admin")
-        body().contains("/arc debug") shouldBe false
-        body().contains("/proxyarc debug") shouldBe false
+        body().contains("/arc admin") shouldBe false
+        body().contains("/proxyarc admin") shouldBe false
         click("back")
         click("search", "debug")
         screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
@@ -1101,7 +1100,7 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `drawer debug help requires the active command, admin role and permission in role and search`() {
+    fun `drawer admin help requires the active command, admin role and permission in role and search`() {
         controller.close()
         val plugin = paper.createSimplePlugin("DrawerDebugGuide")
         controller = newController(plugin, ai = false)
@@ -1119,19 +1118,19 @@ class HelpCenterScreensTest {
 
         open(HelpCenterPage.ROOT)
         click("role_admin")
-        body() shouldContain "/arcdrawers debug"
+        body() shouldContain "/arcdrawers admin"
         click("back")
         click("search")
-        click("search", "arcdrawers debug")
+        click("search", "arcdrawers admin")
         click("result_role_admin")
         body() shouldContain "открытых окон склада"
         click("back")
         grant.setPermission("arcdrawers.admin", false)
         click("result_role_admin")
-        body().contains("/arcdrawers debug") shouldBe false
+        body().contains("/arcdrawers admin") shouldBe false
         click("back")
         fun checkHidden() {
-            click("search", "arcdrawers debug")
+            click("search", "arcdrawers admin")
             screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
         }
         checkHidden()

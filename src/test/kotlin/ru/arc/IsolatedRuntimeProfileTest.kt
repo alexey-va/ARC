@@ -50,7 +50,7 @@ class IsolatedRuntimeProfileTest : FreeSpec({
         try {
             MockBukkitTestRuntime.open().use { runtime ->
                 loadArcCoreHostForTest()
-                val plugin = runtime.loadPlugin(IsolatedGlyphProfilePlugin::class.java)
+                val plugin = loadArcProfileForTest(IsolatedGlyphProfilePlugin::class.java)
                 try {
                     awaitMainThreadFuture(runtime.server, plugin.readiness())
                     plugin.runtimeProfile shouldBe ArcRuntimeProfile.ISOLATED
@@ -61,7 +61,7 @@ class IsolatedRuntimeProfileTest : FreeSpec({
                     ARC.hookRegistry shouldBe null
                     runtime.server.servicesManager.getRegistration(ArcSidebarService::class.java) shouldBe null
                     ArcCommand.INSTANCE.availableSubcommands(runtime.server.consoleSender)
-                        .map { it.configKey }.toSet() shouldBe setOf("help", "reload", "restart")
+                        .map { it.configKey }.toSet() shouldBe setOf("help", "admin", "debug", "reload", "restart")
                     awaitMainThreadFuture(runtime.server, plugin.reload())
                     ModuleRegistry.getRuntimeStatuses().all { it.ready && it.failures == 0L } shouldBe true
                 } finally {
@@ -94,7 +94,7 @@ class IsolatedRuntimeProfileTest : FreeSpec({
                 override fun execute(sender: CommandSender, label: String, args: Array<String>) = true
             }
             runtime.server.commandMap.register("other", otherBuy)
-            val plugin = runtime.loadPlugin(IsolatedProfilePlugin::class.java)
+            val plugin = loadArcProfileForTest(IsolatedProfilePlugin::class.java)
             awaitMainThreadFuture(runtime.server, plugin.readiness())
             plugin.runtimeProfile shouldBe ArcRuntimeProfile.ISOLATED
             ModuleRegistry.getRuntimeStatuses().map { it.name }.toSet() shouldBe setOf("Config", "OpsHttp", "Restart", "ItemInfo")
@@ -106,8 +106,18 @@ class IsolatedRuntimeProfileTest : FreeSpec({
             runtime.server.commandMap.getCommand("buy") shouldBe otherBuy
             runtime.server.commandMap.getCommand("arc:buy") shouldBe null
             runtime.server.commandMap.getCommand("arc:menu") shouldBe null
+            val console = runtime.server.consoleSender
+            while (console.nextMessage() != null) { /* discard startup output */ }
+            val command = requireNotNull(plugin.getCommand("arc"))
+            command.execute(console, "arc", arrayOf("debug", "world")) shouldBe true
+            console.nextMessage()!!.contains("profile=ISOLATED state=ready") shouldBe true
+            console.nextMessage() shouldBe "world=unavailable"
+            command.execute(console, "arc", arrayOf("admin")) shouldBe true
+            val summary = generateSequence { console.nextMessage() }.toList()
+            summary.first().contains("ARC ") shouldBe true
+            summary.none { "audit" in it || "invlist" in it || "schedules" in it } shouldBe true
             ArcCommand.INSTANCE.availableSubcommands(runtime.server.consoleSender)
-                .map { it.configKey }.toSet() shouldBe setOf("help", "reload", "restart")
+                .map { it.configKey }.toSet() shouldBe setOf("help", "admin", "debug", "reload", "restart")
             awaitMainThreadFuture(runtime.server, plugin.reload())
             ModuleRegistry.getRuntimeStatuses().map { it.name }.toSet() shouldBe setOf("Config", "OpsHttp", "Restart", "ItemInfo")
             ModuleRegistry.getRuntimeStatuses().all { it.ready && it.failures == 0L } shouldBe true

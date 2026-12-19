@@ -56,6 +56,31 @@ class ChestPreviewIconsTest : StringSpec({
         renderer.close()
     }
 
+    "icon copies survive count changes but an in-place item mutation replaces the detached copy" {
+        val worldId = UUID.randomUUID()
+        val viewer = player(worldId)
+        val harness = DisplayHarness()
+        val renderer = ChestPreviewIcons(harness.owner, ChestPreviewSettings(showCounts = true, backgroundOpacity = 0))
+        val actual = ItemStack(Material.DIAMOND, 3)
+        val stack = mockk<ItemStack> {
+            every { type } answers { actual.type }
+            every { amount } answers { actual.amount }
+            every { clone() } answers { actual.clone() }
+            every { isSimilar(any()) } answers { actual.isSimilar(firstArg()) }
+        }
+        val frame = frame(worldId, listOf(ItemStack(Material.AIR), stack)).copy(counts = emptyList())
+        repeat(20) { renderer.update(viewer, frame, 1f) }
+        actual.amount = 7
+        renderer.update(viewer, frame, 1f)
+        verify(exactly = 1) { stack.clone() }
+        verify(exactly = 1) { harness.textDisplays.single().text(Component.text(7, NamedTextColor.WHITE)) }
+        actual.itemMeta = actual.itemMeta.apply { displayName(Component.text("New name")) }
+        renderer.update(viewer, frame, 1f)
+        verify(exactly = 2) { stack.clone() }
+        verify(exactly = 1) { harness.itemDisplays.single().itemStack = match { it.isSimilar(actual) && it.amount == 1 } }
+        renderer.close()
+    }
+
     "renders only bounded private item icons and blank background, reusing unchanged handles" {
         val worldId = UUID.randomUUID()
         val player = player(worldId)

@@ -53,15 +53,23 @@ internal class ChestPreviewIcons(
             clear(player)
             return
         }
-        val selected = target.items.indices.filter { !target.items[it].type.isAir && target.items[it].amount > 0 }
-            .take(options.maxItems)
-        val items = selected.map { target.items[it].clone().apply { amount = 1 } }
-        val counts = selected.map { (target.counts.getOrNull(it) ?: target.items[it].amount).coerceAtLeast(1) }
+        val id = player.uniqueId
+        val prior = viewers[id]?.items
+        val capacity = minOf(target.items.size, options.maxItems)
+        val items = ArrayList<ItemStack>(capacity)
+        val counts = ArrayList<Int>(capacity)
+        for ((slot, stack) in target.items.withIndex()) {
+            if (stack.type.isAir || stack.amount <= 0) continue
+            // Compare with our detached, single-item copy. A live stack can change in place.
+            val saved = prior?.getOrNull(items.size)
+            items += if (saved != null && stack.isSimilar(saved)) saved else stack.clone().apply { amount = 1 }
+            counts += (target.counts.getOrNull(slot) ?: stack.amount).coerceAtLeast(1)
+            if (items.size == options.maxItems) break
+        }
         if (items.isEmpty()) { clear(player); return }
 
         try {
             val effectiveScale = ChestPreviewIconGeometry.normalizeScale(scale)
-            val id = player.uniqueId
             if (viewers[id]?.let {
                 it.sourceAnchor != target.anchor || it.options != options || it.scale != effectiveScale
             } == true) clear(id)

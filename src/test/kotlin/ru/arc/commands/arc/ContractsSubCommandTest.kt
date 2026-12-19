@@ -33,14 +33,14 @@ class ContractsSubCommandTest : StringSpec({
         }
     }
 
-    "returns null safely when no provider is registered" {
+    "returns no suggestions when no provider is registered" {
         MockBukkitTestRuntime.open().use {
             val sender = mockk<CommandSender>()
             val args = arrayOf("")
 
             val suggestions = ContractsSubCommand.tabComplete(sender, args)
 
-            suggestions shouldBe null
+            suggestions shouldBe emptyList()
         }
     }
 })

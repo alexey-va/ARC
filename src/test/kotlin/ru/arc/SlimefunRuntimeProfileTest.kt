@@ -12,8 +12,6 @@ import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.event.HandlerList
-import org.bukkit.plugin.PluginDescriptionFile
-import org.mockbukkit.mockbukkit.MockBukkit
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.config.ConfigManager
@@ -65,7 +63,7 @@ class SlimefunRuntimeProfileTest : FreeSpec({
             runtime.server.commandMap.register("justteams", justTeamsGuildAlias)
             runtime.server.commandMap.register("other", otherBuy)
             runtime.server.commandMap.register("other", otherSpawn)
-            val plugin = loadSlimefunProfilePlugin(SlimefunProfilePlugin::class.java)
+            val plugin = loadArcProfileForTest(SlimefunProfilePlugin::class.java)
             awaitMainThreadFuture(runtime.server, plugin.readiness())
 
             plugin.runtimeProfile shouldBe ArcRuntimeProfile.SLIMEFUN
@@ -105,7 +103,7 @@ class SlimefunRuntimeProfileTest : FreeSpec({
             runtime.server.commandMap.getCommand("justteams:g") shouldBe justTeamsGuild
             runtime.server.commandMap.getCommand("guild") shouldBe justTeamsGuildAlias
             ArcCommand.INSTANCE.availableSubcommands(runtime.server.consoleSender)
-                .map { it.configKey }.toSet() shouldBe setOf("help", "reload", "restart")
+                .map { it.configKey }.toSet() shouldBe setOf("help", "admin", "debug", "reload", "restart")
 
             val player = mockk<Player>()
             val skyblock = checkNotNull(runtime.server.commandMap.getCommand("skyblock"))
@@ -189,7 +187,7 @@ class SlimefunRuntimeProfileTest : FreeSpec({
         try {
             MockBukkitTestRuntime.open().use { runtime ->
                 loadArcCoreHostForTest()
-                val plugin = loadSlimefunProfilePlugin(SlimefunGlyphProfilePlugin::class.java)
+                val plugin = loadArcProfileForTest(SlimefunGlyphProfilePlugin::class.java)
                 try {
                     awaitMainThreadFuture(runtime.server, plugin.readiness())
                     plugin.runtimeProfile shouldBe ArcRuntimeProfile.SLIMEFUN
@@ -230,13 +228,6 @@ class SlimefunRuntimeProfileTest : FreeSpec({
         }
     }
 })
-
-private fun <T : ARC> loadSlimefunProfilePlugin(type: Class<T>): T {
-    val descriptor = ARC::class.java.classLoader.getResourceAsStream("plugin.yml")
-        ?.use { PluginDescriptionFile(it) }
-        ?: error("ARC plugin.yml must be available to the Slimefun profile test")
-    return MockBukkit.loadWith(type, descriptor)
-}
 
 open class SlimefunProfilePlugin : ARC() {
     override fun onLoad() {

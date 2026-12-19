@@ -153,6 +153,7 @@ permissions:
     children:
       arc.invlist: true
       arc.radio.control: true
+      arc.dungeon.admin: true
       arc.dungeon.admin.extract: true
       arc.dungeon.admin.classgrant: true
       arc.investigations.cooldown.bypass: true

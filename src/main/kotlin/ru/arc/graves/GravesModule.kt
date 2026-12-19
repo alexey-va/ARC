@@ -57,6 +57,7 @@ object GravesModule : PluginModule {
     override fun shutdown() { ++generation; runtime?.let { drain = it.closeAsync(); storageDrain = it.storageDrained() }; runtime = null }
     fun drained(): CompletableFuture<Void> = drain.copy()
     fun storageDrained(): CompletableFuture<Void> = storageDrain.copy()
+    internal fun diagnostics(): String = runtime?.diagnostics() ?: "graves=off"
     fun activeCount(player: Player): Int = runtime?.views(player)?.size ?: 0
     fun open(player: Player): Boolean = runtime?.let { it.openPersonal(player); true } ?: false
     fun decorativeCommand(player: Player, args: List<String>): Boolean = runtime?.let { it.decorative.command(player, args); true } ?: false
@@ -199,6 +200,8 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
             initializeEngravings()
         }
     }
+
+    fun diagnostics(): String = owned.diagnostics()
 
     fun views(player: Player): List<GraveView> {
         val now = System.currentTimeMillis()

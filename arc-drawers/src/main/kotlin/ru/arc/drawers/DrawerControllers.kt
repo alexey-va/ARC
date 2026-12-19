@@ -42,7 +42,19 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
     private val watchingDrawers = HashMap<Block, MutableSet<Network>>()
 
     val size: Int get() = networks.size
-    val indexedRacks: Int get() = networks.values.filterNot { it.dirty }.flatMap { it.racks.keys }.distinct().size
+    // A rack may be shared. Bound both loops, and never rebuild a dirty network for diagnostics.
+    val indexedRacks: Int? get() {
+        if (networks.size > 64) return null
+        val racks = HashSet<Block>()
+        var remaining = 128
+        for (network in networks.values) {
+            if (network.dirty) continue
+            remaining -= network.racks.size
+            if (remaining < 0) return null
+            racks.addAll(network.racks.keys)
+        }
+        return racks.size
+    }
 
     // Racks are actual Bukkit inventories. Re-read all nine bays after a native transfer.
     fun rackChanged(block: Block) {

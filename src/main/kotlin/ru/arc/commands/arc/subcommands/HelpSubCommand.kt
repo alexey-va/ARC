@@ -127,7 +127,7 @@ object HelpSubCommand : SubCommand {
         )
 
         // Право доступа
-        val permission = cmd.permission ?: "нет"
+        val permission = if (cmd === DebugSubCommand) "локальная консоль" else cmd.permission ?: "нет"
         sender.sendMessage(
             Component.text("  Право: ", NamedTextColor.GRAY)
                 .append(Component.text(permission, NamedTextColor.AQUA))
@@ -156,13 +156,14 @@ object HelpSubCommand : SubCommand {
      * Returns list of commands available to the sender.
      */
     private fun getAvailableCommands(sender: CommandSender): List<SubCommand> {
-        if (ARC.plugin?.runtimeProfile == ArcRuntimeProfile.ISOLATED) {
+        if (ARC.plugin?.runtimeProfile != ArcRuntimeProfile.FULL) {
             return ArcCommand.INSTANCE.availableSubcommands(sender)
         }
         return listOf(
             HelpSubCommand,
             DialogDemoSubCommand,
             ReloadSubCommand,
+            AdminSubCommand,
             DebugSubCommand,
             BoardSubCommand,
             BaltopSubCommand,

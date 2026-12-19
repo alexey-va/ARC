@@ -1,12 +1,9 @@
 package ru.arc.drawers
 
-import net.kyori.adventure.text.Component
 import org.bukkit.Chunk
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.Lockable
-import org.bukkit.command.CommandSender
-import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -81,44 +78,15 @@ class ArcDrawersPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(DrawerHoppers(store, visuals, controllers), this)
         lifecycle.tasks.runSync { server.worlds.forEach { world -> world.loadedChunks.forEach(discovery::discover) } }
         lifecycle.tasks.runTimer(1L, 2L) { server.onlinePlayers.forEach(guidance::refresh) }
-        val command = requireNotNull(getCommand("arcdrawers"))
-        command.setExecutor { sender, _, _, args ->
-            if (args.firstOrNull() == "debug" && (sender is ConsoleCommandSender || sender.hasPermission("arcdrawers.admin"))) {
-                sender.sendMessage("ArcDrawers ${pluginMeta.version} ready=${runtime != null && packets != null} " +
-                    "storage=chunk-pdc+disks indexedRacks=${controllers.indexedRacks} cachedNetworks=${controllers.size} openTerminals=${menu.viewers} " +
-                    "ArcCore=${server.pluginManager.isPluginEnabled("ArcCore")} PacketEvents=${server.pluginManager.isPluginEnabled("packetevents")}")
-            } else if (args.firstOrNull() == "give" && sender.hasPermission("arcdrawers.admin")) {
-                give(sender, args, items)
-            } else {
-                if (sender is Player) items.discoverFor(sender)
-                sender.sendMessage(DrawerText.message("help"))
-            }
-            true
+        val command = DrawerCommand(this, items, controllers, menu, discovery::pendingChunks) {
+            runtime === lifecycle && packets === displays
         }
-        command.setTabCompleter { sender, _, _, args ->
-            val choices = when {
-                args.size == 1 && (sender is ConsoleCommandSender || sender.hasPermission("arcdrawers.admin")) -> listOf("help", "give", "debug")
-                args.size == 1 -> listOf("help")
-                args.firstOrNull() == "give" && sender.hasPermission("arcdrawers.admin") && args.size == 2 -> null
-                args.firstOrNull() == "give" && sender.hasPermission("arcdrawers.admin") && args.size == 3 -> DrawerItem.byId.keys
-                else -> emptyList()
-            }
-            choices?.filter { it.startsWith(args.lastOrNull().orEmpty(), ignoreCase = true) }
+        requireNotNull(getCommand("arcdrawers")).apply {
+            setExecutor(command)
+            tabCompleter = command
         }
         lifecycle.reportHealthEvery(1200L)
         lifecycle.ready("storage" to "chunk-pdc+disks")
-    }
-
-    private fun give(sender: CommandSender, args: Array<out String>, items: DrawerItems) {
-        val player = args.getOrNull(1)?.let(server::getPlayerExact)
-        val type = DrawerItem.byId[args.getOrNull(2)]
-        val amount = args.getOrNull(3)?.toIntOrNull() ?: if (args.size == 3) 1 else 0
-        if (player == null || type == null || amount !in 1..type.material.maxStackSize || args.size > 4) {
-            sender.sendMessage(Component.text("/arcdrawers give <игрок> <предмет> [количество]"))
-            return
-        }
-        giveBack(player, items.create(type, amount))
-        sender.sendMessage(DrawerText.message("gave", "item" to DrawerText.message(type.id), "count" to Component.text(amount)))
     }
 
     private fun stopRuntime(): Map<String, CompletionStage<*>> {
@@ -148,6 +116,7 @@ private class DrawerDiscovery(
 ) : Listener {
     private data class Address(val world: UUID, val chunk: Long)
     private val pending = HashMap<Address, Any>()
+    val pendingChunks get() = pending.size
 
     @EventHandler
     fun loaded(event: ChunkLoadEvent) {

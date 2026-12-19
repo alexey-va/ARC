@@ -22,7 +22,7 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath("ru.ruscrafting.arc:arc-core-integration-testing:2.7.97")
+        classpath("ru.ruscrafting.arc:arc-core-integration-testing:2.7.98")
     }
 }
 
@@ -76,10 +76,10 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.648"
+version = "1.4.649"
 description = "ARC"
 val pluginVersion = version.toString()
-val arcCoreVersion = "2.7.97"
+val arcCoreVersion = "2.7.98"
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)

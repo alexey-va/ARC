@@ -210,6 +210,12 @@ internal class AuroraEngine(
 
     /** Main-thread counters since this engine started. A sight check covers a figure, not a particle. */
     fun debugSnapshot() = mapOf(
+        "profiles" to settings.profiles.size.toString(), "presets" to settings.eventPresets.size.toString(),
+        "night_sky" to settings.nightSky.enabled.toString(), "interval_ticks" to settings.intervalTicks.toString(),
+        "viewers_per_tick" to settings.viewersPerTick.toString(), "native_budget_micros" to settings.nativeBudgetMicros.toString(),
+        "max_ping_ms" to settings.ping.maxCurrentMs.toString(), "max_average_ping_ms" to settings.ping.maxAverageMs.toString(),
+        "showcases" to showcases.size.toString(), "planning" to planning.get().toString(),
+        "batch_ready" to (completed.get() != null).toString(), "rotation" to rotation.size.toString(),
         "ticks" to age.toString(), "viewers" to viewerCount.toString(),
         "full" to sightChecks[VisualDetail.FULL.ordinal].toString(),
         "reduced" to sightChecks[VisualDetail.REDUCED.ordinal].toString(),

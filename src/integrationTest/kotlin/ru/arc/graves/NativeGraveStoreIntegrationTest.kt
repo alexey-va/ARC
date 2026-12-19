@@ -187,8 +187,13 @@ class NativeGraveStoreIntegrationTest : FreeSpec({
                     second.insert(it).join() shouldBe true
                 }
                 val requestedOwners = LinkedHashSet<UUID>().apply { repeat(256) { add(UUID.randomUUID()) }; add(remoteOwner) }
-                first.loadCurrent("query_backend", requestedOwners, 2_000).join().map { it.id }.toSet() shouldBe
+                val initial = first.loadCurrent("query_backend", requestedOwners, 2_000).join()
+                initial.map { it.id }.toSet() shouldBe
                     setOf(local, unlimited, remote, pendingQuery, claimingQuery, reviewQuery, imported).map { it.id }.toSet()
+                val refreshed = first.loadCurrent("query_backend", requestedOwners, 2_000).join()
+                refreshed shouldBe initial
+                refreshed.indices.all { refreshed[it] === initial[it] } shouldBe true
+                first.refreshDiagnostics().startsWith("reused=${initial.size} decoded=0 ") shouldBe true
                 first.loadActive(2_000).join().map { it.id }.toSet() shouldBe
                     setOf(local, unlimited, remote, unrelated).map { it.id }.toSet()
                 first.loadActive(2_000, "query_remote").join().map { it.id }.toSet() shouldBe

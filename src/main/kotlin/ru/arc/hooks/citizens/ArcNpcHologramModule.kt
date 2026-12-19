@@ -18,6 +18,8 @@ object ArcNpcHologramModule : PluginModule {
 
     private var service: ArcNpcHologramService? = null
 
+    internal fun debugSnapshot(): NpcHologramDebugSnapshot? = service?.debugSnapshot()
+
     override fun init() {
         if (!Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
             warn("ARC_NPC_HOLOGRAM phase=DISABLED reason=citizens-unavailable")

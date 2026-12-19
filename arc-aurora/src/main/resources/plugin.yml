@@ -6,7 +6,7 @@ description: Personal packet-only biome ambience with custom biome support
 depend: [ArcCore, packetevents]
 commands:
   arcaurora:
-    description: Ambient particles and diagnostics
+    description: Personal ambient effects
     usage: /<command> [on|off|toggle|biome|status|reload|catalog|preview|showcase [EFFECT|stop]]
     aliases: [aaurora]
 permissions:
@@ -14,5 +14,5 @@ permissions:
     description: Receive ordinary ambient particle effects
     default: false
   arcaurora.admin:
-    description: Reload ArcAurora and use its diagnostics and previews
+    description: View ambience status, manage previews and reload ArcAurora
     default: op

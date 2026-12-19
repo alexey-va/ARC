@@ -36,6 +36,16 @@ internal class GardenListener(
 ) : Listener {
     private data class Sample(val world: UUID, val position: Pos3, val pollen: GardenPollen)
     private val samples = mutableMapOf<UUID, Sample>()
+    val pollenSamples get() = samples.size
+    private var blockedPlantings = 0L
+    private var lastPlantingBlock = "none"
+
+    fun debugDetails() = listOf(
+        "pollen_samples" to pollenSamples, "tracked_tasks" to tasks.trackedTaskCount(),
+        "furniture_limit_per_chunk" to placement.limit, "blocked_plantings" to blockedPlantings,
+        "last_planting_block" to lastPlantingBlock,
+    )
+
     private val clicks = GardenClicks()
     private val discovered = NamespacedKey("arcgarden", "discoveries")
 
@@ -71,6 +81,8 @@ internal class GardenListener(
         if (sowing) {
             clicks.useSupply(event.player.uniqueId, Bukkit.getCurrentTick())
             placement.blocked(event)?.let { reason ->
+                blockedPlantings++
+                lastPlantingBlock = reason
                 event.isCancelled = true
                 hint(event.player, reason)
                 return
@@ -79,6 +91,8 @@ internal class GardenListener(
         val inherited = if (species != null && sowing)
             GardenSeeds.plant(state, event.itemInHand(), species) else null
         if (sowing && inherited == null && GardenSeeds.marked(event.itemInHand())) {
+            blockedPlantings++
+            lastPlantingBlock = "unknown"
             event.isCancelled = true
             return hint(event.player, "unknown")
         }

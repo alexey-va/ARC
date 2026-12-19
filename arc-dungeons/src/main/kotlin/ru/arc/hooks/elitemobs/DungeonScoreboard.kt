@@ -23,6 +23,7 @@ internal class DungeonScoreboard(
 ) {
     private companion object { const val MAX_LINES = ArcSidebarFrame.MAX_ROWS }
     private val snapshots = ConcurrentHashMap<UUID, Map<String, String>>()
+    internal val viewerCount get() = snapshots.size
     private val legacy = LegacyComponentSerializer.builder().character('§').hexColors().build()
 
     internal fun refresh(players: Collection<Player>) {

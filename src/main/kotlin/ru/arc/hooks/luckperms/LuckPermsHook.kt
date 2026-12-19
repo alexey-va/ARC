@@ -117,4 +117,8 @@ class LuckPermsHook(
         uuid: UUID,
         key: String,
     ): String? = userManager.getUser(uuid)?.cachedData?.metaData?.getMetaValue(key)
+
+    /** One synchronous render only. A later render must resolve the viewer's current context again. */
+    internal fun cachedMetaLookup(uuid: UUID): ((String) -> String?)? =
+        userManager.getUser(uuid)?.cachedData?.metaData?.let { it::getMetaValue }
 }

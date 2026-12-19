@@ -60,9 +60,10 @@ internal class ArcTablist(private val plugin: ARC) : AutoCloseable {
     private fun render(player: Player): TablistFrame {
         if (!tablistEnabled(player::hasPermission)) return TablistFrame()
         val serverId = ARC.serverName.orEmpty()
+        val meta = HookRegistry.luckPermsHook?.cachedMetaLookup(player.uniqueId)
         val sections = TablistSection.entries.filter {
-            it.enabled(HookRegistry.luckPermsHook?.getCachedMeta(player.uniqueId, it.metaKey))
-        }.associateWith { section -> sectionRows(player, section, serverId) }
+            it.enabled(meta?.invoke(it.metaKey))
+        }.associateWith { section -> sectionRows(player, section, serverId, meta) }
         return composeTablistSections(
             config.stringList("brand").map { resolve(player, it) }, sections,
             maximumRows(),
@@ -76,7 +77,9 @@ internal class ArcTablist(private val plugin: ARC) : AutoCloseable {
         return config.stringList("$layout.${section.id}").mapNotNull { resolveServerSidebarLine(it, serverId) }
     }
 
-    private fun sectionRows(player: Player, section: TablistSection, serverId: String): List<String> {
+    private fun sectionRows(
+        player: Player, section: TablistSection, serverId: String, meta: ((String) -> String?)?,
+    ): List<String> {
         if (section == TablistSection.RANK_PROGRESS && resolve(player, "%arcranks_next_rank_progress_compact%") in setOf("", "…", "...")) return emptyList()
         val dataSection = when (section) {
             TablistSection.PROFESSION -> SidebarSection.PROFESSION
@@ -84,7 +87,7 @@ internal class ArcTablist(private val plugin: ARC) : AutoCloseable {
             TablistSection.ACTIVITY -> SidebarSection.ACTIVITY
             else -> null
         }
-        val data = dataSection?.let { sidebarPlayerData(player, it, TABLIST_SKILLS_META_KEY) }.orEmpty()
+        val data = dataSection?.let { sidebarPlayerData(player, it, meta, TABLIST_SKILLS_META_KEY) }.orEmpty()
         if (dataSection != null && data.isEmpty()) return emptyList()
         val rows = sectionTemplates(section, serverId).mapNotNull { template ->
             val line = resolveOptionalSidebarLine(template) { token ->

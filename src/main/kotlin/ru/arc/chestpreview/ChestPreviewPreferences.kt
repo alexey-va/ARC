@@ -75,10 +75,16 @@ internal data class ChestPreviewPreferences(
 
     companion object {
         const val META_KEY = "arc-chest-preview-preferences"
+        private val inherited = ChestPreviewPreferences()
+
+        fun settingsFor(defaults: ChestPreviewSettings, value: (String) -> String?): ChestPreviewSettings {
+            val overrides = fromStored(value)
+            return if (overrides == inherited) defaults else overrides.applyTo(defaults)
+        }
 
         fun fromStored(value: (String) -> String?): ChestPreviewPreferences {
-            val raw = value(META_KEY)?.takeIf { it.length <= MAX_STORED_LENGTH } ?: return ChestPreviewPreferences()
-            if (raw.trim().equals(DEFAULT_SENTINEL, ignoreCase = true)) return ChestPreviewPreferences()
+            val raw = value(META_KEY)?.takeIf { it.length <= MAX_STORED_LENGTH } ?: return inherited
+            if (raw.trim().equals(DEFAULT_SENTINEL, ignoreCase = true)) return inherited
             val fields = raw.split(';').mapNotNull { entry ->
                 val separator = entry.indexOf('=')
                 if (separator <= 0) null else {

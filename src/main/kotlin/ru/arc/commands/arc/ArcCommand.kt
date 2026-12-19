@@ -6,6 +6,7 @@ import org.bukkit.command.CommandSender
 import org.bukkit.command.TabCompleter
 import ru.arc.ARC
 import ru.arc.config.ArcRuntimeProfile
+import ru.arc.commands.arc.subcommands.AdminSubCommand
 import ru.arc.commands.arc.subcommands.DialogDemoSubCommand
 import ru.arc.commands.arc.subcommands.DecorInteractionSubCommand
 import ru.arc.commands.arc.subcommands.ServerSubCommand
@@ -78,7 +79,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
 
     init {
         if (profile == ArcRuntimeProfile.ISOLATED) {
-            register(HelpSubCommand, ReloadSubCommand, RestartSubCommand)
+            register(HelpSubCommand, AdminSubCommand, DebugSubCommand, ReloadSubCommand, RestartSubCommand)
         } else {
             // Register all subcommands
             register(
@@ -86,6 +87,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
                 DialogDemoSubCommand,
                 BuySubCommand,
                 ReloadSubCommand,
+                AdminSubCommand,
                 DebugSubCommand,
                 BoardSubCommand,
                 ChatSubCommand,
@@ -176,7 +178,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         val subName = args[0].lowercase()
         val subCommand = subcommands[subName]
 
-        if (subCommand == null || !subCommand.isAvailable()) {
+        if (subCommand == null || !availableFor(subCommand, args)) {
             sender.sendMessage(CommandConfig.arcUnknownCommand(subName))
             sender.sendMessage(CommandConfig.arcAvailable(getAvailableSubcommandNames(sender).sorted().joinToString(", ")))
             return true
@@ -213,7 +215,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
      */
     private fun getAvailableSubcommandNames(sender: CommandSender): List<String> =
         subcommands.values
-            .filter { it.isAvailable() && (it !== DebugSubCommand || sender.hasSubcommandAccess(it)) }
+            .filter { it.isAvailable() && canComplete(sender, it) }
             .map { it.name }
             .distinct()
 
@@ -231,15 +233,15 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         // First arg - show subcommand names with smart sorting
         if (args.size == 1) {
             val input = args[0]
+            val prefix = input.lowercase()
             val available =
                 subcommands.entries
                     .filter {
-                        it.value.isAvailable() && canComplete(sender, it.value) &&
+                        it.key.startsWith(prefix) && canComplete(sender, it.value) && it.value.isAvailable() &&
                             (!it.value.playerOnly || sender.player != null ||
-                                (it.value === FurnitureSubCommand && FurnitureSubCommand.isLocalConsoleSender(sender)))
+                                (it.value === FurnitureSubCommand && sender.isLocalConsole()))
                     }
                     .map { it.key }
-                    .distinct()
 
             return available.tabComplete(input)
         }
@@ -247,17 +249,21 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         val subName = args[0].lowercase()
 
         // Delegate to subcommand
-        val subCommand = subcommands[subName]?.takeIf { it.isAvailable() } ?: return emptyList()
+        val subCommand = subcommands[subName]?.takeIf { availableFor(it, args) } ?: return emptyList()
 
         if (!canComplete(sender, subCommand)) return emptyList()
 
         val subArgs = args.drop(1).toTypedArray()
         if (subCommand.playerOnly && sender.player == null &&
-            !(subCommand === FurnitureSubCommand && FurnitureSubCommand.isLocalConsoleSender(sender))
+            !(subCommand === FurnitureSubCommand && sender.isLocalConsole())
         ) return emptyList()
         // Bukkit interprets null as its generic online-player completion.
         return subCommand.tabComplete(sender, subArgs).orEmpty().tabComplete(subArgs.last())
     }
+
+    // A degraded provider can still explain its state. Denied diagnostics must not query it.
+    private fun availableFor(command: SubCommand, args: Array<String>): Boolean =
+        command === ContractsSubCommand && ContractsSubCommand.operatorAction(args.getOrNull(1)) || command.isAvailable()
 
     private fun canComplete(sender: CommandSender, subCommand: SubCommand): Boolean =
         sender.hasSubcommandAccess(subCommand) ||
@@ -277,4 +283,8 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
 }
 
 internal fun CommandSender.hasSubcommandAccess(subCommand: SubCommand): Boolean =
-    if (subCommand === DebugSubCommand) DebugSubCommand.canUse(this) else checkPermission(subCommand.permission)
+    when (subCommand) {
+        DebugSubCommand -> isLocalConsole()
+        AdminSubCommand -> AdminSubCommand.canUse(this)
+        else -> checkPermission(subCommand.permission)
+    }

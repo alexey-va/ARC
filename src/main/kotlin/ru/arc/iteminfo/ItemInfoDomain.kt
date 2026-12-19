@@ -13,8 +13,10 @@ enum class ItemInfoMode(val id: String) {
     companion object {
         const val META_KEY = "arc-item-info-mode"
 
-        fun fromStored(raw: String?): ItemInfoMode =
-            entries.firstOrNull { it.id == raw?.trim()?.lowercase(Locale.ROOT) } ?: HOLOGRAM
+        fun fromStored(raw: String?): ItemInfoMode {
+            val id = raw?.trim()?.lowercase(Locale.ROOT) ?: return HOLOGRAM
+            return entries.firstOrNull { it.id == id } ?: HOLOGRAM
+        }
     }
 }
 
@@ -47,11 +49,14 @@ data class ItemInfoPreferences(
         const val MIN_HORIZONTAL_OFFSET = -2.00
         const val MAX_HORIZONTAL_OFFSET = 2.00
         val DEFAULT = ItemInfoPreferences()
+        private val enabledValues = setOf("true", "1", "yes", "on")
 
         fun fromStored(value: (String) -> String?): ItemInfoPreferences {
             val mode = ItemInfoMode.fromStored(value(ItemInfoMode.META_KEY))
-            val showId = value(SHOW_ID_META_KEY)?.trim()?.lowercase(Locale.ROOT) in setOf("true", "1", "yes", "on")
-            val layout = value(LAYOUT_META_KEY)?.split(',')?.takeIf { it.size == 3 }
+            val showId = value(SHOW_ID_META_KEY)?.trim()?.lowercase(Locale.ROOT) in enabledValues
+            val storedLayout = value(LAYOUT_META_KEY)
+            if (mode == ItemInfoMode.HOLOGRAM && !showId && storedLayout == null) return DEFAULT
+            val layout = storedLayout?.split(',')?.takeIf { it.size == 3 }
                 ?.map { it.trim().toDoubleOrNull() }
                 ?.takeIf { values -> values.all { it != null && it.isFinite() } }
                 ?.map { requireNotNull(it) }

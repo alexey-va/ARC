@@ -153,6 +153,13 @@ internal class ArcTestServerMock : ServerMock() {
 }
 
 /** Loads the real provider host with an explicit descriptor to avoid the shared test-classpath plugin.yml. */
+internal fun <T : ARC> loadArcProfileForTest(type: Class<T>): T {
+    val descriptor = ARC::class.java.classLoader.getResourceAsStream("plugin.yml")
+        ?.use { PluginDescriptionFile(it) }
+        ?: error("ARC plugin.yml must be available to profile tests")
+    return MockBukkit.loadWith(type, descriptor)
+}
+
 internal fun loadArcCoreHostForTest(): ArcCorePlugin {
     val descriptor = PluginDescriptionFile("ArcCore", "0.1.1", ArcCorePlugin::class.java.name)
     return MockBukkit.loadWith(ArcCorePlugin::class.java, descriptor)

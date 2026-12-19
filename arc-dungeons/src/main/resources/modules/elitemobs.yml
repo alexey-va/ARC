@@ -37,6 +37,15 @@ chests:
   quest-locked-message: '<white></white> <#c42323>Сундук доступен только по заданию.'
 
 dungeon-qol:
+  admin:
+    ready: '<#9bd48d>Данжи доступны.'
+    absent: '<#e8dfd2>На этом сервере нет данжей.'
+    waiting: '<#f4bd6a>Данжи загружаются.'
+    failed: '<#ff8b82>Данжи временно недоступны.'
+    loot-ready: '<#9bd48d>Хранилище добычи доступно.'
+    loot-unavailable: '<#f4bd6a>Хранилище добычи недоступно.'
+    list: '<#92bed8>/dungeon list <#e8dfd2>— открыть список данжей'
+    loot: '<#92bed8>/loot <#e8dfd2>— проверить потерянную добычу'
   encounters:
     enter-room: 'Войди в зал, чтобы вступить в бой.'
     passage-occupied: 'Отойди от прохода — двери должны закрыться.'

@@ -31,7 +31,7 @@ internal class ArcBaseSidebar(
     private val source: ArcSidebarHandle = service.register(plugin, "base", ArcSidebarPriorities.BASE)
     private val legacy = LegacyComponentSerializer.builder().character('&').hexColors().build()
     private var task: BukkitTask? = null
-    private var shown = emptySet<UUID>()
+    private val shown = mutableSetOf<UUID>()
 
     fun start() {
         check(task == null) { "Base sidebar is already started" }
@@ -42,7 +42,7 @@ internal class ArcBaseSidebar(
     internal fun refresh() {
         val online = Bukkit.getOnlinePlayers().associateBy(Player::getUniqueId)
         (shown - online.keys).forEach(source::hide)
-        shown = shown.intersect(online.keys)
+        shown.retainAll(online.keys)
         online.values.forEach(::refreshPlayer)
     }
 
@@ -54,14 +54,15 @@ internal class ArcBaseSidebar(
         }
         val serverId = ARC.serverName.orEmpty()
         val layout = if (serverId.equals("slimefun", ignoreCase = true)) "slimefun.sections" else "sections"
-        fun enabled(section: SidebarSection) = section.enabled(HookRegistry.luckPermsHook?.getCachedMeta(player.uniqueId, section.metaKey))
+        val meta = HookRegistry.luckPermsHook?.cachedMetaLookup(player.uniqueId)
+        fun enabled(section: SidebarSection) = section.enabled(meta?.invoke(section.metaKey))
         val guide = OnboardingService.guideView(player)?.takeIf { ru.arc.onboarding.StoryQuestJournal.isTracked(player, "first_home") }?.let(::onboardingGuideLines)?.takeIf(List<Component>::isNotEmpty)
             ?: OptionalOnboardingService.activeView(player)?.let { optionalQuestGuideLines(it, OptionalOnboardingService::text) }
                 ?.takeIf(List<Component>::isNotEmpty)
         val rows = composeBaseSidebarSections(
             guide = guide,
             enabled = ::enabled,
-            lines = { section -> sectionRows(player, section, layout, serverId) },
+            lines = { section -> sectionRows(player, section, layout, serverId, meta) },
             separator = Component.empty(),
             isBlank = { it == Component.empty() },
         )
@@ -76,14 +77,16 @@ internal class ArcBaseSidebar(
         shown += player.uniqueId
     }
 
-    private fun sectionRows(player: Player, section: SidebarSection, layout: String, serverId: String): List<Component> {
+    private fun sectionRows(
+        player: Player, section: SidebarSection, layout: String, serverId: String, meta: ((String) -> String?)?,
+    ): List<Component> {
         if (section == SidebarSection.ACTIVITY) service.activity(player.uniqueId)?.let { return it.rows }
         if (section == SidebarSection.RANK_PROGRESS) {
             val token = "%arcranks_next_rank_progress_compact%"
             val progress = resolvePlaceholder(player, token)
             if (progress.isBlank() || progress == token || progress in setOf("…", "...")) return emptyList()
         }
-        val data = sidebarPlayerData(player, section)
+        val data = sidebarPlayerData(player, section, meta)
         if (section == SidebarSection.SKILLS && data.isEmpty()) return emptyList()
         return config.stringList("$layout.${section.id}").mapNotNull { template ->
             val serverLine = resolveServerSidebarLine(template, serverId) ?: return@mapNotNull null
@@ -98,7 +101,7 @@ internal class ArcBaseSidebar(
         service.refreshPlayer = null
         task?.cancel()
         task = null
-        shown = emptySet()
+        shown.clear()
         source.close()
     }
 
