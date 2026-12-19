@@ -31,13 +31,18 @@ import org.bukkit.inventory.meta.ItemMeta
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import ru.arc.core.LifecycleTaskScope
+import java.lang.ref.WeakReference
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Level
 
 /** Paper owns the player inventory. The virtual chest only ever displays marked samples. */
-internal class ControllerMenu(private val plugin: Plugin, private val storage: ControllerStorage) : Listener, AutoCloseable {
+internal class ControllerMenu(
+    private val plugin: Plugin,
+    private val storage: ControllerStorage,
+    private val search: StockSearch = StockSearch(plugin),
+) : Listener, AutoCloseable {
     private val tasks = LifecycleTaskScope()
     private val sessions = mutableMapOf<UUID, Session>()
     private val preview = NamespacedKey(plugin, "controller_preview")
@@ -69,6 +74,11 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
     private val matching = button(Material.HOPPER, model("matching"), "Сложить похожее",
         line("По образцам в бочках и на дисках."), line("Быстрая панель не изменится."), GAP,
         action(left, "сложить из 27 ячеек"),
+    )
+    private val searchModel = model("search")
+    private val searchMaterial = if (searchModel == null) Material.SPYGLASS else Material.PAPER
+    private val find = button(searchMaterial, searchModel, "Поиск по складу",
+        line("По названию на всех страницах."), GAP, action(left, "ввести запрос"),
     )
     private val empty = button(Material.PAPER, pageModel, "Склад пуст",
         line("Для хранения нужна бочка или"), line("дисковая стойка с диском."), GAP,
@@ -195,6 +205,11 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
         private val top = plugin.server.createInventory(this, SIZE, title)
         // A vacant cell remembers its last type until another type needs that space.
         private val cells = mutableListOf<ItemStack>()
+        private val results = mutableListOf<ItemStack>()
+        private val matches = HashMap<ItemStack, Boolean>()
+        private var query = ""
+        private var unfilteredPage = 0
+        private var request = 0L
         private var stock: List<ControllerStock>? = null
         private val shown = arrayOfNulls<ControllerStock>(PAGE)
         private var page = 0
@@ -256,10 +271,19 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
                     }
                     storage.pickUp(player, block, entry, half = rightClick)
                 }
+                slot == SEARCH && event.cursor.isEmpty -> {
+                    if (rightClick && (event.action == InventoryAction.PICKUP_HALF ||
+                            event.action == InventoryAction.PICKUP_ONE || event.action == InventoryAction.PICKUP_ALL)) {
+                        applyQuery("")
+                    } else if (!rightClick && event.action == InventoryAction.PICKUP_ALL) {
+                        prompt()
+                    }
+                    return
+                }
                 rightClick || !event.cursor.isEmpty || event.action != InventoryAction.PICKUP_ALL -> return
                 slot == MATCHING -> storage.depositMatching(player, block)
-                slot == PREVIOUS && page > 0 -> return turn(-1)
-                slot == NEXT && page < lastPage -> return turn(1)
+                slot == PREVIOUS && page > 0 -> return showPage(page - 1)
+                slot == NEXT && page < lastPage -> return showPage(page + 1)
                 else -> return
             }
             invalid = !refresh(force = true)
@@ -269,27 +293,64 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
             (plugin.server.currentTick >= guardedUntil[slot] || it.item == retired[slot]) && !it.item.isPreview()
         }
 
-        private fun turn(step: Int) {
+        private fun prompt() {
+            val id = ++request
+            tasks.runLater(1L) {
+                if (!canSearch(id)) return@runLater
+                // Paper may keep the response callback after the player dismisses the dialog.
+                val owner = WeakReference(this)
+                transfer {
+                    search.prompt(player, query) { text -> owner.get()?.submit(id, text) }
+                }
+            }
+        }
+
+        private fun canSearch(id: Long): Boolean {
+            if (id != request || invalid || !active() || !player.itemOnCursor.isEmpty) return false
+            if (storage.revision(player, block) == null) invalid = true
+            return !invalid
+        }
+
+        private fun submit(id: Long, text: String) {
+            if (canSearch(id)) transfer { applyQuery(text) }
+        }
+
+        private fun applyQuery(text: String) {
+            request++
+            if (text == query) return
+            if (query.isEmpty()) unfilteredPage = page
+            query = text
+            matches.clear()
+            results.clear()
+            // Until the client receives the new results it can still click the previous stock.
+            page = if (query.isEmpty()) unfilteredPage else 0
+            invalid = !refresh(force = true, queryChanged = true)
+        }
+
+        private fun showPage(target: Int) {
             guardedUntil.fill(0)
             retired.fill(null)
-            page += step
+            page = target
             invalid = !refresh(force = true, pageChanged = true)
         }
 
-        fun refresh(force: Boolean = false, pageChanged: Boolean = false): Boolean {
+        fun refresh(force: Boolean = false, pageChanged: Boolean = false, queryChanged: Boolean = false): Boolean {
             val current = storage.revision(player, block) ?: return false
             if (!force && current == revision && ++checks < 4) return true
             checks = 0
             revision = current
             val fresh = storage.stock(player, block) ?: return false
-            if (!pageChanged && fresh == stock) return true
+            if (!pageChanged && !queryChanged && fresh == stock) return true
             val byItem = fresh.associateBy { it.item }
             if (stock == null) fresh.sortedByDescending { it.count }.mapTo(cells) { it.item }
-            else if (fresh != stock) updateCells(byItem.keys)
+            else if (fresh != stock) updateCells(cells, byItem.keys)
             stock = fresh
-            lastPage = maxOf(page, cells.indexOfLast { it in byItem } / PAGE)
+            val searching = query.isNotEmpty()
+            val visible = if (searching) filter(byItem) else byItem
+            val layout = if (searching) results else cells
+            lastPage = maxOf(page, layout.indexOfLast { it in visible } / PAGE)
             for (slot in shown.indices) {
-                val entry = cells.getOrNull(page * PAGE + slot)?.let(byItem::get)
+                val entry = layout.getOrNull(page * PAGE + slot)?.let(visible::get)
                 val old = shown[slot]
                 if (entry == old) continue
                 // Allow a quick repeat on the same type. A replacement must wait one round trip.
@@ -302,15 +363,29 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
             }
             top.setItem(PREVIOUS, if (page > 0) previous.first else previous.second)
             top.setItem(NEXT, if (page < lastPage) next.first else next.second)
-            val counter = if (fresh.isEmpty() && page == 0) empty else button(Material.PAPER, pageModel,
+            top.setItem(SEARCH, if (searching) searchButton(query, visible.size) else find)
+            val counter = if (!searching && fresh.isEmpty() && page == 0) empty else button(Material.PAPER, pageModel,
                 "Страница ${page + 1} из ${lastPage + 1}",
-                value("Видов на складе", fresh.size.toLong()), value("Всего предметов", fresh.sumOf { it.count.toLong() }))
+                value(if (searching) "Найдено видов" else "Видов на складе", visible.size.toLong()),
+                value("Всего предметов", visible.values.sumOf { it.count.toLong() }))
             if (page + 1 <= counter.maxStackSize) counter.amount = page + 1
             top.setItem(51, counter)
             return true
         }
 
-        private fun updateCells(present: Set<ItemStack>) {
+        private fun filter(byItem: Map<ItemStack, ControllerStock>): Map<ItemStack, ControllerStock> {
+            // Counts change often. Only resolve names for new types or a new query.
+            matches.keys.retainAll(byItem.keys)
+            val found = LinkedHashMap<ItemStack, ControllerStock>()
+            for (item in cells) {
+                val entry = byItem[item] ?: continue
+                if (matches.getOrPut(item) { search.matches(item, query) }) found[item] = entry
+            }
+            updateCells(results, found.keys)
+            return found
+        }
+
+        private fun updateCells(cells: MutableList<ItemStack>, present: Set<ItemStack>) {
             // Reserve returning types first. Reuse holes before growing beyond the previous peak.
             val added = LinkedHashSet(present)
             for (item in cells) added.remove(item)
@@ -321,6 +396,24 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
                 hole++
             }
         }
+    }
+
+    private fun searchButton(query: String, count: Int) = icon(ItemStack.of(searchMaterial)) {
+        searchModel?.let(::setCustomModelData)
+        itemName(line(if (count == 0) "Ничего не найдено" else "Поиск по складу", ACCENT))
+        setEnchantmentGlintOverride(true)
+        lore(buildList {
+            add(GAP)
+            if (query.codePointCount(0, query.length) <= 28) add(line("«$query»")) else {
+                val cut = query.offsetByCodePoints(0, 24)
+                add(line("«${query.take(cut)}"))
+                add(line("${query.drop(cut)}»"))
+            }
+            add(value("Найдено видов", count.toLong()))
+            add(GAP)
+            add(action(left, "изменить запрос"))
+            add(action(right, "сбросить поиск"))
+        })
     }
 
     private fun sample(entry: ControllerStock) = icon(entry.item.asQuantity(minOf(entry.count, entry.item.maxStackSize))) {
@@ -403,6 +496,7 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
         const val SIZE = 54
         const val PREVIOUS = 45
         const val MATCHING = 49
+        const val SEARCH = 50
         const val NEXT = 53
         val INK = TextColor.color(0x20252B)
         val ACCENT = TextColor.color(0x92BED8)

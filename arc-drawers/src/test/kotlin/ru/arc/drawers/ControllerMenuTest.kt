@@ -34,19 +34,7 @@ class ControllerMenuTest : FunSpec({
     test("taking slot two leaves it empty and an emptied last page stays open until the player turns back") {
         withWarehouse {
             theme()
-            val items = """
-                DIAMOND EMERALD IRON_INGOT GOLD_INGOT COPPER_INGOT COAL CHARCOAL NETHERITE_INGOT AMETHYST_SHARD
-                RAW_IRON RAW_GOLD RAW_COPPER REDSTONE LAPIS_LAZULI QUARTZ FLINT STICK FEATHER
-                LEATHER BONE STRING GUNPOWDER WHEAT WHEAT_SEEDS CARROT POTATO APPLE
-                BREAD ROTTEN_FLESH ENDER_PEARL SLIME_BALL BLAZE_ROD BLAZE_POWDER PAPER BOOK GOLD_NUGGET
-                IRON_NUGGET DIAMOND_PICKAXE DIAMOND_SWORD NETHER_STAR GHAST_TEAR RABBIT_HIDE HONEYCOMB ARROW MELON_SLICE
-                HONEY_BOTTLE GLOWSTONE_DUST NETHER_WART
-            """.trim().split(Regex("\\s+")).map { ItemStack.of(Material.valueOf(it)) }
-            items.chunked(4).forEachIndexed { index, group ->
-                var drawer = Drawer(DrawerLayout.FOUR, Capacity.OCTUPLE)
-                group.forEachIndexed { slot, item -> drawer = drawer.insert(slot, item, 48 - index * 4 - slot)!!.drawer }
-                put(index + 1, drawer)
-            }
+            val items = twoPages()
             player.inventory.setItem(9, items[0].asQuantity(17))
             player.inventory.setItem(13, items[5].asQuantity(30))
             player.inventory.setItem(28, items[28].asQuantity(7))
@@ -113,6 +101,207 @@ class ControllerMenuTest : FunSpec({
                 stock()[items[2]] shouldBe 46
                 top.getItem(2)!!.type shouldBe items[2].type
                 menu.viewers shouldBe 1
+            }
+        }
+    }
+
+    test("search covers every page, preserves both layouts and counts only accessible matches") {
+        withWarehouse {
+            theme()
+            val items = twoPages()
+            val lang = mapOf(
+                "IRON_INGOT" to "Железный слиток", "RAW_IRON" to "Рудное железо",
+                "IRON_NUGGET" to "Кусочек железа", "REDSTONE" to "Редстоуновая пыль",
+                "GLOWSTONE_DUST" to "Светокаменная пыль",
+            )
+            var lookups = 0
+            val names = object : Map<String, String> by lang {
+                override fun get(key: String): String? {
+                    lookups++
+                    return lang[key]
+                }
+            }
+            val inputs = mutableListOf<String>()
+            lateinit var submit: (String) -> Unit
+            val search = StockSearch(names) { owner, initial, reply ->
+                (owner === player) shouldBe true
+                inputs += initial
+                submit = reply
+            }
+            fun enter(text: String) {
+                val before = inputs.size
+                click(50)
+                inputs.size shouldBe before
+                scheduler.tick()
+                inputs.size shouldBe before + 1
+                submit(text)
+            }
+            withMenu(search) { menu ->
+                val top = player.openInventory.topInventory
+                top.getItem(50)!!.type shouldBe Material.PAPER
+                top.getItem(50)!!.itemMeta.customModelData shouldBe 51817
+                top.getItem(50)!!.tooltip() shouldContain "ввести запрос"
+                click(53)
+                enter("  желез  ")
+                inputs.single() shouldBe ""
+                (player.openInventory.topInventory === top) shouldBe true
+                top.contents.take(3).map { it!!.type } shouldBe listOf(Material.IRON_INGOT, Material.RAW_IRON, Material.IRON_NUGGET)
+                top.getItem(50)!!.tooltip() shouldContain "«желез»"
+                top.getItem(50)!!.tooltip() shouldContain "сбросить поиск"
+                top.getItem(50)!!.itemMeta.enchantmentGlintOverride shouldBe true
+                top.getItem(50)!!.itemMeta.customModelData shouldBe 51817
+                top.getItem(51)!!.tooltip() shouldContain "Найдено видов  3"
+                top.getItem(51)!!.tooltip() shouldContain "Всего предметов  97"
+                inspect("search", top)
+                val initialLookups = lookups
+                paper.performTicks(3)
+                click(0, ClickType.RIGHT)
+                player.itemOnCursor shouldBe items[2].asQuantity(23)
+                top.getItem(51)!!.tooltip() shouldContain "Всего предметов  74"
+                click(0, action = InventoryAction.SWAP_WITH_CURSOR)
+                player.inventory.setItem(9, items[36].asQuantity(64))
+                click(54, ClickType.SHIFT_LEFT)
+                top.getItem(2)!!.tooltip() shouldContain "На складе  76"
+                click(1, ClickType.SHIFT_RIGHT)
+                player.inventory.getItem(0) shouldBe items[9].asQuantity(39)
+                top.getItem(0)!!.type shouldBe Material.IRON_INGOT
+                top.getItem(1) shouldBe null
+                top.getItem(2)!!.type shouldBe Material.IRON_NUGGET
+                top.getItem(51)!!.tooltip() shouldContain "Найдено видов  2"
+                repeat(4) { menu.tick() }
+                lookups shouldBe initialLookups
+                enter("пыль")
+                inputs.last() shouldBe "желез"
+                top.contents.take(2).map { it!!.type } shouldBe listOf(Material.REDSTONE, Material.GLOWSTONE_DUST)
+                val other = paper.addPlayer("WarehouseB").also { it.teleport(controller.location) }
+                storage.take(other, controller, items[45], single = false)
+                menu.tick()
+                enter("обсидиан")
+                top.contents.take(45).all { it == null } shouldBe true
+                top.getItem(50)!!.tooltip() shouldContain "Ничего не найдено"
+                top.getItem(50)!!.tooltip() shouldContain "сбросить поиск"
+                top.getItem(51)!!.tooltip() shouldContain "Найдено видов  0"
+                top.getItem(51)!!.tooltip() shouldContain "Всего предметов  0"
+                inspect("search-empty", top)
+                click(50, ClickType.RIGHT)
+                top.getItem(51)!!.tooltip() shouldContain "Страница 2 из 2"
+                top.getItem(0) shouldBe null
+                top.getItem(1)!!.type shouldBe Material.GLOWSTONE_DUST
+                top.getItem(2)!!.type shouldBe Material.NETHER_WART
+                inspect("search-reset", top)
+                enter("iron ingot")
+                top.getItem(0)!!.type shouldBe Material.IRON_INGOT
+                enter("   ")
+                top.getItem(51)!!.tooltip() shouldContain "Страница 2 из 2"
+                click(45)
+                top.getItem(9) shouldBe null
+                top.getItem(36)!!.tooltip() shouldContain "На складе  76"
+            }
+        }
+    }
+
+    test("stale clicks cannot take a different item when applying or clearing a filter") {
+        withWarehouse {
+            val items = twoPages()
+            val search = StockSearch(plugin) { _, _, submit -> submit("emerald") }
+            withMenu(search) {
+                val top = player.openInventory.topInventory
+                top.getItem(0)!!.type shouldBe Material.DIAMOND
+                click(50)
+                scheduler.tick()
+                top.getItem(0)!!.type shouldBe Material.EMERALD
+                click(0, ClickType.SHIFT_LEFT)
+                stock()[items[1]] shouldBe 47
+                paper.performTicks(3)
+                click(0, ClickType.RIGHT)
+                player.itemOnCursor shouldBe items[1].asQuantity(24)
+                click(0, action = InventoryAction.SWAP_WITH_CURSOR)
+                click(50, ClickType.RIGHT)
+                top.getItem(0)!!.type shouldBe Material.DIAMOND
+                click(0)
+                player.itemOnCursor.isEmpty shouldBe true
+                paper.performTicks(3)
+                click(0, ClickType.SHIFT_LEFT)
+                player.inventory.getItem(0) shouldBe items[0].asQuantity(48)
+            }
+        }
+    }
+
+    test("results paginate, refresh on permission changes and keep hidden goods out of the counters") {
+        withWarehouse {
+            val items = twoPages()
+            val names = items.associate { it.type.name to "Ресурс" }
+            val search = StockSearch(names) { _, _, submit -> submit("ресурс") }
+            withMenu(search) { menu ->
+                val top = player.openInventory.topInventory
+                click(50)
+                scheduler.tick()
+                top.getItem(51)!!.tooltip() shouldContain "Найдено видов  48"
+                click(53)
+                top.contents.take(3).map { it!!.type } shouldBe items.drop(45).map { it.type }
+                val last = controller.getRelative(BlockFace.EAST, 12)
+                denied += last
+                repeat(4) { menu.tick() }
+                top.contents.take(45).all { it == null } shouldBe true
+                top.getItem(51)!!.tooltip() shouldContain "Найдено видов  44"
+                top.getItem(51)!!.tooltip() shouldContain "Страница 2 из 2"
+                denied.clear()
+                repeat(4) { menu.tick() }
+                top.contents.take(3).map { it!!.type } shouldBe items.drop(45).map { it.type }
+                click(50, ClickType.RIGHT)
+                top.getItem(51)!!.tooltip() shouldContain "Страница 1 из 2"
+            }
+        }
+    }
+
+    test("a search reply cannot cross a newer prompt, reset, cursor change, close or loss of access") {
+        withWarehouse {
+            put(1, Drawer(DrawerLayout.ONE).insert(0, stone, 5)!!.drawer)
+            val replies = mutableListOf<(String) -> Unit>()
+            val search = StockSearch(plugin) { _, _, reply -> replies += reply }
+            fun ask(): (String) -> Unit {
+                click(50)
+                scheduler.tick()
+                return replies.last()
+            }
+            withMenu(search) { menu ->
+                val top = player.openInventory.topInventory
+                player.setItemOnCursor(stone)
+                click(50, action = InventoryAction.SWAP_WITH_CURSOR)
+                player.setItemOnCursor(null)
+                click(50)
+                player.setItemOnCursor(stone)
+                scheduler.tick()
+                replies.size shouldBe 0
+                player.itemOnCursor shouldBe stone
+                player.setItemOnCursor(null)
+                val older = ask()
+                val current = ask()
+                older("iron")
+                top.getItem(0)!!.type shouldBe Material.STONE
+                current("iron")
+                top.getItem(0) shouldBe null
+                val beforeReset = ask()
+                click(50, ClickType.RIGHT)
+                beforeReset("iron")
+                top.getItem(0)!!.type shouldBe Material.STONE
+                val carried = ask()
+                player.setItemOnCursor(stone)
+                carried("iron")
+                top.getItem(0)!!.type shouldBe Material.STONE
+                player.setItemOnCursor(null)
+                val closed = ask()
+                player.closeInventory()
+                menu.open(player, controller)
+                closed("iron")
+                player.openInventory.topInventory.getItem(0)!!.type shouldBe Material.STONE
+                val deniedReply = ask()
+                denied += controller
+                deniedReply("iron")
+                menu.tick()
+                menu.viewers shouldBe 0
+                denied.clear()
+                stock() shouldBe mapOf(stone to 5)
             }
         }
     }
@@ -234,6 +423,7 @@ class ControllerMenuTest : FunSpec({
                 val top = player.openInventory.topInventory
                 val title = GsonComponentSerializer.gson().serialize((top as InventoryMock).title)
                 title.contains("arc.ui.drawers.panel") shouldBe false
+                top.getItem(50)!!.type shouldBe Material.SPYGLASS
                 top.contents.take(45).all { it == null } shouldBe true
                 top.getItem(45)!!.type shouldBe Material.ARROW
                 top.getItem(46)!!.itemMeta.isHideTooltip shouldBe true
@@ -531,12 +721,29 @@ class ControllerMenuTest : FunSpec({
 
 private fun Warehouse.theme() {
     plugin.config.set("menu.panel-font", "arc:drawers")
-    listOf("previous", "next", "previous-disabled", "next-disabled", "help", "matching", "page")
+    listOf("previous", "next", "previous-disabled", "next-disabled", "help", "matching", "page", "search")
         .forEachIndexed { index, key -> plugin.config.set("menu.$key", 51810 + index) }
 }
 
-private fun Warehouse.withMenu(check: (ControllerMenu) -> Unit) {
-    ControllerMenu(plugin, storage).use { menu ->
+private fun Warehouse.twoPages(): List<ItemStack> {
+    val items = """
+        DIAMOND EMERALD IRON_INGOT GOLD_INGOT COPPER_INGOT COAL CHARCOAL NETHERITE_INGOT AMETHYST_SHARD
+        RAW_IRON RAW_GOLD RAW_COPPER REDSTONE LAPIS_LAZULI QUARTZ FLINT STICK FEATHER
+        LEATHER BONE STRING GUNPOWDER WHEAT WHEAT_SEEDS CARROT POTATO APPLE
+        BREAD ROTTEN_FLESH ENDER_PEARL SLIME_BALL BLAZE_ROD BLAZE_POWDER PAPER BOOK GOLD_NUGGET
+        IRON_NUGGET DIAMOND_PICKAXE DIAMOND_SWORD NETHER_STAR GHAST_TEAR RABBIT_HIDE HONEYCOMB ARROW MELON_SLICE
+        HONEY_BOTTLE GLOWSTONE_DUST NETHER_WART
+    """.trim().split(Regex("\\s+")).map { ItemStack.of(Material.valueOf(it)) }
+    items.chunked(4).forEachIndexed { index, group ->
+        var drawer = Drawer(DrawerLayout.FOUR, Capacity.OCTUPLE)
+        group.forEachIndexed { slot, item -> drawer = drawer.insert(slot, item, 48 - index * 4 - slot)!!.drawer }
+        put(index + 1, drawer)
+    }
+    return items
+}
+
+private fun Warehouse.withMenu(search: StockSearch = StockSearch(plugin), check: (ControllerMenu) -> Unit) {
+    ControllerMenu(plugin, storage, search).use { menu ->
         plugin.server.pluginManager.registerEvents(menu, plugin)
         menu.open(player, controller)
         menu.viewers shouldBe 1

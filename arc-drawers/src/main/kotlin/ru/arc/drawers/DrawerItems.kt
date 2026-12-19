@@ -151,6 +151,10 @@ internal object DrawerText {
         "disk_rack" to "<italic:false><white>Дисковая стойка",
         "disk_rack.hint" to "<#b8b8b8>Поставьте рядом с контроллером или бочкой.",
         "disk_rack.use" to "<italic:false><#92bed8>ПКМ <#b8b8b8>— открыть 9 гнёзд для дисков.",
+        "stock.search.title" to "<#85dfc4>Поиск по складу",
+        "stock.search.label" to "<#e8dfd2>Название предмета",
+        "stock.search.submit" to "<#9bd48d>Найти",
+        "stock.search.cancel" to "<white>Отмена",
         "storage_disk" to "<italic:false><white>Диск хранения",
         "storage_disk.hint" to "<italic:false><#b8b8b8>Вставьте диск в стойку. Вещи останутся на диске.",
         "storage_disk.cells" to "<italic:false><#b8b8b8>Занято ячеек  <#92bed8><used>/16 <#b8b8b8>· по 64 стопки",
@@ -230,6 +234,7 @@ internal object DrawerText {
             С предметом на курсоре нажмите в верхней части окна.
             ЛКМ — положить всё, ПКМ — один предмет.
             Shift + клик — быстро перенести стопку.
+            Кнопка поиска — ЛКМ для ввода, ПКМ для сброса.
             «Сложить похожее» — по образцам, без хотбара.
             Воронка загружает вещи по образцам.
             Поставьте дисковую стойку рядом с печью или бочкой.
