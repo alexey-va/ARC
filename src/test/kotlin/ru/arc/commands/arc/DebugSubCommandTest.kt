@@ -39,7 +39,8 @@ class DebugSubCommandTest : TestBase() {
             assertEquals("ignore=off", console.nextMessage())
 
             requireNotNull(ARC.hookRegistry).bsListener = BSListener()
-            val structures = "BetterStructures radiusChunks=7 worlds=0 occupiedChunks=0"
+            val structures = "BetterStructures radiusChunks=7 resourceRadiusChunks=4 " +
+                "resourceWorlds=mining,survival_nether,vanilla_nether,world_the_end worlds=0 occupiedChunks=0"
             val ae = MockBukkit.createMockPlugin("AdvancedEnchantments")
             assertTrue(command.execute(admin, "arc", arrayOf("DEBUG")))
             assertEquals("ARC=$version · AdvancedEnchantments=enabled · $lore", admin.nextMessage())
