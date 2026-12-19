@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, expect, waitUntil } from './paper-client.js';
+import { balance } from './redis-fixture.js';
 import {
   clickContractDesk,
   contractDeskContents,
@@ -22,15 +23,11 @@ test('direct contract submission is unavailable; the board opens the real contra
     await player.giveItem('stone', 4);
     await waitUntil(() => count(player, 'stone') === 4, { signal, message: 'Setup stone was not delivered' });
     await player.deOp();
-    const initialBalance = player.messageBuffer.length;
-    player.chat('/balance');
-    await expect(player).toHaveReceivedMessage(/You have 0(?:[.,]0{1,2})?(?: coins?)?!/i, { since: initialBalance });
+    await balance(player, 0, signal);
     const before = player.messageBuffer.length;
     player.chat('/arc contracts submit e2e_stone 1');
     await expect(player).toHaveReceivedMessage(/\/arc contracts.*(?:status|open)/i, { since: before });
-    const afterAttempt = player.messageBuffer.length;
-    player.chat('/balance');
-    await expect(player).toHaveReceivedMessage(/You have 0(?:[.,]0{1,2})?(?: coins?)?!/i, { since: afterAttempt });
+    await balance(player, 0, signal);
     assert.equal(count(player, 'stone'), 4, 'disabled command consumed contract resources');
 
     player.chat('/arc board');
@@ -49,9 +46,7 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
   await player.giveItem('stone', 4);
   await waitUntil(() => count(player, 'stone') === 4, { signal, message: 'Setup stone was not delivered' });
   await player.deOp();
-  const initialBalance = player.messageBuffer.length;
-  player.chat('/balance');
-  await expect(player).toHaveReceivedMessage(/You have 0(?:[.,]0{1,2})?(?: coins?)?!/i, { since: initialBalance });
+  await balance(player, 0, signal);
 
   await clickContractDesk(player, signal);
   await offerStoneBatch(player, 2, signal);
@@ -91,9 +86,7 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
     signal,
     message: 'The NPC desk did not consume exactly the offered batch while preserving the untouched two stones',
   });
-  const paidBalance = player.messageBuffer.length;
-  player.chat('/balance');
-  await expect(player).toHaveReceivedMessage(/You have 249[.,]92(?: coins?)?!/i, { since: paidBalance });
+  await balance(player, 24992, signal);
 
   // Stage the untouched batch, then close without selling it. The real chest
   // must return those items and must not make another payment.
@@ -105,9 +98,7 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
     signal,
     message: 'Closing the NPC desk did not return the unsold two stones',
   });
-  const returnedBalance = player.messageBuffer.length;
-  player.chat('/balance');
-  await expect(player).toHaveReceivedMessage(/You have 249[.,]92(?: coins?)?!/i, { since: returnedBalance });
+  await balance(player, 24992, signal);
 
   await clickContractDesk(player, signal);
   await offerStoneBatch(player, 2, signal);
@@ -120,9 +111,7 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
     signal,
     message: 'The reopened NPC desk did not sell the returned two-stone batch',
   });
-  const secondPaidBalance = player.messageBuffer.length;
-  player.chat('/balance');
-  await expect(player).toHaveReceivedMessage(/You have 499[.,]54(?: coins?)?!/i, { since: secondPaidBalance });
+  await balance(player, 49954, signal);
 });
 
 test('leaving Origin leaves the contract GUI read-only', async ({ player, signal }) => {
@@ -140,9 +129,7 @@ test('leaving Origin leaves the contract GUI read-only', async ({ player, signal
     const confirm = native.action(/Недоступно.*Сдать ресурсы/i);
     assert.ok(confirm, 'Read-only contract did not expose an unavailable action');
     native.send(confirm);
-    const afterAttempt = player.messageBuffer.length;
-    player.chat('/balance');
-    await expect(player).toHaveReceivedMessage(/You have 0(?:[.,]0{1,2})?(?: coins?)?!/i, { since: afterAttempt });
+    await balance(player, 0, signal);
     assert.equal(count(player, 'stone'), 1, 'read-only contract GUI consumed resources outside Origin');
   } finally { native.close(); }
 });

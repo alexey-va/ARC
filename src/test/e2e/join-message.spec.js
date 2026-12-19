@@ -1,40 +1,9 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import net from 'node:net';
 import { createRequire } from 'node:module';
 import { test, waitUntil } from './paper-client.js';
+import { fixtureEndpoint, redis } from './redis-fixture.js';
 
 const require = createRequire(import.meta.url);
-
-// The fixture exposes only its disposable loopback Redis, never production data.
-function redis(endpoint, ...args) {
-  return new Promise((resolve, reject) => {
-    const socket = net.createConnection(endpoint);
-    let response = Buffer.alloc(0);
-    socket.setTimeout(5000, () => socket.destroy(new Error('Redis fixture timeout')));
-    socket.on('error', reject);
-    socket.on('connect', () => socket.write(Buffer.concat([
-      Buffer.from(`*${args.length}\r\n`), ...args.map(arg => {
-        const value = Buffer.from(String(arg));
-        return Buffer.concat([Buffer.from(`$${value.length}\r\n`), value, Buffer.from('\r\n')]);
-      }),
-    ])));
-    socket.on('data', chunk => {
-      response = Buffer.concat([response, chunk]);
-      const end = response.indexOf('\r\n');
-      if (end < 0) return;
-      const header = response.subarray(0, end).toString();
-      let value = header.slice(1);
-      if (header[0] === '$') {
-        const size = Number(value);
-        if (size >= 0 && response.length < end + 2 + size + 2) return;
-        value = size < 0 ? null : response.subarray(end + 2, end + 2 + size).toString();
-      }
-      socket.destroy();
-      if (header[0] === '-') reject(new Error(header)); else resolve(value);
-    });
-  });
-}
 
 function unwrap(value) {
   if (Array.isArray(value)) return value.map(unwrap);
@@ -86,8 +55,7 @@ async function seed(endpoint, playerName) {
 
 test('native join editor replaces and removes the full prefix and persists the selection', async ({ player, signal }) => {
   await player.makeOp();
-  const endpoint = JSON.parse(await fs.readFile(new URL('../../../build/plugwright-e2e-generated/redis-test.json', import.meta.url)));
-  assert.ok(['localhost', '127.0.0.1'].includes(endpoint.host));
+  const endpoint = await fixtureEndpoint();
   const username = player.bot.username;
   await seed(endpoint, username);
   let dialog;

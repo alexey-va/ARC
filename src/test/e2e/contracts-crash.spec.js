@@ -5,6 +5,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import { test, expect, waitUntil, ServerWrapper, finishClientTicks } from './paper-client.js';
+import { balance } from './redis-fixture.js';
 import {
   clickContractDesk,
   CONTRACT_DESK_SELL_SLOT,
@@ -35,15 +36,6 @@ async function properties(name) {
   const text = await readFile(file, 'utf8');
   return Object.fromEntries(text.split(/\r?\n/).filter(line => line && !line.startsWith('#'))
     .map(line => { const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1)]; }));
-}
-
-async function balance(player, expectedMinor, signal) {
-  const since = player.messageBuffer.length;
-  player.chat('/balance');
-  await waitUntil(() => player.messageBuffer.slice(since).some(message => {
-    const match = message.replace(/§./g, '').match(/You have ([\d.,]+)(?: coins?)?!/i);
-    return match && Math.round(Number(match[1].replace(',', '.')) * 100) === expectedMinor;
-  }), { signal, message: `Provider balance did not equal ${expectedMinor} minor units` });
 }
 
 async function snapshot(player, name, signal) {

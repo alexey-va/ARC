@@ -10,6 +10,13 @@ mapped port and copies the resolved RedisEconomy 4.5.12 JAR (SHA-256
 `7ccd1c5fbc43ab1a3345f4c9705b71aa39fbbbd457647c1808629bc86884e51f`) into the
 disposable server. No production Redis or credentials are used.
 
+Contract and crash checks read the provider's `e2e-rediseco:balances_vault`
+score for the UUID returned at login. The amount must stay at the expected
+value for 250 ms. A missing account fails even when the expected balance is
+zero. The regular profile also checks that a non-OP client receives the
+`balance` command. These checks do not verify its chat rendering. On Paper
+26.3 the server logged `/balance` without the bot receiving the English reply.
+
 The loopback-only fixture explicitly accepts Plugwright's randomly named bots.
 On a clean Paper 26.3 server the default allowlist blocks them. Keep the
 loopback binding with this fixture. Every profile loads Citizens for ArcOrigin.

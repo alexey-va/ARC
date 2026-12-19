@@ -21,11 +21,13 @@ test('operator bypass restores command execution and the real Brigadier tree; de
     const since = player.messageBuffer.length;
     player.chat('/plugins');
     await expect(player).toHaveReceivedMessage(/ARC/, { since });
+    await expect(player).toHaveReceivedMessage(/\bRedisEconomy\b/, { since });
     roots = undefined;
     await player.deOp();
     await waitUntil(() => roots !== undefined, { signal, timeout: 10000 });
     assert.ok(!roots.includes('plugins'), 'Restricted command leaked into the client command tree');
     assert.ok(!roots.includes('pl'), 'Restricted alias leaked into the client command tree');
+    assert.ok(roots.includes('balance'), 'RedisEconomy /balance missing for a non-OP player');
     assert.ok(roots.every(name => !name.includes(':')), 'Namespaced command roots leaked');
     const restricted = player.messageBuffer.length;
     player.chat('/bukkit:plugins');
