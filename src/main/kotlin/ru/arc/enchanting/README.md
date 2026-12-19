@@ -71,6 +71,17 @@ admitting its proposed cursor as an extra stack would violate this boundary.
 The guard binds the verified 9.24.15 event once because the compile-time 8.7.4 API
 does not contain it; reload/shutdown unregisters both event handlers.
 
+On Survival, AE 9.25.1 rolls a mining soul and updates BlockTrak in the same
+normal-priority listener. Iris 4.3.8 (release 4.3.9) checks the entire tool before
+each log. Counting the routed break again changes the expected tool and stops
+the run. `IrisTreeBreakGuard` uses Bukkit's handler registry to filter just that
+listener. The original hit keeps its native roll. Both the Iris drop router and
+the current tree service must identify an internal break. All other listeners
+still receive it, including protection checks. Closing the guard restores the
+original registration if its provider is still active. Check `arc debug items`
+in the local console before and after a tree, then retest the native bindings
+when either provider changes.
+
 The old native `/em enchant` command remains a provider entry point; the guild NPC
 and player guide route are retired. The direct flow does not consume lucky tickets
 or invoke the native purchase/menu/challenge API. Provider updates require a new

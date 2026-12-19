@@ -23,6 +23,7 @@ object EnchantingModule : PluginModule {
     private var advancedSafety: AdvancedBookSafetyListener? = null
     private var advancedGrindstone: AdvancedGrindstoneRepairCost? = null
     private var creativeWhiteScrollGuard: CreativeWhiteScrollGuard? = null
+    private var irisTreeBreakGuard: IrisTreeBreakGuard? = null
     private var bookShop: AdvancedBookShop? = null
     private var nativeShopGuard: NativeEnchanterLocationGuard? = null
     private var landsProtection: AutoCloseable? = null
@@ -46,6 +47,9 @@ object EnchantingModule : PluginModule {
         bindAdvancedBookPresentation()
         val provider = Bukkit.getPluginManager().getPlugin("AdvancedEnchantments")
         if (provider?.isEnabled == true) {
+            if (ARC.serverName.equals("survival", ignoreCase = true)) {
+                irisTreeBreakGuard = IrisTreeBreakGuard.bind(ARC.instance, provider, Bukkit.getPluginManager().getPlugin("Iris"))
+            }
             landsProtection = bindAdvancedLandsProtection(ARC.instance, provider, Bukkit.getPluginManager().getPlugin("Lands"))
             try {
                 creativeWhiteScrollGuard = CreativeWhiteScrollGuard(provider, config).also { it.start(ARC.instance) }
@@ -79,6 +83,8 @@ object EnchantingModule : PluginModule {
     }
 
     override fun reload() = init()
+
+    internal fun treeBreakDiagnostics() = irisTreeBreakGuard?.diagnostics() ?: "irisTreeBlockTrack=off"
 
     fun canPurchase(player: Player, enchantmentId: String): Boolean =
         bookShop?.canPurchase(player, enchantmentId) == true
@@ -192,6 +198,8 @@ object EnchantingModule : PluginModule {
     }
 
     override fun shutdown() {
+        irisTreeBreakGuard?.close()
+        irisTreeBreakGuard = null
         startupScope?.close()
         startupScope = null
         discoveryRelay?.let {

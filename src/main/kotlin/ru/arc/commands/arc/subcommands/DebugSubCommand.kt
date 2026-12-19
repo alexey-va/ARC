@@ -9,6 +9,7 @@ import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.isLocalConsole
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.core.ModuleRegistry
+import ru.arc.enchanting.EnchantingModule
 import ru.arc.enchanting.advancedLoreStatus
 import ru.arc.graves.GravesModule
 import ru.arc.hooks.HookRegistry
@@ -68,6 +69,7 @@ internal object DebugSubCommand : SubCommand {
                 null -> "absent"
             }
             line("AdvancedEnchantments=$advancedEnchantments · ${advancedLoreStatus()}")
+            if (section == "items") line(EnchantingModule.treeBreakDiagnostics())
             line(ARC.hookRegistry?.pickupListener?.diagnostics() ?: "inventoryRefresh=off")
         }
         if (section == null || section == "world") {

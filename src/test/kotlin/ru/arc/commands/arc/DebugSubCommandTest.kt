@@ -59,6 +59,7 @@ class DebugSubCommandTest : TestBase() {
             val ae = MockBukkit.createMockPlugin("AdvancedEnchantments")
             val items = read("items")
             assertTrue("AdvancedEnchantments=enabled · $lore" in items)
+            assertTrue("irisTreeBlockTrack=off" in items)
             assertTrue(items.any { it.startsWith("inventoryRefresh") })
             assertFalse("ignore=off" in items)
             server.pluginManager.disablePlugin(ae)
