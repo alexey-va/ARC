@@ -29,11 +29,11 @@ jobs:
           path: .tmp/garden-verifier
           persist-credentials: false
       - name: Verify the consumer and the finished JAR
-        run: python3 .tmp/garden-verifier/scripts/verify_consumer_architecture.py arc-garden --jar build/libs/ArcGarden-0.1.1.jar
+        run: python3 .tmp/garden-verifier/scripts/verify_consumer_architecture.py arc-garden --jar build/libs/ArcGarden-0.1.2.jar
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ArcGarden-${{ github.sha }}
-          path: arc-garden/build/libs/ArcGarden-0.1.1.jar
+          path: arc-garden/build/libs/ArcGarden-0.1.2.jar
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

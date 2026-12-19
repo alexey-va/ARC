@@ -81,8 +81,8 @@ object DungeonsMenus {
         val escapeGoesBack = MenuEscapeBehavior.footerGoesBack(screen, MenuEscapeBehavior.goesBack(player))
         val close = closeButton ?: PaperDialogButton(
             id = PaperDialogActionId.of("close_menu"),
-            label = Component.translatable("mco.selectServer.close", NamedTextColor.WHITE),
-            tooltip = Component.translatable("mco.selectServer.close", NamedTextColor.WHITE),
+            label = Component.translatable("mco.notification.dismiss", "Закрыть", NamedTextColor.WHITE),
+            tooltip = Component.translatable("mco.notification.dismiss", "Закрыть", NamedTextColor.WHITE),
             width = 200,
             closeDialogBeforeAction = true,
             onClick = {},

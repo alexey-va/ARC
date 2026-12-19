@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "ru.ruscrafting"
-version = "0.1.13"
+version = "0.1.14"
 
 repositories {
     mavenCentral()
@@ -39,19 +39,19 @@ configurations.configureEach {
 }
 
 dependencies {
-    implementation("ru.ruscrafting.arc:arc-core:2.7.93")
-    implementation("ru.ruscrafting.arc:arc-core-logging:2.7.93")
-    implementation("ru.ruscrafting.arc:arc-core-paper:2.7.93")
+    implementation("ru.ruscrafting.arc:arc-core:2.7.100")
+    implementation("ru.ruscrafting.arc:arc-core-logging:2.7.100")
+    implementation("ru.ruscrafting.arc:arc-core-paper:2.7.100")
 
-    compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
+    compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly("com.github.angeschossen:LandsAPI:7.25.4")
     compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.9")
     compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.0-SNAPSHOT")
     compileOnly(packetEvents) { exclude(group = "io.netty") }
 
-    testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.93")
-    testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
+    testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.100")
+    testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     testImplementation(packetEvents) { exclude(group = "io.netty") }
     testImplementation("io.kotest:kotest-runner-junit5:6.0.7")
     testImplementation("io.kotest:kotest-assertions-core:6.0.7")
