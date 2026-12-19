@@ -408,12 +408,16 @@ internal class LostEliteLoot(
         val storage = outbox.closeAsync(finalizer)
         storageCompletion = storage
         var releaseFailure: Throwable? = ticketFailure
-        val native = try {
+        val native = if (!old.hasNext()) {
+            // The host queue may already be stopped. Storage still drains through allOf below.
+            releaseFailure?.let { CompletableFuture.failedFuture<Void>(it) } ?: CompletableFuture.completedFuture<Void>(null)
+        } else try {
             nativeCleanup.submit("lost-loot-chunk-tickets") {
                 if (!storage.isDone) false
                 else if (old.hasNext()) {
                     try { old.next().lease?.close() } catch (failure: Throwable) {
-                        if (releaseFailure == null) releaseFailure = failure else if (releaseFailure !== failure) releaseFailure!!.addSuppressed(failure)
+                        if (releaseFailure == null) releaseFailure = failure
+                        else if (releaseFailure !== failure) releaseFailure.addSuppressed(failure)
                     }
                     false
                 } else { releaseFailure?.let { throw it }; true }

@@ -1,5 +1,6 @@
 package ru.arc.eliteloot
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -36,8 +37,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.function.BooleanSupplier
 
@@ -50,6 +53,7 @@ class LostEliteLootTest : FreeSpec({
     lateinit var cleanupScope: LifecycleTaskScope
     lateinit var cleanupQueue: BudgetedTaskQueue
     lateinit var cleanup: ArcNativeCleanupService
+    var cleanupSubmissions = 0
     lateinit var protection: LostLootProtection
     lateinit var plugin: org.bukkit.plugin.Plugin
     val loots = mutableListOf<LostEliteLoot>()
@@ -65,8 +69,12 @@ class LostEliteLootTest : FreeSpec({
         scheduler = TestTaskScheduler(); Tasks.install(scheduler)
         scope = LifecycleTaskScope(scheduler); native = BudgetedTaskQueue(scope, maximumSteps = 128, nanoTime = { 0 })
         cleanupScope = LifecycleTaskScope(scheduler); cleanupQueue = BudgetedTaskQueue(cleanupScope, nanoTime = { 0 })
+        cleanupSubmissions = 0
         cleanup = object : ArcNativeCleanupService {
-            override fun submit(owner: String, step: BooleanSupplier) = cleanupQueue.submit({ true }) { step.asBoolean }.thenApply<Void> { null }
+            override fun submit(owner: String, step: BooleanSupplier): CompletableFuture<Void> {
+                cleanupSubmissions++
+                return cleanupQueue.submit({ true }) { step.asBoolean }.thenApply<Void> { null }
+            }
         }
         plugin = paper.createSimplePlugin("LostLootConsumer")
         val host = paper.createSimplePlugin("ArcCoreLootFixture")
@@ -114,11 +122,12 @@ class LostEliteLootTest : FreeSpec({
         open: () -> LostLootJournal = { LostLootStore(root) },
         publish: (LostLootRecord) -> CompletableFuture<Unit> = { CompletableFuture.completedFuture(Unit) },
         worker: BoundedAsyncExecutor = BoundedAsyncExecutor("lost-loot-outbox"),
+        removeTicket: (PaperChunkKey) -> Boolean = openTickets::remove,
     ): Pair<LostEliteLoot, LostLootOutbox> {
         val outbox = LostLootOutbox(open, publish, worker)
         val tickets = PaperChunkTicketRegistry(object : PaperChunkTicketBackend {
             override fun add(key: PaperChunkKey): PaperChunkTicketAddResult { openTickets.add(key); return PaperChunkTicketAddResult.ADDED }
-            override fun remove(key: PaperChunkKey) = openTickets.remove(key)
+            override fun remove(key: PaperChunkKey) = removeTicket(key)
         })
         val loot = LostEliteLoot(paper.server, outbox, native, cleanup, tickets, protection,
             isElite = { true }, mobSource = { "Выпало с \$mob" }, nativePrice = { 12.5 })
@@ -128,6 +137,74 @@ class LostEliteLootTest : FreeSpec({
         return loot to outbox
     }
     fun ready(loot: LostEliteLoot) { tickUntil { loot.ready().isDone }; loot.ready().get(1, TimeUnit.SECONDS) }
+
+    "empty shutdown waits for storage without submitting to a stopped native queue" {
+        val (loot, _) = service()
+        ready(loot)
+        cleanupQueue.close()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closing = loot.closeAsync {
+            entered.countDown()
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        loots.remove(loot) // This test observes the terminal result itself.
+        try {
+            entered.await(5, TimeUnit.SECONDS) shouldBe true
+            closing.isDone shouldBe false
+            loot.storageDrained().isDone shouldBe false
+            loot.closeAsync { error("duplicate finalizer") }.isDone shouldBe false
+        } finally { release.countDown() }
+        loot.storageDrained().get(5, TimeUnit.SECONDS)
+        closing.get(5, TimeUnit.SECONDS)
+        cleanupSubmissions shouldBe 0
+    }
+
+    "empty shutdown preserves a failed storage finalizer" {
+        val (loot, _) = service()
+        ready(loot)
+        cleanupQueue.close()
+        val failure = IllegalStateException("repository close failed")
+        val closing = loot.closeAsync { throw failure }
+        loots.remove(loot)
+        shouldThrow<ExecutionException> { closing.get(5, TimeUnit.SECONDS) }.cause shouldBe failure
+        shouldThrow<ExecutionException> { loot.storageDrained().get(5, TimeUnit.SECONDS) }.cause shouldBe failure
+        cleanupSubmissions shouldBe 0
+    }
+
+    "a previous ticket release failure survives an empty shutdown" {
+        val player = paper.addPlayer("failed-release")
+        val releaseFailure = IllegalStateException("ticket release failed")
+        val (loot, _) = service(removeTicket = { throw releaseFailure })
+        ready(loot)
+        val drop = entity(player)
+        loot.spawned(ItemSpawnEvent(drop))
+        tickUntil { openTickets.isNotEmpty() }
+        loot.manuallyDropped(PlayerDropItemEvent(player, drop))
+        cleanupQueue.close()
+        val closing = loot.closeAsync()
+        loots.remove(loot)
+        val failure = shouldThrow<ExecutionException> { closing.get(5, TimeUnit.SECONDS) }
+        failure.cause shouldBe releaseFailure
+        cleanupSubmissions shouldBe 0
+    }
+
+    "a stopped native queue still fails shutdown with a live ticket" {
+        val player = paper.addPlayer("live-ticket")
+        val (loot, _) = service()
+        ready(loot)
+        val drop = entity(player)
+        loot.spawned(ItemSpawnEvent(drop))
+        tickUntil { openTickets.isNotEmpty() }
+        cleanupQueue.close()
+        val closing = loot.closeAsync()
+        loots.remove(loot)
+        val failure = shouldThrow<ExecutionException> { closing.get(5, TimeUnit.SECONDS) }
+        (failure.cause is CancellationException) shouldBe true
+        cleanupSubmissions shouldBe 1
+        openTickets.size shouldBe 1
+        verify(exactly = 0) { drop.remove() }
+    }
 
     "failed journal startup protects only bound native loot and manual drops stay excluded" {
         val player = paper.addPlayer("startup-owner")
