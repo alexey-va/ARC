@@ -127,6 +127,15 @@ still check the activated plugin combination. EconomyShopGUI SELL and the
 planned SELL-to-contract transition are unchanged and are not counted as a new
 income stream here.
 
+## Shared compass
+
+ARC hosts `CompassStrip` for the dungeon tracker and ArcFarms. Version 0.1.6
+keeps both render signatures. The client translation `arc.ui.compass.strip`
+selects the second argument with the `arc:compass` font when the pack is
+installed. Clients without that translation see the first argument with
+ordinary text. The 239-pixel dial uses three pixels per degree and a fixed
+central sight. Dungeon points retain their existing priority.
+
 ## Publishing the consumer API
 
 `arc-dungeons-api` is an immutable library coordinate, separate from the runtime
@@ -135,8 +144,8 @@ plugin. Stage the Java API, sources, POM and Gradle metadata with JDK25:
 ```sh
 ./gradlew :arc-dungeons-api:publishMavenJavaPublicationToApiStagingRepository
 ./scripts/publish-staged-dungeons-api.sh --dry-run build/api-release-repository \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.5/arc-dungeons-api-0.1.5.{jar,pom,module} \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.5/arc-dungeons-api-0.1.5-sources.jar
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.6/arc-dungeons-api-0.1.6.{jar,pom,module} \
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.6/arc-dungeons-api-0.1.6-sources.jar
 ```
 
 After checking the exact committed API, repeat the helper without `--dry-run`.

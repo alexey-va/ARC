@@ -16,6 +16,8 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import java.util.UUID
 import org.bukkit.boss.BossBar as NativeBossBar
+import ru.arc.dungeons.api.compassIcons
+import ru.arc.dungeons.api.compassText
 
 class QuestCompassTest : FreeSpec({
     beforeTest {
@@ -49,8 +51,8 @@ class QuestCompassTest : FreeSpec({
         val capture = slot<BossBar>()
         verify(exactly = 1) { player.showBossBar(capture(capture)) }
         capture.captured.color() shouldBe BossBar.Color.WHITE
-        net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-            .serialize(capture.captured.name()).contains('S') shouldBe true
+        capture.captured.name().compassText()[37] shouldBe 'S'
+        capture.captured.name().compassIcons() shouldBe listOf(119 to 'S')
         compass.close()
         verify(exactly = 1) { player.hideBossBar(capture.captured) }
     }
@@ -134,13 +136,14 @@ class QuestCompassTest : FreeSpec({
         compass.refresh()
         val capture = slot<BossBar>()
         verify { player.showBossBar(capture(capture)) }
-        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-        plain.serialize(capture.captured.name())[37] shouldBe '□'
+        capture.captured.name().compassText()[37] shouldBe '□'
+        capture.captured.name().compassIcons() shouldBe listOf(119 to '□')
         repeat(19) { compass.refresh() }
         verify(exactly = 1) { points.nearby(player, 0L) }
         available = emptyList()
         compass.refresh()
-        plain.serialize(capture.captured.name()).contains('□') shouldBe false
+        capture.captured.name().compassText().contains('□') shouldBe false
+        capture.captured.name().compassIcons() shouldBe listOf(119 to 'S')
         verify(exactly = 1) { points.nearby(player, 20L) }
         every { player.location } returns Location(secondWorld, 0.0, 64.0, 0.0)
         compass.refresh()
@@ -148,7 +151,7 @@ class QuestCompassTest : FreeSpec({
         compass.close()
     }
 
-    "one white texture-free bar replaces native and follows dialogue suspension" {
+    "one white bar replaces native and follows dialogue suspension" {
         val id = UUID.randomUUID()
         val player = player()
         val native = native(player)
@@ -241,11 +244,11 @@ class QuestCompassTest : FreeSpec({
         val capture = slot<BossBar>()
         verify(exactly = 1) { player.showBossBar(capture(capture)) }
         val bar = capture.captured
-        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
-        plain.serialize(bar.name())[37] shouldBe 'W'
+        bar.name().compassText()[37] shouldBe 'W'
+        bar.name().compassIcons() shouldBe listOf(119 to 'W')
         every { native.title } returns "[EM] No quest destination found!"
         compass.refresh()
-        plain.serialize(bar.name()) shouldBe "< Цель пока не найдена >"
+        bar.name().compassText() shouldBe "< Цель пока не найдена >"
         verify(exactly = 1) { points.nearby(player, 30L) }
         compass.close()
     }

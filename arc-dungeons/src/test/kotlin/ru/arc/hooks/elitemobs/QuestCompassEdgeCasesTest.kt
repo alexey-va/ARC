@@ -8,11 +8,11 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.boss.BossBar as NativeBossBar
+import ru.arc.dungeons.api.compassText
 import java.util.UUID
 
 class QuestCompassEdgeCasesTest : FreeSpec({
@@ -21,11 +21,10 @@ class QuestCompassEdgeCasesTest : FreeSpec({
         every { Bukkit.getOnlinePlayers() } returns emptyList()
     }
     afterTest { unmockkStatic(Bukkit::class) }
-    val plain = PlainTextComponentSerializer.plainText()
     val emptyNative = "-".repeat(63)
 
     fun text(yaw: Float, native: String = emptyNative): String =
-        plain.serialize(QuestCompassRenderer.render(yaw, native))
+        QuestCompassRenderer.render(yaw, native).compassText()
 
     fun player(online: Boolean = true): Player = mockk(relaxed = true) {
         every { isOnline } returns online
