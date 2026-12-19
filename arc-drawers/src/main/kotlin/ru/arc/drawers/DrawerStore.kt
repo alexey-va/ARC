@@ -19,6 +19,7 @@ import java.util.logging.Level
 internal class DrawerStore(private val plugin: Plugin) {
     private data class ChunkAddress(val world: UUID, val chunk: Long)
     internal data class Record(val drawer: Drawer?)
+    val disks = DiskStorage(plugin)
     private val cached = HashMap<ChunkAddress, MutableMap<Int, Record>>()
     private val controllers = HashMap<ChunkAddress, MutableSet<Int>>()
     var onDrawerChanged: ((Block, Drawer?, Drawer?) -> Unit)? = null
@@ -51,7 +52,7 @@ internal class DrawerStore(private val plugin: Plugin) {
         if (!data.has(key)) return null
         val record = Record(runCatching {
             val header = requireNotNull(data.get(key, PersistentDataType.BYTE_ARRAY))
-            DrawerHeader.decode(header) { index ->
+            DrawerHeader.decode(header, disk = false) { index ->
                 data.get(sampleKey(position, index), PersistentDataType.BYTE_ARRAY)?.let {
                     val item = ItemStack.deserializeBytes(it)
                     require(!item.isEmpty)
@@ -66,6 +67,7 @@ internal class DrawerStore(private val plugin: Plugin) {
     }
 
     fun save(block: Block, next: Drawer, previous: Drawer? = null) {
+        require(next.layout != DrawerLayout.DISK)
         if (next === previous) return
         val position = position(block)
         val chunk = block.chunk
@@ -169,11 +171,13 @@ internal object DrawerHeader {
         return bytes
     }
 
-    fun decode(bytes: ByteArray, sample: (Int) -> DrawerSample?): Drawer {
+    fun decode(bytes: ByteArray, disk: Boolean = false, sample: (Int) -> DrawerSample?): Drawer {
         require(bytes.size >= 2 && bytes[0] == VERSION)
         val flags = bytes[1].toInt() and 0xFF
         require(flags and 0x80 == 0)
         val layout = DrawerLayout.entries[flags and 3]
+        require((layout == DrawerLayout.DISK) == disk)
+        if (disk) require(flags == (DrawerLayout.DISK.ordinal or SHOW_COUNTS))
         require(bytes.size == 2 + 2 * layout.slotCount)
         val locked = flags and LOCKED != 0
         val slots = List(layout.slotCount) { index ->

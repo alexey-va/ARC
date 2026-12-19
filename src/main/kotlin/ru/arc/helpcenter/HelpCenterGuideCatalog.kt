@@ -706,13 +706,13 @@ internal object HelpCenterGuideCatalog {
                 """.trimIndent(),
                 "шкаф шкафы ящик ящики бочка бочки отделение ячейка хранилище склад хранение положить забрать взять стопка выбрать предмет поставить сломать лкм пкм скм arcdrawers",
             ),
-            listOf(HelpCenterGuideAction.Topic("drawer-recipes"), HelpCenterGuideAction.Topic("drawer-controller"), HelpCenterGuideAction.Topic("drawer-upgrades")),
+            listOf(HelpCenterGuideAction.Topic("drawer-recipes"), HelpCenterGuideAction.Topic("drawer-controller"), HelpCenterGuideAction.Topic("drawer-disks"), HelpCenterGuideAction.Topic("drawer-upgrades")),
         ),
         HelpCenterGuideTopic(
             "drawer-recipes", HelpCenterCategory.TECHNOLOGY,
             HelpCenterGuideText(
                 "Крафт бочек и ключей",
-                "Все 10 рецептов есть в книге верстака. Раскладка любая.",
+                "Рецепты есть в книге верстака. Раскладка любая.",
                 """
                 На каждый вариант нужен <color:#f4bd6a>1 кусочек железа</color>. Добавьте обычные бочки.
                 <color:#f4bd6a>1 бочка</color> → 1 отделение на <color:#f4bd6a>32 стопки</color>.
@@ -725,33 +725,62 @@ internal object HelpCenterGuideCatalog {
                 """.trimIndent(),
                 "крафт скрафтить сделать рецепт рецепты бочка бочки шкаф ящик верстак книга кусочек железа ключ фиксации индикации образец счётчик вместимость arcdrawers",
             ),
-            listOf(HelpCenterGuideAction.Topic("drawers"), HelpCenterGuideAction.Topic("drawer-controller"), HelpCenterGuideAction.Topic("drawer-upgrades")),
+            listOf(HelpCenterGuideAction.Topic("drawers"), HelpCenterGuideAction.Topic("drawer-controller"), HelpCenterGuideAction.Topic("drawer-disks"), HelpCenterGuideAction.Topic("drawer-upgrades")),
         ),
         HelpCenterGuideTopic(
             "drawer-controller", HelpCenterCategory.TECHNOLOGY,
             HelpCenterGuideText(
                 "Контроллер ящиков",
-                "Общий склад объединяет доступные вам бочки.",
+                "Общий склад показывает вещи из доступных бочек и дисков.",
                 """
                 <color:#85dfc4>ПКМ по фасаду печи</color> — открыть склад. <color:#85dfc4>Shift + ПКМ</color> — положить стопку из руки.
-                Если держите бочку с отделениями, <color:#85dfc4>ПКМ</color> поставит её вплотную к печи.
+                <color:#85dfc4>ПКМ с бочкой или стойкой</color> — поставить её вплотную к печи.
 
-                У каждого вида свой значок. Точный запас виден при наведении.
-                <color:#f4bd6a>Сверху</color> <color:#85dfc4>ЛКМ</color> — взять стопку, <color:#85dfc4>ПКМ</color> — один предмет.
-                <color:#f4bd6a>Снизу</color> <color:#85dfc4>ЛКМ</color> или <color:#85dfc4>Shift + ЛКМ</color> — положить стопку, <color:#85dfc4>ПКМ</color> — один предмет.
-                Сначала заполняются ячейки с тем же образцом, затем пустые без фиксации.
+                На значке — размер стопки. При наведении виден весь запас.
+                <color:#85dfc4>ЛКМ по значку</color> берёт стопку на курсор. <color:#85dfc4>ПКМ</color> — половину (из 5 возьмёте 3).
+                С предметами на курсоре нажмите вверху. <color:#85dfc4>ЛКМ</color> положит всё, <color:#85dfc4>ПКМ</color> — один предмет.
+                <color:#85dfc4>Shift + ЛКМ</color> или <color:#85dfc4>Shift + ПКМ</color> — быстро перенести стопку в любую сторону.
+                Внизу всё как в сундуке. Вещи можно перетащить в пустые ячейки сверху.
+                До <color:#f4bd6a>45 видов</color> на странице. Пока склад открыт, значки остаются на своих местах.
+                При повторном открытии значки идут подряд по убыванию запаса.
 
-                <color:#85dfc4>«Сложить похожее»</color> раскладывает вещи из 27 ячеек инвентаря только по имеющимся образцам. Панель быстрого доступа не затрагивается.
-                В меню и при переносе из руки излишки остаются у вас даже с утилизацией.
+                Сначала заполняются ячейки с тем же образцом, затем свободные.
+                <color:#85dfc4>«Сложить похожее»</color> перенесёт вещи из 27 ячеек только по образцам склада.
+                Быстрая панель не изменится. Лишнее останется у вас даже с утилизацией.
 
                 Рецепт — <color:#f4bd6a>плавильная печь + редстоуновый компаратор + медный слиток</color>.
-                Соедините контроллер и бочки грань к грани. Радиус — <color:#f4bd6a>12 шагов</color> по цепочке в загруженных чанках.
-                При наведении только вы видите контур бочек и сводку на лицевой панели контроллера. В ней указано, сколько бочек подключено и сколько ячеек занято.
-                Направьте воронку в контроллер для загрузки по образцам. Для выгрузки поставьте воронку под бочкой.
+                Соедините бочки и стойки грань к грани.
+                От печи — до <color:#f4bd6a>12 шагов</color> по цепочке в загруженных чанках.
+                При наведении на печь только вы видите контур сети.
+                Сводка на лицевой панели контроллера покажет, сколько ячеек занято.
+                Для загрузки по образцам направьте воронку в контроллер.
+                Для выгрузки поставьте её под бочкой.
                 """.trimIndent(),
-                "контроллер ящиков шкаф ящик бочка сеть общий склад сложить похожее печь фасад сортировка автосортировка разложить воронка загрузка выгрузка автоматизация крафт рецепт компаратор arcdrawers",
+                "контроллер ящиков шкаф ящик бочка сеть общий склад сложить похожее печь фасад сортировка автосортировка разложить воронка загрузка выгрузка автоматизация крафт рецепт компаратор взять половину перенести стопку курсор перетащить shift лкм пкм arcdrawers",
             ),
-            listOf(HelpCenterGuideAction.Topic("drawers"), HelpCenterGuideAction.Topic("drawer-upgrades")),
+            listOf(HelpCenterGuideAction.Topic("drawers"), HelpCenterGuideAction.Topic("drawer-disks"), HelpCenterGuideAction.Topic("drawer-upgrades")),
+        ),
+        HelpCenterGuideTopic(
+            "drawer-disks", HelpCenterCategory.TECHNOLOGY,
+            HelpCenterGuideText(
+                "Дисковая стойка",
+                "Диск хранения можно перенести вместе с вещами.",
+                """
+                <color:#85dfc4>Стойка</color> — <color:#f4bd6a>выбрасыватель + редстоуновый компаратор + 2 железных слитка</color>.
+                <color:#85dfc4>Диск</color> — <color:#f4bd6a>алмаз + осколок аметиста + редстоуновая пыль + незерский кварц</color>.
+                Оба рецепта есть в книге верстака. Раскладка любая.
+
+                Поставьте стойку вплотную к контроллеру, бочке или другой стойке.
+                <color:#85dfc4>ПКМ по стойке</color> откроет <color:#f4bd6a>9 гнёзд</color> только для дисков хранения.
+                Вставьте диск. Кладите и забирайте вещи через <color:#85dfc4>контроллер</color>.
+
+                На диске <color:#f4bd6a>16 ячеек</color> по <color:#f4bd6a>64 стопки</color>. Один вид может занять несколько ячеек.
+                На диск не поместятся другие диски, шалкеровые ящики и мешки с вещами.
+                Перед разборкой стойки выньте все диски. Вещи останутся на дисках.
+                """.trimIndent(),
+                "дисковая стойка стойки диск хранения диски хранилище склад подключить перенести вещи ячейки вместимость крафт рецепт скрафтить сделать выбрасыватель компаратор аметист кварц arcdrawers",
+            ),
+            listOf(HelpCenterGuideAction.Topic("drawer-controller"), HelpCenterGuideAction.Topic("drawer-recipes")),
         ),
         HelpCenterGuideTopic(
             "drawer-upgrades", HelpCenterCategory.TECHNOLOGY,

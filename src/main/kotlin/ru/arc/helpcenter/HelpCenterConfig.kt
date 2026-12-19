@@ -181,10 +181,17 @@ class HelpCenterConfig(private val config: Config) {
                 Чтобы снять бочку, удерживайте <color:#85dfc4>ЛКМ</color>. Содержимое выпадет. В творческом <color:#85dfc4>ЛКМ</color> ломает бочку с любой грани, даже по ячейке.
                 """.trimIndent(),
             )
+            replaceDefault("guides.drawer-recipes.description", HelpCenterGuideCatalog.byId.getValue("drawer-recipes").defaults.description,
+                "Все 10 рецептов есть в книге верстака. Раскладка любая.",
+            )
             val controller = HelpCenterGuideCatalog.byId.getValue("drawer-controller").defaults
-            replaceDefault("guides.drawer-controller.description", controller.description, "Один блок распределяет предметы по бочкам.")
+            replaceDefault("guides.drawer-controller.description", controller.description,
+                "Один блок распределяет предметы по бочкам.",
+                "Общий склад объединяет доступные вам бочки.",
+            )
             replaceDefault("guides.drawer-controller.keywords", controller.keywords,
                 "контроллер ящиков шкаф ящик бочка сеть склад сортировка автосортировка разложить воронка загрузка выгрузка автоматизация крафт рецепт компаратор arcdrawers",
+                "контроллер ящиков шкаф ящик бочка сеть общий склад сложить похожее печь фасад сортировка автосортировка разложить воронка загрузка выгрузка автоматизация крафт рецепт компаратор arcdrawers",
             )
             replaceDefault("guides.drawer-controller.body", controller.body,
                 """
@@ -205,6 +212,23 @@ class HelpCenterConfig(private val config: Config) {
                 <color:#85dfc4>ПКМ</color> по фасаду — разложить стопку из руки.
                 <color:#85dfc4>Двойной ПКМ</color> — разложить всё подходящее из инвентаря.
                 Для загрузки направьте воронку в контроллер, для выгрузки поставьте её под бочкой.
+                """.trimIndent(),
+                """
+                <color:#85dfc4>ПКМ по фасаду печи</color> — открыть склад. <color:#85dfc4>Shift + ПКМ</color> — положить стопку из руки.
+                Если держите бочку с отделениями, <color:#85dfc4>ПКМ</color> поставит её вплотную к печи.
+
+                У каждого вида свой значок. Точный запас виден при наведении.
+                <color:#f4bd6a>Сверху</color> <color:#85dfc4>ЛКМ</color> — взять стопку, <color:#85dfc4>ПКМ</color> — один предмет.
+                <color:#f4bd6a>Снизу</color> <color:#85dfc4>ЛКМ</color> или <color:#85dfc4>Shift + ЛКМ</color> — положить стопку, <color:#85dfc4>ПКМ</color> — один предмет.
+                Сначала заполняются ячейки с тем же образцом, затем пустые без фиксации.
+
+                <color:#85dfc4>«Сложить похожее»</color> раскладывает вещи из 27 ячеек инвентаря только по имеющимся образцам. Панель быстрого доступа не затрагивается.
+                В меню и при переносе из руки излишки остаются у вас даже с утилизацией.
+
+                Рецепт — <color:#f4bd6a>плавильная печь + редстоуновый компаратор + медный слиток</color>.
+                Соедините контроллер и бочки грань к грани. Радиус — <color:#f4bd6a>12 шагов</color> по цепочке в загруженных чанках.
+                При наведении только вы видите контур бочек и сводку на лицевой панели контроллера. В ней указано, сколько бочек подключено и сколько ячеек занято.
+                Направьте воронку в контроллер для загрузки по образцам. Для выгрузки поставьте воронку под бочкой.
                 """.trimIndent(),
             )
             replaceDefault("guides.drawer-upgrades.body", HelpCenterGuideCatalog.byId.getValue("drawer-upgrades").defaults.body,

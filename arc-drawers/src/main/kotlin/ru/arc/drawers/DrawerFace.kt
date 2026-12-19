@@ -18,6 +18,7 @@ internal fun slotAt(block: Block, front: BlockFace, point: Vector, layout: Drawe
     val right = frontX(block, front, point)
     val bottom = point.y - block.y <= 0.5
     return when (layout) {
+        DrawerLayout.DISK -> error("A disk has no barrel face")
         DrawerLayout.ONE -> 0
         DrawerLayout.TWO -> if (bottom) 1 else 0
         DrawerLayout.FOUR -> (if (bottom) 2 else 0) + (if (right >= 0.0) 1 else 0)
@@ -29,6 +30,7 @@ internal fun DrawerLayout.slotCenterX(slot: Int): Float =
     if (this != DrawerLayout.FOUR) 0f else if (slot % 2 == 0) -SLOT_OFFSET else SLOT_OFFSET
 
 internal fun DrawerLayout.slotCenterY(slot: Int): Float = when (this) {
+    DrawerLayout.DISK -> error("A disk has no barrel face")
     DrawerLayout.ONE -> 0.5f
     DrawerLayout.TWO -> if (slot == 0) 0.5f + SLOT_OFFSET else 0.5f - SLOT_OFFSET
     DrawerLayout.FOUR -> if (slot < 2) 0.5f + SLOT_OFFSET else 0.5f - SLOT_OFFSET

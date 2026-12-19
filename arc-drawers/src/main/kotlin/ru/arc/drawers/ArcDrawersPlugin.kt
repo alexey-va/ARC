@@ -3,6 +3,7 @@ package ru.arc.drawers
 import net.kyori.adventure.text.Component
 import org.bukkit.Chunk
 import org.bukkit.Material
+import org.bukkit.block.Block
 import org.bukkit.block.Lockable
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
@@ -68,9 +69,11 @@ class ArcDrawersPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(guidance, this)
         server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, placement), this)
         val protection = ContainerProtection()
-        val storage = ControllerStorage(controllers) { player, block ->
+        val allows: (Player, Block) -> Boolean = { player, block ->
             protection.allows(player, block) && (block.getState(false) as? Lockable)?.isLocked == false
         }
+        val storage = ControllerStorage(controllers, allows)
+        server.pluginManager.registerEvents(DiskRackGameplay(store.disks, items, controllers, placement, allows), this)
         val menu = lifecycle.own(ControllerMenu(this, storage))
         server.pluginManager.registerEvents(menu, this)
         server.pluginManager.registerEvents(ControllerGameplay(store, items, controllers, placement, storage, menu), this)
@@ -82,7 +85,7 @@ class ArcDrawersPlugin : JavaPlugin() {
         command.setExecutor { sender, _, _, args ->
             if (args.firstOrNull() == "debug" && (sender is ConsoleCommandSender || sender.hasPermission("arcdrawers.admin"))) {
                 sender.sendMessage("ArcDrawers ${pluginMeta.version} ready=${runtime != null && packets != null} " +
-                    "storage=chunk-pdc cachedNetworks=${controllers.size} openTerminals=${menu.viewers} " +
+                    "storage=chunk-pdc+disks indexedRacks=${controllers.indexedRacks} cachedNetworks=${controllers.size} openTerminals=${menu.viewers} " +
                     "ArcCore=${server.pluginManager.isPluginEnabled("ArcCore")} PacketEvents=${server.pluginManager.isPluginEnabled("packetevents")}")
             } else if (args.firstOrNull() == "give" && sender.hasPermission("arcdrawers.admin")) {
                 give(sender, args, items)
@@ -103,7 +106,7 @@ class ArcDrawersPlugin : JavaPlugin() {
             choices?.filter { it.startsWith(args.lastOrNull().orEmpty(), ignoreCase = true) }
         }
         lifecycle.reportHealthEvery(1200L)
-        lifecycle.ready("storage" to "chunk-pdc")
+        lifecycle.ready("storage" to "chunk-pdc+disks")
     }
 
     private fun give(sender: CommandSender, args: Array<out String>, items: DrawerItems) {

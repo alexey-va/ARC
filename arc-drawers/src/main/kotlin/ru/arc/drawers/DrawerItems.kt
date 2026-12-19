@@ -1,5 +1,6 @@
 package ru.arc.drawers
 
+import io.papermc.paper.datacomponent.DataComponentTypes
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
@@ -8,6 +9,7 @@ import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.inventory.ItemFlag
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.RecipeChoice
 import org.bukkit.inventory.ShapelessRecipe
@@ -21,6 +23,8 @@ internal enum class DrawerItem(val id: String, val material: Material) {
     TWO("drawer_2", Material.BARREL),
     FOUR("drawer_4", Material.BARREL),
     CONTROLLER("controller", Material.BLAST_FURNACE),
+    RACK("disk_rack", Material.DROPPER),
+    DISK("storage_disk", Material.MUSIC_DISC_OTHERSIDE),
     LOCK("lock_key", Material.TRIPWIRE_HOOK),
     COUNTS("count_key", Material.TRIPWIRE_HOOK),
     DOUBLE("capacity_2", Material.IRON_INGOT),
@@ -43,6 +47,12 @@ internal enum class DrawerItem(val id: String, val material: Material) {
 
     companion object {
         val byId = entries.associateBy(DrawerItem::id)
+        fun identify(stack: ItemStack?, marker: NamespacedKey): DrawerItem? {
+            if (stack == null || stack.isEmpty) return null
+            val data = stack.persistentDataContainer
+            if (!data.has(marker, PersistentDataType.STRING)) return null
+            return byId[data.get(marker, PersistentDataType.STRING)]?.takeIf { it.material == stack.type }
+        }
         fun forLayout(layout: DrawerLayout) = entries.first { it.layout == layout }
         fun forCapacity(capacity: Capacity) = entries.first { it.capacity == capacity }
     }
@@ -59,17 +69,21 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
         player.discoverRecipes(registered)
     }
 
-    fun identify(stack: ItemStack?): DrawerItem? {
-        if (stack == null || stack.isEmpty) return null
-        val id = stack.persistentDataContainer.get(marker, PersistentDataType.STRING) ?: return null
-        return DrawerItem.byId[id]?.takeIf { it.material == stack.type }
-    }
+    fun identify(stack: ItemStack?): DrawerItem? = DrawerItem.identify(stack, marker)
 
     fun create(type: DrawerItem, amount: Int = 1): ItemStack = ItemStack(type.material, amount).apply {
         editMeta {
             it.itemName(DrawerText.message(type.id))
             val hint = DrawerText.message("${type.id}.hint").decoration(TextDecoration.ITALIC, false)
-            if (type == DrawerItem.CONTROLLER) {
+            if (type == DrawerItem.DISK) {
+                it.addItemFlags(ItemFlag.HIDE_ADDITIONAL_TOOLTIP)
+                it.persistentDataContainer.set(NamespacedKey(plugin, "disk_header"), PersistentDataType.BYTE_ARRAY,
+                    DrawerHeader.encode(Drawer(DrawerLayout.DISK)))
+                it.lore(diskLore(0, 0))
+            } else if (type == DrawerItem.RACK) {
+                val gap = Component.empty().decoration(TextDecoration.ITALIC, false)
+                it.lore(listOf(gap, hint, gap, DrawerText.message("disk_rack.use")))
+            } else if (type == DrawerItem.CONTROLLER) {
                 val gap = Component.empty().decoration(TextDecoration.ITALIC, false)
                 val use = DrawerText.message("controller.use").decoration(TextDecoration.ITALIC, false)
                 val quick = DrawerText.message("controller.quick").decoration(TextDecoration.ITALIC, false)
@@ -79,6 +93,7 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
             }
             it.persistentDataContainer.set(marker, PersistentDataType.STRING, type.id)
         }
+        if (type == DrawerItem.DISK) unsetData(DataComponentTypes.JUKEBOX_PLAYABLE)
     }
 
     fun register() {
@@ -86,6 +101,8 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
         add(DrawerItem.TWO, Material.BARREL, Material.BARREL, Material.IRON_NUGGET)
         add(DrawerItem.FOUR, Material.BARREL, Material.BARREL, Material.BARREL, Material.BARREL, Material.IRON_NUGGET)
         add(DrawerItem.CONTROLLER, Material.BLAST_FURNACE, Material.COMPARATOR, Material.COPPER_INGOT)
+        add(DrawerItem.RACK, Material.DROPPER, Material.COMPARATOR, Material.IRON_INGOT, Material.IRON_INGOT)
+        add(DrawerItem.DISK, Material.DIAMOND, Material.AMETHYST_SHARD, Material.REDSTONE, Material.QUARTZ)
         add(DrawerItem.LOCK, Material.TRIPWIRE_HOOK, Material.COPPER_INGOT)
         add(DrawerItem.COUNTS, Material.TRIPWIRE_HOOK, Material.REDSTONE)
         add(DrawerItem.DOUBLE, Material.CHEST, Material.IRON_INGOT, Material.IRON_INGOT, Material.IRON_INGOT, Material.IRON_INGOT)
@@ -110,6 +127,14 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
     }
 }
 
+internal fun diskLore(used: Int, count: Int) = listOf(
+    Component.empty().decoration(TextDecoration.ITALIC, false),
+    DrawerText.message("storage_disk.cells", "used" to Component.text(used)),
+    DrawerText.message("storage_disk.stock", "count" to Component.text(count)),
+    Component.empty().decoration(TextDecoration.ITALIC, false),
+    DrawerText.message("storage_disk.hint"),
+)
+
 internal object DrawerText {
     private val values = mapOf(
         "prefix" to "",
@@ -120,9 +145,19 @@ internal object DrawerText {
         "drawer_2.hint" to "<gray>16 стопок в каждом отделении",
         "drawer_4.hint" to "<gray>8 стопок в каждом отделении",
         "controller" to "<italic:false><white>Контроллер ящиков",
-        "controller.hint" to "<#b8b8b8>Поставьте вплотную к бочке с отделениями.",
+        "controller.hint" to "<#b8b8b8>Поставьте вплотную к бочке или дисковой стойке.",
         "controller.use" to "<#92bed8>ПКМ по фасаду <#b8b8b8>— открыть общий склад.",
         "controller.quick" to "<#92bed8>Shift + ПКМ <#b8b8b8>— положить стопку из руки.",
+        "disk_rack" to "<italic:false><white>Дисковая стойка",
+        "disk_rack.hint" to "<#b8b8b8>Поставьте рядом с контроллером или бочкой.",
+        "disk_rack.use" to "<italic:false><#92bed8>ПКМ <#b8b8b8>— открыть 9 гнёзд для дисков.",
+        "storage_disk" to "<italic:false><white>Диск хранения",
+        "storage_disk.hint" to "<italic:false><#b8b8b8>Вставьте диск в стойку. Вещи останутся на диске.",
+        "storage_disk.cells" to "<italic:false><#b8b8b8>Занято ячеек  <#92bed8><used>/16 <#b8b8b8>· по 64 стопки",
+        "storage_disk.stock" to "<italic:false><#b8b8b8>Предметов  <#92bed8><count>",
+        "rack_empty_first" to "<yellow>Сначала выньте диски из стойки",
+        "rack_only_disks" to "<yellow>Вставьте диск хранения в свободное гнездо",
+        "rack_damaged" to "<red>Не удалось прочитать диск. Выньте его из стойки",
         "lock_key" to "<gold>Ключ фиксации",
         "lock_key.hint" to "<gray>ПКМ по бочке закрепляет образцы",
         "count_key" to "<gold>Ключ индикации",
@@ -152,13 +187,16 @@ internal object DrawerText {
         "void_present" to "<gray>Улучшение утилизации уже установлено",
         "discarded" to "<yellow>Утилизировано <count>",
         "controller_inventory_full" to "<yellow>Освободите место в инвентаре",
-        "controller_full" to "<yellow>Нет свободных ячеек. Добавьте бочку или освободите место",
-        "controller_changed" to "<yellow>Предмета больше нет в доступных бочках",
-        "controller_empty" to "<yellow>Приставьте к контроллеру бочку с отделениями",
+        "controller_full" to "<yellow>Нет места. Добавьте бочку или диск в стойку",
+        "disk_incompatible" to "<yellow>Этот предмет не поместится на диск. Подключите свободную бочку",
+        "controller_changed" to "<yellow>Предмета больше нет на складе",
+        "controller_empty" to "<yellow>Приставьте к контроллеру бочку или стойку с диском",
         "controller_overview" to "<#e8dfd2>Бочек <#9de2d2><barrels></#9de2d2>\nЗанято <#9de2d2><occupied>/<slots>",
-        "controller_disconnected" to "<#e5ba73>Нет бочек в сети",
+        "controller_network" to "<#e8dfd2>Бочек <#9de2d2><barrels></#9de2d2> · Дисков <#9de2d2><disks></#9de2d2>\nЗанято <#9de2d2><occupied>/<slots>",
+        "controller_no_disk" to "<#e5ba73>Вставьте диск",
+        "controller_disconnected" to "<#e5ba73>Нет хранилищ",
         "controller_no_match" to "<yellow>Нет подходящего отделения со свободным местом",
-        "controller_moved" to "<green>Сложено в бочки <count> шт.",
+        "controller_moved" to "<green>На склад добавлено <count> шт.",
         "too_many" to "<yellow>Освободите место, чтобы снять улучшение вместимости",
         "removed" to "<gray>Улучшения сняты",
         "status" to "<white><name> <gray>· <count>/<limit> <flags>",
@@ -188,11 +226,15 @@ internal object DrawerText {
             <white>Контроллер ящиков</white>
             <#92bed8>ПКМ по фасаду печи</#92bed8> — открыть общий склад.
             <#92bed8>Shift + ПКМ</#92bed8> — положить стопку из руки.
-            Сверху берите вещи, снизу кладите.
-            ЛКМ — стопка, ПКМ — один предмет.
+            ЛКМ — взять стопку, ПКМ — половину.
+            С предметом на курсоре нажмите в верхней части окна.
+            ЛКМ — положить всё, ПКМ — один предмет.
+            Shift + клик — быстро перенести стопку.
             «Сложить похожее» — по образцам, без хотбара.
             Воронка загружает вещи по образцам.
-            Наведите прицел на печь, чтобы увидеть сеть бочек.
+            Поставьте дисковую стойку рядом с печью или бочкой.
+            ПКМ по стойке — открыть 9 гнёзд для дисков.
+            На диске 16 ячеек по 64 стопки. Вещи остаются на диске.
             Все рецепты есть в книге рецептов. Ищите «Шкафы» в /mm.</gray>
         """.trimIndent(),
         "gave" to "<gray>Выдано: <item> ×<count>",

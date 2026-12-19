@@ -24,21 +24,21 @@ import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
+import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.inventory.meta.ItemMeta
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
+import ru.arc.core.LifecycleTaskScope
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
 import java.util.logging.Level
 
-/**
- * Main-thread terminal. Both inventories are buttons: the domain moves real items
- * directly between the drawers and player slots, never through the cursor.
- */
+/** Paper owns the player inventory. The virtual chest only ever displays marked samples. */
 internal class ControllerMenu(private val plugin: Plugin, private val storage: ControllerStorage) : Listener, AutoCloseable {
+    private val tasks = LifecycleTaskScope()
     private val sessions = mutableMapOf<UUID, Session>()
     private val preview = NamespacedKey(plugin, "controller_preview")
     private val numbers = NumberFormat.getIntegerInstance(Locale.US)
@@ -47,7 +47,7 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
 
     private val left = key("lmb", "ЛКМ", '\uE53B')
     private val right = key("rmb", "ПКМ", '\uE53C')
-    private val shift = key("shift", "Shift", '\uE53D')
+    private val quick = key("shift", "Shift", '\uE53D').append(Component.text(" + ")).append(left)
     private val panel = plugin.config.getString("menu.panel-font").orEmpty().takeIf { it.isNotBlank() }?.let {
         require(Key.parseable(it)) { "ArcDrawers config.yml: invalid menu.panel-font '$it'" }
         Key.key(it)
@@ -61,17 +61,18 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
     private val next = arrow("next", "Следующая страница", "Это последняя страница")
     private val pageModel = model("page")
     private val help = button(Material.BOOK, model("help"), "Как пользоваться складом",
-        line("Сверху — взять со склада."), line("Снизу — положить на склад."), GAP,
         line("Число на значке — размер стопки."), line("Наведите курсор, чтобы узнать запас."), GAP,
-        action(left, "перенести стопку"), action(right, "перенести 1 предмет"),
-        action(shift.append(Component.text(" + ")).append(left), "положить стопку"),
+        action(left, "взять или положить стопку"),
+        action(right, "взять половину или положить 1"),
+        action(quick, "перенести стопку сразу"),
     )
     private val matching = button(Material.HOPPER, model("matching"), "Сложить похожее",
-        line("Только по образцам в бочках."), line("Быстрая панель не изменится."), GAP,
+        line("По образцам в бочках и на дисках."), line("Быстрая панель не изменится."), GAP,
         action(left, "сложить из 27 ячеек"),
     )
-    private val empty = button(Material.BARREL, null, "Склад пуст",
-        line("Нужна бочка у контроллера."), line("Нажмите на предмет внизу."),
+    private val empty = button(Material.PAPER, pageModel, "Склад пуст",
+        line("Для хранения нужна бочка или"), line("дисковая стойка с диском."), GAP,
+        line("Перенесите вещи в верхние ячейки."),
     )
 
     fun open(player: Player, block: Block) {
@@ -102,41 +103,74 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun click(event: InventoryClickEvent) {
         // A creative set-slot/drop can arrive after the chest has already closed.
-        if (event is InventoryCreativeEvent && event.cursor.persistentDataContainer.has(preview)) {
+        if (event is InventoryCreativeEvent && event.cursor.isPreview()) {
             event.isCancelled = true
             return
         }
         val session = event.view.topInventory.holder as? Session ?: return
-        event.isCancelled = true
-        if (session.player !== event.whoClicked || session.invalid || !session.active() || !event.cursor.isEmpty) return
-        when (event.action) {
-            InventoryAction.PICKUP_ALL, InventoryAction.PICKUP_HALF, InventoryAction.PICKUP_ONE ->
-                if (event.click != ClickType.LEFT && event.click != ClickType.RIGHT) return
-            InventoryAction.MOVE_TO_OTHER_INVENTORY ->
-                if (event.rawSlot < SIZE || event.click != ClickType.SHIFT_LEFT) return
-            InventoryAction.PICKUP_FROM_BUNDLE, InventoryAction.NOTHING -> {
-                if (event.click != ClickType.RIGHT) return
-                val stack = when (event.rawSlot) {
-                    in 0 until PAGE -> event.currentItem
-                    in SIZE until SIZE + 36 -> session.player.inventory.getItem(event.slot)
-                    else -> return
-                }
-                if (stack == null || stack.isEmpty || stack.itemMeta !is BundleMeta) return
-            }
-            else -> return
+        val bottom = event.rawSlot in SIZE until SIZE + 36
+        if (!session.accepts(event.view) || event is InventoryCreativeEvent || event.cursor.isPreview() ||
+            bottom && event.currentItem?.isPreview() == true || event.click == ClickType.CREATIVE ||
+            event.click == ClickType.UNKNOWN || event.action == InventoryAction.UNKNOWN ||
+            event.action == InventoryAction.CLONE_STACK
+        ) {
+            event.isCancelled = true
+            return
         }
+        if (event.action == InventoryAction.COLLECT_TO_CURSOR) {
+            // Paper searches both halves. Permit the ordinary lower-inventory gesture only if
+            // nothing in the virtual chest can join the carried stack.
+            if (!bottom || event.cursor.isEmpty || event.view.topInventory.contents.any { it?.isSimilar(event.cursor) == true }) {
+                event.isCancelled = true
+            }
+            return
+        }
+        // Never allow a native quick move to put a real item into the sample inventory.
+        if (bottom && event.action != InventoryAction.MOVE_TO_OTHER_INVENTORY && !event.isShiftClick) return
+        if (event.rawSlot < 0 && (event.action == InventoryAction.DROP_ALL_CURSOR ||
+                event.action == InventoryAction.DROP_ONE_CURSOR)) return
+        event.isCancelled = true
+        session.transfer { session.click(event) }
+    }
+
+    private fun ItemStack.isPreview() = !isEmpty && persistentDataContainer.has(preview)
+
+    private inline fun Session.transfer(action: () -> Unit) {
         try {
-            session.click(event)
+            action()
         } catch (failure: Exception) {
             // Never retry an uncertain transfer. Paper owns the click; close on the next tick.
-            session.invalid = true
+            invalid = true
             plugin.logger.log(Level.SEVERE, "Controller transfer failed, closing inventory", failure)
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun drag(event: InventoryDragEvent) {
-        if (event.view.topInventory.holder is Session) event.isCancelled = true
+        val view = event.view
+        val session = view.topInventory.holder as? Session ?: return
+        val stack = event.oldCursor
+        if (!session.accepts(view) || stack.isEmpty || stack.isPreview()) {
+            event.isCancelled = true
+            return
+        }
+        if (event.rawSlots.all { it in SIZE until SIZE + 36 }) return
+        event.isCancelled = true
+        // Native drag amounts are final slot contents. Only empty storage cells have no prior balance.
+        if (event.newItems.any { (slot, item) ->
+                slot !in 0 until PAGE || view.topInventory.getItem(slot)?.isEmpty == false ||
+                    item.isEmpty || !item.isSimilar(stack)
+            }) return
+        val amount = event.newItems.values.sumOf { it.amount }
+        if (amount !in 1..stack.amount || amount + (event.cursor?.amount ?: 0) != stack.amount) return
+        // On DENY Paper restores oldCursor *after* this callback. Debit it only once that has happened.
+        tasks.runLater(1L) {
+            if (!session.accepts(view) || view.cursor != stack) return@runLater
+            session.transfer {
+                storage.depositCursor(session.player, session.block, amount)
+                session.invalid = !session.refresh(force = true)
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -152,24 +186,27 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
 
     override fun close() {
         closed = true
+        tasks.close()
         sessions.values.toList().forEach { it.close() }
         HandlerList.unregisterAll(this)
     }
 
     private inner class Session(val player: Player, val block: Block) : InventoryHolder {
         private val top = plugin.server.createInventory(this, SIZE, title)
-        private val cells = mutableListOf<ControllerStock?>()
+        // A vacant cell remembers its last type until another type needs that space.
+        private val cells = mutableListOf<ItemStack>()
         private var stock: List<ControllerStock>? = null
         private val shown = arrayOfNulls<ControllerStock>(PAGE)
         private var page = 0
         private var lastPage = 0
-        private var lastTaken = -1
+        private val retired = arrayOfNulls<ItemStack>(PAGE)
+        private val guardedUntil = IntArray(PAGE)
         private var revision: Long? = null
         private var checks = 0
         var invalid = false
 
         init {
-            if (filler != null) repeat(SIZE) { top.setItem(it, filler) }
+            if (filler != null) for (slot in PAGE until SIZE) top.setItem(slot, filler)
             top.setItem(47, help)
             top.setItem(MATCHING, matching)
         }
@@ -177,6 +214,8 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
         override fun getInventory(): Inventory = top
 
         fun active() = sessions[player.uniqueId] === this && player.openInventory.topInventory.holder === this
+
+        fun accepts(view: InventoryView) = !closed && !invalid && active() && player.openInventory === view
 
         fun close() {
             invalid = true
@@ -186,19 +225,38 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
 
         fun click(event: InventoryClickEvent) {
             val slot = event.rawSlot
-            val single = event.click == ClickType.RIGHT
+            val rightClick = event.click == ClickType.RIGHT
             when {
+                event.click == ClickType.SHIFT_LEFT || event.click == ClickType.SHIFT_RIGHT -> {
+                    if (event.action != InventoryAction.MOVE_TO_OTHER_INVENTORY) return
+                    when (slot) {
+                        in 0 until PAGE -> storage.take(player, block, available(slot)?.item ?: return, single = false)
+                        in SIZE until SIZE + 36 -> storage.deposit(player, block, event.slot, single = false)
+                        else -> return
+                    }
+                }
+                !rightClick && event.click != ClickType.LEFT -> return
+                slot in 0 until PAGE && !event.cursor.isEmpty -> {
+                    when (event.action) {
+                        InventoryAction.PLACE_ALL, InventoryAction.PLACE_ONE, InventoryAction.PLACE_SOME,
+                        InventoryAction.SWAP_WITH_CURSOR, InventoryAction.PLACE_FROM_BUNDLE,
+                        InventoryAction.PLACE_ALL_INTO_BUNDLE, InventoryAction.PLACE_SOME_INTO_BUNDLE,
+                        InventoryAction.PICKUP_ALL_INTO_BUNDLE, InventoryAction.PICKUP_SOME_INTO_BUNDLE -> Unit
+                        else -> return
+                    }
+                    storage.depositCursor(player, block, if (rightClick) 1 else event.cursor.amount)
+                }
                 slot in 0 until PAGE -> {
-                    val entry = shown[slot] ?: return
-                    lastTaken = page * PAGE + slot
-                    storage.take(player, block, entry.item, single)
+                    val entry = available(slot) ?: return
+                    when (event.action) {
+                        InventoryAction.PICKUP_ALL, InventoryAction.PICKUP_HALF, InventoryAction.PICKUP_ONE -> Unit
+                        InventoryAction.PICKUP_FROM_BUNDLE, InventoryAction.NOTHING ->
+                            if (!rightClick || entry.item.itemMeta !is BundleMeta) return
+                        else -> return
+                    }
+                    storage.pickUp(player, block, entry, half = rightClick)
                 }
-                slot in SIZE until SIZE + 36 && event.slot in 0..35 -> {
-                    if (player.inventory.getItem(event.slot)?.isEmpty != false) return
-                    lastTaken = -1
-                    storage.deposit(player, block, event.slot, single)
-                }
-                single -> return
+                rightClick || !event.cursor.isEmpty || event.action != InventoryAction.PICKUP_ALL -> return
                 slot == MATCHING -> storage.depositMatching(player, block)
                 slot == PREVIOUS && page > 0 -> return turn(-1)
                 slot == NEXT && page < lastPage -> return turn(1)
@@ -207,8 +265,13 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
             invalid = !refresh(force = true)
         }
 
+        private fun available(slot: Int): ControllerStock? = shown[slot]?.takeIf {
+            (plugin.server.currentTick >= guardedUntil[slot] || it.item == retired[slot]) && !it.item.isPreview()
+        }
+
         private fun turn(step: Int) {
-            lastTaken = -1
+            guardedUntil.fill(0)
+            retired.fill(null)
             page += step
             invalid = !refresh(force = true, pageChanged = true)
         }
@@ -219,43 +282,43 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
             checks = 0
             revision = current
             val fresh = storage.stock(player, block) ?: return false
-            if (fresh != stock) {
-                if (stock == null) cells.addAll(fresh.sortedByDescending { it.count }) else updateCells(fresh)
-                stock = fresh
-            } else if (!pageChanged) return true
-            if (fresh.isEmpty()) page = 0
-            lastPage = maxOf(page, cells.indexOfLast { it != null } / PAGE)
-            val pageEmpty = shown.indices.none { cells.getOrNull(page * PAGE + it) != null }
+            if (!pageChanged && fresh == stock) return true
+            val byItem = fresh.associateBy { it.item }
+            if (stock == null) fresh.sortedByDescending { it.count }.mapTo(cells) { it.item }
+            else if (fresh != stock) updateCells(byItem.keys)
+            stock = fresh
+            lastPage = maxOf(page, cells.indexOfLast { it in byItem } / PAGE)
             for (slot in shown.indices) {
-                val entry = cells.getOrNull(page * PAGE + slot)
-                if (entry == shown[slot] && slot != 22) continue
+                val entry = cells.getOrNull(page * PAGE + slot)?.let(byItem::get)
+                val old = shown[slot]
+                if (entry == old) continue
+                // Allow a quick repeat on the same type. A replacement must wait one round trip.
+                if (!pageChanged && old != null && old.item != entry?.item) {
+                    retired[slot] = old.item
+                    guardedUntil[slot] = plugin.server.currentTick + maxOf(3, (player.ping + 49) / 50 + 1)
+                }
                 shown[slot] = entry
-                top.setItem(slot, when {
-                    entry != null -> sample(entry)
-                    slot == 22 && fresh.isEmpty() -> empty
-                    slot == 22 && pageEmpty -> button(Material.PAPER, pageModel, "На странице пусто",
-                        line(if (page > 0) "Вернитесь стрелкой слева." else "Нажмите стрелку справа."))
-                    else -> filler
-                })
+                top.setItem(slot, entry?.let(::sample))
             }
             top.setItem(PREVIOUS, if (page > 0) previous.first else previous.second)
             top.setItem(NEXT, if (page < lastPage) next.first else next.second)
-            val counter = button(Material.PAPER, pageModel, "Страница ${page + 1} из ${lastPage + 1}",
+            val counter = if (fresh.isEmpty() && page == 0) empty else button(Material.PAPER, pageModel,
+                "Страница ${page + 1} из ${lastPage + 1}",
                 value("Видов на складе", fresh.size.toLong()), value("Всего предметов", fresh.sumOf { it.count.toLong() }))
             if (page + 1 <= counter.maxStackSize) counter.amount = page + 1
             top.setItem(51, counter)
             return true
         }
 
-        /** Pin existing samples. Even a concurrent deposit cannot replace the last clicked item under the cursor. */
-        private fun updateCells(fresh: List<ControllerStock>) {
-            val added = fresh.associateByTo(LinkedHashMap()) { it.item }
-            for (i in cells.indices) cells[i] = cells[i]?.let { added.remove(it.item) }
+        private fun updateCells(present: Set<ItemStack>) {
+            // Reserve returning types first. Reuse holes before growing beyond the previous peak.
+            val added = LinkedHashSet(present)
+            for (item in cells) added.remove(item)
             var hole = 0
-            for (entry in added.values) {
-                // A just-vacated visible slot must first reach the client as empty.
-                while (hole < cells.size && (hole == lastTaken || cells[hole] != null || shown.getOrNull(hole - page * PAGE) != null)) hole++
-                if (hole < cells.size) cells[hole] = entry else cells.add(entry)
+            for (item in added) {
+                while (hole < cells.size && cells[hole] in present) hole++
+                if (hole < cells.size) cells[hole] = item else cells.add(item)
+                hole++
             }
         }
     }
@@ -271,11 +334,15 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
             add(value("На складе", entry.count.toLong()))
             if (original.isNotEmpty()) {
                 add(GAP)
-                original.take(250).forEach { add(it.colorIfAbsent(BODY).decoration(TextDecoration.ITALIC, false)) }
+                // Paper accepts 256 lines, including the stock, separators and up to three actions.
+                original.take(if (take > 1) 249 else 250).forEach {
+                    add(it.colorIfAbsent(BODY).decoration(TextDecoration.ITALIC, false))
+                }
             }
             add(GAP)
             add(action(left, "взять $take"))
-            add(action(right, "взять 1"))
+            if (take > 1) add(action(right, "взять ${(take + 1) / 2}"))
+            add(action(quick, "в инвентарь"))
         })
     }
 
@@ -288,7 +355,7 @@ internal class ControllerMenu(private val plugin: Plugin, private val storage: C
 
     private fun title(): Component {
         fun heading(color: TextColor, hint: TextColor) = line("Склад  ", color)
-            .append(left).append(line(" стопка  ", hint)).append(right).append(line(" по 1", hint))
+            .append(quick.color(hint)).append(line(" перенос", hint))
         val plain = heading(INK, INK)
         val font = panel ?: return plain
         // The font moves from the chest's x=8 to x=0, draws the panel and returns to x=8.

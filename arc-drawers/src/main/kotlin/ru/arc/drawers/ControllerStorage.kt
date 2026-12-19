@@ -18,6 +18,19 @@ internal class ControllerStorage(
     fun stock(player: Player, block: Block): List<ControllerStock>? =
         if (canUse(player, block)) controllers.stock(block, access(player)) else null
 
+    fun pickUp(player: Player, block: Block, entry: ControllerStock, half: Boolean) {
+        if (!canUse(player, block) || !player.itemOnCursor.isEmpty) return
+        val shown = minOf(entry.count, entry.item.maxStackSize)
+        val amount = if (half) (shown + 1) / 2 else shown
+        var credited = 0
+        // A single visible stack may come from several containers. Credit each committed part.
+        controllers.take(block, entry.item, amount, access(player)) { moved ->
+            credited += moved
+            player.setItemOnCursor(entry.item.asQuantity(credited))
+        }
+        if (credited == 0) player.tell("controller_changed")
+    }
+
     fun take(player: Player, block: Block, item: ItemStack, single: Boolean) {
         if (!canUse(player, block)) return
         val inventory = player.inventory
@@ -51,29 +64,43 @@ internal class ControllerStorage(
     fun deposit(player: Player, block: Block, index: Int, single: Boolean) {
         if (!canUse(player, block) || index !in 0..35) return
         val moved = depositSlot(player, block, index, single, assign = true, access(player))
-        if (moved == 0) player.tell("controller_full")
-        else player.tell("controller_moved", "count" to Component.text(moved))
+        if (moved.consumed == 0) player.tell(if (moved.diskRejected) "disk_incompatible" else "controller_full")
+        else player.tell("controller_moved", "count" to Component.text(moved.consumed))
+    }
+
+    fun depositCursor(player: Player, block: Block, amount: Int) {
+        if (!canUse(player, block)) return
+        val stack = player.itemOnCursor.clone()
+        if (stack.isEmpty || amount !in 1..stack.amount) return
+        val moved = insert(block, stack, amount, assign = true, access(player), player::setItemOnCursor)
+        if (moved.consumed == 0) player.tell(if (moved.diskRejected) "disk_incompatible" else "controller_full")
     }
 
     fun depositMatching(player: Player, block: Block) {
         if (!canUse(player, block)) return
         val access = access(player)
-        val moved = (9..35).sumOf { depositSlot(player, block, it, single = false, assign = false, access) }
+        val moved = (9..35).sumOf { depositSlot(player, block, it, single = false, assign = false, access).consumed }
         if (moved == 0) player.tell("controller_no_match")
         else player.tell("controller_moved", "count" to Component.text(moved))
     }
 
     private fun depositSlot(
         player: Player, block: Block, index: Int, single: Boolean, assign: Boolean, access: (Block) -> Boolean,
-    ): Int {
+    ): ControllerDeposit {
         val inventory = player.inventory
-        val stack = inventory.getItem(index)?.takeUnless { it.isEmpty }?.clone() ?: return 0
+        val stack = inventory.getItem(index)?.takeUnless { it.isEmpty }?.clone() ?: return ControllerDeposit(0, 0)
+        return insert(block, stack, if (single) 1 else stack.amount, assign, access) { inventory.setItem(index, it) }
+    }
+
+    private fun insert(
+        block: Block, stack: ItemStack, amount: Int, assign: Boolean, access: (Block) -> Boolean,
+        setRemainder: (ItemStack?) -> Unit,
+    ): ControllerDeposit {
         var consumed = 0
-        controllers.insert(block, stack, if (single) 1 else stack.amount, access, assign) { moved ->
+        return controllers.insert(block, stack, amount, access, assign) { moved ->
             consumed += moved
-            inventory.setItem(index, stack.remainder(consumed))
+            setRemainder(stack.remainder(consumed))
         }
-        return consumed
     }
 
     private fun canUse(player: Player, block: Block): Boolean =

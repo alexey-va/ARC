@@ -87,9 +87,14 @@ class ControllerOverviewTest : FunSpec({
             val largeLabel = largest.parts.single() as ScenePart.Text<String>
             PlainTextComponentSerializer.plainText().serialize(largeLabel.text) shouldBe "Бочек 1\nЗанято 10496/10496"
             (largeLabel.pose.transformation().scale.x * 113 * 0.025f < 0.9f) shouldBe true
+            val mixed = overview.copy(drawers = setOf(drawer, world.getBlockAt(13, 64, 15)), slots = 20, racks = 1, disks = 1)
+            val mixedLabel = ControllerVisuals.labelFrame(viewer, controller, BlockFace.EAST, mixed).parts.single() as ScenePart.Text<String>
+            PlainTextComponentSerializer.plainText().serialize(mixedLabel.text) shouldBe "Бочек 1 · Дисков 1\nЗанято 2/20"
+            val unfilled = ControllerVisuals.labelFrame(viewer, controller, BlockFace.EAST, ControllerOverview(setOf(drawer), 0, 0, 1))
+            PlainTextComponentSerializer.plainText().serialize((unfilled.parts.single() as ScenePart.Text<String>).text) shouldBe "Вставьте диск"
             val empty = ControllerVisuals.labelFrame(viewer, controller, BlockFace.EAST, ControllerOverview(emptySet(), 0, 0))
             val emptyLabel = empty.parts.single() as ScenePart.Text<String>
-            PlainTextComponentSerializer.plainText().serialize(emptyLabel.text) shouldBe "Нет бочек в сети"
+            PlainTextComponentSerializer.plainText().serialize(emptyLabel.text) shouldBe "Нет хранилищ"
             (emptyLabel.pose.transformation().scale.x * 96 * 0.025f < 0.9f) shouldBe true
         }
     }

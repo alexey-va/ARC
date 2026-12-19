@@ -281,8 +281,16 @@ class HelpCenterScreensTest {
                 click("guide_drawer_controller")
                 screens["drawer-controller"] = screen
                 screen.id shouldBe "help.guide.drawer-controller"
+                click("guide_drawer_disks")
+                screens["drawer-disks"] = screen
+                screen.id shouldBe "help.guide.drawer-disks"
+                click("back")
+                screen.id shouldBe "help.guide.drawer-controller"
                 click("back")
                 screen.id shouldBe "help.guide.drawers"
+                click("guide_drawer_disks")
+                screen.id shouldBe "help.guide.drawer-disks"
+                click("back")
             }
             if (topic == "furniture") {
                 val article = body()
@@ -1462,6 +1470,11 @@ class HelpCenterScreensTest {
                     assertTrue(body().contains("обычные бочки"))
                     click("guide_drawer_recipes")
                     assertTrue(body().contains("32 стопки"))
+                    assertFalse(body().contains("10 рецептов"))
+                    click("guide_drawer_disks")
+                    assertEquals("help.guide.drawer-disks", screen.id)
+                    click("back")
+                    assertEquals("help.guide.drawer-recipes", screen.id)
                     click("back")
                     assertEquals("help.guide.drawers", screen.id)
                 }
@@ -1723,12 +1736,15 @@ class HelpCenterScreensTest {
             "drawers" to ("ПКМ" to 0x85dfc4),
             "drawer-recipes" to ("кусочек железа" to 0xf4bd6a),
             "drawer-controller" to ("12 шагов" to 0xf4bd6a),
+            "drawer-disks" to ("64 стопки" to 0xf4bd6a),
             "drawer-upgrades" to ("Уничтожает излишки" to 0xff6b61),
         )
         for ((query, topic) in listOf(
             "шкаф" to "drawers", "бочка" to "drawers", "ящик" to "drawers",
             "крафт" to "drawer-recipes", "как скрафтить бочку" to "drawer-recipes",
             "контроллер" to "drawer-controller", "общий склад" to "drawer-controller",
+            "дисковая стойка" to "drawer-disks", "диск хранения" to "drawer-disks",
+            "как скрафтить диск" to "drawer-disks", "взять половину" to "drawer-controller",
             "сложить похожее" to "drawer-controller", "утилизация" to "drawer-upgrades",
         )) {
             click("search", query)
@@ -1747,8 +1763,25 @@ class HelpCenterScreensTest {
                 assertTrue(body().contains("на лицевой панели контроллера"))
                 assertTrue(body().contains("ПКМ по фасаду печи — открыть склад"))
                 assertTrue(body().contains("Shift + ПКМ — положить стопку из руки"))
+                assertTrue(body().contains("ЛКМ по значку берёт стопку на курсор"))
+                assertTrue(body().contains("ПКМ — половину (из 5 возьмёте 3)"))
+                assertTrue(body().contains("ЛКМ положит всё, ПКМ — один предмет"))
+                assertTrue(body().contains("Shift + ЛКМ или Shift + ПКМ"))
+                assertTrue(body().contains("перетащить в пустые ячейки сверху"))
+                assertTrue(body().contains("Пока склад открыт, значки остаются на своих местах"))
+                assertTrue(body().contains("При повторном открытии значки идут подряд по убыванию запаса"))
+                assertTrue(body().contains("из 27 ячеек только по образцам"))
                 assertTrue(body().contains("Сложить похожее"))
                 assertFalse(body().contains("Двойной ПКМ"))
+            }
+            if (topic == "drawer-disks") {
+                for (detail in listOf(
+                    "выбрасыватель + редстоуновый компаратор + 2 железных слитка",
+                    "алмаз + осколок аметиста + редстоуновая пыль + незерский кварц",
+                    "9 гнёзд только для дисков хранения", "16 ячеек по 64 стопки",
+                    "несколько ячеек", "мешки с вещами", "выньте все диски", "Вещи останутся на дисках",
+                )) assertTrue(body().contains(detail), detail)
+                assertTrue(screen.buttons.any { it.id.value == "guide_drawer_controller" })
             }
             val (label, color) = accents.getValue(topic)
             val components = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)

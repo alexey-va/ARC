@@ -23,8 +23,12 @@ internal class DrawerPlacement(private val plugin: Plugin, private val items: Dr
         val hand = event.hand ?: return false
         val player = event.player
         val held = player.inventory.getItem(hand)
-        if (held.type != Material.BARREL) return false
-        if (isFront && !player.isSneaking && items.identify(held)?.layout == null) return false
+        when (held.type) {
+            Material.BARREL -> if (isFront && !player.isSneaking && items.identify(held)?.layout == null) return false
+            Material.DROPPER -> if (items.identify(held) != DrawerItem.RACK) return false
+            Material.BLAST_FURNACE -> if (items.identify(held) != DrawerItem.CONTROLLER) return false
+            else -> return false
+        }
 
         if (event.useItemInHand() == Event.Result.DENY || player.isSneaking || player.gameMode == GameMode.SPECTATOR) return true
         val point = event.interactionPoint?.toVector() ?: return true

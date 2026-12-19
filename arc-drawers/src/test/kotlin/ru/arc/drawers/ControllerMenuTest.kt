@@ -11,6 +11,9 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.block.BlockFace
+import org.bukkit.block.Dropper
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.inventory.InventoryClickEvent
@@ -21,13 +24,14 @@ import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryView
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.BundleMeta
+import org.bukkit.persistence.PersistentDataType
 import org.mockbukkit.mockbukkit.inventory.InventoryMock
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.nio.file.Files
 import java.nio.file.Path
 
 class ControllerMenuTest : FunSpec({
-    test("the same chest pages through 45 distinct samples, then keeps a depleted cell safe under repeated clicks") {
+    test("taking slot two leaves it empty and an emptied last page stays open until the player turns back") {
         withWarehouse {
             theme()
             val items = """
@@ -75,22 +79,88 @@ class ControllerMenuTest : FunSpec({
                 top.getItem(51)!!.amount shouldBe 2
                 top.getItem(53)!!.tooltip() shouldContain "последняя страница"
                 inspect("last", top)
-                repeat(3) { click(it) }
-                top.getItem(22)!!.tooltip() shouldContain "стрелкой слева"
-                click(0)
+                click(45)
+                click(1, ClickType.SHIFT_RIGHT)
+                stock().containsKey(items[1]) shouldBe false
+                top.contents.take(45).map { it?.type } shouldBe
+                    items.take(45).mapIndexed { index, item -> if (index == 1) null else item.type }
+                inspect("stable", top)
+                click(1, ClickType.SHIFT_LEFT)
+                stock()[items[2]] shouldBe 46
+                click(53)
+                top.contents.take(3).map { it!!.type } shouldBe items.drop(45).map { it.type }
+                click(0, ClickType.SHIFT_LEFT)
+                top.getItem(0) shouldBe null
+                top.getItem(1)!!.type shouldBe items[46].type
+                click(1, ClickType.SHIFT_LEFT)
+                click(2, ClickType.SHIFT_LEFT)
+                menu.tick()
+                top.contents.take(45).all { it == null } shouldBe true
+                top.getItem(51)!!.tooltip() shouldContain "Страница 2 из 2"
+                top.getItem(45)!!.itemMeta.customModelData shouldBe 51810
+                inspect("last-empty", top)
+                click(0, ClickType.SHIFT_LEFT)
                 stock()[items[0]] shouldBe 48
                 click(45)
-                click(0)
-                stock().containsKey(items[0]) shouldBe false
-                top.getItem(0) shouldBe null
+                top.getItem(51)!!.tooltip() shouldContain "Страница 1 из 1"
+                top.getItem(0)!!.type shouldBe Material.DIAMOND
+                top.getItem(1) shouldBe null
+                top.getItem(44)!!.type shouldBe items[44].type
                 player.inventory.setItem(10, stone)
                 storage.deposit(player, controller, 10, single = false)
                 menu.tick()
-                click(0)
-                stock()[stone] shouldBe 1
-                stock()[items[1]] shouldBe 47
-                top.getItem(1)!!.type shouldBe Material.EMERALD
+                top.getItem(1)!!.type shouldBe Material.STONE
+                stock()[items[2]] shouldBe 46
+                top.getItem(2)!!.type shouldBe items[2].type
                 menu.viewers shouldBe 1
+            }
+        }
+    }
+
+    test("another player can change the leader and return a type to its old hole, only reopening sorts again") {
+        withWarehouse {
+            val other = paper.addPlayer("WarehouseB").also { it.teleport(controller.location) }
+            val gold = ItemStack.of(Material.GOLD_INGOT)
+            val iron = ItemStack.of(Material.IRON_INGOT)
+            put(1, Drawer(DrawerLayout.FOUR).insert(0, stone, 40)!!.drawer
+                .insert(1, gold, 22)!!.drawer.insert(2, iron, 7)!!.drawer)
+            fun add(stack: ItemStack) {
+                other.inventory.setItem(9, stack)
+                storage.deposit(other, controller, 9, single = false)
+            }
+            withMenu { menu ->
+                val top = player.openInventory.topInventory
+                add(iron.asQuantity(63))
+                menu.tick()
+                top.contents.take(3).map { it!!.type } shouldBe listOf(stone.type, gold.type, iron.type)
+                top.getItem(2)!!.tooltip() shouldContain "На складе  70"
+                storage.take(other, controller, gold, single = false)
+                menu.tick()
+                top.getItem(1) shouldBe null
+                top.getItem(2)!!.type shouldBe iron.type
+                storage.take(other, controller, stone, single = false)
+                menu.tick()
+                add(gold.asQuantity(13))
+                menu.tick()
+                top.getItem(0) shouldBe null
+                top.getItem(1)!!.type shouldBe gold.type
+                // A returning type has the same identity, even within the stale-click window.
+                click(1, ClickType.SHIFT_LEFT)
+                player.inventory.getItem(0) shouldBe gold.asQuantity(13)
+                click(81, ClickType.SHIFT_LEFT)
+                add(stone.asQuantity(40))
+                menu.tick()
+                top.contents.take(3).map { it!!.type } shouldBe listOf(stone.type, gold.type, iron.type)
+                player.closeInventory()
+                menu.open(player, controller)
+                val fresh = player.openInventory.topInventory
+                fresh.contents.take(3).map { it!!.type } shouldBe listOf(iron.type, stone.type, gold.type)
+                click(0, ClickType.SHIFT_LEFT)
+                fresh.getItem(0)!!.amount shouldBe 6
+                click(0, ClickType.SHIFT_LEFT)
+                fresh.getItem(0) shouldBe null
+                fresh.getItem(1)!!.type shouldBe stone.type
+                stock() shouldBe mapOf(stone to 40, gold to 13)
             }
         }
     }
@@ -118,15 +188,41 @@ class ControllerMenuTest : FunSpec({
                 icon.tooltip() shouldContain "1 081 344"
                 icon.tooltip() shouldContain "Из ледяной пещеры"
                 icon.tooltip() shouldContain "взять 64"
+                icon.tooltip() shouldContain "взять 32"
                 top.getItem(1)!!.tooltip() shouldContain "взять 15"
+                top.getItem(1)!!.tooltip() shouldContain "взять 8"
                 top.getItem(1)!!.amount shouldBe 15
                 inspect("large", top)
                 click(0, ClickType.RIGHT)
-                player.inventory.getItem(0) shouldBe named
-                top.getItem(0)!!.tooltip() shouldContain "1 081 343"
+                player.itemOnCursor shouldBe named.asQuantity(32)
+                player.inventory.getItem(0) shouldBe null
+                top.getItem(0)!!.tooltip() shouldContain "1 081 312"
+                click(0, ClickType.RIGHT, InventoryAction.SWAP_WITH_CURSOR)
+                player.itemOnCursor shouldBe named.asQuantity(31)
+                top.getItem(0)!!.tooltip() shouldContain "1 081 313"
+                click(0, action = InventoryAction.SWAP_WITH_CURSOR)
+                player.itemOnCursor.isEmpty shouldBe true
                 click(0)
-                stock()[named] shouldBe 1_081_279
+                player.itemOnCursor shouldBe named.asQuantity(64)
+                stock()[named] shouldBe 1_081_280
+                click(7, action = InventoryAction.PLACE_ALL)
+                stock()[named] shouldBe 1_081_344
                 player.openInventory.cursor.isEmpty shouldBe true
+            }
+        }
+    }
+
+    test("a maximum-length lore leaves room for all actions without trimming the real item") {
+        withWarehouse {
+            val item = stone.clone().apply { editMeta { it.lore(List(256) { i -> Component.text("Строка $i") }) } }
+            put(1, Drawer(DrawerLayout.ONE).insert(0, item, 2)!!.drawer)
+            withMenu {
+                val sample = player.openInventory.topInventory.getItem(0)!!
+                sample.itemMeta.lore()!!.size shouldBe 256
+                sample.tooltip() shouldContain "в инвентарь"
+                click(0)
+                player.itemOnCursor shouldBe item.asQuantity(2)
+                player.itemOnCursor.itemMeta.lore()!!.size shouldBe 256
             }
         }
     }
@@ -138,6 +234,7 @@ class ControllerMenuTest : FunSpec({
                 val top = player.openInventory.topInventory
                 val title = GsonComponentSerializer.gson().serialize((top as InventoryMock).title)
                 title.contains("arc.ui.drawers.panel") shouldBe false
+                top.contents.take(45).all { it == null } shouldBe true
                 top.getItem(45)!!.type shouldBe Material.ARROW
                 top.getItem(46)!!.itemMeta.isHideTooltip shouldBe true
                 top.getItem(49)!!.itemMeta.hasCustomModelData() shouldBe false
@@ -147,7 +244,7 @@ class ControllerMenuTest : FunSpec({
         }
     }
 
-    test("bottom clicks support new goods and the matching button leaves hotbar and unrelated items alone") {
+    test("ordinary bottom clicks stay native, cursor deposits and both shift clicks use the network") {
         withWarehouse {
             theme()
             put(1, Drawer(DrawerLayout.TWO))
@@ -159,20 +256,143 @@ class ControllerMenuTest : FunSpec({
             inv.setItem(10, gold)
             withMenu {
                 val top = player.openInventory.topInventory
-                top.getItem(22)!!.tooltip() shouldContain "Склад пуст"
+                top.contents.take(45).all { it == null } shouldBe true
+                top.getItem(51)!!.tooltip() shouldContain "Склад пуст"
+                top.getItem(51)!!.tooltip() shouldContain "дисковая стойка"
                 inspect("empty", top)
-                click(54, ClickType.RIGHT)
+                click(54, ClickType.RIGHT, cancelled = false)
+                click(54, cancelled = false)
+                stock() shouldBe emptyMap()
+                // MockBukkit dispatches the event but does not execute Paper's native pickup.
+                player.setItemOnCursor(inv.getItem(9))
+                inv.setItem(9, null)
+                click(0, ClickType.RIGHT, InventoryAction.PLACE_ONE)
                 stock() shouldBe mapOf(stone to 1)
-                inv.getItem(9) shouldBe stone.asQuantity(2)
+                player.itemOnCursor shouldBe stone.asQuantity(2)
+                click(0, action = InventoryAction.SWAP_WITH_CURSOR)
+                player.itemOnCursor.isEmpty shouldBe true
                 click(49)
                 inv.getItem(0) shouldBe stone.asQuantity(5)
                 inv.getItem(10) shouldBe gold
                 stock() shouldBe mapOf(stone to 15)
-                click(81)
+                click(81, ClickType.SHIFT_RIGHT)
                 stock()[stone] shouldBe 20
                 click(55, ClickType.SHIFT_LEFT)
                 stock()[gold.asOne()] shouldBe 7
                 player.openInventory.cursor.isEmpty shouldBe true
+            }
+        }
+    }
+
+    test("a disk-only network keeps rejected items on the cursor or in the player slot and still accepts ordinary stacks") {
+        withWarehouse {
+            val rack = controller.getRelative(BlockFace.EAST).apply { type = Material.DROPPER }
+            store.disks.mark(rack.state as Dropper) shouldBe true
+            val bays = store.disks.rack(rack)!!.inventory
+            val disk = DrawerItems(plugin).create(DrawerItem.DISK)
+            bays.setItem(0, disk.clone())
+            bays.setItem(8, disk.clone())
+            controllers.rackChanged(rack)
+            val large = stone.clone().apply { editMeta {
+                it.persistentDataContainer.set(NamespacedKey(plugin, "payload"), PersistentDataType.BYTE_ARRAY,
+                    kotlin.random.Random(42).nextBytes(8192))
+            } }
+            val bundle = ItemStack.of(Material.BUNDLE).apply { editMeta { (it as BundleMeta).addItem(stone) } }
+            withMenu {
+                for (item in listOf(disk, bundle, large)) {
+                    player.setItemOnCursor(item)
+                    click(0, action = InventoryAction.PLACE_ALL)
+                    player.itemOnCursor shouldBe item
+                    player.setItemOnCursor(null)
+                    player.inventory.setItem(9, item)
+                    click(54, ClickType.SHIFT_LEFT)
+                    player.inventory.getItem(9) shouldBe item
+                    stock() shouldBe emptyMap()
+                }
+                bays.getItem(0) shouldBe disk
+                bays.getItem(8) shouldBe disk
+                player.setItemOnCursor(stone.asQuantity(7))
+                click(0, action = InventoryAction.PLACE_ALL)
+                player.itemOnCursor.isEmpty shouldBe true
+                stock() shouldBe mapOf(stone to 7)
+                click(0, ClickType.RIGHT)
+                player.itemOnCursor shouldBe stone.asQuantity(4)
+                stock() shouldBe mapOf(stone to 3)
+                player.setItemOnCursor(null)
+                val barrel = put(2, Drawer(DrawerLayout.ONE))
+                click(54, ClickType.SHIFT_RIGHT)
+                player.inventory.getItem(9) shouldBe null
+                store.find(barrel)!!.drawer!!.slots.single().sample!!.item shouldBe large
+            }
+        }
+    }
+
+    test("top drag debits only accepted items after Paper restores the cursor, bottom drag stays native") {
+        withWarehouse {
+            put(1, Drawer(DrawerLayout.FOUR, voidOverflow = true).insert(0, stone, 510)!!.drawer.toggleLock())
+            withMenu {
+                val view = player.openInventory
+                val original = stone.asQuantity(9)
+                fun drag(first: Int, second: Int): Boolean {
+                    val rest = stone.asOne()
+                    val proposed = mapOf(first to stone.asQuantity(4), second to stone.asQuantity(4))
+                    view.setCursor(rest)
+                    val event = paper.callEvent(InventoryDragEvent(view, rest, original, false, proposed))
+                    // Paper restores oldCursor on DENY after the event. MockBukkit only dispatches it.
+                    if (event.isCancelled) view.setCursor(original)
+                    return event.isCancelled
+                }
+                drag(54, 55) shouldBe false
+                drag(2, 55) shouldBe true
+                drag(2, 46) shouldBe true
+                drag(0, 1) shouldBe true
+                scheduler.pendingCount() shouldBe 0
+                drag(1, 2) shouldBe true
+                stock()[stone] shouldBe 510
+                view.cursor shouldBe original
+                scheduler.tick()
+                stock()[stone] shouldBe 512
+                view.cursor shouldBe stone.asQuantity(7)
+                view.topInventory.getItem(0)!!.tooltip() shouldContain "На складе  512"
+                view.topInventory.getItem(1) shouldBe null
+                view.topInventory.getItem(2) shouldBe null
+            }
+        }
+    }
+
+    test("a queued drag never charges a different cursor or a closed view and rechecks container access") {
+        withWarehouse {
+            val drawer = put(1, Drawer(DrawerLayout.ONE))
+            withMenu { menu ->
+                val stack = stone.asQuantity(5)
+                fun queue() {
+                    val view = player.openInventory
+                    val event = InventoryDragEvent(view, stone.asQuantity(3), stack, true, mapOf(0 to stone, 1 to stone))
+                    paper.callEvent(event).isCancelled shouldBe true
+                    view.setCursor(stack)
+                }
+                queue()
+                player.setItemOnCursor(ItemStack.of(Material.DIAMOND))
+                scheduler.tick()
+                player.itemOnCursor shouldBe ItemStack.of(Material.DIAMOND)
+                stock() shouldBe emptyMap()
+                queue()
+                denied += drawer
+                scheduler.tick()
+                denied.clear()
+                player.itemOnCursor shouldBe stack
+                stock() shouldBe emptyMap()
+                queue()
+                player.closeInventory()
+                menu.open(player, controller)
+                player.setItemOnCursor(stack)
+                scheduler.tick()
+                player.itemOnCursor shouldBe stack
+                stock() shouldBe emptyMap()
+                queue()
+                scheduler.tick()
+                player.itemOnCursor shouldBe stone.asQuantity(3)
+                stock() shouldBe mapOf(stone to 2)
             }
         }
     }
@@ -192,16 +412,23 @@ class ControllerMenuTest : FunSpec({
                     ClickType.DOUBLE_CLICK to InventoryAction.COLLECT_TO_CURSOR,
                     ClickType.DROP to InventoryAction.DROP_ONE_SLOT,
                     ClickType.CONTROL_DROP to InventoryAction.DROP_ALL_SLOT,
-                    ClickType.SHIFT_RIGHT to InventoryAction.MOVE_TO_OTHER_INVENTORY,
                     ClickType.LEFT to InventoryAction.SWAP_WITH_CURSOR,
                 )) {
                     click(0, kind, action)
-                    click(54, kind, action)
+                    click(54, kind, action, cancelled = kind == ClickType.MIDDLE || kind == ClickType.DOUBLE_CLICK)
                 }
-                click(0, ClickType.SHIFT_LEFT)
+                click(0, ClickType.SHIFT_LEFT, InventoryAction.NOTHING)
                 view.setCursor(stone)
+                click(54, ClickType.DOUBLE_CLICK, InventoryAction.COLLECT_TO_CURSOR, cancelled = false)
+                click(0, ClickType.DOUBLE_CLICK, InventoryAction.COLLECT_TO_CURSOR)
                 click(0)
+                click(49, action = InventoryAction.SWAP_WITH_CURSOR)
                 view.cursor shouldBe stone
+                view.setCursor(icon)
+                click(54, ClickType.DOUBLE_CLICK, InventoryAction.COLLECT_TO_CURSOR)
+                click(1, action = InventoryAction.PLACE_ALL)
+                click(54, action = InventoryAction.PLACE_ALL)
+                view.cursor shouldBe icon
                 view.setCursor(ItemStack.empty())
                 val drag = InventoryDragEvent(view, ItemStack.empty(), stone, false, mapOf(0 to stone, 54 to stone))
                 paper.callEvent(drag).isCancelled shouldBe true
@@ -219,12 +446,12 @@ class ControllerMenuTest : FunSpec({
                 stock() shouldBe original
                 menu.open(player, controller)
                 click(0)
-                player.inventory.getItem(0) shouldBe stone.asQuantity(64)
+                player.itemOnCursor shouldBe stone.asQuantity(64)
             }
         }
     }
 
-    test("right clicking a bundle moves the bundle itself in either direction, never its contents") {
+    test("the player can use bundles normally below and withdraw the whole bundle from the network") {
         withWarehouse {
             put(1, Drawer(DrawerLayout.TWO))
             val bundle = ItemStack.of(Material.BUNDLE)
@@ -232,21 +459,23 @@ class ControllerMenuTest : FunSpec({
             withMenu {
                 for ((item, action) in listOf(bundle to InventoryAction.NOTHING, filled to InventoryAction.PICKUP_FROM_BUNDLE)) {
                     player.inventory.setItem(9, item)
-                    click(54, ClickType.RIGHT, action)
+                    click(54, ClickType.RIGHT, action, cancelled = false)
+                    click(54, ClickType.SHIFT_LEFT)
                     stock() shouldBe mapOf(item to 1)
                     click(0, ClickType.RIGHT, action)
-                    player.inventory.getItem(0) shouldBe item
-                    player.inventory.setItem(0, null)
+                    player.itemOnCursor shouldBe item
+                    player.setItemOnCursor(null)
                     stock() shouldBe emptyMap()
+                    paper.performTicks(3)
                 }
                 player.inventory.setItem(9, stone)
-                click(54, ClickType.RIGHT, InventoryAction.NOTHING)
+                click(54, ClickType.RIGHT, InventoryAction.NOTHING, cancelled = false)
                 stock() shouldBe emptyMap()
             }
         }
     }
 
-    test("a simultaneous replacement cannot reuse a visible cell and a replaced controller retires its session") {
+    test("a simultaneous replacement is visible immediately but ignores a stale click and retires on disconnect") {
         withWarehouse {
             val original = Drawer(DrawerLayout.ONE).insert(0, stone, 1)!!.drawer
             val drawer = put(1, original)
@@ -255,12 +484,22 @@ class ControllerMenuTest : FunSpec({
                 val gold = ItemStack.of(Material.GOLD_INGOT)
                 store.save(drawer, Drawer(DrawerLayout.ONE).insert(0, gold, 1)!!.drawer, original)
                 menu.tick()
-                oldView.topInventory.getItem(0)!!.type shouldBe Material.GRAY_STAINED_GLASS_PANE
-                oldView.topInventory.getItem(1)!!.type shouldBe Material.GOLD_INGOT
+                oldView.topInventory.getItem(0)!!.type shouldBe Material.GOLD_INGOT
+                oldView.topInventory.getItem(1) shouldBe null
                 click(0)
+                oldView.cursor.isEmpty shouldBe true
+                paper.performTicks(2)
+                click(0, ClickType.SHIFT_RIGHT)
+                stock() shouldBe mapOf(gold to 1)
+                paper.performTicks(1)
+                click(0, ClickType.SHIFT_RIGHT)
+                player.inventory.getItem(0) shouldBe gold
+                click(81, ClickType.SHIFT_LEFT)
+                oldView.topInventory.getItem(0)!!.type shouldBe gold.type
                 menu.disconnect(controller)
                 menu.viewers shouldBe 0
-                click(1, view = oldView)
+                paper.performTicks(3)
+                click(0, view = oldView)
                 stock() shouldBe mapOf(gold to 1)
             }
         }
@@ -274,7 +513,8 @@ class ControllerMenuTest : FunSpec({
                 top.getItem(45)!!.type shouldBe Material.ARROW
                 denied += drawer
                 repeat(4) { menu.tick() }
-                top.getItem(22)!!.type shouldBe Material.BARREL
+                top.contents.take(45).all { it == null } shouldBe true
+                top.getItem(51)!!.tooltip() shouldContain "Склад пуст"
                 denied.clear()
                 repeat(4) { menu.tick() }
                 top.getItem(0)!!.type shouldBe Material.STONE
@@ -309,13 +549,14 @@ private fun Warehouse.click(
     type: ClickType = ClickType.LEFT,
     action: InventoryAction = when (type) {
         ClickType.RIGHT -> InventoryAction.PICKUP_HALF
-        ClickType.SHIFT_LEFT -> InventoryAction.MOVE_TO_OTHER_INVENTORY
+        ClickType.SHIFT_LEFT, ClickType.SHIFT_RIGHT -> InventoryAction.MOVE_TO_OTHER_INVENTORY
         else -> InventoryAction.PICKUP_ALL
     },
     view: InventoryView = player.openInventory,
+    cancelled: Boolean = true,
 ) {
     val event = InventoryClickEvent(view, InventoryType.SlotType.CONTAINER, raw, type, action)
-    paper.callEvent(event).isCancelled shouldBe true
+    paper.callEvent(event).isCancelled shouldBe cancelled
 }
 
 private fun ItemStack.tooltip() = (listOf(itemMeta.customName() ?: itemMeta.itemName()) + itemMeta.lore().orEmpty())

@@ -3,7 +3,7 @@ package ru.arc.drawers
 import org.bukkit.inventory.ItemStack
 
 internal enum class DrawerLayout(val slotCount: Int, val stacksPerSlot: Int) {
-    ONE(1, 32), TWO(2, 16), FOUR(4, 8),
+    ONE(1, 32), TWO(2, 16), FOUR(4, 8), DISK(16, 64),
 }
 
 internal enum class Capacity(val multiplier: Int) {

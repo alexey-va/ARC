@@ -7,24 +7,27 @@ import org.bukkit.block.BlockFace
 import org.bukkit.inventory.ItemStack
 import java.util.UUID
 
-internal data class ControllerDeposit(val consumed: Int, val discarded: Int) {
+internal data class ControllerDeposit(val consumed: Int, val discarded: Int, val diskRejected: Boolean = false) {
     val stored get() = consumed - discarded
 }
 
 internal data class ControllerStock(val item: ItemStack, val count: Int)
 
-internal data class ControllerOverview(val drawers: Set<Block>, val slots: Int, val occupied: Int)
+internal data class ControllerOverview(
+    val drawers: Set<Block>, val slots: Int, val occupied: Int, val racks: Int = 0, val disks: Int = 0,
+)
 
 /** Main-thread index of connected drawers. Neither topology discovery nor item routing has a tick task. */
 internal class DrawerControllers(private val store: DrawerStore, private val refresh: (Block, Drawer, Int) -> Unit) : AutoCloseable {
     private data class ChunkPosition(val world: UUID, val x: Int, val z: Int)
-    private data class Slot(val block: Block, val index: Int)
+    private data class Slot(val block: Block, val index: Int, val bay: Int? = null)
     private data class Candidate(val slot: Slot, val drawer: Drawer, val room: Int)
     private data class Entry(val key: ItemStack?, val count: Int, val writable: Boolean, val voiding: Boolean)
 
     private class Network(val controller: Block, var revision: Long) {
         val parents = LinkedHashMap<Block, Block>()
         val chunks = HashSet<ChunkPosition>()
+        val racks = HashMap<Block, MutableMap<Int, DiskStorage.Mounted>>()
         val stored = LinkedHashMap<ItemStack, LinkedHashMap<Slot, Int>>()
         // Null denotes an unassigned, unlocked compartment. Automation never requests it.
         val writable = HashMap<ItemStack?, LinkedHashSet<Slot>>()
@@ -39,6 +42,12 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
     private val watchingDrawers = HashMap<Block, MutableSet<Network>>()
 
     val size: Int get() = networks.size
+    val indexedRacks: Int get() = networks.values.filterNot { it.dirty }.flatMap { it.racks.keys }.distinct().size
+
+    // Racks are actual Bukkit inventories. Re-read all nine bays after a native transfer.
+    fun rackChanged(block: Block) {
+        watchingChunks[chunkOf(block)]?.forEach { it.dirty = true }
+    }
 
     fun revision(controller: Block): Long? = current(controller)?.revision
 
@@ -65,10 +74,10 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             if (source.sample?.item != key || source.count <= 0) break
             val moved = minOf(remaining, source.count)
             val next = drawer.take(slot.index, moved)
-            store.save(slot.block, next, drawer)
+            if (!save(network, slot, next, drawer)) break
             credit(moved)
             remaining -= moved
-            refresh(slot.block, next, slot.index)
+            if (slot.bay == null) refresh(slot.block, next, slot.index)
             if (remaining == 0) break
         }
         return amount - remaining
@@ -96,21 +105,27 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         val key = item.asOne()
         var remaining = amount
         var discarded = 0
+        var allowDisks = true
         while (remaining > 0) {
-            val destination = choose(network, key, allows, assign) ?: break
+            val destination = choose(network, key, allows, assign, allowDisks) ?: break
             // choose can rebuild after a native change that did not fire a Bukkit block event.
             network = networks.getValue(controller)
             val (slot, drawer, room) = destination
             // Fill all usable space before a matching overflow upgrade is allowed to discard anything.
             val wanted = if (room > 0) minOf(room, remaining) else remaining
             val result = drawer.insert(slot.index, key, wanted) ?: break
-            store.save(slot.block, result.drawer, drawer)
+            if (!save(network, slot, result.drawer, drawer)) {
+                if (network.dirty) break
+                // A portable disk cannot store a nested container or an oversized native item.
+                allowDisks = false
+                continue
+            }
             debit(result.consumed)
             remaining -= result.consumed
             discarded += result.discarded
-            if (result.drawer !== drawer) refresh(slot.block, result.drawer, slot.index)
+            if (slot.bay == null && result.drawer !== drawer) refresh(slot.block, result.drawer, slot.index)
         }
-        return ControllerDeposit(amount - remaining, discarded)
+        return ControllerDeposit(amount - remaining, discarded, diskRejected = !allowDisks && remaining > 0)
     }
 
     fun drawerChanged(block: Block, previous: Drawer?, next: Drawer?) {
@@ -118,6 +133,34 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             watchingChunks[chunkOf(block)]?.forEach { it.dirty = true }
             return
         }
+        changed(block, previous, next, null)
+    }
+
+    private fun save(network: Network, slot: Slot, next: Drawer, previous: Drawer): Boolean {
+        val bay = slot.bay
+        if (bay == null) {
+            store.save(slot.block, next, previous)
+            return true
+        }
+        val disk = network.racks.getValue(slot.block).getValue(bay)
+        val updated = store.disks.updated(disk, next, slot.index) ?: return false
+        val rack = store.disks.rack(slot.block)
+        if (rack == null || rack.inventory.getItem(bay) != disk.item) {
+            rackChanged(slot.block)
+            return false
+        }
+        rack.inventory.setItem(bay, updated.item)
+        for (watcher in watchingDrawers[slot.block].orEmpty()) {
+            if (watcher.dirty) continue
+            val bays = watcher.racks[slot.block]
+            if (bays == null || bays[bay]?.item != disk.item) watcher.dirty = true
+            else bays[bay] = updated
+        }
+        changed(slot.block, previous, next, bay)
+        return true
+    }
+
+    private fun changed(block: Block, previous: Drawer, next: Drawer, bay: Int?) {
         val watchers = watchingDrawers[block] ?: return
         val occupiedChange = next.slots.count { it.count > 0 } - previous.slots.count { it.count > 0 }
         if (occupiedChange != 0) for (network in watchers) {
@@ -131,7 +174,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             val before = entry(previous, index)
             val after = entry(next, index)
             if (before == after) continue
-            val slot = Slot(block, index)
+            val slot = Slot(block, index, bay)
             for (network in watchers) {
                 if (network.dirty) continue
                 network.revision = ++revision
@@ -180,11 +223,14 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         return networks[controller]?.takeUnless { it.dirty } ?: discover(controller)
     }
 
-    private fun choose(network: Network, key: ItemStack, allows: ((Block) -> Boolean)?, assign: Boolean): Candidate? {
+    private fun choose(
+        network: Network, key: ItemStack, allows: ((Block) -> Boolean)?, assign: Boolean, allowDisks: Boolean,
+    ): Candidate? {
         var current = network
         repeat(2) {
-            fun first(slots: Set<Slot>?) = if (allows == null) slots?.firstOrNull()
-                else slots?.firstOrNull { allows(it.block) }
+            fun first(slots: Set<Slot>?) = slots?.firstOrNull {
+                (allowDisks || it.bay == null) && allows?.invoke(it.block) != false
+            }
             val slot = first(current.writable[key])
                 ?: when {
                     allows == null -> first(current.voiding[key])
@@ -208,15 +254,27 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         var block = slot.block
         var target: Drawer? = null
         while (block != network.controller) {
-            val drawer = drawerAt(block)
-            if (drawer == null) {
-                network.dirty = true
-                return null
+            if (!loaded(block)) return stale(network)
+            if (block in network.racks) {
+                val rack = store.disks.rack(block) ?: return stale(network)
+                if (block == slot.block) {
+                    val bay = slot.bay ?: return stale(network)
+                    val mounted = network.racks.getValue(block)[bay] ?: return stale(network)
+                    if (rack.inventory.getItem(bay) != mounted.item) return stale(network)
+                    target = mounted.drawer
+                }
+            } else {
+                val drawer = drawerAt(block) ?: return stale(network)
+                if (block == slot.block) target = drawer
             }
-            if (block == slot.block) target = drawer
             block = network.parents.getValue(block)
         }
         return target
+    }
+
+    private fun stale(network: Network): Drawer? {
+        network.dirty = true
+        return null
     }
 
     private fun discover(controller: Block): Network {
@@ -234,25 +292,35 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
                 if (!seen.add(next)) continue
                 // Watch the frontier too, including currently unloaded chunks.
                 network.chunks += chunkOf(next)
-                val drawer = drawerAt(next) ?: continue
+                if (!loaded(next)) continue
+                fun index(drawer: Drawer, bay: Int?) {
+                    slots += drawer.slots.size
+                    occupied += drawer.slots.count { it.count > 0 }
+                    drawer.slots.indices.forEach { i -> addEntry(network, Slot(next, i, bay), entry(drawer, i)) }
+                }
+                val drawer = drawerAt(next)
+                if (drawer != null) index(drawer, null) else {
+                    val rack = store.disks.rack(next) ?: continue
+                    val disks = store.disks.mounted(rack)
+                    network.racks[next] = disks
+                    disks.forEach { (bay, disk) -> index(disk.drawer, bay) }
+                }
                 network.parents[next] = block
-                slots += drawer.slots.size
-                occupied += drawer.slots.count { it.count > 0 }
-                drawer.slots.indices.forEach { index -> addEntry(network, Slot(next, index), entry(drawer, index)) }
                 if (depth + 1 < RANGE) queue.addLast(next to depth + 1)
             }
         }
-        network.overview = ControllerOverview(network.parents.keys, slots, occupied)
+        network.overview = ControllerOverview(network.parents.keys, slots, occupied,
+            network.racks.size, network.racks.values.sumOf { it.size })
         networks[controller] = network
         network.chunks.forEach { watchingChunks.getOrPut(it, ::HashSet).add(network) }
         network.parents.keys.forEach { watchingDrawers.getOrPut(it, ::HashSet).add(network) }
         return network
     }
 
-    private fun drawerAt(block: Block): Drawer? =
-        if (block.y in block.world.minHeight until block.world.maxHeight &&
-            block.world.isChunkLoaded(block.x shr 4, block.z shr 4) && block.type == Material.BARREL
-        ) store.find(block)?.drawer else null
+    private fun loaded(block: Block) = block.y in block.world.minHeight until block.world.maxHeight &&
+        block.world.isChunkLoaded(block.x shr 4, block.z shr 4)
+
+    private fun drawerAt(block: Block): Drawer? = if (block.type == Material.BARREL) store.find(block)?.drawer else null
 
     private fun entry(drawer: Drawer, index: Int): Entry? {
         val slot = drawer.slots[index]

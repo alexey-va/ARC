@@ -7,7 +7,6 @@ import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Directional
-import org.bukkit.block.data.type.Barrel
 import org.bukkit.entity.Display
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
@@ -63,7 +62,7 @@ internal class ControllerVisuals(
         work.submit(::current) {
             val block = remaining.next()
             if (block !in view.outlines && block.world.isChunkLoaded(block.x shr 4, block.z shr 4)) {
-                val front = (block.blockData as? Barrel)?.facing
+                val front = (block.blockData as? Directional)?.facing?.takeIf { it.modY == 0 } ?: view.front
                 if (front != null && front.modY == 0) {
                     val pose = outlinePose(block, front)
                     val handle = displays.spawnBlock(pose.location(), glass)
@@ -112,15 +111,24 @@ internal class ControllerVisuals(
             val empty = overview.drawers.isEmpty()
             // Default-font raster widths include the backing. Each additional digit uses six pixels.
             val digits = overview.occupied.toString().length + overview.slots.toString().length
-            val widthPixels = if (empty) 96 else 53 + 6 * digits
+            val widthPixels = when {
+                empty || overview.slots == 0 -> 96
+                overview.racks > 0 -> maxOf(53 + 6 * digits,
+                    94 + 6 * ((overview.drawers.size - overview.racks).toString().length + overview.disks.toString().length))
+                else -> 53 + 6 * digits
+            }
             val scale = 0.88f / (widthPixels * 0.025f)
-            val halfHeight = (if (empty) 5 else 10) * scale * 0.025
+            val halfHeight = (if (empty || overview.slots == 0) 5 else 10) * scale * 0.025
             val anchor = Location(controller.world, controller.x + 0.5, controller.y + 0.79 - halfHeight, controller.z + 0.5)
                 .apply { direction = front.direction }
             val pose = ScenePose(anchor, Transformation(Vector3f(0f, 0f, 0.505f), Quaternionf(), Vector3f(scale), Quaternionf()))
-            val text = if (empty) DrawerText.message("controller_disconnected") else
-                DrawerText.message("controller_overview", "barrels" to Component.text(overview.drawers.size),
+            val text = when {
+                empty -> DrawerText.message("controller_disconnected")
+                overview.slots == 0 -> DrawerText.message("controller_no_disk")
+                else -> DrawerText.message(if (overview.racks == 0) "controller_overview" else "controller_network",
+                    "barrels" to Component.text(overview.drawers.size - overview.racks), "disks" to Component.text(overview.disks),
                     "occupied" to Component.text(overview.occupied), "slots" to Component.text(overview.slots))
+            }
             return SceneFrame(listOf(ScenePart.Text("status", pose, LABEL, text, LETTERING)), SceneAudience.Private(viewer))
         }
 

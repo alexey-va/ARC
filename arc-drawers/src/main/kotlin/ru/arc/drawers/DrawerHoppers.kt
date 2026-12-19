@@ -36,6 +36,10 @@ internal class DrawerHoppers(
     fun search(event: HopperInventorySearchEvent) {
         val backing = event.inventory ?: return
         val block = event.searchBlock
+        if (backing.type == InventoryType.DROPPER && store.disks.rack(block) != null) {
+            event.inventory = null
+            return
+        }
         if (backingBlock(backing) != block) return
         val controller = block.type == Material.BLAST_FURNACE
         val record = if (controller) {

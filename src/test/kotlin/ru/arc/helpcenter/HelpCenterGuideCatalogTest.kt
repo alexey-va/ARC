@@ -163,31 +163,32 @@ class HelpCenterGuideCatalogTest : StringSpec({
             <color:#85dfc4>ПКМ пустой рукой в присяде</color> по боку — снять улучшения. Расширение снимается, если всё вмещается без него.
             """.trimIndent(),
         )
-        val root = Files.createTempDirectory("help-drawer-warehouse")
-        try {
-            fun reload(suffix: String): HelpCenterSettings {
-                val config = ConfigManager.ofModule(root, "help-center.yml")
-                previous.forEach { (key, value) -> config.setString("guides.$key", value + suffix) }
-                config.saveStrict()
-                ConfigManager.clear()
-                return HelpCenterConfig.load(root).snapshot()
-            }
-            val updated = reload("")
-            ConfigManager.clear()
-            val persisted = HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot()
-            for (id in listOf("drawers", "drawer-controller", "drawer-upgrades")) {
-                updated.guide(id) shouldBe HelpCenterGuideCatalog.byId.getValue(id).defaults
-                persisted.guide(id) shouldBe updated.guide(id)
-            }
+        checkDrawerGuideMigration(previous)
+    }
 
-            val suffix = " Местная памятка."
-            reload(suffix)
-            val authored = ConfigManager.ofModule(root, "help-center.yml")
-            previous.forEach { (key, value) -> authored.string("guides.$key") shouldBe value + suffix }
-        } finally {
-            ConfigManager.clear()
-            root.toFile().deleteRecursively()
-        }
+    "disk storage help replaces only unedited warehouse defaults on disk" {
+        checkDrawerGuideMigration(mapOf(
+            "drawer-recipes.description" to "Все 10 рецептов есть в книге верстака. Раскладка любая.",
+            "drawer-controller.description" to "Общий склад объединяет доступные вам бочки.",
+            "drawer-controller.keywords" to "контроллер ящиков шкаф ящик бочка сеть общий склад сложить похожее печь фасад сортировка автосортировка разложить воронка загрузка выгрузка автоматизация крафт рецепт компаратор arcdrawers",
+            "drawer-controller.body" to """
+            <color:#85dfc4>ПКМ по фасаду печи</color> — открыть склад. <color:#85dfc4>Shift + ПКМ</color> — положить стопку из руки.
+            Если держите бочку с отделениями, <color:#85dfc4>ПКМ</color> поставит её вплотную к печи.
+
+            У каждого вида свой значок. Точный запас виден при наведении.
+            <color:#f4bd6a>Сверху</color> <color:#85dfc4>ЛКМ</color> — взять стопку, <color:#85dfc4>ПКМ</color> — один предмет.
+            <color:#f4bd6a>Снизу</color> <color:#85dfc4>ЛКМ</color> или <color:#85dfc4>Shift + ЛКМ</color> — положить стопку, <color:#85dfc4>ПКМ</color> — один предмет.
+            Сначала заполняются ячейки с тем же образцом, затем пустые без фиксации.
+
+            <color:#85dfc4>«Сложить похожее»</color> раскладывает вещи из 27 ячеек инвентаря только по имеющимся образцам. Панель быстрого доступа не затрагивается.
+            В меню и при переносе из руки излишки остаются у вас даже с утилизацией.
+
+            Рецепт — <color:#f4bd6a>плавильная печь + редстоуновый компаратор + медный слиток</color>.
+            Соедините контроллер и бочки грань к грани. Радиус — <color:#f4bd6a>12 шагов</color> по цепочке в загруженных чанках.
+            При наведении только вы видите контур бочек и сводку на лицевой панели контроллера. В ней указано, сколько бочек подключено и сколько ячеек занято.
+            Направьте воронку в контроллер для загрузки по образцам. Для выгрузки поставьте воронку под бочкой.
+            """.trimIndent(),
+        ))
     }
 
     "feature explanations can be overridden without changing their action authority" {
@@ -213,3 +214,34 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 })
+
+private fun checkDrawerGuideMigration(previous: Map<String, String>) {
+    val root = Files.createTempDirectory("help-drawer-warehouse")
+    try {
+        ConfigManager.clear()
+        fun reload(suffix: String): HelpCenterSettings {
+            val config = ConfigManager.ofModule(root, "help-center.yml")
+            previous.forEach { (key, value) -> config.setString("guides.$key", value + suffix) }
+            config.saveStrict()
+            ConfigManager.clear()
+            return HelpCenterConfig.load(root).snapshot()
+        }
+        val updated = reload("")
+        ConfigManager.clear()
+        val source = ConfigManager.ofModule(root, "help-center.yml")
+        source.string("guides.drawer-disks.body") shouldBe HelpCenterGuideCatalog.byId.getValue("drawer-disks").defaults.body
+        val persisted = HelpCenterConfig(source).snapshot()
+        for (id in previous.keys.map { it.substringBefore('.') }.toSet() + "drawer-disks") {
+            updated.guide(id) shouldBe HelpCenterGuideCatalog.byId.getValue(id).defaults
+            persisted.guide(id) shouldBe updated.guide(id)
+        }
+
+        val suffix = " Местная памятка."
+        reload(suffix)
+        val authored = ConfigManager.ofModule(root, "help-center.yml")
+        previous.forEach { (key, value) -> authored.string("guides.$key") shouldBe value + suffix }
+    } finally {
+        ConfigManager.clear()
+        root.toFile().deleteRecursively()
+    }
+}

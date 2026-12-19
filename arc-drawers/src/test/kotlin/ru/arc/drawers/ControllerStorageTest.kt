@@ -13,6 +13,8 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import ru.arc.core.Tasks
+import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.protection.ContainerProtection
 
@@ -163,6 +165,52 @@ class ControllerStorageTest : FunSpec({
         }
     }
 
+    test("cursor moves only committed amounts across multiple containers and never voids an excess") {
+        withWarehouse {
+            val full = Drawer(DrawerLayout.FOUR, voidOverflow = true).insert(0, stone, 510)!!.drawer.toggleLock()
+            val first = put(1, full)
+            val second = put(2, full)
+            player.setItemOnCursor(stone.asQuantity(9))
+            storage.depositCursor(player, controller, 10)
+            storage.depositCursor(player, controller, 0)
+            player.itemOnCursor shouldBe stone.asQuantity(9)
+            storage.depositCursor(player, controller, 9)
+            player.itemOnCursor shouldBe stone.asQuantity(5)
+            stock()[stone] shouldBe 1024
+            storage.depositCursor(player, controller, 5)
+            player.itemOnCursor shouldBe stone.asQuantity(5)
+            val entry = storage.stock(player, controller)!!.single()
+            storage.pickUp(player, controller, entry, half = true)
+            player.itemOnCursor shouldBe stone.asQuantity(5)
+            player.setItemOnCursor(ItemStack.of(Material.DIAMOND))
+            storage.depositCursor(player, controller, 1)
+            player.itemOnCursor shouldBe ItemStack.of(Material.DIAMOND)
+            player.setItemOnCursor(null)
+            denied += first
+            denied += second
+            storage.pickUp(player, controller, entry, half = false)
+            player.itemOnCursor.isEmpty shouldBe true
+            denied.clear()
+            stock()[stone] shouldBe 1024
+        }
+    }
+
+    test("right click halves the visible stack and credits all committed parts, including a stale shortfall") {
+        withWarehouse {
+            val pearl = ItemStack.of(Material.ENDER_PEARL)
+            put(1, Drawer(DrawerLayout.ONE).insert(0, pearl, 3)!!.drawer)
+            put(2, Drawer(DrawerLayout.ONE).insert(0, pearl, 10)!!.drawer)
+            val entry = storage.stock(player, controller)!!.single()
+            storage.pickUp(player, controller, entry, half = true)
+            player.itemOnCursor shouldBe pearl.asQuantity(7)
+            stock()[pearl] shouldBe 6
+            player.setItemOnCursor(null)
+            storage.pickUp(player, controller, entry, half = false)
+            player.itemOnCursor shouldBe pearl.asQuantity(6)
+            stock() shouldBe emptyMap()
+        }
+    }
+
     test("access, broken links, replacement and distance are checked again on stale clicks") {
         withWarehouse {
             val bridge = put(1, Drawer(DrawerLayout.ONE))
@@ -211,6 +259,7 @@ class ControllerStorageTest : FunSpec({
 })
 
 internal class Warehouse(val paper: MockBukkitTestRuntime) {
+    val scheduler = TestTaskScheduler()
     val stone = ItemStack.of(Material.STONE)
     private val world = paper.addSimpleWorld("warehouse")
     val controller = world.getBlockAt(4, 64, 4).apply { type = Material.BLAST_FURNACE }
@@ -232,6 +281,8 @@ internal class Warehouse(val paper: MockBukkitTestRuntime) {
 internal fun withWarehouse(check: Warehouse.() -> Unit) {
     MockBukkitTestRuntime.open().use { paper ->
         val fixture = Warehouse(paper)
-        fixture.controllers.use { fixture.check() }
+        Tasks.withScheduler(fixture.scheduler) {
+            fixture.controllers.use { fixture.check() }
+        }
     }
 }
