@@ -84,7 +84,7 @@ internal class HelpCenterController(
     private val catalogById = catalog.associateBy { it.id }
     private val searchCatalog: List<HelpCenterSearchEntry> = buildList {
         // These domains have one canonical guide entry, including when their provider is absent.
-        catalog.filterNot { it.id in setOf("enchants", "backpack") }.forEach { command ->
+        catalog.filterNot { it.id in setOf("enchants", "backpack", "skills") }.forEach { command ->
             add(
                 HelpCenterSearchEntry(
                     id = command.id,
@@ -190,6 +190,7 @@ internal class HelpCenterController(
             HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
             HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)
             HelpCenterPage.FISHING -> openFeatureGuide(player, "fishing", returnTo = null)
+            HelpCenterPage.SKILLS -> openFeatureGuide(player, "skills", returnTo = null)
             HelpCenterPage.DUNGEONS_GUIDE -> openDungeonsGuide(player)
             HelpCenterPage.COMMANDS -> openCommands(player)
             HelpCenterPage.RTP -> openRtp(player)
@@ -1518,9 +1519,17 @@ internal class HelpCenterController(
         }
     }
 
-    private fun executeCommand(player: Player, command: HelpCenterCommand): Boolean =
-        if (command.opensInventory) executeInventory(player, command.command)
-        else execute(player, command.command)
+    private fun executeCommand(player: Player, command: HelpCenterCommand): Boolean = when {
+        command.id == "skills" -> if (gateway.openSkillsDialog(player)) {
+            markNavigation(player)
+            true
+        } else {
+            // Only the legacy provider needs an inventory-close return.
+            executeInventory(player, command.command)
+        }
+        command.opensInventory -> executeInventory(player, command.command)
+        else -> execute(player, command.command)
+    }
 
     private fun executeCatalog(player: Player, id: String, context: PaperDialogClickContext) {
         val target = if (id == "warps") "help.travel.warps" else "command:$id"
@@ -1528,7 +1537,7 @@ internal class HelpCenterController(
         if (command == null) {
             context.reportOutcome("rejected", "catalog_unavailable", target)
             player.sendMessage(text("action-unavailable"))
-            if (id == "backpack") navigation.returnTarget(player)?.invoke()
+            if (id == "backpack" || id == "skills") navigation.returnTarget(player)?.invoke()
             return
         }
         if (id == "rules") {
@@ -1653,7 +1662,7 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "builder", "warps", "enchants", "resource-contracts", "contracts-hand", "backpack")
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "enchants", "resource-contracts", "contracts-hand", "backpack")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val PUBLIC_HOMES_PAGE_SIZE = 10
@@ -1717,7 +1726,7 @@ internal class HelpCenterController(
             CommandDefinition("rankup", HelpCenterCategory.PROGRESS, "rankup", HelpCenterFeature.RANKS, "arcranks.rankup"),
             CommandDefinition("jobs", HelpCenterCategory.PROGRESS, "arcjobs dialog", HelpCenterFeature.JOBS, "arcecojobs.use"),
             CommandDefinition("quests", HelpCenterCategory.PROGRESS, "quests", HelpCenterFeature.RANKS, "arcranks.use"),
-            CommandDefinition("skills", HelpCenterCategory.PROGRESS, "skills", HelpCenterFeature.SKILLS, opensInventory = true),
+            CommandDefinition("skills", HelpCenterCategory.PROGRESS, "skills", HelpCenterFeature.SKILLS),
             CommandDefinition(
                 "items",
                 HelpCenterCategory.TECHNOLOGY,

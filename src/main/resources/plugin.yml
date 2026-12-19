@@ -47,6 +47,7 @@ softdepend:
   - eco
   - EcoJobs
   - AuraSkills
+  - Adapt
   - BetterStructures
   - PlaceholderAPI
   - Parkour
@@ -60,6 +61,10 @@ softdepend:
   - CoreProtect
   - voicechat
 commands:
+  skills:
+    description: Открыть свои навыки и способности
+    aliases: [skill]
+    usage: /skills
   pillory:
     description: Manage sentences at the Spawn pillory
     permission: arc.origin.pillory.admin

@@ -747,6 +747,11 @@ open class ARC : JavaPlugin() {
         }
         ChatModeAliasCommand.register(this)
         registerCommand("menu", MainMenuCommand, null)
+        if (server.pluginManager.isPluginEnabled("Adapt")) {
+            registerCommand("skills", ru.arc.adapt.AdaptSkills, null)
+        } else {
+            unregisterOwnedPluginCommand("skills")
+        }
         registerCommand("arc-reward-issue", CaseRewardIssueCommand(), null)
         getCommand("graves")?.setTabCompleter { _, _, _, _ -> emptyList() }
         registerLegacyCommands()

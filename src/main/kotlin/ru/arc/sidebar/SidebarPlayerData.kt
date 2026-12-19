@@ -25,7 +25,7 @@ internal fun toggleSidebarSkill(selected: List<String>, id: String): List<String
 internal fun sidebarSkillName(skill: Skill): String = skill.getDisplayName(Locale.forLanguageTag("ru"))
 
 internal fun sidebarSkillChoices(): List<SidebarSkillChoice> =
-    if (HookRegistry.auraSkillsHook == null) emptyList() else AuraSkillsApi.get().globalRegistry.skills
+    HookRegistry.adaptHook?.choices() ?: if (HookRegistry.auraSkillsHook == null) emptyList() else AuraSkillsApi.get().globalRegistry.skills
         .filter { it.isEnabled }.map { SidebarSkillChoice(it.id.toString(), PlainTextComponentSerializer.plainText().serialize(LegacyComponentSerializer.legacySection().deserialize(sidebarSkillName(it).replace('&', '§')))) }.sortedBy { it.id }
 
 /** Reads only loaded online-player state on the main thread, once per selected section. */
@@ -43,7 +43,9 @@ internal fun sidebarPlayerData(
                 "%arc_sidebar_profession_${index + 1}%" to "${job.name} &e$level &fур. &7• &a$percent%"
             }.toMap()
     }
-    SidebarSection.SKILLS -> if (HookRegistry.auraSkillsHook == null) emptyMap() else {
+    SidebarSection.SKILLS -> HookRegistry.adaptHook?.sidebar(
+        player, selectedSidebarSkills(meta?.invoke(skillsMetaKey)),
+    ) ?: if (HookRegistry.auraSkillsHook == null) emptyMap() else {
         val api = AuraSkillsApi.get()
         val user = api.getUser(player.uniqueId)
         val available = api.globalRegistry.skills.filter { it.isEnabled }

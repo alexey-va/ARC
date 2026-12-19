@@ -157,6 +157,17 @@ class HelpCenterConfig(private val config: Config) {
                 """.trimIndent(),
             )
             chatDefault("keywords", messages.keywords, basicChat.keywords)
+            val skills = HelpCenterGuideCatalog.byId.getValue("skills").defaults
+            replaceDefault("guides.skills.description", skills.description, "Развивать способности обычными игровыми действиями.")
+            replaceDefault("guides.skills.body", skills.body,
+                "Откройте навыки и выберите интересующий. Меню показывает уровень, прогресс и связанные способности. " +
+                    "Выполняйте действия этого навыка, чтобы продвигаться дальше.\n\n" +
+                    "Навык, профессия и ранг развиваются отдельно. Их условия и эффекты смотрите в соответствующих разделах.",
+            )
+            replaceDefault("guides.skills.keywords", skills.keywords, "навыки auraskills skills способности умения прокачка опыт уровень")
+            replaceDefault("commands.skills.description", COMMANDS.getValue("skills").description, "Навыки и их развитие")
+            replaceDefault("commands.skills.keywords", COMMANDS.getValue("skills").keywords, "auraskills способности развитие")
+            replaceDefault("text.my-skills-tooltip", DEFAULT_TEXT.getValue("my-skills-tooltip"), "<color:#e6fff3>Открыть навыки и их развитие.")
             // Config expands MiniMessage hex shorthand when reading an existing YAML file.
             replaceDefault("text.ignore-player-body", DEFAULT_TEXT.getValue("ignore-player-body"),
                 "<color:#ffffff>○ Видно    <color:#9bd48d>✔ Скрыто для вас<newline><color:#e8dfd2>Чат включает сообщения о входе и выходе.<newline>Игнор не скрывает вас и не защищает от урона.",
@@ -1095,7 +1106,7 @@ class HelpCenterConfig(private val config: Config) {
             "my-quests-label" to "<#f4d87a>Мои задания ›",
             "my-quests-tooltip" to "<#e6fff3>Активные задания и награды.",
             "my-skills-label" to "<#85dfc4>Мои навыки ›",
-            "my-skills-tooltip" to "<#e6fff3>Открыть навыки и их развитие.",
+            "my-skills-tooltip" to "<#e6fff3>Проверить уровень навыка и изучить способность.",
             "guide-title" to "<#f4bd6a>Первые шаги",
             "guide-body" to "<italic:false><#86dcf1><bold>1. Подготовьтесь</bold><newline><#e8dfd2>Заберите стартовый набор и найдите место в выживании.<newline><newline><#9bd48d><bold>2. Сохраните место</bold><newline><#e8dfd2>Создайте дом для возвращения и приват для защиты чанков.<newline><newline><#c4abff><bold>3. Выберите занятие</bold><newline><#e8dfd2>Работы, строительство, данжи и торговля доступны в главном меню.",
             "kit-label" to "<#d7b486>Получить набор",
@@ -1398,7 +1409,7 @@ class HelpCenterConfig(private val config: Config) {
             "rankup" to HelpCenterCommandText("Повысить ранг", "Проверить требования повышения", "уровень развитие"),
             "jobs" to HelpCenterCommandText("Работы", "Профессии, прогресс и заработок за игровые действия", "деньги заработок заработать работа работы профессия профессии jobs arcjobs ecojobs"),
             "quests" to HelpCenterCommandText("Задания и квесты", "Персональные задания, прогресс и награды", "квест квесты развитие ежедневные недельные задания дейлики цели"),
-            "skills" to HelpCenterCommandText("Навыки", "Навыки и их развитие", "auraskills способности развитие"),
+            "skills" to HelpCenterCommandText("Навыки", "Уровни навыков и изучение способностей", "skills stats adapt способности знания сила развитие"),
             "items" to HelpCenterCommandText("Новые предметы", "Каталог дополнительных предметов", "itemsadder предметы рецепты"),
             "enchants" to HelpCenterCommandText("Зачарования", "Зачарования по снаряжению, особые предметы и способы получения", "энчанты чары магия улучшить броню меч инструмент"),
             "enchanter" to HelpCenterCommandText("Зачарователь", "Магазин особых зачарований", "купить чары энчанты"),

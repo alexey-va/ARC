@@ -42,6 +42,35 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "persisted skills text is refreshed without replacing local explanations" {
+        val root = Files.createTempDirectory("help-skills")
+        try {
+            ConfigManager.clear()
+            val fresh = HelpCenterConfig.load(root).snapshot()
+            val saved = ConfigManager.ofModule(root, "help-center.yml")
+            saved.setString("commands.skills.description", "Навыки и их развитие")
+            saved.setString("commands.skills.keywords", "auraskills способности развитие")
+            saved.setString("text.my-skills-tooltip", "<#e6fff3>Открыть навыки и их развитие.")
+            saved.setString("guides.skills.description", "Развивать способности обычными игровыми действиями.")
+            saved.setString("guides.skills.body", "Откройте навыки и выберите интересующий. Меню показывает уровень, прогресс и связанные способности. " +
+                "Выполняйте действия этого навыка, чтобы продвигаться дальше.\n\n" +
+                "Навык, профессия и ранг развиваются отдельно. Их условия и эффекты смотрите в соответствующих разделах.")
+            saved.setString("guides.skills.keywords", "навыки auraskills skills способности умения прокачка опыт уровень")
+            saved.setString("guides.skills.title", "Мои навыки")
+            saved.saveStrict()
+            ConfigManager.clear()
+            HelpCenterConfig.load(root)
+            ConfigManager.clear()
+            val updated = HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot()
+            updated.command("skills") shouldBe fresh.command("skills")
+            updated.text("my-skills-tooltip") shouldBe fresh.text("my-skills-tooltip")
+            updated.guide("skills") shouldBe fresh.guide("skills").copy(title = "Мои навыки")
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "island profile uses ordinary chat help without full server ignore controls" {
         val root = Files.createTempDirectory("help-islands-chat")
         try {

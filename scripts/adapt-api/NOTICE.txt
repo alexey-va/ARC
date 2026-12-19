@@ -1,0 +1,4 @@
+Adapt 2.2.7 / Volmit Software, Arcane Arts. GPL-3.0-or-later.
+Public API signatures only. This is a compilation aid, not a plugin.
+No plugin implementation, private code, configuration or player data is included.
+Corresponding source: https://github.com/VolmitSoftware/Adapt/tree/b44f483e6681d0c82e3a34d9af8a02816810bd41

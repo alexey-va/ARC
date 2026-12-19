@@ -19,3 +19,31 @@ GravesX release deployed on spawn and survival. It is never shaded into ARC.
 - API artifact SHA-256: `c5e1027c7117d3e1c4c486d81508ef5285fc4bb68036b99294286597ce97ba5e`
 - Active full-plugin SHA-256 on both servers: `62253de35ee5f61dc70acd8f851d2fafb8e42954c3f3f4b1aae390a94bbbdb11`
 - License: GPL-3.0; see `LICENSE-GravesX.txt`
+
+## Adapt
+
+ARC compiles against `ru.ruscrafting.thirdparty:adapt-api:2.2.7` from the
+RusCrafting Maven repository. This is a set of type signatures for the public
+surface used by the hook. The 2.2.7 Paper JAR loads part of that surface from
+an embedded XZ archive, so the outer JAR alone cannot compile the integration.
+Use the official plugin at runtime. Never ship either the stubs or a second
+copy of the plugin inside ARC.
+
+- [Source and license](https://github.com/VolmitSoftware/Adapt/tree/b44f483e6681d0c82e3a34d9af8a02816810bd41), GPL-3.0-or-later
+- [Volmit release for 26.1.2–26.3](https://github.com/VolmitSoftware/Adapt/releases/tag/2.2.7-26.1.2-26.3)
+- Plugin SHA-256 `b72fbb2b1247edc369bd145a50ffd5f7b4363000397ba5663be4608e5e3442fc`
+- Inner runtime SHA-256 `9bdc345c44ef6d62032ea89c1cd4d1ef51c6ab032c866a3a3d36b7c8b6df6879`
+- API SHA-256 `51b48eb6208af4471516a5eacc0a14ea89659ceae025261653bea237d927fb25`
+
+To reproduce this mirror, use an empty scratch directory with the original
+`Adapt-2.2.7.jar`, `LICENSE.md` from the tag and both files from
+`scripts/adapt-api/`. Verify the plugin and inner archive hashes. Use Java 25
+and ASM 9.9 on the classpath. The generator strips all implementations, private
+fields and resources and adds the upstream license and notice.
+
+```sh
+unzip -p Adapt-2.2.7.jar META-INF/volmit/runtime.jar.xz | xz -dc > inspect-runtime.jar
+java -cp "$ASM_JAR" AdaptSignatures.java
+unzip -tq adapt-api-2.2.7.jar
+shasum -a 256 adapt-api-2.2.7.jar
+```

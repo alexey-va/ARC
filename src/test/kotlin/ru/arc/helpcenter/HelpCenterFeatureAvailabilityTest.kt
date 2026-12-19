@@ -2,6 +2,8 @@ package ru.arc.helpcenter
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.verify
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.PluginCommand
 import org.bukkit.plugin.Plugin
@@ -10,10 +12,34 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.arc.ARC
+import ru.arc.adapt.AdaptSkills
 import ru.arc.contracts.api.ArcContractsService
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class HelpCenterFeatureAvailabilityTest {
+    @Test
+    fun `skills require a ready dialog or a standalone legacy provider`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val gateway = BukkitHelpCenterGateway()
+            val player = paper.addPlayer("Miner")
+            mockkObject(AdaptSkills) {
+                every { AdaptSkills.isAvailable() } returns false
+                every { AdaptSkills.open(player) } returns Unit
+                assertFalse(HelpCenterFeature.SKILLS in gateway.features())
+                val old = paper.createSimplePlugin("AuraSkills")
+                assertTrue(HelpCenterFeature.SKILLS in gateway.features())
+                assertFalse(gateway.openSkillsDialog(player))
+                paper.createSimplePlugin("Adapt")
+                assertFalse(HelpCenterFeature.SKILLS in gateway.features())
+                paper.server.pluginManager.disablePlugin(old)
+                every { AdaptSkills.isAvailable() } returns true
+                assertTrue(HelpCenterFeature.SKILLS in gateway.features())
+                assertTrue(gateway.openSkillsDialog(player))
+                verify(exactly = 1) { AdaptSkills.open(player) }
+            }
+        }
+    }
+
     @Test
     fun `orders require a ready contracts service even when the plugin is enabled`() {
         MockBukkitTestRuntime.open().use { paper ->

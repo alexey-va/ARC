@@ -76,7 +76,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.650"
+version = "1.4.651"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion = "2.7.98"
@@ -291,6 +291,7 @@ dependencies {
     compileOnly(libs.ru.ruscrafting.thirdparty.rediseconomy)
     compileOnly(libs.io.lettuce.lettuce.core)
     compileOnly(libs.dev.aurelium.auraskills.api.bukkit)
+    compileOnly("ru.ruscrafting.thirdparty:adapt-api:2.2.7")
     compileOnly(libs.com.github.zrips.cmilib)
     // These are optional runtime plugins - provided by server at runtime
     // compileOnly("me.ulrich:uclans-api:1.0.0")
@@ -341,6 +342,7 @@ dependencies {
     testImplementation(libs.net.luckperms.api)
     testImplementation(libs.me.clip.placeholderapi)
     testImplementation(libs.dev.aurelium.auraskills.api.bukkit)
+    testImplementation("ru.ruscrafting.thirdparty:adapt-api:2.2.7")
     testImplementation("commons-lang:commons-lang:2.6")
     testImplementation(libs.com.zrips.cmi.api)
     testImplementation(libs.net.william278.huskhomes)

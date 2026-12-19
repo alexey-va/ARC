@@ -11,6 +11,7 @@ import net.william278.huskhomes.api.HuskHomesAPI
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import ru.arc.ARC
+import ru.arc.adapt.AdaptSkills
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.chat.ChatModeService
 import ru.arc.core.modules.EconomyModule
@@ -54,6 +55,8 @@ interface HelpCenterGateway {
     fun openDungeons(player: Player): Boolean
 
     fun openBackpack(player: Player): Boolean
+
+    fun openSkillsDialog(player: Player): Boolean
 
     fun canOpenGardenBook(player: Player): Boolean
 
@@ -273,6 +276,12 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
 
     override fun openBackpack(player: Player): Boolean = ru.arc.backpacks.BackpacksModule.openManagement(player)
 
+    override fun openSkillsDialog(player: Player): Boolean {
+        if (!AdaptSkills.isAvailable()) return false
+        AdaptSkills.open(player)
+        return true
+    }
+
     override fun openIslandsMenu(player: Player): Boolean {
         if (!player.isOnline || !canOpenIslandsMenu()) return false
         SlimefunMenuModule.open(player)
@@ -286,6 +295,8 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
                     HelpCenterFeature.CONTRACTS -> ru.arc.commands.arc.subcommands.ContractsSubCommand.isAvailable()
                     HelpCenterFeature.PARKOUR -> ru.arc.parkour.ArcParkourModule.isAvailable()
                     HelpCenterFeature.BACKPACKS -> ru.arc.backpacks.BackpacksModule.isAvailable()
+                    HelpCenterFeature.SKILLS -> AdaptSkills.isAvailable() ||
+                        Bukkit.getPluginManager().run { isPluginEnabled("AuraSkills") && !isPluginEnabled("Adapt") }
                     HelpCenterFeature.FARMS -> ARC.serverName == "spawn" && Bukkit.getPluginCommand("arcfarms")?.let { command ->
                         command.plugin.name == feature.pluginName && command.executor !== command.plugin
                     } == true

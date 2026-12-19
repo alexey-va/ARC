@@ -55,6 +55,7 @@ internal object DebugSubCommand : SubCommand {
             val services = plugin.sharedServiceSnapshot()
             line(if (services.isEmpty()) "sharedServices=unavailable" else services.entries.joinToString(" ") { "${it.key}=${it.value}" })
             if (full) line(GravesModule.diagnostics())
+            if (full) HookRegistry.adaptHook?.let { line(it.diagnostics()) }
         }
         if (!full) {
             if (section == "items" || section == "world") line("$section=unavailable")

@@ -4,6 +4,8 @@ import org.bukkit.Bukkit
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import ru.arc.ARC
+import ru.arc.adapt.AdaptHook
+import ru.arc.adapt.AdaptSkills
 import ru.arc.config.ArcRedisConfig
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.chat.ChatModeConfig
@@ -113,6 +115,8 @@ class HookRegistry(
 
         @JvmField var redisEcoHook: RedisEcoHook? = null
 
+        internal var adaptHook: AdaptHook? = null
+            private set
         @JvmField var auraSkillsHook: AuraSkillsHook? = null
 
         @JvmField var playerWarpsHook: PlayerWarpsHook? = null
@@ -149,6 +153,7 @@ class HookRegistry(
             jobsEnabled = false
             bankHook = null
             redisEcoHook = null
+            adaptHook = null
             auraSkillsHook = null
             playerWarpsHook = null
             packetEventsHook = null
@@ -216,6 +221,7 @@ class HookRegistry(
         val failures = mutableListOf<Throwable>()
         val oldPackets = packetEventsHook
         var packetDrain = CompletableFuture.completedFuture<Void>(null)
+        cleanup(failures) { adaptHook?.close() }
         cleanup(failures) { auctionHook?.close() }
         cleanup(failures) { huskHomesHook?.close() }
         cleanup(failures) { myWorldsHook?.close() }
@@ -359,6 +365,20 @@ class HookRegistry(
             huskHomesHook = registerListener(HuskHomesHook())
         }
         register("Lands", true) { landsHook = LandsHook() }
+        register("Adapt", true) {
+            val manager = Bukkit.getPluginManager()
+            val plugin = manager.getPlugin("Adapt")?.takeIf { it.isEnabled } ?: return@register
+            val hook = AdaptHook(ARC.instance, plugin, manager.getPlugin("Lands"))
+            try {
+                registerListener(AdaptSkills)
+                adaptHook = hook
+                info("{}", hook.diagnostics())
+            } catch (failure: Throwable) {
+                adaptHook = null
+                hook.close()
+                throw failure
+            }
+        }
         register("Jobs", false) {
             if (!jobsEnabled) jobsEnabled = JobsModule.init()
         }

@@ -39,6 +39,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.ARC
+import ru.arc.adapt.AdaptDialog
+import ru.arc.adapt.AdaptSkillView
+import ru.arc.adapt.AdaptView
 import ru.arc.config.ConfigManager
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackDisplays
@@ -544,6 +547,10 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.COMMANDS)
         click("search_catalog")
         screens["catalog"] = screen
+        click("category_progress")
+        click("guide_skills")
+        screens["guide-skills"] = screen
+        open(HelpCenterPage.FEATURES)
         click("category_trade")
         screens["guides-trade"] = screen
         click("guide_resource_contracts")
@@ -635,6 +642,10 @@ class HelpCenterScreensTest {
         // The empty-font runtime retains native readable text and all of the same controls.
         controller.close()
         controller = newController(plugin, "", closeEscape = true)
+        open(HelpCenterPage.FEATURES)
+        click("category_progress")
+        click("guide_skills")
+        screens["guide-skills-plain"] = screen
         open(HelpCenterPage.ROOT)
         screens["root-plain"] = screen
         click("highlights")
@@ -714,7 +725,7 @@ class HelpCenterScreensTest {
         sectionIcons("root-plain") shouldBe emptyList()
         sectionIcons("highlights-plain") shouldBe emptyList()
         for ((decorated, fallback) in listOf("root" to "root-plain", "highlights" to "highlights-plain",
-            "profile" to "profile-plain", "commands" to "commands-plain",
+            "profile" to "profile-plain", "commands" to "commands-plain", "guide-skills" to "guide-skills-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
             "backpack-appearance" to "backpack-appearance-plain", "backpack-appearance-6" to "backpack-appearance-6-plain",
@@ -3015,7 +3026,8 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `skills are one click from root and their inventory returns to root`() {
+    fun `legacy skills still return once on inventory close`() {
+        every { gateway.openSkillsDialog(player) } returns false
         repeat(3) {
             open(HelpCenterPage.ROOT)
             click("skills")
@@ -3025,6 +3037,97 @@ class HelpCenterScreensTest {
             assertEquals("help.root", screen.id)
             assertFalse(screen.buttons.any { button -> button.id.value == "root_progress" })
         }
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Native history and one-use action keys.
+    fun `skills return to the actual menu or guide and preserve the search query`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("SkillsHistory")
+        val profile = gateway.loadProfile(player, 3)
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        every { gateway.loadProfile(player, any()) } returns profile
+        val skill = AdaptSkillView("pickaxe", "Горное дело", "Добывайте руду киркой.", 1, 0.0, 10.0, emptyList(), 1)
+        val dialog = AdaptDialog(read = { _, _ -> AdaptView(1, 1, listOf(skill)) }, learn = { _, _ -> error("Unexpected purchase") })
+        every { gateway.openSkillsDialog(player) } answers { dialog.open(player); true }
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        val field = ArcMenus.javaClass.getDeclaredField("dialogRuntime").apply { isAccessible = true }
+        val previous = field.get(ArcMenus)
+        lateinit var actionKey: (PaperDialogActionId) -> String
+        try {
+            PaperDialogRuntime(plugin) { _, shown, session ->
+                screen = shown
+                actionKey = { session.key(it) }
+            }.use { dialogs ->
+                field.set(ArcMenus, dialogs)
+                controller = newController(plugin, ai = false, runtime = dialogs)
+                fun press(id: String? = null, input: String? = null) {
+                    val button = if (id == null) requireNotNull(screen.exitButton) else screen.buttons.single { it.id.value == id }
+                    button.closeDialogBeforeAction shouldBe false
+                    val key = Key.key(actionKey(button.id))
+                    val response = input?.let { value -> mockk<DialogResponseView> { every { getText(any()) } returns value } }
+                    dialogs.onCustomClick(mockk {
+                        every { commonConnection } returns connection
+                        every { identifier } returns key
+                        every { dialogResponseView } returns response
+                    })
+                    paper.performTicks(2)
+                }
+                open(HelpCenterPage.ROOT)
+                plain(screen.buttons.single { it.id.value == "skills" }.tooltip) shouldContain "изучение способностей"
+                press("skills")
+                screen.id shouldBe "adapt.skills"
+                press()
+                screen.id shouldBe "help.root"
+                press("search")
+                press("search", "свободная сила")
+                screen.buttons.first().id.value shouldBe "result_guide_skills"
+                press("result_guide_skills")
+                screen.id shouldBe "help.guide.skills"
+                body() shouldContain "знания этого навыка"
+                body() shouldContain "«Изучить способность»"
+                press("command_skills")
+                screen.id shouldBe "adapt.skills"
+                press()
+                screen.id shouldBe "help.guide.skills"
+                every { gateway.features() } returns emptySet()
+                press("command_skills")
+                screen.id shouldBe "help.guide.skills"
+                screen.buttons.none { it.id.value == "command_skills" } shouldBe true
+                press()
+                screen.id shouldBe "help.search"
+                screen.inputs.single().initial shouldBe "свободная сила"
+                verify(exactly = 2) { gateway.openSkillsDialog(player) }
+                executed shouldBe emptyList()
+                dialogCloses shouldBe 0
+            }
+        } finally {
+            field.set(ArcMenus, previous)
+        }
+    }
+
+    @Test
+    fun `skills help aliases and local search share one guide even when the provider is absent`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("SkillsGuide"), ai = false)
+        for (alias in listOf("навыки", "skills")) {
+            open(requireNotNull(HelpCenterPage.from(alias)))
+            screen.id shouldBe "help.guide.skills"
+            screen.buttons.any { it.id.value == "command_skills" } shouldBe true
+        }
+        every { gateway.features() } returns emptySet()
+        for (query in listOf("знания", "навыки", "/skills", "stats", "adapt")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            screen.buttons.any { it.id.value == "result_guide_skills" } shouldBe true
+            click("result_guide_skills")
+            screen.buttons.none { it.id.value == "command_skills" } shouldBe true
+            body() shouldContain "Запас силы общий"
+        }
+        executed shouldBe emptyList()
     }
 
     @Test
