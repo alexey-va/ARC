@@ -16,8 +16,19 @@ class HookRegistryLifecycleTest :
     FreeSpec({
         afterTest {
             HookRegistry.auctionHook = null
+            HookRegistry.myWorldsHook = null
             HookRegistry.jobsEnabled = false
             HookRegistry.packetEventsHook = null
+        }
+
+        "closing ARC restores the original MyWorlds command handlers once" {
+            val worlds = mockk<MyWorldsHook>(relaxed = true)
+            HookRegistry.myWorldsHook = worlds
+            val registry = HookRegistry(stopJobs = {})
+            registry.close()
+            registry.close()
+            verify(exactly = 1) { worlds.close() }
+            HookRegistry.myWorldsHook shouldBe null
         }
 
         "close stops the Jobs hook when it was enabled" {

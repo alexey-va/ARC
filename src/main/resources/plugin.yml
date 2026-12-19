@@ -10,6 +10,8 @@ depend:
   - ArcCore
   - packetevents
 softdepend:
+  - BKCommonLib
+  - My_Worlds
   - ArcAurora
   - Parties
   - Lands

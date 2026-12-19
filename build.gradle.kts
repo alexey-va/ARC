@@ -76,7 +76,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.645"
+version = "1.4.646"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion = "2.7.97"
@@ -115,6 +115,19 @@ kotlin.target.compilations.getByName("integrationTest")
     .associateWith(kotlin.target.compilations.getByName("main"))
 
 repositories {
+    // Jenkins publishes these pinned plugin builds as artifacts without Maven metadata.
+    mapOf("MyWorlds" to "370/artifact/target", "BKCommonLib" to "2110/artifact/build").forEach { (plugin, path) ->
+        exclusiveContent {
+            forRepository {
+                ivy("https://ci.mg-dev.eu/job/$plugin/$path/") {
+                    name = "BergerHealer$plugin"
+                    patternLayout { artifact("[artifact]-[revision].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("com.bergerkiller.bukkit", plugin) }
+        }
+    }
     providers.gradleProperty("originApiRepository").orNull?.let { staging ->
         maven(staging) { content { includeModule("ru.ruscrafting.arc", "arc-origin-api") } }
     }
@@ -217,6 +230,8 @@ dependencies {
     compileOnly(crateApiDependency)
     compileOnly("ru.ruscrafting.arc:arc-ranks-api:0.1.4")
     compileOnly(libs.io.papermc.paper.paper.api)
+    compileOnly("com.bergerkiller.bukkit:MyWorlds:2.0.1-370")
+    compileOnly("com.bergerkiller.bukkit:BKCommonLib:2.0.6-2110")
     compileOnly("de.maxhenkel.voicechat:voicechat-api:2.6.20")
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     compileOnly("javazoom:jlayer:1.0.1")

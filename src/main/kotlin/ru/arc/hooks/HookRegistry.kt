@@ -218,6 +218,7 @@ class HookRegistry(
         var packetDrain = CompletableFuture.completedFuture<Void>(null)
         cleanup(failures) { auctionHook?.close() }
         cleanup(failures) { huskHomesHook?.close() }
+        cleanup(failures) { myWorldsHook?.close() }
         cleanup(failures) { cmiIgnorePersistenceHook?.close() }
         cleanup(failures) { ignoreVisibility?.close() }
         cleanup(failures) { furnitureGalleryInteractionRuntime?.close() }
@@ -432,7 +433,7 @@ class HookRegistry(
         }
         register("My_Worlds", true) {
             val plugin = checkNotNull(Bukkit.getPluginManager().getPlugin("My_Worlds"))
-            myWorldsHook = MyWorldsHook(plugin)
+            myWorldsHook = MyWorldsHook(plugin, ARC.instance.logger)
         }
         register("BetterStructures", true) {
             bsListener = registerListener(BSListener())

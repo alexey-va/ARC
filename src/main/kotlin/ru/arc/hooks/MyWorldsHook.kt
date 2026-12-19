@@ -1,19 +1,24 @@
 package ru.arc.hooks
 
+import org.bukkit.Bukkit
 import org.bukkit.Location
+import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import ru.arc.util.Logging.error
 import java.lang.reflect.Method
+import java.util.logging.Logger
 
-/** Optional bridge to My_Worlds' per-world player-position history. */
+/** Optional integration with My_Worlds. */
 class MyWorldsHook(
     plugin: Plugin,
-) {
+    logger: Logger,
+) : AutoCloseable {
     private val readLastLocation: Method
     private val teleportToExact: Method
+    private val commands: IrisWorldCommands?
 
     init {
         val classLoader = plugin.javaClass.classLoader
@@ -23,6 +28,18 @@ class MyWorldsHook(
         teleportToExact =
             Class.forName(WORLD_MANAGER, true, classLoader)
                 .getMethod("teleportToExact", Entity::class.java, Location::class.java)
+        // Keep the command API out of the linkage path on servers without this dimension.
+        commands = Bukkit.getWorld(NamespacedKey("iris", "survival"))?.let { world ->
+            runCatching { IrisWorldCommands.install(world, logger) }
+                .onFailure { error("Could not register MyWorlds commands for {}", world.name, it) }
+                .getOrNull()
+        }
+    }
+
+    fun commandStatus(): String? = commands?.diagnostics()
+
+    override fun close() {
+        commands?.close()
     }
 
     /** Returns null when My_Worlds has no saved position for this player and world. */

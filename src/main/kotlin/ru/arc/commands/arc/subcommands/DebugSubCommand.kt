@@ -48,6 +48,7 @@ internal object DebugSubCommand : SubCommand {
         val claims = LandsUiModule.claimTool?.let { " · ${it.diagnostics()}" }.orEmpty()
         sender.sendMessage(Component.text("ARC=$version · AdvancedEnchantments=$advancedEnchantments · ${advancedLoreStatus()}$claims"))
         sender.sendMessage(Component.text(HookRegistry.ignoreVisibility?.diagnostics() ?: "ignore=off"))
+        HookRegistry.myWorldsHook?.commandStatus()?.let { sender.sendMessage(Component.text(it)) }
         return true
     }
 }
