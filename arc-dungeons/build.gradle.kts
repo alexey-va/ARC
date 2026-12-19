@@ -9,6 +9,10 @@ base.archivesName.set("ArcDungeons")
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) } }
 kotlin { jvmToolchain(25) }
 repositories {
+    exclusiveContent {
+        forRepository { maven("https://repo.codemc.io/repository/maven-public/") { name = "CodeMCNbt" } }
+        filter { includeGroup("de.tr7zw") }
+    }
     maven("https://repo.rus-crafting.ru/grocermc/")
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.codemc.io/repository/maven-public/")

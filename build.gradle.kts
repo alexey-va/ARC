@@ -119,6 +119,10 @@ repositories {
         maven(staging) { content { includeModule("ru.ruscrafting.arc", "arc-origin-api") } }
     }
     exclusiveContent {
+        forRepository { maven("https://repo.codemc.io/repository/maven-public/") { name = "CodeMCNbt" } }
+        filter { includeGroup("de.tr7zw") }
+    }
+    exclusiveContent {
         forRepository { maven("https://repo.auxilor.io/repository/maven-public/") }
         filter {
             includeModule("com.willfp", "EcoJobs")
