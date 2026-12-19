@@ -74,7 +74,9 @@ internal object DebugSubCommand : SubCommand {
             line(HookRegistry.ignoreVisibility?.diagnostics() ?: "ignore=off")
             line(LandsUiModule.claimTool?.diagnostics() ?: "claims=off")
             line(HookRegistry.myWorldsHook?.commandStatus() ?: "myWorldsCommands=off")
-            line(ARC.hookRegistry?.bsListener?.diagnostics() ?: "BetterStructures=off")
+            val structures = ARC.hookRegistry?.bsListener
+            line(structures?.diagnostics() ?: "BetterStructures=off")
+            if (section == "world") structures?.queueDiagnostics()?.let(::line)
             line(ArcNpcHologramModule.debugSnapshot()?.let {
                 "npcHolograms stacks=${it.stacks} activeLayers=${it.activeLayers} createdLayers=${it.createdLayers} " +
                     "invalidatedLayers=${it.invalidatedLayers} rejectedSpawns=${it.rejectedSpawns}"

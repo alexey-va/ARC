@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.bukkit.GameMode
@@ -49,7 +50,12 @@ class DebugSubCommandTest : TestBase() {
             assertTrue("AdvancedEnchantments=absent · $lore" in summary)
             assertTrue("ignore=off" in summary)
             assertTrue(summary.size <= 16)
-            requireNotNull(ARC.hookRegistry).bsListener = BSListener()
+            assertTrue("BetterStructures=off" in read("world"))
+            val listener = spyk(BSListener())
+            requireNotNull(ARC.hookRegistry).bsListener = listener
+            val queues = "BetterStructuresQueues pasteQueue>=256"
+            every { listener.queueDiagnostics() } returns queues
+            assertFalse(queues in read())
             val ae = MockBukkit.createMockPlugin("AdvancedEnchantments")
             val items = read("items")
             assertTrue("AdvancedEnchantments=enabled · $lore" in items)
@@ -59,15 +65,18 @@ class DebugSubCommandTest : TestBase() {
             assertTrue("AdvancedEnchantments=disabled · $lore" in read("items"))
             val structures = "BetterStructures radiusChunks=7 resourceRadiusChunks=4 " +
                 "resourceWorlds=mining,survival_nether,vanilla_nether,world_the_end worlds=0 occupiedChunks=0"
-            val world = read("world")
+            verify(exactly = 0) { listener.queueDiagnostics() }
+            val world = read("WoRlD")
             assertTrue(structures in world)
+            assertTrue(queues in world)
             assertTrue("npcHolograms=off" in world)
             assertFalse("npcHolograms=off" in items)
             assertTrue(read("modules").any { it.startsWith("module=") && "initMs=" in it })
             assertTrue(read("storage").any { it.startsWith("graves") })
             assertTrue(read("extra").single().contains("/arc debug"))
             assertTrue(read("items", "world").single().contains("/arc debug"))
-            verify(exactly = 3) { advancedLoreStatus() }
+            verify(exactly = 1) { listener.queueDiagnostics() }
+            verify(exactly = 4) { advancedLoreStatus() }
         } finally {
             unmockkStatic(::advancedLoreStatus)
         }
@@ -98,6 +107,8 @@ class DebugSubCommandTest : TestBase() {
 
     @Test
     fun `OP players, visitors, command blocks and RCON cannot run or discover diagnostics`() {
+        val listener = mockk<BSListener>(relaxed = true)
+        requireNotNull(ARC.hookRegistry).bsListener = listener
         val visitor = server.addPlayer("Visitor").apply {
             gameMode = GameMode.CREATIVE
             addAttachment(plugin, "arc.admin", false)
@@ -141,6 +152,7 @@ class DebugSubCommandTest : TestBase() {
             assertTrue(arc.onCommand(visitor, command, "arc", arrayOf("unknown")))
             requireNotNull(visitor.nextMessage())
             assertFalse(requireNotNull(visitor.nextMessage()).contains("debug"))
+            verify(exactly = 0) { listener.queueDiagnostics() }
         }
     }
 

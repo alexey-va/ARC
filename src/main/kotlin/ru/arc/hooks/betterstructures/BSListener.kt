@@ -52,4 +52,6 @@ class BSListener : Listener {
     fun diagnostics(): String =
         "BetterStructures radiusChunks=$defaultRadius resourceRadiusChunks=$resourceRadius " +
             "resourceWorlds=${resourceWorlds.joinToString(",")} worlds=${genCoords.size} occupiedChunks=${genCoords.values.sumOf { it.size }}"
+
+    internal fun queueDiagnostics(): String? = BetterStructuresQueues.read()
 }
