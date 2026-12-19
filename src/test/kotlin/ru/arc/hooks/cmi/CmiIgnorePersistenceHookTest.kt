@@ -68,6 +68,26 @@ class CmiIgnorePersistenceHookTest : FreeSpec({
         command.close()
     }
 
+    "refresh the resolved -p owner before toggling and publish only a successful native edit" {
+        val cmi = mockk<CMI>(relaxed = true)
+        val sender = mockk<CommandSender>()
+        val original = mockk<Cmd>()
+        val owner = mockk<CMIUser>()
+        val order = mutableListOf<String>()
+        val command = ignore(original, { it shouldBeSameInstanceAs owner; order.add("publish") },
+            { it shouldBeSameInstanceAs owner; order.add("refresh") })
+        every { cmi.playerManager.getUser(any<String>()) } returns null
+        every { cmi.getUser(sender, "Owner", original) } returns owner
+        val args = arrayOf("-p:Owner", "Target")
+        every { original.perform(cmi, sender, args) } answers { order.add("toggle"); false }
+        command.perform(cmi, sender, args) shouldBe false
+        order shouldBe listOf("refresh", "toggle")
+        order.clear()
+        every { original.perform(cmi, sender, args) } answers { order.add("toggle"); true }
+        command.perform(cmi, sender, args) shouldBe true
+        order shouldBe listOf("refresh", "toggle", "publish")
+    }
+
     "command annotation preserves native gates and class-name lookup" {
         ignore::class.java.simpleName shouldBe "ignore"
         val annotation = ignore::class.java.getMethod(

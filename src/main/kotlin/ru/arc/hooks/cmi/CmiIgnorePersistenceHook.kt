@@ -25,7 +25,11 @@ import org.bukkit.event.player.PlayerQuitEvent
 import java.util.UUID
 
 /** CMI 9.8.11.1 forgets to queue saves in its ignore-list delete callback. */
-class CmiIgnorePersistenceHook(private val cmi: CMI) : Listener, AutoCloseable {
+class CmiIgnorePersistenceHook(
+    private val cmi: CMI,
+    private val changed: ((CMIUser) -> Unit)? = null,
+    private val beforeEdit: ((CMIUser) -> Unit)? = null,
+) : Listener, AutoCloseable {
     private var binding: Pair<CMICommand, ignore>? = null
     private var closed = false
 
@@ -36,7 +40,7 @@ class CmiIgnorePersistenceHook(private val cmi: CMI) : Listener, AutoCloseable {
         val original = command.cmdClass
         check(original.javaClass == NativeIgnore::class.java) { "CMI ignore command already has a custom handler" }
         unbind()
-        val replacement = ignore(original)
+        val replacement = ignore(original, changed, beforeEdit)
         command.setCmdClass(replacement)
         binding = command to replacement
     }
@@ -68,7 +72,11 @@ class CmiIgnorePersistenceHook(private val cmi: CMI) : Listener, AutoCloseable {
 
 // CMI derives localization/usage keys from this simple name and reads perform's annotation.
 @Suppress("ClassName")
-internal class ignore(val original: Cmd) : Cmd, AutoCloseable {
+internal class ignore(
+    val original: Cmd,
+    private val changed: ((CMIUser) -> Unit)? = null,
+    private val beforeEdit: ((CMIUser) -> Unit)? = null,
+) : Cmd, AutoCloseable {
     private val callbacks = mutableMapOf<CommandSender, MutableList<RawMessageCommand>>()
     private var closed = false
 
@@ -103,8 +111,16 @@ internal class ignore(val original: Cmd) : Cmd, AutoCloseable {
                 else -> name = arg
             }
         }
-        if (name != null && page == null) return original.perform(plugin, sender, args)
+        if (name != null && page == null) {
+            val owner = if (beforeEdit != null) plugin.getUser(sender, targetName, original) ?: return null else null
+            if (owner != null) beforeEdit?.invoke(owner)
+            val result = original.perform(plugin, sender, args)
+            // Native dispatch resolves permissions and the optional -p: owner. Publish only accepted edits.
+            if (result == true && changed != null) (owner ?: plugin.getUser(sender, targetName, original))?.let(changed)
+            return result
+        }
         val user = plugin.getUser(sender, targetName, original) ?: return null
+        beforeEdit?.invoke(user)
         clearCallbacks(sender)
         if (user.ignores.isEmpty()) {
             CMILC.info(original, sender, "empty")
@@ -124,7 +140,11 @@ internal class ignore(val original: Cmd) : Cmd, AutoCloseable {
             val text = CMILC.getIM(original, "listNames", context)
             val delete = callback(sender, keep = true) {
                 val confirm = callback(sender) {
-                    removeAndQueueIgnore(user, ignored)
+                    val owner = plugin.getUser(sender, targetName, original)
+                    if (owner != null && owner.uniqueId == user.uniqueId) {
+                        beforeEdit?.invoke(owner)
+                        if (removeAndQueueIgnore(owner, ignored)) changed?.invoke(owner)
+                    }
                     clearCallbacks(sender)
                     plugin.commandManager.performCMICommand(
                         sender,

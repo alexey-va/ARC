@@ -257,6 +257,7 @@ object HelpCenterPlanner {
         requestedPage: Int,
         server: String? = null,
         pageSize: Int = 12,
+        preferred: Set<UUID> = emptySet(),
     ): HelpCenterPlayerPage {
         require(pageSize in 1..32) { "Help center player page size must be in 1..32" }
         val needle = query.trim()
@@ -265,7 +266,7 @@ object HelpCenterPlanner {
             .filter { server == null || it.server == server }
             .filter { needle.isBlank() || it.name.contains(needle, ignoreCase = true) }
             .distinctBy { it.id }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .sortedWith(compareByDescending<HelpCenterPlayer> { it.id in preferred }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
             .toList()
         val pages = maxOf(1, (matches.size + pageSize - 1) / pageSize)
         val page = requestedPage.coerceIn(0, pages - 1)

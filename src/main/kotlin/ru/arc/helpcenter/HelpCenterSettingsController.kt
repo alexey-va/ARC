@@ -43,11 +43,12 @@ internal class HelpCenterSettingsController(
     private val executeCatalog: (Player, String, PaperDialogClickContext) -> Unit,
     private val executeInventory: (Player, String) -> Boolean,
     private val openRoot: (Player) -> Unit,
+    private val ignores: HelpCenterIgnoreSettings? = null,
 ) : AutoCloseable {
     private enum class Section(val key: String, val entries: List<String>) {
         CONTROLS("controls", listOf("shortcut", "escape", "shift-sign-edit", "stairs-sit")),
         INTERFACE("interface", listOf("scoreboard", "tablist", "quest-display", "item-info", "staff-hud", "container-preview", "particles", "totem", "resource-pack")),
-        SOCIAL("social", listOf("chat", "notifications", "tpa", "join-messages")),
+        SOCIAL("social", listOf("chat", "ignore", "notifications", "tpa", "join-messages")),
         WORLD("world", listOf("trails", "flight", "lands", "portal-style", "portal-by-other", "portal-for-other")),
     }
     private val presentation = HelpCenterPresentation(settings)
@@ -98,6 +99,7 @@ internal class HelpCenterSettingsController(
                 "chat" -> button("setting_chat", text("setting-chat-current", "state" to text(if (snapshot.chatMode == HelpCenterChatMode.GLOBAL) "chat-global-state" else "chat-local-state")), text("settings-chat-tooltip")) {
                     openChat(player)
                 }
+                "ignore" -> ignores?.listButton(player) { openSection(player, section) }
                 "join-messages" -> button("settings_join_messages", text("settings-join-messages-label"), text("settings-join-messages-tooltip")) {
                     JoinMessageGuiFactory.show(player, isJoin = true)
                 }

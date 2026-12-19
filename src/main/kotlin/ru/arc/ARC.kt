@@ -252,6 +252,8 @@ open class ARC : JavaPlugin() {
     }
 
     internal fun refreshSharedServiceMetrics() { sharedServiceMetrics?.refresh() }
+    internal var ignoreMirror: ru.arc.hooks.cmi.IgnoreMirror? = null
+        private set
     internal var tablist: ru.arc.tablist.ArcTablist? = null
         private set
     private var slimefunMenuAlias: Command? = null
@@ -918,6 +920,12 @@ open class ARC : JavaPlugin() {
         LocationPoolModule.prepareOnWorker(root)
         val origin = RedisModule.preparedOrigin()
         if (redis != null) {
+            val ignores = ru.arc.hooks.cmi.IgnoreMirror(redis, ru.arc.util.Common.gson)
+            ignoreMirror = ignores
+            preparedCleanup.push {
+                ignoreMirror = null
+                ignores.closeOnWorker()
+            }
             preparedCleanup.push(ru.arc.board.BoardManager::discardPreparedOnWorker)
             ru.arc.board.BoardManager.prepareOnWorker(redis)
             preparedCleanup.push(ru.arc.store.StoreManager::discardPreparedOnWorker)

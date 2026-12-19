@@ -13,6 +13,9 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.verify
+import io.papermc.paper.connection.PlayerGameConnection
+import io.papermc.paper.dialog.DialogResponseView
+import net.kyori.adventure.key.Key
 import ru.arc.gui.ArcMenus
 import ru.arc.gui.MenuShortcutAction
 import ru.arc.gui.MenuShortcutGesture
@@ -46,6 +49,9 @@ import ru.arc.backpacks.BackpackTier
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.backpacks.BackpacksRuntime
 import ru.arc.hooks.luckperms.LuckPermsHook
+import ru.arc.hooks.cmi.IGNORE_ALL
+import ru.arc.hooks.cmi.IgnoreOptions
+import ru.arc.hooks.cmi.IgnoreSettings
 import ru.arc.pillory.PilloryCommand
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.sidebar.SidebarSection
@@ -56,6 +62,7 @@ import ru.arc.core.Tasks
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogClickContext
+import ru.arc.paper.menu.PaperDialogRuntime
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.staffspells.api.StaffHudMode
@@ -76,6 +83,23 @@ class HelpCenterScreensTest {
     private val directory = Files.createTempDirectory("help-screens")
     private var chatMode = HelpCenterChatMode.LOCAL
     private var permissions: LuckPermsHook? = null
+    private var ignores: TestIgnores? = null
+
+    private class TestIgnores(private val owner: Player) : IgnoreSettings {
+        val offline = UUID(1, 42)
+        val rules = linkedMapOf(offline to IgnoreOptions(chat = true, world = true))
+        var allowed = true
+        var reject = false
+        override fun available(viewer: Player) = allowed && owner === viewer
+        override fun configured(viewer: Player) = rules.mapValues { (id, _) -> if (id == offline) "QuietFox" else "Saved" }
+        override fun options(viewer: Player, target: UUID) = rules[target] ?: IgnoreOptions.NONE
+        override fun update(viewer: Player, target: UUID, options: IgnoreOptions): Boolean {
+            check(available(viewer) && target != owner.uniqueId)
+            if (reject) return false
+            if (options == IgnoreOptions.NONE) rules.remove(target) else rules[target] = options
+            return true
+        }
+    }
     private var gravesCount = 0
     private var gravesUnavailable = false
     private var gravesOpenCalls = 0
@@ -155,21 +179,25 @@ class HelpCenterScreensTest {
         controller = newController(plugin)
     }
 
-    private fun newController(plugin: Plugin, font: String = "", closeEscape: Boolean = false, ai: Boolean = true): HelpCenterController {
+    private fun newController(plugin: Plugin, font: String = "", closeEscape: Boolean = false, ai: Boolean = true,
+        runtime: PaperDialogRuntime? = null): HelpCenterController {
         val inventoryReturn = HelpCenterInventoryReturnRuntime(plugin, returnOnClose = { true })
+        val navigation = HelpCenterNavigation(plugin, inventoryReturn::cancel)
         val settings = HelpCenterConfig.load(directory).snapshot().copy(decorationFont = font)
         ArcMenus.configureDialogDecoration(settings.decorationFont)
         return HelpCenterController(
             settings, gateway, { landsOpenCalls++ }, inventoryReturn,
-            { _, _ -> }, HelpCenterNavigation(plugin, inventoryReturn::cancel), { _, value ->
+            { _, _ -> }, navigation, { viewer, value ->
                 presentDialog(value, closeEscape, MiniMessage.miniMessage().deserialize(settings.text("menu-close-label")),
                     preferBackFooter = value.id == "help.now" || value.id == "help.now.failure",
                 )
+                runtime?.openInFlow(viewer, screen, navigation.returnTarget(viewer), { navigation.visit(viewer) })
             }, legacy,
             closeDialog = { dialogCloses++ },
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
             permissions = { permissions },
+            ignoreSettings = { ignores },
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
             openGraves = { gravesOpenCalls++; gravesOpenResult },
             searchService = HelpCenterSearchService(options = HelpCenterSearchOptions(enabled = ai),
@@ -547,6 +575,32 @@ class HelpCenterScreensTest {
         click("category_activities")
         click("guide_farms")
         screens["guide-farms"] = screen
+        val ignore = TestIgnores(player)
+        ignores = ignore
+        open(HelpCenterPage.FEATURES)
+        click("category_social")
+        click("guide_messages")
+        screens["guide-messages"] = screen
+        open(HelpCenterPage.SETTINGS)
+        click("settings_social")
+        screens["ignore-social"] = screen
+        click("settings_ignore")
+        screens["ignore-list"] = screen
+        click("ignore_player_0")
+        screens["ignore-player"] = screen
+        click("ignore_hide_all")
+        screens["ignore-full"] = screen
+        click("ignore_reset")
+        screen.id shouldBe "help.settings.ignore"
+        click("ignore_player_0")
+        screens["ignore-none"] = screen
+        click("back")
+        click("ignore_find", "NoSuchPlayer")
+        screens["ignore-empty"] = screen
+        ignore.rules[IGNORE_ALL] = IgnoreOptions.FULL
+        click("clear_filter")
+        screens["ignore-all"] = screen
+        ignores = null
         controller.close()
         controller = newController(plugin, "arc:dialog_ui", closeEscape = true, ai = false)
         open(HelpCenterPage.COMMANDS)
@@ -1012,7 +1066,7 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `arc debug help requires arc admin in role and search`() {
+    fun `ARC and ProxyARC debug help requires arc admin in role and search`() {
         controller.close()
         val plugin = paper.createSimplePlugin("DebugGuide")
         controller = newController(plugin, ai = false)
@@ -1025,17 +1079,21 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         click("role_admin")
         body() shouldContain "/arc debug"
+        body() shouldContain "/proxyarc debug"
         click("back")
         click("search")
-        click("search", "debug")
+        click("search", "/proxyarc debug")
         click("result_role_admin")
         body() shouldContain "готовность обновления лора"
         body() shouldContain "заявки на приват"
+        body() shouldContain "сводка по игнору"
+        body() shouldContain "фильтр игнора в TAB"
         click("back")
 
         grant.setPermission("arc.admin", false)
         click("result_role_admin")
         body().contains("/arc debug") shouldBe false
+        body().contains("/proxyarc debug") shouldBe false
         click("back")
         click("search", "debug")
         screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
@@ -1416,6 +1474,186 @@ class HelpCenterScreensTest {
         assertFalse(screen.buttons.single { it.id.value == "guide_page_rules" }.closeDialogBeforeAction)
         click("guide_page_rules")
         assertEquals("help.rules", screen.id)
+    }
+
+    @Test
+    fun `chat help explains one way ignore in the catalog and search without changing the list`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("IgnoreGuide"), ai = false)
+        ignores = TestIgnores(player)
+        open(HelpCenterPage.COMMANDS)
+        click("search_catalog")
+        click("category_social")
+        click("guide_messages")
+        assertEquals("help.guide.messages", screen.id)
+        listOf("Настройки → Общение → Игнор", "его сообщения", "ник в TAB", "самого игрока в мире",
+            "Игрок по-прежнему видит вас", "Игнор не защищает от урона", "/ignore Ник", "Повторите команду",
+            "/ignorelist покажет, чьи сообщения вы скрыли")
+            .forEach { body() shouldContain it }
+        click("settings_ignore")
+        assertEquals("help.settings.ignore", screen.id)
+        click("back")
+        assertEquals("help.guide.messages", screen.id)
+        click("back")
+        assertEquals("help.guides.social", screen.id)
+
+        for (query in listOf("/ignore", "/ignorelist", "скрыть игрока")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            click("result_guide_messages")
+            assertEquals("help.guide.messages", screen.id)
+            click("back")
+            assertEquals(query, screen.inputs.single().initial)
+        }
+        ignores = null
+        controller.search(player, "/ignorelist")
+        paper.performTicks(2)
+        assertFalse(screen.buttons.any { it.id.value == "result_guide_messages" })
+        open(HelpCenterPage.FEATURES)
+        click("category_social")
+        click("guide_messages")
+        assertFalse(body().contains("/ignore"))
+        assertFalse(screen.buttons.any { it.id.value == "settings_ignore" })
+        executed shouldBe emptyList()
+    }
+
+    @Test
+    fun `ignore settings keep offline players, filter known names and restore the page after editing`() {
+        val ignore = TestIgnores(player)
+        ignores = ignore
+        val roster = gateway.onlinePlayers() + HelpCenterPlayer(player.uniqueId, player.name)
+        every { gateway.onlinePlayers() } returns roster
+        open(HelpCenterPage.SETTINGS)
+        click("settings_social")
+        click("settings_ignore")
+        screen.id shouldBe "help.settings.ignore"
+        val first = screen.buttons.single { it.id.value == "ignore_player_0" }
+        plain(first.label) shouldBe "QuietFox ›"
+        plain(first.tooltip) shouldContain "не в сети"
+        click("ignore_find", player.name)
+        screen.buttons.none { it.id.value.startsWith("ignore_player_") } shouldBe true
+        click("ignore_find", "quiet")
+        click("ignore_player_0")
+        screen.id shouldBe "help.settings.ignore.player"
+        body() shouldContain "о входе и выходе"
+        body() shouldContain "не защищает от урона"
+        fun label(id: String) = plain(screen.buttons.single { it.id.value == id }.label)
+        label("ignore_chat") shouldBe "✔ Чат и личные сообщения"
+        label("ignore_tab") shouldBe "○ Список игроков (TAB)"
+        label("ignore_world") shouldBe "✔ Игрок в мире"
+        click("ignore_world")
+        ignore.rules[ignore.offline] shouldBe IgnoreOptions(chat = true)
+        click("ignore_tab")
+        ignore.rules[ignore.offline] shouldBe IgnoreOptions(chat = true, tab = true)
+        click("ignore_chat")
+        ignore.rules[ignore.offline] shouldBe IgnoreOptions(tab = true)
+        click("back")
+        screen.inputs.single().initial shouldBe "quiet"
+        click("clear_filter")
+        click("next")
+        click("ignore_player_0")
+        plain(screen.title) shouldContain "Player08"
+        click("ignore_hide_all")
+        ignore.rules[UUID(0, 8)] shouldBe IgnoreOptions.FULL
+        click("ignore_reset")
+        ignore.rules.keys shouldBe setOf(ignore.offline)
+        click("back")
+        body() shouldContain "Страница 2 из 4"
+        click("ignore_find", "quiet")
+        click("ignore_player_0")
+        click("ignore_tab")
+        screen.id shouldBe "help.settings.ignore"
+        screen.inputs.single().initial shouldBe "quiet"
+        screen.buttons.none { it.id.value.startsWith("ignore_player_") } shouldBe true
+        ignore.rules shouldBe emptyMap()
+        click("back")
+        screen.id shouldBe "help.settings.section.social"
+        executed shouldBe emptyList()
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Core's headless presenter, with native history and real one-use keys.
+    fun `native ignore toggles refresh in place and Back restores the filtered list exactly once`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("IgnoreHistory")
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        every { gateway.settings(player) } returns HelpCenterSettingSnapshot(HelpCenterChatMode.LOCAL, false, true)
+        val ignore = TestIgnores(player)
+        ignores = ignore
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        lateinit var actionKey: (PaperDialogActionId) -> String
+        PaperDialogRuntime(plugin) { _, shown, session ->
+            screen = shown
+            actionKey = { session.key(it) }
+        }.use { dialogs ->
+            controller = newController(plugin, runtime = dialogs)
+            fun dispatch(id: String, input: String? = null) {
+                val button = (screen.buttons + listOfNotNull(screen.exitButton)).single { it.id.value == id }
+                button.closeDialogBeforeAction shouldBe false
+                val key = Key.key(actionKey(button.id))
+                val response = input?.let { value -> mockk<DialogResponseView> { every { getText(any()) } returns value } }
+                dialogs.onCustomClick(mockk {
+                    every { commonConnection } returns connection
+                    every { identifier } returns key
+                    every { dialogResponseView } returns response
+                })
+                paper.performTicks(2)
+            }
+            dialogs.beginFlow(player)
+            open(HelpCenterPage.SETTINGS)
+            dispatch("settings_social")
+            dispatch("settings_ignore")
+            dispatch("ignore_find", "quiet")
+            dispatch("ignore_player_0")
+            repeat(3) { dispatch("ignore_tab") }
+            ignore.rules[ignore.offline] shouldBe IgnoreOptions.FULL
+            dispatch("back")
+            screen.id shouldBe "help.settings.ignore"
+            screen.inputs.single().initial shouldBe "quiet"
+            dispatch("back")
+            screen.id shouldBe "help.settings.section.social"
+            dispatch("back")
+            screen.id shouldBe "help.category.settings"
+            dialogCloses shouldBe 0
+        }
+    }
+
+    @Test
+    fun `ignore from a player card rechecks access, preserves other choices and removes only the all rule`() {
+        val ignore = TestIgnores(player)
+        ignores = ignore
+        open(HelpCenterPage.PLAYERS)
+        click("player_0")
+        click("player_ignore")
+        val target = UUID(0, 1)
+        ignore.reject = true
+        click("ignore_chat")
+        body() shouldContain "Не удалось сохранить"
+        ignore.rules.containsKey(target) shouldBe false
+        ignore.reject = false
+        ignore.rules[target] = IgnoreOptions(world = true)
+        click("ignore_tab")
+        val personal = IgnoreOptions(tab = true, world = true)
+        ignore.rules[target] shouldBe personal
+        ignore.rules[IGNORE_ALL] = IgnoreOptions.FULL
+        click("ignore_chat")
+        plain(screen.title) shouldContain "Все игроки"
+        screen.buttons.map { it.id.value } shouldBe listOf("ignore_unblock_all")
+        click("ignore_unblock_all")
+        ignore.rules.containsKey(IGNORE_ALL) shouldBe false
+        ignore.rules[target] shouldBe personal
+        ignore.allowed = false
+        click("ignore_reset")
+        ignore.rules[target] shouldBe personal
+        screen.id shouldBe "help.player"
+        screen.buttons.none { it.id.value == "player_ignore" } shouldBe true
+        open(HelpCenterPage.SETTINGS)
+        click("settings_social")
+        screen.buttons.none { it.id.value == "settings_ignore" } shouldBe true
+        executed shouldBe emptyList()
     }
 
     @Test

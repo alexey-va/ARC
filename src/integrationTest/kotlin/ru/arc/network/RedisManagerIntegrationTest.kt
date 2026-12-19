@@ -1,6 +1,7 @@
 
 package ru.arc.network
 
+import com.google.gson.Gson
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -13,9 +14,12 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.utility.DockerImageName
 import ru.arc.ARC
+import ru.arc.hooks.cmi.IgnoreMirror
+import ru.arc.hooks.cmi.IgnoreOptions
 import ru.arc.redis.ChannelListener
 import ru.arc.redis.RedisManager
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -136,6 +140,28 @@ class RedisManagerIntegrationTest {
     @AfterEach
     fun teardown() {
         redisManager.close()
+    }
+
+    @Test
+    fun `a different backend restores the exact ignore options including an explicit reset`() {
+        val owner = UUID.randomUUID()
+        val personal = mapOf(UUID.randomUUID() to IgnoreOptions(chat = false, tab = true, world = true))
+        val first = IgnoreMirror(redisManager, Gson())
+        first.changed(owner, personal)
+        first.closeOnWorker()
+        val second = IgnoreMirror(redisManager, Gson())
+        try {
+            assertEquals(personal, second.current(owner))
+            second.changed(owner, emptyMap())
+        } finally {
+            second.closeOnWorker()
+        }
+        val third = IgnoreMirror(redisManager, Gson())
+        try {
+            assertEquals(emptyMap<UUID, IgnoreOptions>(), third.current(owner))
+        } finally {
+            third.closeOnWorker()
+        }
     }
 
     @Test

@@ -34,13 +34,16 @@ class DebugSubCommandTest : TestBase() {
             assertTrue("debug" in command.tabComplete(console, "arc", arrayOf("help", "debug")))
             assertTrue(command.execute(console, "arc", arrayOf("debug")))
             assertEquals("ARC=$version · AdvancedEnchantments=absent · $lore", console.nextMessage())
+            assertEquals("ignore=off", console.nextMessage())
 
             val ae = MockBukkit.createMockPlugin("AdvancedEnchantments")
             assertTrue(command.execute(admin, "arc", arrayOf("DEBUG")))
             assertEquals("ARC=$version · AdvancedEnchantments=enabled · $lore", admin.nextMessage())
+            assertEquals("ignore=off", admin.nextMessage())
             server.pluginManager.disablePlugin(ae)
             assertTrue(command.execute(console, "arc", arrayOf("debug")))
             assertEquals("ARC=$version · AdvancedEnchantments=disabled · $lore", console.nextMessage())
+            assertEquals("ignore=off", console.nextMessage())
 
             assertTrue(command.execute(admin, "arc", arrayOf("debug", "extra")))
             assertTrue(requireNotNull(admin.nextMessage()).contains("/arc debug"))

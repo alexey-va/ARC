@@ -14,6 +14,7 @@ import ru.arc.core.whenCompleteSync
 import ru.arc.graves.GravesModule
 import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.cmi.IgnoreSettings
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
@@ -53,9 +54,11 @@ internal class HelpCenterController(
     private val cosmeticsGateway: ru.arc.cosmetics.CosmeticsCoreGateway? = null,
     private val particlesGateway: ru.arc.cosmetics.PlayerParticlesGateway? = null,
     private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
+    ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
 ) {
     private val presentation = HelpCenterPresentation(settings)
     private val present: (Player, PaperDialogScreen) -> Unit = showDialog
+    private val ignores = HelpCenterIgnoreSettings(settings, gateway, navigation, present, ignoreSettings)
     private val miniMessage = MiniMessage.miniMessage()
     private val guideBodyFormat = MiniMessage.builder().tags(StandardTags.color()).build()
     private val plainText = PlainTextComponentSerializer.plainText()
@@ -151,7 +154,7 @@ internal class HelpCenterController(
 
     private val personalSettings by lazy {
         HelpCenterSettingsController(settings, gateway, legacySettings, navigation, present,
-            ::executeCatalog, ::executeInventory, ::openSettingsRoot)
+            ::executeCatalog, ::executeInventory, ::openSettingsRoot, ignores)
     }
 
     private val cosmetics by lazy {
@@ -615,15 +618,27 @@ internal class HelpCenterController(
         ))
     }
 
-    private fun guideButton(player: Player, id: String, returnTo: () -> Unit): PaperDialogButton {
+    private fun guideText(player: Player, id: String): HelpCenterGuideText {
         val guide = settings.guide(id)
+        if (id != "messages" || ignores.available(player)) return guide
+        val full = HelpCenterGuideCatalog.byId.getValue(id).defaults
+        val basic = HelpCenterGuideCatalog.basicChat
+        return guide.copy(
+            description = if (guide.description == full.description) basic.description else guide.description,
+            body = if (guide.body == full.body) basic.body else guide.body,
+            keywords = if (guide.keywords == full.keywords) basic.keywords else guide.keywords,
+        )
+    }
+
+    private fun guideButton(player: Player, id: String, returnTo: () -> Unit): PaperDialogButton {
+        val guide = guideText(player, id)
         return button("guide_${id.replace('-', '_')}", text("guide-topic-label", "label" to guide.title),
             text("search-result-tooltip", "description" to guide.description)) { openFeatureGuide(player, id, returnTo) }
     }
 
     private fun openFeatureGuide(player: Player, id: String, returnTo: (() -> Unit)?) {
         val topic = HelpCenterGuideCatalog.byId[id] ?: return
-        val guide = settings.guide(id)
+        val guide = guideText(player, id)
         val reopen = { openFeatureGuide(player, id, returnTo) }
         markNavigation(player, reopen)
         val available = availableCatalog(player).associateBy { it.id }
@@ -635,6 +650,7 @@ internal class HelpCenterController(
                     action.id == "spawn" && here?.server == "spawn" && here.world == "rc_origin_spawn"
                 }?.let { commandButton(player, it) }
                 is HelpCenterGuideAction.Topic -> guideButton(player, action.id, reopen)
+                HelpCenterGuideAction.IgnoreSettings -> ignores.listButton(player, reopen)
                 is HelpCenterGuideAction.Page -> {
                     val allowed = when (action.page) {
                         HelpCenterPage.RTP -> here?.server != "survival" || here.world !in setOf("vanilla", "survival")
@@ -764,6 +780,7 @@ internal class HelpCenterController(
         if (HelpCenterFeature.LANDS in gateway.features()) {
             buttons += button("invite", text("player-invite-label")) { inviteToLand(player, target) }
         }
+        ignores.playerButton(player, target) { openPlayer(player, target, returnToList) }?.let(buttons::add)
         present(
             player,
             PaperDialogScreen(
@@ -1577,8 +1594,15 @@ internal class HelpCenterController(
 
     private fun availableSearchCatalog(player: Player): List<HelpCenterSearchEntry> {
         val availableIds = availableCatalog(player).mapTo(hashSetOf()) { it.id }
-        return searchCatalog.filter { entry -> entry.command == null || entry.id in availableIds } +
-            staffGuides(player, withDetails = true).map { it.searchEntry() }
+        return searchCatalog.mapNotNull { entry ->
+            when {
+                entry.command != null && entry.id !in availableIds -> null
+                entry.id == "guide-messages" -> guideText(player, "messages").let {
+                    entry.copy(description = it.description, keywords = it.keywords)
+                }
+                else -> entry
+            }
+        } + staffGuides(player, withDetails = true).map { it.searchEntry() }
     }
 
     private fun rootButton(player: Player): PaperDialogButton = backButton("root", player, ::openRoot, "root-label")

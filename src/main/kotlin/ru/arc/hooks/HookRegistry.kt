@@ -14,6 +14,7 @@ import ru.arc.hooks.bank.BankHook
 import ru.arc.hooks.betterstructures.BSListener
 import ru.arc.hooks.citizens.CitizensHook
 import ru.arc.hooks.cmi.CmiIgnorePersistenceHook
+import ru.arc.hooks.cmi.IgnoreVisibility
 import ru.arc.hooks.economyshop.EconomyShopGuiPurchaseService
 import ru.arc.hooks.economyshop.EconomyShopGuiAuditListener
 import ru.arc.hooks.economyshop.FurnitureGalleryInteractionRuntime
@@ -82,6 +83,7 @@ class HookRegistry(
         @JvmField var cmiHook: CMIHook? = null
 
         internal var cmiIgnorePersistenceHook: CmiIgnorePersistenceHook? = null
+        internal var ignoreVisibility: IgnoreVisibility? = null
 
         @JvmField var itemsAdderHook: ItemsAdderHook? = null
 
@@ -133,6 +135,7 @@ class HookRegistry(
             papiHook = null
             cmiHook = null
             cmiIgnorePersistenceHook = null
+            ignoreVisibility = null
             itemsAdderHook = null
             chatGlyphGuard = null
             citizensHook = null
@@ -216,6 +219,7 @@ class HookRegistry(
         cleanup(failures) { auctionHook?.close() }
         cleanup(failures) { huskHomesHook?.close() }
         cleanup(failures) { cmiIgnorePersistenceHook?.close() }
+        cleanup(failures) { ignoreVisibility?.close() }
         cleanup(failures) { furnitureGalleryInteractionRuntime?.close() }
         cleanup(failures) { citizensHook?.close() }
         cleanup(failures) { packetDrain = oldPackets?.closeAsync() ?: packetDrain }
@@ -389,14 +393,20 @@ class HookRegistry(
                 registerListener(CmiFlightSyncListener(serverName))
             }
             cmiHook = hook
-            val ignorePersistence = CmiIgnorePersistenceHook(com.Zrips.CMI.CMI.getInstance())
+            val cmi = com.Zrips.CMI.CMI.getInstance()
+            val visibility = IgnoreVisibility(ARC.instance, cmi, ARC.instance.ignoreMirror)
+            val ignorePersistence = CmiIgnorePersistenceHook(cmi, visibility::changed, visibility::beforeEdit)
             try {
                 ignorePersistence.install()
                 registerListener(ignorePersistence)
+                registerListener(visibility)
+                visibility.start()
+                ignoreVisibility = visibility
                 cmiIgnorePersistenceHook = ignorePersistence
-                info("CMI ignore-list persistence integration installed")
+                info("CMI ignore-list persistence integration installed · ${visibility.diagnostics()}")
             } catch (failure: Throwable) {
                 ignorePersistence.close()
+                visibility.close()
                 ru.arc.util.Logging.warn("CMI ignore persistence integration could not be installed", failure)
             }
         }

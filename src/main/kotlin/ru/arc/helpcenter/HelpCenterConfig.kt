@@ -1,6 +1,7 @@
 package ru.arc.helpcenter
 
 import net.kyori.adventure.key.Key
+import ru.arc.config.ArcRuntimeProfile
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import java.nio.file.Path
@@ -118,14 +119,14 @@ class HelpCenterConfig(private val config: Config) {
             "quest-display" to "rank quest-display",
         )
 
-        fun load(dataPath: Path): HelpCenterConfig {
+        fun load(dataPath: Path, profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL): HelpCenterConfig {
             val source = ConfigManager.ofModule(dataPath, RESOURCE)
             source.mergeMissingFromBundled("modules/$RESOURCE")
-            refreshGuideDefaults(source)
+            refreshGuideDefaults(source, profile)
             return HelpCenterConfig(source)
         }
 
-        private fun refreshGuideDefaults(config: Config) {
+        private fun refreshGuideDefaults(config: Config, profile: ArcRuntimeProfile) {
             val defaults = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
             var changed = false
             fun replaceDefault(path: String, replacement: String, vararg previous: String) {
@@ -133,6 +134,16 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            val messages = HelpCenterGuideCatalog.byId.getValue("messages").defaults
+            // Islands use the same HelpCenter resource without the full CMI hooks.
+            fun chatDefault(field: String, full: String, basic: String) {
+                if (profile == ArcRuntimeProfile.FULL) replaceDefault("guides.messages.$field", full, basic)
+                else replaceDefault("guides.messages.$field", basic, full)
+            }
+            val basicChat = HelpCenterGuideCatalog.basicChat
+            chatDefault("description", messages.description, basicChat.description)
+            chatDefault("body", messages.body, basicChat.body)
+            chatDefault("keywords", messages.keywords, basicChat.keywords)
             replaceDefault("guides.backpack.description", defaults.description, "Надеть рюкзак и открыть его содержимое.")
             replaceDefault("guides.backpack.body", defaults.body,
                 """
@@ -791,6 +802,29 @@ class HelpCenterConfig(private val config: Config) {
             "settings-grave-style-engraved_broken-description" to "<#e8dfd2>Высокий памятник в чёрной каменной раме с медной отделкой.<newline>Без изображений — компактная расколотая плита.",
             "settings-back-label" to "<#ffffff>‹ Назад",
             "settings-hub-body" to "<#e8dfd2>Настройте игру под себя.<newline><#e8dfd2>Shift + F: <#e8dfd2><shortcut><#e8dfd2>    Escape: <#e8dfd2><escape>",
+            "ignore-label" to "<#c4a7e7>Игнор ›",
+            "ignore-tooltip" to "<#e8dfd2>Выберите, что скрыть у себя для каждого игрока.",
+            "ignore-list-title" to "<#e5ba73>Игнор",
+            "ignore-list-body" to "<#c4a7e7>В вашем списке · <configured>    <#e8dfd2>Страница <page> из <pages><newline>Сначала игроки из вашего списка, затем остальные в сети.",
+            "ignore-list-empty" to "<#e8dfd2>Ваш список пуст. В сети пока нет других игроков.",
+            "ignore-search-empty" to "<#f4bd6a>Никого не нашли. Проверьте ник или сбросьте поиск.",
+            "ignore-saved-player" to "<#c4a7e7><player> ›",
+            "ignore-new-player" to "<#ffffff><player> ›",
+            "ignore-online" to "<#e8dfd2>В сети",
+            "ignore-offline" to "<#e8dfd2>Сейчас не в сети",
+            "ignore-player-title" to "<#e5ba73>Игнор · <player>",
+            "ignore-player-body" to "<#ffffff>○ Видно    <#9bd48d>✔ Скрыто для вас<newline><#e8dfd2>Чат включает сообщения о входе и выходе.<newline>Игнор не скрывает вас и не защищает от урона.",
+            "ignore-chat" to "Чат и личные сообщения",
+            "ignore-tab" to "Список игроков (TAB)",
+            "ignore-world" to "Игрок в мире",
+            "ignore-on" to "<#9bd48d>✔ <label>",
+            "ignore-off" to "<#ffffff>○ <label>",
+            "ignore-hide-all" to "<#ffffff>Скрыть всё",
+            "ignore-reset" to "<#ff6b61>Сбросить настройки",
+            "ignore-all-title" to "<#e5ba73>Игнор · Все игроки",
+            "ignore-all-body" to "<#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков.",
+            "ignore-unblock-all" to "<#ffffff>Отключить общий игнор",
+            "ignore-failed" to "<#ff6b61>Не удалось сохранить настройки. Попробуйте ещё раз.",
             "settings-join-messages-label" to "<#c4a7e7>Сообщения при входе ›",
             "settings-join-messages-tooltip" to "<#e8dfd2>Выберите приветственные фразы или отредактируйте свою целиком.<newline><#e8dfd2>Внутри также доступны сообщения при выходе.<newline>Доступ зависит от вашей привилегии.",
             "settings-quest-display-label" to "<#c4abff>Отображение квестов ›",

@@ -19,9 +19,9 @@ object HelpCenterModule : PluginModule {
     @Volatile internal var enchantmentAcquisitionNetwork: HelpCenterEnchantmentAcquisitionNetwork? = null
         private set
 
-    override fun init() = start(HelpCenterConfig.load(ARC.instance.dataPath).snapshot())
+    override fun init() = start(HelpCenterConfig.load(ARC.instance.dataPath, ARC.instance.runtimeProfile).snapshot())
 
-    override fun reload() = start(HelpCenterConfig.load(ARC.instance.dataPath).snapshot())
+    override fun reload() = init()
 
     override fun shutdown() {
         HelpCenterAeNativeSources.clear()

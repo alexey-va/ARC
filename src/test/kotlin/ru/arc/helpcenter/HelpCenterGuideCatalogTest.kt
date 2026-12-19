@@ -2,6 +2,7 @@ package ru.arc.helpcenter
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import ru.arc.config.ArcRuntimeProfile
 import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
@@ -28,6 +29,7 @@ class HelpCenterGuideCatalogTest : StringSpec({
                         HelpCenterGuideAction.MateoOrders -> settings.text("guide-mateo-orders-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.FurnitureRecipes -> settings.text("guide-furniture-recipes-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.IslandsMenu -> settings.text("guide-islands-menu-label").isNotBlank() shouldBe true
+                        HelpCenterGuideAction.IgnoreSettings -> settings.text("ignore-label").isNotBlank() shouldBe true
                     }
                 }
             }
@@ -40,13 +42,33 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
-    "persisted bundled backpack help gets the new controls while authored text survives" {
+    "island profile uses ordinary chat help without full server ignore controls" {
+        val root = Files.createTempDirectory("help-islands-chat")
+        try {
+            ConfigManager.clear()
+            val chat = HelpCenterConfig.load(root, ArcRuntimeProfile.SLIMEFUN).snapshot().guide("messages")
+            chat.body.contains("личного сообщения") shouldBe true
+            listOf(chat.description, chat.body, chat.keywords).any { it.contains("игнор") || it.contains("ignore") } shouldBe false
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "persisted chat and backpack help gets the new controls while authored text survives" {
         val root = Files.createTempDirectory("help-backpack-guide-update")
         try {
             ConfigManager.clear()
             val file = root.resolve("help-center.yml")
             Files.writeString(file, """
                 guides:
+                  messages:
+                    description: 'Выбрать канал общения или написать конкретному игроку.'
+                    body: |-
+                      Локальный чат предназначен для общения рядом, глобальный — для общего общения сети. Текущий канал можно выбрать в настройках.
+
+                      Для личного сообщения найдите игрока и откройте его карточку. Соблюдайте правила общения; сообщения в публичном канале видит не только выбранный собеседник.
+                    keywords: 'чат локальный глобальный общий лс личка написать сообщение msg g l'
                   backpack:
                     title: 'Походное снаряжение'
                     description: 'Надеть рюкзак и открыть его содержимое.'
@@ -58,14 +80,18 @@ class HelpCenterGuideCatalogTest : StringSpec({
             """.trimIndent())
             val defaults = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
             val settings = HelpCenterConfig.load(root).snapshot()
+            settings.guide("messages") shouldBe HelpCenterGuideCatalog.byId.getValue("messages").defaults
             settings.guide("backpack") shouldBe defaults.copy(title = "Походное снаряжение")
             Files.readString(file).contains("по куску") shouldBe true
 
             val source = ConfigManager.ofModule(root, "help-center.yml")
+            source.setString("guides.messages.body", "Местная памятка о чате.")
             source.setString("guides.backpack.body", "Местная памятка о рюкзаках.")
             source.saveStrict()
             ConfigManager.clear()
-            HelpCenterConfig.load(root).snapshot().guide("backpack").body shouldBe "Местная памятка о рюкзаках."
+            val edited = HelpCenterConfig.load(root).snapshot()
+            edited.guide("messages").body shouldBe "Местная памятка о чате."
+            edited.guide("backpack").body shouldBe "Местная памятка о рюкзаках."
         } finally {
             ConfigManager.clear()
             root.toFile().deleteRecursively()

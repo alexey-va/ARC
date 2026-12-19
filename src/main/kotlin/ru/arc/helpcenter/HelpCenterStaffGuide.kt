@@ -139,7 +139,7 @@ internal data class HelpCenterStaffGuide(
         private val moderation = listOf(history, penalties, pillory, network)
         private val debug = StaffLine(
             DebugSubCommand.ADMIN_PERMISSION, "/arc debug",
-            "Версия ARC, состояние AdvancedEnchantments, готовность обновления лора, панели и заявки на приват.",
+            "Версия ARC, состояние AdvancedEnchantments, готовность обновления лора, панели и заявки на приват, сводка по игнору.",
         )
 
         val all = listOf(
@@ -148,6 +148,7 @@ internal data class HelpCenterStaffGuide(
                 listOf(
                     StaffSection("Пульт администратора", listOf(
                         debug,
+                        StaffLine(DebugSubCommand.ADMIN_PERMISSION, "/proxyarc debug", "Проверить, как работает фильтр игнора в TAB."),
                         StaffLine("arcdrawers.admin", "/arcdrawers debug", "Версия ArcDrawers, число сетей в памяти и открытых окон склада."),
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
                         StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arc furniture bench",

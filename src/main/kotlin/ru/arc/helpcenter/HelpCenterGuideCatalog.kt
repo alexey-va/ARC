@@ -17,6 +17,7 @@ internal sealed interface HelpCenterGuideAction {
     data object MateoOrders : HelpCenterGuideAction
     data object FurnitureRecipes : HelpCenterGuideAction
     data object IslandsMenu : HelpCenterGuideAction
+    data object IgnoreSettings : HelpCenterGuideAction
 }
 
 internal data class HelpCenterGuideTopic(
@@ -430,11 +431,23 @@ internal object HelpCenterGuideCatalog {
             "messages", HelpCenterCategory.SOCIAL,
             HelpCenterGuideText(
                 "Чат и личные сообщения",
-                "Выбрать канал общения или написать конкретному игроку.",
-                "Локальный чат предназначен для общения рядом, глобальный — для общего общения сети. Текущий канал можно выбрать в настройках.\n\nДля личного сообщения найдите игрока и откройте его карточку. Соблюдайте правила общения; сообщения в публичном канале видит не только выбранный собеседник.",
-                "чат локальный глобальный общий лс личка написать сообщение msg g l",
+                "Как выбрать канал, написать лично и добавить игрока в игнор.",
+                """
+                В <color:#f4bd6a>локальном чате</color> вы пишете игрокам рядом, в <color:#f4bd6a>глобальном</color> — всей сети.
+                Канал можно сменить в настройках.
+                Чтобы написать лично, выберите собеседника в разделе «Игроки».
+
+                Откройте <color:#f4bd6a>Настройки → Общение → Игнор</color> и выберите игрока.
+                Отдельно можно скрыть его сообщения, ник в TAB и самого игрока в мире.
+                Игрок по-прежнему видит вас. Игнор не защищает от урона.
+
+                <color:#85dfc4>/ignore Ник</color> скроет всё сразу. Повторите команду, чтобы снять игнор.
+                <color:#85dfc4>/ignorelist</color> покажет, чьи сообщения вы скрыли.
+                """.trimIndent(),
+                "чат локальный глобальный общий лс личка написать сообщение msg g l игнор игнорировать скрыть игрока список игнора таб tab ignore ignorelist",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label"), HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label")),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label"), HelpCenterGuideAction.IgnoreSettings,
+                HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label")),
             setOf("chat-global", "chat-local"),
         ),
         HelpCenterGuideTopic(
@@ -940,6 +953,12 @@ internal object HelpCenterGuideCatalog {
         ),
     )
     val byId: Map<String, HelpCenterGuideTopic> = topics.associateBy { it.id }
+    val basicChat = byId.getValue("messages").defaults.copy(
+        description = "Выбрать канал общения или написать конкретному игроку.",
+        body = "Локальный чат предназначен для общения рядом, глобальный — для общего общения сети. Текущий канал можно выбрать в настройках.\n\n" +
+            "Для личного сообщения найдите игрока и откройте его карточку. Соблюдайте правила общения; сообщения в публичном канале видит не только выбранный собеседник.",
+        keywords = "чат локальный глобальный общий лс личка написать сообщение msg g l",
+    )
 
     fun searchEntries(settings: HelpCenterSettings): List<HelpCenterSearchEntry> = topics.map { topic ->
         val text = settings.guide(topic.id)
