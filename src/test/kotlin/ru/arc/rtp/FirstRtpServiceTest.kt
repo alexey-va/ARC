@@ -24,6 +24,21 @@ class FirstRtpServiceTest :
             whenever(world.name).thenReturn("survival")
         }
 
+        test("renamed Iris destination keeps the public LeafRTP regions and uses the physical BetterRTP world") {
+            val destination = "world_iris_wild_263"
+            whenever(world.name).thenReturn(destination)
+            FirstRtpService.buildCommand(RtpProvider.LEAFRTP, player, world, destination) shouldBe
+                "rtp player=Steve region=survival"
+            FirstRtpService.buildCommand(RtpProvider.BETTERRTP, player, world, destination) shouldBe
+                "betterrtp player Steve $destination NODELAY NOCOOLDOWN IGNORECOOLDOWN"
+            whenever(player.hasPermission("rtp.regions.newbie")).thenReturn(true)
+            RegularRtpService.buildCommand(RtpProvider.LEAFRTP, player, world, destination) shouldBe "rtp region=newbie"
+            whenever(player.hasPermission("rtp.regions.vip")).thenReturn(true)
+            FirstRtpService.leafRegion(player, world, destination) shouldBe "vip"
+            whenever(world.name).thenReturn("survival")
+            FirstRtpService.leafRegion(player, world, destination) shouldBe null
+        }
+
         test("builds the legacy BetterRTP command exactly") {
             FirstRtpService.buildCommand(RtpProvider.BETTERRTP, player, world) shouldBe
                 "betterrtp player Steve survival NODELAY NOCOOLDOWN IGNORECOOLDOWN"

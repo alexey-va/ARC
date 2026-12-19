@@ -311,6 +311,8 @@ respawn-intercept-worlds: !!set {}
 rtp-respawn:
   # Переключать на leafrtp только вместе с отдельным cutover конфигов и permissions.
   provider: betterrtp
+  # Фактическое имя Bukkit для команды /rtp survival. Оно же требуется в allowed-worlds.
+  survival-world: survival
   allowed-worlds:
   - survival
   - mining

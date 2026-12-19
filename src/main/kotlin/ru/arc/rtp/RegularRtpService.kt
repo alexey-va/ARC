@@ -14,10 +14,9 @@ object RegularRtpService {
         serverTransfer: Boolean,
         onFailure: (String) -> Unit,
     ): FirstRtpResult {
-        val configuredProvider =
-            ConfigManager
-                .of(ARC.instance.dataPath, "modules/misc.yml")
-                .string("rtp-respawn.provider", "betterrtp")
+        val config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
+        val configuredProvider = config.string("rtp-respawn.provider", "betterrtp")
+        val survivalWorld = config.survivalRtpWorld()
         val provider =
             RtpProvider.parse(configuredProvider)
                 ?: return FirstRtpResult.Rejected(
@@ -28,6 +27,7 @@ object RegularRtpService {
         }
         return start(
             provider, player, world, serverTransfer,
+            survivalWorld = survivalWorld,
             destinationAllowed = {
                 Bukkit.getPluginManager().isPluginEnabled("LuckPerms") &&
                     apiAvailable("net.luckperms.api.LuckPerms") &&
@@ -35,7 +35,7 @@ object RegularRtpService {
             },
             startLeafTransfer = {
                 if (apiAvailable("io.github.dailystruggle.rtp.api.RTPAPI")) {
-                    LeafRtpTransfer.start(player, world, onFailure)
+                    LeafRtpTransfer.start(player, world, survivalWorld, onFailure)
                 } else {
                     FirstRtpResult.Rejected("телепортация временно недоступна")
                 }
@@ -49,6 +49,7 @@ object RegularRtpService {
         player: Player,
         world: World,
         serverTransfer: Boolean,
+        survivalWorld: String = SURVIVAL_SELECTOR,
         destinationAllowed: () -> Boolean,
         startLeafTransfer: () -> FirstRtpResult,
         dispatch: (String) -> Boolean,
@@ -57,7 +58,7 @@ object RegularRtpService {
             if (!destinationAllowed()) return FirstRtpResult.Rejected("нет доступа к выбранному направлению")
             return startLeafTransfer()
         }
-        val command = buildCommand(provider, player, world)
+        val command = buildCommand(provider, player, world, survivalWorld)
         if (!dispatch(command)) {
             return FirstRtpResult.Rejected("RTP provider отклонил команду")
         }
@@ -68,11 +69,12 @@ object RegularRtpService {
         provider: RtpProvider,
         player: Player,
         world: World,
+        survivalWorld: String = SURVIVAL_SELECTOR,
     ): String =
         when (provider) {
             RtpProvider.BETTERRTP -> "betterrtp world ${world.name}"
             RtpProvider.LEAFRTP ->
-                FirstRtpService.leafRegion(player, world)
+                FirstRtpService.leafRegion(player, world, survivalWorld)
                     ?.let { "rtp region=$it" }
                     ?: "rtp world=${world.name}"
         }

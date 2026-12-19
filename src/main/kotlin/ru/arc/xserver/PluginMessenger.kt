@@ -14,6 +14,8 @@ import ru.arc.rtp.BackendRtpReady
 import ru.arc.rtp.FirstRtpCoordinator
 import ru.arc.rtp.FirstRtpRouteResult
 import ru.arc.rtp.FirstRtpResult
+import ru.arc.rtp.SURVIVAL_SELECTOR
+import ru.arc.rtp.survivalRtpWorld
 import ru.arc.rtp.NetworkRtpMode
 import ru.arc.rtp.NetworkRtpRequest
 import ru.arc.rtp.PlayerRtpState
@@ -97,7 +99,7 @@ class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageLi
                 .stringList("rtp-respawn.allowed-worlds", listOf("survival", "mining", "vanilla"))
                 .map { it.trim().lowercase(Locale.ROOT) }
                 .toSet()
-        val worldName = resolveNetworkRtpWorld(request.worldName, player.world.name)
+        val worldName = resolveNetworkRtpWorld(request.worldName, player.world.name, config.survivalRtpWorld())
         if (worldName !in allowedWorlds) {
             player.sendMessage(TextUtil.mm("<red>Для этого мира RTP недоступен."))
             warn("Rejected network RTP request {} for disallowed world {}", request.requestId, worldName)
@@ -266,11 +268,12 @@ class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageLi
 internal fun resolveNetworkRtpWorld(
     requestedWorld: String,
     playerWorld: String,
+    survivalWorld: String = SURVIVAL_SELECTOR,
 ): String =
-    if (requestedWorld == NetworkRtpRequest.CURRENT_WORLD) {
-        playerWorld.trim().lowercase(Locale.ROOT)
-    } else {
-        requestedWorld
+    when (requestedWorld) {
+        NetworkRtpRequest.CURRENT_WORLD -> playerWorld.trim().lowercase(Locale.ROOT)
+        SURVIVAL_SELECTOR -> survivalWorld
+        else -> requestedWorld
     }
 
 internal enum class NetworkRtpDispatch {

@@ -3,18 +3,18 @@ package ru.arc.listeners
 import dev.lone.itemsadder.api.CustomStack
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TranslatableComponent
-import net.kyori.adventure.text.flattener.ComponentFlattener
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.inventory.ItemFlag
 import org.bukkit.inventory.ItemStack
 import ru.arc.util.Logging
+import ru.arc.util.translationKeyFlattener
 
 /** Migrates literal attribute lore that ItemsAdder's translation-key updater cannot recognize. */
 internal object LegacyItemsAdderAttributes {
     private const val MAIN_HAND = "item.modifiers.mainhand"
     private val plain = PlainTextComponentSerializer.builder()
-        .flattener(ComponentFlattener.basic().toBuilder().mapper(TranslatableComponent::class.java) { it.key() }.build())
+        .flattener(translationKeyFlattener)
         .build()
     private val gap = Component.empty().decoration(TextDecoration.ITALIC, false)
     private val attributeRow = Regex("^\\s*[+-]?\\d+(?:\\.\\d+)?\\s+(Attack Damage|Attack Speed|attribute\\.name\\.(?:generic\\.)?attack_(?:damage|speed))\\s*$")

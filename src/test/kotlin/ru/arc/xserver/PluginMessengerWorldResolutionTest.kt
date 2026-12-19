@@ -15,6 +15,15 @@ import ru.arc.rtp.PlayerRtpState
 
 class PluginMessengerWorldResolutionTest :
     FreeSpec({
+        "the survival selector uses the new Bukkit world without remapping a bare or vanilla request" {
+            val current = "world_iris_wild_263"
+            resolveNetworkRtpWorld("survival", "mining", current) shouldBe current
+            resolveNetworkRtpWorld("vanilla", current, current) shouldBe "vanilla"
+            resolveNetworkRtpWorld("mining", current, current) shouldBe "mining"
+            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, "survival_nether", current) shouldBe "survival_nether"
+            resolveNetworkRtpWorld("survival", "mining") shouldBe "survival"
+        }
+
         "resolves a bare proxy request to the carrier current world" {
             resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, "Vanilla") shouldBe "vanilla"
         }

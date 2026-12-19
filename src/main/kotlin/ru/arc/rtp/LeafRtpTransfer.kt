@@ -10,8 +10,13 @@ import ru.arc.util.Logging.warn
 
 /** Provider API is isolated so ARC can still load when the optional plugin is absent. */
 internal object LeafRtpTransfer {
-    fun start(player: Player, world: World, onFailure: (String) -> Unit): FirstRtpResult {
-        val region = FirstRtpService.leafRegion(player, world)
+    fun start(
+        player: Player,
+        world: World,
+        survivalWorld: String = SURVIVAL_SELECTOR,
+        onFailure: (String) -> Unit,
+    ): FirstRtpResult {
+        val region = FirstRtpService.leafRegion(player, world, survivalWorld)
         if (!selectorAllowed(player, world, region)) {
             return FirstRtpResult.Rejected("нет доступа к выбранному направлению")
         }

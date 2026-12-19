@@ -4,7 +4,6 @@ import net.advancedplugins.ae.api.AEAPI
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.ComponentIteratorType
 import net.kyori.adventure.text.TranslatableComponent
-import net.kyori.adventure.text.flattener.ComponentFlattener
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
@@ -17,6 +16,7 @@ import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.dungeons.dungeonService
 import ru.arc.util.Logging
+import ru.arc.util.translationKeyFlattener
 import java.util.regex.Pattern
 
 /** Keeps AE's native rows intact: its upgrade/removal paths recognize their exact prefix. */
@@ -42,9 +42,9 @@ internal object EquipmentEnchantmentPresentation {
     private val legacy = LegacyComponentSerializer.legacySection()
     // Compare the native translation keys and their colors, independent of Paper's locale,
     // optional level fallback, and how Denizen divided the text between component children.
-    private val vanillaIdentity = LegacyComponentSerializer.builder().character('§').flattener(
-        ComponentFlattener.basic().toBuilder().mapper(TranslatableComponent::class.java, TranslatableComponent::key).build(),
-    ).build()
+    private val vanillaIdentity = LegacyComponentSerializer.builder().character('§')
+        .flattener(translationKeyFlattener)
+        .build()
     private val plain = PlainTextComponentSerializer.plainText()
     // Existing minecraft:default providers in the distributed RusCrafting pack.
     private val advancedIcons = setOf('', '', '', '')

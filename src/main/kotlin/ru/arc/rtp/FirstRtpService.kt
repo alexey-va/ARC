@@ -42,10 +42,9 @@ object FirstRtpService {
         setRespawn: Boolean,
         persist: Boolean = false,
     ): FirstRtpResult {
-        val configuredProvider =
-            ConfigManager
-                .of(ARC.instance.dataPath, "modules/misc.yml")
-                .string("rtp-respawn.provider", "betterrtp")
+        val config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
+        val configuredProvider = config.string("rtp-respawn.provider", "betterrtp")
+        val survivalWorld = config.survivalRtpWorld()
         val provider =
             RtpProvider.parse(configuredProvider)
                 ?: return FirstRtpResult.Rejected(
@@ -58,6 +57,7 @@ object FirstRtpService {
             world = world,
             setRespawn = setRespawn,
             persist = persist,
+            survivalWorld = survivalWorld,
             isPluginEnabled = Bukkit.getPluginManager()::isPluginEnabled,
             dispatch = { command -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command) },
         )
@@ -69,6 +69,7 @@ object FirstRtpService {
         world: World,
         setRespawn: Boolean,
         persist: Boolean = false,
+        survivalWorld: String = SURVIVAL_SELECTOR,
         isPluginEnabled: (String) -> Boolean,
         dispatch: (String) -> Boolean,
     ): FirstRtpResult {
@@ -80,7 +81,7 @@ object FirstRtpService {
             return FirstRtpResult.Rejected("предыдущий запрос RTP ещё выполняется")
         }
 
-        val command = buildCommand(provider, player, world)
+        val command = buildCommand(provider, player, world, survivalWorld)
         if (setRespawn || persist) {
             RtpRespawnTracker.mark(
                 playerName = player.name,
@@ -111,13 +112,14 @@ object FirstRtpService {
         provider: RtpProvider,
         player: Player,
         world: World,
+        survivalWorld: String = SURVIVAL_SELECTOR,
     ): String =
         when (provider) {
             RtpProvider.BETTERRTP ->
                 "betterrtp player ${player.name} ${world.name} NODELAY NOCOOLDOWN IGNORECOOLDOWN"
 
             RtpProvider.LEAFRTP -> {
-                val region = leafRegion(player, world)
+                val region = leafRegion(player, world, survivalWorld)
                 // LeafRTP 3.2.x exposes named command parameters as name=value.
                 buildString {
                     append("rtp player=${player.name}")
@@ -133,16 +135,17 @@ object FirstRtpService {
     internal fun leafRegion(
         player: Player,
         world: World,
+        survivalWorld: String = SURVIVAL_SELECTOR,
     ): String? =
         when (world.name.lowercase()) {
-            "survival" ->
+            "mining" -> "mining"
+            "vanilla" -> "vanilla"
+            survivalWorld ->
                 when {
                     player.hasPermission("rtp.regions.vip") -> "vip"
                     player.hasPermission("rtp.regions.newbie") -> "newbie"
                     else -> "survival"
                 }
-            "mining" -> "mining"
-            "vanilla" -> "vanilla"
             else -> null
         }
 }
