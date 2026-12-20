@@ -2,9 +2,17 @@ name: ArcGarden
 on:
   push:
     branches: [master]
-    paths: ['arc-garden/**', 'settings.gradle.kts', '.github/workflows/garden.yml']
+    paths: &inputs
+      - arc-garden/**
+      - build.gradle.kts
+      - settings.gradle.kts
+      - gradle.properties
+      - gradle/**
+      - gradlew
+      - scripts/ci_binary_jar.py
+      - .github/workflows/garden.yml
   pull_request:
-    paths: ['arc-garden/**', 'settings.gradle.kts', '.github/workflows/garden.yml']
+    paths: *inputs
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,13 +38,20 @@ jobs:
           path: .tmp/garden-verifier
           persist-credentials: false
       - name: Verify the consumer and the finished JAR
-        run: python3 .tmp/garden-verifier/scripts/verify_consumer_architecture.py arc-garden --jar build/libs/ArcGarden-0.1.2.jar
+        id: artifact
+        shell: bash
+        run: |
+          jar=$(python3 scripts/ci_binary_jar.py arc-garden ArcGarden)
+          python3 .tmp/garden-verifier/scripts/verify_consumer_architecture.py arc-garden --jar "$PWD/$jar"
+          printf 'jar=%s\n' "$jar" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ArcGarden-${{ github.sha }}
-          path: arc-garden/build/libs/ArcGarden-0.1.2.jar
+          path: ${{ steps.artifact.outputs.jar }}
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: ArcGarden-tests-${{ github.sha }}
-          path: arc-garden/build/test-results/test/**
+          path: arc-garden/build/test-results/test/*.xml
+          if-no-files-found: error

@@ -56,11 +56,12 @@ The GitHub Actions `build` workflow builds ARC and its companion plugins and
 resolves the external plugin JARs once for the unit suite and all seven Paper
 26.3 profiles. The unit job also compares its packaged host, ArcDungeons and
 companion JARs with the verified Paper inputs. Each profile checks the SHA-256
-manifest, the installed ARC and ArcCore JARs, the server build and the selected specs. The shared input also includes the
-published JAR, POM and Gradle metadata of `arc-core-integration-testing`.
-Gradle resolves it during configuration, even for profiles without Redis.
-With `paperE2eInputs` set, the buildscript reads that module from the shared
-directory. Local runs without this property use the configured Maven repository.
+manifest, the installed ARC and ArcCore JARs, the server build and the selected
+specs. With `paperE2eInputs` set, Gradle reuses the supplied ArcCore plugin and
+the published JAR, POM and Gradle metadata of each declared core module.
+This includes the buildscript test kit and the older API required by the
+Dungeons API subproject. Missing files fail the job. Local runs without this
+property continue to resolve their dependencies from Maven.
 
 The default profile (`"${runner[@]}"`) also loads LuckPerms and ArcMounts.
 It grants an ordinary rider a single pig, selects it as a favorite and issues
@@ -93,6 +94,15 @@ ahead, waits for each plate to release after creation, and physically walks onto
 it. No administrative checkpoint advancement is used. The native plate state,
 player position and ARC HUD packets are observed; generated course JSON is
 retained with the CI artifacts.
+
+## Lost loot when the mailbox is unavailable
+
+Use `"${runner[@]}" -PdungeonsE2e=true` to run ArcDungeons without EliteMobs,
+Redis or network SQL. One test checks service ownership and the operator's
+response to an unavailable dungeon. The other drops a stack marked for
+capture next to ordinary emeralds. The player can pick up only the ordinary
+drops before and after `/arc reload`. The protected stack must remain intact
+in the world, and `/добыча` must explain that the mailbox is unavailable.
 
 ## Container preview acceptance
 

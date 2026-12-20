@@ -7,6 +7,7 @@ on:
       - arc-drawers/**
       - src/main/kotlin/ru/arc/protection/**
       - gradlew
+      - scripts/ci_binary_jar.py
       - gradle/wrapper/**
       - .github/workflows/arc-drawers.yml
   pull_request:
@@ -51,13 +52,9 @@ jobs:
         id: artifact
         shell: bash
         run: |
-          mapfile -t jars < <(find arc-drawers/build/libs -maxdepth 1 -type f -name 'ArcDrawers-*.jar' ! -name '*-plain.jar')
-          if [[ ${#jars[@]} -ne 1 ]]; then
-            echo "Expected one ArcDrawers production JAR, found ${#jars[@]}" >&2
-            exit 1
-          fi
-          python3 .tmp/arc-core-verifier/scripts/verify_consumer_architecture.py arc-drawers --jar "$PWD/${jars[0]}"
-          printf 'jar=%s\n' "${jars[0]}" >> "$GITHUB_OUTPUT"
+          jar=$(python3 scripts/ci_binary_jar.py arc-drawers ArcDrawers)
+          python3 .tmp/arc-core-verifier/scripts/verify_consumer_architecture.py arc-drawers --jar "$PWD/$jar"
+          printf 'jar=%s\n' "$jar" >> "$GITHUB_OUTPUT"
       - name: Upload verified production JAR
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

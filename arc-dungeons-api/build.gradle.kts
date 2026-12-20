@@ -9,9 +9,10 @@ repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.rus-crafting.ru/grocermc/")
 }
+val arcDungeonsCoreApiVersion: String by project
 dependencies {
     compileOnlyApi("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
-    compileOnlyApi("ru.ruscrafting.arc:arc-core-paper-api:2.7.93")
+    compileOnlyApi("ru.ruscrafting.arc:arc-core-paper-api:$arcDungeonsCoreApiVersion")
 }
 java {
     toolchain { languageVersion.set(JavaLanguageVersion.of(25)) }

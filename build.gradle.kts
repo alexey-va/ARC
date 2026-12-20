@@ -89,6 +89,7 @@ val pluginVersion = version.toString()
 val arcCoreVersion: String by project
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
+val arcDungeonsCoreApiVersion: String by project
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)
 if (landsJar != null) require(landsJar.isFile) { "Lands JAR does not exist: $landsJar" }
 val landsCompileDependency: Any = landsJar?.let { files(it) } ?: libs.com.github.angeschossen.landsapi
@@ -759,6 +760,33 @@ val extractedArtifactVersions = mapOf(
 // CI resolves immutable Maven inputs once per workflow. Every Paper profile
 // uses that same set, including when a failed profile is rerun in isolation.
 val paperInputs = providers.gradleProperty("paperE2eInputs").orNull?.let(::file)
+// The Dungeons API compiles against an older release. Keep both versions
+// available without substituting new coordinates for either consumer.
+val paperCoreModules = configurations["integrationTestImplementation"].allDependencies
+    .filter { it.group == "ru.ruscrafting.arc" && it.version == arcCoreVersion && it.name.startsWith("arc-core") }
+    .map { it.name to arcCoreVersion }.toSet() + ("arc-core-paper-api" to arcDungeonsCoreApiVersion)
+
+if (paperInputs != null) {
+    // Both ArcCore consumers use the non-transitive plugin JAR, already in the bundle.
+    repositories.exclusiveContent {
+        forRepository {
+            repositories.ivy(paperInputs.toURI()) {
+                patternLayout { artifact("[artifact]-[revision].[ext]") }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeVersion("ru.ruscrafting", "ArcCore", arcCorePluginVersion) }
+    }
+    allprojects {
+        repositories.exclusiveContent {
+            forRepository { repositories.maven(paperInputs.resolve("maven")) }
+            filter {
+                paperCoreModules.forEach { (name, version) -> includeVersion("ru.ruscrafting.arc", name, version) }
+            }
+        }
+    }
+}
+
 fun paperArtifact(group: String, name: String, version: String): Provider<File> {
     val jar = "$name-$version.jar"
     val local = paperInputs?.resolve(jar)
@@ -811,11 +839,13 @@ tasks.register<Sync>("preparePaperE2eInputs") {
     dependsOn(":arc-dungeons:shadowJar")
     from(extractedArtifacts, e2eRedisEconomy, tasks.shadowJar, arcDungeonsE2eFixtureJar)
     from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
-    // Preserve the published variants and transitive dependencies for the buildscript.
-    for (extension in listOf("pom", "module", "jar")) {
-        val dependency = dependencies.create("ru.ruscrafting.arc:arc-core-integration-testing:$arcCoreVersion@$extension")
-        from(configurations.detachedConfiguration(dependency)) {
-            into("maven/ru/ruscrafting/arc/arc-core-integration-testing/$arcCoreVersion")
+    // Keep the published variants and transitive dependencies intact.
+    for ((module, release) in paperCoreModules) {
+        for (extension in listOf("pom", "module", "jar")) {
+            val dependency = dependencies.create("ru.ruscrafting.arc:$module:$release@$extension")
+            from(configurations.detachedConfiguration(dependency)) {
+                into("maven/ru/ruscrafting/arc/$module/$release")
+            }
         }
     }
     duplicatesStrategy = DuplicatesStrategy.FAIL
