@@ -49,7 +49,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Check resource pack publishing transformations
         run: |
@@ -132,7 +132,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: docker info
       - run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel :integrationTest :arc-dungeons:integrationTest
@@ -177,7 +177,7 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - uses: alexey-va/arc-core/.github/actions/paper-e2e@9d700cfdd048af6d7301821454bd730b73ce4f90
+      - uses: alexey-va/arc-core/.github/actions/paper-e2e@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
         with:
           client-only: 'true'
       - name: Test ARC on real Paper
@@ -193,7 +193,7 @@ jobs:
           git diff --exit-code -- src/test/e2e/package-lock.json
       - name: Verify real Paper 26.3 and the completed Plugwright profile
         if: always()
-        uses: alexey-va/arc-core/.github/actions/paper-e2e@9d700cfdd048af6d7301821454bd730b73ce4f90
+        uses: alexey-va/arc-core/.github/actions/paper-e2e@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
         with:
           check-log: build/plugwright/logs/latest.log
       - name: Record E2E artifact hashes

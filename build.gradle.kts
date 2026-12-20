@@ -171,7 +171,6 @@ repositories {
         }
     }
     maven("https://maven.citizensnpcs.co/repo")
-    maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
     maven("https://repo.codemc.io/repository/maven-public/")
     maven("https://repo.william278.net/releases/")
     maven("https://repo.viaversion.com")
@@ -743,7 +742,7 @@ val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
     "ArcOrigin" to "0.1.123",
-    "ArcContracts" to "0.1.33",
+    "ArcContracts" to "0.1.34",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",
 )

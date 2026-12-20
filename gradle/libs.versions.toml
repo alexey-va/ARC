@@ -79,7 +79,7 @@ fr-black-eyes-lootchest = { module = "fr.black_eyes:LootChest", version.ref = "f
 io-josemmo-yamipa = { module = "io.josemmo:Yamipa", version.ref = "io-josemmo-yamipa" }
 io-lettuce-lettuce-core = { module = "io.lettuce:lettuce-core", version.ref = "io-lettuce-lettuce-core" }
 io-papermc-paper-paper-api = { module = "io.papermc.paper:paper-api", version.ref = "io-papermc-paper-paper-api" }
-me-clip-placeholderapi = { module = "me.clip:placeholderapi", version.ref = "me-clip-placeholderapi" }
+me-clip-placeholderapi = { module = "ru.ruscrafting.thirdparty:placeholderapi", version.ref = "me-clip-placeholderapi" }
 net-advancedplugins-advancedenchantments = { module = "net.advancedplugins:AdvancedEnchantments", version.ref = "net-advancedplugins-advancedenchantments" }
 net-citizensnpcs-citizens-main = { module = "net.citizensnpcs:citizens-main", version.ref = "net-citizensnpcs-citizens-main" }
 net-luckperms-api = { module = "net.luckperms:api", version.ref = "net-luckperms-api" }
