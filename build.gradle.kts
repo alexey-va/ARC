@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.659"
+version = "1.4.660"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -231,7 +231,6 @@ dependencies {
     implementation(libs.org.apache.logging.log4j.log4j.api)
     implementation(libs.org.apache.logging.log4j.log4j.core)
     implementation(libs.com.google.code.gson.gson)
-    implementation(libs.pl.tkowalcz.tjahzi.log4j2.appender.nodep)
 
     // Read-only current profession state; both plugins remain server-provided.
     compileOnly("com.willfp:EcoJobs:2026.33") { isTransitive = false }
@@ -373,10 +372,6 @@ dependencies {
     testImplementation(libs.org.apache.logging.log4j.log4j.core)
     // Log4j layout template JSON needed for ThreadContextDataInjector
     testImplementation("org.apache.logging.log4j:log4j-layout-template-json:2.24.1")
-    // Tjahzi Loki appender needed for Logging.addLokiAppender()
-    testImplementation(libs.pl.tkowalcz.tjahzi.log4j2.appender.nodep) {
-        exclude(group = "org.apache.logging.log4j")
-    }
     // WorldEdit dependency needed for Building class tests
     testImplementation(libs.com.sk89q.worldedit.worldedit.bukkit)
     testImplementation(crateApiDependency)

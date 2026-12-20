@@ -74,7 +74,7 @@ abstract class KotestTestBase(
         }
         ConfigManager.clear()
 
-        server = MockBukkit.mock()
+        server = MockBukkit.mock(ArcTestServerMock())
         loadArcCoreHostForTest()
 
         // Set server name first

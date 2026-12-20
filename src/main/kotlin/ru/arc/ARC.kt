@@ -528,6 +528,10 @@ open class ARC : JavaPlugin() {
         } ?: CompletableFuture.completedFuture(Unit)
         moduleDrains += storageDrain
 
+        // A stopped Paper server closes this JAR as soon as onDisable returns.
+        if (installedGlobals) attempt {
+            if (server.isStopping) ru.arc.logging.LokiLogging.close()
+        }
         val failure = nativeFailure
         storageClose = CompletableFuture.allOf(*moduleDrains.toTypedArray())
         nativeClose = CompletableFuture.allOf(*nativeDrains.toTypedArray())

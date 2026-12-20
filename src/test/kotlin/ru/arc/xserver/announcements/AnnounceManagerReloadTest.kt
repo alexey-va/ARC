@@ -2,16 +2,16 @@ package ru.arc.xserver.announcements
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
-import org.mockbukkit.mockbukkit.MockBukkit
 import ru.arc.ARC
 import ru.arc.loadArcCoreHostForTest
 import ru.arc.awaitMainThreadFuture
 import ru.arc.config.ConfigManager
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
+import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.util.Logging
 import ru.arc.xserver.XMessage
-import java.io.File
+import java.nio.file.Path
 
 class AnnounceManagerReloadTest : FreeSpec({
 
@@ -33,52 +33,29 @@ class AnnounceManagerReloadTest : FreeSpec({
 
     "AnnounceManager" - {
         "should replace rotation timer when delay-seconds changes on reload" {
-            if (MockBukkit.isMocked()) {
-                MockBukkit.unmock()
-            }
-            ConfigManager.clear()
+            withAnnouncementServer("test-server", main = true) { dataPath ->
+                fun writeAnnounce(delaySeconds: Int) {
+                    val announceFile = ConfigManager.moduleYamlPath(dataPath, "announce.yml").toFile()
+                    announceFile.parentFile.mkdirs()
+                    announceFile.writeText(
+                        """
+                        config:
+                          delay-seconds: $delaySeconds
+                        messages:
+                          '1':
+                            message: '<gray>test'
+                            servers: all
+                            type: chat
+                            serialization-type: mini_message
+                            weight: 1
+                        """.trimIndent(),
+                    )
+                }
 
-            val server = MockBukkit.mock()
-            loadArcCoreHostForTest()
-            ARC.serverName = "test-server"
-            val plugin = MockBukkit.load(ARC::class.java)
-            awaitMainThreadFuture(server, plugin.readiness())
-            ARC.plugin = plugin
-            val dataPath = plugin.dataFolder.toPath()
+                writeAnnounce(100)
+                ConfigManager.reloadAll()
 
-            val redisFile = ConfigManager.moduleYamlPath(dataPath, "redis.yml").toFile()
-            redisFile.parentFile.mkdirs()
-            redisFile.writeText(
-                """
-                enabled: false
-                server-name: test-server
-                main-server: true
-                """.trimIndent(),
-            )
-
-            fun writeAnnounce(delaySeconds: Int) {
-                val announceFile = ConfigManager.moduleYamlPath(dataPath, "announce.yml").toFile()
-                announceFile.parentFile.mkdirs()
-                announceFile.writeText(
-                    """
-                    config:
-                      delay-seconds: $delaySeconds
-                    messages:
-                      '1':
-                        message: '<gray>test'
-                        servers: all
-                        type: chat
-                        serialization-type: mini_message
-                        weight: 1
-                    """.trimIndent(),
-                )
-            }
-
-            writeAnnounce(100)
-            ConfigManager.reloadAll()
-
-            val scheduler = TestTaskScheduler()
-            try {
+                val scheduler = TestTaskScheduler()
                 Tasks.withScheduler(scheduler) {
                     AnnounceManager.reload()
                     scheduler.timerCount() shouldBe 2
@@ -88,65 +65,69 @@ class AnnounceManagerReloadTest : FreeSpec({
                     AnnounceManager.reload()
                     scheduler.timerCount() shouldBe 2
                 }
-            } finally {
-                AnnounceManager.cancel()
-                ConfigManager.clear()
-                MockBukkit.unmock()
             }
         }
 
         "should not load rotation messages when main-server is false" {
-            if (MockBukkit.isMocked()) {
-                MockBukkit.unmock()
-            }
-            ConfigManager.clear()
+            withAnnouncementServer("parkour", main = false) { dataPath ->
+                val announceFile = ConfigManager.moduleYamlPath(dataPath, "announce.yml").toFile()
+                announceFile.parentFile.mkdirs()
+                announceFile.writeText(
+                    """
+                    config:
+                      delay-seconds: 60
+                    messages:
+                      '1':
+                        message: '<gray>should-not-rotate'
+                        servers: all
+                        type: chat
+                        serialization-type: mini_message
+                        weight: 1
+                    """.trimIndent(),
+                )
+                ConfigManager.reloadAll()
 
-            val server = MockBukkit.mock()
-            loadArcCoreHostForTest()
-            ARC.serverName = "parkour"
-            val plugin = MockBukkit.load(ARC::class.java)
-            awaitMainThreadFuture(server, plugin.readiness())
-            ARC.plugin = plugin
-            val dataPath = plugin.dataFolder.toPath()
-
-            val redisFile = ConfigManager.moduleYamlPath(dataPath, "redis.yml").toFile()
-            redisFile.parentFile.mkdirs()
-            redisFile.writeText(
-                """
-                enabled: false
-                server-name: parkour
-                main-server: false
-                """.trimIndent(),
-            )
-
-            val announceFile = ConfigManager.moduleYamlPath(dataPath, "announce.yml").toFile()
-            announceFile.parentFile.mkdirs()
-            announceFile.writeText(
-                """
-                config:
-                  delay-seconds: 60
-                messages:
-                  '1':
-                    message: '<gray>should-not-rotate'
-                    servers: all
-                    type: chat
-                    serialization-type: mini_message
-                    weight: 1
-                """.trimIndent(),
-            )
-            ConfigManager.reloadAll()
-
-            val scheduler = TestTaskScheduler()
-            try {
+                val scheduler = TestTaskScheduler()
                 Tasks.withScheduler(scheduler) {
                     AnnounceManager.reload()
                     scheduler.timerCount() shouldBe 1
                 }
-            } finally {
-                AnnounceManager.cancel()
-                ConfigManager.clear()
-                MockBukkit.unmock()
             }
         }
     }
 })
+
+private fun withAnnouncementServer(name: String, main: Boolean, verify: (Path) -> Unit) {
+    ConfigManager.clear()
+    try {
+        MockBukkitTestRuntime.open().use { runtime ->
+            loadArcCoreHostForTest()
+            ARC.serverName = name
+            val plugin = runtime.loadPlugin(ARC::class.java)
+            try {
+                awaitMainThreadFuture(runtime.server, plugin.readiness())
+                ARC.plugin = plugin
+                val dataPath = plugin.dataFolder.toPath()
+                val redisFile = ConfigManager.moduleYamlPath(dataPath, "redis.yml").toFile()
+                redisFile.parentFile.mkdirs()
+                redisFile.writeText(
+                    """
+                    enabled: false
+                    server-name: $name
+                    main-server: $main
+                    """.trimIndent(),
+                )
+                verify(dataPath)
+            } finally {
+                // Release ARC's Redis registration while the ArcCore provider is still alive.
+                AnnounceManager.cancel()
+                runtime.server.pluginManager.disablePlugin(plugin)
+                awaitMainThreadFuture(runtime.server, plugin.closeCompletion())
+            }
+        }
+    } finally {
+        ARC.plugin = null
+        ARC.serverName = null
+        ConfigManager.clear()
+    }
+}

@@ -148,9 +148,10 @@ abstract class TestBase {
     }
 }
 
-/** Plugin disable/re-enable is not a full server stop in this fixture. */
+/** Exercise full shutdown explicitly. Ordinary plugin disable/re-enable keeps the server running. */
 internal class ArcTestServerMock : ServerMock() {
-    override fun isStopping(): Boolean = false
+    var fullShutdown = false
+    override fun isStopping(): Boolean = fullShutdown
 }
 
 /** Use ARC's command and permission declarations for alternate runtime profiles. */
