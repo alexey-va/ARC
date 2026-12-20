@@ -145,11 +145,6 @@ repositories {
     providers.gradleProperty("originApiRepository").orNull?.let { staging ->
         maven(staging) { content { includeModule("ru.ruscrafting.arc", "arc-origin-api") } }
     }
-    // Resolve the Loki appender and its parent POM without probing plugin repositories.
-    exclusiveContent {
-        forRepository { mavenCentral { name = "TjahziCentral" } }
-        filter { includeGroup("pl.tkowalcz.tjahzi") }
-    }
     exclusiveContent {
         forRepository { maven("https://repo.codemc.io/repository/maven-public/") { name = "CodeMCNbt" } }
         filter { includeGroup("de.tr7zw") }
@@ -762,11 +757,14 @@ val extractedArtifactVersions = mapOf(
 // CI resolves immutable Maven inputs once per workflow. Every Paper profile
 // uses that same set, including when a failed profile is rerun in isolation.
 val paperInputs = providers.gradleProperty("paperE2eInputs").orNull?.let(::file)
-// The Dungeons API compiles against an older release. Keep both versions
-// available without substituting new coordinates for either consumer.
-val paperCoreModules = configurations["integrationTestImplementation"].allDependencies
-    .filter { it.group == "ru.ruscrafting.arc" && it.version == arcCoreVersion && it.name.startsWith("arc-core") }
-    .map { it.name to arcCoreVersion }.toSet() + ("arc-core-paper-api" to arcDungeonsCoreApiVersion)
+// Stage each module's own declarations, including with configuration on demand.
+val paperConsumers = listOf(project, evaluationDependsOn(":arc-dungeons"))
+configure(paperConsumers) {
+    repositories.exclusiveContent {
+        forRepository { repositories.mavenCentral { name = "TjahziCentral" } }
+        filter { includeGroup("pl.tkowalcz.tjahzi") }
+    }
+}
 
 if (paperInputs != null) {
     // The host and the public Adapt signature stub are standalone JARs with no transitive dependencies.
@@ -782,12 +780,11 @@ if (paperInputs != null) {
             includeVersion("ru.ruscrafting.thirdparty", "adapt-api", adaptApiVersion)
         }
     }
-    allprojects {
+    configure(paperConsumers + project(":arc-dungeons-api")) {
+        // Missing coordinates must fail locally, even when a worker has an older Gradle cache.
         repositories.exclusiveContent {
             forRepository { repositories.maven(paperInputs.resolve("maven")) }
-            filter {
-                paperCoreModules.forEach { (name, version) -> includeVersion("ru.ruscrafting.arc", name, version) }
-            }
+            filter { includeModuleByRegex("ru\\.ruscrafting\\.arc", "arc-core(-.*)?") }
         }
     }
 }
@@ -825,13 +822,14 @@ val buildE2eDrawers = tasks.register<GradleBuild>("buildE2eDrawers") {
     dir = file("arc-drawers")
     tasks = listOf("stageStandaloneE2eJar")
 }
+val e2eAurora = evaluationDependsOn(":arc-aurora")
 val standaloneE2eJars = layout.buildDirectory.dir("plugwright-standalone-plugins")
 val prepareStandaloneE2ePlugins = tasks.register<Sync>("prepareStandaloneE2ePlugins") {
     dependsOn(buildE2eDrawers)
     into(standaloneE2eJars)
     duplicatesStrategy = DuplicatesStrategy.FAIL
     // Older releases may coexist in build/libs. Only use the two current shadowJar outputs.
-    from(project(":arc-aurora").tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }) {
+    from(e2eAurora.tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }) {
         rename { "ArcAurora.jar" }
     }
     from("arc-drawers/build/standalone-e2e/ArcDrawers.jar")
@@ -845,6 +843,15 @@ tasks.register<Sync>("preparePaperE2eInputs") {
     from(extractedArtifacts, e2eRedisEconomy, tasks.shadowJar, arcDungeonsE2eFixtureJar)
     from(paperArtifact("ru.ruscrafting.thirdparty", "adapt-api", adaptApiVersion))
     from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
+    // ARC and ArcDungeons are released independently. Stage both dependency sets,
+    // plus the older compile-only API, without overriding any consumer's version.
+    val paperCoreModules = paperConsumers.flatMap { consumer ->
+        val declared = consumer.configurations["integrationTestImplementation"].allDependencies
+            .filter { it.group == "ru.ruscrafting.arc" && it.name.startsWith("arc-core") }
+            .map { it.name to requireNotNull(it.version) }
+        // arc-core-paper exposes metrics transitively on the compile classpath.
+        declared + ("arc-core-metrics" to declared.single { it.first == "arc-core-paper" }.second)
+    }.toSet() + ("arc-core-paper-api" to arcDungeonsCoreApiVersion)
     // Keep the published variants and transitive dependencies intact.
     for ((module, release) in paperCoreModules) {
         val coordinate = "ru.ruscrafting.arc:$module:$release"
