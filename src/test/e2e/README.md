@@ -52,10 +52,11 @@ policy during Paper's async pass removed commands before the fresh permission
 check could restore them. Filtering must use the synchronous pass, as allowed
 by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.html).
 
-The GitHub Actions `build` workflow resolves the same set of Maven plugin JARs
-once for seven Paper 26.3 profiles. Each profile verifies the transferred files,
-the server build and that every selected spec actually ran. A missing JAR fails
-the run. With no `paperE2eInputs` property, Gradle resolves Maven dependencies directly.
+The GitHub Actions `build` workflow builds ARC and its companion plugins and
+resolves the external plugin JARs once for all seven Paper 26.3 profiles. Each
+profile checks the SHA-256 manifest, the installed ARC and ArcCore JARs, the
+server build and the selected specs. A missing JAR fails the run. Without
+`paperE2eInputs`, Plugwright builds the plugins locally as usual.
 
 The default profile (`"${runner[@]}"`) also loads LuckPerms and ArcMounts.
 It grants an ordinary rider a single pig, selects it as a favorite and issues

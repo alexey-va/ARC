@@ -36,7 +36,7 @@ dependencies {
     compileOnly(project(":arc-onboarding-api"))
     compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     compileOnly(libs.io.papermc.paper.paper.api)
-    // Compile against the oldest supported API; the exact runtime matrix also covers 10.9.10.
+    // Compile against the oldest supported API. Tests select the installed runtime below.
     compileOnly("com.magmaguy:EliteMobs:10.9.8@jar") { isTransitive = false }
     compileOnly(libs.ru.ruscrafting.thirdparty.magmacore)
     compileOnly("com.magmaguy:FreeMinecraftModels:2.12.1") { isTransitive = false }
@@ -74,7 +74,7 @@ dependencies {
 }
 // Swap only the runtime JAR so the same compiled consumer is checked against both native releases.
 configurations.named("testRuntimeClasspath") {
-    resolutionStrategy.force("com.magmaguy:EliteMobs:${providers.gradleProperty("eliteMobsTestVersion").orElse("10.9.10").get()}")
+    resolutionStrategy.force("com.magmaguy:EliteMobs:${providers.gradleProperty("eliteMobsTestVersion").orElse("10.9.28").get()}")
 }
 val integrationTestSourceSet = sourceSets.create("integrationTest") {
     kotlin.srcDir("src/integrationTest/kotlin")

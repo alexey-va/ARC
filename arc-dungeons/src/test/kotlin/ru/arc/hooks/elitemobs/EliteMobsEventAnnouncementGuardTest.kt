@@ -30,20 +30,20 @@ class EliteMobsEventAnnouncementGuardTest : FreeSpec({
         handler.ignoreCancelled shouldBe true
     }
 
-    "native priority zero sends empty start and end announcements until normalized" {
+    "native priority zero sends formatting-only start and end announcements until normalized" {
         val recipients = List(2) { mockk<Player>(relaxed = true) }
         val world = mockk<World> { every { players } returns recipients }
-        val native = announcementEvent("", "")
+        val native = announcementEvent("§f", "§f")
         val event = CustomEventStartEvent(native)
 
-        // The native start/end callers guard only against null; priority zero still sends locally.
+        // EliteMobs 10.9.28 skips blank strings, but a color code still reaches players.
         fun announceMessages() {
             native.startMessage?.let { AnnouncementPriority.announce(it, world, native.announcementPriority) }
             native.endMessage?.let { AnnouncementPriority.announce(it, world, native.announcementPriority) }
         }
 
         announceMessages()
-        recipients.forEach { player -> verify(exactly = 2) { player.sendMessage("") } }
+        recipients.forEach { player -> verify(exactly = 2) { player.sendMessage("§f") } }
         recipients.forEach { clearMocks(it, answers = false) }
 
         guard.onCustomEventStart(event)

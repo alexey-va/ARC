@@ -16,6 +16,7 @@ Official `com.magmaguy:EliteMobs` runtime JARs from
 | 10.9.10 | `99f4d6595739fc8d59a9e4c2cd558c0fa61b4294df202973a6cf4e7265577bb2` |
 | 10.9.11 | `807c43c515662e798b8eb47b16cb965be3cca182ba3f746f2d4ef8f49b5afec1` |
 | 10.9.17 | `5722aaab379b7818fdda2c1f7fca5a9a074016f4af2109570449c8f564877309` |
+| 10.9.28 | `493a35c29a5929d03cc4d69b993a2e897a4ecc0f9cf46058f0cb675dd7eecb14` |
 
 EliteMobs 10.9.15 removed `FixedPassiveRegistry.mappedFormIds()` and the default
 three-argument `ClassMenuRenderer.showForm`. `EliteMobsPassiveAccess` reads the
@@ -40,6 +41,8 @@ EliteMobs 10.9.8 and 10.9.10 convert an absent event message from `null` to `""`
 through `TranslationsConfig.add` and `ChatColorConverter.convert`. Native
 `CustomEvent.start/end` check only for null; announcement priority zero still
 sends the resulting empty string to every player in the event world.
+EliteMobs 10.9.28 skips blank strings. A color code alone (`§f`) still produces
+a visually empty line, which the guard must prevent on both versions.
 
 `EliteMobsEventAnnouncementGuard` handles the public `CustomEventStartEvent`
 before either timed or action events start. It restores null only for visually
@@ -80,7 +83,8 @@ Native identity detection, item extraction and XP still need player acceptance.
 
 ## Focused verification
 
-Run `:arc-dungeons:test` with the five filters `PassiveClassContentTest`,
+The default `:arc-dungeons:test` runtime is 10.9.28. The compile dependency
+remains 10.9.8. For a focused comparison, use the five filters `PassiveClassContentTest`,
 `PassiveClassCompatibilityTest`, `NativeQuestTrackingTest`, `DungeonQuestsTest`
 and `QuestCompassTest` in package `ru.arc.hooks.elitemobs`. Run the rollout matrix
 with `-PeliteMobsTestVersion=10.9.17` and `-PeliteMobsTestVersion=10.9.11`.

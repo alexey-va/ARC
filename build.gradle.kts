@@ -748,7 +748,7 @@ val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
     "ArcOrigin" to "0.1.124",
-    "ArcContracts" to "0.1.36",
+    "ArcContracts" to "0.1.37",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",
 )
@@ -772,10 +772,6 @@ fun extractedJar(name: String) = layout.buildDirectory.file("extracted-plugins/$
 val prepareExtractedPluginArtifacts = tasks.register<Sync>("prepareExtractedPluginArtifacts") {
     from(extractedArtifacts)
     into(layout.buildDirectory.dir("extracted-plugins"))
-}
-tasks.register<Sync>("preparePaperE2eInputs") {
-    from(extractedArtifacts, e2eRedisEconomy)
-    into(layout.buildDirectory.dir("paper-inputs"))
 }
 
 tasks.named<Test>("test") {
@@ -806,9 +802,25 @@ val prepareStandaloneE2ePlugins = tasks.register<Sync>("prepareStandaloneE2ePlug
     }
 }
 
+// Build the actual host and companions once. Otherwise each Plugwright process
+// implicitly builds shadowJar and resolves the full ARC runtime classpath again.
+val e2eDungeonsJar = file("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPluginVersion.jar")
+tasks.register<Sync>("preparePaperE2eInputs") {
+    dependsOn(":arc-dungeons:shadowJar")
+    from(extractedArtifacts, e2eRedisEconomy, tasks.shadowJar, arcDungeonsE2eFixtureJar)
+    from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    into(layout.buildDirectory.dir("paper-inputs"))
+}
+
+fun sharedPaperJar(name: String): File? = paperInputs?.resolve(name)?.also {
+    check(it.isFile) { "Missing Paper input: $it" }
+}
+
 // Isolated real-Paper tests run separately from the fast JVM suite.
 plugwright {
     minecraftVersion.set(e2eMinecraftVersion)
+    useExternalPluginsOnly.set(paperInputs != null)
     if (!standaloneE2e) downloadPlugins {
         url("https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar")
         url("https://github.com/A5H73Y/Parkour/releases/download/Parkour-7.2.8-RELEASE.136/Parkour-7.2.8-RELEASE.jar")
@@ -820,6 +832,7 @@ plugwright {
     acceptEula.set(true)
     jvmArgs.set(listOf("-Xms512M", "-Xmx2G", "-XX:ActiveProcessorCount=2"))
     writeFiles {
+        sharedPaperJar("ARC-$pluginVersion.jar")?.let { file("plugins/${it.name}", it) }
         file("plugins/packetevents-spigot-2.15.1.jar", e2ePacketEventsJar.get().asFile)
         file("plugins/ArcCore-$arcCorePluginVersion.jar", extractedJar("ArcCore").get().asFile)
         file("server.properties", projectDir.resolve("src/test/e2e/fixtures/server.properties"))
@@ -832,7 +845,7 @@ plugwright {
             // With no glyph catalog the full host blocks all non-OP commands before either plugin sees them.
             file("plugins/ARC/modules/runtime.yml", projectDir.resolve("src/test/e2e/fixtures/isolated-runtime.yml"))
             for (name in listOf("ArcAurora.jar", "ArcDrawers.jar")) {
-                file("plugins/$name", standaloneE2eJars.get().file(name).asFile)
+                file("plugins/$name", sharedPaperJar(name) ?: standaloneE2eJars.get().file(name).asFile)
             }
             return@writeFiles
         }
@@ -846,8 +859,9 @@ plugwright {
         file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
         if (dungeonsE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
-            file("plugins/ArcDungeons-$arcDungeonsPluginVersion.jar", projectDir.resolve("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPluginVersion.jar"))
-            file("plugins/ArcDungeonsE2eFixture.jar", arcDungeonsE2eFixtureJar.get().archiveFile.get().asFile)
+            file("plugins/${e2eDungeonsJar.name}", sharedPaperJar(e2eDungeonsJar.name) ?: e2eDungeonsJar)
+            file("plugins/ArcDungeonsE2eFixture.jar",
+                sharedPaperJar("ArcDungeonsE2eFixture.jar") ?: arcDungeonsE2eFixtureJar.get().archiveFile.get().asFile)
         } else if (cleanupE2e || parkourE2e || dialogE2e || containerPreviewE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
         } else {
@@ -1011,7 +1025,7 @@ tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     if (containerPreviewE2e) {
         testFiles.set("container-preview")
     } else if (standaloneE2e) {
-        dependsOn(prepareStandaloneE2ePlugins)
+        if (paperInputs == null) dependsOn(prepareStandaloneE2ePlugins)
         testFiles.set("standalone-plugins")
     } else if (dialogE2e || cleanupE2e) {
         testFiles.set(listOfNotNull(
@@ -1021,8 +1035,7 @@ tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     } else if (parkourE2e) {
         testFiles.set("parkour-real-paper")
     } else if (dungeonsE2e) {
-        dependsOn(":arc-dungeons:shadowJar")
-        dependsOn(arcDungeonsE2eFixtureJar)
+        if (paperInputs == null) dependsOn(":arc-dungeons:shadowJar", arcDungeonsE2eFixtureJar)
         testFiles.set("dungeons-real-paper")
     } else {
         dependsOn(prepareContractE2e)
