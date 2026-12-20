@@ -69,11 +69,14 @@ seven Paper 26.3 profiles. The unit job also compares its packaged host, ArcDung
 companion JARs with the verified Paper inputs. Each profile checks the SHA-256
 manifest, the installed ARC and ArcCore JARs, the server build and the selected
 specs. With `paperE2eInputs` set, Gradle reuses the supplied ArcCore plugin and
-the published JAR, POM and Gradle metadata of each declared core module.
-It also reuses the [public Adapt signatures](../../../libs/README.md#adapt)
+the JAR, POM and Gradle metadata for each published core and plugin API
+dependency. These include the buildscript test kit, Dungeons' older core API,
+and the Origin, Contracts, Mounts, Crates and Ranks APIs. Local subprojects
+still build from source. Explicit local overrides via `originApiRepository`
+and `crateApiJar` still apply to the host.
+Gradle also reuses the [public Adapt signatures](../../../libs/README.md#adapt)
 for compilation and testing. The stub stays out of the server plugins directory.
-This includes the buildscript test kit and the older API required by the
-Dungeons API subproject. Missing files fail the job. Local runs without this
+Missing files fail the job. Local runs without this
 property continue to resolve their dependencies from Maven.
 
 The default profile (`"${runner[@]}"`) also loads LuckPerms and ArcMounts.

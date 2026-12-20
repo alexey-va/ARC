@@ -794,10 +794,14 @@ if (paperInputs != null) {
         }
     }
     configure(paperConsumers + project(":arc-dungeons-api")) {
-        // Missing coordinates must fail locally, even when a worker has an older Gradle cache.
+        // A local Origin build can explicitly supply its unpublished API for the host.
+        val localOrigin = this == rootProject && providers.gradleProperty("originApiRepository").isPresent
         repositories.exclusiveContent {
             forRepository { repositories.maven(paperInputs.resolve("maven")) }
-            filter { includeModuleByRegex("ru\\.ruscrafting\\.arc", "arc-core(-.*)?") }
+            filter {
+                if (localOrigin) includeModuleByRegex("ru\\.ruscrafting\\.arc", "(?!arc-origin-api$).+")
+                else includeGroup("ru.ruscrafting.arc")
+            }
         }
     }
 }
@@ -858,15 +862,16 @@ tasks.register<Sync>("preparePaperE2eInputs") {
     from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
     // ARC and ArcDungeons are released independently. Stage both dependency sets,
     // plus the older compile-only API, without overriding any consumer's version.
-    val paperCoreModules = paperConsumers.flatMap { consumer ->
+    val publishedModules = paperConsumers.flatMap { consumer ->
         val declared = consumer.configurations["integrationTestImplementation"].allDependencies
-            .filter { it.group == "ru.ruscrafting.arc" && it.name.startsWith("arc-core") }
+            .withType(ExternalModuleDependency::class.java)
+            .filter { it.group == "ru.ruscrafting.arc" }
             .map { it.name to requireNotNull(it.version) }
         // arc-core-paper exposes metrics transitively on the compile classpath.
         declared + ("arc-core-metrics" to declared.single { it.first == "arc-core-paper" }.second)
     }.toSet() + ("arc-core-paper-api" to arcDungeonsCoreApiVersion)
     // Keep the published variants and transitive dependencies intact.
-    for ((module, release) in paperCoreModules) {
+    for ((module, release) in publishedModules) {
         val coordinate = "ru.ruscrafting.arc:$module:$release"
         // Reuse the binary resolved for compilation. An explicit @jar would
         // make Gradle revalidate that same file with a separate Maven HEAD.
