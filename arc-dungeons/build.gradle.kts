@@ -13,7 +13,13 @@ repositories {
         forRepository { maven("https://repo.codemc.io/repository/maven-public/") { name = "CodeMCNbt" } }
         filter { includeGroup("de.tr7zw") }
     }
-    maven("https://repo.rus-crafting.ru/grocermc/")
+    maven("https://repo.rus-crafting.ru/grocermc/") {
+        content {
+            includeGroup("ru.ruscrafting.arc")
+            includeGroup("ru.ruscrafting.thirdparty")
+            includeModule("fr.black_eyes", "LootChest")
+        }
+    }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.codemc.io/repository/maven-public/")
     maven("https://repo.magmaguy.com/releases")

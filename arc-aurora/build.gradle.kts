@@ -5,7 +5,7 @@ base.archivesName.set("ArcAurora")
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(25)) }; withSourcesJar() }
 kotlin { jvmToolchain(25) }
 repositories {
-    maven("https://repo.rus-crafting.ru/grocermc/")
+    maven("https://repo.rus-crafting.ru/grocermc/") { content { includeGroup("ru.ruscrafting.arc") } }
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.codemc.io/repository/maven-public/")
     mavenCentral()

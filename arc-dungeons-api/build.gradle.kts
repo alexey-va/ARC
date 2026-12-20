@@ -7,7 +7,7 @@ version = "0.1.7"
 base.archivesName.set("arc-dungeons-api")
 repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
-    maven("https://repo.rus-crafting.ru/grocermc/")
+    maven("https://repo.rus-crafting.ru/grocermc/") { content { includeGroup("ru.ruscrafting.arc") } }
 }
 val arcDungeonsCoreApiVersion: String by project
 dependencies {

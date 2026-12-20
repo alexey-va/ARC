@@ -48,7 +48,11 @@ The contract profile checks the Origin GUI against real RedisEconomy storage.
 Network and AI modules may log missing optional providers.
 The disposable order enables bounded dynamic pricing: the first quote is
 checked against the actual balance delta and the next quote must decrease after
-the accepted supply is persisted. Disabled command submission and a confirmation
+the accepted supply is persisted. After the double click, the unsold return
+and the second sale, the test matches the persisted journal entries with the
+order receipts, accepted quantities, total spend and provider balance.
+On failure it reports the stored settlement stage without item payloads.
+Disabled command submission and a confirmation
 click outside Origin must preserve both real items and the RedisEconomy balance.
 The world-change check waits for the actual client dimension before opening the GUI.
 

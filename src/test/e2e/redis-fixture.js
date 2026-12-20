@@ -64,3 +64,62 @@ export async function balance(player, expectedMinor, signal) {
       throw error;
     });
 }
+
+export async function deskAccountNames(player) {
+  const endpoint = await fixtureEndpoint();
+  const lookup = name => redis(endpoint, 'HGET', 'e2e-rediseco:nameuuid', name);
+  return { player: await lookup(player.username), vault: await lookup('vault') };
+}
+
+// Read only the disposable order. Pack the two hash results in one bulk reply
+// for the small RESP client above. The hash values are JSON written by Gson.
+export async function readDeskLedger(player) {
+  const endpoint = await fixtureEndpoint();
+  const uuid = player.bot._client.uuid.toLowerCase();
+  const values = async key => JSON.parse(await redis(endpoint, 'EVAL_RO',
+    "return '[' .. table.concat(redis.call('HVALS', KEYS[1]), ',') .. ']'", 1, key));
+  const [records, orders, score] = await Promise.all([
+    values('arc.contract-submissions.v1'), values('arc.contracts.v1'),
+    redis(endpoint, 'ZSCORE', 'e2e-rediseco:balances_vault', uuid),
+  ]);
+  const journals = records.filter(record => record.contractId === 'e2e_stone')
+    .sort((a, b) => a.expectedContractRevision - b.expectedContractRevision)
+    .map(({ itemPayloads, definitionSnapshot, ...settlement }) => settlement);
+  const states = orders.filter(({ state }) => state.contractId === 'e2e_stone').map(({ state }) => state);
+  return { uuid, journals, states, score };
+}
+
+export function assertDeskLedger({ uuid, journals, states, score }, payouts) {
+  assert.equal(journals.length, payouts.length, 'Expected one journal entry per sale');
+  assert.equal(states.length, 1, 'Expected one persisted stone order');
+  const [state] = states;
+  assert.equal(state.status, 'OPEN', 'Selling four of a thousand stones closed the order');
+  assert.equal(state.revision, payouts.length);
+  const ids = journals.map(row => row.submissionId);
+  assert.equal(new Set(ids).size, payouts.length, 'Two batches share a submission ID');
+  assert.deepEqual(Object.keys(state.recentReceipts).sort(), ids.sort(), 'Order receipts differ from the journal');
+  let total = 0;
+  for (const [index, payout] of payouts.entries()) {
+    const row = journals[index];
+    const receipt = state.recentReceipts[row.submissionId];
+    assert.equal(row.status, 'CONTRACT_COMMITTED');
+    assert.equal(row.expectedContractRevision, index);
+    assert.equal(row.contractWindowStartsAt, state.windowStartsAt);
+    assert.equal(row.paymentFailureCode, undefined);
+    assert.equal(row.reviewReason, undefined);
+    assert.equal(row.playerId, uuid);
+    assert.equal(row.acceptedQuantity, 2);
+    assert.equal(row.payoutMinor, payout);
+    assert.equal(row.providerBalanceBeforeMinor, total);
+    total += payout;
+    assert.equal(row.providerBalanceAfterMinor, total);
+    assert.equal(receipt.submissionId, row.submissionId);
+    assert.equal(receipt.playerId, uuid);
+    assert.equal(receipt.quantity, 2);
+    assert.equal(receipt.payoutMinor, payout);
+  }
+  assert.equal(state.acceptedQuantity, 2 * payouts.length);
+  assert.deepEqual(state.perPlayerQuantity, { [uuid]: state.acceptedQuantity });
+  assert.equal(state.spentMinor, total);
+  assert.ok(matchesMinor(score, total), 'Provider balance disagrees with settled payouts');
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, expect, waitUntil } from '@drownek/plugwright';
-import { balance } from './redis-fixture.js';
+import { assertDeskLedger, balance, deskAccountNames, readDeskLedger } from './redis-fixture.js';
 import {
   clickContractDesk,
   contractDeskContents,
@@ -117,12 +117,25 @@ for (const kind of ['player', 'villager']) {
 }
 
 test('the real NPC desk pays exact batches once and returns unsold items when closed', async ({ player, signal }) => {
+  try {
+    await exerciseSaleAndReturn(player, signal);
+  } catch (error) {
+    // Keep the original assertion even if the diagnostic read also fails.
+    const ledger = await readDeskLedger(player).catch(cause => ({ readError: cause.message }));
+    console.error('NPC desk settlement at failure', JSON.stringify(ledger));
+    throw error;
+  }
+});
+
+async function exerciseSaleAndReturn(player, signal) {
   await player.makeOp();
   await player.giveItem('stone', 4);
   await waitUntil(() => count(player, 'stone') === 4, { signal, message: 'Setup stone was not delivered' });
   await player.deOp();
   await balance(player, 0, signal);
 
+  const namesBefore = await deskAccountNames(player);
+  assert.equal(namesBefore.player, player.bot._client.uuid, 'Missing RedisEconomy account for the joining player');
   await clickContractDesk(player, signal);
   await offerStoneBatch(player, 2, signal);
 
@@ -162,6 +175,15 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
     message: 'The NPC desk did not consume exactly the offered batch while preserving the untouched two stones',
   });
   await balance(player, 24992, signal);
+  const firstSale = await readDeskLedger(player);
+  assertDeskLedger(firstSale, [24992]);
+  const namesAfter = await deskAccountNames(player);
+  assert.equal(namesAfter.player, namesBefore.player, 'Payout changed the player name lookup');
+  if (namesAfter.vault !== namesBefore.vault) {
+    console.warn('RedisEconomy name index changed for vault during payment', {
+      newAliasForSeller: namesAfter.vault === namesBefore.player, previouslyMissing: namesBefore.vault === null,
+    });
+  }
 
   // Stage the untouched batch, then close without selling it. The real chest
   // must return those items and must not make another payment.
@@ -174,6 +196,7 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
     message: 'Closing the NPC desk did not return the unsold two stones',
   });
   await balance(player, 24992, signal);
+  assert.deepEqual(await readDeskLedger(player), firstSale, 'Closing without selling changed a settled order');
 
   await clickContractDesk(player, signal);
   await offerStoneBatch(player, 2, signal);
@@ -187,7 +210,10 @@ test('the real NPC desk pays exact batches once and returns unsold items when cl
     message: 'The reopened NPC desk did not sell the returned two-stone batch',
   });
   await balance(player, 49954, signal);
-});
+  const bothSales = await readDeskLedger(player);
+  assertDeskLedger(bothSales, [24992, 24962]);
+  assert.deepEqual(bothSales.journals[0], firstSale.journals[0], 'The second sale rewrote the first journal entry');
+}
 
 test('leaving Origin leaves the contract GUI read-only', async ({ player, signal }) => {
   const native = observeNativeDialog(player, signal);

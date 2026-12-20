@@ -130,7 +130,10 @@ export async function waitForContractDeskPayout(player, expectedQuantity, signal
   }, {
     signal,
     timeout: 10000,
-    message: () => `The desk did not show the completed payout for ${expectedQuantity} items.\n${contractDeskContents(player)}`,
+    message: `The desk did not show the completed payout for ${expectedQuantity} items.`,
+  }).catch(error => {
+    error.message += `\n${contractDeskContents(player)}`;
+    throw error;
   });
   return payoutMinor;
 }

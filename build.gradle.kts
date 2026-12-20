@@ -163,7 +163,20 @@ repositories {
     maven("https://repo.rosewooddev.io/repository/public/") {
         content { includeGroup("dev.esophose") }
     }
-    maven("https://repo.rus-crafting.ru/grocermc/")
+    maven("https://repo.rus-crafting.ru/grocermc/") {
+        // Only our releases and the legacy plugins mirrored under their original coordinates.
+        // Do not block unrelated dependencies on a timeout from the project repository.
+        content {
+            includeGroupAndSubgroups("ru.ruscrafting")
+            includeModule("bank", "Bank")
+            includeModule("betterrtp", "BetterRTP")
+            includeModule("com.github.Slimefun", "Slimefun4")
+            includeModule("com.github.Zrips", "Jobs")
+            includeModule("com.magmaguy", "BetterStructures")
+            includeModule("io.josemmo", "Yamipa")
+            includeModule("net.advancedplugins", "AdvancedEnchantments")
+        }
+    }
     maven("https://maven.maxhenkel.de/repository/public") {
         content { includeGroup("de.maxhenkel.voicechat") }
     }
