@@ -65,27 +65,50 @@ export async function balance(player, expectedMinor, signal) {
     });
 }
 
+// Reserve an unrelated name in the isolated Redis so a payout cannot silently
+// create or overwrite a second name for the seller. No currency balance is seeded.
+export async function seedDeskAccountNames(player) {
+  const unrelated = '00000000-0000-4000-8000-000000000123';
+  const endpoint = await fixtureEndpoint();
+  assert.equal(await redis(endpoint, 'HSETNX', 'e2e-rediseco:nameuuid', 'vault', unrelated), '1',
+    'The disposable name must be unused before this sale');
+  const expected = { player: player.bot._client.uuid, vault: unrelated };
+  assert.notEqual(expected.player, expected.vault);
+  assert.deepEqual(await deskAccountNames(player), expected, 'Missing seller or unrelated name before payment');
+  return expected;
+}
+
 export async function deskAccountNames(player) {
   const endpoint = await fixtureEndpoint();
   const lookup = name => redis(endpoint, 'HGET', 'e2e-rediseco:nameuuid', name);
   return { player: await lookup(player.username), vault: await lookup('vault') };
 }
 
-// Read only the disposable order. Pack the two hash results in one bulk reply
-// for the small RESP client above. The hash values are JSON written by Gson.
+// The RESP client accepts a single bulk reply. Encode only the array of
+// field / JSON string pairs in Lua, preserving the original numeric evidence.
+async function hashRecords(endpoint, key) {
+  const raw = await redis(endpoint, 'EVAL_RO', "return cjson.encode(redis.call('HGETALL', KEYS[1]))", 1, key);
+  const fields = Object.values(JSON.parse(raw)); // Redis Lua encodes the empty table as {}.
+  assert.equal(fields.length % 2, 0, 'Incomplete Redis hash entry');
+  const records = [];
+  for (let i = 0; i < fields.length; i += 2) {
+    records.push({ ...JSON.parse(fields[i + 1]), redisKey: fields[i] });
+  }
+  return records;
+}
+
 export async function readDeskLedger(player) {
   const endpoint = await fixtureEndpoint();
   const uuid = player.bot._client.uuid.toLowerCase();
-  const values = async key => JSON.parse(await redis(endpoint, 'EVAL_RO',
-    "return '[' .. table.concat(redis.call('HVALS', KEYS[1]), ',') .. ']'", 1, key));
   const [records, orders, score] = await Promise.all([
-    values('arc.contract-submissions.v1'), values('arc.contracts.v1'),
+    hashRecords(endpoint, 'arc.contract-submissions.v1'), hashRecords(endpoint, 'arc.contracts.v1'),
     redis(endpoint, 'ZSCORE', 'e2e-rediseco:balances_vault', uuid),
   ]);
   const journals = records.filter(record => record.contractId === 'e2e_stone')
     .sort((a, b) => a.expectedContractRevision - b.expectedContractRevision)
     .map(({ itemPayloads, definitionSnapshot, ...settlement }) => settlement);
-  const states = orders.filter(({ state }) => state.contractId === 'e2e_stone').map(({ state }) => state);
+  const states = orders.filter(({ state }) => state.contractId === 'e2e_stone')
+    .map(({ state, stateId, redisKey }) => ({ ...state, stateId, redisKey }));
   return { uuid, journals, states, score };
 }
 
@@ -93,6 +116,8 @@ export function assertDeskLedger({ uuid, journals, states, score }, payouts) {
   assert.equal(journals.length, payouts.length, 'Expected one journal entry per sale');
   assert.equal(states.length, 1, 'Expected one persisted stone order');
   const [state] = states;
+  assert.equal(state.stateId, `e2e_stone:${state.windowStartsAt}`);
+  assert.equal(state.redisKey, state.stateId, 'The order was saved under the wrong Redis key');
   assert.equal(state.status, 'OPEN', 'Selling four of a thousand stones closed the order');
   assert.equal(state.revision, payouts.length);
   const ids = journals.map(row => row.submissionId);
@@ -102,6 +127,7 @@ export function assertDeskLedger({ uuid, journals, states, score }, payouts) {
   for (const [index, payout] of payouts.entries()) {
     const row = journals[index];
     const receipt = state.recentReceipts[row.submissionId];
+    assert.equal(row.redisKey, row.submissionId, 'The journal was saved under the wrong Redis key');
     assert.equal(row.status, 'CONTRACT_COMMITTED');
     assert.equal(row.expectedContractRevision, index);
     assert.equal(row.contractWindowStartsAt, state.windowStartsAt);

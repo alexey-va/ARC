@@ -19,6 +19,7 @@ import ru.arc.paper.chunk.PaperChunkKey
 import ru.arc.paper.chunk.PaperChunkTicketAcquireResult
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.function.BooleanSupplier
 import java.util.function.Consumer
 import org.bukkit.block.Block
 import org.bukkit.entity.Entity
@@ -38,12 +39,34 @@ import ru.arc.hooks.citizens.ArcNpcHologramModule
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.zauction.AuctionShowcaseOpenResult
 import ru.arc.core.modules.EconomyModule
+import ru.arc.economy.paymentPlayerName
 import ru.arc.worldcontent.ItemsAdderFurnitureRuntime
 import ru.arc.worldcontent.RuntimeFurnitureHandle
 import ru.arc.worldcontent.FurnitureFamily
 import ru.arc.investigation.InvestigationCaseFile
 import ru.arc.gui.ArcMenus
 import ru.arc.gui.MenuEscapeBehavior
+
+internal object OriginEconomyProvider : ArcOriginEconomy {
+    override fun isAvailable() = EconomyModule.getEconomy() != null
+    override fun has(player: Player, amount: Double) = EconomyModule.getEconomy()?.has(player, amount) == true
+    override fun withdraw(player: Player, amount: Double) =
+        EconomyModule.getEconomy()?.withdrawPlayer(player, amount)?.transactionSuccess() == true
+    override fun depositDefaultCurrency(playerId: UUID, amount: Double, reason: String): Boolean =
+        prepareDefaultCurrencyDeposit(playerId, null, amount, reason)?.asBoolean == true
+
+    override fun prepareDefaultCurrencyDeposit(
+        playerId: UUID, lastKnownName: String?, amount: Double, reason: String,
+    ): BooleanSupplier? {
+        if (!Bukkit.getPluginManager().isPluginEnabled("RedisEconomy")) return null
+        val api = RedisEconomyAPI.getAPI() ?: return null
+        val currency = api.defaultCurrency
+        val name = api.paymentPlayerName(playerId, lastKnownName) ?: return null
+        return BooleanSupplier {
+            runCatching { currency.depositPlayer(playerId, name, amount, reason).transactionSuccess() }.getOrDefault(false)
+        }
+    }
+}
 
 /** Host-owned shared resources; Origin retains its scenes and gameplay lifecycle. */
 object OriginHostServices {
@@ -83,17 +106,7 @@ object OriginHostServices {
         register(ArcOriginPortalVisuals::class.java, OriginPortalVisualProvider(plugin).also { portalVisuals = it })
         register(ArcOriginPilloryAudience::class.java, OriginPilloryAudience())
         register(ArcOriginNpcHolograms::class.java, OriginNpcHolograms())
-        register(ArcOriginEconomy::class.java, object : ArcOriginEconomy {
-            override fun isAvailable() = EconomyModule.getEconomy() != null
-            override fun has(player: Player, amount: Double) = EconomyModule.getEconomy()?.has(player, amount) == true
-            override fun withdraw(player: Player, amount: Double) =
-                EconomyModule.getEconomy()?.withdrawPlayer(player, amount)?.transactionSuccess() == true
-            override fun depositDefaultCurrency(playerId: UUID, amount: Double, reason: String): Boolean {
-                val currency = RedisEconomyAPI.getAPI()?.defaultCurrency ?: return false
-                return runCatching { currency.depositPlayer(playerId, currency.currencyName, amount, reason).transactionSuccess() }
-                    .getOrDefault(false)
-            }
-        })
+        register(ArcOriginEconomy::class.java, OriginEconomyProvider)
         register(ArcOriginFurniture::class.java, object : ArcOriginFurniture {
             override fun isAvailable() = ItemsAdderFurnitureRuntime.available
             override fun inspect(entity: Entity) = ItemsAdderFurnitureRuntime.inspect(entity)?.toApi()

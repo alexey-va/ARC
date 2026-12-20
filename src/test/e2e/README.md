@@ -50,7 +50,9 @@ The disposable order enables bounded dynamic pricing: the first quote is
 checked against the actual balance delta and the next quote must decrease after
 the accepted supply is persisted. After the double click, the unsold return
 and the second sale, the test matches the persisted journal entries with the
-order receipts, accepted quantities, total spend and provider balance.
+order receipts, accepted quantities, total spend and provider balance. It checks
+both Redis hash keys and the immutable first receipt. The seller's name and an
+unrelated name matching the currency must keep pointing to their original UUIDs.
 On failure it reports the stored settlement stage without item payloads.
 Disabled command submission and a confirmation
 click outside Origin must preserve both real items and the RedisEconomy balance.

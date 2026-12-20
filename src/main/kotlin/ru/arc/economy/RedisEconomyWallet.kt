@@ -1,12 +1,15 @@
 package ru.arc.economy
 
+import com.google.common.cache.Cache
+import com.google.common.cache.CacheBuilder
 import dev.unnm3d.rediseconomy.api.RedisEconomyAPI
 import dev.unnm3d.rediseconomy.transaction.AccountID
-import net.milkbowl.vault.economy.EconomyResponse
+import org.bukkit.Bukkit
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -56,15 +59,33 @@ interface CurrencyWallet {
         CompletableFuture.completedFuture(CurrencyTransactionEvidence(null, false))
 }
 
+// The UUID overloads update the username index, including on other servers.
+// A reverse lookup alone can return any historic alias, including a currency name.
+internal fun RedisEconomyAPI.paymentPlayerName(playerId: UUID, lastKnownName: String?): String? {
+    Bukkit.getPlayer(playerId)?.takeIf { it.isOnline }?.let { return it.name }
+    val name = lastKnownName?.takeIf(String::isNotBlank) ?: return null
+    if (getUUIDFromUsernameCache(name) != playerId) return null
+    val owner = Bukkit.getPlayerExact(name) ?: Bukkit.getOfflinePlayerIfCached(name)
+    return name.takeIf { owner == null || owner.uniqueId == playerId }
+}
+
+private data class MountDebit(val playerId: UUID, val currency: String, val transaction: String, val amountMinor: Long)
+
 /** Exact RedisEconomy 4.5.12 adapter shared by mount purchases and physical rewards. Provider mutation calls are never retried. */
-class RedisEconomyWallet(
-    private val apiProvider: () -> RedisEconomyAPI? = RedisEconomyAPI::getAPI,
-    private val currencyName: String = "vault",
+class RedisEconomyWallet private constructor(
+    private val apiProvider: () -> RedisEconomyAPI?,
+    private val currencyName: String,
+    private val payers: Cache<MountDebit, String>,
 ) : CurrencyWallet {
+    constructor(
+        apiProvider: () -> RedisEconomyAPI? = RedisEconomyAPI::getAPI,
+        currencyName: String = "vault",
+    ) : this(apiProvider, currencyName, CacheBuilder.newBuilder().maximumSize(512).expireAfterWrite(1, TimeUnit.HOURS).build())
+
     override val available: Boolean get() = apiProvider()?.getCurrencyByName(currencyName) != null
 
     override fun walletForCurrency(currency: String): CurrencyWallet? =
-        if (currency == currencyName) this else RedisEconomyWallet(apiProvider, currency)
+        if (currency == currencyName) this else RedisEconomyWallet(apiProvider, currency, payers)
 
     override fun balanceMinor(playerId: UUID): Long? =
         runCatching { apiProvider()?.getCurrencyByName(currencyName)?.getBalance(playerId)?.toProviderMinorOrNull() }.getOrNull()
@@ -123,7 +144,8 @@ class RedisEconomyWallet(
     ): CurrencyMoneyEvidence {
         require(amountMinor > 0L) { "Mount money mutation must be positive" }
         require(REASON_PATTERN.matches(reason)) { "Invalid mount money mutation reason" }
-        val currency = apiProvider()?.getCurrencyByName(currencyName)
+        val api = apiProvider() ?: return CurrencyMoneyEvidence(false, false, null, "provider_unavailable")
+        val currency = api.getCurrencyByName(currencyName)
             ?: return CurrencyMoneyEvidence(false, false, null, "provider_unavailable")
         val before = currency.getBalance(playerId).toProviderMinorOrNull()
             ?: return CurrencyMoneyEvidence(false, false, null, "provider_balance_unavailable")
@@ -133,27 +155,36 @@ class RedisEconomyWallet(
         if (currency.transactionTax != 0.0) {
             return CurrencyMoneyEvidence(false, false, before, "provider_transaction_tax_nonzero")
         }
+        // Ownership checks may finish after logout. Only the exact matching refund
+        // can use the name observed at debit, never a reward or a different wallet.
+        val debit = MountDebit(playerId, currencyName, reason.substringAfter(':'), amountMinor)
+        val refundName = if (deposit && reason.startsWith("arc-mount-refund:")) payers.getIfPresent(debit) else null
+        val playerName = api.paymentPlayerName(playerId, refundName)
+            ?: return CurrencyMoneyEvidence(false, false, before, "player_name_unavailable")
         val amount = BigDecimal.valueOf(amountMinor, 2).toDouble()
-        val response: EconomyResponse =
-            try {
-                if (deposit) {
-                    currency.depositPlayer(playerId, currency.currencyName, amount, reason)
-                } else {
-                    currency.withdrawPlayer(playerId, currency.currencyName, amount, reason)
-                }
-            } catch (_: Throwable) {
-                return CurrencyMoneyEvidence(
-                    providerAccepted = null,
-                    providerCallAttempted = true,
-                    balanceAfterMinor = currency.getBalance(playerId).toProviderMinorOrNull(),
-                    failureCode = "provider_threw",
-                )
-            }
+        val response = try {
+            if (deposit) currency.depositPlayer(playerId, playerName, amount, reason)
+            else currency.withdrawPlayer(playerId, playerName, amount, reason)
+        } catch (_: Throwable) {
+            null
+        }
+        val after = currency.getBalance(playerId).toProviderMinorOrNull()
+        // The purchase coordinator accepts an exact balance delta even if the response was lost.
+        if (!deposit && reason.startsWith("arc-mount:") && after == before - amountMinor) {
+            payers.put(debit, playerName)
+        } else if (deposit && reason.startsWith("arc-mount-refund:")) {
+            payers.invalidate(debit)
+        }
+        val accepted = response?.transactionSuccess()
         return CurrencyMoneyEvidence(
-            providerAccepted = response.transactionSuccess(),
+            providerAccepted = accepted,
             providerCallAttempted = true,
-            balanceAfterMinor = currency.getBalance(playerId).toProviderMinorOrNull(),
-            failureCode = if (response.transactionSuccess()) null else "provider_rejected",
+            balanceAfterMinor = after,
+            failureCode = when (accepted) {
+                true -> null
+                false -> "provider_rejected"
+                null -> "provider_threw"
+            },
         )
     }
 

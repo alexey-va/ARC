@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.660"
+version = "1.4.661"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -233,7 +233,7 @@ dependencies {
     implementation(project(":arc-staff-spells-api"))
     implementation(project(":arc-dungeons-api"))
     implementation("ru.ruscrafting.arc:arc-mounts-api:0.1.1")
-    implementation("ru.ruscrafting.arc:arc-origin-api:0.1.3")
+    implementation("ru.ruscrafting.arc:arc-origin-api:0.1.4")
     implementation("ru.ruscrafting.arc:arc-contracts-api:0.1.1")
 
     // snakeyaml-engine comes transitively from arc-core
@@ -762,8 +762,8 @@ val prepareE2eLuckPerms = pinnedE2eDownload(
 val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
-    "ArcOrigin" to "0.1.125",
-    "ArcContracts" to "0.1.40",
+    "ArcOrigin" to "0.1.126",
+    "ArcContracts" to "0.1.42",
     "ArcContractsContractTestFixture" to "0.1.4",
     "ArcContractsContractCrashFixture" to "0.1.4",
 )

@@ -27,7 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@2c31fde13cefe2392953f7af7ea7bca666bb2e87
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
       - name: Test and package Aurora only
         run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel :arc-aurora:test :arc-aurora:shadowJar :arc-aurora-api:build

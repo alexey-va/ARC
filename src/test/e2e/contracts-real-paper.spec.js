@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, expect, waitUntil } from '@drownek/plugwright';
-import { assertDeskLedger, balance, deskAccountNames, readDeskLedger } from './redis-fixture.js';
+import { assertDeskLedger, balance, deskAccountNames, readDeskLedger, seedDeskAccountNames } from './redis-fixture.js';
 import {
   clickContractDesk,
   contractDeskContents,
@@ -134,8 +134,7 @@ async function exerciseSaleAndReturn(player, signal) {
   await player.deOp();
   await balance(player, 0, signal);
 
-  const namesBefore = await deskAccountNames(player);
-  assert.equal(namesBefore.player, player.bot._client.uuid, 'Missing RedisEconomy account for the joining player');
+  const namesBefore = await seedDeskAccountNames(player);
   await clickContractDesk(player, signal);
   await offerStoneBatch(player, 2, signal);
 
@@ -177,13 +176,7 @@ async function exerciseSaleAndReturn(player, signal) {
   await balance(player, 24992, signal);
   const firstSale = await readDeskLedger(player);
   assertDeskLedger(firstSale, [24992]);
-  const namesAfter = await deskAccountNames(player);
-  assert.equal(namesAfter.player, namesBefore.player, 'Payout changed the player name lookup');
-  if (namesAfter.vault !== namesBefore.vault) {
-    console.warn('RedisEconomy name index changed for vault during payment', {
-      newAliasForSeller: namesAfter.vault === namesBefore.player, previouslyMissing: namesBefore.vault === null,
-    });
-  }
+  assert.deepEqual(await deskAccountNames(player), namesBefore, 'The first payout changed the account index');
 
   // Stage the untouched batch, then close without selling it. The real chest
   // must return those items and must not make another payment.
@@ -196,6 +189,7 @@ async function exerciseSaleAndReturn(player, signal) {
     message: 'Closing the NPC desk did not return the unsold two stones',
   });
   await balance(player, 24992, signal);
+  assert.deepEqual(await deskAccountNames(player), namesBefore, 'Returning the batch changed the account index');
   assert.deepEqual(await readDeskLedger(player), firstSale, 'Closing without selling changed a settled order');
 
   await clickContractDesk(player, signal);
@@ -212,6 +206,10 @@ async function exerciseSaleAndReturn(player, signal) {
   await balance(player, 49954, signal);
   const bothSales = await readDeskLedger(player);
   assertDeskLedger(bothSales, [24992, 24962]);
+  assert.deepEqual(await deskAccountNames(player), namesBefore, 'The second payout changed the account index');
+  const firstId = firstSale.journals[0].submissionId;
+  assert.deepEqual(bothSales.states[0].recentReceipts[firstId], firstSale.states[0].recentReceipts[firstId],
+    'The second sale rewrote the first receipt');
   assert.deepEqual(bothSales.journals[0], firstSale.journals[0], 'The second sale rewrote the first journal entry');
 }
 
