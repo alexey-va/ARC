@@ -1,0 +1,4 @@
+enabled: true
+ownership-migration-complete: true
+purchases-enabled: false
+allowed-worlds: [rc_origin_spawn]

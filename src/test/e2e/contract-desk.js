@@ -21,7 +21,7 @@ export function contractDeskContents(player) {
   return `title=${JSON.stringify(gui.title)}\n${items.length ? items.join('\n') : '(no inventory items received)'}`;
 }
 
-export async function clickContractDesk(player, signal) {
+export async function visibleContractDesk(player, signal) {
   let desk;
   await waitUntil(() => {
     desk = Object.values(player.bot.entities).find(entity =>
@@ -32,7 +32,11 @@ export async function clickContractDesk(player, signal) {
     timeout: 15000,
     message: 'Contract test desk NPC did not reach the client',
   });
-  assert.ok(desk, 'Contract test desk NPC was not observed by the client');
+  return desk;
+}
+
+export async function clickContractDesk(player, signal) {
+  const desk = await visibleContractDesk(player, signal);
   await waitUntil(() => player.bot.entity?.onGround === true, {
     signal,
     timeout: 5000,

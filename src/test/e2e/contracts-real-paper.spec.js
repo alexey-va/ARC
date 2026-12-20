@@ -8,6 +8,7 @@ import {
   CONTRACT_DESK_SELL_SLOT,
   offerStoneBatch,
   playerInventoryItems,
+  visibleContractDesk,
   waitForContractDeskPayout,
 } from './contract-desk.js';
 import { observeNativeDialog, plain } from './native-dialog.js';
@@ -40,6 +41,40 @@ test('direct contract submission is unavailable; the board opens the real contra
     await player.deOp();
   } finally { native.close(); }
 });
+
+test('a matching item highlights the buyer only for its holder until they switch slots',
+  async ({ player, createPlayer, server, signal }) => {
+    const other = await createPlayer();
+    const [buyer, sameBuyer] = await Promise.all([player, other].map(p => visibleContractDesk(p, signal)));
+    assert.equal(buyer.id, sameBuyer.id);
+    // Inspect the entity flags decoded by each client, including the negative case.
+    const glowing = entity => (entity.metadata[0] & 0x40) !== 0;
+    for (const [holder, observer, own, bystander] of [
+      [player, other, buyer, sameBuyer], [other, player, sameBuyer, buyer],
+    ]) {
+      holder.bot.setQuickBarSlot(0);
+      assert.ok(!glowing(own) && !glowing(bystander));
+      // A transient leak could disappear before the next snapshot.
+      let leaked = false;
+      const observe = entity => { if (entity.id === bystander.id && glowing(entity)) leaked = true; };
+      observer.bot.on('entityUpdate', observe);
+      try {
+        server.execute(`minecraft:item replace entity ${holder.username} hotbar.0 with minecraft:stone 1`);
+        await waitUntil(() => holder.bot.heldItem?.name === 'stone' && glowing(own), {
+          signal, timeout: 8000, message: 'A matching stone in the main hand did not highlight the buyer',
+        });
+        holder.bot.setQuickBarSlot(1);
+        await waitUntil(() => !holder.bot.heldItem && !glowing(own), {
+          signal, timeout: 8000, message: 'The buyer stayed highlighted after selecting an empty slot',
+        });
+      } finally {
+        observer.bot.off('entityUpdate', observe);
+      }
+      assert.equal(leaked, false, 'The private buyer outline reached the other client');
+      assert.equal(count(holder, 'stone'), 1, 'A hint must not consume the held item');
+    }
+  },
+);
 
 test('the real NPC desk pays exact batches once and returns unsold items when closed', async ({ player, signal }) => {
   await player.makeOp();

@@ -736,25 +736,46 @@ val prepareE2ePacketEvents = pinnedE2eDownload(
     "https://github.com/retrooper/packetevents/releases/download/v2.15.1/packetevents-spigot-2.15.1.jar",
     "7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53",
 )
+val e2eLuckPermsJar = contractE2eFiles.map { it.file("LuckPerms-Bukkit-5.5.95.jar") }
+val prepareE2eLuckPerms = pinnedE2eDownload(
+    "prepareE2eLuckPerms", e2eLuckPermsJar.get().asFile,
+    "https://cdn.modrinth.com/data/Vebnzrzj/versions/kDV5uNjT/LuckPerms-Bukkit-5.5.95.jar",
+    "f559bad1effa0eaa00f44191d13512dcce962f271186043ed7ee1c10f39f36cf",
+)
 
 // These immutable artifacts were built and tested in their owning repositories.
 val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
-    "ArcOrigin" to "0.1.123",
-    "ArcContracts" to "0.1.34",
+    "ArcOrigin" to "0.1.124",
+    "ArcContracts" to "0.1.36",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",
 )
-val extractedArtifacts = extractedArtifactVersions.mapValues { (name, version) ->
-    configurations.detachedConfiguration(dependencies.create("ru.ruscrafting:$name:$version")).apply { isTransitive = false }
+// CI resolves immutable Maven inputs once per workflow. Every Paper profile
+// uses that same set, including when a failed profile is rerun in isolation.
+val paperInputs = providers.gradleProperty("paperE2eInputs").orNull?.let(::file)
+fun paperArtifact(group: String, name: String, version: String): Provider<File> {
+    val jar = "$name-$version.jar"
+    val local = paperInputs?.resolve(jar)
+    if (local != null) return providers.provider {
+        check(local.isFile) { "Missing Paper input: $local" }
+        local
+    }
+    val dependency = configurations.detachedConfiguration(dependencies.create("$group:$name:$version"))
+    dependency.isTransitive = false
+    return providers.provider { dependency.singleFile.also { check(it.name == jar) { "Expected $jar, found $it" } } }
 }
+val extractedArtifacts = extractedArtifactVersions.map { (name, version) -> paperArtifact("ru.ruscrafting", name, version) }
+val e2eRedisEconomy = paperArtifact("ru.ruscrafting.thirdparty", "rediseconomy", "4.5.12")
 fun extractedJar(name: String) = layout.buildDirectory.file("extracted-plugins/$name-${extractedArtifactVersions.getValue(name)}.jar")
 val prepareExtractedPluginArtifacts = tasks.register<Sync>("prepareExtractedPluginArtifacts") {
-    extractedArtifacts.forEach { (name, artifact) ->
-        from({ artifact.singleFile }) { rename { "$name-${extractedArtifactVersions.getValue(name)}.jar" } }
-    }
+    from(extractedArtifacts)
     into(layout.buildDirectory.dir("extracted-plugins"))
+}
+tasks.register<Sync>("preparePaperE2eInputs") {
+    from(extractedArtifacts, e2eRedisEconomy)
+    into(layout.buildDirectory.dir("paper-inputs"))
 }
 
 tasks.named<Test>("test") {
@@ -793,7 +814,7 @@ plugwright {
         url("https://github.com/A5H73Y/Parkour/releases/download/Parkour-7.2.8-RELEASE.136/Parkour-7.2.8-RELEASE.jar")
     }
     runDir.set(layout.buildDirectory.dir("plugwright"))
-    testsDir.set(layout.projectDirectory.dir("src/test/e2e"))
+    testsDir.set(layout.buildDirectory.dir("paper-client/e2e"))
     downloadNode.set(true)
     nodeVersion.set("22.14.0")
     acceptEula.set(true)
@@ -837,6 +858,9 @@ plugwright {
             file("plugins/ARCContractTestFixture.jar", extractedJar("ArcContractsContractTestFixture").get().asFile)
             if (contractCrashE2e) {
                 file("plugins/ARCContractCrashFixture.jar", extractedJar("ArcContractsContractCrashFixture").get().asFile)
+            } else {
+                file("plugins/${e2eLuckPermsJar.get().asFile.name}", e2eLuckPermsJar.get().asFile)
+                file("plugins/ARC/modules/mounts.yml", projectDir.resolve("src/test/e2e/fixtures/mounts.yml"))
             }
         }
     }
@@ -847,12 +871,6 @@ plugwright {
 val e2eRedis = gradle.sharedServices.registerIfAbsent("plugwrightRedis", E2eRedisService::class) {
     parameters.image.set("redis:7.4-alpine")
 }
-val e2eRedisEconomy = configurations.detachedConfiguration(
-    dependencies.create("ru.ruscrafting.thirdparty:rediseconomy:4.5.12"),
-).apply {
-    isTransitive = false
-}
-
 fun redisFixtureCommand(host: String, port: Int, vararg arguments: String): String {
     Socket(host, port).use { socket ->
         socket.soTimeout = 5_000
@@ -974,7 +992,7 @@ val prepareContractE2e = tasks.register("prepareContractE2e") {
         generatedDir.resolve("redis-test.json").writeText(
             "{\"host\":\"${endpoint.host}\",\"port\":${endpoint.port}}\n",
         )
-        val jar = e2eRedisEconomy.resolve().single { it.name == "rediseconomy-4.5.12.jar" }
+        val jar = e2eRedisEconomy.get()
         check(MessageDigest.getInstance("SHA-256").digest(jar.readBytes())
             .joinToString("") { "%02x".format(it) } ==
             "7ccd1c5fbc43ab1a3345f4c9705b71aa39fbbbd457647c1808629bc86884e51f") {
@@ -1017,6 +1035,7 @@ tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
                 }
             }
         } else {
+            dependsOn(prepareE2eLuckPerms)
             testFiles.set(standardE2eTestFiles)
         }
     }

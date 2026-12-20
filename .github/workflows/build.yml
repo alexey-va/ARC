@@ -49,7 +49,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@a2a716eab6ad3917fd3692efd7c6688f8a3e2d22
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Check resource pack publishing transformations
         run: |
@@ -132,7 +132,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@a2a716eab6ad3917fd3692efd7c6688f8a3e2d22
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: docker info
       - run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel :integrationTest :arc-dungeons:integrationTest
@@ -149,13 +149,37 @@ jobs:
             arc-dungeons/build/reports/tests/integrationTest/**
           if-no-files-found: ignore
 
+  paper-inputs:
+    name: Resolve shared Paper plugin JARs
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - run: |
+          ./gradlew :preparePaperE2eInputs
+          cd build/paper-inputs
+          sha256sum ./*.jar > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: paper-inputs-${{ github.sha }}
+          path: build/paper-inputs/
+          compression-level: 0
+          if-no-files-found: error
+          # A failed profile can be rerun independently of the successful producer.
+          retention-days: 30
+
   e2e:
+    needs: paper-inputs
     name: Paper ${{ matrix.minecraft }} / ${{ matrix.profile.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      # Limit simultaneous cold downloads from the shared plugin repository.
       max-parallel: 4
       matrix:
         minecraft: ['26.3']
@@ -177,25 +201,24 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - uses: alexey-va/arc-core/.github/actions/paper-e2e@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
+      - uses: alexey-va/arc-core/.github/actions/paper-e2e@a2a716eab6ad3917fd3692efd7c6688f8a3e2d22
         with:
           client-only: 'true'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: paper-inputs-${{ github.sha }}
+          path: build/paper-inputs
       - name: Test ARC on real Paper
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build
+          (cd build/paper-inputs && sha256sum --strict -c SHA256SUMS)
+          export ORG_GRADLE_PROJECT_paperE2eInputs="$PWD/build/paper-inputs"
           grep -Fxq 'server-ip=127.0.0.1' src/test/e2e/fixtures/server.properties
-          ./gradlew --no-daemon plugwrightTest -Pe2eMinecraftVersion=${{ matrix.minecraft }} ${{ matrix.profile.flag }} 2>&1 | tee build/plugwright-e2e.log
+          bash "$PAPER_E2E_RUN" build/plugwright --shared-client --profile plugwrightTest -Pe2eMinecraftVersion=${{ matrix.minecraft }} ${{ matrix.profile.flag }}
           if [[ '${{ matrix.profile.id }}' == 'contracts' ]]; then
-            node --test src/test/e2e/redis-fixture.test.js
+            node --test build/paper-client/e2e/redis-fixture.test.js
           fi
-          git diff --exit-code -- src/test/e2e/package-lock.json
-      - name: Verify real Paper 26.3 and the completed Plugwright profile
-        if: always()
-        uses: alexey-va/arc-core/.github/actions/paper-e2e@1a70bc5109925f4ddbdd1d30354dcd814dfdd312
-        with:
-          check-log: build/plugwright/logs/latest.log
       - name: Record E2E artifact hashes
         if: always()
         run: |

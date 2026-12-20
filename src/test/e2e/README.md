@@ -1,6 +1,14 @@
 # Real Paper command tests
 
 Use Java 25 with the adjacent arc-core checkout pinned by the CI workflow.
+Set up the profile command in Bash at the repository root. The default profile
+and the crash profile use disposable containers in CI.
+
+```bash
+runner=(bash ../arc-core/.github/actions/paper-e2e/run.sh build/plugwright
+        --shared-client --profile plugwrightTest -Pe2eMinecraftVersion=26.3)
+```
+
 Gradle downloads Paper 26.3 build 277,
 Node 22.14.0 and Plugwright 2.0.4. The disposable server binds only to
 127.0.0.1:25565; do not run another Paper test suite on that port concurrently.
@@ -28,11 +36,11 @@ prepares the pinned Minecraft data files using the shared Paper action.
 These tests exercise blocked commands, namespaced aliases, OP bypass and the
 Brigadier command tree actually sent to a Minecraft client, plus a real
 Parkour 7.2.8 course created in the synthetic flat world. The Parkour test
-verifies ARC HUD packets across join, checkpoint, death recovery and finish,
-plus the Origin
-contract GUI against real RedisEconomy storage. Existing JVM tests retain
-their separate coverage. Network/AI modules may log unavailable optional
-dependencies; the suite does not assert that every optional module is ready.
+verifies ARC HUD packets across join, checkpoint, death recovery and finish.
+Two non-OP clients track the same Citizens buyer. The glowing flag must reach
+only the client holding a matching item and clear on an empty slot. The item
+stays in inventory. The contract profile checks the Origin GUI against real
+RedisEconomy storage. Network and AI modules may log missing optional providers.
 The disposable order enables bounded dynamic pricing: the first quote is
 checked against the actual balance delta and the next quote must decrease after
 the accepted supply is persisted. Disabled command submission and a confirmation
@@ -44,8 +52,17 @@ policy during Paper's async pass removed commands before the fresh permission
 check could restore them. Filtering must use the synchronous pass, as allowed
 by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.html).
 
-The GitHub Actions `build` workflow runs seven Paper 26.3 profiles. Each
-verifies the server build and checks that every selected spec actually ran.
+The GitHub Actions `build` workflow resolves the same set of Maven plugin JARs
+once for seven Paper 26.3 profiles. Each profile verifies the transferred files,
+the server build and that every selected spec actually ran. A missing JAR fails
+the run. With no `paperE2eInputs` property, Gradle resolves Maven dependencies directly.
+
+The default profile (`"${runner[@]}"`) also loads LuckPerms and ArcMounts.
+It grants an ordinary rider a single pig, selects it as a favorite and issues
+a whistle. The rider gets a hint on the first Shift. A second client observes
+the passenger and the removal after double Shift. On reconnect the rider
+uses the same whistle to summon a fresh mount. The fixture disables purchases.
+
 The dialog and entity cleanup tests share a Redis-free full host. Use
 `-PstandaloneE2e=true` on a fresh fixture for ArcAurora preference persistence
 and ArcDrawers item delivery. This profile starts ARC in isolated mode, so
@@ -54,7 +71,7 @@ Rendering still requires a graphical client.
 Do not run the container-backed contract fixture on the owner’s local workstation.
 
 For the isolated Parkour acceptance run, use
-`TEST_TIMEOUT=60000 ./gradlew --no-daemon plugwrightTest -PparkourE2e=true`.
+`TEST_TIMEOUT=60000 "${runner[@]}" -PparkourE2e=true`.
 This profile keeps Redis disabled and runs only `parkour-real-paper.spec.js`.
 Course creation already records checkpoint 0. The test adds only two points
 ahead, waits for each plate to release after creation, and physically walks onto
@@ -64,7 +81,7 @@ retained with the CI artifacts.
 
 ## Container preview acceptance
 
-Run `TEST_TIMEOUT=60000 ./gradlew --no-daemon plugwrightTest -PcontainerPreviewE2e=true -Pe2eMinecraftVersion=26.3`.
+Run `TEST_TIMEOUT=60000 "${runner[@]}" -PcontainerPreviewE2e=true`.
 This isolated profile disables Redis and runs only `container-preview.spec.js`.
 Two non-OP Mineflayer clients compare real furnace, blast-furnace and smoker slots
 with ARC's private item-display and count packets. Another client's ordinary
@@ -77,9 +94,8 @@ not establish native-client visual acceptance.
 
 ## Entity cleanup acceptance
 
-CI also runs `entity-cleanup.spec.js` on Paper 26.3 using
-`./gradlew plugwrightTest -PcleanupE2e=true -Pe2eMinecraftVersion=26.3` and stages
-`fixtures/entity-cleanup.yml`. The fixture enables only the configured mob
+To run only `entity-cleanup.spec.js` on Paper 26.3, use
+`"${runner[@]}" -PcleanupE2e=true`. Gradle stages `fixtures/entity-cleanup.yml`. The fixture enables only the configured mob
 equipment rule with a 40-tick remaining lifetime for vanilla zombie/skeleton drops in
 the disposable `rc_origin_spawn` world.
 The scenario asserts native item age through server-side scoreboard predicates,
@@ -96,15 +112,16 @@ roots and the invest subcommand are absent from an operator's command tree.
 ## Resource-contract process crashes
 
 The dedicated CI profile runs on Paper 26.3 with
-`ARC_CONTRACT_CRASH_FIXTURE=1 ./gradlew plugwrightTest -PcontractCrashE2e=true -Pe2eMinecraftVersion=26.3`
+`ARC_CONTRACT_CRASH_FIXTURE=1 "${runner[@]}" -PcontractCrashE2e=true`
 and `TEST_TIMEOUT=900000`. Do not run this container/server profile on the local
 workstation. `contractCrashFixtureJar` is a separate test artifact and is never
 included in the production shadow JAR.
 
 The fixture decorates the existing coordinator ports, preserving the real
 Redis repositories, native inventory persistence and RedisEconomy adapter. It
-halts the JVM after native removal, durable escrow, durable payment rejection,
-provider success, durable PAID and durable contract state. The test starts a
+halts the JVM after recording the intent to remove items, saving the changed
+inventory, persisting escrow, recording payment rejection, provider success,
+durable PAID and durable contract state. The test starts a
 replacement Paper process against the same directory and still-live disposable
 Redis, reconnects the same offline UUID, and checks inventory, provider balance,
 journal status, held quota and spent budget. A final restart must be idempotent.
