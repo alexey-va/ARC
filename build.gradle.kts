@@ -145,6 +145,11 @@ repositories {
     providers.gradleProperty("originApiRepository").orNull?.let { staging ->
         maven(staging) { content { includeModule("ru.ruscrafting.arc", "arc-origin-api") } }
     }
+    // Resolve the Loki appender and its parent POM without probing plugin repositories.
+    exclusiveContent {
+        forRepository { mavenCentral { name = "TjahziCentral" } }
+        filter { includeGroup("pl.tkowalcz.tjahzi") }
+    }
     exclusiveContent {
         forRepository { maven("https://repo.codemc.io/repository/maven-public/") { name = "CodeMCNbt" } }
         filter { includeGroup("de.tr7zw") }
