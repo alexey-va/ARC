@@ -20,8 +20,12 @@ import java.util.concurrent.TimeUnit
 
 buildscript {
     val arcCoreVersion: String by project
+    // Gradle resolves this classpath even for profiles that never start Redis.
+    val shared = providers.gradleProperty("paperE2eInputs").orNull
     repositories {
-        maven("https://repo.rus-crafting.ru/grocermc/")
+        maven(shared?.let { file(it).resolve("maven").toURI() } ?: uri("https://repo.rus-crafting.ru/grocermc/")) {
+            content { includeModule("ru.ruscrafting.arc", "arc-core-integration-testing") }
+        }
         mavenCentral()
     }
     dependencies {
@@ -807,6 +811,13 @@ tasks.register<Sync>("preparePaperE2eInputs") {
     dependsOn(":arc-dungeons:shadowJar")
     from(extractedArtifacts, e2eRedisEconomy, tasks.shadowJar, arcDungeonsE2eFixtureJar)
     from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
+    // Preserve the published variants and transitive dependencies for the buildscript.
+    for (extension in listOf("pom", "module", "jar")) {
+        val dependency = dependencies.create("ru.ruscrafting.arc:arc-core-integration-testing:$arcCoreVersion@$extension")
+        from(configurations.detachedConfiguration(dependency)) {
+            into("maven/ru/ruscrafting/arc/arc-core-integration-testing/$arcCoreVersion")
+        }
+    }
     duplicatesStrategy = DuplicatesStrategy.FAIL
     into(layout.buildDirectory.dir("paper-inputs"))
 }

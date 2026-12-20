@@ -55,8 +55,11 @@ by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystok
 The GitHub Actions `build` workflow builds ARC and its companion plugins and
 resolves the external plugin JARs once for all seven Paper 26.3 profiles. Each
 profile checks the SHA-256 manifest, the installed ARC and ArcCore JARs, the
-server build and the selected specs. A missing JAR fails the run. Without
-`paperE2eInputs`, Plugwright builds the plugins locally as usual.
+server build and the selected specs. The shared input also includes the
+published JAR, POM and Gradle metadata of `arc-core-integration-testing`.
+Gradle resolves it during configuration, even for profiles without Redis.
+With `paperE2eInputs` set, the buildscript reads that module from the shared
+directory. Local runs without this property use the configured Maven repository.
 
 The default profile (`"${runner[@]}"`) also loads LuckPerms and ArcMounts.
 It grants an ordinary rider a single pig, selects it as a favorite and issues
@@ -64,8 +67,12 @@ a whistle. The rider gets a hint on the first Shift. A second client observes
 the passenger and the removal after double Shift. On reconnect the rider
 uses the same whistle to summon a fresh mount. The fixture disables purchases.
 
-The dialog and entity cleanup tests share a Redis-free full host. Use
-`-PstandaloneE2e=true` on a fresh fixture for ArcAurora preference persistence
+The dialog and entity cleanup tests share a Redis-free full host.
+Run `"${runner[@]}" -PcleanupE2e=true -PdialogE2e=true` to check the native
+gallery, including each shortcut, text and tooltip fallback, a submitted form
+and the return to its defaults. The form uses the actual custom-click packet.
+
+Use `-PstandaloneE2e=true` on a fresh fixture for ArcAurora preference persistence
 and ArcDrawers item delivery. This profile starts ARC in isolated mode, so
 ordinary players can issue commands without a network glyph catalog.
 Rendering still requires a graphical client.

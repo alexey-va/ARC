@@ -163,7 +163,8 @@ jobs:
       - run: |
           ./gradlew --no-parallel --build-cache :preparePaperE2eInputs
           cd build/paper-inputs
-          sha256sum ./*.jar > SHA256SUMS
+          shopt -s globstar
+          sha256sum ./*.jar maven/**/*.{jar,pom,module} > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: paper-inputs-${{ github.sha }}

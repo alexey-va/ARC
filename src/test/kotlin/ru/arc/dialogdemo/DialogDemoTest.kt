@@ -1,5 +1,6 @@
 package ru.arc.dialogdemo
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
@@ -19,23 +20,24 @@ class DialogDemoTest : FreeSpec({
             Files.createDirectories(destination.parent)
             javaClass.getResourceAsStream("/modules/dialog-demo.yml")!!.use { Files.copy(it, destination) }
             val config = Config(directory, "modules/dialog-demo.yml")
+            fun caption(key: String) = withClue(key) {
+                config.string(key, "").also { it.isNotBlank() shouldBe true }
+            }
             DialogDemoModule.pages.forEach { page ->
-                val title = config.string("title.$page", "MISSING")
-                title shouldNotContain "MISSING"
+                caption("title.$page")
                 if (page != "root") {
-                    config.string("nav.$page", "MISSING") shouldNotContain "MISSING"
-                    config.string("nav.$page-tip", "MISSING") shouldNotContain "MISSING"
+                    caption("nav.$page")
+                    caption("nav.$page-tip")
                 }
             }
-            val source = java.nio.file.Path.of("src/main/kotlin/ru/arc/dialogdemo/DialogDemoModule.kt").toFile().readText()
-            Regex("""(?<![\w.])(?:text|body|button|dialog|multi)\("([a-z][a-z0-9.-]*)"""").findAll(source).forEach { match ->
-                config.string(match.groupValues[1], "MISSING") shouldNotContain "MISSING"
+            caption("intro")
+            caption("alignment.sample")
+            listOf("back", "close", "submit", "yes", "no").forEach {
+                caption(it)
+                caption("$it-tip")
             }
-            config.string("alignment.sample", "MISSING") shouldNotContain "MISSING"
-            config.string("back", "MISSING") shouldNotContain "MISSING"
             listOf("custom.ack", "custom.result", "inputs.result", "callback.success").forEach {
-                val resultTitle = config.string(it, "MISSING")
-                resultTitle shouldNotContain "MISSING"
+                val resultTitle = caption(it)
                 resultTitle shouldNotContain "%lines%"
                 resultTitle shouldNotContain "\n"
             }

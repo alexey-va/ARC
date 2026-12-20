@@ -46,6 +46,7 @@ function nbtCompound(fields) {
 
 function inputNbt(inputs) {
   return Object.entries(inputs ?? {}).map(([name, value]) => {
+    if (typeof value === 'boolean') return [name, 1, Buffer.from([Number(value)])];
     if (typeof value === 'number') {
       const encoded = Buffer.alloc(4);
       encoded.writeFloatBE(value);
@@ -79,6 +80,8 @@ export function observeNativeDialog(player, signal) {
   let client;
   const observe = packet => {
     dialog = unwrap(packet.dialog?.data ?? packet.dialog ?? packet);
+    // Paper can encode a single body without the surrounding list.
+    if (dialog?.body && !Array.isArray(dialog.body)) dialog.body = [dialog.body];
   };
   const reattach = () => {
     const next = player.bot._client;
