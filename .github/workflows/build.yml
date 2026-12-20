@@ -32,6 +32,7 @@ concurrency:
 jobs:
   unit:
     name: standalone unit and package
+    needs: paper-inputs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -58,7 +59,17 @@ jobs:
           export PATH="$PWD/.tmp/resourcepack-python/bin:$PATH"
           echo "$PWD/.tmp/resourcepack-python/bin" >> "$GITHUB_PATH"
           .tmp/resourcepack-python/bin/python -m unittest discover -s src/test/python -v
-      - run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel --build-cache :arc-onboarding-api:test :test :arc-dungeons:test :shadowJar :arc-dungeons:shadowJar :prepareExtractedPluginArtifacts
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: paper-inputs-${{ github.sha }}
+          path: build/paper-inputs
+      - name: Test and package against the same companions as the Paper server
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd build/paper-inputs && sha256sum --strict -c SHA256SUMS)
+          export ORG_GRADLE_PROJECT_paperE2eInputs="$PWD/build/paper-inputs"
+          ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel --build-cache :arc-onboarding-api:test :test :arc-dungeons:test :shadowJar :arc-dungeons:shadowJar :prepareExtractedPluginArtifacts
       - name: Verify ArcDungeons core consumer contract
         run: python3 .tmp/arc-core-verifier/scripts/verify_consumer_architecture.py arc-dungeons
       - name: Verify ARC and ArcDungeons artifact split
@@ -72,6 +83,9 @@ jobs:
           test "${#arc_jars[@]}" -eq 1 || { echo "Expected exactly one ARC production JAR, got ${#arc_jars[@]}"; exit 1; }
           test "${#arc_core_jars[@]}" -eq 1 || { echo "Expected exactly one ArcCore production JAR, got ${#arc_core_jars[@]}"; exit 1; }
           test "${#dungeons_jars[@]}" -eq 1 || { echo "Expected exactly one ArcDungeons production JAR, got ${#dungeons_jars[@]}"; exit 1; }
+          for jar in "${arc_jars[0]}" "${dungeons_jars[0]}" build/extracted-plugins/*.jar; do
+            cmp "build/paper-inputs/${jar##*/}" "$jar"
+          done
           python3 - "${arc_jars[0]}" "${dungeons_jars[0]}" <<'PY'
           import sys
           from pathlib import Path

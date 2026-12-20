@@ -53,9 +53,10 @@ check could restore them. Filtering must use the synchronous pass, as allowed
 by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.html).
 
 The GitHub Actions `build` workflow builds ARC and its companion plugins and
-resolves the external plugin JARs once for all seven Paper 26.3 profiles. Each
-profile checks the SHA-256 manifest, the installed ARC and ArcCore JARs, the
-server build and the selected specs. The shared input also includes the
+resolves the external plugin JARs once for the unit suite and all seven Paper
+26.3 profiles. The unit job also compares its packaged host, ArcDungeons and
+companion JARs with the verified Paper inputs. Each profile checks the SHA-256
+manifest, the installed ARC and ArcCore JARs, the server build and the selected specs. The shared input also includes the
 published JAR, POM and Gradle metadata of `arc-core-integration-testing`.
 Gradle resolves it during configuration, even for profiles without Redis.
 With `paperE2eInputs` set, the buildscript reads that module from the shared
@@ -73,7 +74,11 @@ gallery, including each shortcut, text and tooltip fallback, a submitted form
 and the return to its defaults. The form uses the actual custom-click packet.
 
 Use `-PstandaloneE2e=true` on a fresh fixture for ArcAurora preference persistence
-and ArcDrawers item delivery. This profile starts ARC in isolated mode, so
+and ArcDrawers item delivery. Two players place a controller in Survival and
+attach a drawer in Creative. They share its inventory, deposit nine diamonds,
+split a stack by right-clicking, put one back and empty the drawer. Both
+players reconnect to verify the split. The Survival player reopens the empty controller.
+This profile starts ARC in isolated mode, so
 ordinary players can issue commands without a network glyph catalog.
 Rendering still requires a graphical client.
 Do not run the container-backed contract fixture on the owner’s local workstation.
