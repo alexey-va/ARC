@@ -50,7 +50,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@2c31fde13cefe2392953f7af7ea7bca666bb2e87
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@5b2a715242fe3b655801c15826200b0ab3a1b222
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Test resource pack publishing, scene models and artifact checks
         run: |
@@ -147,7 +147,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: alexey-va/arc-core/.github/actions/paper-tests@2c31fde13cefe2392953f7af7ea7bca666bb2e87
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@5b2a715242fe3b655801c15826200b0ab3a1b222
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: docker info
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
