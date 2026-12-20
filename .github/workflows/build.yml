@@ -163,8 +163,8 @@ jobs:
           - { name: commands and contracts, id: contracts, flag: '' }
           - { name: Parkour, id: parkour, flag: '-PparkourE2e=true' }
           - { name: container preview, id: containers, flag: '-PcontainerPreviewE2e=true' }
-          - { name: entity cleanup, id: cleanup, flag: '-PcleanupE2e=true' }
-          - { name: dialogs and standalone plugins, id: dialogs, flag: '-PdialogE2e=true' }
+          - { name: entity cleanup and dialogs, id: cleanup, flag: '-PcleanupE2e=true -PdialogE2e=true' }
+          - { name: ArcAurora and ArcDrawers, id: standalone, flag: '-PstandaloneE2e=true' }
           - { name: ArcDungeons, id: dungeons, flag: '-PdungeonsE2e=true' }
           - { name: contract crash, id: crash, flag: '-PcontractCrashE2e=true' }
     env:
@@ -200,7 +200,7 @@ jobs:
         if: always()
         run: |
           jars=()
-          for jar in build/libs/ARC-*.jar build/extracted-plugins/ArcCore-*.jar arc-dungeons/build/libs/ArcDungeons-*.jar build/extracted-plugins/ArcMounts-*.jar build/extracted-plugins/ArcOrigin-*.jar build/extracted-plugins/ArcContracts-*.jar build/plugwright-dialog-plugins/*.jar; do
+          for jar in build/libs/ARC-*.jar build/extracted-plugins/ArcCore-*.jar arc-dungeons/build/libs/ArcDungeons-*.jar build/extracted-plugins/ArcMounts-*.jar build/extracted-plugins/ArcOrigin-*.jar build/extracted-plugins/ArcContracts-*.jar build/plugwright-standalone-plugins/*.jar; do
             if [[ -f "$jar" && "$jar" != *-plain.jar ]]; then jars+=("$jar"); fi
           done
           if ((${#jars[@]})); then

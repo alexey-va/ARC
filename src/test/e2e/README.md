@@ -20,7 +20,7 @@ zero. The regular profile also checks that a non-OP client receives the
 
 The loopback-only fixture explicitly accepts Plugwright's randomly named bots.
 On a clean Paper 26.3 server the default allowlist blocks them. Keep the
-loopback binding with this fixture. Every profile loads Citizens for ArcOrigin.
+loopback binding with this fixture. Profiles with ArcOrigin also load Citizens.
 The locked Mineflayer client speaks native Minecraft 26.3 (protocol 777)
 and sends its own movement ticks, including on reconnect. npm postinstall
 prepares the pinned Minecraft data files using the shared Paper action.
@@ -46,9 +46,11 @@ by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystok
 
 The GitHub Actions `build` workflow runs seven Paper 26.3 profiles. Each
 verifies the server build and checks that every selected spec actually ran.
-The dialog profile also exercises ArcAurora preference persistence and
-ArcDrawers item delivery. Each dedicated profile runs once. Rendering still
-requires a graphical client.
+The dialog and entity cleanup tests share a Redis-free full host. Use
+`-PstandaloneE2e=true` on a fresh fixture for ArcAurora preference persistence
+and ArcDrawers item delivery. This profile starts ARC in isolated mode, so
+ordinary players can issue commands without a network glyph catalog.
+Rendering still requires a graphical client.
 Do not run the container-backed contract fixture on the owner’s local workstation.
 
 For the isolated Parkour acceptance run, use

@@ -13,6 +13,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.security.MessageDigest
 import java.time.Duration
+import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -117,6 +118,10 @@ kotlin.target.compilations.getByName("integrationTest")
     .associateWith(kotlin.target.compilations.getByName("main"))
 
 repositories {
+    mavenCentral {
+        name = "CitizensLibby"
+        content { onlyForConfigurations("e2eCitizensLibby") }
+    }
     // Jenkins publishes these pinned plugin builds as artifacts without Maven metadata.
     mapOf("MyWorlds" to "370/artifact/target", "BKCommonLib" to "2110/artifact/build").forEach { (plugin, path) ->
         exclusiveContent {
@@ -600,6 +605,7 @@ val arcDungeonsE2eFixtureJar = tasks.register<Jar>("arcDungeonsE2eFixtureJar") {
     from(arcDungeonsE2eFixture.output)
 }
 val cleanupE2e = providers.gradleProperty("cleanupE2e").map(String::toBoolean).orElse(false).get()
+val standaloneE2e = providers.gradleProperty("standaloneE2e").map(String::toBoolean).orElse(false).get()
 val dialogE2e = providers.gradleProperty("dialogE2e").map(String::toBoolean).orElse(false).get()
 val parkourE2e = providers.gradleProperty("parkourE2e").map(String::toBoolean).orElse(false).get()
 val dungeonsE2e = providers.gradleProperty("dungeonsE2e").map(String::toBoolean).orElse(false).get()
@@ -664,6 +670,60 @@ val prepareContractCitizens = pinnedE2eDownload(
     "https://ci.citizensnpcs.co/job/Citizens2/4287/artifact/dist/target/Citizens-2.0.45-b4287.jar",
     "35cbb4c4e987c149f7db4b38ef56452cf3887081d0475f275ac217e79555c3ce",
 )
+// Citizens 4287 loads these exact JARs in loadAdventure() and Libby's RelocationHelper.
+// Resolve them with Gradle retries before Paper starts. Citizens still relocates and loads them.
+val e2eCitizensLibby = configurations.create("e2eCitizensLibby") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val citizensLibbyPaths = listOf(
+    "net.kyori:adventure-text-minimessage:4.26.1",
+    "net.kyori:adventure-api:4.26.1",
+    "net.kyori:adventure-key:4.26.1",
+    "net.kyori:examination-api:1.3.0",
+    "net.kyori:examination-string:1.3.0",
+    "net.kyori:adventure-platform-bukkit:4.4.1",
+    "net.kyori:adventure-platform-api:4.4.1",
+    "net.kyori:adventure-text-serializer-bungeecord:4.4.1",
+    "net.kyori:adventure-text-serializer-legacy:4.26.1",
+    "net.kyori:adventure-nbt:4.26.1",
+    "net.kyori:adventure-text-serializer-gson:4.26.1",
+    "net.kyori:adventure-text-serializer-json:4.26.1",
+    "net.kyori:option:1.1.0",
+    "org.jspecify:jspecify:1.0.0",
+    "net.kyori:adventure-text-serializer-commons:4.26.1",
+    "net.kyori:adventure-text-serializer-gson-legacy-impl:4.26.1",
+    "net.kyori:adventure-text-serializer-json-legacy-impl:4.26.1",
+    "net.kyori:adventure-platform-facet:4.4.1",
+    "net.kyori:adventure-platform-viaversion:4.4.1",
+    "net.megavex:scoreboard-library-api:2.8.2",
+    "net.megavex:scoreboard-library-implementation:2.8.2",
+    "org.ow2.asm:asm-commons:9.2",
+    "org.ow2.asm:asm:9.2",
+    "me.lucko:jar-relocator:1.5",
+).associate { coordinate ->
+    dependencies.add(e2eCitizensLibby.name, "$coordinate@jar")
+    val (group, artifact, version) = coordinate.split(':')
+    "$artifact-$version.jar" to "${group.replace('.', '/')}/$artifact/$version"
+}
+val prepareCitizensLibby = tasks.register<Sync>("prepareCitizensLibby") {
+    // Libby checks these three SHA-256 values on download, but trusts files already on disk.
+    val checksums = mapOf(
+        "asm-commons-9.2.jar" to "vkzlMTiiOLtSLNeBz5Hzulzi9sqT7GLUahYqEnIl4KY=",
+        "asm-9.2.jar" to "udT+TXGTjfOIOfDspCqqpkz4sxPWeNoDbwyzyhmbR/U=",
+        "jar-relocator-1.5.jar" to "0D6eM99gKpEYFNDydgnto3Df0ygZGdRVqy5ahtj0oIs=",
+    )
+    into(layout.buildDirectory.dir("plugwright/plugins/Citizens/lib"))
+    from(e2eCitizensLibby) {
+        eachFile {
+            checksums[name]?.let { expected ->
+                val hash = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                check(Base64.getEncoder().encodeToString(hash) == expected) { "Unexpected Libby SHA-256 for $name" }
+            }
+            path = "${citizensLibbyPaths.getValue(name)}/$name"
+        }
+    }
+}
 // Pin the exact Paper build. Plugwright passes the matching 26.3 version to Mineflayer.
 val e2ePaperJar = contractE2eFiles.map { it.file("paper-$e2eMinecraftVersion-277.jar") }
 val paperSha256 = "7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425"
@@ -707,15 +767,15 @@ tasks.named<Test>("test") {
     )
 }
 
-// Drawers is a separate Gradle root. Both plugins share the existing Redis-free dialog server.
+// Drawers is a separate Gradle root. Both plugins run with an isolated ARC host.
 val buildE2eDrawers = tasks.register<GradleBuild>("buildE2eDrawers") {
     dir = file("arc-drawers")
     tasks = listOf("shadowJar")
 }
-val dialogE2eJars = layout.buildDirectory.dir("plugwright-dialog-plugins")
-val prepareDialogE2ePlugins = tasks.register<Sync>("prepareDialogE2ePlugins") {
+val standaloneE2eJars = layout.buildDirectory.dir("plugwright-standalone-plugins")
+val prepareStandaloneE2ePlugins = tasks.register<Sync>("prepareStandaloneE2ePlugins") {
     dependsOn(buildE2eDrawers, ":arc-aurora:shadowJar")
-    into(dialogE2eJars)
+    into(standaloneE2eJars)
     duplicatesStrategy = DuplicatesStrategy.FAIL
     for ((module, plugin) in listOf("arc-aurora" to "ArcAurora", "arc-drawers" to "ArcDrawers")) {
         from("$module/build/libs") {
@@ -729,7 +789,7 @@ val prepareDialogE2ePlugins = tasks.register<Sync>("prepareDialogE2ePlugins") {
 // Isolated real-Paper tests run separately from the fast JVM suite.
 plugwright {
     minecraftVersion.set(e2eMinecraftVersion)
-    downloadPlugins {
+    if (!standaloneE2e) downloadPlugins {
         url("https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar")
         url("https://github.com/A5H73Y/Parkour/releases/download/Parkour-7.2.8-RELEASE.136/Parkour-7.2.8-RELEASE.jar")
     }
@@ -748,19 +808,22 @@ plugwright {
         } else {
             "src/test/e2e/fixtures/permissions.yml"
         }))
+        if (standaloneE2e) {
+            // With no glyph catalog the full host blocks all non-OP commands before either plugin sees them.
+            file("plugins/ARC/modules/runtime.yml", projectDir.resolve("src/test/e2e/fixtures/isolated-runtime.yml"))
+            for (name in listOf("ArcAurora.jar", "ArcDrawers.jar")) {
+                file("plugins/$name", standaloneE2eJars.get().file(name).asFile)
+            }
+            return@writeFiles
+        }
         file("plugins/ARC/modules/entity-cleanup.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup.yml"))
         file("plugins/ARC/modules/parkour.yml", projectDir.resolve("src/test/e2e/fixtures/parkour.yml"))
         file("plugins/Parkour/config.yml", projectDir.resolve("src/test/e2e/fixtures/parkour-config.yml"))
         for (name in listOf("ArcMounts", "ArcOrigin", "ArcContracts")) {
             file("plugins/$name-${extractedArtifactVersions.getValue(name)}.jar", extractedJar(name).get().asFile)
         }
-        // Every profile loads ArcOrigin, which resolves CitizensAPI when its scene task ticks.
+        // ArcOrigin resolves CitizensAPI when its scene task ticks.
         file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
-        if (dialogE2e) {
-            for (name in listOf("ArcAurora.jar", "ArcDrawers.jar")) {
-                file("plugins/$name", dialogE2eJars.get().file(name).asFile)
-            }
-        }
         if (dungeonsE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
             file("plugins/ArcDungeons-$arcDungeonsPluginVersion.jar", projectDir.resolve("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPluginVersion.jar"))
@@ -925,15 +988,19 @@ val prepareContractE2e = tasks.register("prepareContractE2e") {
 
 tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     dependsOn(prepareExtractedPluginArtifacts)
-    dependsOn(prepareE2ePaper, prepareContractCitizens, prepareE2ePacketEvents)
+    dependsOn(prepareE2ePaper, prepareE2ePacketEvents)
+    if (!standaloneE2e) dependsOn(prepareContractCitizens, prepareCitizensLibby)
     serverJarPath.set(e2ePaperJar.map { jar -> jar.asFile.absolutePath })
     if (containerPreviewE2e) {
         testFiles.set("container-preview")
-    } else if (dialogE2e) {
-        dependsOn(prepareDialogE2ePlugins)
-        testFiles.set("dialog-designs,standalone-plugins")
-    } else if (cleanupE2e) {
-        testFiles.set("entity-cleanup")
+    } else if (standaloneE2e) {
+        dependsOn(prepareStandaloneE2ePlugins)
+        testFiles.set("standalone-plugins")
+    } else if (dialogE2e || cleanupE2e) {
+        testFiles.set(listOfNotNull(
+            "dialog-designs".takeIf { dialogE2e },
+            "entity-cleanup".takeIf { cleanupE2e },
+        ).joinToString(","))
     } else if (parkourE2e) {
         testFiles.set("parkour-real-paper")
     } else if (dungeonsE2e) {
