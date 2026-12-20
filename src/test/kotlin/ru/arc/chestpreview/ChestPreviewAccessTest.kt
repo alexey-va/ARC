@@ -152,7 +152,7 @@ class ChestPreviewAccessTest : StringSpec({
         val barrelState = mockk<Barrel>()
         val data = mockk<org.bukkit.persistence.PersistentDataContainer>()
         every { barrelState.persistentDataContainer } returns data
-        every { data.has(any()) } returns false
+        every { data.has(any<org.bukkit.NamespacedKey>()) } returns false
         every { barrelState.isLocked } returns false
         every { barrelState.lootTable } returns null
         val barrel = f.special(Material.BARREL, barrelState)

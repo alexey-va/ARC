@@ -86,9 +86,11 @@ jobs:
           javap -c -p -classpath "${dungeons_jars[0]}" ru.arc.hooks.elitemobs.DungeonScoreboard > build/dungeons-scoreboard-bytecode.txt
           grep -F 'ArcSidebarFrame."<init>":(Lnet/kyori/adventure/text/Component;Ljava/util/List;Ljava/util/Set;)V' build/dungeons-scoreboard-bytecode.txt
           if grep -E 'ArcSidebarFrame\."<init>".*DefaultConstructorMarker' build/dungeons-scoreboard-bytecode.txt; then exit 1; fi
-          python3 scripts/verify_arc_domain_artifact_split.py --name ArcMounts --arc-jar "${arc_jars[0]}" --arc-core-jar "${arc_core_jars[0]}" --child-jar build/extracted-plugins/ArcMounts-0.1.13.jar
-          python3 scripts/verify_arc_domain_artifact_split.py --name ArcOrigin --arc-jar "${arc_jars[0]}" --arc-core-jar "${arc_core_jars[0]}" --child-jar build/extracted-plugins/ArcOrigin-0.1.98.jar
-          python3 scripts/verify_arc_domain_artifact_split.py --name ArcContracts --arc-jar "${arc_jars[0]}" --arc-core-jar "${arc_core_jars[0]}" --child-jar build/extracted-plugins/ArcContracts-0.1.12.jar
+          for domain in ArcMounts ArcOrigin ArcContracts; do
+            mapfile -t children < <(find build/extracted-plugins -maxdepth 1 -type f -name "$domain-*.jar" ! -name '*-plain.jar')
+            test "${#children[@]}" -eq 1 || { echo "Expected one $domain production JAR, got ${#children[@]}"; exit 1; }
+            python3 scripts/verify_arc_domain_artifact_split.py --name "$domain" --arc-jar "${arc_jars[0]}" --arc-core-jar "${arc_core_jars[0]}" --child-jar "${children[0]}"
+          done
       - name: Preserve tested production JARs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

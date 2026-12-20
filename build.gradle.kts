@@ -18,12 +18,13 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 buildscript {
+    val arcCoreVersion: String by project
     repositories {
         maven("https://repo.rus-crafting.ru/grocermc/")
         mavenCentral()
     }
     dependencies {
-        classpath("ru.ruscrafting.arc:arc-core-integration-testing:2.7.100")
+        classpath("ru.ruscrafting.arc:arc-core-integration-testing:$arcCoreVersion")
     }
 }
 
@@ -77,10 +78,10 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.654"
+version = "1.4.655"
 description = "ARC"
 val pluginVersion = version.toString()
-val arcCoreVersion = "2.7.100"
+val arcCoreVersion: String by project
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)
@@ -680,9 +681,9 @@ val e2eProtocolPlugins = listOf(
 // These immutable artifacts were built and tested in their owning repositories.
 val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
-    "ArcMounts" to "0.1.13",
-    "ArcOrigin" to "0.1.98",
-    "ArcContracts" to "0.1.12",
+    "ArcMounts" to "0.1.20",
+    "ArcOrigin" to "0.1.123",
+    "ArcContracts" to "0.1.33",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",
 )
@@ -690,7 +691,7 @@ val extractedArtifacts = extractedArtifactVersions.mapValues { (name, version) -
     configurations.detachedConfiguration(dependencies.create("ru.ruscrafting:$name:$version")).apply { isTransitive = false }
 }
 fun extractedJar(name: String) = layout.buildDirectory.file("extracted-plugins/$name-${extractedArtifactVersions.getValue(name)}.jar")
-val prepareExtractedPluginArtifacts = tasks.register<Copy>("prepareExtractedPluginArtifacts") {
+val prepareExtractedPluginArtifacts = tasks.register<Sync>("prepareExtractedPluginArtifacts") {
     extractedArtifacts.forEach { (name, artifact) ->
         from({ artifact.singleFile }) { rename { "$name-${extractedArtifactVersions.getValue(name)}.jar" } }
     }

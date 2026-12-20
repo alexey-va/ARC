@@ -66,7 +66,7 @@ class OnboardingStarterInventoryTest : FunSpec({
         StarterInventoryFixture().use { fixture ->
             val player = fixture.player
             player.inventory.setItem(2, ItemStack.of(Material.DIAMOND, 3))
-            player.inventory.helmet = ItemStack.of(Material.IRON_HELMET)
+            player.inventory.setHelmet(ItemStack.of(Material.IRON_HELMET))
             player.inventory.setItemInOffHand(ItemStack.of(Material.SHIELD))
             player.setItemOnCursor(ItemStack.of(Material.EMERALD, 2))
             player.inventory.heldItemSlot = 5
@@ -166,7 +166,7 @@ class OnboardingStarterInventoryTest : FunSpec({
                 itemMeta = itemMeta.apply { displayName(Component.text("Backup metadata")) }
             }
             fixture.player.inventory.setItem(0, named)
-            fixture.player.inventory.chestplate = ItemStack.of(Material.IRON_CHESTPLATE)
+            fixture.player.inventory.setChestplate(ItemStack.of(Material.IRON_CHESTPLATE))
             fixture.player.inventory.setItemInOffHand(ItemStack.of(Material.TORCH, 12))
             fixture.player.setItemOnCursor(ItemStack.of(Material.EMERALD, 4))
             fixture.player.inventory.heldItemSlot = 6
@@ -220,7 +220,7 @@ class OnboardingStarterInventoryTest : FunSpec({
             every { kit.getCommands(player) } returns listOf("asConsole! example [playerName]")
             every { manager.giveKit(player, kit) } answers {
                 player.inventory.setItem(0, ItemStack.of(Material.WOODEN_SWORD))
-                player.inventory.helmet = ItemStack.of(Material.LEATHER_HELMET)
+                player.inventory.setHelmet(ItemStack.of(Material.LEATHER_HELMET))
             }
             mockkStatic(CMI::class)
             try {
@@ -228,7 +228,7 @@ class OnboardingStarterInventoryTest : FunSpec({
                 nativeStarterKit(player).invoke()
                 verify(exactly = 1) { manager.giveKit(player, kit) }
                 player.inventory.clear()
-                player.inventory.helmet = null
+                player.inventory.setHelmet(null)
                 every { manager.giveKit(player, kit) } returns Unit
                 shouldThrow<IllegalStateException> { nativeStarterKit(player).invoke() }
                 every { kit.cost } returns 1.0
@@ -298,7 +298,7 @@ private class StarterInventoryFixture(capacity: Int = 8) : AutoCloseable {
         actor.inventory.contents.filterNotNull().filterNot(ItemStack::isEmpty) shouldBe emptyList()
         actor.itemOnCursor.isEmpty shouldBe true
         actor.inventory.setItem(27, ItemStack.of(Material.WOODEN_SWORD))
-        actor.inventory.helmet = ItemStack.of(Material.LEATHER_HELMET)
+        actor.inventory.setHelmet(ItemStack.of(Material.LEATHER_HELMET))
     }
     val owner = OnboardingStarterInventory(root, worker, scope,
         resolveKit = { actor -> { grants++; grant(actor) } }, codec = codec, persistPlayerData = { saves++ })

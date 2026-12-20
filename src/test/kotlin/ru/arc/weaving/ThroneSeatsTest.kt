@@ -220,7 +220,7 @@ private class ThroneFixture(val paper: MockBukkitTestRuntime, val scheduler: Tes
         every { rider.eyeLocation } returns Location(world, -4.5, 65.62, 13.5)
         every { rider.pitch } returns 12f
         every { rider.getAttribute(Attribute.SCALE) } returns null
-        every { rider.setRotation(any(), any()) } returns Unit
+        every { rider.setRotation(any<Float>(), any<Float>()) } returns Unit
         every { world.createEntity(capture(placement), ArmorStand::class.java) } returns carrier
         every { carrier.spawnAt(any()) } answers { valid = true; true }
         every { carrier.isValid } answers { valid }

@@ -4,9 +4,9 @@ First-party biome ambience for RusCrafting. The standalone Paper plugin sends
 native particles and client-only item displays to individual viewers through
 ArcCore. Bundled defaults use vanilla materials and need no resource pack or terrain
 changes. Runtime profiles can reuse an existing custom item model.
-The build targets **Java 25**, **Paper `1.21.11-R0.1-SNAPSHOT`** and **ArcCore
-`2.7.97`**. The standalone plugin requires ArcCore and PacketEvents at runtime;
-the PacketEvents compile version comes from the repository's dependency catalog.
+The [build](build.gradle.kts) targets Java 25 and pins the Paper and ArcCore
+dependencies. The standalone plugin requires ArcCore and PacketEvents at runtime.
+The PacketEvents compile version comes from the repository's dependency catalog.
 
 ## Visual direction
 

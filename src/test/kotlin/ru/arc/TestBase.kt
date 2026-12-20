@@ -17,6 +17,7 @@ import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.jar.JarFile
 
 abstract class TestBase {
 
@@ -152,7 +153,7 @@ internal class ArcTestServerMock : ServerMock() {
     override fun isStopping(): Boolean = false
 }
 
-/** Loads the real provider host with an explicit descriptor to avoid the shared test-classpath plugin.yml. */
+/** Use ARC's command and permission declarations for alternate runtime profiles. */
 internal fun <T : ARC> loadArcProfileForTest(type: Class<T>): T {
     val descriptor = ARC::class.java.classLoader.getResourceAsStream("plugin.yml")
         ?.use { PluginDescriptionFile(it) }
@@ -160,8 +161,17 @@ internal fun <T : ARC> loadArcProfileForTest(type: Class<T>): T {
     return MockBukkit.loadWith(type, descriptor)
 }
 
+// The shared test classpath exposes ARC's plugin.yml first. Read the host's own packaged commands.
+private val arcCoreDescriptor by lazy {
+    val location = ArcCorePlugin::class.java.protectionDomain.codeSource.location
+    JarFile(File(location.toURI())).use { jar ->
+        jar.getInputStream(requireNotNull(jar.getEntry("plugin.yml"))).use { it.readBytes() }
+    }
+}
+
 internal fun loadArcCoreHostForTest(): ArcCorePlugin {
-    val descriptor = PluginDescriptionFile("ArcCore", "0.1.1", ArcCorePlugin::class.java.name)
+    val descriptor = PluginDescriptionFile(arcCoreDescriptor.inputStream())
+    check(descriptor.main == ArcCorePlugin::class.java.name)
     return MockBukkit.loadWith(ArcCorePlugin::class.java, descriptor)
 }
 

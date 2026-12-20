@@ -82,7 +82,9 @@ cd ~/RusCrafting/ruscrafting-ops && ./scripts/mc arc classic classic_survival
 
 ## Dependencies
 
-Use the public `ru.ruscrafting.arc` version pinned in `build.gradle.kts`.
-Keep its integration-test classpath on the same release as `arcCoreVersion`.
+Use `arcCoreVersion` from [gradle.properties](gradle.properties) for root
+dependencies and the integration-test buildscript. The host JAR has its own
+`arcCorePluginVersion`. Load each domain's packaged descriptor in tests so
+new commands and their permissions are checked during startup.
 Use `-ParcCoreDir=/absolute/path/to/arc-core` only when a task intentionally
 tests coordinated local core changes through explicit composite substitution.

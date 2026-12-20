@@ -155,7 +155,7 @@ class CabinetStorageTest : FunSpec({
             val hopper = mockk<Inventory>()
             every { hopper.type } returns InventoryType.HOPPER
             for (marked in listOf(false, true)) {
-                every { data.has(any()) } returns marked
+                every { data.has(any<org.bukkit.NamespacedKey>()) } returns marked
                 for ((from, to) in listOf(chest to hopper, hopper to chest)) {
                     val event = InventoryMoveItemEvent(from, ItemStack(Material.DIAMOND), to, from == hopper)
                     storage.move(event)

@@ -1,13 +1,16 @@
 package ru.arc.util
 
+import io.mockk.mockk
+import io.mockk.verifySequence
 import org.bukkit.Location
 import org.bukkit.Material
-import org.bukkit.Bukkit
 import org.bukkit.block.BlockFace
-import org.bukkit.block.data.Directional
+import org.bukkit.block.data.BlockData
+import org.bukkit.block.structure.StructureRotation
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -324,11 +327,17 @@ class UtilsTest : TestBase() {
 
     @Test
     fun testRotateBlockDataUsesClockwiseStructureRotation() {
-        val stairs = Bukkit.createBlockData("minecraft:oak_stairs[facing=north]") as Directional
-
-        BlockUtils.rotateBlockData(stairs, 90)
-
-        assertEquals(BlockFace.EAST, stairs.facing)
+        // MockBukkit aborts BlockData.rotate before reaching assertions. Verify ARC's calls to Paper.
+        val data = mockk<BlockData>(relaxUnitFun = true)
+        for (degrees in listOf(90, 180, -90, 450, 360, 45)) {
+            assertSame(data, BlockUtils.rotateBlockData(data, degrees))
+        }
+        verifySequence {
+            data.rotate(StructureRotation.CLOCKWISE_90)
+            data.rotate(StructureRotation.CLOCKWISE_180)
+            data.rotate(StructureRotation.COUNTERCLOCKWISE_90)
+            data.rotate(StructureRotation.CLOCKWISE_90)
+        }
     }
 
     // ========== GetLine Tests ==========

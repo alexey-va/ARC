@@ -118,7 +118,7 @@ class EquipmentEnchantmentPresentationTest {
                         assertNotNull(line, "Expected counter '$label' in ${lore.map(plain::serialize)}")
                         val icons = line!!.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>()
                             .filter { it.key() == iconKey }
-                        assertEquals(listOf(glyph), icons.map { plain.serialize(it.args().single()) }, label)
+                        assertEquals(listOf(glyph), icons.map { plain.serialize(it.arguments().single().value() as Component) }, label)
                         // Purpur emits the same exact native AE string only if the retained
                         // icon stays inside Denizen's styled span. MockBukkit omits its legacy reset.
                         assertTrue(line.iterable(ComponentIteratorType.DEPTH_FIRST).any { span ->
@@ -175,6 +175,8 @@ class EquipmentEnchantmentPresentationTest {
                 val nativeRows = listOf(orphan("Efficiency", "V"), orphan("Fortune", "III"), orphan("Mending"), orphan("Unbreaking", "I"))
                 val damaged = expected.clone().apply {
                     editMeta { meta ->
+                        // The legacy record below carries no frame. Cloning now preserves the new ARC frame.
+                        meta.tooltipStyle = null
                         val partial = nativeRows.drop(1)
                         meta.lore(meta.lore()!!.dropLast(authored.size) + nativeRows + Component.empty() + nativeRows + Component.empty() +
                             nativeRows + Component.empty() + partial + Component.empty() + partial + Component.empty() +
@@ -258,7 +260,7 @@ class EquipmentEnchantmentPresentationTest {
             assertEquals(original.enchantments, presented.enchantments)
             assertFalse(presented.itemMeta.hasItemFlag(ItemFlag.HIDE_ATTRIBUTES))
             assertTrue(presented.itemMeta.hasItemFlag(ItemFlag.HIDE_ENCHANTS))
-            // The pinned ItemStackMock drops ItemMeta.tooltipStyle. Frame persistence requires Paper.
+            assertEquals(NamespacedKey("lzblocks", "tooltip/common"), presented.itemMeta.tooltipStyle)
             assertEquals(body, presented.lore()!!.takeLast(body.size))
             assertEquals(presented, EquipmentEnchantmentPresentation.ordinary(presented))
 
@@ -366,7 +368,7 @@ class EquipmentEnchantmentPresentationTest {
             val icon = row.children().first() as TranslatableComponent
             assertEquals("ruscrafting.item_lore.icon", icon.key())
             assertEquals("", icon.fallback())
-            assertEquals("", plain.serialize(icon.args().single()))
+            assertEquals("", plain.serialize(icon.arguments().single().value() as Component))
             assertEquals(initial, row.children().last())
             assertEquals(authored, decorated.lore()!!.last())
             assertEquals(decorated, render(decorated))
@@ -409,7 +411,7 @@ class EquipmentEnchantmentPresentationTest {
             val enchantRow = decorated.lore()!!.single { plain.serialize(it) == " Легкий III" }
             val prefix = (enchantRow as? TranslatableComponent) ?: enchantRow.children().first() as TranslatableComponent
             assertEquals("ruscrafting.item_lore.enchantment_icon", prefix.key())
-            assertEquals("", plain.serialize(prefix.args().first()))
+            assertEquals("", plain.serialize(prefix.arguments().first().value() as Component))
             assertEquals(listOf(heading, "Убийств: 0", "Мобов: 12", "Надпись мастера"),
                 decorated.lore()!!.takeLast(4).map(plain::serialize))
             assertSame(decorated, render(decorated, listOf(nativeEnchant), mapOf(0 to ""), migrate = true))

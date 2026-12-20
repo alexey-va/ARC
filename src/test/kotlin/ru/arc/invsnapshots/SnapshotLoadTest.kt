@@ -23,7 +23,7 @@ class SnapshotLoadTest : FunSpec({
             viewer.addAttachment(plugin, SNAPSHOT_VIEW_PERMISSION, true)
             viewer.addAttachment(plugin, SNAPSHOT_COPY_PERMISSION, true)
             viewer.inventory.setItem(6, ItemStack(Material.GOLDEN_APPLE, 3))
-            viewer.inventory.helmet = ItemStack(Material.GOLDEN_HELMET)
+            viewer.inventory.setHelmet(ItemStack(Material.GOLDEN_HELMET))
             viewer.inventory.heldItemSlot = 6
             viewer.inventory.setItem(41, ItemStack(Material.WOLF_ARMOR))
             val original = SnapshotInventory.capture(viewer)

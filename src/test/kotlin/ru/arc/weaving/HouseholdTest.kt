@@ -77,7 +77,7 @@ class HouseholdTest : FunSpec({
     test("an actual worn helmet trades places with stored wings, with atomic refusal for binding and full rows") {
         inHouse {
             val worn = owner.inventory
-            worn.helmet = ItemStack(Material.IRON_HELMET)
+            worn.setHelmet(ItemStack(Material.IRON_HELMET))
             val fit = mockk<Equippable>()
             every { fit.slot() } returns EquipmentSlot.CHEST
             every { fit.allowedEntities() } returns null
@@ -94,7 +94,7 @@ class HouseholdTest : FunSpec({
             worn.chestplate?.type shouldBe Material.ELYTRA
             drawer.householdStack(14) shouldBe null
             drawer.getItem(10)?.type shouldBe Material.IRON_HELMET
-            worn.helmet = ItemStack(Material.GOLDEN_HELMET).apply { addUnsafeEnchantment(Enchantment.BINDING_CURSE, 1) }
+            worn.setHelmet(ItemStack(Material.GOLDEN_HELMET).apply { addUnsafeEnchantment(Enchantment.BINDING_CURSE, 1) })
             check(swapHouseholdOutfit(drawer, 0, worn, false) != null)
             worn.helmet?.type shouldBe Material.GOLDEN_HELMET
             worn.chestplate?.type shouldBe Material.ELYTRA
