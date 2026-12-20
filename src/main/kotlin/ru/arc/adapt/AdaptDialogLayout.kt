@@ -16,17 +16,56 @@ import java.text.NumberFormat
 import java.util.Locale
 
 internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
-    fun skills(view: AdaptView, page: Int, select: (String) -> Unit, turn: (Int) -> Unit): PaperDialogScreen {
-        val summary = facts(
-            "Общий уровень" to text(view.level, VIOLET),
-            "Свободная сила" to text(view.points, GOLD),
-            "Всего навыков" to text(view.skills.size, WHITE),
+    fun skills(
+        view: AdaptView, page: Int, select: (String) -> Unit, turn: (Int) -> Unit, guide: () -> Unit,
+    ): PaperDialogScreen {
+        val level = text("Уровень персонажа  ", WHITE).append(text(view.level, VIOLET))
+            .appendNewline().append(text("Растёт вместе с навыками"))
+        val summary = panel(listOf(listOf(level, points(view))), listOf(1, 1))
+        val help = button(
+            "guide", text("Как развиваться ›", VIOLET),
+            text("Как получать знания и очки навыков."), guide,
         )
-        return catalog("adapt.skills", "Навыки", listOf(summary), view.skills, page, 12, turn) { index, skill ->
-            val tip = tooltip(skill.name, skill.description, text("Знания  ", PROSE).append(text(skill.knowledge, GOLD)))
+        return catalog("adapt.skills", "Навыки", listOf(summary), view.skills, page, 12, turn, help) { index, skill ->
+            val tip = tooltip(skill.name, skill.description, knowledge(skill))
             val label = row(skill.name, text("ур. ${skill.level}", VIOLET), skillIcons[skill.id] ?: 0xE507)
             button("skill_$index", label, tip) { select(skill.id) }
         }
+    }
+
+    fun guide(view: AdaptView?, select: (String) -> Unit): PaperDialogScreen {
+        val title = text("Как развиваться", VIOLET)
+        val skill = view?.skills?.firstOrNull { it.id == "kinetics" }
+        val jump = skill?.abilities?.firstOrNull { it.id == "kinetics-moon-jump" }
+        val guide = text("Играйте в своём темпе. ", VIOLET)
+            .append(text("Опыт копится сам за добычу руды, стройку и бои. "))
+            .append(text("Вы сами выбираете, какую способность изучить."))
+            .append(text("\n\nНовый уровень навыка даёт ")).append(text("знания", GOLD))
+            .append(text(" и опыт персонажа. Знания можно тратить только на способности этого навыка."))
+            .append(text("\n\nС ростом ")).append(text("уровня персонажа", VIOLET))
+            .append(text(" вы получаете ")).append(text("очки навыков", GOLD))
+            .append(text(". Они могут появиться и между уровнями. Очки подходят любому навыку. "))
+            .append(text("Каждый уровень способности занимает одно очко."))
+        val paragraphs = buildList {
+            add(guide)
+            view?.xpToNextPower?.let { add(nextPoint(it)) }
+            if (jump != null) {
+                add(text("\nПример · ${jump.name}", VIOLET)
+                    .append(text("\n\nУдары булавой развивают Кинетику. Её способность «${jump.name}» помогает прыгать выше.")))
+                val reason = blockedReason(jump)
+                if (reason != null) add(text(reason, if (jump.level >= jump.maxLevel) GREEN else PROSE))
+                else add(text("Для уровня ${jump.level + 1}  ·  Знания Кинетики ").append(text(jump.cost!!, GOLD))
+                    .append(text("  ·  Очки навыков ")).append(text(jump.power, GOLD)))
+            }
+        }
+        val example = skill?.takeIf { jump != null }?.let {
+            button("example", text("${it.name} ›", WHITE)) { select(it.id) }
+        }
+        return PaperDialogScreen(
+            id = "adapt.guide", title = heading(title), externalTitle = title,
+            body = listOf(panel(listOf(listOf(Component.join(JoinConfiguration.newlines(), paragraphs))), listOf(1))),
+            buttons = listOfNotNull(example), exitButton = back,
+        )
     }
 
     fun skill(
@@ -38,35 +77,38 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
             skill.abilities.isEmpty() -> text(skill.description).appendNewline().append(text("Пока нет доступных способностей."))
             else -> text(skill.description)
         }
-        val resources = text("Знания  ").append(text(skill.knowledge, GOLD))
-            .appendNewline().append(text("Свободная сила  ")).append(text(view.points, GOLD))
+        val resources = knowledge(skill).appendNewline().append(points(view))
         val summary = panel(listOf(listOf(explanation, resources)), listOf(2, 1))
-        val level = text("Уровень ${skill.level}", VIOLET)
         val current = skill.xp.takeIf { it.isFinite() && it >= 0 }
         val target = skill.nextXp?.takeIf { it.isFinite() && it > 0 }
+        val level = text(if (target == null) "Уровень ${skill.level}" else "Уровень ${skill.level} → ${skill.level + 1}", VIOLET)
+        val caption = if (skill.abilities.any { it.canLearn(skill.knowledge, view.points) })
+            level.append(text("   + можно выбрать", GREEN)) else level
         val amount = when {
             current == null -> null
             target == null -> text("${number.format(current)} опыта")
             else -> text("${number.format(current)} / ${number.format(target)} опыта")
         }
         val progress = when {
-            amount == null -> PaperDialogBody(level)
-            theme == null -> PaperDialogBody(level.append(text(" · ")).append(amount))
-            else -> theme.progressBody(level, current, target, amount, WIDTH, 18, DialogDecoration.ProgressColor.VIOLET)
+            amount == null -> PaperDialogBody(caption)
+            theme == null -> PaperDialogBody(caption.append(text(" · ")).append(amount))
+            else -> theme.progressBody(caption, current, target, amount, WIDTH, 20, DialogDecoration.ProgressColor.VIOLET)
         }
         return catalog("adapt.skill", skill.name, listOf(summary, progress), skill.abilities, page, 8, turn) { index, ability ->
             val full = ability.level >= ability.maxLevel
             val levelText = "${ability.level} / ${ability.maxLevel}"
             val value = when {
                 full -> text("✔ $levelText", GREEN)
+                ability.canLearn(skill.knowledge, view.points) -> text("$levelText  +", GREEN)
                 ability.level > 0 -> text(levelText, VIOLET)
                 else -> text(levelText)
             }
             val label = if (!full && ability.blockedReason != null) {
                 row("[Недоступно] ${ability.name}", Component.empty())
             } else row(ability.name, value)
-            val status = when (val reason = blockedReason(view, skill, ability)) {
-                null -> text("Знания  ").append(text(ability.cost.toString(), GOLD)).append(text(" · Сила  ")).append(text(ability.power, GOLD))
+            val status = when (val reason = blockedReason(ability)) {
+                null -> text("Знания навыка  ").append(text(ability.cost.toString(), GOLD))
+                    .appendNewline().append(text("Очки навыков  ")).append(text(ability.power, GOLD))
                 else -> text(reason, if (full) GREEN else PROSE)
             }
             button("ability_$index", label, tooltip(ability.name, ability.description, status)) { select(ability.id) }
@@ -77,28 +119,51 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         view: AdaptView, skill: AdaptSkillView, ability: AdaptAbilityView, failure: String?,
         learn: (AdaptOffer) -> Unit, details: (() -> Unit)?,
     ): PaperDialogScreen {
-        val reason = blockedReason(view, skill, ability)
+        val reason = blockedReason(ability)
+        val available = ability.canLearn(skill.knowledge, view.points)
         val cost = ability.cost
         val target = ability.level + 1
-        val level = text("${skill.name} · ", VIOLET).append(text("Уровень ${ability.level} из ${ability.maxLevel}"))
-        val description = level.append(text("\n\n")).append(text(ability.description))
+        val level = text("${skill.name} · ", VIOLET)
+            .append(text("Уровень способности ${ability.level} из ${ability.maxLevel}"))
         val body = buildList {
-            add(panel(listOf(listOf(description)), listOf(1)))
-            if (cost != null && cost >= 0 && ability.power >= 0 && ability.level < ability.maxLevel) {
-                val rows = listOf(
-                    listOf(text("Знания"), text(cost, GOLD), text(skill.knowledge, WHITE)),
-                    listOf(text("Сила"), text(ability.power, GOLD), text(view.points, WHITE)),
-                )
-                add(panel(rows, listOf(4, 3, 5), 260, listOf(text("Ресурс"), text("Нужно"), text("Доступно"))))
+            val shortage = !available && reason == null
+            val description = level.appendNewline().append(text(ability.description))
+            val tips = buildList {
+                if (shortage && cost != null && skill.knowledge < cost) {
+                    if (skill.nextXp == null) add(text("Навык уже на максимальном уровне."))
+                    else add(text("Знания дают за уровни навыка. ", VIOLET)
+                        .append(text(skill.description.substringBefore(". ").removeSuffix(".") + ".")))
+                }
+                if (shortage && view.points < ability.power) {
+                    val next = view.xpToNextPower
+                    add(if (next == null) text("Очки навыков подходят для любой способности.")
+                    else text("Развивайте любой навык. ", VIOLET).append(nextPoint(next)))
+                }
             }
-            if (ability.permanent && reason == null) {
+            val content = if (tips.isEmpty()) description else description.append(text("\n\n"))
+                .append(Component.join(JoinConfiguration.newlines(), tips))
+            add(panel(listOf(listOf(content)), listOf(1)))
+            if (cost != null && cost >= 0 && ability.power >= 0 && ability.level < ability.maxLevel) {
+                fun balance(label: String, needed: Int, have: Long) = buildList {
+                    add(text(label))
+                    add(text(needed, GOLD))
+                    add(text(have, WHITE))
+                    if (shortage) add(if (have < needed) text(needed - have, GOLD) else text("—"))
+                }
+                val rows = listOf(balance("Знания навыка", cost, skill.knowledge),
+                    balance("Очки навыков", ability.power, view.points.toLong()))
+                val headers = listOf(text("Ресурс"), text("Нужно"), text("Есть"))
+                add(if (shortage) panel(rows, listOf(11, 5, 6, 8), WIDTH, headers + text("Не хватает"))
+                    else panel(rows, listOf(11, 5, 6), 300, headers))
+            }
+            if (ability.permanent && available) {
                 add(PaperDialogBody(text("Эту способность нельзя будет забыть.", RED)))
             }
             if (failure != null) add(PaperDialogBody(text(failure, RED)))
             else if (reason != null) add(PaperDialogBody(text(reason, if (ability.level >= ability.maxLevel) GREEN else PROSE)))
         }
         val buttons = buildList {
-            if (reason == null && cost != null) {
+            if (available && cost != null) {
                 val offer = AdaptOffer(skill.id, ability.id, target, cost, ability.power, ability.permanent)
                 val label = if (target == 1) "Изучить способность" else "Улучшить до ур. $target"
                 add(button("confirm", text(label, GREEN)) { learn(offer) })
@@ -129,13 +194,10 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         )
     }
 
-    private fun blockedReason(view: AdaptView, skill: AdaptSkillView, ability: AdaptAbilityView): String? = when {
+    private fun blockedReason(ability: AdaptAbilityView): String? = when {
         ability.level >= ability.maxLevel -> "Достигнут максимальный уровень."
         ability.blockedReason != null -> ability.blockedReason
         ability.cost == null || ability.cost < 0 || ability.power < 0 -> "Изучение пока недоступно."
-        skill.knowledge < ability.cost && view.points < ability.power -> "Не хватает знаний и свободной силы."
-        skill.knowledge < ability.cost -> "Не хватает знаний. Развивайте навык «${skill.name}»."
-        view.points < ability.power -> "Не хватает свободной силы."
         else -> null
     }
 
@@ -144,13 +206,14 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
     ): PaperDialogBody {
         if (theme != null) return DialogTables.filledBody(
             rows, headers?.map { it.appendNewline() }, width, weights, DialogTables.PanelSkin.ORNATE)
-        val lines = (listOfNotNull(headers) + rows).map { Component.join(JoinConfiguration.separator(text(" · ")), it) }
+        val separator = if (headers == null) JoinConfiguration.newlines() else JoinConfiguration.separator(text(" · "))
+        val lines = (listOfNotNull(headers) + rows).map { Component.join(separator, it) }
         return PaperDialogBody(Component.join(JoinConfiguration.newlines(), lines), width)
     }
 
     private fun <T> catalog(
         id: String, title: String, body: List<PaperDialogBody>, entries: List<T>, requested: Int,
-        limit: Int, turn: (Int) -> Unit, entry: (Int, T) -> PaperDialogButton,
+        limit: Int, turn: (Int) -> Unit, guide: PaperDialogButton? = null, entry: (Int, T) -> PaperDialogButton,
     ): PaperDialogScreen {
         val last = (entries.size - 1).coerceAtLeast(0) / limit
         val page = requested.coerceIn(0, last)
@@ -160,7 +223,7 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         }
         val screen = PaperDialogScreen(
             id = id, title = heading(caption), externalTitle = caption, body = body, columns = 2,
-            buttons = entries.subList(start, minOf(start + limit, entries.size)).mapIndexed(entry),
+            buttons = entries.subList(start, minOf(start + limit, entries.size)).mapIndexed(entry) + listOfNotNull(guide),
             exitButton = if (id == "adapt.skills") null else back,
         )
         val previous = if (page == 0) null else PaperDialogNavigation.previous(
@@ -176,20 +239,12 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         return theme.headingBody(title, length + 152, DialogDecoration.HeadingStyle.DIAMOND).text
     }
 
-    private fun facts(vararg values: Pair<String, Component>): PaperDialogBody {
-        val rows = values.map { text(it.first) to it.second }
-        if (theme == null) return PaperDialogBody(Component.join(
-            JoinConfiguration.newlines(), rows.map { it.first.appendSpace().append(it.second) }))
-        val summary = DialogTables.factsBody(rows, DialogTables.FactsLayout.METRICS,
-            DialogTables.PanelSpec(DialogTables.PanelSkin.ORNATE, WIDTH, rows.size, true))
-        // Core paints the whole frame on the first baseline. Omit only the trailing spacer
-        // so the seventh button row fits the 512 × 288 viewport without scrolling.
-        val padding = DialogTextLayout.spacing.padding(summary.width - 10)
-        val emptyRow = Component.empty().children(listOf(padding)).decoration(TextDecoration.ITALIC, false)
-        val parts = summary.text.children()
-        if (parts.takeLast(2) != listOf(Component.newline(), emptyRow)) return summary
-        return summary.copy(text = summary.text.children(parts.dropLast(2)))
-    }
+    private fun knowledge(skill: AdaptSkillView) = text("Знания навыка  ", WHITE).append(text(skill.knowledge, GOLD))
+
+    private fun points(view: AdaptView) = text("Очки навыков", WHITE).appendNewline()
+        .append(text("Свободно ")).append(text("${view.points} из ${view.maxPower}", GOLD))
+
+    private fun nextPoint(xp: Long) = text("До нового очка — ").append(text(xp, GOLD)).append(text(" опыта персонажа."))
 
     private fun row(name: String, value: Component, icon: Int? = null): Component {
         val caption = text(name, WHITE)

@@ -22,7 +22,7 @@ GravesX release deployed on spawn and survival. It is never shaded into ARC.
 
 ## Adapt
 
-ARC compiles against `ru.ruscrafting.thirdparty:adapt-api:2.2.7` from the
+ARC compiles against `ru.ruscrafting.thirdparty:adapt-api:2.2.7-r2` from the
 RusCrafting Maven repository. This is a set of type signatures for the public
 surface used by the hook. The 2.2.7 Paper JAR loads part of that surface from
 an embedded XZ archive, so the outer JAR alone cannot compile the integration.
@@ -33,7 +33,11 @@ copy of the plugin inside ARC.
 - [Volmit release for 26.1.2–26.3](https://github.com/VolmitSoftware/Adapt/releases/tag/2.2.7-26.1.2-26.3)
 - Plugin SHA-256 `b72fbb2b1247edc369bd145a50ffd5f7b4363000397ba5663be4608e5e3442fc`
 - Inner runtime SHA-256 `9bdc345c44ef6d62032ea89c1cd4d1ef51c6ab032c866a3a3d36b7c8b6df6879`
-- API SHA-256 `51b48eb6208af4471516a5eacc0a14ea89659ceae025261653bea237d927fb25`
+- API SHA-256 `daeb225f2b4ee3765872f0b531ea7a0a73ddb8089ccb0e2de4fe0d42b1fdd768`
+
+Revision 2 exposes the existing progression getters for the same server
+plugin. ARC reads the character experience and the actual power budget,
+including temporary regional bonuses. The runtime remains Adapt 2.2.7.
 
 To reproduce this mirror, use an empty scratch directory with the original
 `Adapt-2.2.7.jar`, `LICENSE.md` from the tag and both files from
@@ -44,6 +48,6 @@ fields and resources and adds the upstream license and notice.
 ```sh
 unzip -p Adapt-2.2.7.jar META-INF/volmit/runtime.jar.xz | xz -dc > inspect-runtime.jar
 java -cp "$ASM_JAR" AdaptSignatures.java
-unzip -tq adapt-api-2.2.7.jar
-shasum -a 256 adapt-api-2.2.7.jar
+unzip -tq adapt-api-2.2.7-r2.jar
+shasum -a 256 adapt-api-2.2.7-r2.jar
 ```

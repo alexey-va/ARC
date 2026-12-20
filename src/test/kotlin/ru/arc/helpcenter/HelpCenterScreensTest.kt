@@ -3087,8 +3087,15 @@ class HelpCenterScreensTest {
                 screen.buttons.first().id.value shouldBe "result_guide_skills"
                 press("result_guide_skills")
                 screen.id shouldBe "help.guide.skills"
-                body() shouldContain "знания этого навыка"
-                body() shouldContain "«Изучить способность»"
+                val article = body()
+                article shouldContain "Бег и прыжки развивают Ловкость"
+                article shouldContain "с небольшой задержкой. В креативе"
+                article shouldContain "знания этого навыка и опыт персонажа"
+                article shouldContain "уровень персонажа и даёт очки навыков"
+                article shouldContain "1 очко и указанное число знаний"
+                article shouldContain "«Изучить способность»"
+                article.contains("силы") shouldBe false
+                article.contains("общий уровень") shouldBe false
                 press("command_skills")
                 screen.id shouldBe "adapt.skills"
                 press()
@@ -3119,13 +3126,16 @@ class HelpCenterScreensTest {
             screen.buttons.any { it.id.value == "command_skills" } shouldBe true
         }
         every { gateway.features() } returns emptySet()
-        for (query in listOf("знания", "навыки", "/skills", "stats", "adapt")) {
+        for (query in listOf(
+            "знания", "навыки", "/skills", "stats", "adapt", "общий уровень",
+            "уровень персонажа", "опыт персонажа", "очки навыков", "знания навыка", "ловкость",
+        )) {
             controller.search(player, query)
             paper.performTicks(2)
             screen.buttons.any { it.id.value == "result_guide_skills" } shouldBe true
             click("result_guide_skills")
             screen.buttons.none { it.id.value == "command_skills" } shouldBe true
-            body() shouldContain "Запас силы общий"
+            body() shouldContain "Очки навыков общие. У каждого навыка свои знания"
         }
         executed shouldBe emptyList()
     }

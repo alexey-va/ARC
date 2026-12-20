@@ -71,6 +71,48 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "skills guide updates each old default independently and preserves local edits on disk" {
+        val root = Files.createTempDirectory("help-skills-points")
+        try {
+            ConfigManager.clear()
+            val fresh = HelpCenterConfig.load(root).snapshot().guide("skills")
+            val previous = fresh.copy(
+                description = "У каждого навыка свои знания. Запас силы общий.",
+                body = """
+                Выполняйте действия из описания навыка. Например, добывайте руду киркой.
+                За каждый новый уровень вы получаете <color:#c4abff>знания</color> этого навыка.
+
+                Развивая навыки, вы повышаете <color:#c4abff>общий уровень</color>. С ним растёт запас <color:#c4abff>силы</color>.
+                Каждый уровень способности занимает часть силы.
+
+                В <color:#c4abff>/skills</color> выберите навык. Откройте нужную способность.
+                Проверьте, хватает ли знаний и свободной силы.
+                Нажмите <color:#9bd48d>«Изучить способность»</color>.
+                """.trimIndent(),
+                keywords = "навыки способности умения знания свободная сила прокачка опыт общий уровень изучить улучшить skills stats adapt",
+            )
+            fun migrated(guide: HelpCenterGuideText): HelpCenterGuideText {
+                val saved = ConfigManager.ofModule(root, "help-center.yml")
+                saved.setString("guides.skills.description", guide.description)
+                saved.setString("guides.skills.body", guide.body)
+                saved.setString("guides.skills.keywords", guide.keywords)
+                saved.saveStrict()
+                ConfigManager.clear()
+                HelpCenterConfig.load(root)
+                ConfigManager.clear()
+                return HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot().guide("skills")
+            }
+
+            val localBody = previous.body.replace("добывайте руду киркой", "ловите рыбу")
+            migrated(previous.copy(body = localBody)) shouldBe fresh.copy(body = localBody)
+            val local = previous.copy(description = "Навыки нашего мира.", keywords = "обучение в городе")
+            migrated(local) shouldBe local.copy(body = fresh.body)
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "island profile uses ordinary chat help without full server ignore controls" {
         val root = Files.createTempDirectory("help-islands-chat")
         try {

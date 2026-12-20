@@ -15,7 +15,7 @@ class AdaptIntegrationTest : StringSpec({
     "only an unchanged quote can consume the last available knowledge and power" {
         validateOffer(quote, ability, 6L, 1) shouldBe null
         validateOffer(quote, ability, 5L, 1) shouldBe "Не хватает знаний."
-        validateOffer(quote, ability, 6L, 0) shouldBe "Не хватает свободной силы."
+        validateOffer(quote, ability, 6L, 0) shouldBe "Не хватает очков навыков. Повышайте уровни любых навыков."
         validateOffer(quote, ability.copy(blockedReason = "Требуется щит"), 6L, 1) shouldBe "Требуется щит"
     }
 

@@ -1,7 +1,13 @@
 package ru.arc.adapt
 
 /** Snapshot of one player's loaded profile. Only the requested skill needs its abilities populated. */
-internal data class AdaptView(val level: Int, val points: Int, val skills: List<AdaptSkillView>)
+internal data class AdaptView(
+    val level: Int,
+    val points: Int,
+    val skills: List<AdaptSkillView>,
+    val maxPower: Int = points,
+    val xpToNextPower: Long? = null,
+)
 
 internal data class AdaptSkillView(
     val id: String,
@@ -24,7 +30,11 @@ internal data class AdaptAbilityView(
     val blockedReason: String? = null,
     val power: Int = 1,
     val permanent: Boolean = false,
-)
+) {
+    fun canLearn(knowledge: Long, points: Int): Boolean =
+        blockedReason == null && level < maxLevel && cost != null && cost >= 0 &&
+            power >= 0 && knowledge >= cost && points >= power
+}
 
 /** The provider must revalidate this exact target level, both costs and permanence before learning. */
 internal data class AdaptOffer(

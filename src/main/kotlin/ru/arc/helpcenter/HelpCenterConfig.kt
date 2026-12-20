@@ -158,13 +158,30 @@ class HelpCenterConfig(private val config: Config) {
             )
             chatDefault("keywords", messages.keywords, basicChat.keywords)
             val skills = HelpCenterGuideCatalog.byId.getValue("skills").defaults
-            replaceDefault("guides.skills.description", skills.description, "Развивать способности обычными игровыми действиями.")
+            replaceDefault("guides.skills.description", skills.description,
+                "Развивать способности обычными игровыми действиями.",
+                "У каждого навыка свои знания. Запас силы общий.",
+            )
             replaceDefault("guides.skills.body", skills.body,
+                """
+                Выполняйте действия из описания навыка. Например, добывайте руду киркой.
+                За каждый новый уровень вы получаете <color:#c4abff>знания</color> этого навыка.
+
+                Развивая навыки, вы повышаете <color:#c4abff>общий уровень</color>. С ним растёт запас <color:#c4abff>силы</color>.
+                Каждый уровень способности занимает часть силы.
+
+                В <color:#c4abff>/skills</color> выберите навык. Откройте нужную способность.
+                Проверьте, хватает ли знаний и свободной силы.
+                Нажмите <color:#9bd48d>«Изучить способность»</color>.
+                """.trimIndent(),
                 "Откройте навыки и выберите интересующий. Меню показывает уровень, прогресс и связанные способности. " +
                     "Выполняйте действия этого навыка, чтобы продвигаться дальше.\n\n" +
                     "Навык, профессия и ранг развиваются отдельно. Их условия и эффекты смотрите в соответствующих разделах.",
             )
-            replaceDefault("guides.skills.keywords", skills.keywords, "навыки auraskills skills способности умения прокачка опыт уровень")
+            replaceDefault("guides.skills.keywords", skills.keywords,
+                "навыки auraskills skills способности умения прокачка опыт уровень",
+                "навыки способности умения знания свободная сила прокачка опыт общий уровень изучить улучшить skills stats adapt",
+            )
             replaceDefault("commands.skills.description", COMMANDS.getValue("skills").description, "Навыки и их развитие")
             replaceDefault("commands.skills.keywords", COMMANDS.getValue("skills").keywords, "auraskills способности развитие")
             replaceDefault("text.my-skills-tooltip", DEFAULT_TEXT.getValue("my-skills-tooltip"), "<color:#e6fff3>Открыть навыки и их развитие.")

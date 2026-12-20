@@ -14,7 +14,10 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.java.JavaPlugin
+import ru.arc.core.repeating
+import ru.arc.core.ticks
 import ru.arc.sidebar.SidebarSkillChoice
+import java.util.IdentityHashMap
 
 /** Bukkit thread only. A menu visit must never create a profile, a skill line or a learned level. */
 internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : AutoCloseable {
@@ -23,9 +26,14 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
     private val dialog = AdaptDialog(::read, ::learn, ::details)
     private var closed = false
     val active: Boolean get() = !closed && adapt.isEnabled && adapt.adaptServer != null
+    private val progress = IdentityHashMap<Player, AdaptProgress>()
+    // Adapt 2.2.7 batches XP and exposes no level-up event. Read only online, settled profiles.
+    private val notices = repeating(period = 20.ticks, delay = 5.ticks) { notifyProgress() }
 
     override fun close() {
         closed = true
+        notices.cancel()
+        progress.clear()
         guard?.close()
     }
 
@@ -47,6 +55,25 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
 
     private fun skills() = adapt.adaptServer.skillRegistry.skills.filter { it.isEnabled }
 
+    private fun notifyProgress() {
+        if (!active) {
+            progress.clear()
+            return
+        }
+        progress.keys.removeIf { !it.isOnline }
+        for (player in adapt.server.onlinePlayers) {
+            val data = profile(player)
+            if (data == null) {
+                progress.remove(player)
+                continue
+            }
+            val session = progress[player]?.takeIf { it.data === data }
+                ?: AdaptProgress(data).also { progress[player] = it }
+            val points = session.newPoints()
+            if (points > 0) player.sendMessage(adaptNoticeText(points))
+        }
+    }
+
     private fun read(player: Player, selected: String?): AdaptView? {
         val data = profile(player) ?: return null
         val maxLevel = AdaptConfig.get().experienceMaxLevel
@@ -63,7 +90,11 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
                 if (maxed) null else line?.getXPForLevelUp() ?: XP.getXpForLevel(1.0), abilities, line?.knowledge ?: 0L,
             )
         }.sortedWith(compareBy<AdaptSkillView> { SKILL_ORDER[it.id] ?: Int.MAX_VALUE }.thenBy { it.id })
-        return AdaptView(data.level, data.availablePower, visible)
+        val maxPower = data.maxPower
+        val remaining = xpToNextPower(
+            data.masterXp, maxPower - data.regionPowerBonus, AdaptConfig.get().powerPerLevel, maxLevel, XP::getXpForLevel,
+        )
+        return AdaptView(data.level, data.availablePower, visible, maxPower, remaining)
     }
 
     private fun abilityView(ability: Adaptation<*>, line: PlayerSkillLine?, data: PlayerData): AdaptAbilityView {
@@ -102,7 +133,7 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         // Adapt owns the transaction, including requirements, persistence, dispatch and cost accounting.
         return when (ability.learn(player, offer.level, false)) {
             Result.LEARNED -> null
-            Result.INSUFFICIENT_POWER -> "Не хватает свободной силы."
+            Result.INSUFFICIENT_POWER -> "Не хватает очков навыков. Повышайте уровни любых навыков."
             Result.INSUFFICIENT_KNOWLEDGE -> "Не хватает знаний."
             else -> "Не удалось изучить способность. Проверьте условия и попробуйте снова."
         }
@@ -167,6 +198,6 @@ internal fun validateOffer(offer: AdaptOffer, current: AdaptAbilityView, knowled
         current.permanent != offer.permanent || current.cost != offer.cost || current.power != offer.power ||
         offer.cost < 0 || offer.power < 0 -> "Условия изменились. Проверьте стоимость и уровень."
     knowledge < offer.cost -> "Не хватает знаний."
-    power < offer.power -> "Не хватает свободной силы."
+    power < offer.power -> "Не хватает очков навыков. Повышайте уровни любых навыков."
     else -> null
 }

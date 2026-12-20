@@ -10,7 +10,7 @@ public class AdaptSignatures {
     static void select(String type, String names) { api.put("art/arcane/adapt/" + type + ".class", names); }
     public static void main(String[] args) throws Exception {
         select("Adapt", "getAdaptServer getProtectorRegistry");
-        select("AdaptConfig", "get getLanguage isDebug getLearningEconomy getExperienceMaxLevel isWorldBlacklisted getSql getRedis isAllowAdaptationsInCreative isXpInCreative getAdaptActivatorMaterial isAdaptActivatorAllowVerticalFaces");
+        select("AdaptConfig", "get getLanguage isDebug getLearningEconomy getExperienceMaxLevel getPowerPerLevel isWorldBlacklisted getSql getRedis isAllowAdaptationsInCreative isXpInCreative getAdaptActivatorMaterial isAdaptActivatorAllowVerticalFaces");
         select("AdaptConfig$LearningEconomy","isEnabled getMoneyPerKnowledge");
         select("AdaptConfig$SqlSettings","isEnabled");
         select("util/project/redis/RedisConfig","isEnabled");
@@ -24,8 +24,8 @@ public class AdaptSignatures {
         select("api/world/AdaptComponent","");
         select("api/world/AdaptServer","getOnlineAdaptPlayer getSkillRegistry openAdaptationGUI openAdaptGui");
         select("api/world/AdaptPlayer","getPlayer getData isRuntimeReady");
-        select("api/world/PlayerData","getAvailablePower getLevel getSkillLineNullable");
-        select("api/world/PlayerSkillLine","getLevel getXp getKnowledge getLevelProgress getMinimumXPForLevel getXPForLevelUp getAdaptations getAdaptationLevel");
+        select("api/world/PlayerData","getAvailablePower getMaxPower getRegionPowerBonus getMasterXp getLevel getSkillLineNullable");
+        select("api/world/PlayerSkillLine","getLevel getLastLevel getXp getKnowledge getLevelProgress getMinimumXPForLevel getXPForLevelUp getAdaptations getAdaptationLevel");
         select("api/world/PlayerAdaptation","getLevel isRegionGranted");
         select("api/skill/SkillRegistry","getSkills getAllSkills getSkill getCatalogRevision");
         select("api/skill/Skill","getName getDescription getLocalizedName getAdaptations isEnabled hasUsePermission getIcon");
@@ -38,7 +38,7 @@ public class AdaptSignatures {
         select("api/protection/Protector","getName isEnabledByDefault canBlockBreak canBlockPlace canPVP canPVE canInteract canAccessChest checkRegion unregister");
         select("api/protection/ProtectorRegistry","registerProtector unregisterProtector getDefaultProtectors getAllProtectors refreshDefaultProtectors");
         try (ZipFile outer=new ZipFile("Adapt-2.2.7.jar"); ZipFile inner=new ZipFile("inspect-runtime.jar");
-             ZipOutputStream out=new ZipOutputStream(Files.newOutputStream(Path.of("adapt-api-2.2.7.jar")))) {
+             ZipOutputStream out=new ZipOutputStream(Files.newOutputStream(Path.of("adapt-api-2.2.7-r2.jar")))) {
             for (var entry : api.entrySet()) {
                 String path=entry.getKey();
                 Set<String> names=Set.of(entry.getValue().split(" "));
