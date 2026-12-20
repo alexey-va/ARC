@@ -35,9 +35,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Test and package ArcDrawers
-        run: ./gradlew --no-parallel -p arc-drawers test shadowJar
+        run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel -p arc-drawers test shadowJar
+      - name: Save ArcDrawers test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ArcDrawers-reports-${{ github.sha }}
+          path: 'arc-drawers/build/test-results/test/*.xml'
+          retention-days: 7
+          if-no-files-found: error
       - name: Verify the consumer contract and production JAR
         id: artifact
         shell: bash

@@ -55,7 +55,7 @@ dependencies {
     testImplementation("com.magmaguy:EliteMobs:10.9.8@jar") { isTransitive = false }
     testImplementation(libs.ru.ruscrafting.thirdparty.magmacore)
     testImplementation("com.magmaguy:FreeMinecraftModels:2.12.1") { isTransitive = false }
-    testImplementation(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
+    testImplementation(libs.test.packetevents.spigot) { exclude(group = "io.netty") }
     // Real PacketEvents codec tests use the same Netty runtime as arc-core-paper tests.
     testRuntimeOnly("io.netty:netty-transport:4.2.7.Final")
     testImplementation(libs.com.zrips.cmi.api)

@@ -1,13 +1,13 @@
 
 package ru.arc.config
 
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.Particle
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -26,8 +26,6 @@ class ConfigTest {
         configFile = tempDir.resolve("test-config.yml")
         Files.createFile(configFile)
 
-        // Create a Config instance using reflection since constructor is package-private
-        // We'll use ConfigManager to create it properly
         config = ConfigManager.create(tempDir, "test-config.yml", "test-config")
     }
 
@@ -641,21 +639,6 @@ class ConfigTest {
     // ========== Load and Save Tests ==========
 
     @Test
-    fun testLoad() {
-        writeYaml(
-            """
-            test:
-              value: 42
-            """.trimIndent(),
-        )
-
-        config.load()
-
-        val result = config.integer("test.value", 0)
-        assertEquals(42, result, "Should load value from file")
-    }
-
-    @Test
     fun testLoadEmptyFile() {
         writeYaml("")
         config.load()
@@ -672,17 +655,6 @@ class ConfigTest {
         config.load()
         val result = config.integer("test.value", 0)
         assertEquals(42, result, "Should save and reload value")
-    }
-
-    @Test
-    fun testLoadNullFile() {
-        // Create empty file
-        Files.write(configFile, "".toByteArray())
-        config.load()
-
-        // Should not throw, map should be empty or default
-        val result = config.integer("test.value", 100)
-        assertEquals(100, result, "Should handle null/empty YAML")
     }
 
     // ========== Inject Deep Key Tests ==========
@@ -762,8 +734,7 @@ class ConfigTest {
         config.load()
 
         val result = config.map<String>("test.data")
-        // Should handle null values gracefully
-        assertTrue(result.containsKey("key1") || result.containsKey("key2"), "Should handle null values")
+        assertEquals("value2", result["key2"])
     }
 
     @Test
@@ -779,133 +750,48 @@ class ConfigTest {
         )
         config.load()
 
-        val result = config.list<Any>("test.items")
-        assertEquals(3, result.size, "Should handle mixed type list")
+        assertEquals(listOf("string", 42L, true), config.list<Any>("test.items"))
     }
 
     @Test
-    fun testStringListWithNonStringItems() {
+    fun `quoted numbers and booleans are read and malformed values use the caller default`() {
         writeYaml(
             """
-            test:
-              items:
-                - 1
-                - 2
-                - 3
+            count: "42"
+            scale: "2.5"
+            enabled: "true"
+            disabled: "false"
+            invalid: "not a number"
             """.trimIndent(),
         )
         config.load()
 
-        // This might cause ClassCastException - testing for potential bug
-        try {
-            val result = config.stringList("test.items")
-            // If it works, items should be converted to strings
-            assertTrue(result.isNotEmpty(), "Should handle non-string items")
-        } catch (e: ClassCastException) {
-            // This would be a bug - non-string items in list
-            fail("Should handle non-string items in stringList")
-        }
+        assertEquals(42, config.integer("count", -1))
+        assertEquals(2.5, config.real("scale", -1.0))
+        assertTrue(config.bool("enabled", false))
+        assertFalse(config.bool("disabled", true))
+        assertEquals(17, config.integer("invalid", 17))
+        assertEquals(0.75, config.real("invalid", 0.75))
+        assertTrue(config.bool("invalid", true))
+        assertFalse(config.bool("invalid", false))
+        assertEquals("not a number", config.string("invalid"))
     }
 
     @Test
-    fun testIntegerWithStringValue() {
-        writeYaml(
-            """
-            test:
-              value: "not a number"
-            """.trimIndent(),
-        )
+    fun `string lists preserve order when legacy entries are not quoted`() {
+        writeYaml("items: [1, true, '02', 3]")
         config.load()
-
-        // This should throw ClassCastException - testing for potential bug
-        try {
-            val result = config.integer("test.value", 0)
-            // If it doesn't throw, check if it handles gracefully
-            assertNotNull(result, "Should handle string value somehow")
-        } catch (e: ClassCastException) {
-            // Expected behavior - string can't be cast to Number
-            assertTrue(true, "Correctly throws exception for invalid type")
-        }
+        assertEquals(listOf("1", "true", "02", "3"), config.stringList("items"))
     }
 
     @Test
-    fun testRealWithStringValue() {
-        writeYaml(
-            """
-            test:
-              value: "not a number"
-            """.trimIndent(),
-        )
+    fun `reloading a message replaces the rendered text and color`() {
+        writeYaml("message: '<green>Hello World</green>'")
         config.load()
-
-        try {
-            val result = config.real("test.value", 0.0)
-            assertNotNull(result, "Should handle string value somehow")
-        } catch (e: ClassCastException) {
-            assertTrue(true, "Correctly throws exception for invalid type")
-        }
-    }
-
-    @Test
-    fun testBoolWithStringValue() {
-        writeYaml(
-            """
-            test:
-              value: "true"
-            """.trimIndent(),
-        )
+        assertEquals(Component.text("Hello World", NamedTextColor.GREEN), config.component("message", "fallback"))
+        writeYaml("message: '<red>Закрыто</red>'")
         config.load()
-
-        // String "true" should not be castable to boolean
-        try {
-            val result = config.bool("test.value", false)
-            // If it works, it might be a bug or feature
-            assertNotNull(result, "Should handle somehow")
-        } catch (e: ClassCastException) {
-            assertTrue(true, "Correctly throws exception for invalid type")
-        }
-    }
-
-    @Test
-    fun testComponentMethods() {
-        writeYaml(
-            """
-            test:
-              message: "<green>Hello World</green>"
-            """.trimIndent(),
-        )
-        config.load()
-
-        // Component methods require TextUtil which might not be available in tests
-        // But we can test that they don't throw
-        try {
-            val result = config.component("test.message", "<white>Test")
-            assertNotNull(result, "Should return component")
-        } catch (_: Exception) {
-            // TextUtil might not be initialized in test environment
-            // This is acceptable
-        }
-    }
-
-    @Test
-    fun testConcurrentAccess() {
-        // Test that config can handle concurrent access
-        writeYaml(
-            """
-            test:
-              value: 0
-            """.trimIndent(),
-        )
-        config.load()
-
-        // Simulate concurrent reads
-        val results = mutableListOf<Int>()
-        repeat(100) {
-            results.add(config.integer("test.value", 0))
-        }
-
-        assertEquals(100, results.size, "Should handle concurrent reads")
-        assertTrue(results.all { it == 0 }, "All reads should return same value")
+        assertEquals(Component.text("Закрыто", NamedTextColor.RED), config.component("message", "fallback"))
     }
 
     @Test

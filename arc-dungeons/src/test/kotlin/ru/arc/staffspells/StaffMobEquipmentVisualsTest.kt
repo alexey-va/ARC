@@ -20,6 +20,7 @@ import com.github.retrooper.packetevents.protocol.player.User
 import com.github.retrooper.packetevents.protocol.mapper.MappedEntity
 import com.github.retrooper.packetevents.util.mappings.IRegistry
 import com.github.retrooper.packetevents.settings.PacketEventsSettings
+import com.github.retrooper.packetevents.util.LogManager
 import com.github.retrooper.packetevents.util.Vector3d
 import com.github.retrooper.packetevents.wrapper.PacketWrapper
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityEquipment
@@ -203,7 +204,7 @@ private fun withMobHandFixture(block: (MobHandFixture) -> Unit) {
         }.use {
             PacketEvents.setAPI(h.api)
             // Registry loading queries these getters per entry; recording their stack traces can exhaust the test heap.
-            excludeRecords { h.api.serverManager; h.api.settings; h.api.nettyManager }
+            excludeRecords { h.api.serverManager; h.api.settings; h.api.nettyManager; h.api.logManager }
             // Surface a real codec/classpath failure before MockK tries to instrument its return type.
             check(PacketItemStack.EMPTY.isEmpty)
             mockkStatic(SpigotConversionUtil::class)
@@ -247,14 +248,15 @@ private class MobHandFixture {
     }
     private val netty = NettyManagerImpl()
     val api = mockk<PacketEventsAPI<Any>> {
-        every { serverManager } returns ServerManager { ServerVersion.V_1_21_11 }
+        every { serverManager } returns ServerManager { ServerVersion.V_26_3 }
         every { nettyManager } returns netty
         every { eventManager } returns events
         every { settings } returns PacketEventsSettings()
+        every { logManager } returns LogManager.construct(this)
     }
     val replayed = mutableListOf<WrapperPlayServerEntityEquipment>()
     private val user = mockk<User> {
-        every { clientVersion } returns ClientVersion.V_1_21_11
+        every { clientVersion } returns ClientVersion.V_26_3
         every { getRegistryOr(any<IRegistry<MappedEntity>>(), any<ClientVersion>()) } answers { firstArg() }
         every { sendPacket(any<PacketWrapper<*>>()) } answers {
             replayed += firstArg<WrapperPlayServerEntityEquipment>()
@@ -280,14 +282,14 @@ private class MobHandFixture {
     fun event(packet: PacketWrapper<*>): PacketSendEvent {
         val buffer = netty.byteBufAllocationOperator.buffer().also(buffers::add)
         packet.buffer = buffer
-        packet.clientVersion = ClientVersion.V_1_21_11
+        packet.clientVersion = ClientVersion.V_26_3
         packet.write()
         var last: PacketWrapper<*>? = null
         val after = mutableListOf<Runnable>()
         return mockk(relaxed = true) {
             every { packetType } returns requireNotNull(packet.packetTypeData.packetType)
             every { packetId } returns packet.nativePacketId
-            every { serverVersion } returns ServerVersion.V_1_21_11
+            every { serverVersion } returns ServerVersion.V_26_3
             every { user } returns this@MobHandFixture.user
             every { byteBuf } returns buffer
             every { isCancelled } returns false

@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict';
-import { expect, test, waitUntil } from './paper-client.js';
-import { plain } from './native-dialog.js';
-
-function unwrap(value) {
-  if (Array.isArray(value)) return value.map(unwrap);
-  if (!value || typeof value !== 'object') return value;
-  if (typeof value.type === 'string' && 'value' in value) {
-    return unwrap(value.type === 'list' ? value.value.value : value.value);
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrap(child)]));
-}
+import { expect, test, waitUntil } from '@drownek/plugwright';
+import { plain, unwrap } from './native-dialog.js';
 
 function preview(player) {
   const bot = player.bot;

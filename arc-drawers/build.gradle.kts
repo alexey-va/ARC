@@ -52,7 +52,7 @@ dependencies {
 
     testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.100")
     testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
-    testImplementation(packetEvents) { exclude(group = "io.netty") }
+    testImplementation("com.github.retrooper:packetevents-spigot:2.15.1") { exclude(group = "io.netty") }
     testImplementation("io.kotest:kotest-runner-junit5:6.0.7")
     testImplementation("io.kotest:kotest-assertions-core:6.0.7")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

@@ -74,7 +74,11 @@ internal object ControlIcons {
         val match = controls.matcher(text)
         while (match.find()) {
             val control = Control.entries.firstOrNull { match.start(it.ordinal + 1) >= 0 } ?: continue
-            if (match.end() - match.start() == 1 || control == Control.SPACE) {
+            // In English menus "shift" can mean a work shift. Treat the lowercase
+            // word as a key only in a binding or an explicit key instruction.
+            val needsContext = match.end() - match.start() == 1 || control == Control.SPACE ||
+                (control == Control.SHIFT && match.group() == "shift")
+            if (needsContext) {
                 val left = text.substring(maxOf(0, match.start() - 32), match.start())
                 val right = text.substring(match.end(), minOf(text.length, match.end() + 24))
                 if (left.trimEnd().lastOrNull()?.isDigit() == true ||

@@ -1,15 +1,13 @@
 package ru.arc.util
 
-import io.mockk.mockk
-import io.mockk.verifySequence
+import net.kyori.adventure.text.Component
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.structure.StructureRotation
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -17,6 +15,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.mockbukkit.mockbukkit.inventory.ItemStackMock
 import org.mockbukkit.mockbukkit.world.WorldMock
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
 import ru.arc.TestBase
 
 class UtilsTest : TestBase() {
@@ -28,534 +29,155 @@ class UtilsTest : TestBase() {
         world = server.addSimpleWorld("test-world")
     }
 
-    // ========== Split Method Tests ==========
-
     @Test
-    fun testSplitNormal() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val result = ItemUtils.split(stack, 32)
-
-        assertEquals(1, result.size, "Should return 1 stack for 32 items")
-        assertEquals(32, result[0].amount, "Stack should have 32 items")
-    }
-
-    @Test
-    fun testSplitMultipleStacks() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val result = ItemUtils.split(stack, 100)
-
-        assertEquals(2, result.size, "Should return 2 stacks for 100 items")
-        assertEquals(64, result[0].amount, "First stack should be full")
-        assertEquals(36, result[1].amount, "Second stack should have remaining")
-    }
-
-    @Test
-    fun testSplitExactMaxStack() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val result = ItemUtils.split(stack, 64)
-
-        assertEquals(1, result.size, "Should return 1 stack for exact max stack")
-        assertEquals(64, result[0].amount, "Stack should be full")
-    }
-
-    @Test
-    fun testSplitMoreThanMaxStack() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val result = ItemUtils.split(stack, 128)
-
-        assertEquals(2, result.size, "Should return 2 stacks for 128 items")
-        assertEquals(64, result[0].amount, "First stack should be full")
-        assertEquals(64, result[1].amount, "Second stack should be full")
-    }
-
-    @Test
-    fun testSplitZero() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val result = ItemUtils.split(stack, 0)
-
-        assertTrue(result.isEmpty(), "Should return empty list for 0 count")
-    }
-
-    @Test
-    fun testSplitNullStack() {
-        val result = ItemUtils.split(null, 10)
-
-        assertTrue(result.isEmpty(), "Should return empty list for null stack")
-    }
-
-    @Test
-    fun testSplitSmallStack() {
-        val stack = ItemStackMock(Material.DIAMOND, 10)
-        val result = ItemUtils.split(stack, 5)
-
-        assertEquals(1, result.size, "Should return 1 stack")
-        assertEquals(5, result[0].amount, "Stack should have 5 items")
-    }
-
-    @Test
-    fun testSplitNonStackable() {
-        val stack = ItemStackMock(Material.DIAMOND_SWORD, 1)
-        val result = ItemUtils.split(stack, 5)
-
-        assertEquals(5, result.size, "Should return 5 stacks for non-stackable items")
-        result.forEach { assertEquals(1, it.amount, "Each stack should have 1 item") }
-    }
-
-    // ========== Random Array Tests ==========
-
-    @Test
-    fun testRandomArray() {
-        val array = arrayOf("a", "b", "c", "d", "e")
-
-        repeat(100) {
-            val result = RandomUtils.random(array)
-            assertTrue(array.contains(result), "Result should be from array")
+    fun `item batches respect the stack limit and keep metadata without mutating the template`() {
+        val template = ItemStackMock(Material.DIAMOND, 10)
+        val label = Component.text("Prize")
+        template.itemMeta = template.itemMeta.apply { displayName(label) }
+        for ((amount, sizes) in listOf(
+            5 to listOf(5), 64 to listOf(64), 100 to listOf(64, 36), 128 to listOf(64, 64),
+        )) {
+            val result = ItemUtils.split(template, amount)
+            assertEquals(sizes, result.map { it.amount })
+            result.forEach {
+                assertNotSame(template, it)
+                assertEquals(Material.DIAMOND, it.type)
+                assertEquals(label, it.itemMeta.displayName())
+            }
+            result.first().amount = 1
+            assertEquals(10, template.amount)
+            if (result.size == 2) assertEquals(sizes.last(), result.last().amount)
         }
     }
 
     @Test
-    fun testRandomArraySingleElement() {
-        val array = arrayOf("single")
-        val result = RandomUtils.random(array)
-
-        assertEquals("single", result, "Should return the only element")
+    fun `non-stackable items stay separate and empty requests yield nothing`() {
+        val sword = ItemStackMock(Material.DIAMOND_SWORD, 1)
+        assertEquals(List(5) { 1 }, ItemUtils.split(sword, 5).map { it.amount })
+        assertTrue(ItemUtils.split(sword, 0).isEmpty())
+        assertTrue(ItemUtils.split(sword, -1).isEmpty())
+        assertTrue(ItemUtils.split(null, 10).isEmpty())
     }
 
     @Test
-    fun testRandomArrayEmpty() {
-        val array = arrayOf<String>()
+    fun `joining line segments skips only their shared endpoint`() {
+        val start = Location(world, 0.0, 0.0, 0.0)
+        val end = Location(world, 10.0, 0.0, 0.0)
+        for ((density, steps) in listOf(0.1 to 1, 1.0 to 10, 10.0 to 100)) {
+            val points = LocationUtils.getLine(start, end, density, false)
+            assertEquals(steps + 1, points.size)
+            assertEquals(points.drop(1), LocationUtils.getLine(start, end, density, true))
+            points.forEachIndexed { index, point ->
+                assertEquals(index / density, point.x, 1e-9)
+                assertSame(world, point.world)
+            }
+        }
+        assertEquals(listOf(start), LocationUtils.getLine(start, start, 1.0, false))
+        assertTrue(LocationUtils.getLine(start, start, 1.0, true).isEmpty())
+    }
 
-        // Empty array causes IllegalArgumentException from nextInt(0)
-        assertThrows<IllegalArgumentException> {
-            RandomUtils.random(array)
+    @Test
+    fun `long diagonals crossing zero reach their target without bending or changing worlds`() {
+        val start = Location(world, -5.0, -5.0, -5.0)
+        val end = Location(world, 995.0, 995.0, 995.0)
+        val line = LocationUtils.getLine(start, end, 1.0, false)
+        assertEquals(start, line.first())
+        assertEquals(0.0, line.last().distance(end), 1e-8)
+        line.zipWithNext().forEach { (previous, point) ->
+            assertSame(world, point.world)
+            assertTrue(point.x > previous.x)
+            assertEquals(point.x, point.y)
+            assertEquals(point.x, point.z)
         }
     }
 
     @Test
-    fun testRandomArrayWithAmount() {
-        val array = arrayOf("a", "b", "c", "d", "e")
-        val result = RandomUtils.random(array, 3)
-
-        assertEquals(3, result.size, "Should return 3 elements")
-        result.forEach { assertTrue(array.contains(it), "Each element should be from original array") }
-        assertEquals(result.toSet().size, result.size, "Elements should be unique")
+    fun `a border outlines all twelve edges in either corner order and leaves the interior empty`() {
+        val start = Location(world, 0.0, 0.0, 0.0)
+        val end = Location(world, 2.0, 2.0, 2.0)
+        val edges = buildSet {
+            for (x in 0..2) for (y in 0..2) for (z in 0..2) {
+                if (listOf(x, y, z).count { it == 1 } <= 1) add(Location(world, x.toDouble(), y.toDouble(), z.toDouble()))
+            }
+        }
+        assertEquals(edges, LocationUtils.getBorderLocations(start, end, 1).toSet())
+        assertEquals(edges, LocationUtils.getBorderLocations(end, start, 1).toSet())
+        assertEquals(setOf(start), LocationUtils.getBorderLocations(start, start, 1).toSet())
     }
+}
 
+class RandomSelectionTest {
     @Test
-    fun testRandomArrayWithAmountEqualToLength() {
-        val array = arrayOf("a", "b", "c")
-        val result = RandomUtils.random(array, 3)
-
-        assertEquals(3, result.size, "Should return all elements")
-        assertEquals(array.toSet(), result.toSet(), "Should contain all original elements")
-    }
-
-    @Test
-    fun testRandomArrayWithAmountGreaterThanLength() {
-        val array = arrayOf("a", "b", "c")
-        val result = RandomUtils.random(array, 5)
-
-        assertEquals(3, result.size, "Should return all elements when amount > length")
-        assertEquals(array.toSet(), result.toSet(), "Should contain all original elements")
-    }
-
-    @Test
-    fun testRandomArrayWithAmountZero() {
-        val array = arrayOf("a", "b", "c")
-        val result = RandomUtils.random(array, 0)
-
-        assertEquals(0, result.size, "Should return empty array for amount 0")
-    }
-
-    // ========== Random Collection Tests ==========
-
-    @Test
-    fun testRandomList() {
-        val list = listOf("a", "b", "c", "d", "e")
-
-        repeat(100) {
-            val result = RandomUtils.random(list)
-            assertTrue(list.contains(result), "Result should be from list")
+    fun `sample without replacement never changes or aliases the source`() {
+        val options = listOf("a", "b", "c", "d", "e")
+        for (amount in listOf(-1, 0, 1, 3, 5, 6)) {
+            val source = options.toTypedArray()
+            val sample = RandomUtils.random(source, amount)
+            assertNotSame(source, sample)
+            assertEquals(amount.coerceIn(0, options.size), sample.size)
+            assertEquals(sample.size, sample.toSet().size)
+            assertTrue(options.containsAll(sample.toList()))
+            if (sample.isNotEmpty()) sample[0] = "changed"
+            assertEquals(options, source.toList())
         }
     }
 
     @Test
-    fun testRandomSet() {
-        val set = setOf("a", "b", "c", "d", "e")
+    fun `single draws keep map keys and values together and respect collection membership`() {
+        val rewards = mapOf("gold" to 10, "silver" to 5, "bronze" to 1)
+        // A constant first/last element still satisfies a single membership check.
+        val keys = rewards.keys.toTypedArray()
+        val values = rewards.values.toList()
+        assertEquals(rewards.entries, List(128) { RandomUtils.random(rewards) }.toSet())
+        assertEquals(rewards.keys, List(128) { RandomUtils.random(rewards.keys) }.toSet())
+        assertEquals(rewards.keys, List(128) { RandomUtils.random(keys) }.toSet())
+        assertEquals(values.toSet(), List(128) { RandomUtils.random(values) }.toSet())
+        assertEquals("only", RandomUtils.random(arrayOf("only")))
+        assertEquals("only", RandomUtils.random(listOf("only")))
+        assertEquals(1, RandomUtils.random(mapOf("only" to 1)).value)
+    }
 
-        repeat(100) {
-            val result = RandomUtils.random(set)
-            assertTrue(set.contains(result), "Result should be from set")
+    @Test
+    fun `a single draw requires at least one choice`() {
+        assertThrows<IllegalArgumentException> { RandomUtils.random(emptyArray<String>()) }
+        assertThrows<IllegalArgumentException> { RandomUtils.random(emptyList<String>()) }
+        assertThrows<IllegalArgumentException> { RandomUtils.random(null as Collection<String>?) }
+        assertThrows<IllegalArgumentException> { RandomUtils.random(emptyMap<String, Int>()) }
+        assertThrows<IllegalArgumentException> { RandomUtils.random(null as Map<String, Int>?) }
+    }
+}
+
+class BlockRotationTest {
+    @Test
+    fun `quarter turns preserve vertical faces and follow the compass clockwise`() {
+        val compass = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
+        for ((i, face) in compass.withIndex()) {
+            assertEquals(compass[(i + 1) % 4], BlockUtils.rotateFacingClockwise(face))
+            assertEquals(compass[(i + 3) % 4], BlockUtils.rotateFacingCounterClockwise(face))
+            assertEquals(compass[(i + 2) % 4], BlockUtils.rotateFacing180(face))
+        }
+        for (face in listOf(BlockFace.UP, BlockFace.DOWN)) {
+            assertEquals(face, BlockUtils.rotateFacingClockwise(face))
+            assertEquals(face, BlockUtils.rotateFacingCounterClockwise(face))
+            assertEquals(face, BlockUtils.rotateFacing180(face))
         }
     }
 
     @Test
-    fun testRandomCollectionSingleElement() {
-        val collection = listOf("single")
-        val result = RandomUtils.random(collection)
-
-        assertEquals("single", result, "Should return the only element")
-    }
-
-    @Test
-    fun testRandomCollectionEmpty() {
-        val collection = emptyList<String>()
-
-        assertThrows<IllegalArgumentException> {
-            RandomUtils.random(collection)
+    fun `signed angles rotate the original block data exactly once per supported turn`() {
+        // MockBukkit aborts the test on BlockData.rotate. Paper owns the rotation of each material.
+        for ((angle, turn) in listOf(
+            90 to StructureRotation.CLOCKWISE_90,
+            450 to StructureRotation.CLOCKWISE_90,
+            -180 to StructureRotation.CLOCKWISE_180,
+            -90 to StructureRotation.COUNTERCLOCKWISE_90,
+            270 to StructureRotation.COUNTERCLOCKWISE_90,
+            0 to null, 360 to null, 45 to null,
+        )) {
+            val data = mock<BlockData>()
+            assertSame(data, BlockUtils.rotateBlockData(data, angle))
+            if (turn != null) verify(data).rotate(turn)
+            verifyNoMoreInteractions(data)
         }
-    }
-
-    @Test
-    fun testRandomCollectionNull() {
-        assertThrows<IllegalArgumentException> {
-            RandomUtils.random(null as Collection<String>?)
-        }
-    }
-
-    @Test
-    fun testRandomCollectionLarge() {
-        val collection = (1..1000).toList()
-
-        repeat(100) {
-            val result = RandomUtils.random(collection)
-            assertTrue(collection.contains(result), "Result should be from collection")
-        }
-    }
-
-    // ========== Random Map Tests ==========
-
-    @Test
-    fun testRandomMapEntry() {
-        val map =
-            mapOf(
-                "key1" to "value1",
-                "key2" to "value2",
-                "key3" to "value3",
-            )
-
-        repeat(100) {
-            val result = RandomUtils.random(map)
-            assertTrue(map.containsKey(result.key), "Key should be from map")
-            assertEquals(map[result.key], result.value, "Value should match")
-        }
-    }
-
-    @Test
-    fun testRandomMapEntrySingle() {
-        val map = mapOf("key1" to "value1")
-        val result = RandomUtils.random(map)
-
-        assertEquals("key1", result.key, "Should return the only entry")
-        assertEquals("value1", result.value, "Should return the only entry")
-    }
-
-    @Test
-    fun testRandomMapEntryEmpty() {
-        val map = emptyMap<String, String>()
-
-        assertThrows<IllegalArgumentException> {
-            RandomUtils.random(map)
-        }
-    }
-
-    @Test
-    fun testRandomMapEntryLarge() {
-        val map = (1..1000).associateWith { "value$it" }
-
-        repeat(100) {
-            val result = RandomUtils.random(map)
-            assertTrue(map.containsKey(result.key), "Key should be from map")
-        }
-    }
-
-    // ========== Rotate Facing Tests ==========
-
-    @Test
-    fun testRotateFacingClockwise() {
-        assertEquals(BlockFace.EAST, BlockUtils.rotateFacingClockwise(BlockFace.NORTH), "NORTH -> EAST")
-        assertEquals(BlockFace.SOUTH, BlockUtils.rotateFacingClockwise(BlockFace.EAST), "EAST -> SOUTH")
-        assertEquals(BlockFace.WEST, BlockUtils.rotateFacingClockwise(BlockFace.SOUTH), "SOUTH -> WEST")
-        assertEquals(BlockFace.NORTH, BlockUtils.rotateFacingClockwise(BlockFace.WEST), "WEST -> NORTH")
-    }
-
-    @Test
-    fun testRotateFacingCounterClockwise() {
-        assertEquals(BlockFace.WEST, BlockUtils.rotateFacingCounterClockwise(BlockFace.NORTH), "NORTH -> WEST")
-        assertEquals(BlockFace.NORTH, BlockUtils.rotateFacingCounterClockwise(BlockFace.EAST), "EAST -> NORTH")
-        assertEquals(BlockFace.EAST, BlockUtils.rotateFacingCounterClockwise(BlockFace.SOUTH), "SOUTH -> EAST")
-        assertEquals(BlockFace.SOUTH, BlockUtils.rotateFacingCounterClockwise(BlockFace.WEST), "WEST -> SOUTH")
-    }
-
-    @Test
-    fun testRotateFacing180() {
-        assertEquals(BlockFace.SOUTH, BlockUtils.rotateFacing180(BlockFace.NORTH), "NORTH -> SOUTH")
-        assertEquals(BlockFace.WEST, BlockUtils.rotateFacing180(BlockFace.EAST), "EAST -> WEST")
-        assertEquals(BlockFace.NORTH, BlockUtils.rotateFacing180(BlockFace.SOUTH), "SOUTH -> NORTH")
-        assertEquals(BlockFace.EAST, BlockUtils.rotateFacing180(BlockFace.WEST), "WEST -> EAST")
-    }
-
-    @Test
-    fun testRotateFacingClockwiseNonCardinal() {
-        val original = BlockFace.UP
-        val result = BlockUtils.rotateFacingClockwise(original)
-        assertEquals(original, result, "Non-cardinal faces should remain unchanged")
-    }
-
-    @Test
-    fun testRotateFacingCounterClockwiseNonCardinal() {
-        val original = BlockFace.DOWN
-        val result = BlockUtils.rotateFacingCounterClockwise(original)
-        assertEquals(original, result, "Non-cardinal faces should remain unchanged")
-    }
-
-    @Test
-    fun testRotateFacing180NonCardinal() {
-        val original = BlockFace.UP
-        val result = BlockUtils.rotateFacing180(original)
-        assertEquals(original, result, "Non-cardinal faces should remain unchanged")
-    }
-
-    @Test
-    fun testRotateFacingFullCircle() {
-        var facing = BlockFace.NORTH
-        repeat(4) {
-            facing = BlockUtils.rotateFacingClockwise(facing)
-        }
-        assertEquals(BlockFace.NORTH, facing, "4 clockwise rotations should return to original")
-    }
-
-    @Test
-    fun testRotateBlockDataUsesClockwiseStructureRotation() {
-        // MockBukkit aborts BlockData.rotate before reaching assertions. Verify ARC's calls to Paper.
-        val data = mockk<BlockData>(relaxUnitFun = true)
-        for (degrees in listOf(90, 180, -90, 450, 360, 45)) {
-            assertSame(data, BlockUtils.rotateBlockData(data, degrees))
-        }
-        verifySequence {
-            data.rotate(StructureRotation.CLOCKWISE_90)
-            data.rotate(StructureRotation.CLOCKWISE_180)
-            data.rotate(StructureRotation.COUNTERCLOCKWISE_90)
-            data.rotate(StructureRotation.CLOCKWISE_90)
-        }
-    }
-
-    // ========== GetLine Tests ==========
-
-    @Test
-    fun testGetLine() {
-        val l1 = Location(world, 0.0, 0.0, 0.0)
-        val l2 = Location(world, 10.0, 0.0, 0.0)
-        val result = LocationUtils.getLine(l1, l2, 1.0, false)
-
-        assertTrue(result.isNotEmpty(), "Should return locations")
-        assertEquals(l1, result[0], "First location should match l1 when skipFirst=false")
-    }
-
-    @Test
-    fun testGetLineSkipFirst() {
-        val l1 = Location(world, 0.0, 0.0, 0.0)
-        val l2 = Location(world, 10.0, 0.0, 0.0)
-        val result = LocationUtils.getLine(l1, l2, 1.0, true)
-
-        assertTrue(result.isNotEmpty(), "Should return locations")
-        assertNotEquals(l1, result[0], "First location should not match l1 when skipFirst=true")
-    }
-
-    @Test
-    fun testGetLineSameLocation() {
-        val l1 = Location(world, 5.0, 5.0, 5.0)
-        val l2 = Location(world, 5.0, 5.0, 5.0)
-        val result = LocationUtils.getLine(l1, l2, 1.0, false)
-
-        assertTrue(result.isNotEmpty(), "Should return at least one location")
-        if (!result.isEmpty()) {
-            assertEquals(l1, result[0], "Should include l1 when skipFirst=false")
-        }
-    }
-
-    @Test
-    fun testGetLineHighDensity() {
-        val l1 = Location(world, 0.0, 0.0, 0.0)
-        val l2 = Location(world, 10.0, 0.0, 0.0)
-        val result = LocationUtils.getLine(l1, l2, 10.0, false)
-
-        assertTrue(result.size > 10, "High density should produce many locations")
-    }
-
-    @Test
-    fun testGetLineLowDensity() {
-        val l1 = Location(world, 0.0, 0.0, 0.0)
-        val l2 = Location(world, 10.0, 0.0, 0.0)
-        val result = LocationUtils.getLine(l1, l2, 0.1, false)
-
-        assertTrue(result.size < 10, "Low density should produce fewer locations")
-    }
-
-    @Test
-    fun testGetLine3D() {
-        val l1 = Location(world, 0.0, 0.0, 0.0)
-        val l2 = Location(world, 10.0, 10.0, 10.0)
-        val result = LocationUtils.getLine(l1, l2, 1.0, false)
-
-        assertTrue(result.isNotEmpty(), "Should handle 3D lines")
-        result.forEach { location ->
-            assertNotNull(location.world, "Location should have world")
-        }
-    }
-
-    // ========== GetBorderLocations Tests ==========
-
-    @Test
-    fun testGetBorderLocations() {
-        val corner1 = Location(world, 0.0, 0.0, 0.0)
-        val corner2 = Location(world, 10.0, 10.0, 10.0)
-        val result = LocationUtils.getBorderLocations(corner1, corner2, 1)
-
-        assertTrue(result.isNotEmpty(), "Should return border locations")
-        // Border should have locations on the edges of the bounding box
-    }
-
-    @Test
-    fun testGetBorderLocationsSameCorner() {
-        val corner1 = Location(world, 5.0, 5.0, 5.0)
-        val corner2 = Location(world, 5.0, 5.0, 5.0)
-        val result = LocationUtils.getBorderLocations(corner1, corner2, 1)
-
-        // Should still return some locations (at least the corner itself)
-        assertNotNull(result, "Should return result even for same corner")
-    }
-
-    @Test
-    fun testGetBorderLocationsReversed() {
-        val corner1 = Location(world, 10.0, 10.0, 10.0)
-        val corner2 = Location(world, 0.0, 0.0, 0.0)
-        val result1 = LocationUtils.getBorderLocations(corner1, corner2, 1)
-        val result2 = LocationUtils.getBorderLocations(corner2, corner1, 1)
-
-        // Results should be similar (order shouldn't matter much)
-        assertTrue(result1.isNotEmpty(), "Should return locations")
-        assertTrue(result2.isNotEmpty(), "Should return locations")
-    }
-
-    // ========== Edge Cases and Integration Tests ==========
-
-    @Test
-    fun testRandomArrayDistribution() {
-        val array = arrayOf("a", "b", "c")
-        val counts = mutableMapOf<String, Int>()
-
-        repeat(1000) {
-            val result = RandomUtils.random(array)
-            counts[result] = counts.getOrDefault(result, 0) + 1
-        }
-
-        // Each element should appear roughly equally (within 20% variance)
-        counts.values.forEach { count ->
-            assertTrue(count > 250 && count < 450, "Distribution should be roughly equal")
-        }
-    }
-
-    @Test
-    fun testRandomCollectionDistribution() {
-        val collection = listOf("a", "b", "c")
-        val counts = mutableMapOf<String, Int>()
-
-        repeat(1000) {
-            val result = RandomUtils.random(collection)
-            counts[result] = counts.getOrDefault(result, 0) + 1
-        }
-
-        // Each element should appear roughly equally
-        counts.values.forEach { count ->
-            assertTrue(count > 250 && count < 450, "Distribution should be roughly equal")
-        }
-    }
-
-    @Test
-    fun testRotateFacingAllDirections() {
-        val directions = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
-
-        directions.forEach { direction ->
-            val clockwise = BlockUtils.rotateFacingClockwise(direction)
-            val counterClockwise = BlockUtils.rotateFacingCounterClockwise(direction)
-            val rotated180 = BlockUtils.rotateFacing180(direction)
-
-            assertNotNull(clockwise, "Clockwise rotation should not be null")
-            assertNotNull(counterClockwise, "Counter-clockwise rotation should not be null")
-            assertNotNull(rotated180, "180 rotation should not be null")
-        }
-    }
-
-    @Test
-    fun testSplitPreservesMaterial() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val result = ItemUtils.split(stack, 32)
-
-        result.forEach {
-            assertEquals(Material.DIAMOND, it.type, "All stacks should have same material")
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    @Test
-    fun testSplitPreservesItemMeta() {
-        val stack = ItemStackMock(Material.DIAMOND, 64)
-        val meta = stack.itemMeta
-        meta?.setDisplayName("Test Item")
-        stack.itemMeta = meta
-
-        val result = ItemUtils.split(stack, 32)
-
-        result.forEach {
-            assertEquals("Test Item", it.itemMeta?.displayName, "All stacks should preserve meta")
-        }
-    }
-
-    @Test
-    fun testGetLineNegativeCoordinates() {
-        val l1 = Location(world, -10.0, -10.0, -10.0)
-        val l2 = Location(world, -5.0, -5.0, -5.0)
-        val result = LocationUtils.getLine(l1, l2, 1.0, false)
-
-        assertTrue(result.isNotEmpty(), "Should handle negative coordinates")
-    }
-
-    @Test
-    fun testGetLineLargeDistance() {
-        val l1 = Location(world, 0.0, 0.0, 0.0)
-        val l2 = Location(world, 1000.0, 1000.0, 1000.0)
-        val result = LocationUtils.getLine(l1, l2, 1.0, false)
-
-        assertTrue(result.isNotEmpty(), "Should handle large distances")
-    }
-
-    @Test
-    fun testRandomArrayWithAmountOne() {
-        val array = arrayOf("a", "b", "c", "d", "e")
-        val result = RandomUtils.random(array, 1)
-
-        assertEquals(1, result.size, "Should return 1 element")
-        assertTrue(array.contains(result[0]), "Element should be from array")
-    }
-
-    @Test
-    fun testRandomMapEntryAllEntries() {
-        val map =
-            mapOf(
-                "a" to 1,
-                "b" to 2,
-                "c" to 3,
-            )
-        val seenKeys = mutableSetOf<String>()
-
-        // Try to get all entries (might take many attempts)
-        repeat(1000) {
-            val entry = RandomUtils.random(map)
-            seenKeys.add(entry.key)
-            if (seenKeys.size == map.size) return
-        }
-
-        assertEquals(map.size, seenKeys.size, "Should eventually see all entries")
     }
 }

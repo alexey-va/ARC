@@ -36,7 +36,7 @@ dependencies {
     testImplementation(crops) { isTransitive = false }
     testImplementation(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
     testImplementation(libs.net.luckperms.api)
-    testImplementation(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
+    testImplementation(libs.test.packetevents.spigot) { exclude(group = "io.netty") }
     testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.100")
     testImplementation("io.kotest:kotest-runner-junit5:6.0.7")

@@ -67,7 +67,7 @@ class PluginUpdateNotificationsTest : StringSpec({
         val previousApi = PacketEvents.getAPI()
         val api = mockk<PacketEventsAPI<Any>>(relaxed = true)
         every { api.settings } returns PacketEventsSettings()
-        every { api.serverManager.version } returns ServerVersion.V_1_21_8
+        every { api.serverManager.version } returns ServerVersion.V_26_3
         PacketEvents.setAPI(api)
         val events = mockk<EventManager>(relaxed = true)
         val filter = PluginUpdateNotifications(events)
@@ -84,8 +84,8 @@ class PluginUpdateNotificationsTest : StringSpec({
             val event = mockk<PacketSendEvent>(relaxed = true)
             every { event.packetType } returns type
             every { event.user.uuid } returns recipient
-            every { event.user.clientVersion } returns ServerVersion.V_1_21_8.toClientVersion()
-            every { event.serverVersion } returns ServerVersion.V_1_21_8
+            every { event.user.clientVersion } returns ServerVersion.V_26_3.toClientVersion()
+            every { event.serverVersion } returns ServerVersion.V_26_3
             every { event.lastUsedWrapper } returns wrapper
             filter.onPacketSend(event)
             verify(exactly = if (expected) 1 else 0) { event.isCancelled = true }

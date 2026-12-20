@@ -1,19 +1,6 @@
 import assert from 'node:assert/strict';
-import { test, waitUntil } from './paper-client.js';
-
-function unwrap(value) {
-  if (Array.isArray(value)) return value.map(unwrap);
-  if (!value || typeof value !== 'object') return value;
-  if (typeof value.type === 'string' && 'value' in value) {
-    return unwrap(value.type === 'list' ? value.value.value : value.value);
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrap(child)]));
-}
-function plain(value) {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(plain).join('');
-  return value && typeof value === 'object' ? (value.text ?? '') + plain(value.extra) : '';
-}
+import { test, waitUntil } from '@drownek/plugwright';
+import { plain, unwrap } from './native-dialog.js';
 
 // NBT uses Java modified UTF-8: supplementary glyphs are two encoded UTF-16
 // surrogates. The pinned prismarine-nbt decoder reads ordinary UTF-8 and loses

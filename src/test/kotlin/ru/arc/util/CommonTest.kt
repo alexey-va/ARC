@@ -1,63 +1,46 @@
 package ru.arc.util
 
-import org.junit.jupiter.api.Assertions.assertNotNull
+import com.google.gson.JsonParseException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import ru.arc.TestBase
+import ru.arc.common.ServerLocation
+import ru.arc.common.locationpools.LocationPool
+import ru.arc.jobs.JobTarget
 
-class CommonTest : TestBase() {
-
+class CommonTest {
     @Test
-    fun testGsonNotNull() {
-        assertNotNull(Common.gson, "Gson should not be null")
+    fun `a legacy pool without locations remains editable across compact and pretty saves`() {
+        val location = ServerLocation("survival", "world", -17.5, 65.0, 0.5, 90f, -15f)
+        for ((reader, writer) in listOf(Common.gson to Common.prettyGson, Common.prettyGson to Common.gson)) {
+            val pool = reader.fromJson("""{"id":"spawn"}""", LocationPool::class.java)
+            assertTrue(pool.isEmpty)
+            pool.addLocation(location, 2.5)
+            assertTrue(pool.isDirty)
+
+            val json = writer.toJson(pool)
+            assertEquals(writer === Common.prettyGson, '\n' in json)
+            val restored = reader.fromJson(json, LocationPool::class.java)
+            assertEquals("spawn", restored.id)
+            assertFalse(restored.isDirty)
+            val entry = restored.getWeightedLocations().single()
+            assertEquals(location, entry.value)
+            assertEquals(2.5, entry.weight)
+            assertTrue(restored.removeLocation(location))
+            assertTrue(restored.isEmpty)
+        }
     }
 
     @Test
-    fun testPrettyGsonNotNull() {
-        assertNotNull(Common.prettyGson, "PrettyGson should not be null")
-    }
-
-    @Test
-    fun testGsonSerialization() {
-        val testObject = mapOf("key" to "value", "number" to 123)
-        val json = Common.gson.toJson(testObject)
-        assertNotNull(json, "JSON should not be null")
-        assertTrue(json.isNotEmpty(), "JSON should not be empty")
-    }
-
-    @Test
-    fun testGsonDeserialization() {
-        val json = """{"key":"value","number":123}"""
-        val result = Common.gson.fromJson(json, Map::class.java)
-        assertNotNull(result, "Deserialized object should not be null")
-    }
-
-    @Test
-    fun testPrettyGsonSerialization() {
-        val testObject = mapOf("key" to "value", "number" to 123)
-        val json = Common.prettyGson.toJson(testObject)
-        assertNotNull(json, "Pretty JSON should not be null")
-        assertTrue(json.contains("\n") || json.isNotEmpty(), "Pretty JSON should be formatted")
-    }
-
-    @Test
-    fun testGsonAndPrettyGsonDifferent() {
-        val testObject = mapOf("key" to "value", "number" to 123)
-        val json1 = Common.gson.toJson(testObject)
-        val json2 = Common.prettyGson.toJson(testObject)
-
-        // Both should serialize the same data, but formatting may differ
-        assertNotNull(json1, "Gson JSON should not be null")
-        assertNotNull(json2, "PrettyGson JSON should not be null")
-    }
-
-    @Test
-    fun testGsonRoundTrip() {
-        val original = mapOf("key" to "value", "number" to 123)
-        val json = Common.gson.toJson(original)
-        val deserialized = Common.gson.fromJson(json, Map::class.java)
-
-        assertNotNull(deserialized, "Deserialized should not be null")
+    fun `malformed job targets cannot silently turn a job boost into a global boost`() {
+        for (codec in listOf(Common.gson, Common.prettyGson)) {
+            assertEquals(JobTarget.All, codec.fromJson("{}", JobTarget::class.java))
+            assertEquals(JobTarget.Specific("Miner"), codec.fromJson("""{"name":"Miner"}""", JobTarget::class.java))
+            for (invalid in listOf("""{"name":42}""", "true", "[]")) {
+                assertThrows(JsonParseException::class.java) { codec.fromJson(invalid, JobTarget::class.java) }
+            }
+        }
     }
 }
-

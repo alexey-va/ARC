@@ -58,6 +58,7 @@ ru-ruscrafting-thirdparty-rediseconomy = { module = "ru.ruscrafting.thirdparty:r
 com-github-lonedev6-api-itemsadder = { module = "com.github.LoneDev6:api-itemsadder", version.ref = "com-github-lonedev6-api-itemsadder" }
 com-github-milkbowl-vaultapi = { module = "com.github.MilkBowl:VaultAPI", version.ref = "com-github-milkbowl-vaultapi" }
 com-github-retrooper-packetevents-spigot = { module = "com.github.retrooper:packetevents-spigot", version.ref = "com-github-retrooper-packetevents-spigot" }
+test-packetevents-spigot = { module = "com.github.retrooper:packetevents-spigot", version = "2.15.1" }
 com-github-slimefun-slimefun4 = { module = "com.github.Slimefun:Slimefun4", version.ref = "com-github-slimefun-slimefun4" }
 com-github-stefvanschie-inventoryframework-if = { module = "com.github.stefvanschie.inventoryframework:IF", version.ref = "com-github-stefvanschie-inventoryframework-if" }
 com-github-zrips-cmilib = { module = "com.github.Zrips:CMILib", version.ref = "com-github-zrips-cmilib" }

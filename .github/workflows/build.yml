@@ -49,6 +49,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Check resource pack publishing transformations
         run: |
@@ -57,7 +58,7 @@ jobs:
           export PATH="$PWD/.tmp/resourcepack-python/bin:$PATH"
           echo "$PWD/.tmp/resourcepack-python/bin" >> "$GITHUB_PATH"
           .tmp/resourcepack-python/bin/python -m unittest discover -s src/test/python -v
-      - run: ./gradlew --no-parallel --build-cache :test :arc-dungeons:test :shadowJar :arc-dungeons:shadowJar :prepareExtractedPluginArtifacts
+      - run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel --build-cache :arc-onboarding-api:test :test :arc-dungeons:test :shadowJar :arc-dungeons:shadowJar :prepareExtractedPluginArtifacts
       - name: Verify ArcDungeons core consumer contract
         run: python3 .tmp/arc-core-verifier/scripts/verify_consumer_architecture.py arc-dungeons
       - name: Verify ARC and ArcDungeons artifact split
@@ -116,6 +117,7 @@ jobs:
           path: |
             build/test-results/test/**
             build/reports/tests/test/**
+            arc-onboarding-api/build/test-results/test/**
             arc-dungeons/build/test-results/test/**
             arc-dungeons/build/reports/tests/test/**
           if-no-files-found: ignore
@@ -130,9 +132,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      - uses: alexey-va/arc-core/.github/actions/paper-tests@2613a0d44e2c3da0edb728d68b7e5e3794a5cf1f
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: docker info
-      - run: ./gradlew --no-parallel :integrationTest :arc-dungeons:integrationTest
+      - run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel :integrationTest :arc-dungeons:integrationTest
       - name: Preserve Redis and MySQL integration reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -157,11 +160,11 @@ jobs:
       matrix:
         minecraft: ['26.3']
         profile:
-          - { name: contracts and Parkour, id: contracts, flag: '' }
+          - { name: commands and contracts, id: contracts, flag: '' }
           - { name: Parkour, id: parkour, flag: '-PparkourE2e=true' }
           - { name: container preview, id: containers, flag: '-PcontainerPreviewE2e=true' }
           - { name: entity cleanup, id: cleanup, flag: '-PcleanupE2e=true' }
-          - { name: dialog designs, id: dialogs, flag: '-PdialogE2e=true' }
+          - { name: dialogs and standalone plugins, id: dialogs, flag: '-PdialogE2e=true' }
           - { name: ArcDungeons, id: dungeons, flag: '-PdungeonsE2e=true' }
           - { name: contract crash, id: crash, flag: '-PcontractCrashE2e=true' }
     env:
@@ -174,6 +177,9 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: alexey-va/arc-core/.github/actions/paper-e2e@9d700cfdd048af6d7301821454bd730b73ce4f90
+        with:
+          client-only: 'true'
       - name: Test ARC on real Paper
         shell: bash
         run: |
@@ -181,35 +187,20 @@ jobs:
           mkdir -p build
           grep -Fxq 'server-ip=127.0.0.1' src/test/e2e/fixtures/server.properties
           ./gradlew --no-daemon plugwrightTest -Pe2eMinecraftVersion=${{ matrix.minecraft }} ${{ matrix.profile.flag }} 2>&1 | tee build/plugwright-e2e.log
-          if [[ '${{ matrix.profile.id }}' == 'dialogs' ]]; then
-            node --test src/test/e2e/paper-client.test.js
+          if [[ '${{ matrix.profile.id }}' == 'contracts' ]]; then
+            node --test src/test/e2e/redis-fixture.test.js
           fi
           git diff --exit-code -- src/test/e2e/package-lock.json
-      - name: Verify the running Paper version and reject linkage errors
+      - name: Verify real Paper 26.3 and the completed Plugwright profile
         if: always()
-        shell: bash
-        run: |
-          paper_logs=(build/plugwright/logs/latest.log build/plugwright-e2e.log)
-          for paper_log in "${paper_logs[@]}"; do
-            if [[ ! -f "$paper_log" ]]; then
-              echo "Expected Paper log not found: $paper_log" >&2
-              exit 1
-            fi
-          done
-          actual=$(awk '/Starting minecraft server version / {version=$NF} END {print version}' build/plugwright/logs/latest.log)
-          if [[ "$actual" != '${{ matrix.minecraft }}' ]]; then
-            echo "Expected Minecraft ${{ matrix.minecraft }}, observed ${actual:-no startup version}" >&2
-            exit 1
-          fi
-          if grep -nF 'LinkageError' "${paper_logs[@]}"; then
-            echo "Paper logs contain LinkageError" >&2
-            exit 1
-          fi
+        uses: alexey-va/arc-core/.github/actions/paper-e2e@9d700cfdd048af6d7301821454bd730b73ce4f90
+        with:
+          check-log: build/plugwright/logs/latest.log
       - name: Record E2E artifact hashes
         if: always()
         run: |
           jars=()
-          for jar in build/libs/ARC-*.jar build/extracted-plugins/ArcCore-*.jar arc-dungeons/build/libs/ArcDungeons-*.jar build/extracted-plugins/ArcMounts-*.jar build/extracted-plugins/ArcOrigin-*.jar build/extracted-plugins/ArcContracts-*.jar; do
+          for jar in build/libs/ARC-*.jar build/extracted-plugins/ArcCore-*.jar arc-dungeons/build/libs/ArcDungeons-*.jar build/extracted-plugins/ArcMounts-*.jar build/extracted-plugins/ArcOrigin-*.jar build/extracted-plugins/ArcContracts-*.jar build/plugwright-dialog-plugins/*.jar; do
             if [[ -f "$jar" && "$jar" != *-plain.jar ]]; then jars+=("$jar"); fi
           done
           if ((${#jars[@]})); then

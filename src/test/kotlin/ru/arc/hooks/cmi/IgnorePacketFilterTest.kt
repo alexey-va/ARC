@@ -38,7 +38,7 @@ class IgnorePacketFilterTest : StringSpec({
     val target = UUID(0, 2)
     val other = UUID(0, 3)
     val previousApi = PacketEvents.getAPI()
-    val version = ServerVersion.V_1_21_11
+    val version = ServerVersion.V_26_3
     val api = mockk<PacketEventsAPI<Any>>(relaxed = true)
     val events = mockk<EventManager>(relaxed = true)
     beforeSpec {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, expect, waitUntil } from './paper-client.js';
+import { test, expect, waitUntil } from '@drownek/plugwright';
 import { balance } from './redis-fixture.js';
 import {
   clickContractDesk,
@@ -126,9 +126,9 @@ test('leaving Origin leaves the contract GUI read-only', async ({ player, signal
     await native.command('/arc contracts open spawn');
     await native.click('E2E stone order');
     assert.match(native.bodyText(), /Сдача у конторщика на спавне/i);
-    const confirm = native.action(/Недоступно.*Сдать ресурсы/i);
-    assert.ok(confirm, 'Read-only contract did not expose an unavailable action');
-    native.send(confirm);
+    await native.click(/Недоступно.*Сдать ресурсы/i, 'The disabled action did not return to the read-only contract');
+    assert.match(native.bodyText(), /Сдача у конторщика на спавне/i);
+    assert.ok(native.action(/Недоступно.*Сдать ресурсы/i), 'Read-only action unexpectedly enabled submission');
     await balance(player, 0, signal);
     assert.equal(count(player, 'stone'), 1, 'read-only contract GUI consumed resources outside Origin');
   } finally { native.close(); }

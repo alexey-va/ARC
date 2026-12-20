@@ -78,7 +78,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.655"
+version = "1.4.656"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -310,7 +310,7 @@ dependencies {
     testImplementation(libs.net.advancedplugins.advancedenchantments) { isTransitive = false }
     testImplementation(libs.com.magmaguy.betterstructures) { isTransitive = false }
     testImplementation(project(":arc-aurora-api"))
-    testImplementation(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
+    testImplementation(libs.test.packetevents.spigot) { exclude(group = "io.netty") }
     testImplementation("org.mockito:mockito-core:5.14.2")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
     testImplementation("com.openai:openai-java:3.5.2") // Matches arc-core-ai 2.7.81 runtime for the bounded-search client test.
@@ -609,7 +609,12 @@ val e2eMinecraftVersion = providers.gradleProperty("e2eMinecraftVersion").orElse
 require(e2eMinecraftVersion == "26.3") { "Expected the current Paper 26.3 E2E profile, got $e2eMinecraftVersion" }
 val standardE2eTestFiles = fileTree("src/test/e2e") {
     include("**/*.spec.js")
-    exclude("**/dungeons-real-paper.spec.js", "**/container-preview.spec.js", "**/node_modules/**")
+    // These run with dedicated fixtures in separate profiles.
+    exclude(
+        "**/dungeons-real-paper.spec.js", "**/container-preview.spec.js", "**/standalone-plugins.spec.js",
+        "**/dialog-designs.spec.js", "**/entity-cleanup.spec.js", "**/parkour-real-paper.spec.js",
+        "**/contracts-crash.spec.js", "**/node_modules/**",
+    )
 }.files.map { it.name.removeSuffix(".spec.js") }.sorted().joinToString(",")
 
 fun pinnedE2eDownload(taskName: String, destination: File, url: String, sha256: String) = tasks.register(taskName) {
@@ -659,24 +664,19 @@ val prepareContractCitizens = pinnedE2eDownload(
     "https://ci.citizensnpcs.co/job/Citizens2/4287/artifact/dist/target/Citizens-2.0.45-b4287.jar",
     "35cbb4c4e987c149f7db4b38ef56452cf3887081d0475f275ac217e79555c3ce",
 )
-// Pin the server independently of the client. Plugwright 2.0.4 passes minecraftVersion to Mineflayer.
+// Pin the exact Paper build. Plugwright passes the matching 26.3 version to Mineflayer.
 val e2ePaperJar = contractE2eFiles.map { it.file("paper-$e2eMinecraftVersion-277.jar") }
 val paperSha256 = "7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425"
 val prepareE2ePaper = pinnedE2eDownload(
     "prepareE2ePaper", e2ePaperJar.get().asFile,
     "https://fill-data.papermc.io/v1/objects/$paperSha256/${e2ePaperJar.get().asFile.name}", paperSha256,
 )
-val e2eProtocolPlugins = listOf(
-    Triple("ViaVersion", "ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar",
-        "89272f936bc2248a0329a35962f1d8ef56ce0fb4f1bab203ecb6145502f4dc00"),
-    Triple("ViaBackwards", "ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar",
-        "5fa205c1fc9d2c87553bae9ef6f97a1519f4c17c71b5438ae58a46ac0e600dc0"),
-    Triple("PacketEvents", "retrooper/packetevents/releases/download/v2.15.1/packetevents-spigot-2.15.1.jar",
-        "7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53"),
-).associate { (name, path, sha) ->
-    val jar = contractE2eFiles.get().file(path.substringAfterLast('/')).asFile
-    jar to pinnedE2eDownload("prepareE2e$name", jar, "https://github.com/$path", sha)
-}
+val e2ePacketEventsJar = contractE2eFiles.map { it.file("packetevents-spigot-2.15.1.jar") }
+val prepareE2ePacketEvents = pinnedE2eDownload(
+    "prepareE2ePacketEvents", e2ePacketEventsJar.get().asFile,
+    "https://github.com/retrooper/packetevents/releases/download/v2.15.1/packetevents-spigot-2.15.1.jar",
+    "7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53",
+)
 
 // These immutable artifacts were built and tested in their owning repositories.
 val extractedArtifactVersions = mapOf(
@@ -707,6 +707,25 @@ tasks.named<Test>("test") {
     )
 }
 
+// Drawers is a separate Gradle root. Both plugins share the existing Redis-free dialog server.
+val buildE2eDrawers = tasks.register<GradleBuild>("buildE2eDrawers") {
+    dir = file("arc-drawers")
+    tasks = listOf("shadowJar")
+}
+val dialogE2eJars = layout.buildDirectory.dir("plugwright-dialog-plugins")
+val prepareDialogE2ePlugins = tasks.register<Sync>("prepareDialogE2ePlugins") {
+    dependsOn(buildE2eDrawers, ":arc-aurora:shadowJar")
+    into(dialogE2eJars)
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    for ((module, plugin) in listOf("arc-aurora" to "ArcAurora", "arc-drawers" to "ArcDrawers")) {
+        from("$module/build/libs") {
+            include("$plugin-*.jar")
+            exclude("*-plain.jar", "*-sources.jar", "*-javadoc.jar")
+            rename { "$plugin.jar" }
+        }
+    }
+}
+
 // Isolated real-Paper tests run separately from the fast JVM suite.
 plugwright {
     minecraftVersion.set(e2eMinecraftVersion)
@@ -721,7 +740,7 @@ plugwright {
     acceptEula.set(true)
     jvmArgs.set(listOf("-Xms512M", "-Xmx2G", "-XX:ActiveProcessorCount=2"))
     writeFiles {
-        e2eProtocolPlugins.keys.forEach { jar -> file("plugins/${jar.name}", jar) }
+        file("plugins/packetevents-spigot-2.15.1.jar", e2ePacketEventsJar.get().asFile)
         file("plugins/ArcCore-$arcCorePluginVersion.jar", extractedJar("ArcCore").get().asFile)
         file("server.properties", projectDir.resolve("src/test/e2e/fixtures/server.properties"))
         file("permissions.yml", projectDir.resolve(if (containerPreviewE2e) {
@@ -737,6 +756,11 @@ plugwright {
         }
         // Every profile loads ArcOrigin, which resolves CitizensAPI when its scene task ticks.
         file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
+        if (dialogE2e) {
+            for (name in listOf("ArcAurora.jar", "ArcDrawers.jar")) {
+                file("plugins/$name", dialogE2eJars.get().file(name).asFile)
+            }
+        }
         if (dungeonsE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
             file("plugins/ArcDungeons-$arcDungeonsPluginVersion.jar", projectDir.resolve("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPluginVersion.jar"))
@@ -901,14 +925,13 @@ val prepareContractE2e = tasks.register("prepareContractE2e") {
 
 tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     dependsOn(prepareExtractedPluginArtifacts)
-    dependsOn(prepareE2ePaper, prepareContractCitizens, e2eProtocolPlugins.values)
+    dependsOn(prepareE2ePaper, prepareContractCitizens, prepareE2ePacketEvents)
     serverJarPath.set(e2ePaperJar.map { jar -> jar.asFile.absolutePath })
-    // minecraft-protocol 1.68.0 stops at 26.1. ViaBackwards translates only the test clients.
-    minecraftVersion.set("26.1")
     if (containerPreviewE2e) {
         testFiles.set("container-preview")
     } else if (dialogE2e) {
-        testFiles.set("dialog-designs")
+        dependsOn(prepareDialogE2ePlugins)
+        testFiles.set("dialog-designs,standalone-plugins")
     } else if (cleanupE2e) {
         testFiles.set("entity-cleanup")
     } else if (parkourE2e) {

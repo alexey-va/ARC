@@ -138,13 +138,13 @@ class DrawerTest : FunSpec({
             }
             player.inventory.setItem(0, ItemStack.of(Material.BARREL))
             player.inventory.setItem(1, ItemStack.of(Material.STONE, 32))
-            val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), false, 0, 0)
+            val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), ItemStack.of(Material.BARREL), false, 0, 0)
             pickDrawerItem(pick, sample)
             pick.isCancelled shouldBe true
             player.inventory.getItem(0)?.type shouldBe Material.BARREL
 
             player.inventory.setItem(10, sample.asQuantity(4))
-            val matchingPick = PlayerPickBlockEvent(player, pick.block, false, 0, 0)
+            val matchingPick = PlayerPickBlockEvent(player, pick.block, ItemStack.of(Material.BARREL), false, 0, 0)
             pickDrawerItem(matchingPick, sample)
             matchingPick.isCancelled shouldBe false
             matchingPick.sourceSlot shouldBe 10
@@ -161,7 +161,7 @@ class DrawerTest : FunSpec({
             val displaced = ItemStack.of(Material.ENDER_PEARL, 7)
             player.inventory.setItem(0, displaced)
             val sample = ItemStack.of(Material.STONE)
-            val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), false, 0, -1)
+            val pick = PlayerPickBlockEvent(player, world.getBlockAt(0, 64, 0), ItemStack.of(Material.BARREL), false, 0, -1)
             pickDrawerItem(pick, sample)
             pick.isCancelled shouldBe true
             player.inventory.heldItemSlot shouldBe 0
@@ -205,7 +205,7 @@ class DrawerTest : FunSpec({
             player.inventory.setItem(0, ItemStack.of(Material.BARREL))
             player.inventory.setItem(1, items.create(DrawerItem.ONE))
 
-            val missing = PlayerPickBlockEvent(player, block, false, 0, 0)
+            val missing = PlayerPickBlockEvent(player, block, ItemStack.of(Material.BARREL), false, 0, 0)
             pickDrawerItem(missing, wanted) { items.identify(it) == type }
             missing.isCancelled shouldBe true
             player.inventory.getItem(2) shouldBe null
@@ -213,7 +213,7 @@ class DrawerTest : FunSpec({
             player.inventory.setItem(10, wanted.asQuantity(2).apply {
                 editMeta { it.displayName(Component.text("Мой шкаф")) }
             })
-            val survival = PlayerPickBlockEvent(player, block, false, 0, 0)
+            val survival = PlayerPickBlockEvent(player, block, ItemStack.of(Material.BARREL), false, 0, 0)
             pickDrawerItem(survival, wanted) { items.identify(it) == type }
             survival.isCancelled shouldBe false
             survival.sourceSlot shouldBe 10
@@ -221,7 +221,7 @@ class DrawerTest : FunSpec({
 
             player.gameMode = GameMode.CREATIVE
             player.inventory.setItem(10, null)
-            val creative = PlayerPickBlockEvent(player, block, false, 0, 0)
+            val creative = PlayerPickBlockEvent(player, block, ItemStack.of(Material.BARREL), false, 0, 0)
             pickDrawerItem(creative, wanted) { items.identify(it) == type }
             creative.isCancelled shouldBe true
             player.inventory.heldItemSlot shouldBe 2

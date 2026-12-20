@@ -1,19 +1,21 @@
-import assert from 'node:assert/strict';
-import { test, expect, waitUntil } from './paper-client.js';
-
-function titleText(packet) {
-  const text = packet?.text;
-  return typeof text === 'string' ? text : JSON.stringify(text ?? '');
-}
+import { test, expect, waitUntil } from '@drownek/plugwright';
+import { plain, unwrap } from './native-dialog.js';
 
 test('real Parkour run emits ARC HUD for join, checkpoint, death and finish', async ({ player, server, signal }) => {
   await player.makeOp();
 
   const titles = [];
   const onTitle = packet => {
-    const text = titleText(packet);
+    const text = plain(unwrap(packet.text));
     titles.push(text);
     console.log('Parkour title:', text);
+  };
+  const expectTitleAfter = async (text, action) => {
+    const start = titles.length;
+    await action();
+    await waitUntil(() => titles.slice(start).includes(text), {
+      signal, timeout: 10000, message: `Missing new ARC title: ${text}`,
+    });
   };
   const logPosition = label => {
     const position = player.bot.entity.position;
@@ -55,8 +57,9 @@ test('real Parkour run emits ARC HUD for join, checkpoint, death and finish', as
   try {
     server.execute('minecraft:fill -20 64 -20 20 64 20 minecraft:stone');
     await player.teleport(0.5, 65, 0.5);
+    const courseSince = player.getMessageBufferIndex();
     player.chat('/pa create course arc-e2e');
-    await expect(player).toHaveReceivedMessage(/created|создан/i);
+    await expect(player).toHaveReceivedMessage(/created|создан/i, { since: courseSince });
 
     // Parkour creates checkpoint 0 with the course. The first plate must be ahead
     // of that origin, otherwise starting on an extra checkpoint skips its trigger.
@@ -72,27 +75,26 @@ test('real Parkour run emits ARC HUD for join, checkpoint, death and finish', as
     const readySince = player.getMessageBufferIndex();
     player.chat('/pa setcourse arc-e2e ready');
     await expect(player).toHaveReceivedMessage(/Ready Status.*true/i, { since: readySince });
-    player.chat('/pa join arc-e2e');
-    await waitUntil(() => titles.some(text => text.includes('ТРАССА НАЧАЛАСЬ')), { signal, timeout: 10000 });
+    await expectTitleAfter('ТРАССА НАЧАЛАСЬ', () => player.chat('/pa join arc-e2e'));
     await waitUntil(() => player.bot.entity.onGround && Math.abs(player.bot.entity.position.z - 0.5) < 0.25, {
       signal, timeout: 10000, message: 'Native course join must return the player to the start',
     });
 
-    await walkToCheckpoint(3.5);
-    await waitUntil(() => titles.some(text => text.includes('ТОЧКА')), { signal, timeout: 10000 });
+    await expectTitleAfter('ТОЧКА 1/2', () => walkToCheckpoint(3.5));
 
-    server.execute(`minecraft:kill ${player.username}`);
-    await waitUntil(() => titles.some(text => text.includes('Срыв')), { signal, timeout: 10000 });
-
-    await waitUntil(() => Math.abs(player.bot.entity.position.z - 3.5) < 1, {
-      signal, timeout: 10000, message: 'Parkour must return the dead player to the acquired checkpoint',
-    });
-    await walkToCheckpoint(6.5);
-    await waitUntil(() => titles.some(text => text.includes('ТРАССА ПРОЙДЕНА')), { signal, timeout: 10000 });
-    assert.ok(titles.some(text => text.includes('ТРАССА НАЧАЛАСЬ')));
-    assert.ok(titles.some(text => text.includes('ТОЧКА')));
-    assert.ok(titles.some(text => text.includes('Срыв')));
-    assert.ok(titles.some(text => text.includes('ТРАССА ПРОЙДЕНА')));
+    // The bot is already on the plate. Its cached position alone cannot prove a return.
+    let teleported = false;
+    const onTeleport = () => { teleported = true; };
+    player.bot.on('forcedMove', onTeleport);
+    try {
+      await expectTitleAfter('Срыв', () => server.execute(`minecraft:kill ${player.username}`));
+      await waitUntil(() => teleported && Math.abs(player.bot.entity.position.z - 3.5) < 0.5, {
+        signal, timeout: 10000, message: 'Parkour must return the dead player to the acquired checkpoint',
+      });
+    } finally {
+      player.bot.off('forcedMove', onTeleport);
+    }
+    await expectTitleAfter('ТРАССА ПРОЙДЕНА', () => walkToCheckpoint(6.5));
   } finally {
     player.bot._client.off('set_title_text', onTitle);
   }

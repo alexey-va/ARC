@@ -4,7 +4,7 @@ import { waitUntil } from '@drownek/plugwright';
 
 const require = createRequire(import.meta.url);
 
-function unwrap(value) {
+export function unwrap(value) {
   if (Array.isArray(value)) return value.map(unwrap);
   if (!value || typeof value !== 'object') return value;
   if (typeof value.type === 'string' && 'value' in value) {

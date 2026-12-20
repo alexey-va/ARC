@@ -1,6 +1,7 @@
 # Real Paper command tests
 
-Run `./gradlew plugwrightTest` with Java 25. Gradle downloads Paper 26.3 build 277,
+Use Java 25 with the adjacent arc-core checkout pinned by the CI workflow.
+Gradle downloads Paper 26.3 build 277,
 Node 22.14.0 and Plugwright 2.0.4. The disposable server binds only to
 127.0.0.1:25565; do not run another Paper test suite on that port concurrently.
 Fixtures live under `build/plugwright` and are recreated for each run. The
@@ -20,10 +21,9 @@ zero. The regular profile also checks that a non-OP client receives the
 The loopback-only fixture explicitly accepts Plugwright's randomly named bots.
 On a clean Paper 26.3 server the default allowlist blocks them. Keep the
 loopback binding with this fixture. Every profile loads Citizens for ArcOrigin.
-Use `test` from `./paper-client.js` in specs. It finishes Mineflayer's
-movement ticks, including consecutive teleports. Paper 26.3 rejects two
-position packets in one tick. After `player.rejoin()`, call
-`finishClientTicks(player.bot)` for that new connection.
+The locked Mineflayer client speaks native Minecraft 26.3 (protocol 777)
+and sends its own movement ticks, including on reconnect. npm postinstall
+prepares the pinned Minecraft data files using the shared Paper action.
 
 These tests exercise blocked commands, namespaced aliases, OP bypass and the
 Brigadier command tree actually sent to a Minecraft client, plus a real
@@ -45,15 +45,14 @@ check could restore them. Filtering must use the synchronous pass, as allowed
 by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.html).
 
 The GitHub Actions `build` workflow runs seven Paper 26.3 profiles. Each
-checks the server startup log and uploads its own results. The server comes
-from the pinned Paper JAR. Plugwright passes the separate client version to
-Mineflayer. The locked protocol library supports clients through 26.1, so the
-test server loads ViaVersion and ViaBackwards 5.13.2. These checks cover
-server behavior through translation. Verify native 26.3 rendering separately.
+verifies the server build and checks that every selected spec actually ran.
+The dialog profile also exercises ArcAurora preference persistence and
+ArcDrawers item delivery. Each dedicated profile runs once. Rendering still
+requires a graphical client.
 Do not run the container-backed contract fixture on the owner’s local workstation.
 
 For the isolated Parkour acceptance run, use
-`TEST_TIMEOUT=60000 python3 /tmp/arc-plugwright-run.py ./gradlew --no-daemon plugwrightTest -PparkourE2e=true`.
+`TEST_TIMEOUT=60000 ./gradlew --no-daemon plugwrightTest -PparkourE2e=true`.
 This profile keeps Redis disabled and runs only `parkour-real-paper.spec.js`.
 Course creation already records checkpoint 0. The test adds only two points
 ahead, waits for each plate to release after creation, and physically walks onto

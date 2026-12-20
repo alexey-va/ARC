@@ -30,7 +30,6 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.bukkit.Bukkit
 import org.bukkit.Material
-import org.bukkit.UnsafeValues
 import org.bukkit.World
 import org.bukkit.damage.DamageSource
 import org.bukkit.damage.DamageType
@@ -47,7 +46,6 @@ import ru.arc.staffspells.api.StaffSpellDuelContext
 import java.util.UUID
 
 class StaffSpellModeledDamageTest : FreeSpec({
-    val unsafeValues = mockk<UnsafeValues>()
     val damageSourceBuilder = mockk<DamageSource.Builder>()
     val magicDamageSource = mockk<DamageSource>()
     val pluginManager = mockk<PluginManager>()
@@ -55,12 +53,13 @@ class StaffSpellModeledDamageTest : FreeSpec({
     var originalEliteMobsMain: JavaPlugin? = null
 
     beforeTest {
-        clearMocks(unsafeValues, damageSourceBuilder, magicDamageSource, pluginManager, eliteMobsMain)
+        clearMocks(damageSourceBuilder, magicDamageSource, pluginManager, eliteMobsMain)
         originalEliteMobsMain = MetadataHandler.PLUGIN
         every { eliteMobsMain.name } returns "EliteMobs"
         MetadataHandler.PLUGIN = eliteMobsMain
         mockkStatic(
             Bukkit::class,
+            DamageSource::class,
             AdvancedCombatEnemyAuthorization::class,
             AdvancedDamageScaling::class,
             EliteMobDamagedByPlayerEventFilter::class,
@@ -77,8 +76,7 @@ class StaffSpellModeledDamageTest : FreeSpec({
         every { Bukkit.getPluginManager() } returns pluginManager
         every { pluginManager.isPluginEnabled("EliteMobs") } returns true
         every { pluginManager.callEvent(any()) } returns Unit
-        every { Bukkit.getUnsafe() } returns unsafeValues
-        every { unsafeValues.createDamageSourceBuilder(DamageType.MAGIC) } returns damageSourceBuilder
+        every { DamageSource.builder(DamageType.MAGIC) } returns damageSourceBuilder
         every { damageSourceBuilder.withDirectEntity(any()) } returns damageSourceBuilder
         every { damageSourceBuilder.withCausingEntity(any()) } returns damageSourceBuilder
         every { damageSourceBuilder.build() } returns magicDamageSource
@@ -87,6 +85,7 @@ class StaffSpellModeledDamageTest : FreeSpec({
     afterTest {
         unmockkStatic(
             Bukkit::class,
+            DamageSource::class,
             AdvancedCombatEnemyAuthorization::class,
             AdvancedDamageScaling::class,
             EliteMobDamagedByPlayerEventFilter::class,
@@ -452,7 +451,7 @@ class StaffSpellModeledDamageTest : FreeSpec({
             verify(exactly = 1) { target.damage(12.0, magicDamageSource) }
             verify(exactly = 1) { damageSourceBuilder.withDirectEntity(player) }
             verify(exactly = 1) { damageSourceBuilder.withCausingEntity(player) }
-            verify(exactly = 1) { unsafeValues.createDamageSourceBuilder(DamageType.MAGIC) }
+            verify(exactly = 1) { DamageSource.builder(DamageType.MAGIC) }
             verify(exactly = 1) { target.fireTicks = 40 }
             combatSource?.progressionSkill() shouldBe SkillType.WANDS
             magicHit?.attackId() shouldBe cast.attackId

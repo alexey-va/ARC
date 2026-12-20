@@ -1,43 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { test, waitUntil } from './paper-client.js';
+import { test, waitUntil } from '@drownek/plugwright';
 import { fixtureEndpoint, redis } from './redis-fixture.js';
-
-const require = createRequire(import.meta.url);
-
-function unwrap(value) {
-  if (Array.isArray(value)) return value.map(unwrap);
-  if (!value || typeof value !== 'object') return value;
-  if (typeof value.type === 'string' && 'value' in value) {
-    return unwrap(value.type === 'list' ? value.value.value : value.value);
-  }
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, unwrap(child)]));
-}
-function plain(value) {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(plain).join('');
-  return value && typeof value === 'object' ? (value.text ?? '') + plain(value.extra) : '';
-}
-function varint(value) {
-  const bytes = [];
-  do { const byte = value & 127; value >>>= 7; bytes.push(byte | (value ? 128 : 0)); } while (value);
-  return Buffer.from(bytes);
-}
-function nbtString(value) {
-  const bytes = Buffer.from(value); const length = Buffer.alloc(2); length.writeUInt16BE(bytes.length);
-  return Buffer.concat([length, bytes]);
-}
-function sendClick(player, id, input) {
-  const mappings = require('minecraft-data')(player.bot.version).protocol.play.toServer.types.packet[1][0].type[1].mappings;
-  const packetId = Object.keys(mappings).find(key => mappings[key] === 'custom_click_action');
-  assert.ok(packetId, 'Client protocol has no native dialog action packet');
-  const payload = input === undefined ? Buffer.from([10, 0]) : Buffer.concat([
-    Buffer.from([10, 8]), nbtString('message'), nbtString(input), Buffer.from([0]),
-  ]);
-  const key = Buffer.from(id);
-  // Minecraft uses a byte-length-prefixed anonymous NBT payload, not option<NBT>.
-  player.bot._client.writeRaw(Buffer.concat([varint(Number(packetId)), varint(key.length), key, varint(payload.length), payload]));
-}
+import { plain, sendNativeClick, unwrap } from './native-dialog.js';
 
 async function seed(endpoint, playerName) {
   const entry = (id, message) => ({ id, message, displayName: id, material: 'PAPER', rank: 'Для всех' });
@@ -48,8 +12,12 @@ async function seed(endpoint, playerName) {
   const personal = { player: playerName, joinMessages: ['%player_name% legacy welcome'], leaveMessages: [],
     customJoinMessages: ['legacy welcome'], customLeaveMessages: [], timestamp: Date.now() };
   for (const [key, id, data] of [['arc.join_message_catalog', 'catalog', catalog], ['arc.join_messages', playerName, personal]]) {
-    await redis(endpoint, 'HSET', key, id, JSON.stringify(data));
-    await redis(endpoint, 'PUBLISH', `${key}_update`, JSON.stringify({ type: 'UPDATE', id, data: JSON.stringify(data) }));
+    const stored = JSON.stringify(data);
+    await redis(endpoint, 'HSET', key, id, stored);
+    // RedisWire frames remote broadcasts with the publishing server name.
+    const update = JSON.stringify({ type: 'UPDATE', id, data: stored });
+    const listeners = await redis(endpoint, 'PUBLISH', `${key}_update`, `fixture<>#<>#<>${update}`);
+    assert.ok(Number(listeners) > 0, `ARC did not subscribe to ${key}_update`);
   }
 }
 
@@ -67,7 +35,7 @@ test('native join editor replaces and removes the full prefix and persists the s
   async function click(key, destination, input) {
     const action = button(key); assert.ok(action, `No ${key} action`);
     dialog = undefined;
-    sendClick(player, action.action.id, input);
+    sendNativeClick(player, action.action.id, input === undefined ? {} : { message: input });
     await ready(destination);
   }
   try {

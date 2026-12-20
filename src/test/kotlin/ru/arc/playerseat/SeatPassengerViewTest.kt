@@ -30,7 +30,7 @@ import java.util.UUID
 class SeatPassengerViewTest : StringSpec({
     val previousApi = PacketEvents.getAPI()
     val api = mockk<PacketEventsAPI<Any>>(relaxed = true)
-    val version = ServerVersion.V_1_21_11
+    val version = ServerVersion.V_26_3
     beforeSpec {
         every { api.settings } returns PacketEventsSettings()
         every { api.serverManager.version } returns version

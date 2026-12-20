@@ -273,6 +273,7 @@ class EquipmentEnchantmentPresentationTest {
             val cleaned = EquipmentEnchantmentPresentation.ordinary(cleared)
             val expected = original.clone().apply { enchantments.keys.forEach(::removeEnchantment) }
             assertEquals(expected, cleaned)
+            assertNull(cleaned.itemMeta.tooltipStyle)
         }
     }
 
@@ -569,7 +570,7 @@ class EquipmentEnchantmentPresentationTest {
                     output.lore()!!.map(plain::serialize))
                 assertEquals(output, EquipmentEnchantmentPresentation.advanced(output, "Эффекты"))
                 assertEquals(item.itemMeta.itemFlags, output.itemMeta.itemFlags)
-                assertEquals(item.itemMeta.tooltipStyle, output.itemMeta.tooltipStyle)
+                assertEquals(NamespacedKey("lzblocks", "tooltip/rare"), output.itemMeta.tooltipStyle)
                 assertEquals("owner", output.itemMeta.persistentDataContainer.get(owner, PersistentDataType.STRING))
                 assertEquals(206.4, output.itemMeta.persistentDataContainer.get(price, PersistentDataType.DOUBLE))
                 assertEquals(3, output.itemMeta.persistentDataContainer.get(aeKey, PersistentDataType.INTEGER))

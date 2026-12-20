@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test, expect, waitUntil } from './paper-client.js';
+import { test, expect, waitUntil } from '@drownek/plugwright';
 
 test('ordinary players cannot execute plugin-list commands, including namespaced aliases', async ({ player }) => {
   for (const command of ['plugins', 'pl', 'bukkit:plugins', 'bukkit:pl']) {

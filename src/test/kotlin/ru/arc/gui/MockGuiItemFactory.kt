@@ -40,7 +40,9 @@ class MockGuiItemFactory : GuiItemFactory {
         // Create a Mockito mock that doesn't call real constructor
         val mockGuiItem = mock<GuiItem>(defaultAnswer = Mockito.RETURNS_DEFAULTS)
 
-        // Configure mock behavior
+        if (action != null) {
+            doAnswer { action.accept(it.getArgument(0)) }.whenever(mockGuiItem).callAction(any())
+        }
         var visible = true
         whenever(mockGuiItem.item).thenReturn(item)
         whenever(mockGuiItem.isVisible).thenAnswer { visible }

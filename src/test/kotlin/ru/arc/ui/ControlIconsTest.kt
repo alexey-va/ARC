@@ -46,6 +46,15 @@ class ControlIconsTest : StringSpec({
             listOf("f", "rmb", "shift", "f", "q", "space")
     }
 
+    "farm shift instructions bind the mouse click and keep the work shift readable" {
+        val hint = Component.text("[▶] ").append(Component.text("LMB — ", NamedTextColor.GRAY))
+            .append(Component.text("travel to the shift", NamedTextColor.WHITE))
+        val result = ControlIcons.render(hint)
+        icons(result).map { it.fallback() } shouldBe listOf("LMB")
+        result.children().last() shouldBe hint.children().last()
+        keys("press shift · shift + Q · Shift + ЛКМ") shouldBe listOf("shift", "shift", "q", "shift", "lmb")
+    }
+
     "a split coloured combination keeps events, the surrounding accent and neighbouring actions" {
         val other = Component.text("Назад", NamedTextColor.GREEN).clickEvent(ClickEvent.runCommand("/go Q"))
         val row = Component.text("🪑 Shift", NamedTextColor.GOLD).decorate(TextDecoration.BOLD)

@@ -34,14 +34,19 @@ class HuskSyncInventorySnapshotSourceTest : FunSpec({
             every { api.getUser("OfflineOwner") } returns lookup
             val husk = mockk<HuskSync>()
             every { api.plugin } returns husk
-            every { husk.minecraftVersion } returns Version.fromString("1.21.11")
+            val current = Version.fromString("26.3")
+            every { husk.minecraftVersion } returns current
             val originals = List(21) { index ->
                 val inventory = mockk<BukkitData.Items.Inventory>()
                 every { inventory.heldItemSlot } returns 6
                 every { inventory.contents } returns Array(41) { if (it == 40) ItemStack(Material.DIAMOND, index + 1) else null }
                 mockk<DataSnapshot.Unpacked>().also { snapshot ->
                     every { snapshot.id } returns UUID.randomUUID()
-                    every { snapshot.minecraftVersion } returns Version.fromString(if (index == 0) "1.21.8" else "1.21.11")
+                    every { snapshot.minecraftVersion } returns when (index) {
+                        0 -> Version.fromString("1.21.8")
+                        1 -> Version.fromString("1.21.11")
+                        else -> current
+                    }
                     every { snapshot.timestamp } returns OffsetDateTime.parse("2026-11-10T08:30:00Z").plusSeconds(index.toLong())
                     every { snapshot.serverName } returns "Survival"
                     every { snapshot.saveCause } returns DataSnapshot.SaveCause.WORLD_SAVE
@@ -59,8 +64,8 @@ class HuskSyncInventorySnapshotSourceTest : FunSpec({
             history.snapshots.size shouldBe 21
             history.snapshots.map { it.item(40)!!.amount } shouldBe (21 downTo 1).toList()
             history.snapshots.last().pinned shouldBe true
-            history.snapshots.last().exactSlotOrder shouldBe false
-            history.snapshots.first().exactSlotOrder shouldBe true
+            history.snapshots.takeLast(2).map { it.exactSlotOrder } shouldBe listOf(false, false)
+            history.snapshots.dropLast(2).all { it.exactSlotOrder } shouldBe true
             originals.first().inventory.get().let { (it as BukkitData.Items.Inventory).contents[40]!!.amount = 9 }
             history.snapshots.last().item(40)!!.amount shouldBe 1
             verify(exactly = 1) { api.getUser("OfflineOwner"); api.getSnapshots(user); api.plugin }

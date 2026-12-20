@@ -3,7 +3,12 @@ package ru.arc.util
 import com.github.stefvanschie.inventoryframework.gui.type.ChestGui
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryAction
+import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -11,228 +16,146 @@ import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.inventory.ItemStackMock
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import ru.arc.TestBase
 import ru.arc.gui.GuiItems
 import java.util.UUID
 
 class GuiUtilsTest : TestBase() {
-    @BeforeEach
-    override fun setUpBase() {
-        super.setUpBase()
-        assertNotNull(plugin, "Plugin must be loaded for tests")
-    }
-
-    // ========== Background Method Tests ==========
-
     @Test
-    fun testBackgroundWithMaterial() {
-        val guiItem = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE)
-        assertNotNull(guiItem, "Should create background item")
-        assertNotNull(guiItem.item, "Item should not be null")
-        assertEquals(Material.GRAY_STAINED_GLASS_PANE, guiItem.item.type, "Should use specified material")
-    }
-
-    @Test
-    fun testBackgroundWithMaterialAndModel() {
-        val guiItem = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE, 1000)
-        assertNotNull(guiItem, "Should create background item with model")
-        assertEquals(Material.GRAY_STAINED_GLASS_PANE, guiItem.item.type, "Should use specified material")
+    fun `background cache keeps material and model variants separate`() {
+        val material = Material.GRAY_STAINED_GLASS_PANE
+        val plain = GuiUtils.background()
+        assertEquals(material, plain.item.type)
+        assertFalse(plain.item.hasCustomModelDataSafe(), "Portable default must not require a resource pack")
+        val modeled = GuiUtils.background(material, 1000)
+        assertEquals(material, modeled.item.type)
+        assertEquals(1000, modeled.item.customModelDataOrNull)
+        assertSame(modeled, GuiUtils.background(material, 1000))
+        assertNotSame(modeled, GuiUtils.background(material, 2000))
+        assertNotSame(plain, GuiUtils.background(Material.BLACK_STAINED_GLASS_PANE))
     }
 
     @Test
-    fun testBackgroundDefault() {
-        val guiItem = GuiUtils.background()
-        assertNotNull(guiItem, "Should create default background")
-        assertEquals(Material.GRAY_STAINED_GLASS_PANE, guiItem.item.type, "Should use default material")
-        assertFalse(guiItem.item.itemMeta.hasCustomModelDataSafe(), "Portable default must not require a resource pack")
-    }
-
-    @Test
-    fun testBackgroundCaching() {
-        val guiItem1 = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE, 1000)
-        val guiItem2 = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE, 1000)
-        assertSame(guiItem1, guiItem2, "Should return cached item")
-    }
-
-    @Test
-    fun testBackgroundDifferentModels() {
-        val guiItem1 = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE, 1000)
-        val guiItem2 = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE, 2000)
-        assertNotSame(guiItem1, guiItem2, "Different models should return different items")
-    }
-
-    @Test
-    fun testBackgroundCancelsClick() {
-        val guiItem = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE)
-        assertNotNull(guiItem, "Should have click handler")
-    }
-
-    // ========== TemporaryChange Method Tests ==========
-
-    @Test
-    fun testTemporaryChangeWithDisplay() {
-        val stack = ItemStackMock(Material.DIAMOND, 1)
-        val newDisplay = Component.text("New Name", NamedTextColor.RED)
-
-        val task = GuiUtils.temporaryChange(stack, newDisplay, null, 1, {})
-
-        assertNotNull(task, "Should return task")
-        assertNotNull(stack.itemMeta?.displayName(), "Display name should be set")
-    }
-
-    @Test
-    fun testTemporaryChangeWithLore() {
-        val stack = ItemStackMock(Material.DIAMOND, 1)
-        val newLore = listOf(Component.text("Line 1"), Component.text("Line 2"))
-
-        val task = GuiUtils.temporaryChange(stack, null, newLore, 1, {})
-
-        assertNotNull(task, "Should return task")
-    }
-
-    @Test
-    fun testTemporaryChangeNegativeTicks() {
-        val stack = ItemStackMock(Material.DIAMOND, 1)
-        val newDisplay = Component.text("New Name")
-
-        val task = GuiUtils.temporaryChange(stack, newDisplay, null, -1, {})
-
-        assertNull(task, "Should return null for negative ticks")
-    }
-
-    @Test
-    fun testTemporaryChangeZeroTicks() {
-        val stack = ItemStackMock(Material.DIAMOND, 1)
-        val newDisplay = Component.text("New Name")
-        var callbackCalled = false
-
-        GuiUtils.temporaryChange(stack, newDisplay, null, 0, { callbackCalled = true })
-
-        // Run scheduler to execute the task
-        server.scheduler.performTicks(1)
-        assertTrue(callbackCalled, "Callback should be called")
-    }
-
-    @Test
-    fun testTemporaryChangeWithTagResolver() {
-        val stack = ItemStackMock(Material.DIAMOND, 1)
-        val newDisplay = Component.text("New Name")
-        val resolver =
-            net.kyori.adventure.text.minimessage.tag.resolver.TagResolver.resolver(
-                "test",
-                net.kyori.adventure.text.minimessage.tag.Tag
-                    .inserting(Component.text("value")),
-            )
-
-        val task = GuiUtils.temporaryChange(stack, newDisplay, null, 1, {}, resolver)
-
-        assertNotNull(task, "Should return task with resolver")
-    }
-
-    // ========== CooldownCheck Method Tests ==========
-
-    @Test
-    fun testCooldownCheckFirstClick() {
-        val playerUuid = UUID.randomUUID()
-        val guiItem = GuiItems.create(ItemStackMock(Material.DIAMOND, 1))
-        val chestGui = mock<ChestGui>()
-        val result = GuiUtils.cooldownCheck(guiItem, playerUuid, chestGui)
-        assertTrue(result, "First click should pass cooldown check")
-    }
-
-    @Test
-    fun testCooldownCheckRapidClicks() {
-        val playerUuid = UUID.randomUUID()
-        val guiItem = GuiItems.create(ItemStackMock(Material.DIAMOND, 1))
-        val chestGui = mock<ChestGui>()
-        val first = GuiUtils.cooldownCheck(guiItem, playerUuid, chestGui)
-        assertTrue(first, "First click should pass")
-        val second = GuiUtils.cooldownCheck(guiItem, playerUuid, chestGui)
-        assertFalse(second, "Second click should fail cooldown")
-    }
-
-    @Test
-    fun testCooldownCheckWithNullGui() {
-        val playerUuid = UUID.randomUUID()
-        val guiItem = GuiItems.create(ItemStackMock(Material.DIAMOND, 1))
-        GuiUtils.cooldownCheck(guiItem, playerUuid, null)
-        val result = GuiUtils.cooldownCheck(guiItem, playerUuid, null)
-        assertFalse(result, "Should handle null gui")
-    }
-
-    // ========== ConstructAndShowAsync Method Tests ==========
-
-    @Test
-    fun testConstructAndShowAsync() {
+    fun `background cancels attempts to take the filler`() {
         val player = server.addPlayer()
-        val supplier =
-            java.util.function.Supplier<ChestGui> {
-                mock<ChestGui>()
-            }
-
-        GuiUtils.constructAndShowAsync(supplier, player, 1)
-        server.scheduler.performTicks(5)
-        assertTrue(true, "Should construct and show async")
+        val background = GuiUtils.background(Material.BLACK_STAINED_GLASS_PANE)
+        val chest = server.createInventory(null, 9)
+        chest.setItem(0, background.item)
+        player.openInventory(chest)
+        for ((click, action) in listOf(
+            ClickType.LEFT to InventoryAction.PICKUP_ALL,
+            ClickType.SHIFT_LEFT to InventoryAction.MOVE_TO_OTHER_INVENTORY,
+        )) {
+            val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, 0, click, action)
+            assertFalse(event.isCancelled)
+            background.callAction(event)
+            assertTrue(event.isCancelled, click.name)
+        }
     }
 
     @Test
-    fun testConstructAndShowAsyncDefaultDelay() {
-        val player = server.addPlayer()
-        val supplier =
-            java.util.function.Supplier<ChestGui> {
-                mock<ChestGui>()
-            }
-
-        GuiUtils.constructAndShowAsync(supplier, player)
-        server.scheduler.performTicks(5)
-        assertTrue(true, "Should use zero-tick default delay")
-    }
-
-    @Test
-    fun testConstructAndShowAsyncWithException() {
-        val player = server.addPlayer()
-        val supplier =
-            java.util.function.Supplier<ChestGui> {
-                throw RuntimeException("Test exception")
-            }
-
-        GuiUtils.constructAndShowAsync(supplier, player, 1)
-        server.scheduler.performTicks(5)
-        assertTrue(true, "Should handle exception")
-    }
-
-    // ========== Edge Cases ==========
-
-    @Test
-    fun testBackgroundWithDifferentMaterials() {
-        val guiItem1 = GuiUtils.background(Material.GRAY_STAINED_GLASS_PANE)
-        val guiItem2 = GuiUtils.background(Material.BLACK_STAINED_GLASS_PANE)
-        assertNotSame(guiItem1, guiItem2, "Different materials should return different items")
-    }
-
-    @Test
-    fun testTemporaryChangeRestoresOriginal() {
+    fun `temporary name and lore are restored before the callback and only once`() {
         val stack = ItemStackMock(Material.DIAMOND, 1)
-        val newDisplay = Component.text("Temporary")
-
-        GuiUtils.temporaryChange(stack, newDisplay, null, 1, {})
-        server.scheduler.performTicks(5)
-        assertNotNull(stack.itemMeta, "Meta should exist")
+        val name = Component.text("Original", NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false)
+        val lore = listOf(Component.text("Line 1").decoration(TextDecoration.ITALIC, false))
+        stack.itemMeta = stack.itemMeta.apply { displayName(name); lore(lore) }
+        var callbacks = 0
+        val task = GuiUtils.temporaryChange(stack, Component.text("Wait"), listOf(Component.text("Busy")), 2, {
+            assertEquals(name, stack.itemMeta.displayName())
+            assertEquals(lore, stack.itemMeta.lore())
+            callbacks++
+        })
+        assertNotNull(task)
+        server.scheduler.performOneTick()
+        assertEquals("Wait", stack.displayNamePlain)
+        assertEquals("Busy", TextUtils.plain(stack.itemMeta.lore()!!.single()))
+        assertEquals(0, callbacks)
+        server.scheduler.performOneTick()
+        assertEquals(1, callbacks)
+        server.scheduler.performTicks(3)
+        assertEquals(1, callbacks)
     }
 
     @Test
-    fun testCooldownCheckDifferentPlayers() {
-        val uuid1 = UUID.randomUUID()
-        val uuid2 = UUID.randomUUID()
-        val guiItem = GuiItems.create(ItemStackMock(Material.DIAMOND, 1))
-        val chestGui = mock<ChestGui>()
-        val result1 = GuiUtils.cooldownCheck(guiItem, uuid1, chestGui)
-        val result2 = GuiUtils.cooldownCheck(guiItem, uuid2, chestGui)
-        assertTrue(result1, "First player should pass")
-        assertTrue(result2, "Second player should pass (different UUID)")
+    fun `negative delay leaves the change in place without scheduling a callback`() {
+        val stack = ItemStackMock(Material.DIAMOND, 1)
+        val task = GuiUtils.temporaryChange(stack, Component.text("Permanent"), null, -1, { error("Unexpected callback") })
+        assertNull(task)
+        server.scheduler.performTicks(2)
+        assertEquals("Permanent", stack.displayNamePlain)
+    }
+
+    @Test
+    fun `zero delay clears temporary lore on an originally plain item on the next tick`() {
+        val stack = ItemStackMock(Material.DIAMOND, 1)
+        var calls = 0
+        GuiUtils.temporaryChange(stack, null, listOf(Component.text("Busy")), 0, { calls++ })
+        assertTrue(stack.itemMeta.hasLore())
+        assertEquals(0, calls)
+        server.scheduler.performOneTick()
+        assertFalse(stack.itemMeta.hasLore())
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `rapid clicks are blocked only for the same player and restore the original button`() {
+        val player = UUID.randomUUID()
+        val item = GuiItems.create(ItemStackMock(Material.DIAMOND, 1))
+        val gui = mock<ChestGui>()
+        assertTrue(GuiUtils.cooldownCheck(item, player, gui))
+        assertFalse(GuiUtils.cooldownCheck(item, player, gui))
+        assertEquals("Не кликайте так быстро!", item.item.displayNamePlain)
+        assertTrue(GuiUtils.cooldownCheck(item, UUID.randomUUID(), gui))
+        server.scheduler.performTicks(10)
+        assertNull(item.item.itemMeta.displayName())
+        verify(gui).update()
+    }
+
+    @Test
+    fun `cooldown does not require an open menu`() {
+        val player = UUID.randomUUID()
+        val item = GuiItems.create(ItemStackMock(Material.DIAMOND, 1))
+        assertTrue(GuiUtils.cooldownCheck(item, player, null))
+        assertFalse(GuiUtils.cooldownCheck(item, player, null))
+        server.scheduler.performTicks(10)
+        assertNull(item.item.itemMeta.displayName())
+    }
+
+    @Test
+    fun `delayed menu is constructed on the main thread and shown once after its delay`() {
+        val player = server.addPlayer()
+        val gui = mock<ChestGui>()
+        var constructed = 0
+        GuiUtils.constructAndShowAsync({
+            assertTrue(server.isPrimaryThread)
+            constructed++
+            gui
+        }, player, 2)
+        server.scheduler.performOneTick()
+        assertEquals(0, constructed)
+        verifyNoInteractions(gui)
+        server.scheduler.performOneTick()
+        verify(gui).show(player)
+        server.scheduler.performTicks(3)
+        assertEquals(1, constructed)
+        verify(gui).show(player)
+    }
+
+    @Test
+    fun `a failed menu does not prevent the next default-delay menu from opening`() {
+        val player = server.addPlayer()
+        val gui = mock<ChestGui>()
+        var attempts = 0
+        GuiUtils.constructAndShowAsync({ attempts++; error("Construction failed") }, player)
+        GuiUtils.constructAndShowAsync({ gui }, player)
+        verifyNoInteractions(gui)
+        server.scheduler.performOneTick()
+        assertEquals(1, attempts)
+        verify(gui).show(player)
     }
 }

@@ -22,7 +22,7 @@ class AuroraResourcesTest : FreeSpec({
     beforeSpec {
         val api = mockk<PacketEventsAPI<Any>>()
         every { api.settings } returns PacketEventsSettings()
-        every { api.serverManager } returns ServerManager { ServerVersion.V_1_21_11 }
+        every { api.serverManager } returns ServerManager { ServerVersion.V_26_3 }
         PacketEvents.setAPI(api)
     }
     afterSpec { PacketEvents.setAPI(previousApi) }
@@ -98,11 +98,12 @@ class AuroraResourcesTest : FreeSpec({
         sky.filterNot { it.shape.isModel }.all { it.updateTicks == 1 && it.minDistance >= 28 && it.radius <= 96 } shouldBe true
         settings.eventPresets["treasure-hunt"].orEmpty().any { it.skyScene && it.points > 24 } shouldBe true
         settings.ping shouldBe AuroraPingSettings(250, 180, 10, 20)
-        (settings.profiles + settings.eventPresets.values.flatten()).forEach { profile ->
-            ParticleTypes.getByName(profile.particle.key.toString()).name.toString() shouldBe profile.particle.key.toString()
-            profile.skyPalette.forEach { style ->
-                ParticleTypes.getByName(style.particle.key.toString()).name.toString() shouldBe style.particle.key.toString()
-            }
+        val profiles = settings.profiles + settings.eventPresets.values.flatten()
+        val particles = profiles.flatMap { profile -> listOf(profile.particle) + profile.skyPalette.map { it.particle } }
+        for (particle in particles.distinct()) {
+            val key = particle.key.toString()
+            val packet = requireNotNull(ParticleTypes.getByName(key)) { "No PacketEvents particle for $key on 26.3" }
+            packet.name.toString() shouldBe key
         }
         resource("locales/ru.yml").getKeys(true) shouldBe resource("locales/en.yml").getKeys(true)
         val descriptor = resource("plugin.yml")
