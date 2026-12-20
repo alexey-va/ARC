@@ -28,7 +28,7 @@ zero. The regular profile also checks that a non-OP client receives the
 
 The loopback-only fixture explicitly accepts Plugwright's randomly named bots.
 On a clean Paper 26.3 server the default allowlist blocks them. Keep the
-loopback binding with this fixture. Profiles with ArcOrigin also load Citizens.
+loopback binding with this fixture. The Parkour profile runs ArcOrigin without Citizens. The other full profiles include Citizens.
 The locked Mineflayer client speaks native Minecraft 26.3 (protocol 777)
 and sends its own movement ticks, including on reconnect. npm postinstall
 prepares the pinned Minecraft data files using the shared Paper action.
@@ -74,6 +74,8 @@ Do not run the container-backed contract fixture on the owner’s local workstat
 For the isolated Parkour acceptance run, use
 `TEST_TIMEOUT=60000 "${runner[@]}" -PparkourE2e=true`.
 This profile keeps Redis disabled and runs only `parkour-real-paper.spec.js`.
+It also checks startup and scheduled tasks without Citizens. ArcOrigin must keep
+running and ARC must skip the NPC editor without losing payment recovery.
 Course creation already records checkpoint 0. The test adds only two points
 ahead, waits for each plate to release after creation, and physically walks onto
 it. No administrative checkpoint advancement is used. The native plate state,

@@ -79,7 +79,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.657"
+version = "1.4.658"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -747,8 +747,8 @@ val prepareE2eLuckPerms = pinnedE2eDownload(
 val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
-    "ArcOrigin" to "0.1.124",
-    "ArcContracts" to "0.1.37",
+    "ArcOrigin" to "0.1.125",
+    "ArcContracts" to "0.1.38",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",
 )
@@ -786,20 +786,18 @@ tasks.named<Test>("test") {
 // Drawers is a separate Gradle root. Both plugins run with an isolated ARC host.
 val buildE2eDrawers = tasks.register<GradleBuild>("buildE2eDrawers") {
     dir = file("arc-drawers")
-    tasks = listOf("shadowJar")
+    tasks = listOf("stageStandaloneE2eJar")
 }
 val standaloneE2eJars = layout.buildDirectory.dir("plugwright-standalone-plugins")
 val prepareStandaloneE2ePlugins = tasks.register<Sync>("prepareStandaloneE2ePlugins") {
-    dependsOn(buildE2eDrawers, ":arc-aurora:shadowJar")
+    dependsOn(buildE2eDrawers)
     into(standaloneE2eJars)
     duplicatesStrategy = DuplicatesStrategy.FAIL
-    for ((module, plugin) in listOf("arc-aurora" to "ArcAurora", "arc-drawers" to "ArcDrawers")) {
-        from("$module/build/libs") {
-            include("$plugin-*.jar")
-            exclude("*-plain.jar", "*-sources.jar", "*-javadoc.jar")
-            rename { "$plugin.jar" }
-        }
+    // Older releases may coexist in build/libs. Only use the two current shadowJar outputs.
+    from(project(":arc-aurora").tasks.named<Jar>("shadowJar").flatMap { it.archiveFile }) {
+        rename { "ArcAurora.jar" }
     }
+    from("arc-drawers/build/standalone-e2e/ArcDrawers.jar")
 }
 
 // Build the actual host and companions once. Otherwise each Plugwright process
@@ -855,8 +853,8 @@ plugwright {
         for (name in listOf("ArcMounts", "ArcOrigin", "ArcContracts")) {
             file("plugins/$name-${extractedArtifactVersions.getValue(name)}.jar", extractedJar(name).get().asFile)
         }
-        // ArcOrigin resolves CitizensAPI when its scene task ticks.
-        file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
+        // Exercise the full plugin stack without the optional Citizens API in the Parkour profile.
+        if (!parkourE2e) file("plugins/${contractCitizensJar.get().asFile.name}", contractCitizensJar.get().asFile)
         if (dungeonsE2e) {
             file("plugins/ARC/modules/redis.yml", projectDir.resolve("src/test/e2e/fixtures/entity-cleanup-redis.yml"))
             file("plugins/${e2eDungeonsJar.name}", sharedPaperJar(e2eDungeonsJar.name) ?: e2eDungeonsJar)
@@ -1020,7 +1018,7 @@ val prepareContractE2e = tasks.register("prepareContractE2e") {
 tasks.named<me.drownek.plugwright.PlugwrightTestTask>("plugwrightTest") {
     dependsOn(prepareExtractedPluginArtifacts)
     dependsOn(prepareE2ePaper, prepareE2ePacketEvents)
-    if (!standaloneE2e) dependsOn(prepareContractCitizens, prepareCitizensLibby)
+    if (!standaloneE2e && !parkourE2e) dependsOn(prepareContractCitizens, prepareCitizensLibby)
     serverJarPath.set(e2ePaperJar.map { jar -> jar.asFile.absolutePath })
     if (containerPreviewE2e) {
         testFiles.set("container-preview")

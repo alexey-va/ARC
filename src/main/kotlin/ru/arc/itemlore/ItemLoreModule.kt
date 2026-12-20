@@ -60,19 +60,20 @@ object ItemLoreModule : PluginModule, Listener {
             )
         settings = loaded
         payments = paymentService
-        editor = ItemLoreEditor({ settings }, { payments })
+        // Keep unresolved payments visible even on a node without the editor.
         paymentService.start()
-        Bukkit.getPluginManager().registerEvents(this, ARC.instance)
+        val plugins = Bukkit.getPluginManager()
+        if (loaded.npcId <= 0 || !plugins.isPluginEnabled("Citizens")) {
+            info("Item lore NPC editor inactive: " + if (loaded.npcId <= 0) "no NPC configured" else "Citizens unavailable")
+            return
+        }
+        editor = ItemLoreEditor({ settings }, { payments })
+        plugins.registerEvents(this, ARC.instance)
         info("Item lore NPC editor initialized for Citizens id ${loaded.npcId}")
     }
 
     override fun reload() {
-        HandlerList.unregisterAll(this)
-        editor?.close()
-        editor = null
-        payments?.close()
-        payments = null
-        settings = null
+        shutdown()
         init()
     }
 

@@ -95,3 +95,8 @@ tasks.shadowJar {
 }
 
 tasks.assemble { dependsOn(tasks.shadowJar) }
+
+tasks.register<Sync>("stageStandaloneE2eJar") {
+    from(tasks.shadowJar.flatMap { it.archiveFile }) { rename { "ArcDrawers.jar" } }
+    into(layout.buildDirectory.dir("standalone-e2e"))
+}
