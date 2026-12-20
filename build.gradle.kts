@@ -841,11 +841,18 @@ tasks.register<Sync>("preparePaperE2eInputs") {
     from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
     // Keep the published variants and transitive dependencies intact.
     for ((module, release) in paperCoreModules) {
-        for (extension in listOf("pom", "module", "jar")) {
-            val dependency = dependencies.create("ru.ruscrafting.arc:$module:$release@$extension")
-            from(configurations.detachedConfiguration(dependency)) {
-                into("maven/ru/ruscrafting/arc/$module/$release")
-            }
+        val coordinate = "ru.ruscrafting.arc:$module:$release"
+        // Reuse the binary resolved for compilation. An explicit @jar would
+        // make Gradle revalidate that same file with a separate Maven HEAD.
+        val binary = configurations.detachedConfiguration(dependencies.create(coordinate)).apply {
+            isTransitive = false
+        }
+        val metadata = configurations.detachedConfiguration(
+            dependencies.create("$coordinate@pom"),
+            dependencies.create("$coordinate@module")
+        )
+        from(files(binary, metadata)) {
+            into("maven/ru/ruscrafting/arc/$module/$release")
         }
     }
     duplicatesStrategy = DuplicatesStrategy.FAIL
