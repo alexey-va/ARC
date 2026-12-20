@@ -90,6 +90,8 @@ val arcCoreVersion: String by project
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
 val arcDungeonsCoreApiVersion: String by project
+val adaptApiVersion = "2.2.7-r2"
+val adaptApi = "ru.ruscrafting.thirdparty:adapt-api:$adaptApiVersion"
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)
 if (landsJar != null) require(landsJar.isFile) { "Lands JAR does not exist: $landsJar" }
 val landsCompileDependency: Any = landsJar?.let { files(it) } ?: libs.com.github.angeschossen.landsapi
@@ -302,7 +304,7 @@ dependencies {
     compileOnly(libs.ru.ruscrafting.thirdparty.rediseconomy)
     compileOnly(libs.io.lettuce.lettuce.core)
     compileOnly(libs.dev.aurelium.auraskills.api.bukkit)
-    compileOnly("ru.ruscrafting.thirdparty:adapt-api:2.2.7-r2")
+    compileOnly(adaptApi)
     compileOnly(libs.com.github.zrips.cmilib)
     // These are optional runtime plugins - provided by server at runtime
     // compileOnly("me.ulrich:uclans-api:1.0.0")
@@ -353,7 +355,7 @@ dependencies {
     testImplementation(libs.net.luckperms.api)
     testImplementation(libs.me.clip.placeholderapi)
     testImplementation(libs.dev.aurelium.auraskills.api.bukkit)
-    testImplementation("ru.ruscrafting.thirdparty:adapt-api:2.2.7-r2")
+    testImplementation(adaptApi)
     testImplementation("commons-lang:commons-lang:2.6")
     testImplementation(libs.com.zrips.cmi.api)
     testImplementation(libs.net.william278.huskhomes)
@@ -767,7 +769,7 @@ val paperCoreModules = configurations["integrationTestImplementation"].allDepend
     .map { it.name to arcCoreVersion }.toSet() + ("arc-core-paper-api" to arcDungeonsCoreApiVersion)
 
 if (paperInputs != null) {
-    // Both ArcCore consumers use the non-transitive plugin JAR, already in the bundle.
+    // The host and the public Adapt signature stub are standalone JARs with no transitive dependencies.
     repositories.exclusiveContent {
         forRepository {
             repositories.ivy(paperInputs.toURI()) {
@@ -775,7 +777,10 @@ if (paperInputs != null) {
                 metadataSources { artifact() }
             }
         }
-        filter { includeVersion("ru.ruscrafting", "ArcCore", arcCorePluginVersion) }
+        filter {
+            includeVersion("ru.ruscrafting", "ArcCore", arcCorePluginVersion)
+            includeVersion("ru.ruscrafting.thirdparty", "adapt-api", adaptApiVersion)
+        }
     }
     allprojects {
         repositories.exclusiveContent {
@@ -838,6 +843,7 @@ val e2eDungeonsJar = file("arc-dungeons/build/libs/ArcDungeons-$arcDungeonsPlugi
 tasks.register<Sync>("preparePaperE2eInputs") {
     dependsOn(":arc-dungeons:shadowJar")
     from(extractedArtifacts, e2eRedisEconomy, tasks.shadowJar, arcDungeonsE2eFixtureJar)
+    from(paperArtifact("ru.ruscrafting.thirdparty", "adapt-api", adaptApiVersion))
     from(e2eDungeonsJar, prepareStandaloneE2ePlugins)
     // Keep the published variants and transitive dependencies intact.
     for ((module, release) in paperCoreModules) {

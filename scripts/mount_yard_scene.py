@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Author the living stable without reserializing unrelated scene overrides.
+"""Reproduce the historic stable layout with --patch FILE... (requires PyYAML).
 
-Print a unified patch with --patch FILE... and apply it with apply_patch.
-Requires PyYAML. Native NPC identities and support blocks are documented in ops.
+This layout still includes retired horse 371 and predates the separate work
+anchors. Do not apply it to current scenes. ArcOrigin owns origin-scenes.yml
+and verifies the packaged routes and attachments in MountYardPlanTest.
 """
 import argparse
 import copy

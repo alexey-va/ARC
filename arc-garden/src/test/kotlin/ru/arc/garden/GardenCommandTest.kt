@@ -1,19 +1,14 @@
 package ru.arc.garden
 
-import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.mockk.every
 import io.mockk.mockk
-import io.mockk.mockkStatic
-import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
-import org.bukkit.event.HandlerList
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.net.InetSocketAddress
@@ -22,19 +17,8 @@ class GardenCommandTest : FunSpec({
     test("garden and its aliases separate the journal, admin overview and local diagnostic snapshot") {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
-                paper.createSimplePlugin("ArcCore")
-                val crops = paper.createSimplePlugin("CustomCrops")
-                val items = paper.createSimplePlugin("ItemsAdder")
-                items.dataFolder.mkdirs()
-                items.dataFolder.resolve("config.yml").writeText("entities:\n  max-furniture-vehicles-per-chunk: 37\n")
-                // The compile-only ItemsAdder event stub throws from getHandlerList() without the real plugin.
-                mockkStatic(ItemsAdderLoadDataEvent::class)
-                val plugin = try {
-                    every { ItemsAdderLoadDataEvent.getHandlerList() } returns HandlerList()
-                    paper.loadPlugin(ArcGardenPlugin::class.java)
-                } finally {
-                    unmockkStatic(ItemsAdderLoadDataEvent::class)
-                }
+                val plugin = paper.loadGarden()
+                val crops = checkNotNull(paper.server.pluginManager.getPlugin("CustomCrops"))
                 val guest = paper.addPlayer("Gardener").apply { addAttachment(plugin, "arcgarden.debug", true) }
                 val admin = paper.addPlayer("GardenAdmin").apply { isOp = true }
                 val console = paper.server.consoleSender

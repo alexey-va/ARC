@@ -52,13 +52,14 @@ jobs:
           java-version: "25"
       - uses: alexey-va/arc-core/.github/actions/paper-tests@a2a716eab6ad3917fd3692efd7c6688f8a3e2d22
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-      - name: Check resource pack publishing transformations
+      - name: Test resource pack publishing, scene models and artifact checks
         run: |
           python3 -m venv .tmp/resourcepack-python
           .tmp/resourcepack-python/bin/python -m pip install -r src/main/resources/scripts/resourcepack-requirements.txt
           export PATH="$PWD/.tmp/resourcepack-python/bin:$PATH"
           echo "$PWD/.tmp/resourcepack-python/bin" >> "$GITHUB_PATH"
           .tmp/resourcepack-python/bin/python -m unittest discover -s src/test/python -v
+          .tmp/resourcepack-python/bin/python -m unittest discover -s scripts -v
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: paper-inputs-${{ github.sha }}
@@ -76,7 +77,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s scripts -p 'test_verify_arc_*artifact_split.py'
           mapfile -t arc_jars < <(find build/libs -maxdepth 1 -type f -name 'ARC-*.jar' ! -name '*-plain.jar' | sort)
           mapfile -t arc_core_jars < <(find build/extracted-plugins -maxdepth 1 -type f -name 'ArcCore-*.jar' ! -name '*-plain.jar' | sort)
           mapfile -t dungeons_jars < <(find arc-dungeons/build/libs -maxdepth 1 -type f -name 'ArcDungeons-*.jar' ! -name '*-plain.jar' | sort)
@@ -134,10 +134,11 @@ jobs:
             arc-onboarding-api/build/test-results/test/**
             arc-dungeons/build/test-results/test/**
             arc-dungeons/build/reports/tests/test/**
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   integration:
     name: standalone SQL and Redis integration
+    needs: paper-inputs
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -149,7 +150,17 @@ jobs:
       - uses: alexey-va/arc-core/.github/actions/paper-tests@a2a716eab6ad3917fd3692efd7c6688f8a3e2d22
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - run: docker info
-      - run: ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel :integrationTest :arc-dungeons:integrationTest
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: paper-inputs-${{ github.sha }}
+          path: build/paper-inputs
+      - name: Run integration tests against the verified Paper inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd build/paper-inputs && sha256sum --strict -c SHA256SUMS)
+          export ORG_GRADLE_PROJECT_paperE2eInputs="$PWD/build/paper-inputs"
+          ./gradlew --init-script "$PAPER_TEST_INIT" --no-parallel :integrationTest :arc-dungeons:integrationTest
       - name: Preserve Redis and MySQL integration reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -161,7 +172,7 @@ jobs:
             build/reports/tests/integrationTest/**
             arc-dungeons/build/test-results/integrationTest/**
             arc-dungeons/build/reports/tests/integrationTest/**
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   paper-inputs:
     name: Build shared Paper plugin JARs
@@ -253,7 +264,7 @@ jobs:
             build/plugwright/plugins/Parkour/config.yml
             build/plugwright/plugins/Parkour/courses/
             build/paper-inputs/SHA256SUMS
-          if-no-files-found: ignore
+          if-no-files-found: error
       - name: Preserve ArcDungeons Paper artifacts
         if: always() && matrix.profile.id == 'dungeons'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

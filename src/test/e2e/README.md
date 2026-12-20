@@ -53,12 +53,14 @@ check could restore them. Filtering must use the synchronous pass, as allowed
 by the [Paper event contract](https://jd.papermc.io/paper/26.1.2/com/destroystokyo/paper/event/brigadier/AsyncPlayerSendCommandsEvent.html).
 
 The GitHub Actions `build` workflow builds ARC and its companion plugins and
-resolves the external plugin JARs once for the unit suite and all seven Paper
-26.3 profiles. The unit job also compares its packaged host, ArcDungeons and
+resolves the external plugin JARs once for the unit and integration suites and all
+seven Paper 26.3 profiles. The unit job also compares its packaged host, ArcDungeons and
 companion JARs with the verified Paper inputs. Each profile checks the SHA-256
 manifest, the installed ARC and ArcCore JARs, the server build and the selected
 specs. With `paperE2eInputs` set, Gradle reuses the supplied ArcCore plugin and
 the published JAR, POM and Gradle metadata of each declared core module.
+It also reuses the [public Adapt signatures](../../../libs/README.md#adapt)
+for compilation and testing. The stub stays out of the server plugins directory.
 This includes the buildscript test kit and the older API required by the
 Dungeons API subproject. Missing files fail the job. Local runs without this
 property continue to resolve their dependencies from Maven.
