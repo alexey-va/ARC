@@ -26,6 +26,35 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class LandsInvitesMenusTest : StringSpec({
+    "outgoing invitations follow the clicked settlement after filtering and sorting" {
+        InvitationMenuFixture().use { f ->
+            val owner = f.player.uniqueId
+            val target = LandsUiPlayer(UUID.randomUUID(), "Mira")
+            val south = LandsUiLand("south", "Южный", owner, 1, 64, setOf(owner), 8, 0.0, false)
+            val coast = south.copy(id = "coast", name = "Берег", selected = true)
+            val home = south.copy(id = "home", name = "Ангар", memberIds = setOf(owner, target.id))
+            every { f.gateway.lands(f.player) } returns listOf(south, home, coast)
+            val context = LandsUiContext(south.id, LandsUiAccess.MEMBER)
+            val invite = LandsUiChange.Trust(target.name, target.id)
+            every { f.gateway.change(f.player, context, invite) } returns LandsUiChangeResult.DISPATCHED
+            val controller = LandsUiController(f.settings, f.gateway)
+            try {
+                controller.openInvite(f.player, target)
+                f.screen.id shouldBe "lands.invite-picker"
+                f.screen.buttons.map { it.id.value to plain(it.label) } shouldBe listOf(
+                    "invite_land_0" to "Пригласить в Берег",
+                    "invite_land_1" to "Пригласить в Южный",
+                )
+                verify(exactly = 0) { f.gateway.change(any(), any(), any()) }
+                f.click("invite_land_1")
+                verify(exactly = 1) { f.gateway.change(f.player, context, invite) }
+                verify(exactly = 1) { f.gateway.change(any(), any(), any()) }
+                verify(exactly = 0) { f.gateway.select(any(), any()) }
+                f.closes shouldBe 1
+            } finally { controller.close() }
+        }
+    }
+
     "inbox paginates TRUST OWNER and MERGE invitations and only opens their detail cards" {
         InvitationMenuFixture().use { f ->
             val exports = linkedMapOf<String, Any>()
@@ -165,6 +194,7 @@ private class InvitationMenuFixture : AutoCloseable {
     var closes = 0
     private var onDismiss: () -> Unit = {}
     val menus: LandsInvitesMenus
+    val settings: LandsUiSettings
 
     init {
         every { player.uniqueId } returns UUID.randomUUID()
@@ -179,7 +209,7 @@ private class InvitationMenuFixture : AutoCloseable {
         }
         Tasks.install(BukkitTaskScheduler(paper.createSimplePlugin("LandsInvitesTest")))
         ConfigManager.clear()
-        val settings = LandsUiConfig.load(directory).snapshot().copy(maxListedPlayers = 2)
+        settings = LandsUiConfig.load(directory).snapshot().copy(maxListedPlayers = 2)
         mockkObject(ArcMenus)
         every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers {
             onDismiss()

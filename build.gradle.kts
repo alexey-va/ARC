@@ -752,7 +752,7 @@ val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
     "ArcOrigin" to "0.1.125",
-    "ArcContracts" to "0.1.38",
+    "ArcContracts" to "0.1.39",
     "ArcContractsContractTestFixture" to "0.1.3",
     "ArcContractsContractCrashFixture" to "0.1.3",
 )
