@@ -42,39 +42,79 @@ test('direct contract submission is unavailable; the board opens the real contra
   } finally { native.close(); }
 });
 
-test('a matching item highlights the buyer only for its holder until they switch slots',
-  async ({ player, createPlayer, server, signal }) => {
-    const other = await createPlayer();
-    const [buyer, sameBuyer] = await Promise.all([player, other].map(p => visibleContractDesk(p, signal)));
-    assert.equal(buyer.id, sameBuyer.id);
-    // Inspect the entity flags decoded by each client, including the negative case.
-    const glowing = entity => (entity.metadata[0] & 0x40) !== 0;
-    for (const [holder, observer, own, bystander] of [
-      [player, other, buyer, sameBuyer], [other, player, sameBuyer, buyer],
-    ]) {
-      holder.bot.setQuickBarSlot(0);
-      assert.ok(!glowing(own) && !glowing(bystander));
-      // A transient leak could disappear before the next snapshot.
-      let leaked = false;
-      const observe = entity => { if (entity.id === bystander.id && glowing(entity)) leaked = true; };
-      observer.bot.on('entityUpdate', observe);
-      try {
-        server.execute(`minecraft:item replace entity ${holder.username} hotbar.0 with minecraft:stone 1`);
-        await waitUntil(() => holder.bot.heldItem?.name === 'stone' && glowing(own), {
-          signal, timeout: 8000, message: 'A matching stone in the main hand did not highlight the buyer',
-        });
-        holder.bot.setQuickBarSlot(1);
-        await waitUntil(() => !holder.bot.heldItem && !glowing(own), {
-          signal, timeout: 8000, message: 'The buyer stayed highlighted after selecting an empty slot',
-        });
-      } finally {
-        observer.bot.off('entityUpdate', observe);
+// Two fresh server clock packets at least 20 ticks apart cover the periodic
+// desk refresh as well as the immediate hand-change path.
+async function waitForDeskRefresh(bot, signal) {
+  const previous = bot.time.age;
+  let start;
+  await waitUntil(() => {
+    const age = bot.time.age;
+    if (age == null || age === previous) return false;
+    start ??= age;
+    return age - start >= 20;
+  }, { signal, timeout: 8000, message: 'Did not observe a full desk refresh interval' });
+}
+
+for (const kind of ['player', 'villager']) {
+  test(`a matching item highlights the ${kind} buyer only for its holder until they switch slots`,
+    async ({ player, createPlayer, server, signal }) => {
+      const other = await createPlayer();
+      await player.setGameMode('survival');
+      if (kind === 'villager') await other.setGameMode('creative');
+      const [buyer, sameBuyer] = await Promise.all([player, other].map(p => visibleContractDesk(p, signal, kind)));
+      assert.equal(buyer.id, sameBuyer.id);
+      // Inspect the entity flags decoded by each client, including the negative case.
+      const glowing = entity => (entity.metadata[0] & 0x40) !== 0;
+      for (const [holder, observer, own, bystander] of [
+        [player, other, buyer, sameBuyer], [other, player, sameBuyer, buyer],
+      ]) {
+        holder.bot.setQuickBarSlot(0);
+        assert.ok(!glowing(own) && !glowing(bystander));
+        // A transient leak could disappear before the next snapshot.
+        let leaked = false;
+        const observe = entity => { if (entity.id === bystander.id && glowing(entity)) leaked = true; };
+        observer.bot.on('entityUpdate', observe);
+        try {
+          server.execute(`minecraft:item replace entity ${holder.username} hotbar.0 with minecraft:stone 1`);
+          await waitUntil(() => holder.bot.heldItem?.name === 'stone' && glowing(own), {
+            signal, timeout: 8000, message: 'A matching stone in the main hand did not highlight the buyer',
+          });
+          await waitForDeskRefresh(holder.bot, signal);
+          assert.equal(glowing(own), true, 'The periodic refresh lost the private outline');
+          holder.bot.setQuickBarSlot(1);
+          await waitUntil(() => !holder.bot.heldItem && !glowing(own), {
+            signal, timeout: 8000, message: 'The buyer stayed highlighted after selecting an empty slot',
+          });
+          const marker = `desk-cleared-${holder.username}`;
+          server.execute(`minecraft:tellraw ${observer.username} {"text":"${marker}"}`);
+          await expect(observer).toHaveReceivedMessage(marker);
+        } finally {
+          observer.bot.off('entityUpdate', observe);
+        }
+        assert.equal(holder.bot.entities[own.id], own, 'The buyer despawned instead of losing the outline');
+        assert.equal(observer.bot.entities[bystander.id], bystander, 'The observer lost sight of the buyer');
+        assert.equal(leaked, false, 'The private buyer outline reached the other client');
+        assert.equal(count(holder, 'stone'), 1, 'A hint must not consume the held item');
       }
-      assert.equal(leaked, false, 'The private buyer outline reached the other client');
-      assert.equal(count(holder, 'stone'), 1, 'A hint must not consume the held item');
-    }
-  },
-);
+      if (kind === 'villager') {
+        // Use the exact villager that was highlighted, never the nearby player NPC.
+        await balance(player, 0, signal);
+        await clickContractDesk(player, signal, buyer);
+        await offerStoneBatch(player, 1, signal);
+        await player.bot.closeWindow(player.bot.currentWindow);
+        await waitUntil(() => !player.bot.currentWindow && count(player, 'stone') === 1, {
+          signal, message: 'Closing the villager order did not return the unsold stone',
+        });
+        // A newly opened window receives the authoritative server inventory.
+        await clickContractDesk(player, signal, buyer);
+        assert.equal(player.bot.currentWindow.slots[CONTRACT_DESK_DEPOSIT_SLOT], null);
+        assert.equal(count(player, 'stone'), 1, 'The same stone remained in the villager desk or was duplicated');
+        await player.bot.closeWindow(player.bot.currentWindow);
+        await balance(player, 0, signal);
+      }
+    },
+  );
+}
 
 test('the real NPC desk pays exact batches once and returns unsold items when closed', async ({ player, signal }) => {
   await player.makeOp();

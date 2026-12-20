@@ -21,22 +21,25 @@ export function contractDeskContents(player) {
   return `title=${JSON.stringify(gui.title)}\n${items.length ? items.join('\n') : '(no inventory items received)'}`;
 }
 
-export async function visibleContractDesk(player, signal) {
+export async function visibleContractDesk(player, signal, kind = 'player') {
   let desk;
   await waitUntil(() => {
-    desk = Object.values(player.bot.entities).find(entity =>
-      entity.type === 'player' && entity.username === 'E2E_Desk');
+    const matches = Object.values(player.bot.entities).filter(entity => kind === 'player'
+      ? entity.type === 'player' && entity.username === 'E2E_Desk'
+      : entity.name === 'villager' && player.bot.entity.position.distanceTo(entity.position) <= CONTRACT_NPC_CLICK_RADIUS);
+    assert.ok(matches.length <= 1, `Ambiguous ${kind} desk in the contract fixture`);
+    desk = matches[0];
     return !!desk;
   }, {
     signal,
     timeout: 15000,
-    message: 'Contract test desk NPC did not reach the client',
+    message: `Contract ${kind} desk did not reach the client`,
   });
   return desk;
 }
 
-export async function clickContractDesk(player, signal) {
-  const desk = await visibleContractDesk(player, signal);
+export async function clickContractDesk(player, signal, target) {
+  const desk = target ?? await visibleContractDesk(player, signal);
   await waitUntil(() => player.bot.entity?.onGround === true, {
     signal,
     timeout: 5000,

@@ -755,9 +755,9 @@ val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
     "ArcOrigin" to "0.1.125",
-    "ArcContracts" to "0.1.39",
-    "ArcContractsContractTestFixture" to "0.1.3",
-    "ArcContractsContractCrashFixture" to "0.1.3",
+    "ArcContracts" to "0.1.40",
+    "ArcContractsContractTestFixture" to "0.1.4",
+    "ArcContractsContractCrashFixture" to "0.1.4",
 )
 // CI resolves immutable Maven inputs once per workflow. Every Paper profile
 // uses that same set, including when a failed profile is rerun in isolation.

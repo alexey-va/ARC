@@ -37,10 +37,15 @@ These tests exercise blocked commands, namespaced aliases, OP bypass and the
 Brigadier command tree actually sent to a Minecraft client, plus a real
 Parkour 7.2.8 course created in the synthetic flat world. The Parkour test
 verifies ARC HUD packets across join, checkpoint, death recovery and finish.
-Two non-OP clients track the same Citizens buyer. The glowing flag must reach
-only the client holding a matching item and clear on an empty slot. The item
-stays in inventory. The contract profile checks the Origin GUI against real
-RedisEconomy storage. Network and AI modules may log missing optional providers.
+Two non-OP clients track both Citizens buyers, one player NPC and one
+villager. Only the player holding a matching item sees the outline. Selecting
+an empty slot must clear it while the buyer stays visible to both players.
+The villager scenario uses Survival and Creative clients. Clicking that same
+villager must open the real order with its price. After depositing a stone
+and closing without selling, the next window must show an empty deposit
+and exactly one stone in the player inventory. The balance stays at zero.
+The contract profile checks the Origin GUI against real RedisEconomy storage.
+Network and AI modules may log missing optional providers.
 The disposable order enables bounded dynamic pricing: the first quote is
 checked against the actual balance delta and the next quote must decrease after
 the accepted supply is persisted. Disabled command submission and a confirmation
