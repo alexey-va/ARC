@@ -31,6 +31,7 @@ import org.bukkit.inventory.InventoryHolder
 import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import ru.arc.TestBase
 import ru.arc.config.ConfigManager
 import ru.arc.listeners.BlockListener
@@ -38,6 +39,8 @@ import ru.arc.repository.CachedRepository
 import ru.arc.repository.InMemoryStorage
 import ru.arc.repository.RepoResult
 import ru.arc.repository.Storage
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicInteger
@@ -223,7 +226,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
     fun `old chest marker generates custom loot once for new viewer and discards physical template`() {
         installHarness()
         setModuleField("useBsLoot", false)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         val player = server.addPlayer()
         val chestUuid = UUID.randomUUID()
@@ -252,7 +255,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
     fun `custom generator failure leaves registration and physical template unchanged`() {
         installHarness()
         setModuleField("useBsLoot", false)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         val player = server.addPlayer()
         val chestUuid = UUID.randomUUID()
@@ -275,7 +278,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
     fun `existing partial loot survives pool switch while exhausted or missing claimed record never rerolls`() {
         installHarness()
         setModuleField("useBsLoot", false)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         val player = server.addPlayer()
         val chestUuid = UUID.randomUUID()
@@ -316,7 +319,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
     fun `conflicting halves preserve both full leftovers and share claims after split`() {
         installHarness()
         setModuleField("useBsLoot", false)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         every { generator.generate(any(), any()) } returns ru.arc.network.repos.ItemList().apply { add(ItemStack(Material.BREAD, 2)) }
         val player = server.addPlayer()
@@ -397,7 +400,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
         installHarness()
         setModuleField("useBsLoot", false)
         setModuleField("maxPlayers", 1)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         every { generator.generate(any(), any()) } returns ru.arc.network.repos.ItemList().apply { add(ItemStack(Material.BREAD)) }
         installLootRecords()
@@ -432,7 +435,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
     fun `unknown alias acknowledgement keeps originals and split restart reuses the already saved reward`() {
         installHarness()
         setModuleField("useBsLoot", false)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         every { generator.generate(any(), any()) } returns ru.arc.network.repos.ItemList().apply { add(ItemStack(Material.BREAD)) }
         val records = installLootRecords()
@@ -476,7 +479,7 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
     fun `failed base alias write prevents reward generation and allows safe retry`() {
         installHarness()
         setModuleField("useBsLoot", false)
-        val generator = mockk<ChestGenerator>()
+        val generator = legacyGenerator()
         setModuleField("chestGenerator", generator)
         every { generator.generate(any(), any()) } returns ru.arc.network.repos.ItemList().apply { add(ItemStack(Material.BREAD)) }
         val records = installLootRecords()
@@ -661,6 +664,82 @@ class PersonalLootOpenAuthorizationTest : TestBase() {
             val data = block.blockData as ChestData
             data.type = ChestData.Type.SINGLE
             block.blockData = data
+        }
+    }
+
+    private fun legacyGenerator() = mockk<ChestGenerator>().also {
+        every { it.settings } returns PersonalLootPoolSettings("structures_common", 3, 5, "structures_special", 0.1)
+    }
+
+    @Test
+    fun `invalid tier weights keep physical chests protected and previous personal rewards available`(@TempDir root: Path) {
+        installHarness()
+        val path = Files.createDirectories(root.resolve("modules")).resolve("personalloot.yml")
+        Files.writeString(path, """
+            inventories: [CHEST]
+            use-bs-loot: false
+            loot:
+              tier-worlds: [mining]
+              tiers:
+                relic: {weight: 6}
+        """.trimIndent())
+        PersonalLootModule.configure(ConfigManager.ofModule(root, "personalloot.yml"))
+        PersonalLootModule.diagnostics() shouldBe "personalLoot=invalid-config"
+        val block = chestBlock(18, null)
+        PersonalLootModule.processChestGen(block)
+        val uuid = checkNotNull(readUuid(block))
+        val returning = server.addPlayer()
+        val oldLoot = loot(returning.uniqueId, uuid)
+        val records = installLootRecords(oldLoot)
+        val newcomer = server.addPlayer()
+        val denied = openEvent(newcomer, block)
+        PersonalLootModule.processChestOpen(denied) { _, _ -> true }
+        server.scheduler.performTicks(6)
+        verify { denied.isCancelled = true }
+        parsePersonalLootPlayers(readPlayerList(block)) shouldBe emptySet()
+        records.values.none { it.playerUuid == newcomer.uniqueId && !it.needsItems() } shouldBe true
+
+        val reopened = openEvent(returning, block)
+        PersonalLootModule.processChestOpen(reopened) { _, _ -> true }
+        server.scheduler.performTicks(6)
+        verify { reopened.isCancelled = true }
+        parsePersonalLootPlayers(readPlayerList(block)) shouldBe setOf(returning.uniqueId)
+        oldLoot.snapshotItems().single()?.type shouldBe Material.DIAMOND
+    }
+
+    @Test
+    fun `two viewers get one tier each from the canonical pair with no refill or legacy debris`() {
+        installHarness()
+        setModuleField("useBsLoot", false)
+        val generator = legacyGenerator()
+        val tier = PersonalLootTier("relic", 100, 5, 6, "supplies", "prize")
+        every { generator.settings } returns PersonalLootPoolSettings(
+            "structures_common", 3, 5, "structures_special", 0.1,
+            tiers = listOf(tier), tierWorlds = setOf(chestWorld.name),
+        )
+        setModuleField("chestGenerator", generator)
+        val records = installLootRecords()
+        val canonical = UUID(0, 95)
+        val (left, right, holder) = doubleChest(UUID(0, 980), canonical, 32)
+        val first = server.addPlayer()
+        val second = server.addPlayer()
+        every { generator.generate(any(), "default", tier) } answers {
+            ru.arc.network.repos.ItemList().apply {
+                add(ItemStack(if (invocation.args[0] == first) Material.DIAMOND else Material.EMERALD))
+            }
+        }
+        for (viewer in listOf(first, second, first)) {
+            PersonalLootModule.processChestOpen(openEvent(viewer, left, physicalHolder = holder)) { _, _ -> true }
+            server.scheduler.performTicks(5)
+        }
+        verify(exactly = 2) { generator.generate(any(), "default", tier) }
+        readUuid(left) shouldBe canonical
+        readUuid(right) shouldBe canonical
+        records.size shouldBe 2
+        records.values.forEach {
+            it.tierId shouldBe "relic"
+            it.chestUuid shouldBe canonical
+            it.snapshotItems().single()?.type shouldBe if (it.playerUuid == first.uniqueId) Material.DIAMOND else Material.EMERALD
         }
     }
 

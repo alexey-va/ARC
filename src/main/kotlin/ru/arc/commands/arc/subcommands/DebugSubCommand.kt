@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
 import ru.arc.ARC
+import ru.arc.bschests.PersonalLootModule
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.isLocalConsole
@@ -69,7 +70,10 @@ internal object DebugSubCommand : SubCommand {
                 null -> "absent"
             }
             line("AdvancedEnchantments=$advancedEnchantments · ${advancedLoreStatus()}")
-            if (section == "items") line(EnchantingModule.treeBreakDiagnostics())
+            if (section == "items") {
+                line(EnchantingModule.treeBreakDiagnostics())
+                line(PersonalLootModule.diagnostics())
+            }
             line(ARC.hookRegistry?.pickupListener?.diagnostics() ?: "inventoryRefresh=off")
         }
         if (section == null || section == "world") {

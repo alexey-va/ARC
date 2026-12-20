@@ -281,6 +281,20 @@ class TreasureTest :
                 Treasure.fromMap(mapOf("type" to "item", "stack" to mapOf("type" to "COPPER_INGOT", "amount" to 65))) shouldBe null
             }
 
+            it("loads named equipment enchantments and rejects impossible levels, items and conflicts") {
+                fun tool(vararg enchants: Pair<String, Any>) = Treasure.fromMap(mapOf(
+                    "type" to "item",
+                    "stack" to mapOf("type" to "DIAMOND_PICKAXE", "amount" to 1, "enchantments" to mapOf(*enchants)),
+                ))
+                val pick = tool("minecraft:efficiency" to 4, "minecraft:fortune" to 2).shouldBeInstanceOf<Treasure.Item>()
+                pick.stack.enchantments.mapKeys { it.key.key.key } shouldBe mapOf("efficiency" to 4, "fortune" to 2)
+                tool("minecraft:unknown" to 1) shouldBe null
+                tool("minecraft:fortune" to 4) shouldBe null
+                tool("minecraft:fortune" to 1.5) shouldBe null
+                tool("minecraft:respiration" to 1) shouldBe null
+                tool("minecraft:fortune" to 1, "minecraft:silk_touch" to 1) shouldBe null
+            }
+
             it("preserves serialized item metadata through Bukkit deserialization") {
                 val stack = ItemStack(Material.DIAMOND)
                 val meta = stack.itemMeta

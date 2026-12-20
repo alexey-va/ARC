@@ -1,0 +1,126 @@
+id: structures_hunter
+# Одна находка на новую личную запись этого уровня. Сумма весов 100.
+treasures:
+  - type: item
+    id: structures_hunter_iron_sword
+    weight: 8
+    stack:
+      type: IRON_SWORD
+      amount: 1
+      enchantments:
+        minecraft:sharpness: 3
+        minecraft:looting: 2
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_hunter_bow
+    weight: 8
+    stack:
+      type: BOW
+      amount: 1
+      enchantments:
+        minecraft:power: 3
+        minecraft:flame: 1
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_hunter_diamond_shovel
+    weight: 5
+    stack:
+      type: DIAMOND_SHOVEL
+      amount: 1
+      enchantments:
+        minecraft:efficiency: 3
+        minecraft:silk_touch: 1
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_hunter_iron_boots
+    weight: 7
+    stack:
+      type: IRON_BOOTS
+      amount: 1
+      enchantments:
+        minecraft:depth_strider: 3
+        minecraft:feather_falling: 3
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_hunter_crossbow
+    weight: 6
+    stack:
+      type: CROSSBOW
+      amount: 1
+      enchantments:
+        minecraft:piercing: 3
+        minecraft:quick_charge: 2
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_hunter_shears
+    weight: 5
+    stack:
+      type: SHEARS
+      amount: 1
+      enchantments:
+        minecraft:efficiency: 5
+        minecraft:unbreaking: 3
+    amount: 1
+  - type: ae
+    id: structures_hunter_book_unique
+    weight: 11
+    kind: random_book
+    group: UNIQUE
+    max-level: 1
+    args: []
+    amount: 1
+  - type: preset
+    id: structures_hunter_enchant_token
+    weight: 10
+    preset: enchant_token
+    amount: 1
+  - type: ae
+    id: structures_hunter_dust_3_5
+    weight: 9
+    kind: item
+    name: magic
+    args:
+      - tier: random
+      - int: 3-5
+    amount: 1
+  - type: ae
+    id: structures_hunter_randomizer
+    weight: 5
+    kind: item
+    name: randomizer
+    args:
+      - tier: random
+    amount: 1
+  - type: item
+    id: structures_hunter_golden_apple
+    weight: 9
+    stack:
+      type: GOLDEN_APPLE
+      amount: 1
+    amount: 3-4
+  - type: item
+    id: structures_hunter_diamond
+    weight: 8
+    stack:
+      type: DIAMOND
+      amount: 1
+    amount: 2-3
+  - type: item
+    id: structures_hunter_nautilus_shell
+    weight: 5
+    stack:
+      type: NAUTILUS_SHELL
+      amount: 1
+    amount: 2-3
+  - type: item
+    id: structures_hunter_sponge
+    weight: 4
+    stack:
+      type: SPONGE
+      amount: 1
+    amount: 1-2

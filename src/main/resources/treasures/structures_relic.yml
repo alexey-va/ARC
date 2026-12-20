@@ -1,0 +1,105 @@
+id: structures_relic
+# Одна находка на новую личную запись этого уровня. Сумма весов 100.
+treasures:
+  - type: ae
+    id: structures_relic_book_elite
+    weight: 16
+    kind: random_book
+    group: ELITE
+    max-level: 1
+    args: []
+    amount: 1
+  - type: ae
+    id: structures_relic_whitescroll
+    weight: 10
+    kind: item
+    name: whitescroll
+    args: []
+    amount: 1
+  - type: item
+    id: structures_relic_diamond_pickaxe
+    weight: 12
+    stack:
+      type: DIAMOND_PICKAXE
+      amount: 1
+      enchantments:
+        minecraft:efficiency: 4
+        minecraft:fortune: 2
+        minecraft:unbreaking: 3
+    amount: 1
+  - type: item
+    id: structures_relic_diamond_boots
+    weight: 12
+    stack:
+      type: DIAMOND_BOOTS
+      amount: 1
+      enchantments:
+        minecraft:protection: 3
+        minecraft:feather_falling: 4
+        minecraft:depth_strider: 2
+    amount: 1
+  - type: item
+    id: structures_relic_crossbow
+    weight: 6
+    stack:
+      type: CROSSBOW
+      amount: 1
+      enchantments:
+        minecraft:quick_charge: 3
+        minecraft:multishot: 1
+        minecraft:unbreaking: 3
+    amount: 1
+  - type: item
+    id: structures_relic_diamond_axe
+    weight: 9
+    stack:
+      type: DIAMOND_AXE
+      amount: 1
+      enchantments:
+        minecraft:efficiency: 4
+        minecraft:silk_touch: 1
+        minecraft:unbreaking: 3
+    amount: 1
+  - type: item
+    id: structures_relic_diamond_helmet
+    weight: 9
+    stack:
+      type: DIAMOND_HELMET
+      amount: 1
+      enchantments:
+        minecraft:respiration: 3
+        minecraft:aqua_affinity: 1
+        minecraft:protection: 3
+    amount: 1
+  - type: item
+    id: structures_relic_heart_of_the_sea
+    weight: 6
+    stack:
+      type: HEART_OF_THE_SEA
+      amount: 1
+    amount: 1
+  - type: item
+    id: structures_relic_shulker_shell
+    weight: 10
+    stack:
+      type: SHULKER_SHELL
+      amount: 1
+    amount: 1
+  - type: item
+    id: structures_relic_enchanted_golden_apple
+    weight: 5
+    stack:
+      type: ENCHANTED_GOLDEN_APPLE
+      amount: 1
+    amount: 1
+  - type: item
+    id: structures_relic_bow
+    weight: 5
+    stack:
+      type: BOW
+      amount: 1
+      enchantments:
+        minecraft:power: 4
+        minecraft:punch: 2
+        minecraft:unbreaking: 3
+    amount: 1

@@ -3,6 +3,7 @@ package ru.arc.treasure.core
 import io.papermc.paper.registry.RegistryAccess
 import io.papermc.paper.registry.RegistryKey
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.EnchantmentStorageMeta
 import org.bukkit.inventory.meta.PotionMeta
@@ -417,13 +418,30 @@ sealed class Treasure {
             return when (type) {
                 "item" -> {
                     val stackMap = map["stack"] as? Map<String, Any> ?: return null
-                    val stack = if (stackMap.keys == setOf("type", "amount")) {
+                    val stack = if (stackMap.keys == setOf("type", "amount") ||
+                        stackMap.keys == setOf("type", "amount", "enchantments")
+                    ) {
                         val materialName = stackMap["type"] as? String ?: return null
                         val material = Material.matchMaterial(materialName.uppercase(Locale.ROOT)) ?: return null
                         if (material.isAir || !material.isItem) return null
                         val rawAmount = (stackMap["amount"] as? Number)?.toDouble() ?: return null
                         if (!rawAmount.isFinite() || rawAmount % 1.0 != 0.0 || rawAmount !in 1.0..material.maxStackSize.toDouble()) return null
-                        ItemStack(material, rawAmount.toInt())
+                        val item = ItemStack(material, rawAmount.toInt())
+                        // Plain equipment in shipped tables should not depend on a particular Paper data version.
+                        if ("enchantments" in stackMap) {
+                            val levels = stackMap["enchantments"] as? Map<*, *> ?: return null
+                            val registry = RegistryAccess.registryAccess().getRegistry(RegistryKey.ENCHANTMENT)
+                            for ((name, value) in levels) {
+                                val key = NamespacedKey.fromString(name as? String ?: return null) ?: return null
+                                val enchant = registry.get(key) ?: return null
+                                val level = value as? Int ?: return null
+                                if (level !in enchant.startLevel..enchant.maxLevel || !enchant.canEnchantItem(item) ||
+                                    item.enchantments.keys.any { it == enchant || it.conflictsWith(enchant) }
+                                ) return null
+                                item.addEnchantment(enchant, level)
+                            }
+                        }
+                        item
                     } else {
                         ItemStack.deserialize(stackMap)
                     }

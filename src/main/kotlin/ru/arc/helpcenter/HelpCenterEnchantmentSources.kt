@@ -157,7 +157,10 @@ internal object HelpCenterEnchantmentSources {
         val definitions = snapshot.presets.orEmpty().associateBy(ItemPresetDefinition::id)
         val boxes = boxTopics.mapNotNull { id -> (definitions[id] as? ItemDefinition)?.let(::box) }
         var remainingRows = MAX_ROWS
-        val outcomes = pools.mapValues { (_, pool) -> poolOutcomes(pool, pools, definitions) { remainingRows-- > 0 } }
+        val nonPhysical = mutableSetOf<String>()
+        val outcomes = pools.mapValues { (id, pool) ->
+            poolOutcomes(pool, pools, definitions, onNonPhysical = { nonPhysical += id }) { remainingRows-- > 0 }
+        }
         val missingPools = (boxes.map(Box::pool) - pools.keys) + outcomes.filterValues { it == null }.keys
         val facts = mutableListOf<HelpCenterEnchantmentSourceFact>()
         val related = linkedSetOf<String>()
@@ -254,29 +257,57 @@ internal object HelpCenterEnchantmentSources {
             if (!found && snapshot.pools != null && snapshot.presets != null && missingPools.isEmpty()) facts += fact("no-drop")
         }
         snapshot.personalLoot?.let { settings ->
-            val valid = settings.commonPool.isNotEmpty() && settings.minRolls in 1..50 && settings.maxRolls in settings.minRolls..50 &&
-                settings.bonusChance.isFinite() && settings.bonusChance in 0.0..1.0 && (settings.bonusChance == 0.0 || settings.bonusPool.isNotEmpty())
-            val common = outcomes[settings.commonPool]
-            val bonus = if (settings.bonusChance > 0.0) outcomes[settings.bonusPool] else emptyList()
-            if (!valid || common == null || bonus == null) facts += unavailable("personal-loot")
-            else {
-                val items = if (topic == "overview") boxes.map { "preset:${it.id}" } else listOf(if (topic in boxTopics) "preset:$topic" else topic)
-                items.forEach { item ->
-                    val perCommonRoll = common.filter { it.shape.item == item }.sumOf(Outcome::probability)
-                    val perBonusRoll = bonus.filter { it.shape.item == item }.sumOf(Outcome::probability)
-                    val chance = 1.0 - (1.0 - atLeastOne(perCommonRoll, TreasureRollRange(settings.minRolls, settings.maxRolls))) *
-                        (1.0 - settings.bonusChance * perBonusRoll)
-                    if (chance > 0.0) facts += fact("personal-loot-source", "item" to item.removePrefix("preset:"), "chance" to percent(chance),
-                        "common_pool" to settings.commonPool, "bonus_pool" to settings.bonusPool, "min_rolls" to settings.minRolls.toString(),
-                        "max_rolls" to settings.maxRolls.toString(), "bonus" to number(settings.bonusChance * 100.0),
-                    )
-                }
-            }
+            val items = if (topic == "overview") boxes.map { "preset:${it.id}" } else listOf(if (topic in boxTopics) "preset:$topic" else topic)
+            facts += personalLootSources(settings, items, outcomes - nonPhysical)
         }
         missingPools.distinct().forEach { facts += unavailable(it) }
         if (snapshot.pools == null) facts += unavailable("treasure-pools")
         if (snapshot.presets == null) facts += unavailable("item-presets")
         return HelpCenterEnchantmentAcquisition(facts.distinct(), related.toList())
+    }
+
+    private fun personalLootSources(
+        settings: PersonalLootPoolSettings,
+        items: List<String>,
+        outcomes: Map<String, List<Outcome>?>,
+    ): List<HelpCenterEnchantmentSourceFact> = buildList {
+        fun chances(commonPool: String, min: Int, max: Int, bonusPool: String, bonusChance: Double): Map<String, Double>? {
+            if (commonPool.isBlank() || min !in 1..50 || max !in min..50 || bonusChance !in 0.0..1.0 ||
+                (bonusChance > 0.0 && bonusPool.isBlank())) return null
+            val common = outcomes[commonPool] ?: return null
+            val bonus = if (bonusChance == 0.0) emptyList() else outcomes[bonusPool] ?: return null
+            val rolls = TreasureRollRange(min, max)
+            return items.associateWith { item ->
+                val perCommon = common.filter { it.shape.item == item }.sumOf(Outcome::probability).coerceAtMost(1.0)
+                val perBonus = bonus.filter { it.shape.item == item }.sumOf(Outcome::probability).coerceAtMost(1.0)
+                1.0 - (1.0 - atLeastOne(perCommon, rolls)) * (1.0 - bonusChance * perBonus)
+            }
+        }
+
+        val tiered = settings.tiers.isNotEmpty() && settings.tierWorlds.isNotEmpty()
+        if (tiered) {
+            // The chest already has a tier. Its frequency is not part of the player's chance at that tier.
+            val byTier = settings.tiers.mapNotNull { tier ->
+                chances(tier.commonPool, tier.minRolls, tier.maxRolls, tier.rewardPool, 1.0)?.let { tier.id to it }
+            }.toMap()
+            if (byTier.size != settings.tiers.size) add(unavailable("personal-loot"))
+            else for (item in items) {
+                val odds = byTier.mapValues { it.value.getValue(item) }
+                if (odds.values.any { it > 0.0 }) add(fact("personal-loot-tiers",
+                    odds.mapValues { percent(it.value) } + ("item" to item.removePrefix("preset:")),
+                ))
+            }
+        }
+
+        val regular = chances(settings.commonPool, settings.minRolls, settings.maxRolls, settings.bonusPool, settings.bonusChance)
+        if (regular == null) add(unavailable("personal-loot"))
+        else regular.forEach { (item, chance) ->
+            if (chance > 0.0) add(fact(if (tiered) "personal-loot-other" else "personal-loot-source",
+                "item" to item.removePrefix("preset:"), "chance" to percent(chance),
+                "common_pool" to settings.commonPool, "bonus_pool" to settings.bonusPool, "min_rolls" to settings.minRolls.toString(),
+                "max_rolls" to settings.maxRolls.toString(), "bonus" to number(settings.bonusChance * 100.0),
+            ))
+        }
     }
 
     private data class Box(val id: String, val pool: String, val rolls: TreasureRollRange)
@@ -330,18 +361,23 @@ internal object HelpCenterEnchantmentSources {
         pool: TreasurePool,
         pools: Map<String, TreasurePool>,
         presets: Map<String, ItemPresetDefinition>,
+        onNonPhysical: () -> Unit = {},
         consumeRow: () -> Boolean,
     ): List<Outcome>? {
         fun visit(current: TreasurePool, ancestors: Set<String>): List<Outcome>? {
             if (current.id in ancestors || ancestors.size >= 8) return null
             val positive = current.treasures.filter { it.weight > 0 }
             val total = positive.sumOf { it.weight.toLong() }
-            if (total !in 1L..Int.MAX_VALUE.toLong()) return emptyList()
+            if (total !in 1L..Int.MAX_VALUE.toLong()) {
+                onNonPhysical()
+                return emptyList()
+            }
             val result = mutableListOf<Outcome>()
             for (treasure in positive) {
                 if (!consumeRow()) return null
                 val probability = treasure.weight.toDouble() / total
                 when (treasure) {
+                    is Treasure.Money, is Treasure.Command -> onNonPhysical()
                     is Treasure.Ae -> result += aeOutcomes(treasure).map { Outcome(it.first, probability * it.second) }
                     is Treasure.Preset -> when (val preset = presets[treasure.preset]) {
                         is BundleDefinition -> preset.items.groupBy { it.preset }.forEach { (id, entries) ->

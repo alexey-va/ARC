@@ -56,18 +56,20 @@ class CustomLootData(
     var items: ItemList = ItemList(),
     var filled: Boolean = false,
     var debrisAdded: Boolean = false,
+    var tierId: String? = null,
 ) : Entity,
     Mergeable<CustomLootData> {
     override fun id(): String = "$playerUuid$PERSONAL_LOOT_SEPARATOR$chestUuid"
 
     override fun merge(other: CustomLootData) {
-        val (otherItems, otherFilled, otherTimestamp, otherDebrisAdded) = other.persistedSnapshot()
+        val (otherItems, otherFilled, otherTimestamp, otherDebrisAdded, otherTierId) = other.persistedSnapshot()
         synchronized(this) {
             items.clear()
             items.addAll(otherItems)
             filled = otherFilled
             timestamp = otherTimestamp
             debrisAdded = otherDebrisAdded
+            tierId = otherTierId
         }
     }
 
@@ -87,10 +89,12 @@ class CustomLootData(
 
     fun needsItems(): Boolean = synchronized(this) { !filled && items.isEmpty() }
 
-    fun fillIfEmpty(generated: Iterable<ItemStack?>): Boolean =
+    fun fillIfEmpty(generated: Iterable<ItemStack?>, tier: String? = null): Boolean =
         synchronized(this) {
             if (filled || items.isNotEmpty()) return@synchronized false
             generated.forEach { items.add(it?.clone()) }
+            tierId = tier
+            if (tier != null) debrisAdded = true // Tiered rewards are complete without legacy filler.
             filled = true
             true
         }
@@ -181,6 +185,7 @@ class CustomLootData(
         val filled: Boolean,
         val timestamp: Long,
         val debrisAdded: Boolean,
+        val tierId: String?,
     )
 
     private fun persistedSnapshot(): PersistedSnapshot =
@@ -190,6 +195,7 @@ class CustomLootData(
                 filled,
                 timestamp,
                 debrisAdded,
+                tierId,
             )
         }
 
@@ -224,13 +230,14 @@ object PersonalLootModule {
     /** Current generation's gates plus the same memory config read by ChestGenerator. */
     internal fun activePoolLootSettings(): PersonalLootPoolSettings? {
         if (repo == null || !::config.isInitialized || useBsLoot || inventories.isEmpty() || maxPlayers <= 0) return null
-        return PersonalLootPoolSettings(
-            commonPool = config.string("loot.common-pool", "structures_common").trim().lowercase(Locale.ROOT),
-            minRolls = config.integer("loot.min-rolls", 3),
-            maxRolls = config.integer("loot.max-rolls", 5),
-            bonusPool = config.string("loot.bonus-pool", "structures_special").trim().lowercase(Locale.ROOT),
-            bonusChance = config.double("loot.bonus-chance", 0.10),
-        )
+        return chestGenerator?.settings
+    }
+
+    internal fun diagnostics(): String {
+        if (repo != null && !useBsLoot && chestGenerator == null) return "personalLoot=invalid-config"
+        val settings = activePoolLootSettings() ?: return "personalLoot=off-or-physical"
+        return "personalLoot worlds=${settings.tierWorlds.joinToString(",")} maxPlayers=$maxPlayers " +
+            "tiers=" + settings.tiers.joinToString(",") { "${it.id}:${it.weight}%:${it.minRolls}-${it.maxRolls}+1" }
     }
 
     private var repo: CachedRepository<CustomLootData>? = null
@@ -247,7 +254,7 @@ object PersonalLootModule {
             ru.arc.repository.drainRepository(loot, scope)
         }
     }
-    private lateinit var chestGenerator: ChestGenerator
+    private var chestGenerator: ChestGenerator? = null
     private val previewReadLock = Any()
     private val previewGeneration = AtomicLong()
     private val pendingPreviewReads = linkedSetOf<String>()
@@ -347,7 +354,11 @@ object PersonalLootModule {
 
     @JvmStatic
     fun reload() {
-        config = ConfigManager.ofModule(ARC.instance.dataFolder.toPath(), "personalloot.yml")
+        configure(ConfigManager.ofModule(ARC.instance.dataFolder.toPath(), "personalloot.yml"))
+    }
+
+    internal fun configure(nextConfig: Config) {
+        config = nextConfig
         maxPlayers = config.integer("max-players", 5)
         inventories =
             config
@@ -360,8 +371,14 @@ object PersonalLootModule {
                         null
                     }
                 }.toSet()
-        chestGenerator = ChestGenerator(config)
         useBsLoot = config.bool("use-bs-loot", false)
+        // Keep marking and intercepting containers even if the configured rewards cannot be rolled.
+        chestGenerator = if (useBsLoot) null else try {
+            ChestGenerator(PersonalLootPoolSettings.read(config))
+        } catch (failure: IllegalArgumentException) {
+            error("Invalid personalloot.yml. New rewards are disabled until reload", failure)
+            null
+        }
     }
 
     @JvmStatic
@@ -399,7 +416,7 @@ object PersonalLootModule {
     }
 
     private data class ContainerMarker(val uuid: UUID?, val players: Set<UUID>, val pool: String?)
-    private enum class OpenDenial { FULL, ALREADY_OPENED }
+    private enum class OpenDenial { FULL, ALREADY_OPENED, UNAVAILABLE }
     private data class PreparedOpen(
         val markers: List<ContainerMarker>,
         val group: PersonalLootGroup,
@@ -471,9 +488,15 @@ object PersonalLootModule {
                         val loot = remaining ?: checkNotNull(records[group.canonical]).also {
                             val poolName = currentMarkers.firstOrNull { marker -> marker.uuid == group.canonical }?.pool
                                 ?: currentMarkers.firstOrNull { marker -> marker.uuid != null }?.pool
+                            val generator = chestGenerator
+                            if (!useBetterStructuresLoot && generator == null) {
+                                return@callSync PreparedOpen(currentMarkers, currentGroup, null, OpenDenial.UNAVAILABLE)
+                            }
+                            val tier = if (useBetterStructuresLoot) null else
+                                generator?.settings?.tierFor(block.world.name, poolName, group.canonical)
                             val generated = if (useBetterStructuresLoot) ItemList().apply { addAll(currentItems) }
-                                else chestGenerator.generate(player, poolName)
-                            if (it.fillIfEmpty(generated)) repository.markDirty(it)
+                                else checkNotNull(generator).generate(player, poolName, tier)
+                            if (it.fillIfEmpty(generated, tier?.id)) repository.markDirty(it)
                         }
                         if (loot.addDebrisIfNeeded()) repository.markDirty(loot)
                         PreparedOpen(currentMarkers, currentGroup.withPlayers(listOf(playerUuid)), loot)
@@ -497,6 +520,9 @@ object PersonalLootModule {
                             OpenDenial.FULL -> player.sendMessage(config.component(
                                 "messages.max-players", "<red>Слишком много игроков уже открыли этот сундук!",
                             ) { tag("amount", opening.group.players.size) })
+                            OpenDenial.UNAVAILABLE -> player.sendMessage(config.component(
+                                "messages.load-error", "<red>Не удалось загрузить содержимое сундука. Попробуйте ещё раз.",
+                            ))
                             OpenDenial.ALREADY_OPENED -> player.sendMessage(config.component(
                                 "messages.already-opened", "<red>Вы уже открывали этот сундук",
                             ))
@@ -889,14 +915,6 @@ internal sealed interface PersonalLootPreview {
         val usePhysicalTemplate: Boolean = false,
     ) : PersonalLootPreview
 }
-
-internal data class PersonalLootPoolSettings(
-    val commonPool: String,
-    val minRolls: Int,
-    val maxRolls: Int,
-    val bonusPool: String,
-    val bonusChance: Double,
-)
 
 internal fun parsePersonalLootUuid(raw: String?): UUID? =
     raw?.let { value -> runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString().equals(value, ignoreCase = true) } }

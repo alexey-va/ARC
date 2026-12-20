@@ -14,6 +14,21 @@ import java.util.UUID
 class CustomLootDataTest :
     KotestTestBase({
         describe("CustomLootData") {
+            it("keeps the stored rank and remaining items on merge and never adds debris to a new tier") {
+                val source = CustomLootData()
+                source.fillIfEmpty(listOf(ItemStack(Material.DIAMOND, 2)), "hunter") shouldBe true
+                source.fillIfEmpty(listOf(ItemStack(Material.STONE)), "relic") shouldBe false
+                val saved = Common.gson.toJson(source)
+                val restored = CustomLootData()
+                restored.merge(Common.gson.fromJson(saved, CustomLootData::class.java))
+                restored.tierId shouldBe "hunter"
+                restored.addDebrisIfNeeded() shouldBe false
+                restored.previewItems().single()?.amount shouldBe 2
+                restored.compareAndSetItems(restored.snapshotItems(), listOf(null)) shouldBe true
+                restored.fillIfEmpty(listOf(ItemStack(Material.DIAMOND)), "relic") shouldBe false
+                restored.isExhausted() shouldBe true
+            }
+
             it("previews debris without mutation and persists its one-time claim across merge") {
                 val loot = lootWithAmounts(3)
                 val before = loot.snapshotItems()
@@ -27,6 +42,7 @@ class CustomLootDataTest :
                 loot.compareAndSetItems(preview, List(preview.size) { null }).shouldBeTrue()
                 val persisted = Common.gson.fromJson(Common.gson.toJson(loot), CustomLootData::class.java)
                 val restored = CustomLootData().apply { merge(persisted) }
+                restored.tierId.shouldBeNull()
                 restored.debrisAdded.shouldBeTrue()
                 restored.addDebrisIfNeeded().shouldBeFalse()
                 restored.previewItems().all { it == null }.shouldBeTrue()

@@ -404,6 +404,8 @@ internal class HelpCenterEnchantmentsGuideConfig(private val config: Config) {
             "ui.source-gkit-source" to "<#d6a5ff>Набор чар «<kit>»<newline><#e8dfd2>Количество этого предмета: <amount>. Отдельный розыгрыш при получении набора: <chance>%. Меню наборов: /gkit.<newline>Интервал: <cooldown>. Только при наличии доступа к этому набору; могут действовать другие условия.",
             "ui.source-natural-inactive" to "<#e8dfd2>На этом сервере нет наград за обычную охоту и рыбалку из системы зачарований.",
             "ui.source-personal-loot-source" to "<#d6a5ff>Личные сундуки в постройках<newline><#e8dfd2>Для новых подходящих личных сундуков шанс предмета «<item>»: <chance>%. Обычные награды: <min_rolls>–<max_rolls>; дополнительный розыгрыш: <bonus>%. Уже заполненные сундуки сохраняют свою добычу.",
+            "ui.source-personal-loot-tiers" to "<#d6a5ff>Сундуки в постройках · Ресурсные миры<newline><#e8dfd2><item> · шанс при первом открытии<newline><#9bd48d>I — <scout>%   <#86dcf1>II — <hunter>%   <#d6a5ff>III — <relic>%<newline><#e8dfd2>Уровень сундука общий. У каждого своя добыча.",
+            "ui.source-personal-loot-other" to "<#d6a5ff>Сундуки в постройках вне ресурсных миров<newline><#e8dfd2><item> · <chance>% при первом открытии.",
             "ui.source-denizen-monsters" to "<#d6a5ff>Монстры, убитые игроком<newline><#e8dfd2>Шанс: <base>% × (максимальное здоровье / <health>), не выше <cap>%. Для эндерменов в Краю: ×<end>; для мобов из спавнера: ×<spawner>. Ограничение на игрока: один расчёт за <cooldown>.",
             "ui.source-denizen-bosses" to "<#d6a5ff>Боссы<newline><#e8dfd2>Иссушитель: <wither> шкатулок. Дракон Края: <dragon> шкатулок.",
             "ui.source-name-rewards" to "<#e8dfd2>Награды",

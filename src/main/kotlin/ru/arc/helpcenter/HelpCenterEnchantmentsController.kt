@@ -357,7 +357,8 @@ internal class HelpCenterEnchantmentsController(
                     "farming-cache", "farming-find" -> 2
                     "farming-cache-materials" -> 3
                     "mining-cache-materials" -> 4
-                    "pool-item", "personal-loot-source", "crate-source", "quest-source", "denizen-monsters",
+                    "pool-item", "personal-loot-source", "personal-loot-tiers", "personal-loot-other",
+                    "crate-source", "quest-source", "denizen-monsters",
                     "denizen-bosses", "tinkerer-source", "native-mob", "natural-books", "natural-dust", "boss-source" -> 5
                     "cmi-kit-source", "gkit-source" -> 6
                     "box-rolls" -> 7
@@ -573,7 +574,7 @@ internal class HelpCenterEnchantmentsController(
         private val CONTENT_FACTS = setOf("box-rolls", "box-content", "pool-item-value", "slot-settings", "secret-result")
         private val ACQUISITION_FACTS = setOf(
             "world-cache", "mining-cache", "farming-cache", "mining-find", "farming-find",
-            "pool-item", "personal-loot-source", "crate-source", "quest-source",
+            "pool-item", "personal-loot-source", "personal-loot-tiers", "personal-loot-other", "crate-source", "quest-source",
             "denizen-monsters", "denizen-bosses", "tinkerer-source", "native-mob", "natural-books", "natural-dust", "boss-source",
             "cmi-kit-source", "gkit-source",
         )

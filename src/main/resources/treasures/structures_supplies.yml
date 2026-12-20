@@ -1,0 +1,269 @@
+id: structures_supplies
+# Припасы. Каждый бросок выбирает одну строку по весу. Сумма весов 100.
+treasures:
+  - type: item
+    id: structures_supplies_cooked_beef
+    weight: 4
+    stack:
+      type: COOKED_BEEF
+      amount: 1
+    amount: 3-5
+  - type: item
+    id: structures_supplies_golden_carrot
+    weight: 4
+    stack:
+      type: GOLDEN_CARROT
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_cooked_salmon
+    weight: 2
+    stack:
+      type: COOKED_SALMON
+      amount: 1
+    amount: 3-5
+  - type: item
+    id: structures_supplies_honey_bottle
+    weight: 2
+    stack:
+      type: HONEY_BOTTLE
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_baked_potato
+    weight: 2
+    stack:
+      type: BAKED_POTATO
+      amount: 1
+    amount: 4-7
+  - type: item
+    id: structures_supplies_torch
+    weight: 4
+    stack:
+      type: TORCH
+      amount: 1
+    amount: 8-16
+  - type: item
+    id: structures_supplies_arrow
+    weight: 4
+    stack:
+      type: ARROW
+      amount: 1
+    amount: 8-14
+  - type: item
+    id: structures_supplies_spectral_arrow
+    weight: 2
+    stack:
+      type: SPECTRAL_ARROW
+      amount: 1
+    amount: 4-7
+  - type: item
+    id: structures_supplies_lantern
+    weight: 2
+    stack:
+      type: LANTERN
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_scaffolding
+    weight: 2
+    stack:
+      type: SCAFFOLDING
+      amount: 1
+    amount: 6-12
+  - type: item
+    id: structures_supplies_wind_charge
+    weight: 3
+    stack:
+      type: WIND_CHARGE
+      amount: 1
+    amount: 2-3
+  - type: item
+    id: structures_supplies_firework_rocket
+    weight: 3
+    stack:
+      type: FIREWORK_ROCKET
+      amount: 1
+    amount: 4-6
+  - type: item
+    id: structures_supplies_ender_pearl
+    weight: 3
+    stack:
+      type: ENDER_PEARL
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_iron_ingot
+    weight: 5
+    stack:
+      type: IRON_INGOT
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_gold_ingot
+    weight: 3
+    stack:
+      type: GOLD_INGOT
+      amount: 1
+    amount: 1-3
+  - type: item
+    id: structures_supplies_copper_ingot
+    weight: 2
+    stack:
+      type: COPPER_INGOT
+      amount: 1
+    amount: 4-8
+  - type: item
+    id: structures_supplies_lapis_lazuli
+    weight: 3
+    stack:
+      type: LAPIS_LAZULI
+      amount: 1
+    amount: 4-8
+  - type: item
+    id: structures_supplies_redstone
+    weight: 3
+    stack:
+      type: REDSTONE
+      amount: 1
+    amount: 4-9
+  - type: item
+    id: structures_supplies_quartz
+    weight: 2
+    stack:
+      type: QUARTZ
+      amount: 1
+    amount: 4-8
+  - type: item
+    id: structures_supplies_amethyst_shard
+    weight: 2
+    stack:
+      type: AMETHYST_SHARD
+      amount: 1
+    amount: 3-6
+  - type: item
+    id: structures_supplies_emerald
+    weight: 2
+    stack:
+      type: EMERALD
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_coal
+    weight: 3
+    stack:
+      type: COAL
+      amount: 1
+    amount: 4-8
+  - type: item
+    id: structures_supplies_leather
+    weight: 3
+    stack:
+      type: LEATHER
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_gunpowder
+    weight: 4
+    stack:
+      type: GUNPOWDER
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_slime_ball
+    weight: 3
+    stack:
+      type: SLIME_BALL
+      amount: 1
+    amount: 1-3
+  - type: item
+    id: structures_supplies_string
+    weight: 3
+    stack:
+      type: STRING
+      amount: 1
+    amount: 3-6
+  - type: item
+    id: structures_supplies_book
+    weight: 3
+    stack:
+      type: BOOK
+      amount: 1
+    amount: 1-3
+  - type: item
+    id: structures_supplies_glow_ink_sac
+    weight: 2
+    stack:
+      type: GLOW_INK_SAC
+      amount: 1
+    amount: 1-3
+  - type: item
+    id: structures_supplies_blaze_powder
+    weight: 2
+    stack:
+      type: BLAZE_POWDER
+      amount: 1
+    amount: 1-3
+  - type: item
+    id: structures_supplies_magma_cream
+    weight: 2
+    stack:
+      type: MAGMA_CREAM
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_crying_obsidian
+    weight: 2
+    stack:
+      type: CRYING_OBSIDIAN
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_obsidian
+    weight: 3
+    stack:
+      type: OBSIDIAN
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_experience_bottle
+    weight: 2
+    stack:
+      type: EXPERIENCE_BOTTLE
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_bone_meal
+    weight: 2
+    stack:
+      type: BONE_MEAL
+      amount: 1
+    amount: 4-8
+  - type: item
+    id: structures_supplies_prismarine_crystals
+    weight: 2
+    stack:
+      type: PRISMARINE_CRYSTALS
+      amount: 1
+    amount: 2-5
+  - type: item
+    id: structures_supplies_phantom_membrane
+    weight: 1
+    stack:
+      type: PHANTOM_MEMBRANE
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_supplies_honeycomb
+    weight: 2
+    stack:
+      type: HONEYCOMB
+      amount: 1
+    amount: 2-4
+  - type: item
+    id: structures_supplies_glowstone_dust
+    weight: 2
+    stack:
+      type: GLOWSTONE_DUST
+      amount: 1
+    amount: 3-6

@@ -1,0 +1,112 @@
+id: structures_scout
+# Одна находка на новую личную запись этого уровня. Сумма весов 100.
+treasures:
+  - type: item
+    id: structures_scout_wind_charge
+    weight: 14
+    stack:
+      type: WIND_CHARGE
+      amount: 1
+    amount: 4-7
+  - type: item
+    id: structures_scout_firework_rocket
+    weight: 12
+    stack:
+      type: FIREWORK_ROCKET
+      amount: 1
+    amount: 8-12
+  - type: preset
+    id: structures_scout_potion_token
+    weight: 11
+    preset: potion_token
+    amount: 1
+  - type: ae
+    id: structures_scout_book_simple
+    weight: 6
+    kind: random_book
+    group: SIMPLE
+    max-level: 1
+    args: []
+    amount: 1
+  - type: ae
+    id: structures_scout_dust_1_3
+    weight: 6
+    kind: item
+    name: magic
+    args:
+      - tier: random
+      - int: 1-3
+    amount: 1
+  - type: item
+    id: structures_scout_iron_pickaxe
+    weight: 7
+    stack:
+      type: IRON_PICKAXE
+      amount: 1
+      enchantments:
+        minecraft:efficiency: 2
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_scout_iron_helmet
+    weight: 5
+    stack:
+      type: IRON_HELMET
+      amount: 1
+      enchantments:
+        minecraft:protection: 2
+        minecraft:respiration: 2
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_scout_iron_boots
+    weight: 5
+    stack:
+      type: IRON_BOOTS
+      amount: 1
+      enchantments:
+        minecraft:feather_falling: 3
+        minecraft:unbreaking: 2
+    amount: 1
+  - type: item
+    id: structures_scout_golden_apple
+    weight: 8
+    stack:
+      type: GOLDEN_APPLE
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_scout_experience_bottle
+    weight: 7
+    stack:
+      type: EXPERIENCE_BOTTLE
+      amount: 1
+    amount: 4-7
+  - type: item
+    id: structures_scout_diamond
+    weight: 7
+    stack:
+      type: DIAMOND
+      amount: 1
+    amount: 1-2
+  - type: item
+    id: structures_scout_ender_pearl
+    weight: 6
+    stack:
+      type: ENDER_PEARL
+      amount: 1
+    amount: 3-5
+  - type: item
+    id: structures_scout_bundle
+    weight: 3
+    stack:
+      type: BUNDLE
+      amount: 1
+    amount: 1
+  - type: item
+    id: structures_scout_name_tag
+    weight: 3
+    stack:
+      type: NAME_TAG
+      amount: 1
+    amount: 1

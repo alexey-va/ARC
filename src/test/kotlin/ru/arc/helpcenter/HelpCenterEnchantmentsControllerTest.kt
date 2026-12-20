@@ -338,6 +338,33 @@ class HelpCenterEnchantmentsControllerTest {
     }
 
     @Test
+    fun `each personal chest source is a complete acquisition route with readable odds`() {
+        open()
+        val tiers = HelpCenterEnchantmentSourceFact("personal-loot-tiers", mapOf(
+            "item" to "ae_lootbox", "scout" to "0", "hunter" to "3,125", "relic" to "25",
+        ))
+        val other = HelpCenterEnchantmentSourceFact("personal-loot-other", mapOf("item" to "ae_lootbox", "chance" to "1,5"))
+        for (fact in listOf(tiers, other)) {
+            sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(fact)))
+            click("acquisition")
+            val visible = body()
+            assertTrue(visible.contains("Таинственная шкатулка чар"), visible)
+            assertTrue(visible.contains("при первом открытии"), visible)
+            assertFalse(visible.contains("Способ получения пока не указан"))
+            assertFalse(visible.contains("ae_lootbox") || visible.contains("<"))
+            if (fact == tiers) {
+                assertTrue(visible.contains("Ресурсные миры"))
+                for (rank in listOf("I — 0%", "II — 3,125%", "III — 25%")) assertTrue(visible.contains(rank), visible)
+                assertTrue(visible.contains("У каждого своя добыча"))
+            } else {
+                assertTrue(visible.contains("вне ресурсных миров"))
+                assertTrue(visible.contains("1,5%"))
+            }
+            click("back")
+        }
+    }
+
+    @Test
     fun `closing the controller discards an outstanding acquisition result`() {
         controller.search(player, "увеличитель слотов")
         paper.performTicks(2)

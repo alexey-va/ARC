@@ -6,6 +6,7 @@ import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import org.bukkit.Material
 import ru.arc.bschests.PersonalLootPoolSettings
+import ru.arc.bschests.PersonalLootTier
 import ru.arc.enchanting.AdvancedEnchantmentLootSettings
 import ru.arc.enchanting.EnchantmentMiningLootSettings
 import ru.arc.enchanting.EnchantmentFarmingLootSettings
@@ -154,7 +155,7 @@ class HelpCenterEnchantmentSourcesTest : StringSpec({
     "personal chests combine common draws with a single independent optional bonus" {
         val snapshot = sources(
             listOf(
-                TreasurePool("common", listOf(Treasure.Preset("ae_lootbox", weight = 1), Treasure.Money(weight = 1))),
+                TreasurePool("common", listOf(Treasure.Preset("ae_lootbox", weight = 1), Treasure.Potion(weight = 1))),
                 TreasurePool("bonus", listOf(Treasure.Preset("ae_lootbox", weight = 1))),
                 TreasurePool("ae", listOf(item("whitescroll", 1))),
             ),
@@ -166,6 +167,64 @@ class HelpCenterEnchantmentSourcesTest : StringSpec({
             personalLoot = snapshot.personalLoot?.copy(bonusChance = 0.0),
         ))
         changed.single("personal-loot-source").values["chance"] shouldBe "75"
+    }
+
+    "personal chest odds are conditional on the saved tier and count its extra reward exactly once" {
+        val settings = PersonalLootPoolSettings("half", 2, 2, "sure", 0.25,
+            tiers = listOf(
+                PersonalLootTier("scout", 70, 3, 4, "plain", "quarter"),
+                PersonalLootTier("hunter", 25, 4, 5, "half", "quarter"),
+                PersonalLootTier("relic", 5, 5, 6, "sure", "relic_reward"),
+            ),
+            tierWorlds = setOf("mining"),
+        )
+        val preset = Treasure.Preset("ae_lootbox", weight = 1)
+        val snapshot = sources(
+            listOf(
+                TreasurePool("plain", listOf(Treasure.Potion(weight = 1))),
+                TreasurePool("half", listOf(preset, Treasure.Potion(weight = 1))),
+                TreasurePool("quarter", listOf(preset, Treasure.Potion(weight = 3))),
+                TreasurePool("sure", listOf(preset)),
+                TreasurePool("relic_reward", listOf(item("slotincreaser", 1))),
+                TreasurePool("ae", listOf(item("whitescroll", 1))),
+            ),
+            listOf(box("ae_lootbox", "ae", 1, 1)),
+        ).copy(personalLoot = settings)
+        for (topic in listOf("ae_lootbox", "overview")) {
+            val report = HelpCenterEnchantmentSources.describe(topic, snapshot)
+            report.single("personal-loot-tiers").values shouldBe mapOf(
+                "item" to "ae_lootbox", "scout" to "25", "hunter" to "96,4844", "relic" to "100",
+            )
+            report.single("personal-loot-other").values["chance"] shouldBe "81,25"
+            report.facts.none { it.key == "personal-loot-source" } shouldBe true
+        }
+        val rare = HelpCenterEnchantmentSources.describe("slotincreaser", snapshot)
+        rare.single("personal-loot-tiers").values shouldBe mapOf(
+            "item" to "slotincreaser", "scout" to "0", "hunter" to "0", "relic" to "100",
+        )
+        rare.facts.none { it.key == "personal-loot-other" || it.key == "personal-loot-source" } shouldBe true
+
+        val missing = HelpCenterEnchantmentSources.describe("ae_lootbox", snapshot.copy(
+            pools = snapshot.pools.orEmpty().filterNot { it.id == "quarter" },
+        ))
+        missing.facts.any { it.key == "unavailable" && it.values["source"] == "personal-loot" } shouldBe true
+        missing.facts.none { it.key == "personal-loot-tiers" || it.key == "personal-loot-source" } shouldBe true
+        missing.single("personal-loot-other").values["chance"] shouldBe "81,25"
+
+        for (rows in listOf(emptyList(), listOf(Treasure.Money()), listOf(Treasure.SubPool("money")))) {
+            val invalid = snapshot.pools.orEmpty().filterNot { it.id == "plain" } +
+                listOf(TreasurePool("plain", rows), TreasurePool("money", listOf(Treasure.Money())))
+            val unavailable = HelpCenterEnchantmentSources.describe("ae_lootbox", snapshot.copy(pools = invalid))
+            unavailable.facts.none { it.key == "personal-loot-tiers" } shouldBe true
+            unavailable.facts.any { it.key == "unavailable" && it.values["source"] == "personal-loot" } shouldBe true
+            unavailable.single("personal-loot-other").values["chance"] shouldBe "81,25"
+        }
+
+        for (disabled in listOf(settings.copy(tiers = emptyList()), settings.copy(tierWorlds = emptySet()))) {
+            val report = HelpCenterEnchantmentSources.describe("ae_lootbox", snapshot.copy(personalLoot = disabled))
+            report.single("personal-loot-source").values["chance"] shouldBe "81,25"
+            report.facts.none { it.key == "personal-loot-tiers" || it.key == "personal-loot-other" } shouldBe true
+        }
     }
 
     "mining farming and exploration sources use the registered settings and disappear when inactive" {

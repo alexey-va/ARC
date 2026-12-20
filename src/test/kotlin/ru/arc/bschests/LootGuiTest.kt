@@ -1,6 +1,7 @@
 package ru.arc.bschests
 
 import io.kotest.matchers.shouldBe
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.event.inventory.ClickType
@@ -17,6 +18,26 @@ import java.nio.file.Path
 import java.util.UUID
 
 class LootGuiTest : TestBase() {
+    @Test
+    fun `storage title follows the saved tier and preserves legacy chests`() {
+        try {
+            val player = server.addPlayer()
+            val plain = PlainTextComponentSerializer.plainText()
+            for ((tier, expected) in listOf(
+                "scout" to "I · Тайник разведчика",
+                "hunter" to "II · Сундук охотника",
+                "relic" to "III · Сокровищница",
+                null to "Лут данжа",
+                "unknown" to "Лут данжа",
+            )) {
+                val loot = CustomLootData(tierId = tier, filled = true, debrisAdded = true)
+                loot.items.add(ItemStack(Material.DIAMOND))
+                LootGuiFactory.open(player, loot)
+                plain.serialize(player.openInventory.title()) shouldBe expected
+            }
+        } finally { ArcMenus.close() }
+    }
+
     @Test
     fun `cloud loot claims to cursor without GUI metadata and permits chosen player slot`() {
         try {

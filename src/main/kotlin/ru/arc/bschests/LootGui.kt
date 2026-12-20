@@ -36,7 +36,12 @@ object LootGuiFactory {
                 }
             },
             PaperCloudStorageContent(
-                title = config.component("gui.title", "<dark_gray>Лут данжа"),
+                title = when (lootData.tierId) {
+                    "scout" -> config.component("gui.titles.scout", "<#14503B><bold>I</bold><#20252B> · Тайник разведчика")
+                    "hunter" -> config.component("gui.titles.hunter", "<#244677><bold>II</bold><#20252B> · Сундук охотника")
+                    "relic" -> config.component("gui.titles.relic", "<#642964><bold>III</bold><#20252B> · Сокровищница")
+                    else -> config.component("gui.title", "<dark_gray>Лут данжа")
+                },
                 allowDeposits = false,
                 slotOrder = order,
                 onFailure = { viewer, reason ->
