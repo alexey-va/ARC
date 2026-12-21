@@ -28,6 +28,42 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class HuskHomePlacementTest : StringSpec({
+    "Spawn refuses new homes, overwrites and relocations even for a trusted operator on another map" {
+        withHomePlacement {
+            player.isOp = true
+            trusted += owner.uuid
+            every { api.server } returns "spawn"
+            val spawn = Position.at(target, "spawn")
+            create(spawn).isCancelled shouldBe true
+            PlainTextComponentSerializer.plainText().serialize(checkNotNull(player.nextComponentMessage())) shouldBe
+                "На спавне нельзя ставить дом. Установите его на сервере выживания."
+            val original = home(target, owner)
+            val relocated = home(spawn, owner)
+            paper.callEvent(HomeEditEvent(relocated, original, actor)).isCancelled shouldBe true
+            val renamed = original.copy().apply { meta.name = "renamed" }
+            paper.callEvent(HomeEditEvent(renamed, original, actor)).isCancelled shouldBe false
+            scheduler.pendingCount() shouldBe 0
+        }
+    }
+
+    "a Spawn bed cannot save a first home through the direct API, including without a Lands hook" {
+        withHomePlacement {
+            every { api.server } returns "spawn"
+            val spawn = Position.at(target, "spawn")
+            every { api.adaptPosition(bed) } returns spawn
+            every { api.adaptUser(player) } returns actor
+            every { api.createHome(actor, "home", spawn) } returns CompletableFuture()
+            trusted += owner.uuid
+            hook.createDefaultHome(player, bed) { error("unexpected home save") }
+            verify(exactly = 0) { api.createHome(any(), any(), any()) }
+            PlainTextComponentSerializer.plainText().serialize(checkNotNull(player.nextComponentMessage())) shouldBe
+                "На спавне нельзя ставить дом. Установите его на сервере выживания."
+            HookRegistry.landsHook = null
+            create(Position.at(outside, "spawn")).isCancelled shouldBe true
+            verify(exactly = 0) { api.getLocation(any()) }
+        }
+    }
+
     "native creation and overwrite check the destination subarea before the confirmation monitor" {
         withHomePlacement {
             create(target).isCancelled shouldBe true

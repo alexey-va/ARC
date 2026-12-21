@@ -17,6 +17,7 @@ import ru.arc.chat.ChatModeService
 import ru.arc.core.modules.EconomyModule
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.CachedPlayerWarps
+import ru.arc.hooks.HomePlacementPolicy
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.lands.currentLands
 import ru.arc.slimefunmenu.SlimefunMenuModule
@@ -28,6 +29,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.floor
 
 interface HelpCenterGateway {
+    val serverName: String?
+
     fun loadHomes(player: Player, timeoutSeconds: Long): CompletableFuture<HelpCenterHomes>
 
     fun loadPublicHomes(player: Player, timeoutSeconds: Long): CompletableFuture<List<HelpCenterPublicHome>>
@@ -71,8 +74,12 @@ interface HelpCenterGateway {
     fun openIslandsMenu(player: Player): Boolean = false
 }
 
+internal val HelpCenterGateway.canPlaceHome: Boolean
+    get() = HomePlacementPolicy.canPlace(serverName)
+
 class BukkitHelpCenterGateway : HelpCenterGateway {
     private val playerWarps = CachedPlayerWarps()
+    override val serverName: String? get() = ARC.serverName
 
     override fun loadWarps(player: Player): List<HelpCenterWarp> {
         check(Bukkit.getPluginManager().isPluginEnabled("PlayerWarps")) { "PlayerWarps is unavailable" }
@@ -195,7 +202,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         }.getOrNull()
         val base = HelpCenterProfile(
             playerName = player.name,
-            server = ARC.serverName?.takeIf(String::isNotBlank) ?: "—",
+            server = serverName?.takeIf(String::isNotBlank) ?: "—",
             world = location.world.name,
             x = floor(location.x).toInt(),
             y = floor(location.y).toInt(),
@@ -342,7 +349,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         }
         val land = area?.land
         return HelpCenterContext(
-            server = ARC.serverName?.takeIf(String::isNotBlank) ?: "—",
+            server = serverName?.takeIf(String::isNotBlank) ?: "—",
             world = location.world.name,
             worldKind = worldKind(location.world.name),
             x = floor(location.x).toInt(),

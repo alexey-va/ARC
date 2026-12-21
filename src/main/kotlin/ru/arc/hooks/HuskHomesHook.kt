@@ -102,7 +102,7 @@ class HuskHomesHook internal constructor(
         localTeleports.close()
     }
 
-    // HuskHomes 4.9.10 fires both events synchronously before scheduling the database write.
+    // Both command events run before persistence. The bed API below uses the same destination check.
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun protectHomeCreate(event: HomeCreateEvent) {
         val denial = homeDenial(event.owner.uuid, event.position) ?: return
@@ -120,6 +120,7 @@ class HuskHomesHook internal constructor(
     }
 
     private fun homeDenial(ownerId: UUID, position: Position): Component? {
+        if (!HomePlacementPolicy.canPlace(position.server)) return HomePlacementPolicy.denied
         val plugin = Bukkit.getPluginManager().getPlugin("Lands") ?: return null
         val lands = HookRegistry.landsHook ?: return CHECK_FAILED
         if (!plugin.isEnabled) return CHECK_FAILED

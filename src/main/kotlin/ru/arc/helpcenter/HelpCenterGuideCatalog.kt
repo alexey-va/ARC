@@ -966,6 +966,13 @@ internal object HelpCenterGuideCatalog {
         ),
     )
     val byId: Map<String, HelpCenterGuideTopic> = topics.associateBy { it.id }
+    val homesFromSpawn = byId.getValue("homes").defaults.copy(
+        description = "Как вернуться домой со спавна.",
+        body = "В разделе <color:#91c4ff>«Телепортация»</color> выберите дом и нажмите «Телепортироваться». " +
+            "В карточке дома можно изменить доступ или удалить точку.\n\n" +
+            "Чтобы создать дом или перенести его в другое место, сначала перейдите в <color:#9bd48d>выживание</color>.",
+        keywords = "дом дома хом home delhome вернуться удалить доступ",
+    )
     val basicChat = byId.getValue("messages").defaults.copy(
         description = "Выбрать канал общения или написать конкретному игроку.",
         body = "Локальный чат предназначен для общения рядом, глобальный — для общего общения сети. Текущий канал можно выбрать в настройках.\n\n" +

@@ -4,6 +4,7 @@ import java.text.Normalizer
 import java.math.BigDecimal
 import java.util.Locale
 import java.util.UUID
+import ru.arc.hooks.HomePlacementPolicy
 import ru.arc.network.NetworkPlayerName
 
 enum class HelpCenterPage(vararg val aliases: String) {
@@ -230,7 +231,9 @@ object HelpCenterPlanner {
     ): List<HelpCenterRecommendation> {
         require(limit in 1..8) { "Help center recommendation limit must be in 1..8" }
         return buildList {
-            if (profile.homes?.usedSlots == 0) add(HelpCenterRecommendation(HelpCenterRecommendationId.CREATE_HOME))
+            if (profile.homes?.usedSlots == 0 && HomePlacementPolicy.canPlace(profile.server)) {
+                add(HelpCenterRecommendation(HelpCenterRecommendationId.CREATE_HOME))
+            }
             if (profile.lands == 0 && HelpCenterFeature.LANDS in features) {
                 add(HelpCenterRecommendation(HelpCenterRecommendationId.CREATE_LAND))
             }

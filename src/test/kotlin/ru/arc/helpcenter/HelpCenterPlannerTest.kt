@@ -222,6 +222,11 @@ class HelpCenterPlannerTest : StringSpec({
             HelpCenterRecommendationId.RANK_GOAL,
             HelpCenterRecommendationId.EVENTS,
         )
+        HelpCenterPlanner.recommendations(
+            profile.copy(server = "spawn"),
+            setOf(HelpCenterFeature.LANDS, HelpCenterFeature.EVENTS),
+            limit = 2,
+        ).map { it.id } shouldContainExactly listOf(HelpCenterRecommendationId.CREATE_LAND, HelpCenterRecommendationId.EVENTS)
     }
 
     "does not invent onboarding gaps when profile data is unavailable" {

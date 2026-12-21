@@ -131,6 +131,7 @@ class HelpCenterScreensTest {
             it.setPermission("huskhomes.command.edithome.privacy", true)
         }
         gateway = mockk()
+        every { gateway.serverName } returns "survival"
         every { gateway.canOpenGardenBook(player) } returns false
         every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
@@ -2383,6 +2384,82 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `spawn keeps survival home travel and management without placement or local placement hints`() {
+        every { gateway.serverName } returns "spawn"
+        open(HelpCenterPage.TRAVEL)
+        assertEquals(listOf("warps", "public_homes", "spawn", "rtp", "back_command"), screen.buttons.map { it.id.value })
+        assertFalse(body().contains("Создайте первый"))
+
+        val home = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(home), 1, 1))
+        open(HelpCenterPage.TRAVEL)
+        assertFalse(body().contains("перенесите"))
+        click("home_0")
+        assertEquals(listOf("teleport", "visibility", "delete"), screen.buttons.map { it.id.value })
+        click("teleport")
+        controller.openHome(player, home)
+        click("visibility")
+        controller.openHome(player, home)
+        click("delete")
+        click("delete_confirm")
+        assertEquals(listOf("home База", "huskhomes:edithome База privacy public", "delhome База"), executed)
+    }
+
+    @Test
+    fun `spawn filters home placement before search ranking and keeps the homes guide and delete route`() {
+        every { gateway.serverName } returns "spawn"
+        var catalog = emptySet<String>()
+        searchCompletion = { _, _, _, request ->
+            catalog = JsonParser.parseString(request).asJsonObject.getAsJsonArray("catalog")
+                .map { it.asJsonArray[0].asString }.toSet()
+            CompletableFuture.completedFuture("""["guide-homes","home-delete"]""")
+        }
+        controller.search(player, "где мои сохранённые дома")
+        paper.performTicks(2)
+        assertFalse("home-create" in catalog || "home-move" in catalog)
+        assertTrue("home-delete" in catalog && "guide-homes" in catalog && "guide-public-homes" in catalog)
+        assertTrue(plain(screen.buttons.single { it.id.value == "result_guide_homes" }.tooltip).contains("со спавна"))
+        click("result_guide_homes")
+        assertTrue(body().contains("выживание"))
+        assertFalse(body().contains("Перенести сюда"))
+        click("guide_page_travel")
+        assertEquals("help.travel", screen.id)
+        open(HelpCenterPage.GOALS)
+        click("goal_explore")
+        assertFalse(body().contains("сохраните дом"))
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `home forms recheck placement on submit and survival still allows both actions`() {
+        val home = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        controller.search(player, "Создать дом")
+        paper.performTicks(2)
+        click("result_home_create")
+        every { gateway.serverName } returns "spawn"
+        click("create_home", "Вторая")
+        assertEquals("help.travel", screen.id)
+        assertFalse(screen.buttons.any { it.id.value == "create_home" })
+
+        every { gateway.serverName } returns "survival"
+        controller.openHome(player, home)
+        click("relocate")
+        every { gateway.serverName } returns "spawn"
+        click("relocate_confirm")
+        assertTrue(executed.isEmpty())
+
+        every { gateway.serverName } returns "survival"
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(home), 1, 3))
+        controller.search(player, "Перенести дом")
+        paper.performTicks(2)
+        click("result_home_move")
+        click("home_0")
+        click("relocate")
+        click("relocate_confirm")
+        assertEquals(listOf("edithome База relocate"), executed)
+    }
+
+    @Test
     fun `an invalid or rejected home stays editable until the actor dispatch succeeds`() {
         open(HelpCenterPage.TRAVEL)
         click("create_home")
@@ -3220,15 +3297,18 @@ class HelpCenterScreensTest {
         every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(listOf(
             HelpCenterPublicHome("Foll:base", "База", "Foll", "survival", "world", 10, 70, -20, "Магазин и сад"),
         ))
-        open(HelpCenterPage.TRAVEL)
-        click("public_homes")
-        assertEquals("help.travel.public-homes", screen.id)
-        click("public_home_0")
-        assertEquals("help.travel.public-home", screen.id)
-        assertTrue(body().contains("Foll"))
-        assertTrue(body().contains("Магазин и сад"))
-        click("teleport")
-        assertEquals("huskhomes:phome Foll:base", executed.last())
+        for (server in listOf("survival", "spawn")) {
+            every { gateway.serverName } returns server
+            open(HelpCenterPage.TRAVEL)
+            click("public_homes")
+            assertEquals("help.travel.public-homes", screen.id)
+            click("public_home_0")
+            assertEquals("help.travel.public-home", screen.id)
+            assertTrue(body().contains("Foll"))
+            assertTrue(body().contains("Магазин и сад"))
+            click("teleport")
+        }
+        assertEquals(List(2) { "huskhomes:phome Foll:base" }, executed)
     }
 
     @Test

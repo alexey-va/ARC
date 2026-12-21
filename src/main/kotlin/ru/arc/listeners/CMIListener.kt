@@ -3,21 +3,33 @@ package ru.arc.listeners
 import com.Zrips.CMI.CMI
 import com.Zrips.CMI.Modules.Portals.CMIPortal
 import com.Zrips.CMI.events.CMIAsyncPlayerTeleportEvent
+import com.Zrips.CMI.events.CMIUserHomeCreateEvent
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
 import ru.arc.ARC
 import ru.arc.Portal
 import ru.arc.PortalData
 import ru.arc.PortalData.ActionType.TELEPORT
+import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import ru.arc.core.delayed
 import ru.arc.core.ticks
+import ru.arc.hooks.HomePlacementPolicy
 import ru.arc.util.Logging.info
 
-class CMIListener : Listener {
+class CMIListener(
+    private val commandConfig: Config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml"),
+    private val serverName: () -> String? = { ARC.serverName },
+) : Listener {
 
-    private val commandConfig = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onHomeCreate(event: CMIUserHomeCreateEvent) {
+        if (HomePlacementPolicy.canPlace(serverName())) return
+        event.isCancelled = true
+        event.user.player?.sendMessage(HomePlacementPolicy.denied)
+    }
 
     @EventHandler
     fun onPlayerJoin(event: PlayerJoinEvent) {

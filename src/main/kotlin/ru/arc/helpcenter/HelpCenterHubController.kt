@@ -281,9 +281,11 @@ internal class HelpCenterHubController(
     private fun openGoal(player: Player, goal: HelpCenterGoal, returnTo: HelpCenterPage) {
         navigation.visit(player) { openGoal(player, goal, returnTo) }
         val catalog = availableCatalog(player).associateBy { it.id }
-        val bodyKey = if (goal == HelpCenterGoal.EARN && "resource-contracts" !in catalog) {
-            "goal-earn-limited-body"
-        } else "goal-${goal.name.lowercase()}-body"
+        val bodyKey = when {
+            goal == HelpCenterGoal.EARN && "resource-contracts" !in catalog -> "goal-earn-limited-body"
+            goal == HelpCenterGoal.EXPLORE && !gateway.canPlaceHome -> "travel-body"
+            else -> "goal-${goal.name.lowercase()}-body"
+        }
         val buttons = buildList {
             if (goal == HelpCenterGoal.TOGETHER) {
                 add(button("goal_players", text("players-label")) { openPage(player, HelpCenterPage.PLAYERS) })

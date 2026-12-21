@@ -46,6 +46,7 @@ class HelpCenterEnchantmentsControllerTest {
         ConfigManager.clear()
 
         val gateway = mockk<HelpCenterGateway>()
+        every { gateway.serverName } returns "survival"
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         every { gateway.execute(player, any()) } answers {
             executed += secondArg<String>()
