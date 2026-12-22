@@ -152,7 +152,7 @@ internal class ArcDialogPresentation(font: String) {
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
             "guide_furniture" to 0x10A002, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
             "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
-            "guide_crops" to 0xE509, "guide_fishing" to 0xE504,
+            "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A01C,
         )
     }
 }

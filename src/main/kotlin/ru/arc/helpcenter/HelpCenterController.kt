@@ -152,6 +152,8 @@ internal class HelpCenterController(
             acquisition = enchantmentAcquisition)
     }
 
+    private val pylon = HelpCenterPylonController(settings, navigation, present, PylonAccess())
+
     private val personalSettings by lazy {
         HelpCenterSettingsController(settings, gateway, legacySettings, navigation, present,
             ::executeCatalog, ::executeInventory, ::openSettingsRoot, ignores)
@@ -184,6 +186,7 @@ internal class HelpCenterController(
             HelpCenterPage.GUIDE -> openGuide(player)
             HelpCenterPage.FEATURES -> openSearchCatalog(player)
             HelpCenterPage.HIGHLIGHTS -> openHighlights(player)
+            HelpCenterPage.PYLON -> pylon.open(player)
             HelpCenterPage.ANCHORS -> openFeatureGuide(player, "anchors", returnTo = null)
             HelpCenterPage.BACKPACKS -> openFeatureGuide(player, "backpack", returnTo = null)
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
@@ -375,6 +378,10 @@ internal class HelpCenterController(
             guide("furniture", HelpCenterPage.FURNITURE)
             guide("crops", HelpCenterPage.CROPS)
             guide("fishing", HelpCenterPage.FISHING)
+            add("pylon" to button("guide_pylon", text("highlights-pylon-label"),
+                Component.text("/arc help пилон", TextColor.color(0xe6fff3))) {
+                pylon.open(player, reopen)
+            })
         }
         val columns = 3
         present(player, PaperDialogScreen(
@@ -1503,6 +1510,7 @@ internal class HelpCenterController(
                 is HelpCenterSearchAction.Execute -> catalogById[entry.id]?.let { hub.openCatalogAction(player, it, returnTo) }
                 is HelpCenterSearchAction.OpenPage -> when (action.page) {
                     HelpCenterPage.HIGHLIGHTS -> openHighlights(player, returnTo)
+                    HelpCenterPage.PYLON -> pylon.open(player, returnTo)
                     else -> open(player, action.page)
                 }
                 is HelpCenterSearchAction.OpenGuide -> openFeatureGuide(player, action.guideId, returnTo)
@@ -1788,6 +1796,7 @@ internal class HelpCenterController(
 
         private val INTENT_DEFINITIONS = listOf(
             IntentDefinition("highlights", HelpCenterSearchAction.OpenPage(HelpCenterPage.HIGHLIGHTS)),
+            IntentDefinition("pylon", HelpCenterSearchAction.OpenPage(HelpCenterPage.PYLON)),
             IntentDefinition("goals", HelpCenterSearchAction.OpenPage(HelpCenterPage.GOALS)),
             IntentDefinition("held-item", HelpCenterSearchAction.OpenPage(HelpCenterPage.ITEM)),
             IntentDefinition("requests", HelpCenterSearchAction.OpenPage(HelpCenterPage.REQUESTS)),

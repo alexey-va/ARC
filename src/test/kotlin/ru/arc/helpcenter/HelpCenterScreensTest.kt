@@ -290,10 +290,10 @@ class HelpCenterScreensTest {
         screens["highlights"] = screen
         screen.id shouldBe "help.highlights"
         screen.columns shouldBe 3
-        screen.buttons.map { it.width } shouldBe List(9) { 192 }
+        screen.buttons.map { it.width } shouldBe List(10) { 192 }
         screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
             listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
-                "/arc help огород", "/arc help рыбалка")
+                "/arc help огород", "/arc help рыбалка", "/arc help пилон")
         screen.body.size shouldBe 2
         val art = screen.body.first()
         (art.width - 8 >= 129) shouldBe true
@@ -717,7 +717,7 @@ class HelpCenterScreensTest {
         sectionIcons("highlights") shouldBe listOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
             "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016, "command_farms" to 0x10A017,
-            "guide_furniture" to 0x10A002, "guide_crops" to 0xE509, "guide_fishing" to 0xE504,
+            "guide_furniture" to 0x10A002, "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A01C,
         )
         sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").map {
             if (it.first == "command_farms") "guide_farms" to 0x10A017 else it
@@ -1706,7 +1706,7 @@ class HelpCenterScreensTest {
         open(requireNotNull(HelpCenterPage.from("особенности")))
         assertTrue(screen.exitButton == null)
         assertEquals(3, screen.columns)
-        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_farms", "guide_furniture", "guide_crops", "guide_fishing"),
+        assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_farms", "guide_furniture", "guide_crops", "guide_fishing", "guide_pylon"),
             screen.buttons.map { it.id.value })
         every { gateway.canOpenFurnitureRecipes() } returns false
         for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers",
@@ -1753,6 +1753,36 @@ class HelpCenterScreensTest {
             assertEquals(query, screen.inputs.single().initial)
         }
         assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `Pylon is a native highlight and a searchable guide even without the optional plugins`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("PylonRoutes"), ai = false)
+        for (alias in listOf("пилон", "PYLON", "исследования", "rebar")) {
+            open(requireNotNull(HelpCenterPage.from(alias)))
+            screen.id shouldBe "help.pylon"
+            screen.exitButton shouldBe null
+            assertTrue(body().contains("Survival"))
+        }
+        open(HelpCenterPage.ROOT)
+        click("highlights")
+        click("guide_pylon")
+        screen.id shouldBe "help.pylon"
+        screen.buttons shouldBe emptyList()
+        click("back")
+        screen.id shouldBe "help.highlights"
+        click("back")
+        screen.id shouldBe "help.root"
+        for (term in listOf("пилон", "лупа", "Pylon", "loupe")) {
+            controller.search(player, term)
+            paper.performTicks(2)
+            click("result_pylon")
+            screen.id shouldBe "help.pylon"
+            click("back")
+            screen.inputs.single().initial shouldBe term
+        }
+        executed.isEmpty() shouldBe true
     }
 
     @Test
@@ -3373,7 +3403,7 @@ class HelpCenterScreensTest {
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("highlights")
         assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›",
-            "Зачарования ›", "Маунты ›", "Рабочие смены ›", "Мебель и ткани ›", "Огород ›", "Рыбалка ›"),
+            "Зачарования ›", "Маунты ›", "Рабочие смены ›", "Мебель и ткани ›", "Огород ›", "Рыбалка ›", "Исследования Pylon ›"),
             screen.buttons.map { plain(it.label) })
         click("back")
         click("search")

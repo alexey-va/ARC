@@ -17,6 +17,37 @@ import java.nio.file.Files
 import java.util.UUID
 
 class HelpCenterConfigTest : StringSpec({
+    "existing menus gain Pylon without replacing a server's own highlights" {
+        val root = Files.createTempDirectory("arc-help-center-pylon")
+        try {
+            val modules = Files.createDirectories(root.resolve("modules"))
+            val file = modules.resolve("help-center.yml")
+            for (custom in listOf(false, true)) {
+                val tooltip = if (custom) "Наши особенности" else
+                    "<color:#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены.<newline>Мебель, огород и рыбалка."
+                val description = if (custom) "Описание сервера" else
+                    "Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород и рыбалка."
+                Files.writeString(file, "text:\n  highlights-tooltip: '$tooltip'\nintents:\n  highlights:\n    description: '$description'\n")
+                repeat(2) {
+                    ConfigManager.clear()
+                    val settings = HelpCenterConfig.load(root).snapshot()
+                    settings.text("highlights-pylon-label").contains("Исследования Pylon") shouldBe true
+                    settings.intent("pylon").keywords.contains("пилон") shouldBe true
+                    if (custom) {
+                        settings.text("highlights-tooltip") shouldBe tooltip
+                        settings.intent("highlights").description shouldBe description
+                    } else {
+                        settings.text("highlights-tooltip").contains("Pylon") shouldBe true
+                        settings.intent("highlights").description.contains("Pylon") shouldBe true
+                    }
+                }
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "bundled help center is enabled and keeps player-facing text in yaml" {
         val root = Files.createTempDirectory("arc-help-center-config")
         try {

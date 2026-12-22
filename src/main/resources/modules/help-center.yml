@@ -659,7 +659,7 @@ text:
   main-help-label: "<#e6fff3>Помощь"
   main-help-tooltip: "<#e8dfd2>Справочник, правила и помощь с игровыми ситуациями."
   highlights-title: "<italic:false><#f4d87a>Особенности сервера"
-  highlights-tooltip: "<#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены.<newline>Мебель, огород и рыбалка."
+  highlights-tooltip: "<#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены.<newline>Мебель, огород, рыбалка и Pylon."
   highlights-anchors-heading: "<#86dcf1>Путевые якоря"
   highlights-anchors-body: "<#ffffff>Свяжите дом и шахту якорями."
   highlights-anchors-label: "<#86dcf1>Путевые якоря ›"
@@ -678,6 +678,9 @@ text:
   highlights-fishing-heading: "<#86dcf1>Рыбалка"
   highlights-fishing-body: "<#ffffff>Поймайте щуку на спавне."
   highlights-fishing-label: "<#86dcf1>Рыбалка ›"
+  highlights-pylon-heading: "<#85dfc4>Исследования Pylon"
+  highlights-pylon-body: "<#ffffff>Изучайте вещи с лупой."
+  highlights-pylon-label: "<#85dfc4>Исследования Pylon ›"
   highlights-enchants-heading: "<#c4abff>Зачарования"
   highlights-enchants-body: "<#ffffff>Подберите чары для брони."
   highlights-mounts-heading: "<#86dcf1>Маунты"
@@ -1177,9 +1180,13 @@ intents:
     label: "Входящие запросы"
     description: "Ответы на запросы и проверка наград."
     keywords: "входящие запросы принять отклонить награды приглашения"
+  pylon:
+    label: "Исследования Pylon"
+    description: "Как сделать лупу, заработать очки и открыть предметы на Survival."
+    keywords: "пилон пейлон pylon rebar лупа loupe исследования технологии очки исследования исследовать предмет"
   highlights:
     label: "Особенности сервера"
-    description: "Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород и рыбалка."
+    description: "Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород, рыбалка и Pylon."
     keywords: "особенности сервера фишки сервера уникальные механики"
   held-item:
     label: "Предмет в руке"
