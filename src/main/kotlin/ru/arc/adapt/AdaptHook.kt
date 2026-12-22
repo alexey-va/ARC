@@ -81,9 +81,9 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
             val line = data.getSkillLineNullable(skill.name)
             val level = line?.level ?: 0
             val maxed = level >= maxLevel
-            val abilities = if (selected == skill.name) skill.adaptations
+            val abilities = if (selected == null || selected == skill.name) skill.adaptations
                 .filter { it.isEnabled && it.hasUsePermission(player, it) }
-                .map { abilityView(it, line, data) } else emptyList()
+                .map { abilityView(it, line, data, includeDescription = selected != null) } else emptyList()
             AdaptSkillView(
                 skill.name, plain(skill.localizedName), plain(skill.description), level,
                 if (line == null) 0.0 else if (maxed) line.xp else (line.xp - line.minimumXPForLevel).coerceAtLeast(0.0),
@@ -97,7 +97,9 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         return AdaptView(data.level, data.availablePower, visible, maxPower, remaining)
     }
 
-    private fun abilityView(ability: Adaptation<*>, line: PlayerSkillLine?, data: PlayerData): AdaptAbilityView {
+    private fun abilityView(
+        ability: Adaptation<*>, line: PlayerSkillLine?, data: PlayerData, includeDescription: Boolean = false,
+    ): AdaptAbilityView {
         val level = line?.adaptations?.get(ability.name)?.takeUnless { it.isRegionGranted }?.level?.coerceAtLeast(0) ?: 0
         val maxed = level >= ability.maxLevel
         val missing = AdaptationRequirements.missing(ability, data)
@@ -110,7 +112,8 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
             else -> null
         }
         return AdaptAbilityView(
-            ability.name, plain(ability.displayName), plain(ability.description), level, ability.maxLevel,
+            ability.name, plain(ability.displayName), if (includeDescription) plain(ability.description) else "",
+            level, ability.maxLevel,
             if (maxed) null else ability.getCostFor(level + 1, level), blocked,
             if (maxed) 0 else ability.getPowerCostFor(level + 1, level), ability.isPermanent,
         )

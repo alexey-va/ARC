@@ -14,6 +14,7 @@ import io.mockk.unmockkObject
 import io.papermc.paper.connection.PlayerGameConnection
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.gui.ArcMenus
@@ -76,17 +77,87 @@ class AdaptDialogTest : StringSpec({
         val summary = root.bodyText().lines()
         summary.size shouldBe 4
         summary[1] shouldContain "Уровень персонажа"
-        summary[1] shouldContain "Очки навыков"
-        summary[2] shouldContain "Свободно 6 из 9"
+        summary[1] shouldContain "+ Можно выбрать способность"
+        summary[2] shouldContain "Очки общие для всех навыков"
+        summary[2] shouldContain "Свободно очков  6 из 9"
         val last = layout.skills(view, 999, {}, {}, {})
+        last.bodyText() shouldContain "+ Можно выбрать способность"
         last.buttons.map { it.id.value } shouldBe listOf("skill_0", "guide", "previous")
         val item = last.buttons.first()
         plain(item.label) shouldContain "…"
-        plain(item.tooltip) shouldBe "\n$longName\n$description\n\nЗнания навыка  17\n"
+        plain(item.tooltip) shouldBe "\n$longName\n$description\n\n+ Можно изучить «Добыча жилы»\n" +
+            "Знания  17 · нужно 5\nОбщие очки  6 · нужно 2\n"
         val basic = AdaptDialogLayout(null).skill(profile, pickaxe, 0, null, {}, {})
         basic.bodyText() shouldContain "45,5 / 80 опыта"
         basic.bodyText().any { it.code >= 0xE000 } shouldBe false
         plain(basic.buttons.single().label) shouldContain ability.name
+    }
+
+    "Axes show the exact knowledge shortage, a usable point and completion without relying on colour alone" {
+        val pickup = AdaptAbilityView("axe-drop-to-inventory", "Автосбор", "", 0, 1, 5)
+        val axes = AdaptSkillView("axes", "Топоры", "Рубите деревья.", 1, 0.0, 1500.0, listOf(pickup), 1)
+        for (theme in listOf(null, DialogDecoration.library())) {
+            val layout = AdaptDialogLayout(theme)
+            fun root(skill: AdaptSkillView, points: Int = 1) =
+                layout.skills(AdaptView(1, points, listOf(skill), maxPower = 1), 0, {}, {}, {})
+            val short = root(axes)
+            short.bodyText() shouldContain "Не хватает знаний"
+            short.bodyText() shouldContain "Повышайте уровни навыков"
+            short.bodyText() shouldContain "Свободно очков  1 из 1"
+            val button = short.buttons.first()
+            button.label.colorOf("Топоры") shouldBe 0xFFFFFF
+            plain(button.label) shouldNotContain "+"
+            plain(button.tooltip) shouldContain "Автосбор · ур. 1\nЗнания  1/5 · не хватает 4\nОбщие очки  1 · нужно 1"
+            plain(button.tooltip) shouldContain "Знания дают за уровни навыка."
+            val capped = root(axes.copy(nextXp = null))
+            capped.bodyText() shouldNotContain "Повышайте уровни навыков"
+            plain(capped.buttons.first().tooltip) shouldContain "Навык уже на максимальном уровне."
+
+            val enough = axes.copy(knowledge = 5)
+            val ready = root(enough).buttons.first()
+            ready.label.colorOf("+ Топоры") shouldBe 0x9BD48D
+            plain(ready.tooltip) shouldContain "+ Можно изучить «Автосбор»"
+            plain(ready.tooltip) shouldNotContain "не хватает"
+            plain(ready.tooltip) shouldNotContain "Знания дают"
+            val spent = root(enough, 0)
+            spent.bodyText() shouldContain "Нет свободных очков"
+            spent.buttons.first().label.colorOf("Топоры") shouldBe 0xFFFFFF
+            plain(spent.buttons.first().tooltip) shouldContain "Общие очки  0/1 · не хватает 1"
+
+            val complete = axes.copy(abilities = listOf(pickup.copy(level = 1, cost = null)))
+            val finished = root(complete, 0)
+            finished.bodyText() shouldContain "✔ Все способности на максимуме"
+            if (theme != null) finished.bodyText().lines().size shouldBe 4
+            finished.buttons.first().label.colorOf("✔ Топоры") shouldBe 0xC4ABFF
+            plain(finished.buttons.first().tooltip) shouldContain "Все способности на максимуме."
+            val child = layout.skill(profile, complete, 0, null, {}, {})
+            child.buttons.single().label.colorOf("✔ 1 / 1") shouldBe 0xC4ABFF
+        }
+    }
+
+    "only eligible offers on either page get a plus and empty or locked skills never look completed" {
+        val layout = AdaptDialogLayout(DialogDecoration.library())
+        val empty = kinetics.copy(abilities = emptyList())
+        val locked = pickaxe.copy(abilities = listOf(ability.copy(blockedReason = "Требуется щит.")))
+        fun root(skills: List<AdaptSkillView>, page: Int = 0) =
+            layout.skills(profile.copy(skills = skills), page, {}, {}, {})
+        val hidden = root(listOf(empty))
+        hidden.bodyText() shouldContain "Пока нет способностей"
+        hidden.buttons.first().label.colorOf("Кинетика") shouldBe 0xFFFFFF
+        plain(hidden.buttons.first().tooltip) shouldContain "Пока нет доступных способностей."
+        val blocked = root(listOf(locked, empty))
+        blocked.bodyText() shouldContain "Изучение пока недоступно"
+        blocked.buttons.first().label.colorOf("Горное дело") shouldBe 0xFFFFFF
+        plain(blocked.buttons.first().tooltip) shouldContain "Добыча жилы · Требуется щит."
+        val skills = List(12) { kinetics.copy(id = "skill-$it") } +
+            pickaxe.copy(abilities = listOf(ability.copy(level = 1)))
+        val first = root(skills)
+        first.bodyText() shouldContain "+ Улучшения на стр. 2"
+        first.buttons.take(12).forEach { plain(it.label) shouldNotContain "+" }
+        val second = root(skills, 1)
+        second.bodyText() shouldContain "+ Можно выбрать способность"
+        second.buttons.first().label.colorOf("+ Горное дело") shouldBe 0x9BD48D
+        plain(second.buttons.first().tooltip) shouldContain "+ Можно улучшить «Добыча жилы»"
     }
 
     "the guide explains the choice, limits and next point without assuming a character level or access to the example" {
@@ -240,4 +311,7 @@ class AdaptDialogTest : StringSpec({
 })
 
 private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
+private fun Component.colorOf(value: String): Int? =
+    if (this is TextComponent && content() == value) color()?.value()
+    else children().firstNotNullOfOrNull { it.colorOf(value) }
 private fun PaperDialogScreen.bodyText() = body.joinToString("\n") { plain(it.text) }
