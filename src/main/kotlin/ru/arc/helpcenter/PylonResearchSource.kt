@@ -6,7 +6,12 @@ import org.bukkit.inventory.ItemStack
 import java.util.Properties
 import java.util.logging.Level
 
-internal data class PylonSnapshot(val points: Long, val researches: List<PylonResearch>)
+internal data class PylonSnapshot(
+    val points: Long,
+    val researches: List<PylonResearch>,
+    val remote: Boolean = false,
+    val initialized: Boolean = true,
+)
 
 internal data class PylonResearch(
     val id: String,
@@ -23,20 +28,19 @@ internal enum class PylonLearnResult { LEARNED, ALREADY_LEARNED, INSUFFICIENT, C
 
 /** Paper thread only. Neither screen callbacks nor saved pages hold a Rebar object. */
 internal interface PylonResearchSource {
+    fun unavailableReason(player: Player): String? = null
     fun snapshot(player: Player): PylonSnapshot?
     fun learn(player: Player, id: String, expectedCost: Long): PylonLearnResult
     fun icon(player: Player, itemId: String): ItemStack?
     fun preview(player: Player, itemId: String): ItemStack? = icon(player, itemId)
 }
 
-/** Spawn has the getting-started page, but no dependency on either plugin's classes. */
+/** The network source is installed before login, independent of the lifetime of a help screen. */
 internal class PylonAccess : PylonResearchSource {
-    private val descriptions = Properties().apply {
-        PylonAccess::class.java.getResourceAsStream("/pylon/research-ru.properties")
-            ?.bufferedReader(Charsets.UTF_8)?.use { load(it) }
-    }
     private var provider: PylonResearchSource? = null
     private var failed = false
+
+    override fun unavailableReason(player: Player) = PylonSharing.source?.unavailableReason(player)
 
     override fun snapshot(player: Player) = access(player) { it.snapshot(player) }
 
@@ -48,14 +52,15 @@ internal class PylonAccess : PylonResearchSource {
     override fun preview(player: Player, itemId: String) = access(player) { it.preview(player, itemId) }
 
     private inline fun <T> access(player: Player, request: (PylonResearchSource) -> T): T? {
-        if (failed || !Bukkit.isPrimaryThread()) return null
-        val plugins = Bukkit.getPluginManager()
-        if (!plugins.isPluginEnabled("Rebar") || !plugins.isPluginEnabled("Pylon")) return null
-        if (!player.isOnline || !player.hasPermission("rebar.command.guide")) return null
+        if (failed || !Bukkit.isPrimaryThread() || !player.isOnline) return null
         return try {
+            PylonSharing.source?.let { return request(it) }
+            val plugins = Bukkit.getPluginManager()
+            if (!plugins.isPluginEnabled("Rebar") || !plugins.isPluginEnabled("Pylon")) return null
+            if (!player.hasPermission("rebar.command.guide")) return null
             val api = provider ?: run {
                 Class.forName("io.github.pylonmc.rebar.item.research.Research", false, javaClass.classLoader)
-                RebarResearchSource(descriptions).also { provider = it }
+                RebarResearchSource(pylonDescriptions()).also { provider = it }
             }
             request(api)
         } catch (failure: LinkageError) {
@@ -67,4 +72,9 @@ internal class PylonAccess : PylonResearchSource {
             null
         }
     }
+}
+
+internal fun pylonDescriptions() = Properties().apply {
+    PylonAccess::class.java.getResourceAsStream("/pylon/research-ru.properties")
+        ?.bufferedReader(Charsets.UTF_8)?.use { load(it) }
 }

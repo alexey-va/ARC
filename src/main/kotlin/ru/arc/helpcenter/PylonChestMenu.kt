@@ -16,7 +16,9 @@ import ru.arc.gui.ArcMenuSchema.PYLON_ITEMS
 import ru.arc.gui.ArcMenuSchema.PYLON_RESEARCH
 import ru.arc.gui.ArcMenus
 import ru.arc.menu.MenuId
+import ru.arc.menu.MenuTemplateId
 import ru.arc.paper.menu.PaperMenuEntry
+import ru.arc.paper.menu.PaperMenuItemFactory
 import ru.arc.paper.menu.PaperMenuItemRenderContext
 
 /** An item offset survives the switch between eight dialog results and a larger chest page. */
@@ -31,7 +33,7 @@ internal class PylonChestMenu(
     private val guide: (() -> Unit) -> Unit,
     private val search: (PylonBrowse, (PylonBrowse) -> Unit) -> Unit,
     private val inspect: (PylonResearch, PylonItem, () -> Unit) -> Unit,
-    private val study: (PylonResearch) -> Unit,
+    private val study: (PylonResearch, Boolean) -> Unit,
 ) {
     fun catalog(requested: PylonBrowse) {
         if (navigation.closed || !player.isOnline) return
@@ -42,8 +44,9 @@ internal class PylonChestMenu(
             dialog(requested)
             return
         }
-        val hits = searchPylon(snapshot, requested.filter, requested.query)
-        val state = requested.copy(offset = requested.offset.coerceIn(0, hits.lastIndex.coerceAtLeast(0)))
+        val filter = if (snapshot.needsProfile) PylonFilter.ALL else requested.filter
+        val hits = searchPylon(snapshot, filter, requested.query)
+        val state = requested.copy(filter = filter, offset = requested.offset.coerceIn(0, hits.lastIndex.coerceAtLeast(0)))
         val page = Page(PYLON_CATALOG, hits.size, state.offset)
         val following = when (state.filter) {
             PylonFilter.ALL -> PylonFilter.AVAILABLE
@@ -55,13 +58,13 @@ internal class PylonChestMenu(
                 if (click == ClickType.RIGHT) catalog(state.copy(query = "", offset = 0))
                 else openDialog { search(state, ::catalog) }
             },
-            "filter" to page.action(page.button("filter", "selection" to state.filter.label(), "following" to following.label())) {
-                catalog(state.copy(filter = following, offset = 0))
-            },
+            "filter" to if (snapshot.needsProfile) profileGate() else page.action(
+                page.button("filter", "selection" to state.filter.label(), "following" to following.label())
+            ) { catalog(state.copy(filter = following, offset = 0)) },
             "back" to page.action(page.button("back")) { openDialog { dialog(state) } },
         )
         val entries = hits.drop(page.start).take(page.size).mapIndexed { index, hit ->
-            page.action(card(hit, snapshot.points)) {
+            page.action(card(hit, snapshot)) {
                 research(state.copy(offset = page.start + index), hit.research.id, hit.item?.id)
             }
         }
@@ -73,8 +76,12 @@ internal class PylonChestMenu(
     private fun research(state: PylonBrowse, id: String, match: String?, offset: Int? = null) {
         if (navigation.closed || !player.isOnline) return
         val snapshot = source.snapshot(player)
-        val offer = snapshot?.researches?.singleOrNull { it.id == id }
-        if (snapshot == null || offer == null || offer.items.isEmpty()) {
+        if (snapshot == null) {
+            openDialog { dialog(state) }
+            return
+        }
+        val offer = snapshot.researches.singleOrNull { it.id == id }
+        if (offer == null || offer.items.isEmpty()) {
             player.sendMessage(text("Состав технологий изменился. Проверьте каталог.", CORAL))
             catalog(state)
             return
@@ -86,6 +93,7 @@ internal class PylonChestMenu(
         val price = offer.cost
         val balance = pylonPoints(snapshot.points)
         val learn = when {
+            snapshot.needsProfile -> profileGate()
             offer.learned -> inert(ArcMenus.item("pylon-done", values("technology" to offer.name)))
             price == null || price < 0 -> inert(ArcMenus.item("pylon-locked",
                 values("reason" to "Изучение недоступно", "condition" to "Цена пока неизвестна.", "balance" to balance)))
@@ -94,7 +102,7 @@ internal class PylonChestMenu(
                 "condition" to "Цена · ${pylonPoints(price)}", "balance" to balance)))
             else -> page.action(page.button("learn", "technology" to offer.name,
                 "price" to pylonPoints(price), "balance" to balance)) {
-                study(offer)
+                study(offer, snapshot.remote)
                 resume()
             }
         }
@@ -147,6 +155,24 @@ internal class PylonChestMenu(
             }
         }
 
+        private fun help(snapshot: PylonSnapshot): ItemStack {
+            if (snapshot.needsProfile) return profileItems.create(
+                ArcMenus.current().template(MenuTemplateId.of("pylon-help")),
+                text("Как получить очки", MINT), listOf(hint("Посмотреть рецепт лупы")),
+            )
+            val learned = snapshot.researches.count { it.learned }
+            val help = button("help", "balance" to pylonPoints(snapshot.points),
+                "progress" to "$learned из ${snapshot.researches.size}")
+            if (snapshot.remote) help.editMeta { meta ->
+                meta.lore(listOf(
+                    text("Очки общие для обоих серверов.", MINT),
+                    text("Лупа и рецепты /rb — на Survival.", PROSE),
+                    Component.empty(),
+                ) + meta.lore().orEmpty())
+            }
+            return help
+        }
+
         fun open(
             snapshot: PylonSnapshot, heading: String, summary: String, controls: Map<String, PaperMenuEntry>,
             entries: List<PaperMenuEntry>, resume: () -> Unit, turn: (Int) -> Unit,
@@ -154,10 +180,8 @@ internal class PylonChestMenu(
             fun arrow(id: String, target: Int) = if (target in 0 until pages) {
                 action(button(id)) { turn(target * size) }
             } else inert(ArcMenus.item("pylon-$id-off"))
-            val learned = snapshot.researches.count { it.learned }
             val shared = mapOf(
-                "help" to action(button("help", "balance" to pylonPoints(snapshot.points),
-                    "progress" to "$learned из ${snapshot.researches.size}")) { openDialog { guide(resume) } },
+                "help" to action(help(snapshot)) { openDialog { guide(resume) } },
                 "previous" to arrow("previous", index - 1),
                 "page" to inert(button("page", "page" to (index + 1).toString(),
                     "pages" to pages.toString(), "summary" to summary)),
@@ -167,8 +191,17 @@ internal class PylonChestMenu(
         }
     }
 
-    private fun card(hit: PylonHit, balance: Long): ItemStack {
+    private fun profileGate() = inert(profileItems.create(
+        ArcMenus.current().template(MenuTemplateId.of("pylon-locked")),
+        text("Только просмотр", GOLD), listOf(
+            text("Чтобы видеть очки и изучать", PROSE),
+            text("технологии, зайдите на Survival.", PROSE),
+        ),
+    ))
+
+    private fun card(hit: PylonHit, snapshot: PylonSnapshot): ItemStack {
         val research = hit.research
+        val learned = !snapshot.needsProfile && research.learned
         val item = hit.item
         val name = item?.name ?: research.name
         val original = item?.originalName ?: research.originalName
@@ -179,17 +212,19 @@ internal class PylonChestMenu(
             val count = research.items.size
             add(text("$count ${pylonItemUnit(count)}", PROSE))
             when {
-                research.learned -> add(text("✔ Изучено", GREEN))
+                learned -> add(text("✔ Изучено", GREEN))
                 price == null || price < 0 -> add(text("Изучение недоступно", CORAL))
                 else -> {
                     add(text("Цена · ${pylonPoints(price)}", GOLD))
-                    if (price > balance) add(text("Нужно ещё ${pylonPoints(price - balance)}", CORAL))
+                    if (!snapshot.needsProfile && price > snapshot.points) {
+                        add(text("Нужно ещё ${pylonPoints(price - snapshot.points)}", CORAL))
+                    }
                 }
             }
             add(Component.empty())
             add(hint("Открыть технологию"))
         }
-        return preview(item ?: research.items.firstOrNull(), name, lore, research.learned)
+        return preview(item ?: research.items.firstOrNull(), name, lore, learned)
     }
 
     /** Only carry the visual model. Never put a functional Rebar stack, its PDC or its inventory in a GUI. */
@@ -210,6 +245,7 @@ internal class PylonChestMenu(
 
     private fun emptyResult(state: PylonBrowse): PaperMenuEntry {
         val (reason, suggestion) = when {
+            state.filter == PylonFilter.ALL -> "Ничего не найдено" to "Измените запрос."
             state.query.isNotEmpty() -> "Ничего не найдено" to "Измените запрос или фильтр."
             state.filter == PylonFilter.LEARNED -> "Пока ничего не изучено" to "Выберите все технологии."
             else -> "Нет доступных технологий" to "Проверьте очки или смените фильтр."
@@ -256,6 +292,7 @@ internal class PylonChestMenu(
     }
 
     private companion object {
+        val profileItems = PaperMenuItemFactory()
         val COVER = Component.text("\uE6D0\uE6D1\uE6D2", NamedTextColor.WHITE)
             .font(Key.key("arc:research")).shadowColor(ShadowColor.none())
         const val MUTED = 0xababab

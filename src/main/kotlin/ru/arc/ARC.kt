@@ -385,6 +385,7 @@ open class ARC : JavaPlugin() {
             logError = { msg, t -> error(msg, t) },
         )
         ModuleRegistry.initAll()
+        if (runtimeProfile == ArcRuntimeProfile.FULL) ru.arc.helpcenter.PylonSharing.install(this, serverName)
         bindTelemetryRegistry(MetricsModule.registry())
 
         if (runtimeProfile == ArcRuntimeProfile.FULL) {
@@ -472,6 +473,7 @@ open class ARC : JavaPlugin() {
         val nativeDrains = mutableListOf<CompletableFuture<*>>(lifecycleDrain)
         if (installedGlobals) {
             info("Stopping ARC plugin")
+            attempt { ru.arc.helpcenter.PylonSharing.close() }
             attempt { nativeDrains += ru.arc.integrations.origin.OriginHostServices.closeAsync() }
             attempt { server.servicesManager.unregisterAll(this) }
             attempt { unregisterSlimefunMenuAlias() }

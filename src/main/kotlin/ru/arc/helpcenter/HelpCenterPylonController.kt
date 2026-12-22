@@ -15,6 +15,9 @@ import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
 
+/** A Spawn catalogue can arrive before Survival has published this player's progress. */
+internal val PylonSnapshot.needsProfile: Boolean get() = remote && !initialized
+
 /** The catalogue and cards are rebuilt on every visit. Only the explicit priced action calls learn. */
 internal class HelpCenterPylonController(
     settings: HelpCenterSettings,
@@ -29,7 +32,7 @@ internal class HelpCenterPylonController(
     }
 
     private fun catalog(
-        player: Player, returnTo: (() -> Unit)?, filter: PylonFilter, query: String, requested: Int,
+        player: Player, returnTo: (() -> Unit)?, requestedFilter: PylonFilter, query: String, requested: Int,
         fromChest: Boolean = false,
     ) {
         if (navigation.closed) return
@@ -42,14 +45,18 @@ internal class HelpCenterPylonController(
         val exit = if (fromChest) null else back(returnTo)
         val snapshot = source.snapshot(player)
         if (snapshot == null || snapshot.researches.isEmpty()) {
-            navigation.visit(player) { catalog(player, returnTo, filter, query, requested, fromChest) }
+            val reopen = { catalog(player, returnTo, requestedFilter, query, requested, fromChest) }
+            navigation.visit(player, reopen)
+            val reason = source.unavailableReason(player)
             show(player, PaperDialogScreen(
-                id = "help.pylon", title = text("Pylon · Первые исследования", MINT),
-                body = listOf(PaperDialogBody(text("Исследования доступны на Survival."))) + instructions(),
-                buttons = listOfNotNull(origin), exitButton = exit,
+                id = "help.pylon", title = text(if (reason == null) "Pylon · Первые исследования" else "Pylon · Исследования", MINT),
+                body = if (reason != null) listOf(presentation.panel(text(reason), WIDTH))
+                    else listOf(PaperDialogBody(text("Исследования доступны на Survival."))) + instructions(),
+                buttons = listOfNotNull(reason?.let { retry(reopen) }, origin), exitButton = exit,
             ))
             return
         }
+        val filter = if (snapshot.needsProfile) PylonFilter.ALL else requestedFilter
         val hits = searchPylon(snapshot, filter, query)
         val pages = pages(hits.size)
         val page = requested.coerceIn(0, pages - 1)
@@ -57,12 +64,18 @@ internal class HelpCenterPylonController(
         val reopen = { browse(page) }
         navigation.visit(player, reopen)
         val body = buildList {
-            add(presentation.highlights(listOf(
-                text("Очки исследований") to text(snapshot.points.toString(), GOLD),
-                text("Изучено") to text("${snapshot.researches.count { it.learned }} из ${snapshot.researches.size}", MINT),
-                text("Страница") to text("${page + 1} из $pages", WHITE),
-            ), WIDTH, 3))
+            if (snapshot.needsProfile) {
+                add(presentation.panel(text(FIRST_VISIT), WIDTH))
+                if (pages > 1) add(PaperDialogBody(text("Страница ${page + 1} из $pages"), WIDTH))
+            } else {
+                add(presentation.highlights(listOf(
+                    text(if (snapshot.remote) "Общие очки" else "Очки исследований") to text(snapshot.points.toString(), GOLD),
+                    text("Изучено") to text("${snapshot.researches.count { it.learned }} из ${snapshot.researches.size}", MINT),
+                    text("Страница") to text("${page + 1} из $pages", WHITE),
+                ), WIDTH, 3))
+            }
             if (hits.isEmpty()) add(PaperDialogBody(text(when {
+                filter == PylonFilter.ALL -> "Совпадений нет. Измените запрос."
                 query.isNotBlank() -> "Совпадений нет. Измените запрос или снимите фильтр."
                 filter == PylonFilter.LEARNED -> "Вы пока не изучили ни одной технологии."
                 else -> "Сейчас нет новых технологий, на которые хватает очков."
@@ -72,7 +85,7 @@ internal class HelpCenterPylonController(
             add(button("search", text("Найти", WHITE)) { context ->
                 catalog(player, returnTo, filter, context.query(), 0, fromChest)
             })
-            add(guideButton(player, reopen))
+            add(guideButton(player, reopen, shared = snapshot.remote && !snapshot.needsProfile))
             fun toggle(id: String, label: String, target: PylonFilter, tip: String) {
                 val selected = filter == target
                 add(button(id, if (selected) text("✔ $label", GREEN) else text("○ $label", WHITE),
@@ -80,21 +93,24 @@ internal class HelpCenterPylonController(
                     catalog(player, returnTo, if (selected) PylonFilter.ALL else target, context.query(), 0, fromChest)
                 })
             }
-            toggle("available", "Доступные", PylonFilter.AVAILABLE, "Новые технологии, на которые хватает очков")
-            toggle("learned", "Изученные", PylonFilter.LEARNED, "Уже открытые технологии")
+            if (!snapshot.needsProfile) {
+                toggle("available", "Доступные", PylonFilter.AVAILABLE, "Новые технологии, на которые хватает очков")
+                toggle("learned", "Изученные", PylonFilter.LEARNED, "Уже открытые технологии")
+            }
             hits.drop(page * PAGE_SIZE).take(PAGE_SIZE).forEachIndexed { index, hit ->
                 val research = hit.research
                 val item = hit.item
                 val name = item?.name ?: research.name
                 val original = item?.originalName ?: research.originalName
+                val learned = !snapshot.needsProfile && research.learned
                 val status = when {
-                    research.learned -> "Изучено"
+                    learned -> "Изучено"
                     research.cost == null -> "Цена недоступна"
                     else -> pylonPoints(research.cost)
                 }
                 val purpose = if (item == null) "Технология" else "Предмет · ${research.name}"
                 val tooltip = text("\n$name" + (if (original != name) "\n$original" else "") + "\n\n$purpose · $status\n")
-                add(button("result_$index", entryLabel(name, research), tooltip) {
+                add(button("result_$index", entryLabel(name, research.cost, learned), tooltip) {
                     details(player, research.id, reopen, itemId = item?.id, fromSearch = item != null)
                 })
             }
@@ -109,10 +125,12 @@ internal class HelpCenterPylonController(
                     inspect = { research, item, resume ->
                         details(player, research.id, resume, itemId = item.id, fromChest = true)
                     },
-                    study = { offer ->
+                    study = { offer, remote ->
                         val result = learn(player, offer)
-                        // Rebar already announces a successful unlock in chat.
-                        if (result != PylonLearnResult.LEARNED) feedback(result, offer)?.let { player.sendMessage(it) }
+                        // Only the local Rebar instance announces successful research.
+                        if (remote || result != PylonLearnResult.LEARNED) {
+                            feedback(result, offer)?.let { player.sendMessage(it) }
+                        }
                     },
                 )
                 chest.catalog(PylonBrowse(filter, entered, if (entered == query) page * PAGE_SIZE else 0))
@@ -129,11 +147,10 @@ internal class HelpCenterPylonController(
     }
 
     private fun PaperDialogClickContext.query() = text(SEARCH).orEmpty().trim().take(MAX_QUERY)
-    private fun entryLabel(name: String, research: PylonResearch): Component {
+    private fun entryLabel(name: String, price: Long?, learned: Boolean): Component {
         val plain = text("$name ›", WHITE)
-        val price = research.cost
         val label = when {
-            research.learned -> text("✔ $name ›", GREEN)
+            learned -> text("✔ $name ›", GREEN)
             price != null -> text(name, WHITE).append(text(" · $price оч.", GOLD)).append(text(" ›", WHITE))
             else -> plain
         }
@@ -167,13 +184,17 @@ internal class HelpCenterPylonController(
         val reopen = { refresh(page) }
         val token = navigation.visit(player, reopen)
         if (snapshot == null || research == null || items.isEmpty() || (itemId != null && item == null)) {
-            val reason = if (snapshot == null) "Не удалось загрузить исследования. Проверьте их на Survival."
+            val unavailable = if (snapshot == null) source.unavailableReason(player) else null
+            val reason = unavailable ?: if (snapshot == null) "Не удалось загрузить исследования. Проверьте их на Survival."
                 else "Состав технологий изменился. Вернитесь в каталог."
             show(player, PaperDialogScreen(
                 id = screenId, title = text("Pylon · Исследования", MINT),
-                body = listOf(presentation.panel(text(reason, RED), 360)),
-                buttons = if (fromChest) listOf(returnToChest(backTo))
-                    else listOf(button("refresh", text("Обновить", WHITE)) { reopen() }),
+                body = listOf(presentation.panel(text(reason, RED), if (unavailable == null) 360 else WIDTH)),
+                buttons = buildList {
+                    if (unavailable != null) add(retry(reopen))
+                    else if (!fromChest) add(button("refresh", text("Обновить", WHITE)) { reopen() })
+                    if (fromChest) add(returnToChest(backTo))
+                },
                 exitButton = if (fromChest) null else back(backTo),
             ))
             return
@@ -192,34 +213,42 @@ internal class HelpCenterPylonController(
             }
             add(presentation.compactFacts(buildList {
                 if (item != null) add(text("Технология") to text(research.name, MINT))
-                add(text("У вас") to text(pylonPoints(snapshot.points), GOLD))
+                if (!snapshot.needsProfile) {
+                    add(text(if (snapshot.remote) "Общий баланс" else "У вас") to text(pylonPoints(snapshot.points), GOLD))
+                }
                 when {
-                    research.learned -> add(text("Статус") to text("✔ Изучено", GREEN))
+                    !snapshot.needsProfile && research.learned -> add(text("Статус") to text("✔ Изучено", GREEN))
                     cost == null || cost < 0 -> add(text("Цена") to text("Недоступна", RED))
                     else -> {
                         add(text("Цена технологии") to text(pylonPoints(cost), GOLD))
-                        if (cost > snapshot.points) add(text("Нужно ещё") to text(pylonPoints(cost - snapshot.points), GOLD))
+                        if (!snapshot.needsProfile && cost > snapshot.points) add(text("Нужно ещё") to text(pylonPoints(cost - snapshot.points), GOLD))
                     }
                 }
             }, 388, DialogTables.PanelSkin.NAVY))
-            feedback(result, research)?.let { add(PaperDialogBody(it, WIDTH)) }
+            if (!snapshot.needsProfile) feedback(result, research)?.let { add(PaperDialogBody(it, WIDTH)) }
             val summary = when {
+                snapshot.needsProfile -> "В технологии · ${items.size} ${pylonItemUnit(items.size)}"
                 research.learned -> "Открыто · ${items.size} ${pylonItemUnit(items.size)}"
                 items.size == 1 -> "Исследование откроет один предмет."
                 else -> "Одна оплата откроет всю технологию · ${items.size} ${pylonItemUnit(items.size)}"
             }
             val position = if (item == null && pages > 1) " · Страница ${page + 1} из $pages" else ""
-            add(PaperDialogBody(text(summary + position), WIDTH))
+            val caption = text(summary + position)
+            add(PaperDialogBody(when {
+                snapshot.needsProfile -> caption.append(text("\n$FIRST_VISIT", MINT))
+                snapshot.remote -> caption.append(text("\n$SURVIVAL_TOOLS", MINT))
+                else -> caption
+            }, WIDTH))
         }
         val buttons = buildList {
             if (fromChest) {
                 add(returnToChest(backTo))
-            } else if (research.canLearn(snapshot.points) && cost != null) {
+            } else if (!snapshot.needsProfile && research.canLearn(snapshot.points) && cost != null) {
                 add(button("learn", text("Изучить за ${pylonPoints(cost)}", GREEN),
                     text("Изучить технологию «${research.name}» целиком")) {
                     if (navigation.isCurrent(player, token)) refresh(page, learn(player, research))
                 })
-            } else if (!research.learned && cost != null && cost > snapshot.points) {
+            } else if (!snapshot.needsProfile && !research.learned && cost != null && cost > snapshot.points) {
                 add(guideButton(player, reopen))
             }
             if (item == null) {
@@ -245,6 +274,7 @@ internal class HelpCenterPylonController(
     /** Re-check the whole offer, including its unlocks. The provider checks the price again at commit. */
     private fun learn(player: Player, offer: PylonResearch): PylonLearnResult {
         val snapshot = source.snapshot(player) ?: return PylonLearnResult.UNAVAILABLE
+        if (snapshot.needsProfile) return PylonLearnResult.UNAVAILABLE
         val current = snapshot.researches.singleOrNull { it.id == offer.id } ?: return PylonLearnResult.CHANGED
         if (current.learned) return PylonLearnResult.ALREADY_LEARNED
         val price = offer.cost ?: return PylonLearnResult.UNAVAILABLE
@@ -284,17 +314,31 @@ internal class HelpCenterPylonController(
     private fun returnToChest(resume: () -> Unit) =
         button("chest", text("‹ Вернуться в сундук", WHITE)) { resume() }.copy(closeDialogBeforeAction = true)
 
-    private fun guideButton(player: Player, backTo: () -> Unit) =
-        button("guide", text("Как получить очки ›", MINT)) { guide(player, backTo) }
+    private fun retry(reopen: () -> Unit) = button("refresh", text("Повторить", WHITE)) { reopen() }
+
+    private fun guideButton(player: Player, backTo: () -> Unit, shared: Boolean = false) =
+        button("guide", text(if (shared) "Лупа и рецепты /rb на Survival ›" else "Как получить очки ›", MINT)) {
+            guide(player, backTo)
+        }
 
     private fun guide(player: Player, backTo: () -> Unit, fromChest: Boolean = false) {
-        navigation.visit(player) { guide(player, backTo, fromChest) }
+        val reopen = { guide(player, backTo, fromChest) }
+        navigation.visit(player, reopen)
         val snapshot = source.snapshot(player)
-        val caption = if (snapshot == null) "Исследования доступны на Survival." else "У вас ${pylonPoints(snapshot.points)}."
+        val reason = if (snapshot == null) source.unavailableReason(player) else null
+        val caption = when {
+            snapshot == null -> reason ?: "Исследования доступны на Survival."
+            snapshot.needsProfile -> "Сначала зайдите на Survival. Там доступны лупа и справочник рецептов /rb."
+            snapshot.remote -> "У вас ${pylonPoints(snapshot.points)}. $SURVIVAL_TOOLS"
+            else -> "У вас ${pylonPoints(snapshot.points)}."
+        }
         show(player, PaperDialogScreen(
             id = "help.pylon.guide", title = text("Pylon · Как получить очки", MINT),
-            body = listOf(PaperDialogBody(text(caption))) + instructions(),
-            buttons = if (fromChest) listOf(returnToChest(backTo)) else emptyList(),
+            body = listOf(PaperDialogBody(text(caption), WIDTH)) + instructions(),
+            buttons = buildList {
+                if (reason != null) add(retry(reopen))
+                if (fromChest) add(returnToChest(backTo))
+            },
             exitButton = if (fromChest) null else back(backTo),
         ))
     }
@@ -333,6 +377,8 @@ internal class HelpCenterPylonController(
 
     private companion object {
         val SEARCH = PaperDialogInputId.of("pylon_search")
+        const val FIRST_VISIT = "Чтобы видеть очки и изучать технологии, один раз зайдите на Survival."
+        const val SURVIVAL_TOOLS = "Лупа и справочник рецептов /rb доступны только на Survival."
         const val MAX_QUERY = 64
         const val PAGE_SIZE = 8
         const val BUTTON_WIDTH = 250

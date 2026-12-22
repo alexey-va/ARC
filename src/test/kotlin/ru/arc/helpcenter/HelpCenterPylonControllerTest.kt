@@ -20,6 +20,7 @@ import org.bukkit.persistence.PersistentDataType
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.gui.ArcMenuConfiguration
 import ru.arc.gui.ArcMenus
 import java.nio.file.Files
@@ -358,6 +359,148 @@ class HelpCenterPylonControllerTest {
         payments shouldBe emptyList()
     }
 
+    @Test
+    fun `a pending shared profile offers a retry without replaying the previous purchase`() = dialog {
+        val ready = snapshot!!.copy(remote = true)
+        val waiting = "Загружаем ваш прогресс. Повторите попытку через несколько секунд."
+        unavailable = waiting
+        snapshot = null
+        open()
+        body() shouldBe waiting
+        label("refresh") shouldBe "Повторить"
+        snapshot = ready
+        unavailable = null
+        click("refresh")
+        body() shouldContain "Общие очки"
+        label("guide") shouldContain "/rb на Survival"
+        click("guide")
+        body() shouldContain "2 очка"
+        body().split("Survival").size shouldBe 2
+        click("back")
+        click("result_0")
+        snapshot = null
+        unavailable = waiting
+        click("learn")
+        body() shouldBe waiting
+        ids() shouldBe listOf("refresh")
+        snapshot = ready
+        unavailable = null
+        click("refresh")
+        plain(screen.title) shouldBe "Выпечка"
+        label("learn") shouldBe "Изучить за 2 очка"
+        payments shouldBe emptyList()
+        click("learn")
+        payments shouldBe listOf(baking.id to 2L)
+        body() shouldContain "Общий баланс"
+        body() shouldContain "0 очков"
+        body() shouldContain "Вы изучили"
+        body().split("Survival").size shouldBe 2
+    }
+
+    @Test
+    fun `first visit on Spawn keeps both catalogues searchable without asserting progress or accepting payment`() = chest { paper ->
+        snapshot = PylonSnapshot(999, listOf(baking.copy(learned = true), tape), remote = true, initialized = false)
+        open()
+        body() shouldContain "зайдите на Survival"
+        body() shouldNotContain "999"
+        body() shouldNotContain "Изучено"
+        ids().intersect(setOf("available", "learned")) shouldBe emptySet()
+        results() shouldBe listOf("Выпечка · 2 оч. ›", "Измерения · 3 оч. ›")
+        click("search", "Dough")
+        click("result_0")
+        body() shouldContain "2 очка"
+        body() shouldNotContain "999"
+        body() shouldNotContain "Изучено"
+        ids() shouldBe listOf("research")
+        click("research")
+        ids() shouldBe listOf("item_0", "item_1", "item_2")
+        click("back")
+        click("back")
+        handoff("chest")
+        name(1) shouldBe "Как получить очки"
+        lore(1) shouldNotContain "Изучено"
+        name(7) shouldBe "Только просмотр"
+        lore(7) shouldContain "зайдите на Survival"
+        name(10) shouldBe "Тесто"
+        lore(10) shouldNotContain "Изучено"
+        paper.press(7)
+        name(10) shouldBe "Тесто"
+        paper.press(4)
+        handoff("search", "Рулетка")
+        name(10) shouldBe "Рулетка"
+        paper.press(10)
+        name(7) shouldBe "Только просмотр"
+        paper.press(7)
+        paper.press(10)
+        screen.id shouldBe "help.pylon.item"
+        ids() shouldBe listOf("chest")
+        body() shouldNotContain "999"
+        handoff("chest")
+        paper.press(1)
+        body() shouldContain "Сначала зайдите на Survival"
+        body() shouldNotContain "999"
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `a stale paid action cannot study or show a shortage after the shared profile disappears`() = dialog {
+        snapshot = snapshot!!.copy(remote = true)
+        open()
+        click("available")
+        click("result_0")
+        snapshot = snapshot!!.copy(points = 999, initialized = false)
+        click("learn")
+        ids().contains("learn") shouldBe false
+        body() shouldNotContain "999"
+        body() shouldContain "зайдите на Survival"
+        snapshot = snapshot!!.copy(points = 0)
+        click("item_0")
+        body() shouldNotContain "Нужно ещё"
+        click("back")
+        click("back")
+        results().size shouldBe 2
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `the shared chest acknowledges a successful study once and refreshes the balance and progress`() = chest { paper ->
+        snapshot = snapshot!!.copy(remote = true)
+        open()
+        handoff("chest")
+        name(1) shouldBe "В запасе · 2 очка"
+        lore(1) shouldContain "Очки общие"
+        lore(1) shouldContain "/rb — на Survival"
+        paper.press(10)
+        paper.press(7)
+        name(7) shouldBe "Уже изучено"
+        name(1) shouldBe "В запасе · 0 очков"
+        lore(1) shouldContain "1 из 2"
+        plain(requireNotNull(player.nextComponentMessage())) shouldBe "Вы изучили технологию «Выпечка»."
+        paper.press(7)
+        player.nextComponentMessage() shouldBe null
+        payments shouldBe listOf(baking.id to 2L)
+    }
+
+    @Test
+    fun `a chest losing its shared data goes to the retry screen with the original query`() = chest { paper ->
+        val ready = snapshot!!.copy(remote = true)
+        snapshot = ready
+        open()
+        handoff("chest", "Тесто")
+        snapshot = null
+        unavailable = "Идёт синхронизация исследований."
+        paper.press(10)
+        body() shouldBe unavailable
+        label("refresh") shouldBe "Повторить"
+        player.nextComponentMessage() shouldBe null
+        snapshot = ready
+        unavailable = null
+        click("refresh")
+        screen.inputs.single().initial shouldBe "Тесто"
+        results() shouldBe listOf("Тесто · 2 оч. ›")
+        payments shouldBe emptyList()
+    }
+
     private fun chest(test: Fixture.(MockBukkitTestRuntime) -> Unit) {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("PylonChest")
@@ -379,7 +522,7 @@ class HelpCenterPylonControllerTest {
         }
     }
 
-    private class Fixture(plugin: Plugin, val player: Player) : PylonResearchSource {
+    private class Fixture(plugin: Plugin, val player: PlayerMock) : PylonResearchSource {
         val baking = PylonResearch("pylon:baking", "Выпечка", 2, false, listOf(
             PylonItem("pylon:flour", "Мука", "Flour"),
             PylonItem("pylon:dough", "Тесто", "Dough"),
@@ -388,6 +531,7 @@ class HelpCenterPylonControllerTest {
         val tape = PylonResearch("pylon:tape_measure", "Измерения", 3, false,
             listOf(PylonItem("pylon:tape_measure", "Рулетка", "Tape Measure")), "Measuring")
         var snapshot: PylonSnapshot? = PylonSnapshot(2, listOf(baking, tape))
+        var unavailable: String? = null
         var outcome = PylonLearnResult.LEARNED
         var icon: ItemStack? = null
         val payments = mutableListOf<Pair<String, Long>>()
@@ -401,6 +545,7 @@ class HelpCenterPylonControllerTest {
             mockk<HelpCenterSettings> { every { decorationFont } returns "" }, navigation, { _, value -> screen = value }, this,
         )
 
+        override fun unavailableReason(player: Player) = unavailable
         override fun snapshot(player: Player) = snapshot
         override fun icon(player: Player, itemId: String): ItemStack? {
             iconRequests += itemId
@@ -411,7 +556,7 @@ class HelpCenterPylonControllerTest {
             payments += id to expectedCost
             if (outcome == PylonLearnResult.LEARNED) {
                 val before = requireNotNull(snapshot)
-                snapshot = PylonSnapshot(before.points - expectedCost, before.researches.map {
+                snapshot = before.copy(points = before.points - expectedCost, researches = before.researches.map {
                     if (it.id == id) it.copy(learned = true) else it
                 })
             }
@@ -427,6 +572,7 @@ class HelpCenterPylonControllerTest {
         fun label(id: String) = plain(button(id).label)
         fun slot(index: Int) = requireNotNull(player.openInventory.topInventory.getItem(index)) { "Empty slot $index" }
         fun name(index: Int) = plain(requireNotNull(slot(index).itemMeta.displayName()))
+        fun lore(index: Int) = slot(index).itemMeta.lore().orEmpty().joinToString("\n") { plain(it) }
         fun MockBukkitTestRuntime.press(index: Int, click: ClickType = ClickType.LEFT, tick: Boolean = true) {
             val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, index,
                 click, InventoryAction.PICKUP_ALL)

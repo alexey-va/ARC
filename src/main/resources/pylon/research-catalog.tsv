@@ -1,0 +1,318 @@
+pylon:showing_off	Всё напоказ	Showing off	2	pylon:pedestal	Пьедестал	Pedestal	STONE_BRICK_WALL	-
+pylon:showing_off	Всё напоказ	Showing off	2	pylon:confetti_popper	Хлопушка с конфетти	Confetti Popper	CLAY_BALL	minecraft:firework_rocket
+pylon:baking	Выпечка	Baking	2	pylon:flour	Мука	Flour	CLAY_BALL	minecraft:sugar
+pylon:baking	Выпечка	Baking	2	pylon:dough	Тесто	Dough	CLAY_BALL	minecraft:yellow_dye
+pylon:baking	Выпечка	Baking	2	pylon:monster_jerky	Вяленое мясо монстра	Monster Jerky	ROTTEN_FLESH	-
+pylon:tape_measure	Измерение расстояний	Tape measure	3	pylon:tape_measure	Рулетка	Tape Measure	CLAY_BALL	minecraft:iron_nautilus_armor
+pylon:drilling_1	Бурение I	Drilling I	5	pylon:improved_manual_core_drill	Улучшенный ручной колонковый бур	Improved Manual Core Drill	WAXED_OXIDIZED_COPPER	-
+pylon:drilling_1	Бурение I	Drilling I	5	pylon:subsurface_core_chunk	Подповерхностный керн	Subsurface Core Chunk	FIREWORK_STAR	-
+pylon:vacuum_hoppers_1	Вакуумные воронки I	Vacuum hoppers I	5	pylon:vacuum_hopper_1	Вакуумная воронка I	Vacuum Hopper I	HOPPER	-
+pylon:vacuum_hoppers_1	Вакуумные воронки I	Vacuum hoppers I	5	pylon:vacuum_hopper_2	Вакуумная воронка II	Vacuum Hopper II	HOPPER	-
+pylon:fletching	Изготовление стрел	Fletching	5	pylon:recoil_arrow	Стрела с отдачей	Recoil Arrow	ARROW	-
+pylon:fletching	Изготовление стрел	Fletching	5	pylon:ice_arrow	Ледяная стрела	Ice Arrow	ARROW	-
+pylon:elevators	Лифты	Elevators	5	pylon:elevator_1	Лифт I	Elevator I	SMOOTH_QUARTZ_SLAB	-
+pylon:elevators	Лифты	Elevators	5	pylon:elevator_2	Лифт II	Elevator II	SMOOTH_QUARTZ_SLAB	-
+pylon:elevators	Лифты	Elevators	5	pylon:elevator_3	Лифт III	Elevator III	SMOOTH_QUARTZ_SLAB	-
+pylon:shimmer_magic_1	Магия мерцания I	Shimmer magic I	5	pylon:shimmer_dust_1	Мерцающая пыль I	Shimmer Dust I	CLAY_BALL	minecraft:sugar
+pylon:shimmer_magic_1	Магия мерцания I	Shimmer magic I	5	pylon:shimmer_dust_2	Мерцающая пыль II	Shimmer Dust II	CLAY_BALL	minecraft:redstone
+pylon:shimmer_magic_1	Магия мерцания I	Shimmer magic I	5	pylon:enriched_soul_soil	Обогащённая почва душ	Enriched Soul Soil	SOUL_SOIL	-
+pylon:medicine_1	Медицина I	Medicine I	5	pylon:bandage	Бинт	Bandage	COBWEB	-
+pylon:medicine_1	Медицина I	Medicine I	5	pylon:splint	Шина	Splint	STICK	-
+pylon:pumps	Насосы	Pumps	5	pylon:water_pump	Водяной насос	Water Pump	BLUE_TERRACOTTA	-
+pylon:pumps	Насосы	Pumps	5	pylon:water_placer	Разливатель воды	Water Placer	DISPENSER	-
+pylon:pumps	Насосы	Pumps	5	pylon:water_drainer	Сборщик воды	Water Drainer	DISPENSER	-
+pylon:pumps	Насосы	Pumps	5	pylon:lava_placer	Разливатель лавы	Lava Placer	DISPENSER	-
+pylon:pumps	Насосы	Pumps	5	pylon:lava_drainer	Сборщик лавы	Lava Drainer	DISPENSER	-
+pylon:irrigation	Орошение	Irrigation	5	pylon:watering_can	Лейка	Watering Can	BUCKET	-
+pylon:irrigation	Орошение	Irrigation	5	pylon:sprinkler	Разбрызгиватель	Sprinkler	FLOWER_POT	-
+pylon:pressing	Отжим масла	Pressing	5	pylon:press	Пресс	Press	COMPOSTER	-
+pylon:smelting_1	Плавка I	Smelting I	5	pylon:bronze_ingot	Бронзовый слиток	Bronze Ingot	COPPER_INGOT	-
+pylon:smelting_1	Плавка I	Smelting I	5	pylon:bronze_dust	Бронзовая пыль	Bronze Dust	CLAY_BALL	minecraft:glowstone_dust
+pylon:smelting_1	Плавка I	Smelting I	5	pylon:bronze_sheet	Бронзовый лист	Bronze Sheet	PAPER	-
+pylon:smelting_1	Плавка I	Smelting I	5	pylon:bronze_nugget	Кусочек бронзы	Bronze Nugget	ARMADILLO_SCUTE	-
+pylon:smelting_1	Плавка I	Smelting I	5	pylon:bronze_block	Бронзовый блок	Block of Bronze	COPPER_BLOCK	-
+pylon:manual_hydraulic_purification	Ручная очистка жидкости	Manual hydraulic purification	5	pylon:manual_hydraulic_purifier	Ручной очиститель гидрожидкости	Manual Hydraulic Purifier	DECORATED_POT	-
+pylon:assembling	Сборка	Assembling	5	pylon:assembly_table	Сборочный стол	Assembly Table	ANVIL	minecraft:crafting_table
+pylon:assembling	Сборка	Assembling	5	pylon:copper_screwdriver	Медная отвёртка	Copper Screwdriver	CLAY_BALL	minecraft:copper_shovel
+pylon:assembling	Сборка	Assembling	5	pylon:iron_screwdriver	Железная отвёртка	Iron Screwdriver	CLAY_BALL	minecraft:iron_shovel
+pylon:assembling	Сборка	Assembling	5	pylon:bronze_screwdriver	Бронзовая отвёртка	Bronze Screwdriver	CLAY_BALL	minecraft:golden_shovel
+pylon:assembling	Сборка	Assembling	5	pylon:steel_screwdriver	Стальная отвёртка	Steel Screwdriver	CLAY_BALL	minecraft:netherite_shovel
+pylon:assembling	Сборка	Assembling	5	pylon:redstone_soldering_iron	Редстоуновый паяльник	Redstone Soldering Iron	CLAY_BALL	minecraft:compass
+pylon:climbing_equipment	Скалолазание	Climbing equipment	5	pylon:climbing_pick	Альпинистская кирка	Climbing Pick	DIAMOND_HOE	-
+pylon:fluid_handling_1	Трубы и баки I	Fluid handling I	5	pylon:fluid_pipe_copper	Медная труба для жидкостей	Copper Fluid Pipe	CLAY_BALL	minecraft:terracotta
+pylon:fluid_handling_1	Трубы и баки I	Fluid handling I	5	pylon:portable_fluid_tank_copper	Переносной медный бак	Copper Portable Fluid Tank	ORANGE_STAINED_GLASS	-
+pylon:fluid_handling_1	Трубы и баки I	Fluid handling I	5	pylon:fluid_pipe_tin	Оловянная труба для жидкостей	Tin Fluid Pipe	CLAY_BALL	minecraft:green_terracotta
+pylon:fluid_handling_1	Трубы и баки I	Fluid handling I	5	pylon:portable_fluid_tank_tin	Переносной оловянный бак	Tin Portable Fluid Tank	GREEN_STAINED_GLASS	-
+pylon:fluid_handling_1	Трубы и баки I	Fluid handling I	5	pylon:fluid_pipe_iron	Железная труба для жидкостей	Iron Fluid Pipe	CLAY_BALL	minecraft:light_gray_concrete
+pylon:fluid_handling_1	Трубы и баки I	Fluid handling I	5	pylon:portable_fluid_tank_iron	Переносной железный бак	Iron Portable Fluid Tank	LIGHT_GRAY_STAINED_GLASS	-
+pylon:silos_1	Хранилища I	Silos I	5	pylon:silo_converter	Преобразователь хранилищ	Silo Converter	STRIPPED_OAK_LOG	-
+pylon:silos_1	Хранилища I	Silos I	5	pylon:wooden_silo	Деревянное хранилище	Wooden Silo	BROWN_TERRACOTTA	-
+pylon:silos_1	Хранилища I	Silos I	5	pylon:copper_silo	Медное хранилище	Copper Silo	TERRACOTTA	-
+pylon:silos_1	Хранилища I	Silos I	5	pylon:tin_silo	Оловянное хранилище	Tin Silo	GREEN_TERRACOTTA	-
+pylon:hydraulic_combat	Боевая гидравлика	Hydraulic combat	10	pylon:hydraulic_cannon	Гидравлическая пушка	Hydraulic Cannon	CLAY_BALL	minecraft:iron_horse_armor
+pylon:hydraulic_combat	Боевая гидравлика	Hydraulic combat	10	pylon:tin_projectile	Оловянный снаряд	Tin Projectile	IRON_NUGGET	-
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_sword	Бронзовый меч	Bronze Sword	STONE_SWORD	minecraft:golden_sword
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_axe	Бронзовый топор	Bronze Axe	STONE_AXE	minecraft:golden_axe
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_pickaxe	Бронзовая кирка	Bronze Pickaxe	STONE_PICKAXE	minecraft:golden_pickaxe
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_shovel	Бронзовая лопата	Bronze Shovel	STONE_SHOVEL	minecraft:golden_shovel
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_hoe	Бронзовая мотыга	Bronze Hoe	STONE_HOE	minecraft:golden_hoe
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_boots	Бронзовые ботинки	Bronze Boots	LEATHER_BOOTS	minecraft:golden_boots
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_leggings	Бронзовые поножи	Bronze Leggings	LEATHER_LEGGINGS	minecraft:golden_leggings
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_chestplate	Бронзовый нагрудник	Bronze Chestplate	LEATHER_CHESTPLATE	minecraft:golden_chestplate
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_helmet	Бронзовый шлем	Bronze Helmet	LEATHER_HELMET	minecraft:golden_helmet
+pylon:bronze_equipment	Бронзовое снаряжение	Bronze equipment	10	pylon:bronze_hammer	Бронзовый молот	Bronze Hammer	DIAMOND_PICKAXE	minecraft:golden_pickaxe
+pylon:combat_engineering	Военная инженерия	Combat engineering	10	pylon:explosive_target	Взрывная мишень	Explosive Target	TARGET	-
+pylon:combat_engineering	Военная инженерия	Combat engineering	10	pylon:explosive_target_fiery	Зажигательная мишень	Fiery Explosive Target	TARGET	-
+pylon:combat_engineering	Военная инженерия	Combat engineering	10	pylon:explosive_target_super	Мощная взрывная мишень	Super Explosive Target	TARGET	-
+pylon:combat_engineering	Военная инженерия	Combat engineering	10	pylon:explosive_target_super_fiery	Мощная зажигательная мишень	Super Fiery Explosive Target	TARGET	-
+pylon:combat_engineering	Военная инженерия	Combat engineering	10	pylon:immobilizer	Обездвиживатель	Immobilizer	PISTON	-
+pylon:diesel_booster	Дизельный ускоритель	Diesel booster	10	pylon:diesel_booster	Дизельный ускоритель	Diesel Booster	CLAY_BALL	minecraft:firework_rocket
+pylon:components_1	Компоненты I	Components I	10	pylon:rotor	Ротор	Rotor	IRON_TRAPDOOR	-
+pylon:components_1	Компоненты I	Components I	10	pylon:backflow_valve	Обратный клапан	Backflow Valve	DISPENSER	-
+pylon:components_1	Компоненты I	Components I	10	pylon:leaf_valve	Лепестковый клапан	Leaf Valve	DROPPER	-
+pylon:components_1	Компоненты I	Components I	10	pylon:analogue_display	Аналоговый индикатор	Analogue Display	LIME_STAINED_GLASS_PANE	-
+pylon:components_1	Компоненты I	Components I	10	pylon:filter_mesh	Фильтрующая сетка	Filter Mesh	IRON_BARS	-
+pylon:components_1	Компоненты I	Components I	10	pylon:nozzle	Сопло	Nozzle	LEVER	-
+pylon:components_1	Компоненты I	Components I	10	pylon:abyssal_catalyst	Катализатор бездны	Abyssal Catalyst	BLACK_CANDLE	-
+pylon:components_1	Компоненты I	Components I	10	pylon:axle	Ось	Axle	OAK_FENCE	-
+pylon:components_1	Компоненты I	Components I	10	pylon:sawblade	Пильный диск	Sawblade	IRON_BARS	-
+pylon:components_1	Компоненты I	Components I	10	pylon:weighted_shaft	Утяжелённый вал	Weighted Shaft	DEEPSLATE_TILE_WALL	-
+pylon:components_1	Компоненты I	Components I	10	pylon:copper_drill_bit	Медное сверло	Copper Drill Bit	LIGHTNING_ROD	-
+pylon:components_1	Компоненты I	Components I	10	pylon:bronze_drill_bit	Бронзовое сверло	Bronze Drill Bit	LIGHTNING_ROD	-
+pylon:components_1	Компоненты I	Components I	10	pylon:hydraulic_motor	Гидромотор	Hydraulic Motor	PISTON	-
+pylon:components_1	Компоненты I	Components I	10	pylon:hydraulic_cannon_chamber	Камора гидравлической пушки	Hydraulic Cannon Chamber	CLAY_BALL	minecraft:snowball
+pylon:components_1	Компоненты I	Components I	10	pylon:fluid_input_hatch	Входной порт для жидкости	Fluid Input Hatch	LIGHT_BLUE_TERRACOTTA	-
+pylon:components_1	Компоненты I	Components I	10	pylon:fluid_output_hatch	Выходной порт для жидкости	Fluid Output Hatch	ORANGE_TERRACOTTA	-
+pylon:components_1	Компоненты I	Components I	10	pylon:item_input_hatch	Входной порт для предметов	Item Input Hatch	GREEN_TERRACOTTA	-
+pylon:components_1	Компоненты I	Components I	10	pylon:item_output_hatch	Выходной порт для предметов	Item Output Hatch	RED_TERRACOTTA	-
+pylon:components_1	Компоненты I	Components I	10	pylon:iron_support_beam	Железная опорная балка	Iron Support Beam	POLISHED_DEEPSLATE_WALL	-
+pylon:components_1	Компоненты I	Components I	10	pylon:bronze_foundation	Бронзовое основание	Bronze Foundation	LIGHT_GRAY_CONCRETE	-
+pylon:components_1	Компоненты I	Components I	10	pylon:bronze_grating	Бронзовая решётка	Bronze Grating	WAXED_COPPER_BARS	-
+pylon:components_1	Компоненты I	Components I	10	pylon:copper_pipe_assembly	Блок медных труб	Copper Pipe Assembly	CLAY_BALL	minecraft:copper_chain
+pylon:components_1	Компоненты I	Components I	10	pylon:large_copper_pipe_assembly	Большой блок медных труб	Large Copper Pipe Assembly	CLAY_BALL	minecraft:copper_chain
+pylon:components_1	Компоненты I	Components I	10	pylon:firebox	Топка	Firebox	CLAY_BALL	minecraft:blast_furnace
+pylon:components_1	Компоненты I	Components I	10	pylon:fluid_firebox	Топка на жидком топливе	Fluid Firebox	CLAY_BALL	minecraft:blast_furnace
+pylon:components_1	Компоненты I	Components I	10	pylon:copper_framed_glass	Стекло в медной раме	Copper framed glass	ORANGE_STAINED_GLASS	-
+pylon:components_1	Компоненты I	Components I	10	pylon:quartz_cap	Кварцевый колпак	Quartz Cap	QUARTZ_SLAB	-
+pylon:components_1	Компоненты I	Components I	10	pylon:solar_lens	Солнечная линза	Solar Lens	GLASS_PANE	-
+pylon:components_2	Компоненты II	Components II	10	pylon:steel_cylinder	Стальной цилиндр	Steel Cylinder	FLOWER_POT	-
+pylon:components_2	Компоненты II	Components II	10	pylon:steel_crankshaft	Стальной коленвал	Steel Crankshaft	GRAY_CANDLE	-
+pylon:components_2	Компоненты II	Components II	10	pylon:kinetic_control_mechanism	Регулятор движения	Kinetic Control Mechanism	CLOCK	-
+pylon:components_2	Компоненты II	Components II	10	pylon:internal_combustion_engine	Двигатель внутреннего сгорания	Internal Combustion Engine	CLAY_BALL	minecraft:dropper
+pylon:components_2	Компоненты II	Components II	10	pylon:cargo_circuit	Схема грузовой сети	Cargo Circuit	CLAY_BALL	minecraft:note_block
+pylon:components_2	Компоненты II	Components II	10	pylon:steel_support_beam	Стальная опорная балка	Steel Support Beam	POLISHED_TUFF_WALL	-
+pylon:components_2	Компоненты II	Components II	10	pylon:reinforced_glass	Армированное стекло	Reinforced Glass	GRAY_STAINED_GLASS	-
+pylon:components_2	Компоненты II	Components II	10	pylon:reinforced_glass_casing	Корпус из армированного стекла	Reinforced Glass Casing	GRAY_STAINED_GLASS_PANE	-
+pylon:components_2	Компоненты II	Components II	10	pylon:reinforced_plating	Усиленная обшивка	Reinforced Plating	GRAY_STAINED_GLASS_PANE	-
+pylon:components_2	Компоненты II	Components II	10	pylon:distillation_tower_ring	Кольцо ректификационной колонны	Distillation Tower Ring	IRON_BLOCK	-
+pylon:components_2	Компоненты II	Components II	10	pylon:smokestack_ring	Кольцо дымовой трубы	Smokestack Ring	BRICK_WALL	-
+pylon:components_2	Компоненты II	Components II	10	pylon:smokestack_cap	Колпак дымовой трубы	Smokestack Cap	FLOWER_POT	-
+pylon:components_2	Компоненты II	Components II	10	pylon:steel_drill_bit	Стальное сверло	Steel Drill Bit	LIGHTNING_ROD	-
+pylon:shimmer_magic_2	Магия мерцания II	Shimmer magic II	10	pylon:covalent_binder	Ковалентное связующее	Covalent Binder	CLAY_BALL	minecraft:light_blue_dye
+pylon:shimmer_magic_2	Магия мерцания II	Shimmer magic II	10	pylon:shimmer_bronze	Мерцающая бронза	Shimmer Bronze	COPPER_INGOT	-
+pylon:shimmer_magic_2	Магия мерцания II	Shimmer magic II	10	pylon:shimmer_pedestal	Пьедестал мерцания	Shimmer Pedestal	MOSSY_STONE_BRICK_WALL	-
+pylon:shimmer_magic_2	Магия мерцания II	Shimmer magic II	10	pylon:shimmer_altar	Алтарь мерцания	Shimmer Altar	SMOOTH_STONE_SLAB	-
+pylon:shimmer_magic_2	Магия мерцания II	Shimmer magic II	10	pylon:shimmer_magnet	Мерцающий магнит	Shimmer Magnet	BREEZE_ROD	-
+pylon:igneous_magic	Магматическая магия	Igneous Magic	10	pylon:obsidian_chip	Осколок обсидиана	Obsidian Chip	POLISHED_BLACKSTONE_BUTTON	-
+pylon:igneous_magic	Магматическая магия	Igneous Magic	10	pylon:igneous_composite	Магматический композит	Igneous Composite	OBSIDIAN	-
+pylon:medicine_2	Медицина II	Medicine II	10	pylon:disinfectant	Антисептик	Disinfectant	BREWER_POTTERY_SHERD	minecraft:potion
+pylon:medicine_2	Медицина II	Medicine II	10	pylon:medkit	Аптечка	Medkit	SHULKER_SHELL	-
+pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_1	Солнечный очиститель гидрожидкости I	Solar Hydraulic Purifier I	WAXED_COPPER_BLOCK	-
+pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_2	Солнечный очиститель гидрожидкости II	Solar Hydraulic Purifier II	WAXED_COPPER_BLOCK	-
+pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_3	Солнечный очиститель гидрожидкости III	Solar Hydraulic Purifier III	WAXED_COPPER_BLOCK	-
+pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_4	Солнечный очиститель гидрожидкости IV	Solar Hydraulic Purifier IV	WAXED_COPPER_BLOCK	-
+pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_5	Солнечный очиститель гидрожидкости V	Solar Hydraulic Purifier V	WAXED_COPPER_BLOCK	-
+pylon:fluid_machines_1	Потоки жидкостей I	Fluid Machines I	10	pylon:fluid_valve	Вентиль	Fluid Valve	STRUCTURE_VOID	minecraft:white_concrete
+pylon:fluid_machines_1	Потоки жидкостей I	Fluid Machines I	10	pylon:fluid_voider_1	Утилизатор жидкостей I	Fluid Voider I	STRUCTURE_VOID	minecraft:black_terracotta
+pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_filter	Фильтр жидкостей	Fluid Filter	STRUCTURE_VOID	minecraft:white_concrete
+pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_limiter	Ограничитель потока	Fluid Limiter	STRUCTURE_VOID	minecraft:white_concrete
+pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_voider_2	Утилизатор жидкостей II	Fluid Voider II	STRUCTURE_VOID	minecraft:black_terracotta
+pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:smokestack	Дымовая труба	Smokestack	BRICKS	-
+pylon:fluid_machines_3	Потоки жидкостей III	Fluid Machines III	10	pylon:fluid_meter	Расходомер	Fluid Meter	STRUCTURE_VOID	minecraft:light_blue_stained_glass
+pylon:fluid_machines_3	Потоки жидкостей III	Fluid Machines III	10	pylon:fluid_accumulator	Накопитель жидкости	Fluid Accumulator	STRUCTURE_VOID	minecraft:white_concrete
+pylon:fluid_machines_3	Потоки жидкостей III	Fluid Machines III	10	pylon:flare_stack	Факельная труба	Flare Stack	NETHER_BRICKS	-
+pylon:experience_liquefaction	Сжижение опыта	Experience Liquefaction	10	pylon:experience_fountain	Фонтан опыта	Experience Fountain	END_STONE	-
+pylon:experience_liquefaction	Сжижение опыта	Experience Liquefaction	10	pylon:experience_fountain_spout	Сопло фонтана опыта	Experience Fountain Spout	END_ROD	-
+pylon:experience_liquefaction	Сжижение опыта	Experience Liquefaction	10	pylon:experience_drain	Сборщик опыта	Experience Drain	BLACKSTONE_SLAB	-
+pylon:experience_liquefaction	Сжижение опыта	Experience Liquefaction	10	pylon:liquid_xp_bottle_1	Бутылочка жидкого опыта I	Liquid XP Bottle I	EXPERIENCE_BOTTLE	-
+pylon:experience_liquefaction	Сжижение опыта	Experience Liquefaction	10	pylon:liquid_xp_bottle_2	Бутылочка жидкого опыта II	Liquid XP Bottle II	EXPERIENCE_BOTTLE	-
+pylon:experience_liquefaction	Сжижение опыта	Experience Liquefaction	10	pylon:liquid_xp_bottle_3	Бутылочка жидкого опыта III	Liquid XP Bottle III	EXPERIENCE_BOTTLE	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:health_talisman_simple	Простой талисман здоровья	Simple Health Talisman	AMETHYST_SHARD	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:farming_talisman_simple	Простой талисман урожая	Simple Farming Talisman	BOWL	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:bartering_talisman_simple	Простой талисман обмена	Simple Bartering Talisman	GOLD_INGOT	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:water_breathing_talisman_simple	Простой талисман подводника	Simple Water Breathing Talisman	NAUTILUS_SHELL	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:luck_talisman_simple	Простой талисман удачи	Simple Luck Talisman	RABBIT_FOOT	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:breeding_talisman_simple	Простой талисман животновода	Simple Breeding Talisman	APPLE	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:enchanting_talisman_simple	Простой талисман зачарования	Simple Enchanting Talisman	ENCHANTED_BOOK	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:hunting_talisman_simple	Простой талисман охоты	Simple Hunting Talisman	SKELETON_SKULL	-
+pylon:talismans_1	Талисманы I	Talismans I	10	pylon:experience_talisman_simple	Простой талисман опыта	Simple Experience Talisman	CLAY_BALL	minecraft:experience_bottle
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_pipe_bronze	Бронзовая труба для жидкостей	Bronze Fluid Pipe	CLAY_BALL	minecraft:orange_terracotta
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:portable_fluid_tank_bronze	Переносной бронзовый бак	Bronze Portable Fluid Tank	ORANGE_STAINED_GLASS	-
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_tank	Бак для жидкости	Fluid Tank	GRAY_TERRACOTTA	-
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_tank_casing_wood	Деревянная секция бака	Wooden Fluid Tank Casing	BROWN_STAINED_GLASS	-
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_tank_casing_copper	Медная секция бака	Copper Fluid Tank Casing	ORANGE_STAINED_GLASS	-
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_tank_casing_tin	Оловянная секция бака	Tin Fluid Tank Casing	GREEN_STAINED_GLASS	-
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_tank_casing_iron	Железная секция бака	Iron Fluid Tank Casing	LIGHT_GRAY_STAINED_GLASS	-
+pylon:fluid_handling_2	Трубы и баки II	Fluid handling II	10	pylon:fluid_tank_casing_bronze	Бронзовая секция бака	Bronze Fluid Tank Casing	ORANGE_STAINED_GLASS	-
+pylon:improved_hammers	Улучшенные молоты	Better hammers	10	pylon:iron_hammer	Железный молот	Iron Hammer	IRON_PICKAXE	-
+pylon:improved_hammers	Улучшенные молоты	Better hammers	10	pylon:diamond_hammer	Алмазный молот	Diamond Hammer	DIAMOND_PICKAXE	-
+pylon:straining	Фильтрация жидкостей	Straining	10	pylon:fluid_strainer	Сетчатый фильтр	Fluid Strainer	COPPER_GRATE	-
+pylon:silos_2	Хранилища II	Silos II	10	pylon:iron_silo	Железное хранилище	Iron Silo	LIGHT_GRAY_TERRACOTTA	-
+pylon:silos_2	Хранилища II	Silos II	10	pylon:bronze_silo	Бронзовое хранилище	Bronze Silo	ORANGE_TERRACOTTA	-
+pylon:vacuum_hoppers_2	Вакуумные воронки II	Vacuum hoppers II	15	pylon:vacuum_hopper_3	Вакуумная воронка III	Vacuum Hopper III	HOPPER	-
+pylon:vacuum_hoppers_2	Вакуумные воронки II	Vacuum hoppers II	15	pylon:vacuum_hopper_4	Вакуумная воронка IV	Vacuum Hopper IV	HOPPER	-
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:collimator	Коллиматор	Collimator	OBSIDIAN	-
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:collimator_pillar	Колонна коллиматора	Collimation Pillar	DEEPSLATE_TILE_WALL	-
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:cohesive_unit	Сгусток материи	Cohesive Unit	CLAY_BALL	minecraft:ender_pearl
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:liselette_conductor	Проводник Лизетты	Liselette Conductor	CLAY_BALL	minecraft:bamboo_button
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:liselette_cathode	Катод Лизетты	Liselette Cathode	CLAY_BALL	minecraft:crimson_button
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:liselette_anode	Анод Лизетты	Liselette Anode	CLAY_BALL	minecraft:warped_button
+pylon:shimmer_field_manipulation	Управление полем мерцания	Shimmer field manipulation	15	pylon:liselette_collector	Коллектор Лизетты	Liselette Collector	STRUCTURE_VOID	minecraft:black_concrete
+pylon:silos_3	Хранилища III	Silos III	15	pylon:steel_silo	Стальное хранилище	Steel Silo	GRAY_TERRACOTTA	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_grindstone_turner	Гидропривод жёрнова	Hydraulic Grindstone Turner	SMOOTH_STONE	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_mixing_attachment	Гидравлическая мешалка	Hydraulic Mixing Attachment	CHISELED_STONE_BRICKS	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_press_piston	Гидравлический поршень пресса	Hydraulic Press Piston	BROWN_TERRACOTTA	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_hammer_head	Боёк гидравлического молота	Hydraulic Hammer Head	STONE_BRICKS	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_pipe_bender	Гидравлический трубогиб	Hydraulic Pipe Bender	WAXED_CHISELED_COPPER	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_table_saw	Гидравлическая циркулярная пила	Hydraulic Table Saw	WAXED_CUT_COPPER	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_breaker	Гидравлический разрушитель блоков	Hydraulic Breaker	WAXED_EXPOSED_CUT_COPPER	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_farmer	Гидравлический фермер	Hydraulic Farmer	WAXED_EXPOSED_COPPER_BULB	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_refueling_station	Станция заправки гидрожидкостью	Hydraulic Refueling Station	WAXED_CUT_COPPER_SLAB	-
+pylon:hydraulic_machines	Гидравлические машины	Hydraulic Machines	20	pylon:hydraulic_experience_bottler	Гидравлический разливщик опыта	Hydraulic Experience Bottler	BREWING_STAND	-
+pylon:cargo_1	Грузовая сеть I	Cargo I	20	pylon:cargo_duct	Грузовой канал	Cargo Duct	STRUCTURE_VOID	minecraft:gray_concrete
+pylon:cargo_1	Грузовая сеть I	Cargo I	20	pylon:cargo_extractor	Извлекатель предметов	Cargo Extractor	STRUCTURE_VOID	minecraft:red_terracotta
+pylon:cargo_1	Грузовая сеть I	Cargo I	20	pylon:cargo_inserter	Загрузчик предметов	Cargo Inserter	STRUCTURE_VOID	minecraft:lime_terracotta
+pylon:cargo_1	Грузовая сеть I	Cargo I	20	pylon:cargo_valve	Грузовая заслонка	Cargo Valve	STRUCTURE_VOID	minecraft:white_concrete
+pylon:cargo_1	Грузовая сеть I	Cargo I	20	pylon:cargo_buffer	Грузовой буфер	Cargo Buffer	STRUCTURE_VOID	minecraft:barrel
+pylon:cargo_2	Грузовая сеть II	Cargo II	20	pylon:cargo_monitor	Грузовой монитор	Cargo Monitor	STRUCTURE_VOID	minecraft:pink_stained_glass
+pylon:cargo_2	Грузовая сеть II	Cargo II	20	pylon:cargo_meter	Грузовой счётчик	Cargo Meter	STRUCTURE_VOID	minecraft:light_blue_stained_glass
+pylon:cargo_2	Грузовая сеть II	Cargo II	20	pylon:cargo_splitter	Разделитель грузов	Cargo Splitter	STRUCTURE_VOID	minecraft:stripped_crimson_stem
+pylon:cargo_2	Грузовая сеть II	Cargo II	20	pylon:cargo_merger	Объединитель грузов	Cargo Merger	STRUCTURE_VOID	minecraft:stripped_warped_stem
+pylon:cargo_2	Грузовая сеть II	Cargo II	20	pylon:cargo_filter	Грузовой фильтр	Cargo Filter	STRUCTURE_VOID	minecraft:comparator
+pylon:cargo_2	Грузовая сеть II	Cargo II	20	pylon:cargo_overflow_gate	Перепускная заслонка	Cargo Overflow Gate	STRUCTURE_VOID	minecraft:crimson_stem
+pylon:cargo_3	Грузовая сеть III	Cargo III	20	pylon:cargo_gate	Грузовой шлюз	Cargo Gate	STRUCTURE_VOID	minecraft:repeater
+pylon:cargo_3	Грузовая сеть III	Cargo III	20	pylon:cargo_accumulator	Накопитель грузов	Cargo Accumulator	STRUCTURE_VOID	minecraft:redstone_lamp
+pylon:cargo_3	Грузовая сеть III	Cargo III	20	pylon:cargo_fluid_accumulator	Накопитель грузов и жидкостей	Cargo Fluid Accumulator	STRUCTURE_VOID	minecraft:note_block
+pylon:potion_magic	Магия зелий	Potion magic	20	pylon:potion_pedestal	Пьедестал для зелий	Potion Pedestal	END_STONE_BRICK_WALL	-
+pylon:potion_magic	Магия зелий	Potion magic	20	pylon:potion_altar	Алтарь зелий	Potion Altar	STONE_BRICK_SLAB	-
+pylon:potion_magic	Магия зелий	Potion magic	20	pylon:ascendant_ember	Уголёк возвышения	Ascendant Ember	BLAZE_POWDER	-
+pylon:potion_magic	Магия зелий	Potion magic	20	pylon:chronicle_resin	Смола летописца	Chronicle Resin	RESIN_CLUMP	-
+pylon:potion_magic	Магия зелий	Potion magic	20	pylon:eon_weave_crystal	Кристалл нитей времени	Eon Weave Crystal	CLAY_BALL	minecraft:end_crystal
+pylon:shimmer_magic_3	Магия мерцания III	Shimmer magic III	20	pylon:shimmer_dust_3	Мерцающая пыль III	Shimmer Dust III	CLAY_BALL	minecraft:glowstone_dust
+pylon:shimmer_magic_3	Магия мерцания III	Shimmer magic III	20	pylon:shimmer_skull	Мерцающий череп	Shimmer Skull	WITHER_SKELETON_SKULL	-
+pylon:scientific_revolution_1	Научная революция I	The Scientific Revolution I	20	pylon:research_pack_2	Исследовательский набор II	Research Pack II	LIME_BANNER	-
+pylon:portable_workstations	Переносные устройства	Portable workstations	20	pylon:portability_catalyst	Катализатор портативности	Portability Catalyst	AMETHYST_SHARD	-
+pylon:portable_workstations	Переносные устройства	Portable workstations	20	pylon:portable_crafting_table	Переносной верстак	Portable Crafting Table	CRAFTING_TABLE	-
+pylon:portable_workstations	Переносные устройства	Portable workstations	20	pylon:portable_dustbin	Переносная урна	Portable Dustbin	CAULDRON	-
+pylon:portable_workstations	Переносные устройства	Portable workstations	20	pylon:portable_ender_chest	Переносной эндер-сундук	Portable Ender Chest	ENDER_CHEST	-
+pylon:smelting_2	Плавка II	Smelting II	20	pylon:kiln	Обжиговая печь	Kiln	BLAST_FURNACE	-
+pylon:smelting_2	Плавка II	Smelting II	20	pylon:carbon	Углерод	Carbon	CHARCOAL	-
+pylon:smelting_2	Плавка II	Smelting II	20	pylon:sulfur	Сера	Sulfur	CLAY_BALL	minecraft:yellow_dye
+pylon:smelting_2	Плавка II	Smelting II	20	pylon:sulfur_block	Серный блок	Block of Sulfur	YELLOW_TERRACOTTA	-
+pylon:thermal_hydraulic_purification	Тепловая очистка	Thermal hydraulic purification	20	pylon:burner_hydraulic_purifier	Очиститель гидрожидкости с горелкой	Burner Hydraulic Purifier	BLAST_FURNACE	-
+pylon:thermal_hydraulic_purification	Тепловая очистка	Thermal hydraulic purification	20	pylon:convection_hydraulic_purifier	Конвекционный очиститель гидрожидкости	Convection Hydraulic Purifier	SMOOTH_STONE	-
+pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:fluid_pipe_obsidian	Обсидиановая труба для жидкостей	Obsidian Fluid Pipe	CLAY_BALL	minecraft:black_terracotta
+pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:portable_fluid_tank_obsidian	Переносной обсидиановый бак	Obsidian Portable Fluid Tank	BLACK_STAINED_GLASS	-
+pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:fluid_tank_casing_obsidian	Обсидиановая секция бака	Obsidian Fluid Tank Casing	BLACK_STAINED_GLASS	-
+pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:fluid_pipe_igneous_composite	Труба из магматического композита	Igneous Composite Fluid Pipe	CLAY_BALL	minecraft:black_terracotta
+pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:portable_fluid_tank_igneous_composite	Бак из магматического композита	Igneous Composite Portable Fluid Tank	BLACK_STAINED_GLASS	-
+pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:fluid_tank_casing_igneous_composite	Секция бака из магматического композита	Igneous Composite Fluid Tank Casing	BLACK_STAINED_GLASS	-
+pylon:medicine_3	Медицина III	Medicine III	25	pylon:cleansing_potion	Зелье очищения	Cleansing Potion	SPLASH_POTION	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:health_talisman_advanced	Улучшенный талисман здоровья	Advanced Health Talisman	AMETHYST_SHARD	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:farming_talisman_advanced	Улучшенный талисман урожая	Advanced Farming Talisman	BOWL	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:bartering_talisman_advanced	Улучшенный талисман обмена	Advanced Bartering Talisman	GOLD_INGOT	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:water_breathing_talisman_advanced	Улучшенный талисман подводника	Advanced Water Breathing Talisman	NAUTILUS_SHELL	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:luck_talisman_advanced	Улучшенный талисман удачи	Advanced Luck Talisman	RABBIT_FOOT	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:breeding_talisman_advanced	Улучшенный талисман животновода	Advanced Breeding Talisman	APPLE	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:enchanting_talisman_advanced	Улучшенный талисман зачарования	Advanced Enchanting Talisman	ENCHANTED_BOOK	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:hunting_talisman_advanced	Улучшенный талисман охоты	Advanced Hunting Talisman	SKELETON_SKULL	-
+pylon:talismans_2	Талисманы II	Talismans II	25	pylon:experience_talisman_advanced	Улучшенный талисман опыта	Advanced Experience Talisman	CLAY_BALL	minecraft:experience_bottle
+pylon:drilling_2	Бурение II	Drilling II	30	pylon:hydraulic_core_drill	Гидравлический колонковый бур	Hydraulic Core Drill	WAXED_COPPER_BULB	-
+pylon:drilling_2	Бурение II	Drilling II	30	pylon:intermediate_core_chunk	Керн средней глубины	Intermediate Core Chunk	FIREWORK_STAR	-
+pylon:drilling_2	Бурение II	Drilling II	30	pylon:gypsum	Гипс	Gypsum	QUARTZ	-
+pylon:drilling_2	Бурение II	Drilling II	30	pylon:gypsum_block	Гипсовый блок	Block of Gypsum	QUARTZ_BLOCK	-
+pylon:drilling_2	Бурение II	Drilling II	30	pylon:gypsum_dust	Гипсовая пыль	Gypsum Dust	CLAY_BALL	minecraft:sugar
+pylon:deforestation	Вырубка леса	Deforestation	30	pylon:lumber_axe	Топор дровосека	Lumber Axe	WOODEN_AXE	-
+pylon:runes	Руны	Runes	30	pylon:fireproof_rune	Руна огнестойкости	Fireproof Rune	FIREWORK_STAR	-
+pylon:runes	Руны	Runes	30	pylon:soulbound_rune	Руна привязки к душе	Soulbound Rune	FIREWORK_STAR	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:brick_mold	Форма для кирпичей	Brick Mold	CLAY_BALL	minecraft:oak_fence_gate
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:refractory_mix	Огнеупорная смесь	Refractory Mix	SMOOTH_RED_SANDSTONE	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:unfired_refractory_brick	Необожжённый огнеупорный кирпич	Unfired Refractory Brick	BRICK	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:refractory_brick	Огнеупорный кирпич	Refractory Brick	NETHERITE_INGOT	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:refractory_bricks	Огнеупорные кирпичи	Refractory Bricks	DEEPSLATE_TILES	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:crucible	Тигель	Crucible	CAULDRON	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:bloomery	Сыродутный горн	Bloomery	MAGMA_BLOCK	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:tongs	Кузнечные клещи	Tongs	SHEARS	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:bronze_anvil	Бронзовая наковальня	Bronze Anvil	ANVIL	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:sponge_iron	Губчатое железо	Sponge Iron	RAW_IRON	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:iron_bloom	Железная крица	Iron Bloom	RAW_IRON	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:wrought_iron	Кованое железо	Wrought Iron	NETHERITE_SCRAP	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:steel_dust	Стальная пыль	Steel Dust	CLAY_BALL	minecraft:gunpowder
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:steel_ingot	Стальной слиток	Steel Ingot	NETHERITE_INGOT	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:steel_nugget	Кусочек стали	Steel Nugget	NETHERITE_SCRAP	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:steel_block	Стальной блок	Block of Steel	NETHERITE_BLOCK	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:steel_sheet	Стальной лист	Steel Sheet	PAPER	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:casting_unit	Литейная машина	Casting Unit	BRICKS	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:mold_nugget	Форма для кусочка металла	Nugget Mold	IRON_NUGGET	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:mold_ingot	Форма для слитка	Ingot Mold	IRON_INGOT	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:mold_block	Форма для блока	Block Mold	IRON_BLOCK	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:mold_sheet	Форма для листа	Sheet Mold	PAPER	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:mold_pipe	Форма для трубы	Pipe Mold	BROWN_CONCRETE	-
+pylon:smelting_3	Плавка III	Smelting III	35	pylon:forming_table	Формовочный стол	Forming Table	CRAFTING_TABLE	-
+pylon:liselette_hydraulic_purification	Очистка по методу Лизетты	Liselette hydraulic purification	40	pylon:liselette_hydraulic_purifier	Очиститель гидрожидкости Лизетты	Liselette Hydraulic Purifier	OCHRE_FROGLIGHT	-
+pylon:wither_reactivation	Пробуждение черепа визера	Wither reactivation	40	pylon:reactivated_wither_skull	Оживлённый череп визера	Reactivated Wither Skull	WITHER_SKELETON_SKULL	-
+pylon:wither_reactivation	Пробуждение черепа визера	Wither reactivation	40	pylon:hyper_activated_wither_skull	Усиленный череп визера	Hyper Activated Wither Skull	WITHER_SKELETON_SKULL	-
+pylon:diesel_production	Производство дизтоплива	Diesel production	40	pylon:fermenter	Ферментер	Fermenter	PINK_TERRACOTTA	-
+pylon:diesel_production	Производство дизтоплива	Diesel production	40	pylon:biorefinery	Завод биодизеля	Biorefinery	PURPLE_TERRACOTTA	-
+pylon:french_revolution	Французская революция	The French Revolution	40	pylon:beheading_sword	Меч палача	Beheading Sword	DIAMOND_SWORD	-
+pylon:tea_brewing	Заваривание чая	Tea brewing	50	pylon:small_boiler	Малый паровой котёл	Small Boiler	BRICKS	-
+pylon:tea_brewing	Заваривание чая	Tea brewing	50	pylon:small_fluid_boiler	Малый котёл на жидком топливе	Small Fluid Boiler	BRICKS	-
+pylon:scientific_revolution_2	Научная революция II	The Scientific Revolution II	50	pylon:research_pack_3	Исследовательский набор III	Research Pack III	GRAY_BANNER	-
+pylon:smelting_4	Плавка IV	Smelting IV	50	pylon:smeltery_controller	Контроллер плавильни	Smeltery Controller	BLAST_FURNACE	-
+pylon:smelting_4	Плавка IV	Smelting IV	50	pylon:smeltery_burner	Горелка плавильни	Smeltery Burner	FURNACE	-
+pylon:smelting_4	Плавка IV	Smelting IV	50	pylon:diesel_smeltery_heater	Дизельный нагреватель плавильни	Diesel Smeltery Heater	FURNACE	-
+pylon:smelting_4	Плавка IV	Smelting IV	50	pylon:smeltery_hopper	Воронка плавильни	Smeltery Hopper	HOPPER	-
+pylon:smelting_4	Плавка IV	Smelting IV	50	pylon:smeltery_input_hatch	Входной порт плавильни	Smeltery Input Hatch	LIGHT_BLUE_TERRACOTTA	-
+pylon:smelting_4	Плавка IV	Smelting IV	50	pylon:smeltery_output_hatch	Выходной порт плавильни	Smeltery Output Hatch	ORANGE_TERRACOTTA	-
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_grindstone	Дизельный жёрнов	Diesel Grindstone	IRON_BLOCK	minecraft:smooth_stone_slab
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_mixing_attachment	Дизельная мешалка	Diesel Mixing Attachment	IRON_BLOCK	minecraft:light_gray_concrete
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_press	Дизельный пресс	Diesel Press	IRON_BLOCK	minecraft:composter
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_hammer_head	Боёк дизельного молота	Diesel Hammer Head	IRON_BLOCK	minecraft:gray_concrete
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_pipe_bender	Дизельный трубогиб	Diesel Pipe Bender	IRON_BLOCK	-
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_table_saw	Дизельная циркулярная пила	Diesel Table Saw	IRON_BLOCK	minecraft:iron_bars
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_quarry	Дизельный карьер	Diesel Quarry	IRON_BLOCK	minecraft:yellow_terracotta
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_breaker	Дизельный разрушитель блоков	Diesel Breaker	DROPPER	-
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_furnace	Дизельная печь	Diesel Furnace	FURNACE	-
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_brick_molder	Дизельный формовщик кирпичей	Diesel Brick Molder	IRON_BLOCK	minecraft:oak_planks
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_refueling_station	Станция заправки дизтопливом	Diesel Refueling Station	QUARTZ_SLAB	-
+pylon:diesel_machines	Дизельные машины	Diesel machines	60	pylon:diesel_experience_bottler	Дизельный разливщик опыта	Diesel Experience Bottler	BREWING_STAND	-
+pylon:steel_armor	Стальная броня	Steel armor	60	pylon:steel_helmet	Стальной шлем	Steel Helmet	DIAMOND_HELMET	minecraft:netherite_helmet
+pylon:steel_armor	Стальная броня	Steel armor	60	pylon:steel_chestplate	Стальной нагрудник	Steel Chestplate	DIAMOND_CHESTPLATE	minecraft:netherite_chestplate
+pylon:steel_armor	Стальная броня	Steel armor	60	pylon:steel_leggings	Стальные поножи	Steel Leggings	DIAMOND_LEGGINGS	minecraft:netherite_leggings
+pylon:steel_armor	Стальная броня	Steel armor	60	pylon:steel_boots	Стальные ботинки	Steel Boots	DIAMOND_BOOTS	minecraft:netherite_boots
+pylon:steel_tools	Стальные инструменты	Steel tools	60	pylon:steel_sword	Стальной меч	Steel Sword	DIAMOND_SWORD	minecraft:netherite_sword
+pylon:steel_tools	Стальные инструменты	Steel tools	60	pylon:steel_axe	Стальной топор	Steel Axe	DIAMOND_AXE	minecraft:netherite_axe
+pylon:steel_tools	Стальные инструменты	Steel tools	60	pylon:steel_pickaxe	Стальная кирка	Steel Pickaxe	DIAMOND_PICKAXE	minecraft:netherite_pickaxe
+pylon:steel_tools	Стальные инструменты	Steel tools	60	pylon:steel_shovel	Стальная лопата	Steel Shovel	DIAMOND_SHOVEL	minecraft:netherite_shovel
+pylon:steel_tools	Стальные инструменты	Steel tools	60	pylon:steel_hoe	Стальная мотыга	Steel Hoe	DIAMOND_HOE	minecraft:netherite_hoe
+pylon:steel_tools	Стальные инструменты	Steel tools	60	pylon:steel_hammer	Стальной молот	Steel Hammer	DIAMOND_PICKAXE	minecraft:netherite_pickaxe
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:health_talisman_ultimate	Высший талисман здоровья	Ultimate Health Talisman	AMETHYST_SHARD	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:farming_talisman_ultimate	Высший талисман урожая	Ultimate Farming Talisman	BOWL	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:bartering_talisman_ultimate	Высший талисман обмена	Ultimate Bartering Talisman	GOLD_INGOT	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:water_breathing_talisman_ultimate	Высший талисман подводника	Ultimate Water Breathing Talisman	NAUTILUS_SHELL	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:luck_talisman_ultimate	Высший талисман удачи	Ultimate Luck Talisman	RABBIT_FOOT	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:breeding_talisman_ultimate	Высший талисман животновода	Ultimate Breeding Talisman	APPLE	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:enchanting_talisman_ultimate	Высший талисман зачарования	Ultimate Enchanting Talisman	ENCHANTED_BOOK	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:hunting_talisman_ultimate	Высший талисман охоты	Ultimate Hunting Talisman	SKELETON_SKULL	-
+pylon:talismans_3	Талисманы III	Talismans III	60	pylon:experience_talisman_ultimate	Высший талисман опыта	Ultimate Experience Talisman	CLAY_BALL	minecraft:experience_bottle
+pylon:fluid_handling_4	Трубы и баки IV	Fluid handling IV	60	pylon:fluid_pipe_steel	Стальная труба для жидкостей	Steel Fluid Pipe	CLAY_BALL	minecraft:gray_concrete
+pylon:fluid_handling_4	Трубы и баки IV	Fluid handling IV	60	pylon:portable_fluid_tank_steel	Переносной стальной бак	Steel Portable Fluid Tank	GRAY_STAINED_GLASS	-
+pylon:fluid_handling_4	Трубы и баки IV	Fluid handling IV	60	pylon:fluid_tank_casing_steel	Стальная секция бака	Steel Fluid Tank Casing	GRAY_STAINED_GLASS	-
+pylon:drilling_3	Бурение III	Drilling III	70	pylon:diesel_core_drill	Дизельный колонковый бур	Diesel Core Drill	IRON_BLOCK	-
+pylon:drilling_3	Бурение III	Drilling III	70	pylon:deep_core_chunk	Глубинный керн	Deep Core Chunk	FIREWORK_STAR	-
+pylon:oil_drilling	Бурение нефтяных скважин	Oil drilling	80	pylon:oil_sample_drill	Нефтеразведочный бур	Oil Sample Drill	CHISELED_DEEPSLATE	minecraft:copper_bulb
+pylon:oil_drilling	Бурение нефтяных скважин	Oil drilling	80	pylon:hydraulic_fracturing_drill	Бур для гидроразрыва	Hydraulic Fracturing Drill	NETHERITE_BLOCK	-
+pylon:oil_drilling	Бурение нефтяных скважин	Oil drilling	80	pylon:hydraulic_fracture_seal	Заглушка для гидроразрыва	Hydraulic Fracture Seal	TNT	-
+pylon:oil_drilling	Бурение нефтяных скважин	Oil drilling	80	pylon:hydraulic_pumpjack	Гидравлическая нефтяная качалка	Hydraulic Pumpjack	POLISHED_TUFF	-
+pylon:advanced_tea_brewing	Искусство заваривания чая	Advanced tea brewing	90	pylon:large_boiler	Большой паровой котёл	Large Boiler	BRICK_STAIRS	-
+pylon:advanced_tea_brewing	Искусство заваривания чая	Advanced tea brewing	90	pylon:large_fluid_boiler	Большой котёл на жидком топливе	Large Fluid Boiler	BRICK_STAIRS	-
