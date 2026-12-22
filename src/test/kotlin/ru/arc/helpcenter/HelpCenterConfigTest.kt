@@ -27,7 +27,16 @@ class HelpCenterConfigTest : StringSpec({
                     "<color:#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены.<newline>Мебель, огород и рыбалка."
                 val description = if (custom) "Описание сервера" else
                     "Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород и рыбалка."
-                Files.writeString(file, "text:\n  highlights-tooltip: '$tooltip'\nintents:\n  highlights:\n    description: '$description'\n")
+                val pylon = if (custom) "Наши исследования" else "Как сделать лупу, заработать очки и открыть предметы на Survival."
+                Files.writeString(file, """
+                    text:
+                      highlights-tooltip: '$tooltip'
+                    intents:
+                      highlights:
+                        description: '$description'
+                      pylon:
+                        description: '$pylon'
+                """.trimIndent())
                 repeat(2) {
                     ConfigManager.clear()
                     val settings = HelpCenterConfig.load(root).snapshot()
@@ -36,9 +45,11 @@ class HelpCenterConfigTest : StringSpec({
                     if (custom) {
                         settings.text("highlights-tooltip") shouldBe tooltip
                         settings.intent("highlights").description shouldBe description
+                        settings.intent("pylon").description shouldBe pylon
                     } else {
                         settings.text("highlights-tooltip").contains("Pylon") shouldBe true
                         settings.intent("highlights").description.contains("Pylon") shouldBe true
+                        settings.intent("pylon").description shouldBe HelpCenterConfig.INTENTS.getValue("pylon").description
                     }
                 }
             }

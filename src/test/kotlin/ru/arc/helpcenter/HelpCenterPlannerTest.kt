@@ -101,6 +101,8 @@ class HelpCenterPlannerTest : StringSpec({
         HelpCenterPlanner.search(intents, "добавь друга в землю", 5).first().id shouldBe "land-invite"
         HelpCenterPlanner.search(intents, "переставить колокол", 5).first().id shouldBe "land-main-block"
         HelpCenterPlanner.search(intents, "сделать хом", 5).first().id shouldBe "home-create"
+        HelpCenterPlanner.search(intents, "как сделать лупу", 5).first().id shouldBe "pylon"
+        HelpCenterPlanner.search(intents, "pylon", 5).first().id shouldBe "pylon"
         HelpCenterPlanner.search(intents, "где мои деньги", 5).first().id shouldBe "my"
         HelpCenterPlanner.search(intents, "хочу написать другу", 5).first().id shouldBe "player-find"
         HelpCenterPlanner.search(intents, "я застрял", 5).first().id shouldBe "recovery"

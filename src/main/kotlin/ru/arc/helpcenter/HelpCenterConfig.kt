@@ -189,6 +189,9 @@ class HelpCenterConfig(private val config: Config) {
             replaceDefault("text.highlights-tooltip", DEFAULT_TEXT.getValue("highlights-tooltip"),
                 "<color:#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены.<newline>Мебель, огород и рыбалка.",
             )
+            replaceDefault("intents.pylon.description", INTENTS.getValue("pylon").description,
+                "Как сделать лупу, заработать очки и открыть предметы на Survival.",
+            )
             replaceDefault("intents.highlights.description", INTENTS.getValue("highlights").description,
                 "Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород и рыбалка.",
             )
@@ -1467,7 +1470,7 @@ class HelpCenterConfig(private val config: Config) {
         internal val INTENTS = linkedMapOf(
             "context" to HelpCenterIntentText("Что рядом со мной", "Мир, координаты и текущий приват.", "рядом местоположение координаты текущий мир"),
             "requests" to HelpCenterIntentText("Входящие запросы", "Ответы на запросы и проверка наград.", "входящие запросы принять отклонить награды приглашения"),
-            "pylon" to HelpCenterIntentText("Исследования Pylon", "Как сделать лупу, заработать очки и открыть предметы на Survival.", "пилон пейлон pylon rebar лупа loupe исследования технологии очки исследования исследовать предмет"),
+            "pylon" to HelpCenterIntentText("Исследования Pylon", "Как собрать лупу, получить очки и открыть предметы на Survival.", "пилон пейлон pylon rebar лупа loupe исследования технологии очки исследования исследовать предмет"),
             "highlights" to HelpCenterIntentText("Особенности сервера", "Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород, рыбалка и Pylon.", "особенности сервера фишки сервера уникальные механики"),
             "held-item" to HelpCenterIntentText("Предмет в руке", "Рецепт, каталог и торговля.", "предмет в руке рецепт что это назначение"),
             "goals" to HelpCenterIntentText("Чем заняться", "Подбор занятий по вашей цели.", "чем заняться скучно заработать строить исследовать играть вместе"),
