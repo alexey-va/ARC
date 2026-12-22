@@ -9,10 +9,20 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryAction
+import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.persistence.PersistentDataType
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Test
+import ru.arc.gui.ArcMenuConfiguration
+import ru.arc.gui.ArcMenus
+import java.nio.file.Files
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -220,6 +230,148 @@ class HelpCenterPylonControllerTest {
         results().single() shouldContain "Измерения"
     }
 
+    @Test
+    fun `chest offers are previews, explicit learning is guarded against repeat and stale clicks`() = chest { paper ->
+        val marker = NamespacedKey.fromString("pylon:sample")!!
+        icon = ItemStack.of(Material.WHEAT).apply {
+            editMeta { it.persistentDataContainer.set(marker, PersistentDataType.STRING, "functional") }
+        }
+        open()
+        handoff("chest")
+        player.openInventory.topInventory.size shouldBe 54
+        name(10) shouldBe "Выпечка"
+        name(11) shouldBe "Измерения"
+        slot(10).type shouldBe Material.WHEAT
+        slot(10).itemMeta.persistentDataContainer.has(marker) shouldBe false
+        name(48) shouldBe "Это первая страница"
+        name(50) shouldBe "Это последняя страница"
+        paper.press(10, ClickType.SHIFT_LEFT)
+        name(10) shouldBe "Выпечка"
+        paper.press(10)
+        name(10) shouldBe "Мука"
+        name(7) shouldBe "Изучить за 2 очка"
+        paper.press(7, ClickType.RIGHT)
+        payments shouldBe emptyList()
+        snapshot = PylonSnapshot(7, listOf(baking.copy(cost = 3)))
+        paper.press(7)
+        payments shouldBe emptyList()
+        name(7) shouldBe "Изучить за 3 очка"
+        paper.press(7, tick = false)
+        paper.press(7)
+        payments shouldBe listOf(baking.id to 3L)
+        name(7) shouldBe "Уже изучено"
+        name(1) shouldBe "В запасе · 4 очка"
+        paper.press(7)
+        payments.size shouldBe 1
+        paper.press(45)
+        paper.press(45)
+        screen.id shouldBe "help.pylon"
+        results() shouldBe listOf("✔ Выпечка ›")
+        screen.exitButton shouldBe null
+        click("search", "Выпечка")
+        handoff("origin")
+        returns shouldBe 1
+        player.inventory.contents.filterNotNull() shouldBe emptyList()
+    }
+
+    @Test
+    fun `chest search and native item cards preserve the match and filter in both languages`() = chest { paper ->
+        open()
+        handoff("chest", "Dough")
+        name(10) shouldBe "Тесто"
+        paper.press(7)
+        name(7) shouldContain "Доступные"
+        paper.press(4)
+        screen.id shouldBe "help.pylon.search"
+        screen.inputs.single().initial shouldBe "Dough"
+        handoff("search", "  вяленое  ")
+        name(10) shouldBe "Вяленое мясо монстра"
+        paper.press(10)
+        name(4) shouldBe "Выпечка"
+        name(12) shouldBe "Вяленое мясо монстра"
+        paper.press(12)
+        screen.id shouldBe "help.pylon.item"
+        body() shouldContain "сделать кожу"
+        ids() shouldBe listOf("chest")
+        handoff("chest")
+        paper.press(1)
+        screen.id shouldBe "help.pylon.guide"
+        handoff("chest")
+        name(4) shouldBe "Выпечка"
+        paper.press(45)
+        paper.press(45)
+        screen.inputs.single().initial shouldBe "вяленое"
+        label("available") shouldContain "✔"
+        handoff("chest")
+        paper.press(4, ClickType.RIGHT)
+        name(10) shouldBe "Выпечка"
+        paper.press(7)
+        name(10) shouldBe "Пока ничего не изучено"
+        paper.press(7)
+        paper.press(11)
+        name(7) shouldBe "Нужно ещё 1 очко"
+        paper.press(7)
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `page anchor survives the two page sizes and closing before the scheduled click cancels it`() = chest { paper ->
+        snapshot = PylonSnapshot(3, (1..33).map { baking.copy(id = "pylon:test_$it", name = "Технология $it") })
+        open()
+        click("next")
+        handoff("chest")
+        name(49) shouldBe "Страница 1 из 2"
+        paper.press(45)
+        results().first() shouldContain "Технология 9 "
+        handoff("chest")
+        paper.press(50)
+        name(10) shouldBe "Технология 29"
+        paper.press(10)
+        paper.press(45)
+        name(49) shouldBe "Страница 2 из 2"
+        paper.press(48)
+        paper.press(10)
+        paper.press(7, tick = false)
+        player.closeInventory()
+        paper.performTicks(1)
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `prices and remaining points agree with the number in Russian`() {
+        listOf(1L, 2L, 5L, 11L, 21L, 22L).map(::pylonPoints) shouldBe
+            listOf("1 очко", "2 очка", "5 очков", "11 очков", "21 очко", "22 очка")
+    }
+
+    @Test
+    fun `a discarded controller cannot reopen a chest from a retained native action`() = chest { paper ->
+        open()
+        handoff("chest")
+        paper.press(4)
+        screen.id shouldBe "help.pylon.search"
+        val previous = player.openInventory
+        val previews = iconRequests.size
+        navigation.close()
+        handoff("search", "Flour")
+        (player.openInventory === previous) shouldBe true
+        iconRequests.size shouldBe previews
+        payments shouldBe emptyList()
+    }
+
+    private fun chest(test: Fixture.(MockBukkitTestRuntime) -> Unit) {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("PylonChest")
+            val root = Files.createTempDirectory("pylon-chest")
+            ArcMenus.initialize(plugin, root, ArcMenuConfiguration.prepare(root))
+            try {
+                val fixture = Fixture(plugin, paper.addPlayer("Researcher"))
+                fixture.navigation.use { fixture.test(paper) }
+            } finally {
+                ArcMenus.close()
+            }
+        }
+    }
+
     private fun dialog(test: Fixture.() -> Unit) {
         MockBukkitTestRuntime.open().use { paper ->
             val fixture = Fixture(paper.createSimplePlugin("PylonHelp"), paper.addPlayer("Researcher"))
@@ -273,6 +425,19 @@ class HelpCenterPylonControllerTest {
         fun plain(value: Component) = PlainTextComponentSerializer.plainText().serialize(value)
         fun button(id: String) = (screen.buttons + listOfNotNull(screen.exitButton)).single { it.id.value == id }
         fun label(id: String) = plain(button(id).label)
+        fun slot(index: Int) = requireNotNull(player.openInventory.topInventory.getItem(index)) { "Empty slot $index" }
+        fun name(index: Int) = plain(requireNotNull(slot(index).itemMeta.displayName()))
+        fun MockBukkitTestRuntime.press(index: Int, click: ClickType = ClickType.LEFT, tick: Boolean = true) {
+            val event = InventoryClickEvent(player.openInventory, InventoryType.SlotType.CONTAINER, index,
+                click, InventoryAction.PICKUP_ALL)
+            callEvent(event)
+            event.isCancelled shouldBe true
+            if (tick) performTicks(1)
+        }
+        fun handoff(id: String, value: String = screen.inputs.singleOrNull()?.initial.orEmpty()) {
+            input = value
+            button(id).also { it.closeDialogBeforeAction shouldBe true }.onClick.handle(context)
+        }
         fun click(id: String, value: String = screen.inputs.singleOrNull()?.initial.orEmpty()) {
             input = value
             button(id).also { it.closeDialogBeforeAction shouldBe false }.onClick.handle(context)

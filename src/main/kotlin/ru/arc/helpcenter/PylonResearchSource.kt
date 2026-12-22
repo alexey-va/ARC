@@ -26,6 +26,7 @@ internal interface PylonResearchSource {
     fun snapshot(player: Player): PylonSnapshot?
     fun learn(player: Player, id: String, expectedCost: Long): PylonLearnResult
     fun icon(player: Player, itemId: String): ItemStack?
+    fun preview(player: Player, itemId: String): ItemStack? = icon(player, itemId)
 }
 
 /** Spawn has the getting-started page, but no dependency on either plugin's classes. */
@@ -43,6 +44,8 @@ internal class PylonAccess : PylonResearchSource {
         access(player) { it.learn(player, id, expectedCost) } ?: PylonLearnResult.UNAVAILABLE
 
     override fun icon(player: Player, itemId: String) = access(player) { it.icon(player, itemId) }
+
+    override fun preview(player: Player, itemId: String) = access(player) { it.preview(player, itemId) }
 
     private inline fun <T> access(player: Player, request: (PylonResearchSource) -> T): T? {
         if (failed || !Bukkit.isPrimaryThread()) return null

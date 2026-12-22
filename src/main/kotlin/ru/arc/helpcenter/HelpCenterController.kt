@@ -39,7 +39,15 @@ internal class HelpCenterController(
             MiniMessage.miniMessage().deserialize(settings.text("menu-close-label")),
             width = 200, closeDialogBeforeAction = true, onClick = { navigation.visit(player) },
         )
-        ArcMenus.openDialog(player, screen, close, reopen = navigation.returnTarget(player),
+        // A Pylon chest closes the native history. When restoring its parent as a root,
+        // keep the parent's declared Back action visible instead of labelling Close as Back.
+        val back = screen.exitButton
+        val restored = if (back != null && !ArcMenus.hasCurrentDialog(player) &&
+            (screen.id == "help.highlights" || screen.id == "help.search" && screen.buttons.any { it.id.value == "result_pylon" })
+        ) {
+            screen.copy(buttons = screen.buttons + back.copy(width = screen.buttons.first().width), exitButton = null)
+        } else screen
+        ArcMenus.openDialog(player, restored, close, reopen = navigation.returnTarget(player),
             onDismiss = { navigation.visit(player) },
             preferBackFooter = screen.id == "help.now" || screen.id == "help.now.failure")
     },

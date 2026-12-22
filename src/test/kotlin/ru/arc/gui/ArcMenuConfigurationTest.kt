@@ -84,6 +84,7 @@ class ArcMenuConfigurationTest : StringSpec({
         legacy.exists("menus.templates.elite-loot-previous") shouldBe true
         legacy.exists("menus.layouts.mount-list") shouldBe true
         legacy.exists("menus.layouts.grave-contents") shouldBe false
+        legacy.exists("menus.layouts.pylon-catalog") shouldBe false
         legacy.exists("menus.layouts.baltop.elements.sort") shouldBe true
         legacy.exists("menus.templates.baltop-sort") shouldBe true
 
@@ -100,6 +101,15 @@ class ArcMenuConfigurationTest : StringSpec({
         loaded.templates.containsKey("elite-loot-previous") shouldBe false
         loaded.templates.containsKey("em-shop-item") shouldBe false
         loaded.templates.keys.containsAll(setOf("board-contract-empty", "operator-custom")) shouldBe true
+        for (menu in listOf(ArcMenuSchema.PYLON_CATALOG, ArcMenuSchema.PYLON_RESEARCH)) {
+            val layout = loaded.catalog.require(menu)
+            layout.rows shouldBe 6
+            layout.region(ArcMenuSchema.PYLON_ITEMS).map { it.index } shouldContainExactly
+                (1..4).flatMap { row -> (1..7).map { column -> 9 * row + column } }
+            layout.slot("back").index shouldBe 45
+        }
+        loaded.templates.getValue("pylon-help").customModelData shouldBe null
+        loaded.templates.keys.containsAll(setOf("pylon-next-off", "pylon-locked", "pylon-done")) shouldBe true
         loaded.catalog.require(ArcMenuSchema.BALTOP).elements.keys.map { it.value }.toSet() shouldBe
             setOf("back", "previous", "next")
         loaded.templates.containsKey("baltop-sort") shouldBe false

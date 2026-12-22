@@ -49,10 +49,14 @@ internal class RebarResearchSource(private val descriptions: Properties) : Pylon
         return PylonSnapshot(player.researchPoints, entries.sortedWith(compareBy({ it.cost ?: Long.MAX_VALUE }, { it.name })))
     }
 
-    override fun icon(player: Player, itemId: String): ItemStack? {
+    override fun preview(player: Player, itemId: String): ItemStack? {
         val key = NamespacedKey.fromString(itemId)?.takeIf(::visibleItem) ?: return null
+        return RebarRegistry.ITEMS[key]?.createNewItemStack(1)
+    }
+
+    override fun icon(player: Player, itemId: String): ItemStack? {
         // A SHOW_ITEM hover bypasses Rebar's outgoing inventory-packet translator.
-        return RebarRegistry.ITEMS[key]?.createNewItemStack(1)?.apply {
+        return preview(player, itemId)?.apply {
             translate(player, RebarItem.fromStack(this)?.getPlaceholders().orEmpty())
         }
     }

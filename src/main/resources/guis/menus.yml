@@ -133,6 +133,32 @@ menus:
         next: { slot: 50, template: catalog-next }
       regions:
         catalog-items: { slots: ['0-44'] }
+    pylon-catalog:
+      schema-version: 1
+      rows: 6
+      elements:
+        help: { slot: 1, template: pylon-help }
+        search: { slot: 4, template: pylon-search }
+        filter: { slot: 7, template: pylon-filter }
+        back: { slot: 45, template: pylon-dialog }
+        previous: { slot: 48, template: pylon-previous }
+        page: { slot: 49, template: pylon-page, kind: decoration }
+        next: { slot: 50, template: pylon-next }
+      regions:
+        pylon-items: { slots: ['10-16', '19-25', '28-34', '37-43'] }
+    pylon-research:
+      schema-version: 1
+      rows: 6
+      elements:
+        help: { slot: 1, template: pylon-help }
+        focus: { slot: 4, template: pylon-focus, kind: decoration }
+        learn: { slot: 7, template: pylon-learn }
+        back: { slot: 45, template: pylon-back }
+        previous: { slot: 48, template: pylon-previous }
+        page: { slot: 49, template: pylon-page, kind: decoration }
+        next: { slot: 50, template: pylon-next }
+      regions:
+        pylon-items: { slots: ['10-16', '19-25', '28-34', '37-43'] }
     grave-contents:
       schema-version: 1
       rows: 6
@@ -570,6 +596,95 @@ menus:
         - ''
         - '<dark_gray>ID: <white><id>'
         - '<aqua><action>'
+    pylon-help:
+      material: BOOK
+      name: '<italic:false><#f4d87a>В запасе · <balance>'
+      lore:
+        - '<italic:false><gray>Изучено технологий · <white><progress>'
+        - ''
+        - '<italic:false><#92bed8>ЛКМ <gray>· Как получить очки'
+    pylon-search:
+      material: PAPER
+      name: '<italic:false><#85dfc4>Поиск'
+      lore:
+        - '<italic:false><gray><query>'
+        - '<italic:false><gray>Ищите по русскому или'
+        - '<italic:false><gray>английскому названию.'
+        - ''
+        - '<italic:false><#92bed8>ЛКМ <gray>· Ввести название'
+        - '<italic:false><#92bed8>ПКМ <gray>· Сбросить поиск'
+    pylon-filter:
+      material: HOPPER
+      name: '<italic:false><#85dfc4>Показать · <selection>'
+      lore:
+        - '<italic:false><gray>Доступные — новые технологии,'
+        - '<italic:false><gray>на которые хватает очков.'
+        - ''
+        - '<italic:false><#92bed8>ЛКМ <gray>· <following>'
+    pylon-dialog:
+      material: BOOK
+      name: '<italic:false><#85dfc4>Открыть в диалоге'
+      lore:
+        - '<italic:false><gray>Поиск и фильтр сохранятся.'
+        - ''
+        - '<italic:false><#92bed8>ЛКМ <gray>· Перейти к списку'
+    pylon-previous:
+      material: ARROW
+      name: '<italic:false><#85dfc4>Предыдущая страница'
+    pylon-next:
+      material: ARROW
+      name: '<italic:false><#85dfc4>Следующая страница'
+    pylon-previous-off:
+      material: ARROW
+      name: '<italic:false><#a0a9ae>Это первая страница'
+    pylon-next-off:
+      material: ARROW
+      name: '<italic:false><#a0a9ae>Это последняя страница'
+    pylon-page:
+      material: BOOK
+      name: '<italic:false><#f4d87a>Страница <page> из <pages>'
+      lore:
+        - '<italic:false><gray><summary>'
+    pylon-learn:
+      material: GOLD_NUGGET
+      name: '<italic:false><#9bd48d>Изучить за <price>'
+      lore:
+        - '<italic:false><gray>Откроется вся технология'
+        - '<italic:false><gray>«<technology>».'
+        - '<italic:false><gray>У вас <#f4d87a><balance>'
+        - ''
+        - '<italic:false><#92bed8>ЛКМ <gray>· Изучить за <price>'
+    pylon-locked:
+      material: RED_STAINED_GLASS_PANE
+      name: '<italic:false><#ff9885><reason>'
+      lore:
+        - '<italic:false><gray><condition>'
+        - '<italic:false><gray>У вас <#f4d87a><balance>'
+    pylon-done:
+      material: GREEN_STAINED_GLASS_PANE
+      name: '<italic:false><#9bd48d>Уже изучено'
+      lore:
+        - '<italic:false><gray>Открыта вся технология'
+        - '<italic:false><gray>«<technology>».'
+    pylon-back:
+      material: BLUE_STAINED_GLASS_PANE
+      name: '<italic:false><#85dfc4>К исследованиям'
+      lore:
+        - '<italic:false><#92bed8>ЛКМ <gray>· Вернуться к списку'
+    pylon-focus:
+      material: KNOWLEDGE_BOOK
+      name: '<italic:false><#f4d87a><technology>'
+      lore:
+        - '<italic:false><gray><original>'
+        - '<italic:false><gray><summary>'
+        - ''
+        - '<italic:false><gray>Наведите на предмет внизу,'
+        - '<italic:false><gray>чтобы узнать о нём больше.'
+    pylon-empty:
+      material: MAP
+      name: '<italic:false><#f4d87a><reason>'
+      lore:
+        - '<italic:false><gray><suggestion>'
     recipe-home:
       material: SPRUCE_DOOR
       name: '<italic:false><#f4cb83>Для дома'

@@ -29,6 +29,9 @@ object ArcMenuSchema {
     val FURNITURE_RECIPE = MenuId.of("furniture-recipe")
     val RECIPE_GRID = MenuRegionId.of("recipe-grid")
     val RECIPE_LOOMS = MenuRegionId.of("recipe-looms")
+    val PYLON_CATALOG = MenuId.of("pylon-catalog")
+    val PYLON_RESEARCH = MenuId.of("pylon-research")
+    val PYLON_ITEMS = MenuRegionId.of("pylon-items")
     val GRAVE_CONTENTS = MenuId.of("grave-contents")
     val INVENTORY_SNAPSHOT = MenuId.of("inventory-snapshot")
     val SCHEDULED_EDIT = MenuId.of("scheduled-edit")
@@ -103,6 +106,14 @@ object ArcMenuSchema {
             requiredElements = elements("station", "result", "back"),
             optionalElements = elements("arrow"),
             requiredRegions = setOf(RECIPE_GRID, RECIPE_LOOMS),
+        ),
+        PYLON_CATALOG to MenuContract(
+            requiredElements = elements("help", "search", "filter", "back", "previous", "page", "next"),
+            requiredRegions = setOf(PYLON_ITEMS),
+        ),
+        PYLON_RESEARCH to MenuContract(
+            requiredElements = elements("help", "focus", "learn", "back", "previous", "page", "next"),
+            requiredRegions = setOf(PYLON_ITEMS),
         ),
         GRAVE_CONTENTS to MenuContract(
             requiredElements = elements("summary", "claim", "previous", "next"),
@@ -235,6 +246,21 @@ object ArcMenuSchema {
             repeats = mapOf("original" to setOf("line")),
         ),
         "catalog-back" to PaperMenuTextContract(),
+        "pylon-help" to PaperMenuTextContract(values = setOf("balance", "progress")),
+        "pylon-search" to PaperMenuTextContract(values = setOf("query")),
+        "pylon-filter" to PaperMenuTextContract(values = setOf("following", "selection")),
+        "pylon-dialog" to PaperMenuTextContract(),
+        "pylon-previous" to PaperMenuTextContract(),
+        "pylon-next" to PaperMenuTextContract(),
+        "pylon-previous-off" to PaperMenuTextContract(),
+        "pylon-next-off" to PaperMenuTextContract(),
+        "pylon-page" to PaperMenuTextContract(values = setOf("page", "pages", "summary")),
+        "pylon-learn" to PaperMenuTextContract(values = setOf("balance", "price", "technology")),
+        "pylon-locked" to PaperMenuTextContract(values = setOf("balance", "condition", "reason")),
+        "pylon-done" to PaperMenuTextContract(values = setOf("technology")),
+        "pylon-back" to PaperMenuTextContract(),
+        "pylon-focus" to PaperMenuTextContract(values = setOf("original", "summary", "technology")),
+        "pylon-empty" to PaperMenuTextContract(values = setOf("reason", "suggestion")),
         "recipe-home" to PaperMenuTextContract(values = setOf("count")),
         "recipe-garden" to PaperMenuTextContract(values = setOf("count")),
         "recipe-fabric" to PaperMenuTextContract(values = setOf("count")),
@@ -347,6 +373,7 @@ object ArcMenuConfiguration {
 
     /** Templates that host feature code renders directly rather than through a layout reference. */
     private val requiredTemplates = setOf(
+        "pylon-done", "pylon-locked", "pylon-previous-off", "pylon-next-off", "pylon-empty",
         "snapshot-empty",
         "investigation-witness",
         "investigation-verdict-one",
@@ -474,13 +501,14 @@ object ArcMenuConfiguration {
 
     /** Overlay missing screens in older operator catalogs without rewriting their files. */
     private fun withScreenDefaults(config: Config): Config {
-        val missing = listOf("grave-contents", "furniture-book", "furniture-recipe")
+        val missing = listOf("grave-contents", "furniture-book", "furniture-recipe", "pylon-catalog", "pylon-research")
             .filterNot { config.exists("$LAYOUT_ROOT.$it") }
         val looms = "$LAYOUT_ROOT.furniture-recipe.regions.recipe-looms"
         val ideas = "$LAYOUT_ROOT.furniture-book.elements.ideas"
         if (missing.isEmpty() && config.exists(ideas) && config.exists("$TEMPLATE_ROOT.recipe-ideas") &&
             config.exists(looms) && config.exists("$TEMPLATE_ROOT.recipe-loom-choice") &&
-            config.exists("$TEMPLATE_ROOT.recipe-workshop")
+            config.exists("$TEMPLATE_ROOT.recipe-workshop") &&
+            ArcMenuSchema.textContracts.keys.filter { it.startsWith("pylon-") }.all { config.exists("$TEMPLATE_ROOT.$it") }
         ) return config
         val bundled = requireNotNull(javaClass.classLoader.getResourceAsStream(RESOURCE)).use { stream ->
             Load(LoadSettings.builder().build()).loadFromInputStream(stream) as Map<*, *>
@@ -499,7 +527,8 @@ object ArcMenuConfiguration {
         val templates = menus["templates"] as Map<*, *>
         for ((key, template) in templates) {
             val id = key as String
-            if ((id.startsWith("graves-contents-") || id.startsWith("recipe-")) && !config.exists("$TEMPLATE_ROOT.$id")) {
+            val bundledTemplate = id.startsWith("graves-contents-") || id.startsWith("recipe-") || id.startsWith("pylon-")
+            if (bundledTemplate && !config.exists("$TEMPLATE_ROOT.$id")) {
                 config.setStructured("$TEMPLATE_ROOT.$id", requireNotNull(template))
             }
         }
