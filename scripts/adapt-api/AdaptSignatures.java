@@ -30,15 +30,15 @@ public class AdaptSignatures {
         select("api/skill/SkillRegistry","getSkills getAllSkills getSkill getCatalogRevision");
         select("api/skill/Skill","getName getDescription getLocalizedName getAdaptations isEnabled hasUsePermission getIcon");
         select("api/xp/XP","getXpForLevel");
-        select("api/adaptation/Adaptation","getName isEnabled isPermanent getDisplayName getDescription getLevel getMaxLevel getSkill getCostFor getPowerCostFor hasUsePermission learn openGui getProtectors getRequirements");
-        select("api/adaptation/AdaptationRequirements","find missing describe");
+        select("api/adaptation/Adaptation","getName isEnabled isPermanent getDisplayName getDescription getLevel getMaxLevel getSkill getCostFor getPowerCostFor hasUsePermission learn unlearn openGui getProtectors getRequirements");
+        select("api/adaptation/AdaptationRequirements","find missing describe dependents");
         select("api/adaptation/AdaptationRequirement","adaptationId level");
         select("api/adaptation/AdaptationLearningTransaction","learn");
         select("api/adaptation/AdaptationLearningTransaction$Result","name values valueOf");
         select("api/protection/Protector","getName isEnabledByDefault canBlockBreak canBlockPlace canPVP canPVE canInteract canAccessChest checkRegion unregister");
         select("api/protection/ProtectorRegistry","registerProtector unregisterProtector getDefaultProtectors getAllProtectors refreshDefaultProtectors");
         try (ZipFile outer=new ZipFile("Adapt-2.2.7.jar"); ZipFile inner=new ZipFile("inspect-runtime.jar");
-             ZipOutputStream out=new ZipOutputStream(Files.newOutputStream(Path.of("adapt-api-2.2.7-r2.jar")))) {
+             ZipOutputStream out=new ZipOutputStream(Files.newOutputStream(Path.of("adapt-api-2.2.7-r3.jar")))) {
             for (var entry : api.entrySet()) {
                 String path=entry.getKey();
                 Set<String> names=Set.of(entry.getValue().split(" "));

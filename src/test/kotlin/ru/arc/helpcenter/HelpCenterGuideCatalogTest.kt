@@ -91,6 +91,21 @@ class HelpCenterGuideCatalogTest : StringSpec({
                 """.trimIndent(),
                 keywords = "навыки способности умения знания свободная сила прокачка опыт общий уровень изучить улучшить skills stats adapt",
             )
+            val released = previous.copy(
+                description = "Очки навыков общие. У каждого навыка свои знания.",
+                body = """
+                Занятия указаны в описании навыка. Бег и прыжки развивают <color:#c4abff>Ловкость</color>.
+                Опыт начисляется сам с небольшой задержкой. В креативе его нет.
+
+                Новый уровень навыка даёт <color:#f4d87a>знания этого навыка</color> и <color:#c4abff>опыт персонажа</color>.
+                Этот опыт повышает <color:#c4abff>уровень персонажа</color> и даёт <color:#f4d87a>очки навыков</color>.
+
+                В <color:#c4abff>/skills</color> выберите навык. Откройте нужную способность.
+                На каждый её уровень уходит <color:#f4d87a>1 очко</color> и указанное число знаний.
+                Нажмите <color:#9bd48d>«Изучить способность»</color>.
+                """.trimIndent(),
+                keywords = "навыки способности умения знания свободная сила прокачка опыт общий уровень изучить улучшить skills stats adapt очки навыков знания навыка уровень персонажа опыт персонажа ловкость бег прыжки auraskills",
+            )
             fun migrated(guide: HelpCenterGuideText): HelpCenterGuideText {
                 val saved = ConfigManager.ofModule(root, "help-center.yml")
                 saved.setString("guides.skills.description", guide.description)
@@ -103,10 +118,13 @@ class HelpCenterGuideCatalogTest : StringSpec({
                 return HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot().guide("skills")
             }
 
-            val localBody = previous.body.replace("добывайте руду киркой", "ловите рыбу")
-            migrated(previous.copy(body = localBody)) shouldBe fresh.copy(body = localBody)
-            val local = previous.copy(description = "Навыки нашего мира.", keywords = "обучение в городе")
-            migrated(local) shouldBe local.copy(body = fresh.body)
+            for (old in listOf(previous, released)) {
+                migrated(old) shouldBe fresh
+                val localBody = old.body + "\n\nЛокальное пояснение."
+                migrated(old.copy(body = localBody)) shouldBe fresh.copy(body = localBody)
+                val local = old.copy(description = "Навыки нашего мира.", keywords = "обучение в городе")
+                migrated(local) shouldBe local.copy(body = fresh.body)
+            }
         } finally {
             ConfigManager.clear()
             root.toFile().deleteRecursively()

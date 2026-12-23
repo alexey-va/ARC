@@ -53,13 +53,13 @@ class AdaptProgressTest : StringSpec({
         profile.reward(2089.0, 1) shouldBe 1
     }
 
-    "an upgrade marker requires both balances, a valid price and an unlocked next level" {
+    "an upgrade marker requires a skill level, free points and an unlocked next level" {
         val ability = AdaptAbilityView("moon", "Лунный прыжок", "", 0, 5, 8)
         ability.canLearn(8, 1) shouldBe true
         ability.canLearn(7, 1) shouldBe false
         ability.canLearn(8, 0) shouldBe false
         listOf(ability.copy(blockedReason = "Требуется щит"), ability.copy(level = 5),
-            ability.copy(cost = null), ability.copy(cost = -1), ability.copy(power = -1))
+            ability.copy(requiredLevel = null), ability.copy(requiredLevel = -1), ability.copy(power = -1))
             .forEach { it.canLearn(8, 1) shouldBe false }
     }
 })

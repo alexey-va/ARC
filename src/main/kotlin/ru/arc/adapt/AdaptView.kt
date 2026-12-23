@@ -17,15 +17,14 @@ internal data class AdaptSkillView(
     val xp: Double,
     val nextXp: Double?,
     val abilities: List<AdaptAbilityView>,
-    val knowledge: Long,
 ) {
     val fullyLearned: Boolean
         get() = abilities.isNotEmpty() && abilities.all { it.level >= it.maxLevel }
 
-    /** Prefer an offer within the point budget, then the least knowledge required. */
+    /** Prefer an offer within the point budget, then the lowest required skill level. */
     fun nextAbility(points: Int): AdaptAbilityView? = abilities.asSequence()
-        .filter { it.learnableCost != null }
-        .minWithOrNull(compareBy({ it.power > points }, { it.cost }, { it.power }))
+        .filter { it.learnableLevel != null }
+        .minWithOrNull(compareBy({ it.power > points }, { it.requiredLevel }, { it.power }))
 }
 
 internal data class AdaptAbilityView(
@@ -34,24 +33,40 @@ internal data class AdaptAbilityView(
     val description: String,
     val level: Int,
     val maxLevel: Int,
-    val cost: Int?,
+    val requiredLevel: Int?,
     val blockedReason: String? = null,
     val power: Int = 1,
     val permanent: Boolean = false,
 ) {
-    val learnableCost: Int?
-        get() = cost?.takeIf { blockedReason == null && level < maxLevel && it >= 0 && power >= 0 }
+    val learnableLevel: Int?
+        get() = requiredLevel?.takeIf { blockedReason == null && level < maxLevel && it >= 0 && power >= 0 }
 
-    fun canLearn(knowledge: Long, points: Int): Boolean =
-        points >= power && learnableCost?.let { knowledge >= it } == true
+    fun canLearn(skillLevel: Int, points: Int): Boolean =
+        points >= power && learnableLevel?.let { skillLevel >= it } == true
 }
 
-/** The provider must revalidate this exact target level, both costs and permanence before learning. */
+/** The provider must revalidate this exact target level, skill threshold, points and permanence before learning. */
 internal data class AdaptOffer(
     val skillId: String,
     val abilityId: String,
     val level: Int,
-    val cost: Int,
+    val requiredLevel: Int,
     val power: Int = 1,
     val permanent: Boolean = false,
 )
+
+/**
+ * Earliest skill level that could fund this ability alone, including its previous ranks.
+ * Adapt 2.2.7 PlayerSkillLine.updateLevel awards 1 per level for 13 levels, then 2, etc.
+ * Buying a different ability never pushes this threshold back.
+ */
+internal fun requiredSkillLevel(totalCost: Int): Int? {
+    if (totalCost < 0) return null
+    var remaining = totalCost
+    var award = 1
+    while (remaining > 13 * award) {
+        remaining -= 13 * award
+        award++
+    }
+    return 13 * (award - 1) + (remaining + award - 1) / award
+}

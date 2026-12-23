@@ -3156,7 +3156,7 @@ class HelpCenterScreensTest {
         every { player.isOnline } returns true
         every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
         every { gateway.loadProfile(player, any()) } returns profile
-        val skill = AdaptSkillView("pickaxe", "Горное дело", "Добывайте руду киркой.", 1, 0.0, 10.0, emptyList(), 1)
+        val skill = AdaptSkillView("pickaxe", "Горное дело", "Добывайте руду киркой.", 1, 0.0, 10.0, emptyList())
         val dialog = AdaptDialog(read = { _, _ -> AdaptView(1, 1, listOf(skill)) }, learn = { _, _ -> error("Unexpected purchase") })
         every { gateway.openSkillsDialog(player) } answers { dialog.open(player); true }
         val connection = mockk<PlayerGameConnection>()
@@ -3197,12 +3197,12 @@ class HelpCenterScreensTest {
                 val article = body()
                 article shouldContain "Бег и прыжки развивают Ловкость"
                 article shouldContain "с небольшой задержкой. В креативе"
-                article shouldContain "знания этого навыка и опыт персонажа"
-                article shouldContain "уровень персонажа и даёт очки навыков"
-                article shouldContain "1 очко и указанное число знаний"
-                article shouldContain "«Изучить способность»"
-                article.contains("силы") shouldBe false
-                article.contains("общий уровень") shouldBe false
+                article shouldContain "зелёный + у навыка"
+                article shouldContain "Для «Автосбора» нужны 5-й уровень «Топоров» и 1 очко"
+                article shouldContain "Каждый уровень способности стоит 1 очко"
+                article shouldContain "Повышение любого навыка даёт опыт персонажа"
+                article shouldContain "получаете общие очки"
+                article.contains("знани", ignoreCase = true) shouldBe false
                 press("command_skills")
                 screen.id shouldBe "adapt.skills"
                 press()
@@ -3235,14 +3235,14 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns emptySet()
         for (query in listOf(
             "знания", "навыки", "/skills", "stats", "adapt", "общий уровень",
-            "уровень персонажа", "опыт персонажа", "очки навыков", "знания навыка", "ловкость",
+            "уровень персонажа", "опыт персонажа", "очки навыков", "знания навыка", "ловкость", "автосбор",
         )) {
             controller.search(player, query)
             paper.performTicks(2)
             screen.buttons.any { it.id.value == "result_guide_skills" } shouldBe true
             click("result_guide_skills")
             screen.buttons.none { it.id.value == "command_skills" } shouldBe true
-            body() shouldContain "Очки навыков общие. У каждого навыка свои знания"
+            body() shouldContain "Как открывать способности и зарабатывать очки"
         }
         executed shouldBe emptyList()
     }

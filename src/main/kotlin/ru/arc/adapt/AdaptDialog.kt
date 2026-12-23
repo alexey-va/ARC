@@ -7,7 +7,7 @@ import ru.arc.gui.ArcMenus
 internal class AdaptDialog(
     private val read: (Player, String?) -> AdaptView?,
     private val learn: (Player, AdaptOffer) -> String?,
-    private val details: ((Player, String, String) -> Unit)? = null,
+    private val refund: ((Player, String, String, Int) -> String?)? = null,
 ) {
     fun open(player: Player) {
         ArcMenus.beginDialogFlow(player)
@@ -37,13 +37,20 @@ internal class AdaptDialog(
             ability == null -> layout.skill(view, skill, page, notice,
                 select = { show(player, skill.id, it, page) }, turn = { show(player, skill.id, page = it) })
             else -> layout.ability(view, skill, ability, notice,
+                refund = refund?.let { remove ->
+                    {
+                        val failure = remove(player, skill.id, ability.id, ability.level)
+                        if (failure == null) {
+                            show(player, skill.id, page = page, notice = "Вы вернули 1 очко навыков.")
+                        } else show(player, skill.id, ability.id, page, failure)
+                    }
+                },
                 learn = { offer ->
                     val failure = learn(player, offer)
                     if (failure == null) {
                         show(player, skill.id, page = page, notice = "Вы изучили «${ability.name}» · ур. ${offer.level}")
                     } else show(player, skill.id, ability.id, page, failure)
                 },
-                details = details?.let { open -> { open(player, skill.id, ability.id) } },
             )
         }
         ArcMenus.openDialog(player, screen, reopen = reopen)

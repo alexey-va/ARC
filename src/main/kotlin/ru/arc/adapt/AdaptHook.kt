@@ -23,7 +23,8 @@ import java.util.IdentityHashMap
 internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : AutoCloseable {
     private val adapt = plugin as Adapt
     private val guard = bindAdaptLandsProtection(owner, adapt, lands)
-    private val dialog = AdaptDialog(::read, ::learn, ::details)
+    private val dialog = AdaptDialog(::read, ::learn, ::refund)
+    private val bookshelf = bindAdaptBookshelf(owner, adapt, ::open)
     private var closed = false
     val active: Boolean get() = !closed && adapt.isEnabled && adapt.adaptServer != null
     private val progress = IdentityHashMap<Player, AdaptProgress>()
@@ -34,6 +35,7 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         closed = true
         notices.cancel()
         progress.clear()
+        bookshelf.close()
         guard?.close()
     }
 
@@ -87,7 +89,7 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
             AdaptSkillView(
                 skill.name, plain(skill.localizedName), plain(skill.description), level,
                 if (line == null) 0.0 else if (maxed) line.xp else (line.xp - line.minimumXPForLevel).coerceAtLeast(0.0),
-                if (maxed) null else line?.getXPForLevelUp() ?: XP.getXpForLevel(1.0), abilities, line?.knowledge ?: 0L,
+                if (maxed) null else line?.getXPForLevelUp() ?: XP.getXpForLevel(1.0), abilities,
             )
         }.sortedWith(compareBy<AdaptSkillView> { SKILL_ORDER[it.id] ?: Int.MAX_VALUE }.thenBy { it.id })
         val maxPower = data.maxPower
@@ -102,9 +104,11 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
     ): AdaptAbilityView {
         val level = line?.adaptations?.get(ability.name)?.takeUnless { it.isRegionGranted }?.level?.coerceAtLeast(0) ?: 0
         val maxed = level >= ability.maxLevel
+        val power = if (maxed) 0 else ability.getPowerCostFor(level + 1, level)
         val missing = AdaptationRequirements.missing(ability, data)
         val blocked = when {
             AdaptConfig.get().learningEconomy.isEnabled -> "Изучение за деньги в этом меню недоступно."
+            !maxed && power != 1 -> "Стоимость изменилась. Изучение пока недоступно."
             missing.isNotEmpty() -> missing.joinToString(", ", prefix = "Требуется ") {
                 val name = AdaptationRequirements.find(it.adaptationId())?.displayName
                 "«${plain(name).ifEmpty { "Другая способность" }}» ур. ${it.level()}"
@@ -114,8 +118,8 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         return AdaptAbilityView(
             ability.name, plain(ability.displayName), if (includeDescription) plain(ability.description) else "",
             level, ability.maxLevel,
-            if (maxed) null else ability.getCostFor(level + 1, level), blocked,
-            if (maxed) 0 else ability.getPowerCostFor(level + 1, level), ability.isPermanent,
+            if (maxed) null else requiredSkillLevel(ability.getCostFor(level + 1, 0)), blocked,
+            power, ability.isPermanent,
         )
     }
 
@@ -132,21 +136,33 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         val ability = resolve(player, offer.skillId, offer.abilityId) ?: return "Способность недоступна."
         val line = data.getSkillLineNullable(offer.skillId)
         val current = abilityView(ability, line, data)
-        validateOffer(offer, current, line?.knowledge ?: 0L, data.availablePower)?.let { return it }
-        // Adapt owns the transaction, including requirements, persistence, dispatch and cost accounting.
-        return when (ability.learn(player, offer.level, false)) {
+        validateOffer(offer, current, line?.level ?: 0, data.availablePower)?.let { return it }
+        // In Adapt 2.2.7 the last flag skips both budget checks and spending knowledge.
+        // We check the live level and free point above. Adapt still validates dependencies,
+        // persists the rank and counts that rank in getUsedPower().
+        return when (ability.learn(player, offer.level, true)) {
             Result.LEARNED -> null
             Result.INSUFFICIENT_POWER -> "Не хватает очков навыков. Повышайте уровни любых навыков."
-            Result.INSUFFICIENT_KNOWLEDGE -> "Не хватает знаний."
             else -> "Не удалось изучить способность. Проверьте условия и попробуйте снова."
         }
     }
 
-    private fun details(player: Player, skillId: String, abilityId: String) {
-        val ability = profile(player)?.let { resolve(player, skillId, abilityId) }
-        if (ability == null || AdaptConfig.get().learningEconomy.isEnabled || !ability.openGui(player, true)) {
-            player.sendMessage("Сведения о способности пока недоступны.")
+    private fun refund(player: Player, skillId: String, abilityId: String, expected: Int): String? {
+        val data = profile(player) ?: return "Данные навыков ещё загружаются."
+        val ability = resolve(player, skillId, abilityId) ?: return "Способность недоступна."
+        val learned = data.getSkillLineNullable(skillId)?.adaptations?.get(abilityId)
+        // The provider clamps writes to maxLevel. Never let a lowered cap remove several ranks.
+        if (expected !in 1..ability.maxLevel || learned == null || learned.isRegionGranted || learned.level != expected ||
+            ability.isPermanent || AdaptConfig.get().learningEconomy.isEnabled
+        ) return "Сейчас этот уровень снять нельзя."
+        val target = expected - 1
+        // Check the same dependents as native unlearn before suppressing knowledge refunds.
+        if (AdaptationRequirements.dependents(ability, data, target).isNotEmpty()) {
+            return "Этот уровень нужен для другой способности."
         }
+        // Adaptation.unlearn takes the rank being removed and subtracts one internally.
+        return if (ability.unlearn(player, expected, true) == Result.UNLEARNED) null
+        else "Не удалось снять уровень. Проверьте условия и попробуйте снова."
     }
 
     fun choices(): List<SidebarSkillChoice> = if (!active) emptyList() else skills()
@@ -195,12 +211,12 @@ internal fun adaptProgressPercent(xp: Double, required: Double): Int =
     else (100.0 * xp / required).toInt().coerceIn(0, 100)
 
 /** The quoted target, price and permanence must still match at the time of the click. */
-internal fun validateOffer(offer: AdaptOffer, current: AdaptAbilityView, knowledge: Long, power: Int): String? = when {
+internal fun validateOffer(offer: AdaptOffer, current: AdaptAbilityView, skillLevel: Int, power: Int): String? = when {
     current.blockedReason != null -> current.blockedReason
     current.id != offer.abilityId || current.level >= current.maxLevel || current.level + 1 != offer.level ||
-        current.permanent != offer.permanent || current.cost != offer.cost || current.power != offer.power ||
-        offer.cost < 0 || offer.power < 0 -> "Условия изменились. Проверьте стоимость и уровень."
-    knowledge < offer.cost -> "Не хватает знаний."
+        current.permanent != offer.permanent || current.requiredLevel != offer.requiredLevel || current.power != offer.power ||
+        offer.requiredLevel < 0 || offer.power != 1 -> "Условия изменились. Проверьте стоимость и уровень."
+    skillLevel < offer.requiredLevel -> "Нужен уровень навыка ${offer.requiredLevel}."
     power < offer.power -> "Не хватает очков навыков. Повышайте уровни любых навыков."
     else -> null
 }

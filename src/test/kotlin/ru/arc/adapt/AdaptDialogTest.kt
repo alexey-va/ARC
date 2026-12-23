@@ -26,36 +26,63 @@ import ru.arc.paper.menu.PaperDialogSessionRegistration
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class AdaptDialogTest : StringSpec({
-    val ability = AdaptAbilityView("vein", "Добыча жилы", "Добывайте руду крадучись.", 0, 3, 5, power = 2)
-    val pickaxe = AdaptSkillView("pickaxe", "Горное дело", "Добывайте руду киркой.", 7, 45.5, 80.0, listOf(ability), 17)
+    val ability = AdaptAbilityView("vein", "Добыча жилы", "Добывайте руду крадучись.", 0, 3, 5)
+    val pickaxe = AdaptSkillView("pickaxe", "Горное дело", "Добывайте руду киркой.", 7, 45.5, 80.0, listOf(ability))
     val profile = AdaptView(14, 6, listOf(pickaxe), maxPower = 9, xpToNextPower = 243)
     val jump = AdaptAbilityView("kinetics-moon-jump", "Лунный прыжок", "Прыгайте выше.", 0, 3, 8)
     val kinetics = AdaptSkillView("kinetics", "Кинетика", "Отбрасывайте мобов ударами. Бейте их булавой.",
-        1, 24.0, 50.0, listOf(jump), 3)
+        1, 24.0, 50.0, listOf(jump))
 
     "the offer is exact and no purchase is offered for locked, maxed or unaffordable abilities" {
         for (theme in listOf(null, DialogDecoration.library())) {
             val layout = AdaptDialogLayout(theme)
             val offers = mutableListOf<AdaptOffer>()
             fun card(a: AdaptAbilityView, v: AdaptView = profile, s: AdaptSkillView = pickaxe) =
-                layout.ability(v, s, a, null, { offers.add(it) }, null)
+                layout.ability(v, s, a, null) { offers.add(it) }
 
             val permanent = card(ability.copy(permanent = true))
             permanent.bodyText() shouldContain "нельзя будет забыть"
-            if (theme == null) permanent.bodyText() shouldContain "Ресурс · Нужно · Есть\nЗнания навыка · 5 · 17"
+            if (theme == null) permanent.bodyText() shouldContain "Условие · Нужно · Есть\nУровень навыка · 5 · 7"
+            plain(permanent.buttons.single().label) shouldBe "Изучить за 1 очко"
             offers.isEmpty() shouldBe true
             permanent.buttons.single().onClick.handle(mockk())
-            offers.single() shouldBe AdaptOffer("pickaxe", "vein", 1, 5, 2, true)
+            offers.single() shouldBe AdaptOffer("pickaxe", "vein", 1, 5, 1, true)
 
             val blocked = card(ability.copy(blockedReason = "Сначала изучите «Чутьё на руду»."))
             blocked.bodyText() shouldContain "Сначала изучите"
             listOf(
-                blocked, card(ability.copy(cost = null)), card(ability.copy(level = 3)),
-                card(ability, profile.copy(points = 1)), card(ability, s = pickaxe.copy(knowledge = 4)),
+                blocked, card(ability.copy(requiredLevel = null)), card(ability.copy(level = 3)),
+                card(ability, profile.copy(points = 0)), card(ability, s = pickaxe.copy(level = 4)),
+                card(ability.copy(power = 2), profile.copy(points = 1)),
             ).forEach { it.buttons.isEmpty() shouldBe true }
-            val maxed = layout.ability(profile, pickaxe, ability.copy(level = 3), null, {}, {})
-            maxed.buttons.single().id.value shouldBe "details"
-            maxed.buttons.single().closeDialogBeforeAction shouldBe true
+        }
+    }
+
+    "returning one point only applies to learned non-permanent ranks, even at the maximum" {
+        for (theme in listOf(null, DialogDecoration.library())) {
+            val layout = AdaptDialogLayout(theme)
+            var refunds = 0
+            fun card(rank: Int, permanent: Boolean = false) = layout.ability(
+                profile, pickaxe, ability.copy(level = rank, permanent = permanent,
+                    requiredLevel = if (rank == ability.maxLevel) null else 5),
+                null, refund = { refunds++ },
+            ) { error("Refund must not purchase a rank") }
+            card(0).buttons.single().id.value shouldBe "confirm"
+            card(1, permanent = true).buttons.single().id.value shouldBe "confirm"
+            card(3, permanent = true).buttons.isEmpty() shouldBe true
+            card(ability.maxLevel + 2).buttons.isEmpty() shouldBe true
+            val both = card(1)
+            both.buttons.map { it.id.value } shouldBe listOf("confirm", "refund")
+            plain(both.buttons.first().label) shouldBe "Улучшить до ур. 2 за 1 очко"
+            plain(both.buttons.last().label) shouldBe "Забыть · вернуть 1 очко"
+            plain(both.buttons.last().tooltip) shouldContain "Вы забудете способность."
+            val maxed = card(3).buttons.single()
+            maxed.id.value shouldBe "refund"
+            plain(maxed.label) shouldBe "Снять уровень · вернуть 1 очко"
+            plain(maxed.tooltip) shouldContain "Уровень способности снизится до 2."
+            refunds shouldBe 0
+            maxed.onClick.handle(mockk())
+            refunds shouldBe 1
         }
     }
 
@@ -86,45 +113,46 @@ class AdaptDialogTest : StringSpec({
         val item = last.buttons.first()
         plain(item.label) shouldContain "…"
         plain(item.tooltip) shouldBe "\n$longName\n$description\n\n+ Можно изучить «Добыча жилы»\n" +
-            "Знания  17 · нужно 5\nОбщие очки  6 · нужно 2\n"
+            "Уровень навыка  7 · нужен 5\nЦена  1 очко · свободно 6\n"
         val basic = AdaptDialogLayout(null).skill(profile, pickaxe, 0, null, {}, {})
         basic.bodyText() shouldContain "45,5 / 80 опыта"
         basic.bodyText().any { it.code >= 0xE000 } shouldBe false
         plain(basic.buttons.single().label) shouldContain ability.name
     }
 
-    "Axes show the exact knowledge shortage, a usable point and completion without relying on colour alone" {
+    "Axes show the exact skill level threshold, a usable point and completion without relying on colour alone" {
         val pickup = AdaptAbilityView("axe-drop-to-inventory", "Автосбор", "", 0, 1, 5)
-        val axes = AdaptSkillView("axes", "Топоры", "Рубите деревья.", 1, 0.0, 1500.0, listOf(pickup), 1)
+        val axes = AdaptSkillView("axes", "Топоры", "Рубите деревья.", 1, 0.0, 1500.0, listOf(pickup))
         for (theme in listOf(null, DialogDecoration.library())) {
             val layout = AdaptDialogLayout(theme)
             fun root(skill: AdaptSkillView, points: Int = 1) =
                 layout.skills(AdaptView(1, points, listOf(skill), maxPower = 1), 0, {}, {}, {})
             val short = root(axes)
-            short.bodyText() shouldContain "Не хватает знаний"
-            short.bodyText() shouldContain "Повышайте уровни навыков"
+            short.bodyText() shouldContain "Не хватает уровня навыка"
+            short.bodyText() shouldContain "Наведите курсор на навык"
             short.bodyText() shouldContain "Свободно очков  1 из 1"
+            if (theme != null) short.bodyText().lines().size shouldBe 4
             val button = short.buttons.first()
             button.label.colorOf("Топоры") shouldBe 0xFFFFFF
             plain(button.label) shouldNotContain "+"
-            plain(button.tooltip) shouldContain "Автосбор · ур. 1\nЗнания  1/5 · не хватает 4\nОбщие очки  1 · нужно 1"
-            plain(button.tooltip) shouldContain "Знания дают за уровни навыка."
+            plain(button.tooltip) shouldContain "Автосбор · ур. 1\nУровень навыка  1/5 · ещё 4\nЦена  1 очко · свободно 1"
+            val list = layout.skill(profile.copy(points = 1), axes, 0, null, {}, {})
+            plain(list.buttons.single().tooltip) shouldContain "Уровень навыка  1/5 · ещё 4\nЦена  1 очко · свободно 1"
             val capped = root(axes.copy(nextXp = null))
-            capped.bodyText() shouldNotContain "Повышайте уровни навыков"
             plain(capped.buttons.first().tooltip) shouldContain "Навык уже на максимальном уровне."
 
-            val enough = axes.copy(knowledge = 5)
+            val enough = axes.copy(level = 5)
             val ready = root(enough).buttons.first()
             ready.label.colorOf("+ Топоры") shouldBe 0x9BD48D
             plain(ready.tooltip) shouldContain "+ Можно изучить «Автосбор»"
             plain(ready.tooltip) shouldNotContain "не хватает"
-            plain(ready.tooltip) shouldNotContain "Знания дают"
+            plain(ready.tooltip) shouldContain "Цена  1 очко · свободно 1"
             val spent = root(enough, 0)
             spent.bodyText() shouldContain "Нет свободных очков"
             spent.buttons.first().label.colorOf("Топоры") shouldBe 0xFFFFFF
-            plain(spent.buttons.first().tooltip) shouldContain "Общие очки  0/1 · не хватает 1"
+            plain(spent.buttons.first().tooltip) shouldContain "Цена  1 очко · свободно 0"
 
-            val complete = axes.copy(abilities = listOf(pickup.copy(level = 1, cost = null)))
+            val complete = enough.copy(abilities = listOf(pickup.copy(level = 1, requiredLevel = null)))
             val finished = root(complete, 0)
             finished.bodyText() shouldContain "✔ Все способности на максимуме"
             if (theme != null) finished.bodyText().lines().size shouldBe 4
@@ -163,49 +191,48 @@ class AdaptDialogTest : StringSpec({
     "the guide explains the choice, limits and next point without assuming a character level or access to the example" {
         val layout = AdaptDialogLayout(null)
         val guide = layout.guide(profile.copy(skills = listOf(kinetics))) {}
-        guide.bodyText() shouldContain "Вы сами выбираете, какую способность изучить."
-        guide.bodyText() shouldContain "только на способности этого навыка"
-        guide.bodyText() shouldContain "вы получаете очки навыков"
-        guide.bodyText() shouldContain "подходят любому навыку"
+        guide.bodyText() shouldContain "Уровень навыка открывает способности"
+        guide.bodyText() shouldContain "На изучение или улучшение уходит 1 очко. Уровень навыка сохраняется."
+        guide.bodyText() shouldContain "Очки общие для всех навыков."
         guide.bodyText() shouldContain "До нового очка — 243 опыта персонажа."
         guide.bodyText() shouldContain "Пример · Лунный прыжок"
-        guide.bodyText() shouldContain "Для уровня 1  ·  Знания Кинетики 8  ·  Очки навыков 1"
+        guide.bodyText() shouldContain "Для уровня 1  ·  Кинетика ур. 8  ·  1 очко"
         guide.bodyText() shouldContain "между уровнями"
         guide.buttons.single().closeDialogBeforeAction shouldBe false
         fun example(a: AdaptAbilityView) =
             layout.guide(profile.copy(skills = listOf(kinetics.copy(abilities = listOf(a))))) {}.bodyText()
-        example(jump.copy(level = 1, cost = 13, power = 2)) shouldContain
-            "Для уровня 2  ·  Знания Кинетики 13  ·  Очки навыков 2"
-        example(jump.copy(level = 3, cost = null)) shouldContain "Достигнут максимальный уровень."
-        example(jump.copy(level = 3, cost = null)) shouldNotContain "Для уровня"
+        example(jump.copy(level = 1, requiredLevel = 13)) shouldContain
+            "Для уровня 2  ·  Кинетика ур. 13  ·  1 очко"
+        example(jump.copy(level = 3, requiredLevel = null)) shouldContain "Достигнут максимальный уровень."
+        example(jump.copy(level = 3, requiredLevel = null)) shouldNotContain "Для уровня"
         val hidden = layout.guide(profile.copy(skills = listOf(kinetics.copy(abilities = emptyList())), xpToNextPower = null)) {}
         hidden.buttons.isEmpty() shouldBe true
         hidden.bodyText() shouldNotContain jump.name
         hidden.bodyText() shouldNotContain "До нового очка"
     }
 
-    "only missing resources get exact deficits and earning instructions, including after a changed offer" {
+    "the card distinguishes a low skill level from missing points, including after a changed offer" {
         val layout = AdaptDialogLayout(null)
         fun summary(skill: AdaptSkillView = kinetics, v: AdaptView = profile, error: String? = null) =
-            layout.ability(v, skill, jump, error, {}, null).bodyText()
+            layout.ability(v, skill, jump, error) {}.bodyText()
 
         val poor = profile.copy(points = 0)
         val both = summary(v = poor, error = "Условия изменились.")
         both shouldContain "Кинетика · Уровень способности 0 из 3"
-        both shouldContain "Знания навыка · 8 · 3 · 5"
-        both shouldContain "Очки навыков · 1 · 0 · 1"
+        both shouldContain "Уровень навыка · 8 · 1 · 7"
+        both shouldContain "Общие очки · 1 · 0 · 1"
         both shouldContain "Отбрасывайте мобов ударами."
         both shouldContain "До нового очка — 243 опыта персонажа."
         both shouldContain "Условия изменились."
-        val pointsOnly = summary(kinetics.copy(knowledge = 8), poor)
+        val pointsOnly = summary(kinetics.copy(level = 8), poor)
         pointsOnly shouldNotContain "Отбрасывайте мобов ударами."
-        pointsOnly shouldContain "Знания навыка · 8 · 8 · —"
+        pointsOnly shouldContain "Уровень навыка · 8 · 8 · —"
         pointsOnly shouldContain "Развивайте любой навык"
         summary() shouldNotContain "До нового очка"
         summary(kinetics.copy(nextXp = null), poor.copy(xpToNextPower = null)) shouldNotContain "Развивайте"
-        val ready = layout.skill(profile, kinetics.copy(knowledge = 8), 0, null, {}, {})
+        val ready = layout.skill(profile, kinetics.copy(level = 8), 0, null, {}, {})
         ready.bodyText() shouldContain kinetics.description
-        ready.bodyText() shouldContain "Очки навыков"
+        ready.bodyText() shouldContain "Общие очки"
         ready.bodyText() shouldContain "Свободно 6 из 9"
         plain(ready.buttons.single().label) shouldContain "0 / 3  +"
         val blocked = layout.skill(poor, kinetics, 0, null, {}, {})
@@ -248,7 +275,7 @@ class AdaptDialogTest : StringSpec({
                         var level = 0
                         var ready = false
                         var reject = true
-                        val details = mutableListOf<Pair<String, String>>()
+                        var rejectRefund = true
                         val dialog = AdaptDialog(read = { _, id ->
                             if (!ready) null else {
                                 val abilities = if (id == null) emptyList() else
@@ -259,12 +286,20 @@ class AdaptDialogTest : StringSpec({
                                 profile.copy(skills = skills)
                             }
                         }, learn = { _, offer ->
-                            offer shouldBe AdaptOffer("pickaxe", "vein", level + 1, 5, 2)
-                            if (reject) "Цена изменилась." else {
+                            offer shouldBe AdaptOffer("pickaxe", "vein", level + 1, 5)
+                            if (reject) "Условия изменились." else {
                                 level++
                                 null
                             }
-                        }, details = { _, skill, id -> details.add(skill to id) })
+                        }, refund = { _, skill, id, rank ->
+                            skill shouldBe "pickaxe"
+                            id shouldBe "vein"
+                            rank shouldBe level
+                            if (rejectRefund) "От этого уровня зависит другая способность." else {
+                                level--
+                                null
+                            }
+                        })
                         dialog.open(player)
                         val initialCloses = closes
                         ready = true
@@ -280,7 +315,7 @@ class AdaptDialogTest : StringSpec({
                         press("next", "adapt.skill")
                         press("ability_0", "adapt.ability")
                         press("confirm", "adapt.ability")
-                        shown.bodyText() shouldContain "Цена изменилась."
+                        shown.bodyText() shouldContain "Условия изменились."
                         reject = false
                         repeat(3) { step ->
                             if (step > 0) press("ability_0", "adapt.ability")
@@ -296,10 +331,16 @@ class AdaptDialogTest : StringSpec({
                         press("skill_0", "adapt.skill")
                         press("next", "adapt.skill")
                         press("ability_0", "adapt.ability")
-                        val handedOff = press("details", "adapt.ability")
-                        send(handedOff)
-                        details shouldBe listOf("pickaxe" to "vein")
-                        closes shouldBe initialCloses + 1
+                        press("refund", "adapt.ability")
+                        shown.bodyText() shouldContain "От этого уровня зависит другая способность."
+                        level shouldBe 3
+                        rejectRefund = false
+                        val refunded = press("refund", "adapt.skill")
+                        send(refunded)
+                        level shouldBe 2
+                        shown.bodyText() shouldContain "Вы вернули 1 очко"
+                        shown.buttons.last().id.value shouldBe "previous"
+                        closes shouldBe initialCloses
                     }
                 }
             } finally {
