@@ -47,6 +47,7 @@ class HelpCenterEnchantmentsControllerTest {
 
         val gateway = mockk<HelpCenterGateway>()
         every { gateway.serverName } returns "survival"
+        every { gateway.canOpenIslandsMenu() } returns false
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         every { gateway.execute(player, any()) } answers {
             executed += secondArg<String>()
