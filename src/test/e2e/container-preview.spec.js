@@ -100,6 +100,41 @@ test('native furnace previews include all slots and remain private after permiss
   }
 });
 
+test('chest sends only a shulker hint and the server preserves the cargo across slot moves', async context => {
+  const { player, server } = context;
+  const { opener, position, place, target } = await fixture(context);
+  const bot = opener.bot;
+  const box = 'minecraft:blue_shulker_box[minecraft:container=[{slot:4,item:{id:"minecraft:diamond",count:7}}]]';
+  await place('chest');
+  await command(server, player, 'minecraft:item replace block 0 65 0 container.0 with ' + box);
+  await opener.setGameMode('survival');
+  await target(opener);
+  const open = async () => bot.openContainer(bot.blockAt(position));
+  const checkHint = item => {
+    assert.equal(item?.name, 'blue_shulker_box');
+    assert.equal(item.componentMap.has('container'), false, 'Only the server should have the nested stack');
+    assert.match(plain(unwrap(item.customLore)), /Занято 1 из 27 ячеек/);
+  };
+  try {
+    const chest = await open();
+    checkHint(chest.slots[0]);
+    await bot.clickWindow(0, 0, 0);
+    await bot.clickWindow(3, 0, 0);
+    await bot.closeWindow(chest);
+    const reopened = await open();
+    assert.equal(reopened.slots[0], null);
+    checkHint(reopened.slots[3]);
+    await bot.closeWindow(reopened);
+
+    // Check the actual server component, independently of client predictions or slot hashes.
+    const marker = `shulker-moved-${Date.now()}`;
+    server.execute(`minecraft:execute if items block 0 65 0 container.3 ${box} unless items block 0 65 0 container.0 * run minecraft:tellraw ${player.username} {"text":"${marker}"}`);
+    await expect(player).toHaveReceivedMessage(marker);
+  } finally {
+    if (bot.currentWindow) await bot.closeWindow(bot.currentWindow);
+  }
+});
+
 test('native shulker preview refreshes while another player views it and hides behind a blocked closed lid', async context => {
   const { player, server, signal } = context;
   const { opener, position, contents, place } = await fixture(context);

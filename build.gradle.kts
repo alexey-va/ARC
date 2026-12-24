@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.673"
+version = "1.4.674"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -270,6 +270,7 @@ dependencies {
     compileOnly(files("libs/gravesx-api-2026.4.9.2.jar"))
     testImplementation(files("libs/gravesx-api-2026.4.9.2.jar"))
     compileOnly(libs.net.advancedplugins.advancedenchantments)
+    compileOnly("io.netty:netty-transport:4.2.7.Final") // Supplied by Paper. Project inventory packets before encoding.
     compileOnly(libs.com.github.retrooper.packetevents.spigot) {
         // PacketEvents is server-provided; its legacy netty-all graph is not part of ARC compilation.
         exclude(group = "io.netty")

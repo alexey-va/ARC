@@ -30,6 +30,7 @@ import ru.arc.paper.menu.PaperCloudStorage
 import ru.arc.paper.menu.PaperCloudStorageContent
 import ru.arc.paper.menu.PaperCloudStorageSession
 import ru.arc.ui.MenuControls
+import ru.arc.ui.ShulkerPreviews
 import java.nio.file.Path
 
 /**
@@ -46,6 +47,7 @@ object ArcMenus {
     private var dialogRuntime: PaperDialogRuntime? = null
     private var shortcuts: MenuShortcutController? = null
     private var controls: MenuControls? = null
+    private var shulkers: ShulkerPreviews? = null
     private var dialogPresentation = ArcDialogPresentation("")
     internal val dialogDecoration get() = dialogPresentation.decoration
 
@@ -59,7 +61,7 @@ object ArcMenus {
         dataRoot = root
         runtime = PaperMenuRuntime(plugin, BukkitTaskScheduler(plugin), ArcMenuConfiguration.bind(prepared))
         dialogRuntime = PaperDialogRuntime(plugin)
-        if (plugin.server.pluginManager.isPluginEnabled("packetevents")) controls = MenuControls(plugin)
+        installPacketViews(plugin)
         shortcuts = MenuShortcutController(plugin)
     }
 
@@ -67,7 +69,18 @@ object ArcMenus {
     fun initializeDialogRuntime(plugin: Plugin) {
         check(runtime == null && dialogRuntime == null) { "ARC menu runtime is already initialized" }
         dialogRuntime = PaperDialogRuntime(plugin)
-        if (plugin.server.pluginManager.isPluginEnabled("packetevents")) controls = MenuControls(plugin)
+        installPacketViews(plugin)
+    }
+
+    private fun installPacketViews(plugin: Plugin) {
+        if (!plugin.server.pluginManager.isPluginEnabled("packetevents")) return
+        controls = MenuControls(plugin)
+        shulkers = try {
+            ShulkerPreviews(plugin)
+        } catch (failure: ReflectiveOperationException) {
+            plugin.logger.log(java.util.logging.Level.WARNING, "Unsupported server inventory layout, using vanilla shulkers", failure)
+            null
+        }
     }
 
     fun reload(prepared: Config) {
@@ -207,6 +220,8 @@ object ArcMenus {
 
     fun close() {
         configureDialogDecoration("")
+        shulkers?.close()
+        shulkers = null
         controls?.close()
         controls = null
         shortcuts?.close()
@@ -219,6 +234,8 @@ object ArcMenus {
 
     internal fun resetForTests() {
         configureDialogDecoration("")
+        shulkers?.close()
+        shulkers = null
         controls?.close()
         controls = null
         shortcuts?.close()
