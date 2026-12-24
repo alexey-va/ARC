@@ -136,7 +136,7 @@ class QuestCompassTest : FreeSpec({
         compass.refresh()
         val capture = slot<BossBar>()
         verify { player.showBossBar(capture(capture)) }
-        capture.captured.name().compassText()[37] shouldBe '□'
+        capture.captured.name().compassText()[19] shouldBe '□'
         capture.captured.name().compassIcons() shouldBe listOf(119 to '□')
         repeat(19) { compass.refresh() }
         verify(exactly = 1) { points.nearby(player, 0L) }

@@ -26,10 +26,10 @@ internal object BackpackControls {
     fun panel(shortcuts: List<MenuShortcutGesture>, detailed: Boolean, decorated: Boolean): PaperDialogBody {
         val lines = mutableListOf<Component>()
         fun heading(title: String) {
-            if (lines.isNotEmpty()) lines += Component.empty()
+            if (detailed && lines.isNotEmpty()) lines += Component.empty()
             lines += Component.text(title, TextColor.color(0xf4bd6a))
         }
-        val actionOffset = if (detailed) 170 else 158
+        val actionOffset = 162
         fun row(keys: String, action: String) {
             val label = Component.text(keys, TextColor.color(0x85dfc4))
             val width = if (decorated) DialogTextLayout.naturalWidth(label) else null
@@ -40,16 +40,20 @@ internal object BackpackControls {
             heading("Рюкзак в руке")
             row("ПКМ в воздухе", "меню рюкзака")
             row("Shift + ПКМ в воздухе", "открыть содержимое")
-            row("Shift + ПКМ по верху блока", "поставить на землю")
+            row("ПКМ по верху блока", "поставить на землю")
             heading("Рюкзак на земле")
-            row("ПКМ по рюкзаку", "открыть даже в присяде")
+            row("ПКМ по рюкзаку", "открыть содержимое")
             row("ЛКМ по рюкзаку", "настройки")
-            row("ЛКМ → «Забрать в инвентарь»", "поднять рюкзак")
+            row("Shift + ЛКМ по рюкзаку", "забрать в инвентарь")
         }
         heading("Рюкзак за спиной · пустая рука")
         row("Shift + ЛКМ в воздухе", "открыть содержимое")
         row("Shift + ПКМ по верху блока", "поставить на землю")
-        if (!detailed) row("ЛКМ по рюкзаку на земле", "выбрать «Забрать в инвентарь»")
+        if (!detailed) {
+            heading("В руке и на земле")
+            row("ПКМ по верху блока", "поставить из руки")
+            row("Shift + ЛКМ по рюкзаку", "забрать с земли")
+        }
         if (shortcuts.isNotEmpty()) {
             if (detailed) heading("Ваши сочетания")
             for (gesture in if (detailed) shortcuts else shortcuts.take(1)) {
@@ -57,12 +61,9 @@ internal object BackpackControls {
                     MenuShortcutGesture.SNEAK_SWAP -> "Shift + F"
                     MenuShortcutGesture.JUMP_SWAP -> "Прыжок + F"
                     MenuShortcutGesture.SPRINT_SWAP -> "Бег + F"
-                    else -> "Shift + выбор ячейки ${checkNotNull(gesture.slot) + 1}"
+                    else -> "Shift + ${checkNotNull(gesture.slot) + 1}"
                 }
                 row(keys, "открыть надетый рюкзак")
-            }
-            if (detailed && shortcuts.any { it.slot != null }) {
-                lines += Component.text("Переключитесь на нужную ячейку с другой.", TextColor.color(0xb8b8b8))
             }
         }
         val text = Component.join(JoinConfiguration.newlines(), lines)

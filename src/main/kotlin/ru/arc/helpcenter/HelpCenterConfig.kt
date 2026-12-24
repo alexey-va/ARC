@@ -340,7 +340,7 @@ class HelpCenterConfig(private val config: Config) {
             "hotkey-sneak-swap" to "Приседание + смена рук",
             "hotkey-jump-swap" to "Прыжок + смена рук",
             "hotkey-sprint-swap" to "Бег + смена рук",
-            "hotkey-slot" to "Приседание + ячейка <slot>",
+            "hotkey-slot" to "Shift + <slot>",
             "hotkey-free" to "<#ffffff><gesture> <#e8dfd2>· свободно",
             "hotkey-bound" to "<#ffffff><gesture> <#b1aa9e>· <#9bd48d><action>",
             "hotkey-travel-summary" to "путешествия",

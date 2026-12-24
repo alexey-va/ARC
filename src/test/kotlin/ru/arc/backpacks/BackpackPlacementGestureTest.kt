@@ -67,7 +67,14 @@ class BackpackPlacementGestureTest : FunSpec({
             interact(hand = EquipmentSlot.OFF_HAND).acceptsBackpackPlacement(fromWorn = true) shouldBe false
             interact(face = BlockFace.NORTH).acceptsBackpackPlacement(fromWorn = true) shouldBe false
             player.isSneaking = false
-            interact().acceptsBackpackPlacement(fromWorn = true) shouldBe false
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                player.gameMode = mode
+                interact().acceptsBackpackPlacement(fromWorn = true) shouldBe false
+                interact(ItemStack(Material.PAPER)).acceptsBackpackPlacement(fromWorn = false) shouldBe true
+                interact(ItemStack(Material.PAPER), face = BlockFace.NORTH).acceptsBackpackPlacement(false) shouldBe false
+                interact(ItemStack(Material.PAPER)).apply { setUseInteractedBlock(Event.Result.DENY) }
+                    .acceptsBackpackPlacement(false) shouldBe false
+            }
         }
     }
 })

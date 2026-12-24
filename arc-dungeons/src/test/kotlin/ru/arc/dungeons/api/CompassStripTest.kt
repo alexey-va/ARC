@@ -3,6 +3,7 @@ package ru.arc.dungeons.api
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.format.NamedTextColor
@@ -10,15 +11,18 @@ import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 
-internal fun Component.compassFallback() = (this as TranslatableComponent).arguments()[0].value() as TextComponent
+internal fun Component.compassTranslation() = iterable(ComponentIteratorType.DEPTH_FIRST)
+    .filterIsInstance<TranslatableComponent>().singleOrNull { it.key() == "arc.ui.compass.strip" }
+
+internal fun Component.compassFallback() = checkNotNull(compassTranslation()).arguments()[0].value() as TextComponent
 
 // Loading and other native status lines are ordinary text, without a compass translation.
 internal fun Component.compassText(): String = PlainTextComponentSerializer.plainText()
-    .serialize(if (this is TranslatableComponent) compassFallback() else this)
+    .serialize(if (compassTranslation() != null) compassFallback() else this)
 
 /** Decode the pack contract independently of the renderer. Every bitmap must cancel its own advance. */
 internal fun Component.compassIcons(): List<Pair<Int, Char>> {
-    val strip = this as TranslatableComponent
+    val strip = checkNotNull(compassTranslation())
     strip.key() shouldBe "arc.ui.compass.strip"
     strip.fallback() shouldBe "%s"
     strip.arguments().size shouldBe 2
@@ -27,8 +31,7 @@ internal fun Component.compassIcons(): List<Pair<Int, Char>> {
     themed.color() shouldBe NamedTextColor.WHITE
     themed.shadowColor() shouldBe ShadowColor.none()
     themed.decoration(TextDecoration.BOLD) shouldBe TextDecoration.State.FALSE
-    themed.children().isEmpty() shouldBe true
-    val text = themed.content()
+    val text = PlainTextComponentSerializer.plainText().serialize(themed)
     text.take(2) shouldBe "\uE200\uE210"
     val icons = mutableListOf<Pair<Int, Char>>()
     var x = 0
@@ -111,6 +114,31 @@ class CompassStripTest : FreeSpec({
         right.compassText().takeLast(2) shouldBe "→>"
         left.compassIcons() shouldBe listOf(11 to '←', 119 to 'S')
         right.compassIcons() shouldBe listOf(119 to 'S', 227 to '→')
+    }
+
+    "range stays centred at minimum GUI width with or without the pack" {
+        for ((metres, label) in listOf(0 to "0м", 9 to "9м", 999 to "999м", 9999 to "9999м", 10_000 to "10км", 99_500 to "99+км")) {
+            val result = CompassStrip.render(0f, 90.0, "◇", 0x9bd48d, metres) as TextComponent
+            result.compassIcons() shouldBe listOf(119 to 'S', 227 to '→')
+            (result.children().last() as TextComponent).content() shouldBe " $label"
+            val left = result.content().length * 4
+            val right = 4 + label.length * 6
+            (kotlin.math.abs(left - right) <= 2) shouldBe true
+            (left + 240 + right <= 320) shouldBe true
+            (left + result.compassText().map { if (it == ' ') 4 else 10 }.sum() + right <= 320) shouldBe true
+        }
+    }
+
+    "busy no-pack compass preserves all points inside a 320 pixel viewport" {
+        val transports = (30..60 step 10).map { CompassStrip.Marker(it.toDouble(), "↔", 0xffffff) }
+        val text = strip(45f, transports).compassText()
+        text.count { it == '↔' } shouldBe 4
+        (text.map { if (it == ' ') 4 else 9 }.sum() <= 320) shouldBe true
+        val points = (-27..29 step 8).map { CompassStrip.Marker(it.toDouble(), "☠", 0xff6b6b) }
+        val display = strip(0f, points)
+        display.compassIcons().count { it.second == '☠' } shouldBe 8
+        display.compassText().count { it == '☠' } shouldBe 8
+        (display.compassText().map { if (it == ' ') 4 else 10 }.sum() <= 320) shouldBe true
     }
 
     "later markers win their cell and take graphical precedence over adjacent markers and cardinals" {

@@ -32,6 +32,7 @@ import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.playerseat.PlayerSeatModule
 import ru.arc.playerseat.SEATED_SCALE
 import ru.arc.playerseat.SeatPassengerView
+import ru.arc.ui.ControlIcons
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import kotlin.math.abs
@@ -138,22 +139,32 @@ internal class BackpackDisplays(
             return null
         }
         var display: PacketItemDisplay? = null
-        var hint: PacketTextDisplay? = null
+        val hints = mutableListOf<PacketTextDisplay>()
+        fun hint(text: Component, offset: Double, everyone: Boolean = false): PacketTextDisplay {
+            val position = surface.clone().add(0.0, kind.groundHintY + offset, 0.0)
+            return displays.spawnText(position, text).apply {
+                hints.add(this)
+                isVisibleByDefault = everyone
+                if (!everyone) showTo(owner)
+                viewRange = 6f / 64f
+                billboard = Display.Billboard.CENTER
+                brightness = Display.Brightness(15, 15)
+                backgroundColor = Color.fromARGB(184, 28, 23, 21)
+                isShadowed = true
+                transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(0.55f), Quaternionf())
+            }
+        }
         return try {
             display = displays.spawnItem(at, model)
             display.transformation = fit.transform(Vector3f(), facing, size)
-            hint = displays.spawnText(surface.clone().add(0.0, kind.groundHintY, 0.0), GROUND_HINT)
-            hint.isVisibleByDefault = false
-            hint.showTo(owner)
-            hint.viewRange = 6f / 64f
-            hint.billboard = Display.Billboard.CENTER
-            hint.brightness = Display.Brightness(15, 15)
-            hint.backgroundColor = Color.fromARGB(184, 28, 23, 21)
-            hint.isShadowed = true
-            hint.transformation = Transformation(Vector3f(), Quaternionf(), Vector3f(0.55f), Quaternionf())
-            Placed(support, surface, kind, facing, hitbox, display, hint)
+            hint(groundOwner(owner.name), 0.0, everyone = true)
+            val pickup = hint(PICKUP_HINT, 0.17)
+            hint(GROUND_HINT, 0.34)
+            Placed(support, surface, kind, facing, hitbox, display, hints, pickup).apply {
+                updateCollectors(owner.uniqueId, Bukkit.getOnlinePlayers().filter { it.canCollectOtherBackpacks() }.map { it.uniqueId }.toSet())
+            }
         } catch (failure: Exception) {
-            hint?.remove()
+            hints.forEach { it.remove() }
             display?.remove()
             hitbox.remove()
             throw failure
@@ -173,8 +184,17 @@ internal class BackpackDisplays(
         val facing: Float,
         val hitbox: Interaction,
         private val display: PacketItemDisplay,
-        private val hint: PacketTextDisplay,
+        private val hints: List<PacketTextDisplay>,
+        private val pickup: PacketTextDisplay,
     ) {
+        private var collectors = emptySet<UUID>()
+
+        fun updateCollectors(owner: UUID, admins: Set<UUID>) {
+            for (id in collectors) if (id != owner && id !in admins) pickup.hideFrom(id)
+            for (id in admins) if (id != owner) pickup.showTo(id)
+            collectors = admins
+        }
+
         fun setModel(model: ItemStack) {
             display.itemStack = model
         }
@@ -191,7 +211,7 @@ internal class BackpackDisplays(
         }
 
         fun remove() {
-            hint.remove()
+            hints.forEach { it.remove() }
             hitbox.remove()
             display.remove()
         }
@@ -347,10 +367,10 @@ internal class BackpackDisplays(
 
     companion object {
         private const val BASE_HITBOX = 0.96f
-        private val GROUND_HINT = Component.text("ПКМ", TextColor.color(0x85dfc4))
-            .append(Component.text(" — открыть\n", NamedTextColor.WHITE))
-            .append(Component.text("ЛКМ", TextColor.color(0x85dfc4)))
-            .append(Component.text(" — настройки", NamedTextColor.WHITE))
+        internal fun groundOwner(name: String) = Component.text("Рюкзак · ", NamedTextColor.WHITE)
+            .append(Component.text(name, TextColor.color(0xf4bd6a)))
+        internal val PICKUP_HINT = ControlIcons.render(Component.text("Shift + ЛКМ — забрать", NamedTextColor.WHITE))
+        internal val GROUND_HINT = ControlIcons.render(Component.text("ПКМ — открыть   ЛКМ — настройки", NamedTextColor.WHITE))
 
         fun groundSurface(support: Block, kind: BackpackKind): Location? {
             if (!support.getRelative(BlockFace.UP).isEmpty) return null

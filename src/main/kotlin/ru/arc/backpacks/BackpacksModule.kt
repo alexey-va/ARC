@@ -106,6 +106,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         reloadModels()
         plugin.server.onlinePlayers.forEach(slots::track)
         tasks.runTimer(20L, 20L) {
+            if (placed.isEmpty()) return@runTimer
+            val admins = plugin.server.onlinePlayers.filter { it.canCollectOtherBackpacks() }.map { it.uniqueId }.toSet()
+            placed.forEach { (owner, anchor) -> anchor.updateCollectors(owner, admins) }
             placed.entries.filterNot { it.value.stillSupported() }.map { it.key }.forEach { owner ->
                 plugin.server.getPlayer(owner)?.let(storage::close)
                 removePlacement(owner)
@@ -215,22 +218,17 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     }
 
     private fun takeToInventory(player: Player, ground: Boolean): Boolean {
-        storage.close(player)
-        val current = slots.get(player) ?: return unavailable(player).let { false }
-        val stack = (if (ground) current.ground else current.worn) ?: return false
-        val slot = player.inventory.firstEmpty()
-        if (slot !in 0..35) {
-            notice(player, "Освободите одну ячейку в инвентаре.")
-            return false
-        }
         try {
-            items.refreshControls(stack)
-            slots.replace(player, if (ground) current.copy(ground = null) else current.copy(worn = null))
+            if (player.inventory.firstEmpty() !in 0..35) {
+                notice(player, "Освободите одну ячейку в инвентаре.")
+                return false
+            }
+            storage.close(player)
+            if (!slots.collect(player, ground)) return false
         } catch (failure: Exception) {
             unreadable(player, failure)
             return false
         }
-        player.inventory.setItem(slot, stack)
         if (ground) removePlacement(player.uniqueId) else refreshWorn(player)
         notice(player, "Рюкзак в инвентаре.", NamedTextColor.GREEN)
         return true
@@ -505,7 +503,39 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         // Paper supplies an already-cancelled event when the target cannot be damaged.
         if (event.isCancelled && event.willAttack()) return
         event.isCancelled = true
+        if (player.isSneaking && player.uniqueId != owner && player.canCollectOtherBackpacks()) {
+            val target = plugin.server.getPlayer(owner) ?: return
+            val anchor = placed[owner]?.takeIf { it.hitbox === event.attacked } ?: return
+            if (!canUse(target) || !validatePlacement(player, anchor, owner)) return
+            if (player.inventory.firstEmpty() !in 0..35) {
+                notice(player, "Освободите одну ячейку в инвентаре.")
+                return
+            }
+            try {
+                storage.close(target)
+                slots.collectAsAdmin(target, player, recheck = {
+                    if (!canUse(target) || !validatePlacement(player, anchor, owner)) false
+                    else {
+                        storage.close(target)
+                        placed[owner] === anchor
+                    }
+                }) { moved ->
+                    if (moved) {
+                        removePlacement(owner)
+                        notice(target, "Рюкзак забрал администратор ${player.name}.", NamedTextColor.GOLD)
+                        notice(player, "Рюкзак в инвентаре.", NamedTextColor.GREEN)
+                    } else if (player.isOnline) notice(player, "Не удалось забрать рюкзак. Повторите попытку.")
+                }
+            } catch (failure: Exception) {
+                unreadable(player, failure)
+            }
+            return
+        }
         val anchor = clickedPlacement(player, owner, event.attacked) ?: return
+        if (player.isSneaking) {
+            reclaimPlaced(player, anchor, wear = false)
+            return
+        }
         ArcMenus.beginDialogFlow(player)
         openPlacedSettings(player, anchor)
     }
@@ -519,13 +549,12 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return placed[owner]?.takeIf { it.hitbox === target }
     }
 
-    private fun validatePlacement(player: Player, anchor: BackpackDisplays.Placed): Boolean {
-        val owner = player.uniqueId
+    private fun validatePlacement(player: Player, anchor: BackpackDisplays.Placed, owner: UUID = player.uniqueId): Boolean {
         if (!canUse(player) || placed[owner] !== anchor) return false
         if (!anchor.stillSupported()) {
-            storage.close(player)
+            plugin.server.getPlayer(owner)?.let(storage::close)
             removePlacement(owner)
-            notice(player, "Рюкзак можно забрать через меню «Рюкзак».")
+            if (player.uniqueId == owner) notice(player, "Рюкзак можно забрать через меню «Рюкзак».")
             return false
         }
         if (!anchor.inReach(player)) {
@@ -655,7 +684,10 @@ internal fun PlayerInteractEvent.acceptsWornBackpackOpen(dropTick: Int?): Boolea
         (dropTick == null || player.ticksLived - dropTick !in 0..1)
 
 internal fun PlayerInteractEvent.acceptsBackpackPlacement(fromWorn: Boolean): Boolean =
-    hand == EquipmentSlot.HAND && action == Action.RIGHT_CLICK_BLOCK && player.isSneaking && blockFace == BlockFace.UP &&
+    hand == EquipmentSlot.HAND && action == Action.RIGHT_CLICK_BLOCK && (!fromWorn || player.isSneaking) && blockFace == BlockFace.UP &&
         useInteractedBlock() != Event.Result.DENY &&
         // An empty-hand event may already deny item use. Its block-use result still gates placement.
         (if (fromWorn) item?.isEmpty != false else useItemInHand() != Event.Result.DENY)
+
+internal fun Player.canCollectOtherBackpacks(): Boolean =
+    gameMode != GameMode.SPECTATOR && hasPermission("arc.admin")

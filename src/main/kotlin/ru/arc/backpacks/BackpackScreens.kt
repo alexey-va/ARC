@@ -12,7 +12,6 @@ import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
-import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 import java.util.UUID
 
@@ -181,41 +180,23 @@ internal class BackpackScreens(
         return button("appearance", "Внешний вид ›", color = VIOLET) { openDesigns(player, current, change) }
     }
 
-    private fun openDesigns(
-        player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit, requestedPage: Int? = null,
-    ) {
+    private fun openDesigns(player: Player, current: BackpackDesign, change: (BackpackDesign) -> Unit) {
         val designs = runtime.availableDesigns()
-        // Keep small installations on one page and skip collections missing from the current pack.
-        val groups = if (designs.size <= DESIGNS_PER_PAGE) listOf(designs) else
-            designs.groupBy { it.collection }.toSortedMap().values.flatMap { it.chunked(DESIGNS_PER_PAGE) }
-        val pages = groups.size
-        val page = (requestedPage ?: groups.indexOfFirst { current in it }).coerceIn(groups.indices)
-        fun caption(index: Int) = groups[index].first().collection.title
-        fun open(index: Int) = openDesigns(player, current, change, index)
-
-        val status = text("Сейчас — ").append(text("«${current.label}»", GOLD))
-        val summary = (if (pages > 1) status.append(text("  ·  Страница ${page + 1} из $pages")) else status)
-            .appendNewline().append(if (designs.any { it != current }) text("Вид изменится сразу. Вещи и вместимость сохранятся.")
+        val reopen: () -> Unit = { openDesigns(player, current, change) }
+        val summary = text("Сейчас — ").append(text("«${current.label}»", GOLD)).appendNewline()
+            .append(if (designs.any { it != current }) text("Вид изменится сразу. Вещи и вместимость сохранятся.")
                 else text("Другие модели сейчас недоступны."))
-        val panel = if (ArcMenus.dialogDecoration == null) PaperDialogBody(summary, WIDTH)
+        val panel = if (ArcMenus.dialogDecoration == null) PaperDialogBody(summary, 340)
             else DialogTables.filledBody(listOf(listOf(summary)), null, 340, listOf(1), DialogTables.PanelSkin.COCOA)
-        val screen = PaperDialogScreen(
-            id = "backpacks.appearance",
-            title = text(if (pages == 1) "Внешний вид рюкзака" else "Внешний вид · ${caption(page)}", WHITE),
+        show(player, PaperDialogScreen(
+            id = "backpacks.appearance", title = text("Внешний вид рюкзака", WHITE),
             body = listOf(panel), columns = 2, exitButton = back(),
-            buttons = groups[page].map { design ->
+            buttons = designs.map { design ->
                 choice("design_${design.id}", design.label, design == current) {
-                    if (design == current) open(page) else change(design)
-                }
+                    if (design == current) reopen() else change(design)
+                }.copy(width = 164)
             },
-        )
-        val previous = if (page > 0) PaperDialogNavigation.previous(
-            button("previous", caption(page - 1)) { open(page - 1) }, text(caption(page - 1)),
-        ) else null
-        val next = if (page + 1 < pages) PaperDialogNavigation.next(
-            button("next", caption(page + 1)) { open(page + 1) }, text(caption(page + 1)),
-        ) else null
-        show(player, PaperDialogNavigation.bottom(screen, previous, next), { open(page) }, {})
+        ), reopen, {})
     }
 
     private fun positionButton(player: Player) =
@@ -284,8 +265,6 @@ internal class BackpackScreens(
         Component.text(value, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
 
     private companion object {
-        const val DESIGNS_PER_PAGE = 8
-
         // arc:dialog_ui confirmation, double-corner and Settings frames from the Dialogue library.
         val EQUIP_FRAME = frame(0xF9000)
         val EQUIP_ICON = DialogDecoration.Glyph(0xF9060, 11)

@@ -3,6 +3,9 @@ package ru.arc.hooks.elitemobs
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.key.Key
+import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.Component
+import ru.arc.dungeons.api.compassTranslation
 import io.mockk.every
 import io.mockk.mockk
 import org.bukkit.Location
@@ -102,16 +105,30 @@ class QuestCompassRendererTest : FreeSpec({
         )
         val rendered = strip.compassText()
         strip.compassIcons().map { it.second }.joinToString("") shouldBe "⚑▲↔¤●S⚔☠□"
-        rendered[7] shouldBe '⚑'
-        rendered[13] shouldBe '▲'
-        rendered[19] shouldBe '↔'
-        rendered[25] shouldBe '¤'
-        rendered[31] shouldBe '●'
-        rendered[43] shouldBe '⚔'
-        rendered[49] shouldBe '☠'
-        rendered[55] shouldBe '□'
-        rendered.count { it == '□' } shouldBe 1
-        rendered[37] shouldBe 'S'
+        rendered.filterNot { it in "< >" } shouldBe "⚑▲↔¤●S⚔☠□"
+        strip.compassIcons().map { it.first } shouldBe listOf(29, 47, 65, 83, 101, 119, 137, 155, 173)
+    }
+
+    "only a visible point nearest the crosshair supplies the range and native tracking always takes precedence" {
+        fun range(strip: Component) = (strip.children().lastOrNull() as? TextComponent)?.content()
+        val points = listOf(
+            CompassPoi(3.0, 40.3, DungeonCompassPointKind.CHEST),
+            CompassPoi(20.0, 2.0, DungeonCompassPointKind.SHOP),
+            CompassPoi(4.0, 1.0, DungeonCompassPointKind.ELITE_MOB),
+            CompassPoi(180.0, 1.0, DungeonCompassPointKind.ELITE_BOSS),
+        )
+        val ambient = QuestCompassRenderer.render(0f, null, points)
+        range(ambient) shouldBe " 40м"
+        range(QuestCompassRenderer.render(19f, null, points)) shouldBe " 2м"
+        range(QuestCompassRenderer.render(0f, null, points +
+            CompassPoi(-3.0, 7.0, DungeonCompassPointKind.GUILD_NPC))) shouldBe " 7м"
+        range(QuestCompassRenderer.render(90f, null, points)) shouldBe null
+        range(QuestCompassRenderer.render(0f, empty, points)) shouldBe null
+        val tracked = QuestCompassRenderer.render(0f, target(31, '⦿'), points)
+        range(tracked) shouldBe null
+        tracked.compassIcons() shouldBe listOf(119 to '◇', 128 to '□', 179 to '¤')
+        val themed = tracked.compassTranslation()!!.arguments()[1].value() as TextComponent
+        themed.children().filter { it.color()?.value() == 0xaaaaaa }.map { (it as TextComponent).content() } shouldBe listOf("\uE209")
     }
 
     "tracked target wins a collision and nearby POIs cannot overcrowd the strip" {
@@ -161,7 +178,7 @@ class QuestCompassRendererTest : FreeSpec({
         val projected = point.project(origin)!!
         projected.distance shouldBe 10_000.0
         val rendered = QuestCompassRenderer.render(0f, null, listOf(projected))
-        rendered.compassText()[37] shouldBe '!'
+        rendered.compassText()[19] shouldBe '!'
         rendered.compassIcons() shouldBe listOf(119 to '!')
         point.copy(kind = DungeonCompassPointKind.CHEST).project(origin) shouldBe null
         point.copy(worldId = UUID.randomUUID()).project(origin) shouldBe null
@@ -193,7 +210,7 @@ class QuestCompassRendererTest : FreeSpec({
         )
         markers.forEach { (kind, marker) ->
             val rendered = QuestCompassRenderer.render(45f, null, listOf(CompassPoi(45.0, 4.0, kind)))
-            rendered.compassText()[37] shouldBe marker
+            rendered.compassText()[19] shouldBe marker
             rendered.compassIcons() shouldBe listOf(119 to marker)
         }
     }

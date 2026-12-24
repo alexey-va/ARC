@@ -1,6 +1,7 @@
 package ru.arc.adapt
 
 import de.tr7zw.changeme.nbtapi.NBT
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
@@ -16,6 +17,8 @@ import ru.arc.hooks.HookRegistry
 /** No Adapt types here. ARC also runs on servers where the provider is absent. */
 internal object AdaptSkills : CommandExecutor, Listener {
     fun isAvailable() = HookRegistry.adaptHook?.active == true
+
+    fun activeVisitTarget(player: Player): Location? = HookRegistry.adaptHook?.activeVisitTarget(player)
 
     fun open(player: Player) {
         val hook = HookRegistry.adaptHook

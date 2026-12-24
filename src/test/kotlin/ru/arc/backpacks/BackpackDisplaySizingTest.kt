@@ -13,6 +13,19 @@ import org.joml.Vector3f
 import kotlin.math.abs
 
 class BackpackDisplaySizingTest : FunSpec({
+    test("only authored hologram controls are converted to icons") {
+        val json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
+        val name = json.serialize(BackpackDisplays.groundOwner("Shift"))
+        name.contains("Shift") shouldBe true
+        name.contains("arc.ui.control.") shouldBe false
+        val collect = json.serialize(BackpackDisplays.PICKUP_HINT)
+        collect.contains("arc.ui.control.shift") shouldBe true
+        collect.contains("arc.ui.control.lmb") shouldBe true
+        val manage = json.serialize(BackpackDisplays.GROUND_HINT)
+        manage.contains("arc.ui.control.rmb") shouldBe true
+        manage.contains("arc.ui.control.lmb") shouldBe true
+    }
+
     test("the four original packs stay close without pushing straps through the other side") {
         // Model units from the pivot to the backplate and the far end of each strap.
         val profile = mapOf(

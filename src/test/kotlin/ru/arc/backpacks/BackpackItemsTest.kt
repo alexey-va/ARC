@@ -6,7 +6,8 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TranslatableComponent
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
@@ -162,20 +163,23 @@ class BackpackItemsTest {
                 .decoration(TextDecoration.ITALIC, false)
             val customized = legacy.color(NamedTextColor.GOLD)
             val previousMenu = backpackGesture("ПКМ", "в воздухе — снаряжение")
-            val menu = backpackGesture("ПКМ", "в воздухе — меню рюкзака")
-            checkNotNull(stack.itemMeta.lore()).contains(menu) shouldBe true
-            val controls = checkNotNull(stack.itemMeta.lore()).single {
-                PlainTextComponentSerializer.plainText().serialize(it) == "Shift + ПКМ в воздухе — открыть"
-            }
+            val previousOpen = backpackGesture("Shift + ПКМ", "в воздухе — открыть")
+            val previousPlace = backpackGesture("Shift + ПКМ", "по верху блока — поставить")
+            val (menu, controls, place) = checkNotNull(stack.itemMeta.lore()).takeLast(3)
+            fun keys(line: Component) = line.iterable(ComponentIteratorType.DEPTH_FIRST)
+                .filterIsInstance<TranslatableComponent>().map { it.fallback() }
+            keys(menu) shouldBe listOf("ПКМ")
+            keys(controls) shouldBe listOf("Shift", "ПКМ")
+            keys(place) shouldBe listOf("ПКМ")
             controls.color()?.value() shouldBe 0x85dfc4
             controls.decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
             val payload = byteArrayOf(4, 9, 2, 5)
             val contentsKey = NamespacedKey("arc", "wearable_backpack_contents_v1")
             stack.editPersistentDataContainer { it.set(contentsKey, PersistentDataType.BYTE_ARRAY, payload) }
-            stack.editMeta { it.lore(listOf(customized, previousMenu, legacy, customized)) }
+            stack.editMeta { it.lore(listOf(customized, previousMenu, legacy, previousOpen, previousPlace, customized)) }
 
             items.refreshControls(stack) shouldBe true
-            stack.itemMeta.lore() shouldBe listOf(customized, menu, controls, customized)
+            stack.itemMeta.lore() shouldBe listOf(customized, menu, controls, controls, place, customized)
             items.kind(stack) shouldBe kind
             stack.persistentDataContainer.get(contentsKey, PersistentDataType.BYTE_ARRAY)!!.toList() shouldBe payload.toList()
             items.refreshControls(stack) shouldBe false

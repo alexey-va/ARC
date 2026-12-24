@@ -18,8 +18,8 @@ import java.util.Locale
 internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
     fun training(route: Training, skills: () -> Unit, accept: () -> Unit): PaperDialogScreen {
         val title = text("Задание Селин", VIOLET)
-        val target = text("Найдите место на спавне", WHITE)
-            .appendNewline().append(text("${route.title} · ${route.x} ${route.y} ${route.z}", GOLD))
+        val target = text(route.objective, GOLD)
+            .appendNewline().append(text(route.hint, WHITE))
             .appendNewline().append(text("+1 очко навыков · раз в сутки", GREEN))
         return PaperDialogScreen(
             id = "adapt.training", title = heading(title), externalTitle = title,

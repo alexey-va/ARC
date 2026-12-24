@@ -505,10 +505,7 @@ class HelpCenterScreensTest {
             click("settings")
             click("appearance")
             screens["backpack-appearance$suffix"] = screen
-            for (page in 2..6) {
-                click("next")
-                screens["backpack-appearance-$page$suffix"] = screen
-            }
+            screen.buttons.map { it.id.value } shouldBe BackpackDesign.entries.map { "design_${it.id}" }
         }
         captureDesigns("")
         open(HelpCenterPage.MY)
@@ -733,7 +730,7 @@ class HelpCenterScreensTest {
             "profile" to "profile-plain", "commands" to "commands-plain", "guide-skills" to "guide-skills-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
-            "backpack-appearance" to "backpack-appearance-plain", "backpack-appearance-6" to "backpack-appearance-6-plain",
+            "backpack-appearance" to "backpack-appearance-plain",
             "backpack-placed-appearance" to "backpack-placed-appearance-plain",
             "backpack-placed" to "backpack-placed-plain")) {
             screens.getValue(fallback).buttons.map { it.id to it.width } shouldBe
@@ -2000,7 +1997,7 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "даже в присяде", "ЛКМ — настройки", "За спиной · пустая рука",
+            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "ПКМ по верху блока — поставить рюкзак", "Shift + ЛКМ — забрать в инвентарь", "ЛКМ — настройки", "За спиной · пустая рука",
                 "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "18 или 27", "/arc backpack").forEach {
                 assertTrue(body().contains(it), it)
             }

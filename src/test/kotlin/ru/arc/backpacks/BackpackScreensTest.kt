@@ -7,6 +7,8 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.verify
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.entity.Player
@@ -20,6 +22,7 @@ import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.ui.ControlIcons
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -81,7 +84,7 @@ class BackpackScreensTest {
             body() shouldContain "На спине"
             body() shouldContain "Shift + ПКМ по верху блока"
             screens.open(player, occupied)
-            body() shouldContain "Забрать в инвентарь"
+            body() shouldContain "Shift + ЛКМ по рюкзаку"
             body() shouldContain "Котёнок"
             body() shouldContain "9 ячеек"
             body() shouldContain "до 18 ячеек"
@@ -100,7 +103,7 @@ class BackpackScreensTest {
             screen.id shouldBe "backpacks.settings"
             ids() shouldBe listOf("appearance", "position", "controls")
             click("appearance")
-            ids() shouldBe BackpackDesign.entries.take(8).map { "design_${it.id}" } + "next"
+            ids() shouldBe BackpackDesign.entries.map { "design_${it.id}" }
             plain.serialize(screen.buttons[1].label) shouldBe "✔ Котёнок"
             click("design_cat")
             screen.id shouldBe "backpacks.appearance"
@@ -308,11 +311,14 @@ class BackpackScreensTest {
                 click("controls")
                 screen.id shouldBe "backpacks.controls"
                 for (line in listOf("Рюкзак в руке", "ПКМ в воздухе —  меню рюкзака", "Shift + ПКМ в воздухе",
-                    "по верху блока", "Рюкзак на земле", "даже в присяде", "ЛКМ по рюкзаку",
+                    "ПКМ по верху блока —  поставить на землю", "Рюкзак на земле", "ПКМ по рюкзаку —  открыть содержимое",
+                    "ЛКМ по рюкзаку —  настройки", "Shift + ЛКМ по рюкзаку —  забрать в инвентарь",
                     "Рюкзак за спиной", "пустая рука", "Shift + ЛКМ в воздухе")) {
                     body() shouldContain line
                 }
                 body().contains("снаряжение") shouldBe false
+                body().contains("в присяде") shouldBe false
+                body().substringBefore("Рюкзак на земле").contains("Shift + ПКМ по верху блока") shouldBe false
                 click("hotkey")
                 leaveEditor()
                 screen.id shouldBe "backpacks.controls"
@@ -324,6 +330,18 @@ class BackpackScreensTest {
             click("hotkey")
             body() shouldContain "Выбор сочетания сейчас недоступен."
         }
+    }
+
+    @Test
+    fun `decorated controls use the pack icons without losing a binding in the aligned panel`() {
+        val panel = BackpackControls.panel(listOf(MenuShortcutGesture.SNEAK_SLOT_4), detailed = true, decorated = true)
+        val decorated = ControlIcons.body(panel.text)
+        val icons = decorated.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>()
+        icons.map { it.key().substringAfterLast('.') } shouldBe listOf(
+            "rmb", "shift", "rmb", "rmb", "rmb", "lmb", "shift", "lmb",
+            "shift", "lmb", "shift", "rmb", "shift",
+        )
+        PlainTextComponentSerializer.plainText().serialize(decorated) shouldContain " + 4"
     }
 
     @Test
@@ -343,17 +361,17 @@ class BackpackScreensTest {
             try {
                 HookRegistry.luckPermsHook = hook
                 screens.open(player, BackpackSlots())
-                body() shouldContain "Shift + выбор ячейки 4"
+                body() shouldContain "Shift + 4"
                 click("settings")
-                body() shouldContain "Shift + выбор ячейки 4"
-                body() shouldContain "Забрать в инвентарь"
+                body() shouldContain "Shift + 4"
+                body() shouldContain "Shift + ЛКМ по рюкзаку"
                 data[MenuShortcutGesture.JUMP_SWAP.metaKey] = "backpack"
                 click("controls")
                 body() shouldContain "Прыжок + F"
-                body() shouldContain "Shift + выбор ячейки 4"
+                body() shouldContain "Shift + 4"
                 data[MenuShortcutGesture.ENABLED_META_KEY] = "false"
                 screens.open(player, BackpackSlots())
-                body().contains("выбор ячейки 4") shouldBe false
+                body().contains("Shift + 4") shouldBe false
                 body().contains("Прыжок + F") shouldBe false
                 body() shouldContain "Shift + ЛКМ в воздухе"
             } finally {

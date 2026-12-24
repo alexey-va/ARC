@@ -26,6 +26,91 @@ import java.util.concurrent.CompletionException
 import java.util.concurrent.Executor
 
 class BackpackSlotStoreTest : FunSpec({
+    test("ground collection transfers the exact payload once and never touches either worn slot") {
+        withSlots { paper, plugin, clock ->
+            val owner = paper.addPlayer("Owner")
+            val visitor = paper.addPlayer("Visitor")
+            val saves = mutableListOf<Player>()
+            val slots = store(plugin, null, "local", PaperPlayerDataPersistence { saves.add(it) })
+            slots.track(owner)
+            slots.track(visitor)
+            val worn = backpack("bear")
+            val cargo = BackpackItems().withContents(backpack("cat"), arrayOfNulls<ItemStack>(9).apply {
+                this[3] = ItemStack(Material.DIAMOND, 5)
+            })
+            slots.replace(owner, BackpackSlots(worn, cargo))
+            val own = BackpackSlots(backpack("gothic"), backpack("pumpkin"))
+            slots.replace(visitor, own)
+            fun collect(recheck: Boolean = true): Boolean {
+                var result: Boolean? = null
+                slots.collectAsAdmin(owner, visitor, { recheck }) { result = it }
+                clock.tick()
+                return checkNotNull(result)
+            }
+            collect() shouldBe false
+            visitor.addAttachment(plugin, "arc.admin", true)
+            visitor.gameMode = org.bukkit.GameMode.SPECTATOR
+            collect() shouldBe false
+            visitor.gameMode = org.bukkit.GameMode.CREATIVE
+            collect(recheck = false) shouldBe false
+            repeat(36) { visitor.inventory.setItem(it, ItemStack(Material.STONE)) }
+            collect() shouldBe false
+            slots.get(owner) shouldBe BackpackSlots(worn, cargo)
+            visitor.inventory.setItem(12, null)
+            collect() shouldBe true
+            saves.isEmpty() shouldBe true
+            visitor.inventory.getItem(12) shouldBe cargo
+            slots.get(owner) shouldBe BackpackSlots(worn, null)
+            slots.get(visitor) shouldBe own
+            visitor.inventory.setItem(11, null)
+            collect() shouldBe false
+            visitor.inventory.getItem(11) shouldBe null
+            slots.collect(visitor, true) shouldBe true
+            visitor.inventory.getItem(11) shouldBe own.ground
+            slots.get(visitor) shouldBe own.copy(ground = null)
+            clock.tick(7200)
+            plugin.dataFolder.resolve("backpack-pickups").listFiles()!!.isEmpty() shouldBe true
+            slots.close().join()
+        }
+    }
+
+    test("unconfirmed staff pickup retains a recovery record without replaying it") {
+        withSlots { paper, plugin, clock ->
+            val owner = paper.addPlayer("Source")
+            val admin = paper.addPlayer("Staff")
+            admin.addAttachment(plugin, "arc.admin", true)
+            val local = store(plugin, null, "local", receipt = { who, _, _ -> { check(who != admin) } })
+            local.track(owner)
+            val cargo = backpack("pumpkin")
+            local.replace(owner, BackpackSlots(ground = cargo))
+            val checkpoint = NamespacedKey(plugin, "wearable_backpack_slots_v1")
+            val before = owner.persistentDataContainer.get(checkpoint, PersistentDataType.BYTE_ARRAY)!!
+            var moved = false
+            local.collectAsAdmin(owner, admin, { true }) { moved = it }
+            clock.tick(7202)
+            moved shouldBe true
+            val record = plugin.dataFolder.resolve("backpack-pickups").listFiles()!!.single()
+            record.name.startsWith("${owner.uniqueId}-initial_${admin.uniqueId}-") shouldBe true
+            ru.arc.paper.playerstate.NativePaperItemStackBinaryCodec.decodeItems(record.readBytes()).single() shouldBe cargo
+            local.get(owner) shouldBe BackpackSlots()
+            admin.inventory.getItem(0) shouldBe cargo
+            admin.inventory.getItem(1) shouldBe null
+            local.close().join()
+            val delivered = store(plugin, null, "local")
+            delivered.track(owner)
+            delivered.get(owner) shouldBe BackpackSlots()
+            delivered.close().join()
+            // Only the recipient was saved. The old owner checkpoint must not pay out again.
+            owner.persistentDataContainer.set(checkpoint, PersistentDataType.BYTE_ARRAY, before)
+            owner.persistentDataContainer.remove(NamespacedKey(plugin, "last_staff_pickup"))
+            val recovered = store(plugin, null, "local")
+            recovered.track(owner)
+            recovered.get(owner) shouldBe null
+            recovered.collect(owner, true) shouldBe false
+            recovered.close().join()
+        }
+    }
+
     test("foreign backend waits for the quit save and receives the latest two slots exactly once") {
         withSlots { paper, plugin, clock ->
             val redis = SlotRedis()

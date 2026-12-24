@@ -2,6 +2,7 @@ package ru.arc.dungeons.api;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -52,12 +53,22 @@ public final class CompassStrip {
      * The farm's ♧ shows a wheat ear with the pack and a diamond without it.
      */
     public static Component render(float yawDegrees, double targetBearingDegrees, String markerGlyph, int markerColorRgb) {
-        return render(yawDegrees, List.of(new Marker(targetBearingDegrees, markerGlyph, markerColorRgb)), true);
+        return render(yawDegrees, targetBearingDegrees, markerGlyph, markerColorRgb, -1);
+    }
+
+    /** Selected destination with a balanced range in metres. A negative range omits the label. */
+    public static Component render(float yawDegrees, double bearing, String glyph, int rgb, int metres) {
+        return render(yawDegrees, List.of(new Marker(bearing, glyph, rgb)), true, Set.of(), metres);
     }
 
     /** Renders visible markers; each bearing is absolute in Bukkit's compass orientation. */
     public static Component render(float yawDegrees, List<Marker> markers) {
-        return render(yawDegrees, Objects.requireNonNull(markers, "markers"), false);
+        return render(yawDegrees, markers, Set.of(), -1);
+    }
+
+    /** Distant icons keep their silhouettes. A negative range leaves the scale unlabelled. */
+    public static Component render(float yawDegrees, List<Marker> markers, Set<Marker> distant, int metres) {
+        return render(yawDegrees, markers, false, distant, metres);
     }
 
     /** Returns the visible cell for a bearing, or -1 when it is invalid or outside the view. */
@@ -67,7 +78,8 @@ public final class CompassStrip {
         return (int) Math.round(CENTER + relative);
     }
 
-    private static Component render(float yawDegrees, List<Marker> markers, boolean selected) {
+    private static Component render(float yawDegrees, List<Marker> markers, boolean selected,
+                                    Set<Marker> distant, int metres) {
         Marker[] cells = new Marker[WIDTH];
         char[] icons = new char[WIDTH];
         // Reserve space for higher-priority targets before their neighbours and cardinals.
@@ -87,7 +99,14 @@ public final class CompassStrip {
             int cell = cellIndex(yawDegrees, cardinal.bearingDegrees());
             if (cell >= 0) place(cells, icons, cell, cardinal, false);
         }
-        return Component.translatable("arc.ui.compass.strip", "%s", fallback(cells, selected), themed(icons));
+        Component strip = Component.translatable("arc.ui.compass.strip", "%s",
+                fallback(cells, selected, distant, metres >= 0), themed(icons, cells, distant));
+        if (metres < 0) return strip;
+        String range = metres < 10_000 ? metres + "м" : metres >= 99_500 ? "99+км" : Math.round(metres / 1000.0) + "км";
+        // Numbers and unit glyphs advance six pixels. Balance the label to within one GUI pixel.
+        int padding = 1 + (range.length() * 3 + 1) / 2;
+        return Component.text(" ".repeat(padding)).append(strip)
+                .append(Component.text(" " + range, TextColor.color(0xffcf70)));
     }
 
     private static void place(Marker[] cells, char[] icons, int cell, Marker marker, boolean selected) {
@@ -104,40 +123,57 @@ public final class CompassStrip {
         icons[cell] = mark >= 0 ? (char) ('\uE230' + mark) : (char) ('\uE201' + Math.max(0, icon));
     }
 
-    private static Component fallback(Marker[] cells, boolean selected) {
+    private static Component fallback(Marker[] cells, boolean selected, Set<Marker> distant, boolean ranged) {
         var strip = Component.text().content("<").color(ACCENT).font(FONT);
+        // The 73-cell text scale alone uses 302 px. Leave room for wide vanilla POI glyphs
+        // on a packed strip, keeping all markers and the centre cell on the same angular grid.
+        int markers = 0;
+        for (Marker cell : cells) {
+            if (cell != null && !cell.glyph().equals(" ") && !CARDINALS.contains(cell)) markers++;
+        }
+        // Three 9 px icons plus a 6 px cardinal add at most 17 px to the full 302 px scale.
+        boolean compact = ranged || markers > 3;
         int spaces = 0;
         for (int cell = 0; cell < WIDTH; cell++) {
             Marker marker = cells[cell];
             if (marker == null || marker.glyph().equals(" ")) {
                 // Reserve room for the selected target's range without dropping a marker or cardinal.
-                if (!selected || cell % 6 != 3) spaces++;
+                if (compact ? cell % 2 == 0 : !selected || cell % 6 != 3) spaces++;
                 continue;
             }
             if (spaces > 0) strip.append(Component.text(" ".repeat(spaces), SCALE));
             spaces = 0;
             String glyph = selected && marker.glyph().equals("♧") ? "◇" : marker.glyph();
-            strip.append(Component.text(glyph, TextColor.color(marker.colorRgb() & 0x00ffffff)));
+            TextColor color = TextColor.color(marker.colorRgb() & 0x00ffffff);
+            if (distant.contains(marker)) color = TextColor.lerp(0.35f, color, NamedTextColor.BLACK);
+            strip.append(Component.text(glyph, color));
         }
         if (spaces > 0) strip.append(Component.text(" ".repeat(spaces), SCALE));
         return strip.append(Component.text(">", ACCENT)).build();
     }
 
-    private static Component themed(char[] icons) {
+    private static Component themed(char[] icons, Marker[] cells, Set<Marker> distant) {
         // Draw the 239 px frame and return to its origin. Icon centres span x=11..227 in 3 px steps.
         var text = new StringBuilder("\uE200\uE210");
+        var strip = Component.text().color(NamedTextColor.WHITE).font(COMPASS)
+                .shadowColor(ShadowColor.none()).decoration(TextDecoration.BOLD, false);
         int cursor = 0;
         for (int cell = 0; cell < WIDTH; cell++) {
             char icon = icons[cell];
             if (icon == 0) continue;
             int left = 7 + 3 * cell;
             advance(text, left - cursor);
-            text.append(icon).append((char) (icon + 0x10));
+            if (distant.contains(cells[cell])) {
+                strip.append(Component.text(text.toString()));
+                text.setLength(0);
+                strip.append(Component.text(icon, TextColor.color(0xaaaaaa)));
+            } else text.append(icon);
+            text.append((char) (icon + 0x10));
             cursor = left;
         }
         advance(text, 240 - cursor);
-        return Component.text(text.toString(), NamedTextColor.WHITE).font(COMPASS)
-                .shadowColor(ShadowColor.none()).decoration(TextDecoration.BOLD, false);
+        if (strip.children().isEmpty()) return strip.content(text.toString()).build();
+        return strip.append(Component.text(text.toString())).build();
     }
 
     /** The font's eight positive spaces advance by 1, 2, 4, …, 128 pixels. */

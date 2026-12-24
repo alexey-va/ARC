@@ -18,6 +18,7 @@ import ru.arc.redis.RedisOperations
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -65,6 +66,20 @@ internal class BackpackSlotStore(
     private val network = redis?.let { BackpackHandoff(it, BackendServerId.of(serverId).value) }
     private val key = NamespacedKey(plugin, "wearable_backpack_slots_v1")
     private val saveKey = NamespacedKey(plugin, "wearable_backpack_save")
+    private val collecting = mutableSetOf<UUID>()
+    private val pickupKey = NamespacedKey(plugin, "last_staff_pickup")
+    private val pickupDir = plugin.dataFolder.toPath().resolve("backpack-pickups")
+    // A native save made before the transfer must not resurrect the old bag after a crash.
+    // Read the recovery index once, before this store admits its first checkout.
+    private val recovery = CompletableFuture.supplyAsync({
+        Files.createDirectories(pickupDir)
+        Files.newDirectoryStream(pickupDir, "*.bin").use { files ->
+            files.map { it.fileName.toString().substringBeforeLast('_') }.toSet()
+        }
+    }, worker)
+
+    private fun pickupStamp(player: Player) =
+        player.persistentDataContainer.get(pickupKey, PersistentDataType.STRING) ?: "initial"
     private val items = BackpackItems()
     private val tasks = LifecycleTaskScope()
     private val sessions = mutableMapOf<UUID, Session>()
@@ -83,6 +98,19 @@ internal class BackpackSlotStore(
     fun track(player: Player) {
         if (drain != null) return
         val id = player.uniqueId
+        if (!recovery.isDone) {
+            recovery.whenComplete { _, _ -> tasks.runSync { if (player.isOnline) track(player) } }
+            return
+        }
+        try {
+            if ("$id-${pickupStamp(player)}" in recovery.getNow(emptySet())) {
+                report(id, "Pre-transfer backpack save quarantined. Check the recipient and staff pickup record before recovery.")
+                return
+            }
+        } catch (failure: Exception) {
+            report(id, "Could not read the staff pickup index", failure)
+            return
+        }
         val previous = sessions[id]
         if (previous?.player === player) return
         if (previous != null) quit(previous.player)
@@ -119,6 +147,90 @@ internal class BackpackSlotStore(
         validateBackpackItemFrame(bytes, 2, MAX_SLOT_BYTES)
         checkpoint(session, if (network == null) LOCAL_TOKEN else session.request.token, bytes, copy)
         session.dirty = true
+    }
+
+    fun collect(player: Player, ground: Boolean): Boolean = moveToInventory(player, player, ground)
+
+    // Owner and staff have separate playerdata. Stage a recoverable native item before touching
+    // either inventory. An interrupted or unverified handoff is never auto-replayed.
+    fun collectAsAdmin(owner: Player, admin: Player, recheck: () -> Boolean, done: (Boolean) -> Unit) {
+        val id = owner.uniqueId
+        val expected = get(owner)?.ground
+        if (expected == null || !admin.canCollectOtherBackpacks() || id == admin.uniqueId || id in collecting) {
+            done(false)
+            return
+        }
+        val payload = NativePaperItemStackBinaryCodec.encodeItems(listOf(expected))
+        val previous = pickupStamp(owner)
+        val transfer = UUID.randomUUID().toString()
+        val receipt = pickupDir.resolve("$id-${previous}_${admin.uniqueId}-$transfer.bin")
+        collecting.add(id)
+        try {
+            CompletableFuture.runAsync({
+                Files.createDirectories(receipt.parent)
+                Files.write(receipt, payload, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC)
+            }, worker).whenComplete { _, failure ->
+                tasks.runSync {
+                    collecting.remove(id)
+                    if (failure != null) {
+                        report(id, "Could not stage staff pickup", failure)
+                        done(false)
+                        return@runSync
+                    }
+                    val moved = try {
+                        admin.canCollectOtherBackpacks() && recheck() && get(owner)?.ground == expected &&
+                            moveToInventory(owner, admin, ground = true, transfer)
+                    } catch (error: Exception) {
+                        report(id, "Check staff pickup ${receipt.fileName}", error)
+                        done(false)
+                        return@runSync
+                    }
+                    if (moved) {
+                        plugin.logger.info("Staff backpack pickup ${receipt.fileName}")
+                        // Check ordinary autosaves off-thread. Never force a synchronous player save.
+                        val source = prepareSave(owner, stopping = false)
+                        val target = prepareSave(admin, stopping = false)
+                        tasks.runLater(7200L) { retireReceipt(id, receipt) { source(); target() } }
+                    } else retireReceipt(id, receipt) {}
+                    done(moved)
+                }
+            }
+        } catch (failure: Exception) {
+            collecting.remove(id)
+            throw failure
+        }
+    }
+
+    private fun retireReceipt(id: UUID, receipt: Path, verify: () -> Unit) {
+        try {
+            CompletableFuture.runAsync({ verify(); Files.deleteIfExists(receipt) }, worker)
+                .whenComplete { _, error ->
+                    if (error != null) report(id, "Retained staff pickup ${receipt.fileName} for verification", error)
+                }
+        } catch (failure: Exception) {
+            report(id, "Retained staff pickup ${receipt.fileName} for verification", failure)
+        }
+    }
+
+    private fun moveToInventory(owner: Player, recipient: Player, ground: Boolean, transfer: String? = null): Boolean {
+        val current = get(owner) ?: return false
+        val stack = (if (ground) current.ground else current.worn) ?: return false
+        val inventory = recipient.inventory
+        val slot = inventory.firstEmpty()
+        if (slot !in 0..35) return false
+        items.refreshControls(stack)
+        val previous = pickupStamp(owner)
+        try {
+            inventory.setItem(slot, stack)
+            check(inventory.getItem(slot) == stack) { "Backpack inventory insert was not accepted" }
+            if (transfer != null) owner.persistentDataContainer.set(pickupKey, PersistentDataType.STRING, transfer)
+            replace(owner, if (ground) current.copy(ground = null) else current.copy(worn = null))
+        } catch (failure: Exception) {
+            if (inventory.getItem(slot) == stack) inventory.setItem(slot, null)
+            if (transfer != null) owner.persistentDataContainer.set(pickupKey, PersistentDataType.STRING, previous)
+            throw failure
+        }
+        return true
     }
 
     fun quit(player: Player) {

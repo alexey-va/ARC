@@ -12,11 +12,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
-
-internal enum class BackpackCollection(val title: String) {
-    CLASSIC("Классика"), DELIVERY("Доставка"), CITY("Город"),
-    COMPANIONS("Спутники"), TRAVEL("В дороге"), CRAFTS("Ремёсла"),
-}
+import ru.arc.ui.ControlIcons
 
 internal enum class BackpackDesign(val id: String, val item: String, val label: String, val rollsUpright: Boolean = false) {
     BEAR("bear", "bear_set:backpack", "Медвежонок"),
@@ -60,16 +56,6 @@ internal enum class BackpackDesign(val id: String, val item: String, val label: 
     ENDER_DELIVERY("ender_delivery", "arc:ender_delivery_backpack", "Эндер Доставка"),
     CREEPER_MARKET("creeper_market", "arc:creeper_market_backpack", "Крипер Маркет"),
     END_POST("end_post", "arc:end_post_backpack", "Почта Края"),
-    ;
-
-    val collection: BackpackCollection get() = when (this) {
-        BEAR, CAT, PUMPKIN, GOTHIC, LEATHER, HIKER, EXPRESS, PIZZA -> BackpackCollection.CLASSIC
-        SAMOKAT, WILDBERRIES, OZON, CDEK, DODO, ENDER_DELIVERY, CREEPER_MARKET, END_POST -> BackpackCollection.DELIVERY
-        TAXI, MEDIC, IKEA, SHUTTLE, PARCEL, ADIDAS -> BackpackCollection.CITY
-        MIMIC, AQUARIUM, SNAIL, GROCERIES, CARRIER, HIVE -> BackpackCollection.COMPANIONS
-        PORTAL, SCHOOL, TACTICAL, SUITCASE, COSMOS, WAYSTONE -> BackpackCollection.TRAVEL
-        MINECART, COTTAGE, LUMBER, HARVEST, ENCHANTER, OUTBREAK, POSTMAN -> BackpackCollection.CRAFTS
-    }
 }
 
 internal enum class BackpackTier(val label: String, val size: Int, val leather: Int, val iron: Int) {
@@ -146,7 +132,7 @@ internal class BackpackItems(
                 Component.empty().decoration(TextDecoration.ITALIC, false),
                 MENU_HELD,
                 OPEN_HELD,
-                backpackGesture("Shift + ПКМ", "по верху блока — поставить"),
+                PLACE_HELD,
             ))
         })
         check(item.editPersistentDataContainer { data ->
@@ -176,8 +162,9 @@ internal class BackpackItems(
         val lore = meta.lore() ?: return false
         val updated = lore.map { line ->
             when (line) {
-                LEGACY_OPEN_HELD -> OPEN_HELD
-                LEGACY_MENU_HELD -> MENU_HELD
+                LEGACY_OPEN_HELD, TEXT_OPEN_HELD -> OPEN_HELD
+                LEGACY_MENU_HELD, TEXT_MENU_HELD -> MENU_HELD
+                LEGACY_PLACE_HELD -> PLACE_HELD
                 else -> line
             }
         }
@@ -217,10 +204,14 @@ internal class BackpackItems(
 
     companion object {
         private val LEGACY_MENU_HELD = backpackGesture("ПКМ", "в воздухе — снаряжение")
-        private val MENU_HELD = backpackGesture("ПКМ", "в воздухе — меню рюкзака")
+        private val TEXT_MENU_HELD = backpackGesture("ПКМ", "в воздухе — меню рюкзака")
         private val LEGACY_OPEN_HELD = Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY)
             .decoration(TextDecoration.ITALIC, false)
-        private val OPEN_HELD = backpackGesture("Shift + ПКМ", "в воздухе — открыть")
+        private val TEXT_OPEN_HELD = backpackGesture("Shift + ПКМ", "в воздухе — открыть")
+        private val LEGACY_PLACE_HELD = backpackGesture("Shift + ПКМ", "по верху блока — поставить")
+        private val MENU_HELD = ControlIcons.render(TEXT_MENU_HELD)
+        private val OPEN_HELD = ControlIcons.render(TEXT_OPEN_HELD)
+        private val PLACE_HELD = ControlIcons.render(backpackGesture("ПКМ", "по верху блока — поставить"))
         private val DESIGN = NamespacedKey("arc", "wearable_backpack_design")
         private val TIER = NamespacedKey("arc", "wearable_backpack_tier")
         private val CONTENTS = NamespacedKey("arc", "wearable_backpack_contents_v1")

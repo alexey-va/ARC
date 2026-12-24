@@ -133,12 +133,16 @@ income stream here.
 
 ## Shared compass
 
-ARC hosts `CompassStrip` for the dungeon tracker and ArcFarms. Version 0.1.6
-keeps both render signatures. The client translation `arc.ui.compass.strip`
+ARC hosts `CompassStrip` for the dungeon tracker and ArcFarms. Version 0.1.8
+keeps both existing render signatures and adds optional range and distance shading. The client translation `arc.ui.compass.strip`
 selects the second argument with the `arc:compass` font when the pack is
 installed. Clients without that translation see the first argument with
 ordinary text. The 239-pixel dial uses three pixels per degree and a fixed
-central sight. Dungeon points retain their existing priority.
+central sight. Dungeon points retain their existing priority. Points beyond
+32 blocks are dimmer. The distance follows the visible point nearest the sight,
+unless EliteMobs is tracking an objective and only provides its bearing.
+A Selin visit shows its own range and marker only in the destination world.
+Check a 320-pixel viewport with the pack and with the plain text fallback.
 
 ## Publishing the consumer API
 
@@ -148,8 +152,8 @@ plugin. Stage the Java API, sources, POM and Gradle metadata with JDK25:
 ```sh
 ./gradlew :arc-dungeons-api:publishMavenJavaPublicationToApiStagingRepository
 ./scripts/publish-staged-dungeons-api.sh --dry-run build/api-release-repository \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.6/arc-dungeons-api-0.1.6.{jar,pom,module} \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.6/arc-dungeons-api-0.1.6-sources.jar
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.8/arc-dungeons-api-0.1.8.{jar,pom,module} \
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.8/arc-dungeons-api-0.1.8-sources.jar
 ```
 
 After checking the exact committed API, repeat the helper without `--dry-run`.

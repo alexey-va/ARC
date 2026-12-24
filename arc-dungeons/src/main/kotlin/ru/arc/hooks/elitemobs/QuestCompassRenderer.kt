@@ -8,6 +8,7 @@ import org.bukkit.Location
 import ru.arc.dungeons.api.CompassStrip
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal data class CompassPoi(val bearing: Double, val distance: Double, val kind: DungeonCompassPointKind)
@@ -67,6 +68,9 @@ internal object QuestCompassRenderer {
 
         val pointMarkers = mutableListOf<CompassStrip.Marker>()
         val occupied = mutableListOf<Int>()
+        val distant = mutableSetOf<CompassStrip.Marker>()
+        var focusOffset = Int.MAX_VALUE
+        var focusDistance = Double.POSITIVE_INFINITY
         for (point in points.sortedWith(compareBy<CompassPoi> { it.kind.priority }.thenBy { it.distance })) {
             if (occupied.size >= 8) break
             if (!point.bearing.isFinite() || !point.distance.isFinite() || point.distance < 0.0 ||
@@ -74,11 +78,20 @@ internal object QuestCompassRenderer {
             val cell = CompassStrip.cellIndex(yaw, point.bearing)
             if (cell < 0 || (nativeCells + occupied).any { abs(it - cell) < 3 }) continue
             occupied += cell
-            pointMarkers += CompassStrip.Marker(point.bearing, point.kind.glyph(), point.kind.color())
+            val marker = CompassStrip.Marker(point.bearing, point.kind.glyph(), point.kind.color())
+            pointMarkers += marker
+            if (point.distance > 32.0) distant += marker
+            val offset = abs(cell - WIDTH / 2)
+            if (offset < focusOffset || offset == focusOffset && point.distance < focusDistance) {
+                focusOffset = offset
+                focusDistance = point.distance
+            }
         }
 
         // POIs render first so EliteMobs' tracked targets retain their collision precedence.
-        return CompassStrip.render(yaw, pointMarkers + nativeMarkers)
+        // An EliteMobs tracking bar carries bearings only, including off-screen objectives.
+        val range = if (nativeTitle == null && focusDistance.isFinite()) focusDistance.roundToInt() else -1
+        return CompassStrip.render(yaw, pointMarkers + nativeMarkers, distant, range)
     }
 
     private fun DungeonCompassPointKind.glyph(): String = when (this) {
