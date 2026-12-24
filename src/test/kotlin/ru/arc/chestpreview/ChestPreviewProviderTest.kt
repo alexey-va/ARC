@@ -1,5 +1,9 @@
 package ru.arc.chestpreview
 
+import io.papermc.paper.datacomponent.DataComponentTypes
+import io.papermc.paper.datacomponent.item.CustomModelData
+import io.papermc.paper.datacomponent.item.ItemContainerContents
+import net.kyori.adventure.key.Key
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -152,14 +156,72 @@ class ChestPreviewProviderTest : StringSpec({
             suppression.bossbar shouldBe Component.empty()
             suppression.suppressesLowerSources shouldBe true
         }!!
-        frame.items.map { it.type } shouldBe listOf(Material.DIAMOND, Material.EMERALD, Material.DIAMOND)
-        frame.items.map { it.amount } shouldBe listOf(1, 1, 1)
-        frame.counts shouldBe listOf(8, 6, 1)
-        frame.items.first().isSimilar(diamond) shouldBe true
+        frame.items.map { it.type } shouldBe listOf(Material.DIAMOND, Material.EMERALD)
+        frame.items.map { it.amount } shouldBe listOf(1, 1)
+        frame.counts shouldBe listOf(9, 6)
+        frame.items.first().itemMeta.hasDisplayName() shouldBe false
+        diamond.hasItemMeta() shouldBe true
         diamond.amount shouldBe 3
         frame.anchor shouldBe InspectionHologramAnchor(world.uid, 4.5, 70.15, -2.5)
         verify(exactly = 1) { first.blockInventory }
         verify(exactly = 1) { second.blockInventory }
+    }
+
+    "44 filled shulkers share one clean icon and changing the contents leaves the scene stable" {
+        val world = world(); val player = player(world)
+        val boxes = List(44) { slot ->
+            ItemStack(Material.SHULKER_BOX).apply {
+                editMeta { it.displayName(Component.text("Box $slot")) }
+                setData(DataComponentTypes.CONTAINER, ItemContainerContents.containerContents(
+                    List(27) { ItemStack(Material.DIAMOND, slot + 1) },
+                ))
+            }
+        }
+        val halves = boxes.chunked(27).map { chest(it.toTypedArray()) }
+        val provider = ChestPreviewProvider(ChestPreviewSettings(), { _, _ ->
+            ChestPreviewTarget(halves, InspectionHologramAnchor(world.uid, 0.5, 64.0, 0.5))
+        })
+        fun inspect() = provider.selectedFrame(player) { provider.resolve(player) }!!
+        val frame = inspect()
+        frame.counts shouldBe listOf(44)
+        frame.items.single().type shouldBe Material.SHULKER_BOX
+        frame.items.single().getData(DataComponentTypes.CONTAINER) shouldBe null
+        frame.items.single().itemMeta.hasDisplayName() shouldBe false
+        boxes.last().getData(DataComponentTypes.CONTAINER)!!.contents().size shouldBe 27
+        boxes.last().setData(DataComponentTypes.CONTAINER, ItemContainerContents.containerContents(listOf(ItemStack(Material.STONE))))
+        (inspect().items === frame.items) shouldBe true
+        boxes.last().setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "case"))
+        inspect().counts shouldBe listOf(43, 1)
+    }
+
+    "model components survive without names or lore and distinguish otherwise identical materials" {
+        val world = world(); val player = player(world)
+        val paper = ItemStack(Material.PAPER).apply {
+            setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "ticket"))
+            setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(17f).addString("blue"))
+        }
+        val named = ItemStack(Material.PAPER).apply {
+            editMeta { it.displayName(Component.text("Private")) }
+            setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "ticket"))
+            setData(DataComponentTypes.CUSTOM_MODEL_DATA, paper.getData(DataComponentTypes.CUSTOM_MODEL_DATA)!!)
+        }
+        val other = ItemStack(Material.PAPER).apply {
+            setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "ticket"))
+            setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(18f))
+        }
+        val source = chest(arrayOf(named, paper, other, ItemStack(Material.PAPER)))
+        val provider = ChestPreviewProvider(ChestPreviewSettings(), { _, _ ->
+            ChestPreviewTarget(listOf(source), InspectionHologramAnchor(world.uid, 0.5, 64.0, 0.5))
+        })
+        val frame = provider.selectedFrame(player) { provider.resolve(player) }!!
+        frame.counts shouldBe listOf(2, 1, 1)
+        frame.items.first().getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "ticket")
+        frame.items.first().getData(DataComponentTypes.CUSTOM_MODEL_DATA)!!.floats() shouldBe listOf(17f)
+        frame.items.first().getData(DataComponentTypes.CUSTOM_MODEL_DATA)!!.strings() shouldBe listOf("blue")
+        frame.items.first().itemMeta.hasDisplayName() shouldBe false
+        frame.items[1].getData(DataComponentTypes.CUSTOM_MODEL_DATA)!!.floats() shouldBe listOf(18f)
+        frame.items.last().getData(DataComponentTypes.ITEM_MODEL) shouldBe null
+        frame.items.last().getData(DataComponentTypes.CUSTOM_MODEL_DATA) shouldBe null
     }
 
     "barrels are read through their live block inventory" {
@@ -210,7 +272,7 @@ class ChestPreviewProviderTest : StringSpec({
         val second = fixture.states.getValue(left) as Chest
         val items = List(54) { index ->
             ItemStack(Material.PAPER, index + 1).apply {
-                editMeta { it.displayName(Component.text("Item $index")) }
+                setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "item_$index"))
             }
         }
         every { first.blockInventory } returns inventory(items.take(27).toTypedArray())
@@ -225,7 +287,9 @@ class ChestPreviewProviderTest : StringSpec({
         val frame = inspect()!!
         frame.items.size shouldBe 54
         frame.counts shouldBe (1..54).toList()
-        frame.items.zip(items).all { (icon, original) -> icon.isSimilar(original) && icon.amount == 1 } shouldBe true
+        frame.items.map { it.getData(DataComponentTypes.ITEM_MODEL) } shouldBe
+            items.map { it.getData(DataComponentTypes.ITEM_MODEL) }
+        frame.items.all { it.amount == 1 } shouldBe true
 
         aimed = right
         (inspect()!!.items === frame.items) shouldBe true
@@ -238,8 +302,8 @@ class ChestPreviewProviderTest : StringSpec({
         (inspect()!!.items === frame.items) shouldBe false
         items.last().amount = 64
         inspect()!!.counts.last() shouldBe 64
-        items.last().editMeta { it.displayName(Component.text("Replacement")) }
-        inspect()!!.items.last().isSimilar(items.last()) shouldBe true
+        items.last().setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "replacement"))
+        inspect()!!.items.last().getData(DataComponentTypes.ITEM_MODEL) shouldBe Key.key("arc", "replacement")
 
         settings = settings.copy(maxItems = 2)
         val capped = inspect()!!

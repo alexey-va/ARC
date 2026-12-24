@@ -1,6 +1,10 @@
 package ru.arc.chestpreview
 
+import io.papermc.paper.datacomponent.DataComponentTypes
+import io.papermc.paper.datacomponent.item.CustomModelData
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockState
 import org.bukkit.block.Chest
@@ -46,11 +50,33 @@ internal class ChestPreviewProvider(
         var frame: ChestPreviewFrame? = null
     }
 
+    // Never inspect ItemMeta or copy a container payload into the cache or an ItemDisplay.
+    private data class Icon(val type: Material, val model: Key?, val modelData: CustomModelData?) {
+        fun stack() = ItemStack(type).apply {
+            if (model != null && model != getData(DataComponentTypes.ITEM_MODEL)) {
+                setData(DataComponentTypes.ITEM_MODEL, model)
+            }
+            if (modelData != null) setData(DataComponentTypes.CUSTOM_MODEL_DATA, modelData)
+        }
+    }
+
+    private data class Slot(val icon: Icon, val amount: Int)
+
+    private fun slot(stack: ItemStack?): Slot? {
+        if (stack == null || stack.type.isAir || stack.amount <= 0) return null
+        val icon = Icon(
+            stack.type,
+            stack.getData(DataComponentTypes.ITEM_MODEL),
+            stack.getData(DataComponentTypes.CUSTOM_MODEL_DATA),
+        )
+        return Slot(icon, stack.amount)
+    }
+
     private class PreparedItems(
         val anchor: InspectionHologramAnchor,
         val maxItems: Int,
         val templateUuid: UUID?,
-        val slots: List<ItemStack?>,
+        val slots: List<Slot?>,
         val preview: Pair<List<ItemStack>, List<Int>>,
     )
 
@@ -122,7 +148,7 @@ internal class ChestPreviewProvider(
             PersonalLootPreview.Unavailable -> return null
             is PersonalLootPreview.Contents -> if (templateUuid != null) readItems(player, target.states) else loot.items
         } ?: return null
-        val slots = if (contents.size > MAX_SLOTS) contents.subList(0, MAX_SLOTS) else contents
+        val slots = contents.subList(0, minOf(contents.size, MAX_SLOTS)).map(::slot)
 
         val isSelectedViewer = capture?.viewerId == viewerId
         val previous = if (isSelectedViewer) prepared[viewerId] else null
@@ -132,13 +158,12 @@ internal class ChestPreviewProvider(
 
         val items = if (templateUuid == null) slots else {
             // The grant removes empty slots from the template and adds no debris to an empty chest.
-            val template = slots.filterNotNull()
-            if (template.isEmpty()) emptyList() else personalLootWithDebris(template, viewerId, templateUuid)
+            val template = slots.filterNotNull().map { it.icon.stack().apply { amount = it.amount } }
+            if (template.isEmpty()) emptyList() else personalLootWithDebris(template, viewerId, templateUuid).map(::slot)
         }
         val preview = aggregateItems(items, maxItems)
         if (isSelectedViewer) {
-            // A live inventory stack can change in place, so retain detached copies only on a miss.
-            prepared[viewerId] = PreparedItems(target.anchor, maxItems, templateUuid, slots.map { it?.clone() }, preview)
+            prepared[viewerId] = PreparedItems(target.anchor, maxItems, templateUuid, slots, preview)
         }
         return preview
     }
@@ -163,19 +188,15 @@ internal class ChestPreviewProvider(
         return contents
     }
 
-    private fun aggregateItems(contents: List<ItemStack?>, maxItems: Int): Pair<List<ItemStack>, List<Int>> {
-        val icons = mutableListOf<ItemStack>()
-        val counts = mutableListOf<Int>()
-        for (stack in contents) {
-            if (stack == null || stack.type.isAir || stack.amount <= 0) continue
-            val index = icons.indexOfFirst { it.isSimilar(stack) }
-            if (index >= 0) {
-                counts[index] += stack.amount
-            } else if (icons.size < maxItems) {
-                icons += stack.clone().apply { amount = 1 }
-                counts += stack.amount
+    private fun aggregateItems(contents: List<Slot?>, maxItems: Int): Pair<List<ItemStack>, List<Int>> {
+        val totals = linkedMapOf<Icon, Int>()
+        for (slot in contents) {
+            if (slot == null) continue
+            val count = totals[slot.icon]
+            if (count != null || totals.size < maxItems) {
+                totals[slot.icon] = (count ?: 0) + slot.amount
             }
         }
-        return icons to counts
+        return totals.keys.map { it.stack() } to totals.values.toList()
     }
 }

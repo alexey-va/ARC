@@ -5,10 +5,10 @@ smokers and the viewer's own Ender Chest contents use private ItemDisplay icons.
 required and defaults to false, including operators; the menu never grants it.
 Opening/access checks below always run before reading inventory contents.
 
-Similar stacks share one icon in first-slot order. Optional white numeric TextDisplays
+Stacks with the same material, item model and custom model data share one icon in first-slot order. Optional white numeric TextDisplays
 show the total across the entire bounded 54-slot inventory, including matching
-stacks beyond the displayed unique-item limit. Icons preserve their model and
-metadata with display amount one. There are no item names, titles or overflow
+stacks beyond the displayed unique-item limit. Icons use fresh stacks of amount one with only those model components.
+Container contents, names, lore and plugin data stay out of the preview and its cache. There are no item names, titles or overflow
 messages, and empty containers show nothing.
 
 ## Configuration and personal controls
