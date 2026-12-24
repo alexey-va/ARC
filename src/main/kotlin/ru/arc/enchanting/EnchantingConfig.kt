@@ -28,6 +28,7 @@ internal class EnchantingConfig(private val config: Config) {
         worldNames = config.stringList("loot.worlds").toSet(),
         naturalKillBookPercent = config.double("loot.natural-kill.book-percent"),
         naturalKillDustPercent = config.double("loot.natural-kill.dust-percent"),
+        naturalKillBoxPercent = config.double("loot.natural-kill.box-percent", 0.0),
         openWaterBookPercent = config.double("loot.open-water-fishing.book-percent"),
         openWaterDustPercent = config.double("loot.open-water-fishing.dust-percent"),
         groupWeights = config.keys("loot.group-weights").associateWith { config.int("loot.group-weights.$it") },

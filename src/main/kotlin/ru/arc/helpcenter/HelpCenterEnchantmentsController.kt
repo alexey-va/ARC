@@ -6,12 +6,10 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
-import org.bukkit.Material
 import org.bukkit.entity.Player
 import ru.arc.enchanting.EnchantingModule
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
-import ru.arc.hooks.HookRegistry
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
@@ -317,7 +315,10 @@ internal class HelpCenterEnchantmentsController(
             id = "help.enchantments.topic.${topic.id}",
             title = text(topic.labelKey),
             body = listOf(presentation.panel(text(topic.bodyKey), 468, DialogTables.PanelSkin.PLUM)),
-            buttons = listOf(button("sources", "ui.sources-label", "ui.sources-tooltip") {
+            buttons = listOf(button("sources",
+                if (topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) "ui.acquisition-label" else "ui.sources-label",
+                if (topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) "ui.box-sources-tooltip" else "ui.sources-tooltip",
+            ) {
                 openSources(player, topic, { openTopic(player, topic, returnTo) })
             }) + related.map { target -> topicButton(player, target) { openTopic(player, topic, returnTo) } },
             exitButton = back(returnTo),
@@ -334,6 +335,22 @@ internal class HelpCenterEnchantmentsController(
         val token = navigation.visit(player) { openSources(player, topic, returnTo, requestedPage) }
         val screenId = if (topic == null) "help.enchantments.acquisition" else "help.enchantments.sources.${topic.id}"
         val title = text(topic?.labelKey ?: "ui.acquisition-title")
+        if (topic == null || topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) {
+            val first = text(if (topic == null) "ui.acquisition-summary" else "ui.source-world-cache")
+            val summary = first.append(Component.newline()).append(text("ui.acquisition-activities"))
+            show(player, PaperDialogScreen(
+                id = screenId,
+                title = title,
+                body = listOf(presentation.panel(summary, 468)),
+                buttons = if (topic != null) emptyList() else listOf(
+                    button("boxes", "ui.boxes-label", "ui.boxes-tooltip") {
+                        openBoxes(player) { openSources(player, null, returnTo) }
+                    },
+                ),
+                exitButton = back(returnTo),
+            ))
+            return
+        }
         show(player, PaperDialogScreen(
             id = screenId,
             title = title,
@@ -341,7 +358,7 @@ internal class HelpCenterEnchantmentsController(
             buttons = emptyList(),
             exitButton = back(returnTo),
         ))
-        acquisition(topic?.id ?: "overview").whenCompleteSync(tasks) { result, failure ->
+        acquisition(topic.id).whenCompleteSync(tasks) { result, failure ->
             if (!player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
             val sources = if (failure == null && result != null) result else HelpCenterEnchantmentAcquisition(
                 listOf(HelpCenterEnchantmentSourceFact("unavailable", mapOf("source" to "rewards"))),
@@ -352,11 +369,6 @@ internal class HelpCenterEnchantmentsController(
                     fact.values["group"].isNullOrBlank() && fact.values["level"].isNullOrBlank())
             }.sortedBy { fact ->
                 when (fact.key) {
-                    "world-cache" -> 0
-                    "mining-cache", "mining-find" -> 1
-                    "farming-cache", "farming-find" -> 2
-                    "farming-cache-materials" -> 3
-                    "mining-cache-materials" -> 4
                     "pool-item", "personal-loot-source", "personal-loot-tiers", "personal-loot-other",
                     "crate-source", "quest-source", "denizen-monsters",
                     "denizen-bosses", "tinkerer-source", "native-mob", "natural-books", "natural-dust", "boss-source" -> 5
@@ -367,24 +379,15 @@ internal class HelpCenterEnchantmentsController(
                 }
             }
             val hasKnownSource = detailFacts.any { it.key in ACQUISITION_FACTS } ||
-                (topic?.id in setOf("magic", "mystery") && detailFacts.any { it.key == "secret-result" })
-            val acquisitionFacts = if (hasKnownSource) detailFacts else listOf(
+                (topic.id in setOf("magic", "mystery") && detailFacts.any { it.key == "secret-result" })
+            val facts = if (hasKnownSource) detailFacts else listOf(
                 HelpCenterEnchantmentSourceFact(if (sources.facts.any { it.key == "unavailable" }) "unavailable" else "no-drop"),
             ) + detailFacts
-            val discoveryActivities = listOf("world-cache", "mining-cache", "farming-cache")
-                .filter { key -> detailFacts.any { it.key == key || it.key == key.replace("-cache", "-find") } }
-                .map { plainText.serialize(text("ui.source-discovery-$it")) }
-            val facts = if (discoveryActivities.isEmpty()) acquisitionFacts else listOf(
-                HelpCenterEnchantmentSourceFact("discovery-index", mapOf(
-                    "activities" to discoveryActivities.joinToString(" · ").replaceFirstChar { it.uppercaseChar() },
-                )),
-            ) + acquisitionFacts
             val pages = ((facts.size + SOURCE_PAGE_SIZE - 1) / SOURCE_PAGE_SIZE).coerceAtLeast(1)
             val page = requestedPage.coerceIn(0, pages - 1)
             val pageFacts = facts.drop(page * SOURCE_PAGE_SIZE).take(SOURCE_PAGE_SIZE)
             val onPage = pageFacts.flatMap { it.values.values }.toSet()
-            val related = if (topic == null) emptyList()
-            else sources.relatedTopics.distinct().mapNotNull(HelpCenterEnchantmentGuideTopic.byId::get)
+            val related = sources.relatedTopics.distinct().mapNotNull(HelpCenterEnchantmentGuideTopic.byId::get)
                 .filter { it != topic && (!topic.container || it.id in onPage || ("orb" in onPage && it.id.startsWith("orb_"))) }
             show(player, PaperDialogScreen(
                 id = screenId,
@@ -395,12 +398,9 @@ internal class HelpCenterEnchantmentsController(
                         "page" to (page + 1).toString(), "pages" to pages.toString()), 468))
                 },
                 buttons = buildList {
-                    if (topic?.id in setOf("secret", "magic", "mystery") && facts.any { it.key == "tinkerer-source" }) {
+                    if (topic.id in setOf("secret", "magic", "mystery") && facts.any { it.key == "tinkerer-source" }) {
                         add(button("tinkerer", "ui.tinkerer-label", "ui.tinkerer-tooltip") { executeInventory(player, "tinkerer") })
                     }
-                    if (topic == null) add(button("boxes", "ui.boxes-label", "ui.boxes-tooltip") {
-                        openBoxes(player) { openSources(player, null, returnTo, page) }
-                    })
                     related.forEach { target -> add(topicButton(player, target) {
                         openSources(player, topic, returnTo, page)
                     }) }
@@ -461,8 +461,6 @@ internal class HelpCenterEnchantmentsController(
     }
 
     private fun sourceValue(key: String, value: String): String = when (key) {
-        "materials" -> value.split(',').asSequence().map(String::trim).filter(String::isNotEmpty).take(4)
-            .joinToString(", ", transform = ::sourceMaterialName)
         "cooldown" -> DURATION.matchEntire(value)?.let { match ->
             val unit = when (match.groupValues[2].lowercase(Locale.ROOT)) {
                 "t" -> "тиков"
@@ -482,17 +480,6 @@ internal class HelpCenterEnchantmentsController(
                 ?.let { plainText.serialize(miniMessage.deserialize(it)) } ?: value
         }
         else -> value
-    }
-
-    /** Uses only the already loaded translation map; unknown or unavailable translations stay literal. */
-    private fun sourceMaterialName(id: String): String {
-        val material = try { Material.valueOf(id.uppercase(Locale.ROOT)) }
-        catch (_: IllegalArgumentException) { return id }
-        val translated = try { HookRegistry.translatorHook?.translate(material) }
-        catch (_: Exception) { null }
-        catch (_: LinkageError) { null }
-        return translated?.trim()?.takeIf(String::isNotEmpty)
-            ?: material.name.lowercase(Locale.ROOT).replace('_', ' ').replaceFirstChar { it.uppercaseChar() }
     }
 
     private fun materialSummary(enchantment: HelpCenterEnchantment): String {
@@ -573,7 +560,6 @@ internal class HelpCenterEnchantmentsController(
         private val HIDDEN_SOURCE_FACTS = setOf("scope", "pool-source", "unavailable", "no-drop", "native-disabled", "natural-inactive")
         private val CONTENT_FACTS = setOf("box-rolls", "box-content", "pool-item-value", "slot-settings", "secret-result")
         private val ACQUISITION_FACTS = setOf(
-            "world-cache", "mining-cache", "farming-cache", "mining-find", "farming-find",
             "pool-item", "personal-loot-source", "personal-loot-tiers", "personal-loot-other", "crate-source", "quest-source",
             "denizen-monsters", "denizen-bosses", "tinkerer-source", "native-mob", "natural-books", "natural-dust", "boss-source",
             "cmi-kit-source", "gkit-source",

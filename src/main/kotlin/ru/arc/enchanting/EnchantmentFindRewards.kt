@@ -8,14 +8,15 @@ import java.util.concurrent.CompletableFuture
 
 /** Prepares one physical reward without giving it to a player; only the find's later claim issues it. */
 internal object EnchantmentFindRewards {
+    fun resolveLootbox(): ItemStack? =
+        ItemPresets.resolveStacks("ae_lootbox", 1).getOrThrow().singleOrNull()
+            ?.takeIf { isEnchantmentLootbox(it) }?.clone()
+
     fun resolve(kind: EnchantmentFindReward): CompletableFuture<ItemStack?> {
         check(Bukkit.isPrimaryThread())
         return try {
             when (kind) {
-                EnchantmentFindReward.LOOTBOX -> CompletableFuture.completedFuture(
-                    ItemPresets.resolveStacks("ae_lootbox", 1).getOrThrow().singleOrNull()
-                        ?.takeIf { isEnchantmentLootbox(it) }?.clone(),
-                )
+                EnchantmentFindReward.LOOTBOX -> CompletableFuture.completedFuture(resolveLootbox())
                 EnchantmentFindReward.KEY -> NativeKeys.resolve()
             }
         } catch (failure: Exception) {

@@ -285,10 +285,11 @@ shop:
 loot:
   server: survival
   worlds: [survival, vanilla, mining, survival_nether, vanilla_nether, world, world_nether, world_the_end]
-  # One exclusive bonus roll: a book OR one dust. Creative, spawners and EliteMobs are excluded.
+  # One exclusive bonus roll. Creative, spawners and EliteMobs are excluded.
   natural-kill:
     book-percent: 0.2
     dust-percent: 0.8
+    box-percent: 0.3
   open-water-fishing:
     book-percent: 0.5
     dust-percent: 1.5

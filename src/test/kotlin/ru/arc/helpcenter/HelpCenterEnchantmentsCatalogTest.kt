@@ -97,7 +97,7 @@ class HelpCenterEnchantmentsCatalogTest : StringSpec({
             PlainTextComponentSerializer.plainText().serialize(MiniMessage.miniMessage().deserialize(
                 guide.text("ui.source-unavailable"),
             )) shouldBe "Способы получения пока не удалось загрузить."
-            listOf("world-cache", "mining-cache", "farming-cache", "natural-books", "natural-dust", "denizen-monsters").forEach { source ->
+            listOf("world-cache", "natural-books", "natural-dust", "denizen-monsters").forEach { source ->
                 guide.text("ui.source-$source").contains("<world") shouldBe false
             }
             guide.text("ui.special-orb-tool-body").contains("Для топора нужна сфера оружия") shouldBe true

@@ -23,6 +23,7 @@ import ru.arc.treasure.core.Treasure
 import ru.arc.treasure.core.Treasures
 import ru.arc.util.Logging
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -34,6 +35,7 @@ internal data class AdvancedEnchantmentLootSettings(
     val openWaterBookPercent: Double,
     val openWaterDustPercent: Double,
     val groupWeights: Map<String, Int>,
+    val naturalKillBoxPercent: Double = 0.0,
 ) {
     internal val normalizedWorldNames = worldNames.mapTo(mutableSetOf()) { it.trim().lowercase(Locale.ROOT) }
     internal val normalizedGroupWeights = groupWeights.entries.associate { it.key.trim().uppercase(Locale.ROOT) to it.value }
@@ -47,41 +49,43 @@ internal data class AdvancedEnchantmentLootSettings(
         require(normalizedGroupWeights.values.sumOf { it.toLong() } in 1L..Int.MAX_VALUE.toLong()) {
             "At least one positive AE loot group weight is required"
         }
-        validateLootChance(naturalKillBookPercent, naturalKillDustPercent)
+        validateLootChance(naturalKillBookPercent, naturalKillDustPercent, naturalKillBoxPercent)
         validateLootChance(openWaterBookPercent, openWaterDustPercent)
     }
 
     internal fun allowsWorld(worldName: String): Boolean =
         survivalBackend && worldName.trim().lowercase(Locale.ROOT) in normalizedWorldNames
 
-    private fun validateLootChance(bookPercent: Double, dustPercent: Double) {
-        require(bookPercent.isFinite() && dustPercent.isFinite()) { "Loot chances must be finite" }
-        require(bookPercent in 0.0..100.0 && dustPercent in 0.0..100.0) { "Loot chances must be between 0 and 100" }
-        require(bookPercent + dustPercent <= 100.0) { "Exclusive loot chances must not exceed 100%" }
-    }
-
     private companion object {
         val PUBLIC_GROUPS = setOf("SIMPLE", "UNIQUE", "ELITE", "ULTIMATE", "LEGENDARY")
     }
 }
 
-internal enum class AdvancedEnchantmentLootKind { BOOK, DUST }
+private fun validateLootChance(bookPercent: Double, dustPercent: Double, boxPercent: Double = 0.0) {
+    require(bookPercent in 0.0..100.0 && dustPercent in 0.0..100.0 && boxPercent in 0.0..100.0) {
+        "Loot chances must be between 0 and 100"
+    }
+    require(bookPercent + dustPercent + boxPercent <= 100.0) { "Exclusive loot chances must not exceed 100%" }
+}
+
+internal enum class AdvancedEnchantmentLootKind { BOOK, DUST, BOX }
 
 internal val advancedEnchantmentWildDustPotency: IntRange = 1..15
 
-/** One draw makes the book and dust outcomes exclusive; values are percentage points. */
+/** A box occupies a previously empty part of the same roll. Fishing leaves it disabled. */
 internal fun advancedEnchantmentLootKind(
     roll: Double,
     bookPercent: Double,
     dustPercent: Double,
+    boxPercent: Double = 0.0,
 ): AdvancedEnchantmentLootKind? {
     require(roll.isFinite() && roll in 0.0..<1.0)
-    require(bookPercent.isFinite() && dustPercent.isFinite())
-    require(bookPercent in 0.0..100.0 && dustPercent in 0.0..100.0 && bookPercent + dustPercent <= 100.0)
+    validateLootChance(bookPercent, dustPercent, boxPercent)
     val position = roll * 100.0
     return when {
         position < bookPercent -> AdvancedEnchantmentLootKind.BOOK
         position < bookPercent + dustPercent -> AdvancedEnchantmentLootKind.DUST
+        position < bookPercent + dustPercent + boxPercent -> AdvancedEnchantmentLootKind.BOX
         else -> null
     }
 }
@@ -151,13 +155,14 @@ internal fun appendSingleBonusDrop(drops: MutableList<ItemStack>, reward: ItemSt
     drops.add(reward.clone())
 }
 
-/** Natural-world acquisition only; provider-owned AE factories create both reward types. */
+/** Natural-world acquisition only. */
 internal class AdvancedEnchantmentLoot(
     private val settings: AdvancedEnchantmentLootSettings,
     private val catalog: () -> HelpCenterEnchantmentsCatalog = HelpCenterEnchantmentsCatalog::fromAeApi,
     private val configuredLevels: (String) -> List<Int> = ::configuredAdvancedBookLevels,
     private val createBook: (String, Int, Player) -> ItemStack = ::createFreshAdvancedBook,
     private val createDust: (String, Int) -> ItemStack? = AeNativeItems::createMagicDust,
+    private val createBox: () -> ItemStack? = EnchantmentFindRewards::resolveLootbox,
     private val nextDouble: () -> Double = { ThreadLocalRandom.current().nextDouble() },
     private val nextInt: (Int) -> Int = { bound -> ThreadLocalRandom.current().nextInt(bound) },
     private val isEliteMobsEntity: (Entity) -> Boolean = { entity ->
@@ -171,6 +176,13 @@ internal class AdvancedEnchantmentLoot(
         check(result is ru.arc.treasure.core.GiveResult.Success) { "Fishing bonus delivery: $result" }
     },
 ) : Listener, AutoCloseable {
+    private class HuntArea(val x: Double, val z: Double, var attempts: Int = 1)
+
+    // Main-thread only. Per-player and per-world, so reconnecting does not renew attempts.
+    private val huntAreas = object : LinkedHashMap<Pair<UUID, UUID>, HuntArea>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<UUID, UUID>, HuntArea>) = size > 4096
+    }
+
     private val failureLogged = AtomicBoolean(false)
     private var bookCandidates: Map<String, List<AdvancedBookCandidate>>? = null
     private var bookCandidatesLoaded = false
@@ -210,13 +222,33 @@ internal class AdvancedEnchantmentLoot(
             ) || !settings.allowsWorld(attacker.world.name)
         ) return
 
-        val kind = advancedEnchantmentLootKind(nextDouble(), settings.naturalKillBookPercent, settings.naturalKillDustPercent) ?: return
+        val boxPercent = if (settings.naturalKillBoxPercent > 0 && takeHuntBoxAttempt(attacker)) settings.naturalKillBoxPercent else 0.0
+        val kind = advancedEnchantmentLootKind(
+            nextDouble(), settings.naturalKillBookPercent, settings.naturalKillDustPercent, boxPercent,
+        ) ?: return
         val reward = createReward(kind, attacker) ?: return
         try {
             appendSingleBonusDrop(event.drops, reward)
         } catch (failure: Exception) {
             reportFailure("natural mob bonus drop", failure)
         }
+    }
+
+    private fun takeHuntBoxAttempt(player: Player): Boolean {
+        val key = player.uniqueId to player.world.uid
+        val here = player.location
+        val area = huntAreas[key]
+        if (area != null) {
+            val dx = here.x - area.x
+            val dz = here.z - area.z
+            if (dx * dx + dz * dz < 12 * 12) {
+                if (area.attempts >= 10) return false
+                area.attempts++
+                return true
+            }
+        }
+        huntAreas[key] = HuntArea(here.x, here.z)
+        return true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -258,6 +290,7 @@ internal class AdvancedEnchantmentLoot(
     private fun createReward(kind: AdvancedEnchantmentLootKind, player: Player): ItemStack? {
         return try {
             val item = when (kind) {
+                AdvancedEnchantmentLootKind.BOX -> createBox() ?: error("Invalid ae_lootbox preset")
                 AdvancedEnchantmentLootKind.BOOK -> createBook(player)
                 AdvancedEnchantmentLootKind.DUST -> {
                     val groupTotal = weightedLootGroupTotal(settings.normalizedGroupWeights, settings.normalizedGroupWeights.keys)

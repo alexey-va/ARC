@@ -18,6 +18,7 @@ class EnchantingConfigTest : StringSpec({
             val loaded = EnchantingConfig.load(root)
             ConfigManager.ofModule(root, "enchanting.yml").string("book.name-prefix") shouldBe "Своя книга"
             loaded.shopPriceMinor("SIMPLE", 2) shouldBe 600_000L
+            loaded.lootSettings.naturalKillBoxPercent shouldBe 0.3
             val first = Files.readString(file)
             ConfigManager.ofModule(root, "enchanting.yml").string("operator-note") shouldBe "keep"
             ConfigManager.clear()

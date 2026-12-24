@@ -6,7 +6,6 @@ import io.mockk.mockk
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
-import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,8 +16,6 @@ import org.junit.jupiter.api.Test
 import ru.arc.config.ConfigManager
 import ru.arc.core.BukkitTaskScheduler
 import ru.arc.core.Tasks
-import ru.arc.hooks.HookRegistry
-import ru.arc.hooks.ztranslator.TranslatorHook
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -274,17 +271,20 @@ class HelpCenterEnchantmentsControllerTest {
 
     @Test
     fun `source overview opens all five boxes through one catalogue and restores the original source page`() {
-        sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(enchantmentDiscoveryPreviewFacts()))
+        sourceResult = CompletableFuture() // This short guide must not wait for the reward catalogue.
         open()
         click("acquisition")
 
-        assertEquals(listOf("boxes", "next"), screen.buttons.map { it.id.value })
+        assertEquals(listOf("boxes"), screen.buttons.map { it.id.value })
         assertEquals("Шкатулки", plain(screen.buttons.single { it.id.value == "boxes" }.label))
         assertFalse(screen.buttons.single { it.id.value == "boxes" }.closeDialogBeforeAction)
-        click("next")
         val originalBody = body()
         val originalButtons = screen.buttons.map { it.id.value }
-        assertTrue(originalBody.contains("Находки на урожае"))
+        assertTrue(originalBody.contains("Ищите лут в данжах."))
+        assertTrue(originalBody.contains("Копайте руду или собирайте урожай"))
+        assertTrue(originalBody.contains("Мобы из спавнеров не считаются."))
+        assertFalse(originalBody.contains("%"))
+        sourceResult = CompletableFuture.completedFuture(sourceReport("3,31"))
         click("boxes")
 
         val expected = listOf("ae_lootbox", "ae_lootbox_enchanted", "ae_lootbox_master", "enchant_supply", "enchant_boss_supply")
@@ -341,14 +341,14 @@ class HelpCenterEnchantmentsControllerTest {
 
     @Test
     fun `each personal chest source is a complete acquisition route with readable odds`() {
-        open()
         val tiers = HelpCenterEnchantmentSourceFact("personal-loot-tiers", mapOf(
             "item" to "ae_lootbox", "scout" to "0", "hunter" to "3,125", "relic" to "25",
         ))
         val other = HelpCenterEnchantmentSourceFact("personal-loot-other", mapOf("item" to "ae_lootbox", "chance" to "1,5"))
         for (fact in listOf(tiers, other)) {
+            open()
             sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(fact)))
-            click("acquisition")
+            openEnchantedBoxSources()
             val visible = body()
             assertTrue(visible.contains("Таинственная шкатулка чар"), visible)
             assertTrue(visible.contains("при первом открытии"), visible)
@@ -381,150 +381,6 @@ class HelpCenterEnchantmentsControllerTest {
     }
 
     @Test
-    fun `survival discovery sources precede box contents without technical server or world names`() {
-        val previousTranslator = HookRegistry.translatorHook
-        HookRegistry.translatorHook = mockk<TranslatorHook>().also { translator ->
-            every { translator.translate(Material.STONE) } returns "Камень"
-            every { translator.translate(Material.DEEPSLATE) } returns "Глубинный сланец"
-        }
-        try {
-            sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(
-                HelpCenterEnchantmentSourceFact("box-content", mapOf("item" to "slotincreaser", "per_roll" to "3,31", "amount" to "1")),
-                HelpCenterEnchantmentSourceFact("scope", mapOf("server" to "spawn")),
-                HelpCenterEnchantmentSourceFact("box-rolls", mapOf("min" to "1", "max" to "2", "pool" to "ae")),
-                HelpCenterEnchantmentSourceFact("mining-cache-materials", mapOf("materials" to "STONE,DEEPSLATE")),
-                HelpCenterEnchantmentSourceFact("mining-cache", mapOf("chance" to "0,02", "worlds" to "world")),
-                HelpCenterEnchantmentSourceFact("world-cache", mapOf("chance" to "0,78125", "one_in" to "128", "worlds" to "world")),
-            )))
-            open()
-            click("acquisition")
-
-            body().contains("Вы на сервере") shouldBe false
-            body().contains("world") shouldBe false
-            body().contains("Исследование мира · добыча киркой") shouldBe true
-            body().contains("сбор урожая") shouldBe false
-            body().contains("Тайники на поверхности · Выживание") shouldBe true
-            body().contains("Находки при добыче · Выживание") shouldBe true
-            body().contains("Шанс выбрать чанк для проверки: 0,78125% (1 из 128)") shouldBe true
-            body().contains("не гарантия сундука") shouldBe true
-            body().contains("не возрождается") shouldBe true
-            body().contains("киркой шанс шкатулки — 0,02%") shouldBe true
-            body().contains("Одна находка на чанк для всех игроков") shouldBe true
-            body().contains("«Удача» не увеличивает шанс") shouldBe true
-            body().contains("Обычные блоки, поставленные игроками, исключаются") shouldBe true
-            body().contains("не больше одного шанса за тик") shouldBe true
-            body().contains("не подтверждает природное происхождение") shouldBe false
-            body().contains("Добыча киркой · подходящие блоки") shouldBe false
-            body().contains("Шанс за одну награду") shouldBe false
-            body().contains("Награды на сервере") shouldBe false
-
-            click("next")
-            body().contains("Добыча киркой · подходящие блоки: Камень, Глубинный сланец") shouldBe true
-            body().contains("1–2 независимых наград") shouldBe true
-            body().contains("Шанс за одну награду: 3,31%") shouldBe true
-        } finally {
-            HookRegistry.translatorHook = previousTranslator
-        }
-    }
-
-    @Test
-    fun `discovery index keeps farming with all six crops ahead of eighteen mining materials`() {
-        val previousTranslator = HookRegistry.translatorHook
-        HookRegistry.translatorHook = mockk<TranslatorHook>().also { translator ->
-            every { translator.translate(any<Material>()) } answers {
-                (enchantmentDiscoveryMiningNames + enchantmentDiscoveryCropNames).getValue(firstArg())
-            }
-        }
-        try {
-            enchantmentDiscoveryMiningNames.size shouldBe 18
-            enchantmentDiscoveryCropNames.size shouldBe 6
-            sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(
-                HelpCenterEnchantmentSourceFact("unavailable", mapOf("source" to "ae-native")),
-                HelpCenterEnchantmentSourceFact("box-content", mapOf("item" to "slotincreaser", "per_roll" to "3,31", "amount" to "1")),
-            ) + enchantmentDiscoveryPreviewFacts()))
-            open()
-            click("acquisition")
-
-            body().contains("Исследование мира · добыча киркой · сбор урожая") shouldBe true
-            body().contains("Тайники на поверхности · Выживание") shouldBe true
-            body().contains("Шкатулки в камне · Выживание") shouldBe true
-            body().contains("в соседнем камне") shouldBe true
-            body().contains("Сломайте этот блок киркой, чтобы забрать находку") shouldBe true
-            body().contains("Шкатулка — 0,02%; ключ от «Ежедневного тайника» — 0,001%") shouldBe true
-            body().contains("за тик") shouldBe false
-            (body().indexOf("Исследование мира") < body().indexOf("Тайники на поверхности")) shouldBe true
-            body().contains("Находки на урожае") shouldBe false
-            body().contains("подходящие блоки") shouldBe false
-            body().contains("Шанс за одну награду") shouldBe false
-
-            click("next")
-            val harvest = body()
-            harvest.contains("Вы на сервере") shouldBe false
-            harvest.contains("Находки на урожае · Выживание") shouldBe true
-            harvest.contains("Собирайте полностью выросшие культуры вручную") shouldBe true
-            harvest.contains("Шкатулка — 0,01%; ключ от «Ежедневного тайника» — 0,0005%") shouldBe true
-            harvest.contains("Миры:") shouldBe false
-            harvest.contains("survival_nether") shouldBe false
-            harvest.contains("vanilla") shouldBe false
-            harvest.contains("за тик") shouldBe false
-            harvest.contains("Ожидание в чанке после появления находки — 1 дн.; оно общее для всех игроков, шкатулок и ключей") shouldBe true
-            harvest.contains("1 дн..") shouldBe false
-            harvest.contains("Костная мука разрешена") shouldBe true
-            harvest.contains("на соседнем зрелом растении") shouldBe true
-            harvest.contains("Соберите это растение, чтобы забрать находку") shouldBe true
-            harvest.contains("Сбор урожая · подходящие культуры: Свёкла, Морковь, Какао, Незерский нарост") shouldBe true
-            harvest.contains("Сбор урожая · подходящие культуры: Картофель, Ростки пшеницы") shouldBe true
-            (harvest.indexOf("Находки на урожае") < harvest.indexOf("Сбор урожая · подходящие культуры")) shouldBe true
-            harvest.contains("Шкатулки в камне") shouldBe false
-            harvest.contains("подходящие блоки") shouldBe false
-            harvest.contains("Исследование мира") shouldBe false
-            harvest.contains("Одна находка на чанк для всех игроков") shouldBe false
-            harvest.contains("Шанс за одну награду") shouldBe false
-
-            click("next")
-            val firstOres = body()
-            (firstOres.split("Добыча киркой · подходящие блоки").size - 1) shouldBe 3
-            firstOres.contains("Находки на урожае") shouldBe false
-            firstOres.contains("Исследование мира") shouldBe false
-            firstOres.contains("Шанс за одну награду") shouldBe false
-
-            click("next")
-            val lastOres = body()
-            (lastOres.split("Добыча киркой · подходящие блоки").size - 1) shouldBe 2
-            enchantmentDiscoveryMiningNames.values.forEach { (firstOres + lastOres).contains(it) shouldBe true }
-            lastOres.contains("Шанс за одну награду: 3,31%") shouldBe true
-            (lastOres.lastIndexOf("Добыча киркой") < lastOres.indexOf("Шанс за одну награду")) shouldBe true
-            lastOres.contains("недоступны") shouldBe false
-
-            screen.buttons.any { it.id.value == "next" } shouldBe false
-        } finally {
-            HookRegistry.translatorHook = previousTranslator
-        }
-    }
-
-    @Test
-    fun `discovery index includes only present sources and stays absent for unknown or disabled discovery`() {
-        for (facts in listOf(emptyList(), listOf(HelpCenterEnchantmentSourceFact("unavailable", mapOf("source" to "survival-sources"))))) {
-            sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(facts))
-            open()
-            click("acquisition")
-
-            body().contains("Исследование мира") shouldBe false
-            body().contains("Добыча киркой") shouldBe false
-            body().contains("Сбор урожая") shouldBe false
-        }
-
-        sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(
-            HelpCenterEnchantmentSourceFact("mining-cache", mapOf("chance" to "0,05", "worlds" to "survival")),
-        )))
-        open()
-        click("acquisition")
-        body().contains("Добыча киркой") shouldBe true
-        body().contains("Исследование мира") shouldBe false
-        body().contains("сбор урожая") shouldBe false
-    }
-
-    @Test
     fun `kit sources state the access condition for both commands without promising a permission`() {
         sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(
             HelpCenterEnchantmentSourceFact("box-content", mapOf("item" to "slotincreaser", "per_roll" to "3,31", "amount" to "1")),
@@ -532,7 +388,7 @@ class HelpCenterEnchantmentsControllerTest {
             HelpCenterEnchantmentSourceFact("gkit-source", mapOf("kit" to "enchant", "amount" to "2", "chance" to "10", "cooldown" to "168h")),
         )))
         open()
-        click("acquisition")
+        openEnchantedBoxSources()
 
         val visible = body()
         visible.contains("/kit aelootbox") shouldBe true
@@ -555,7 +411,7 @@ class HelpCenterEnchantmentsControllerTest {
             },
         ))
         open()
-        click("acquisition")
+        openEnchantedBoxSources()
 
         body().split("Способы получения пока не удалось загрузить.").size shouldBe 2
         body().contains("Наборы /kit") shouldBe false
@@ -579,7 +435,7 @@ class HelpCenterEnchantmentsControllerTest {
                 if (unavailable) add(HelpCenterEnchantmentSourceFact("unavailable", mapOf("source" to "crate-rewards")))
             }))
             open()
-            click("acquisition")
+            openEnchantedBoxSources()
 
             val visible = body()
             val expected = if (unavailable) "Способы получения пока не удалось загрузить." else "Способ получения пока не указан."
@@ -596,26 +452,6 @@ class HelpCenterEnchantmentsControllerTest {
     }
 
     @Test
-    fun `material names safely fall back when the loaded translator is unavailable`() {
-        val previousTranslator = HookRegistry.translatorHook
-        HookRegistry.translatorHook = mockk<TranslatorHook>().also { translator ->
-            every { translator.translate(any<Material>()) } throws IllegalStateException("translator unavailable")
-        }
-        try {
-            sourceResult = CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(
-                HelpCenterEnchantmentSourceFact("mining-cache-materials", mapOf("materials" to "STONE, DEEPSLATE,FUTURE_ORE")),
-            )))
-            open()
-            click("acquisition")
-
-            body().contains("Добыча киркой · подходящие блоки: Stone, Deepslate, FUTURE_ORE") shouldBe true
-            body().contains("translator unavailable") shouldBe false
-        } finally {
-            HookRegistry.translatorHook = previousTranslator
-        }
-    }
-
-    @Test
     fun `recycling inventory bridge returns to the enchantment overview`() {
         open()
         click("recycle")
@@ -627,6 +463,13 @@ class HelpCenterEnchantmentsControllerTest {
 
         assertEquals(beforeReturn + 1, screenDisplays)
         assertEquals("help.enchantments", screen.id)
+    }
+
+    private fun openEnchantedBoxSources() {
+        click("acquisition")
+        click("boxes")
+        click("item_ae_lootbox_enchanted")
+        click("sources")
     }
 
     private fun open() = controller.open(player, HelpCenterPage.ENCHANTMENTS)

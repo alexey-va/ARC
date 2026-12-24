@@ -8,7 +8,6 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
-import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,8 +19,6 @@ import org.junit.jupiter.api.Test
 import ru.arc.config.ConfigManager
 import ru.arc.core.BukkitTaskScheduler
 import ru.arc.core.Tasks
-import ru.arc.hooks.HookRegistry
-import ru.arc.hooks.ztranslator.TranslatorHook
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -39,14 +36,12 @@ class HelpCenterEnchantmentsJourneyTest {
     private var canPurchase = true
     private var fixtureGroup = "UNIQUE"
     private var purchaseReturn: (() -> Unit)? = null
-    private var previousTranslator: TranslatorHook? = null
     private val executed = mutableListOf<String>()
     private val purchases = mutableListOf<String>()
 
     @BeforeEach
     fun setup() {
         fixtureGroup = "UNIQUE"
-        previousTranslator = HookRegistry.translatorHook
         paper = MockBukkitTestRuntime.open()
         val plugin = paper.createSimplePlugin("EnchantmentsJourneyTest")
         Tasks.install(BukkitTaskScheduler(plugin))
@@ -73,7 +68,6 @@ class HelpCenterEnchantmentsJourneyTest {
 
     @AfterEach
     fun cleanup() {
-        HookRegistry.translatorHook = previousTranslator
         controller.close()
         navigation.close()
         Tasks.reset()
@@ -126,11 +120,8 @@ class HelpCenterEnchantmentsJourneyTest {
         open()
         click("acquisition")
         assertFalse(screen.buttons.any { it.id.value == "enchanter" })
-        assertTrue(body().contains("0,2%"))
-        assertTrue(body().contains("0,8%"))
-        assertTrue(body().contains("0,5%"))
-        assertTrue(body().contains("1,5%"))
-        assertTrue(body().contains("одного результата"))
+        assertTrue(body().contains("Ищите лут в данжах."))
+        assertFalse(body().contains("%"))
 
         openDetail()
         assertTrue(body().contains("Купить книгу можно у зачарователя на спавне"))
@@ -197,14 +188,8 @@ class HelpCenterEnchantmentsJourneyTest {
 
     @Test
     fun `representative long usage and dynamic source cards export their actual decorated components`() {
-        var discoveryOverview = false
         var boxSourceAvailable = true
         canPurchase = true
-        HookRegistry.translatorHook = mockk<TranslatorHook>().also { translator ->
-            every { translator.translate(any<Material>()) } answers {
-                (enchantmentDiscoveryMiningNames + enchantmentDiscoveryCropNames).getValue(firstArg())
-            }
-        }
         controller.close()
         controller = HelpCenterEnchantmentsController(
             settings = HelpCenterConfig.load(directory).snapshot().copy(decorationFont = "arc:dialog_ui"),
@@ -214,14 +199,7 @@ class HelpCenterEnchantmentsJourneyTest {
             executeInventory = { _, _ -> true },
             catalog = { fixtureCatalog() },
             canPurchase = { _, _ -> canPurchase },
-            acquisition = { topicId -> CompletableFuture.completedFuture(if (topicId == "overview" && discoveryOverview) HelpCenterEnchantmentAcquisition(
-                enchantmentDiscoveryPreviewFacts(),
-            ) else if (topicId == "overview") HelpCenterEnchantmentAcquisition(listOf(
-                HelpCenterEnchantmentSourceFact("scope", mapOf("server" to "survival")),
-                HelpCenterEnchantmentSourceFact("crate-source", mapOf("source" to "case_daily", "crate" to "Ежедневный тайник", "item" to "ae_lootbox", "chance" to "9,5", "amount" to "1")),
-                HelpCenterEnchantmentSourceFact("crate-source", mapOf("source" to "case_daily", "crate" to "Ежедневный тайник", "item" to "ae_lootbox_enchanted", "chance" to "5,7", "amount" to "1")),
-                HelpCenterEnchantmentSourceFact("quest-source", mapOf("source" to "daily_fishing", "quest" to "Улов дня", "item" to "enchant_supply", "amount" to "1")),
-            )) else if (topicId == "ae_lootbox_enchanted") HelpCenterEnchantmentAcquisition(listOf(
+            acquisition = { topicId -> CompletableFuture.completedFuture(if (topicId == "ae_lootbox_enchanted") HelpCenterEnchantmentAcquisition(listOf(
                 HelpCenterEnchantmentSourceFact("scope", mapOf("server" to "survival")),
                 HelpCenterEnchantmentSourceFact("box-rolls", mapOf("min" to "2", "max" to "3", "pool" to "ae_enchanted")),
                 HelpCenterEnchantmentSourceFact("pool-source", mapOf("pool" to "private_recipe", "per_roll" to "5,7", "amount" to "1")),
@@ -234,9 +212,7 @@ class HelpCenterEnchantmentsJourneyTest {
                 HelpCenterEnchantmentSourceFact("box-content", mapOf("item" to "random_book", "per_roll" to "100", "amount" to "1", "group" to "random")),
             ) else listOf("SIMPLE" to "50", "UNIQUE" to "15", "ELITE" to "14", "ULTIMATE" to "9", "LEGENDARY" to "9", "FABLED" to "3").map { (group, chance) ->
                 HelpCenterEnchantmentSourceFact("box-content", mapOf("item" to "random_book", "per_roll" to chance, "amount" to "1", "group" to group))
-            }) else if (topicId == "ae_lootbox") HelpCenterEnchantmentAcquisition(
-                enchantmentDiscoveryPreviewFacts(),
-            ) else HelpCenterEnchantmentAcquisition(
+            }) else HelpCenterEnchantmentAcquisition(
                 facts = listOf(
                     HelpCenterEnchantmentSourceFact("scope", mapOf("server" to "survival")),
                     HelpCenterEnchantmentSourceFact("pool-item", mapOf("box" to "ae_lootbox", "pool" to "ae", "per_roll" to "3,31", "per_box" to "4,90", "amount" to "1")),
@@ -298,21 +274,8 @@ class HelpCenterEnchantmentsJourneyTest {
         controller.open(player) {}
         click("acquisition")
         screens["ae-acquisition"] = screen
-        assertTrue(body().contains("Таинственная"), body())
-        assertTrue(body().contains("Зачарованная"), body())
-        assertTrue(body().contains("Припасы чародея"), body())
-        assertTrue(body().contains("9,5%"), body())
-        assertTrue(body().contains("5,7%"), body())
-
-        discoveryOverview = true
-        controller.open(player) {}
-        screens["ae-overview-with-enchanter"] = screen
-        assertEquals(7, screen.buttons.size)
-        assertTrue(screen.buttons.any { it.id.value == "enchanter" })
-        click("acquisition")
-        screens["ae-discovery-overview"] = screen
-        assertTrue(body().contains("Исследование мира · добыча киркой · сбор урожая"), body())
-        assertEquals(listOf("boxes", "next"), screen.buttons.map { it.id.value })
+        assertTrue(body().contains("Ищите лут в данжах."), body())
+        assertEquals(listOf("boxes"), screen.buttons.map { it.id.value })
         click("boxes")
         screens["ae-boxes-catalog"] = screen
         assertEquals("help.enchantments.boxes", screen.id)
@@ -320,28 +283,21 @@ class HelpCenterEnchantmentsJourneyTest {
         assertEquals(HelpCenterEnchantmentGuideTopic.entries.filter { it.container }.map { "item_${it.id}" }, screen.buttons.map { it.id.value })
         click("back")
         assertEquals("help.enchantments.acquisition", screen.id)
-        assertTrue(body().contains("Исследование мира · добыча киркой · сбор урожая"), body())
+        assertTrue(body().contains("Ищите лут в данжах."), body())
 
         controller.openTopic(player, HelpCenterEnchantmentGuideTopic.BASE_BOX) {}
         click("sources")
         screens["ae-discovery-summary"] = screen
-        assertTrue(body().contains("Исследование мира · добыча киркой · сбор урожая"), body())
-        assertTrue(body().contains("Тайники на поверхности"), body())
-        assertTrue(body().contains("Шкатулки в камне"), body())
-        assertFalse(body().contains("Находки на урожае"))
-
-        click("next")
-        screens["ae-discovery-farming"] = screen
-        assertTrue(body().contains("Находки на урожае"), body())
-        enchantmentDiscoveryCropNames.values.forEach { assertTrue(body().contains(it), body()) }
-        assertFalse(body().contains("Добыча киркой · подходящие блоки"))
-
-        click("next")
-        screens["ae-discovery-mining-continuation"] = screen
-        assertTrue(body().contains("Добыча киркой · подходящие блоки"), body())
-        assertFalse(body().contains("Находки на урожае"))
-        assertTrue(screen.buttons.any { it.id.value == "previous" })
-        assertTrue(screen.buttons.any { it.id.value == "next" })
+        assertTrue(body().contains("Ищите тайники на поверхности."), body())
+        for (id in listOf("ae-acquisition", "ae-discovery-summary")) {
+            val view = screens.getValue(id)
+            val lines = plain(view.body.single().text).lines().filter { line -> line.any(Char::isLetter) }
+            assertEquals(3, lines.size, lines.toString())
+            assertTrue(lines[1].contains("Копайте руду или собирайте урожай"))
+            assertTrue(lines[2].contains("Убивайте монстров. Мобы из спавнеров не считаются."))
+            assertFalse(lines.any { "%" in it || "чанк" in it || "попыт" in it })
+            assertFalse(view.buttons.any { it.id.value in setOf("next", "previous") })
+        }
 
         val legacy = LegacyComponentSerializer.builder().character('&').hexColors().build()
         val gson = GsonComponentSerializer.gson()
@@ -391,51 +347,5 @@ class HelpCenterEnchantmentsJourneyTest {
             baseDisplayName = "<#d6a5ff>%group-color%Акватический хват",
         )
         return HelpCenterEnchantmentsCatalog(available = true, entries = listOf(entry))
-    }
-}
-
-/** Mirrors the configured 18 mining materials and six crops, in the source builder's four-item groups. */
-internal val enchantmentDiscoveryMiningNames = linkedMapOf(
-    Material.STONE to "Камень",
-    Material.DEEPSLATE to "Глубинный сланец",
-    Material.COAL_ORE to "Угольная руда",
-    Material.DEEPSLATE_COAL_ORE to "Угленосный глубинный сланец",
-    Material.IRON_ORE to "Железная руда",
-    Material.DEEPSLATE_IRON_ORE to "Железоносный глубинный сланец",
-    Material.COPPER_ORE to "Медная руда",
-    Material.DEEPSLATE_COPPER_ORE to "Меденосный глубинный сланец",
-    Material.GOLD_ORE to "Золотая руда",
-    Material.DEEPSLATE_GOLD_ORE to "Золотоносный глубинный сланец",
-    Material.REDSTONE_ORE to "Редстоуновая руда",
-    Material.DEEPSLATE_REDSTONE_ORE to "Редстоуноносный глубинный сланец",
-    Material.LAPIS_ORE to "Лазуритовая руда",
-    Material.DEEPSLATE_LAPIS_ORE to "Лазуритоносный глубинный сланец",
-    Material.DIAMOND_ORE to "Алмазная руда",
-    Material.DEEPSLATE_DIAMOND_ORE to "Алмазоносный глубинный сланец",
-    Material.EMERALD_ORE to "Изумрудная руда",
-    Material.DEEPSLATE_EMERALD_ORE to "Изумрудоносный глубинный сланец",
-)
-
-internal val enchantmentDiscoveryCropNames = linkedMapOf(
-    Material.WHEAT to "Ростки пшеницы",
-    Material.CARROTS to "Морковь",
-    Material.POTATOES to "Картофель",
-    Material.BEETROOTS to "Свёкла",
-    Material.COCOA to "Какао",
-    Material.NETHER_WART to "Незерский нарост",
-)
-
-internal fun enchantmentDiscoveryPreviewFacts(): List<HelpCenterEnchantmentSourceFact> = buildList {
-    add(HelpCenterEnchantmentSourceFact("scope", mapOf("server" to "spawn")))
-    add(HelpCenterEnchantmentSourceFact("mining-find", mapOf("chance" to "0,02", "key_chance" to "0,001", "worlds" to "mining, survival, vanilla")))
-    enchantmentDiscoveryMiningNames.keys.map { it.name }.sorted().chunked(4).forEach {
-        add(HelpCenterEnchantmentSourceFact("mining-cache-materials", mapOf("materials" to it.joinToString(","))))
-    }
-    add(HelpCenterEnchantmentSourceFact("world-cache", mapOf("chance" to "0,78125", "one_in" to "128", "worlds" to "survival, vanilla")))
-    add(HelpCenterEnchantmentSourceFact("farming-find", mapOf(
-        "chance" to "0,01", "key_chance" to "0,0005", "worlds" to "survival, survival_nether, vanilla, vanilla_nether, world, world_nether", "cooldown" to "1d",
-    )))
-    enchantmentDiscoveryCropNames.keys.map { it.name }.sorted().chunked(4).forEach {
-        add(HelpCenterEnchantmentSourceFact("farming-cache-materials", mapOf("materials" to it.joinToString(","))))
     }
 }
