@@ -593,15 +593,18 @@ internal class HelpCenterController(
         )
     }
 
+    private fun guideAvailable(id: String): Boolean = id != "skyblock" || gateway.canOpenIslandsMenu()
+
     private fun openSearchCatalog(player: Player) {
+        val guides = HelpCenterGuideCatalog.topics.filter { guideAvailable(it.id) }
         markNavigation(player) { openSearchCatalog(player) }
         present(player, PaperDialogScreen(
                 id = "help.catalog",
                 title = text("search-catalog-title"),
-                body = listOf(presentation.panel(text("guide-catalog-body", "count" to HelpCenterGuideCatalog.topics.size.toString()), 468)),
+                body = listOf(presentation.panel(text("guide-catalog-body", "count" to guides.size.toString()), 468)),
                 buttons = listOf(highlightsButton(player) { openSearchCatalog(player) }.copy(width = 230)) +
                     HelpCenterCategory.entries.map { category ->
-                        val topics = HelpCenterGuideCatalog.topics.filter { it.category == category }
+                        val topics = guides.filter { it.category == category }
                         button("category_${category.configId}", text("category-${category.configId}-label"),
                             text("guide-category-tooltip", "topics" to topics.joinToString("\n") { settings.guide(it.id).title })) {
                             openGuideCategory(player, category)
@@ -613,7 +616,7 @@ internal class HelpCenterController(
     }
 
     private fun openGuideCategory(player: Player, category: HelpCenterCategory, requestedPage: Int = 0) {
-        val topics = HelpCenterGuideCatalog.topics.filter { it.category == category }
+        val topics = HelpCenterGuideCatalog.topics.filter { it.category == category && guideAvailable(it.id) }
         val pages = maxOf(1, (topics.size + GUIDE_PAGE_SIZE - 1) / GUIDE_PAGE_SIZE)
         val page = requestedPage.coerceIn(0, pages - 1)
         markNavigation(player) { openGuideCategory(player, category, page) }
@@ -656,7 +659,7 @@ internal class HelpCenterController(
     }
 
     private fun openFeatureGuide(player: Player, id: String, returnTo: (() -> Unit)?) {
-        val topic = HelpCenterGuideCatalog.byId[id] ?: return
+        val topic = HelpCenterGuideCatalog.byId[id]?.takeIf { guideAvailable(it.id) } ?: return
         val guide = guideText(player, id)
         val reopen = { openFeatureGuide(player, id, returnTo) }
         markNavigation(player, reopen)
@@ -1634,6 +1637,7 @@ internal class HelpCenterController(
         return searchCatalog.mapNotNull { entry ->
             when {
                 entry.command != null && entry.id !in availableIds -> null
+                entry.action is HelpCenterSearchAction.OpenGuide && !guideAvailable(entry.action.guideId) -> null
                 !canPlace && (entry.id == "home-create" || entry.id == "home-move") -> null
                 entry.id == "guide-messages" || entry.id == "guide-homes" -> guideText(player, entry.id.removePrefix("guide-")).let {
                     entry.copy(description = it.description, keywords = it.keywords)

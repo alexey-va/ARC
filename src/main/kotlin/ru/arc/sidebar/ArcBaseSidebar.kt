@@ -88,13 +88,16 @@ internal class ArcBaseSidebar(
         }
         val data = sidebarPlayerData(player, section, meta)
         if (section == SidebarSection.SKILLS && data.isEmpty()) return emptyList()
-        return config.stringList("$layout.${section.id}").mapNotNull { template ->
+        val sectionLines = config.stringList("$layout.${section.id}").mapNotNull { template ->
             val serverLine = resolveServerSidebarLine(template, serverId) ?: return@mapNotNull null
             val line = resolveOptionalSidebarLine(serverLine) { placeholder ->
                 if (placeholder.startsWith("%arc_sidebar_")) data[placeholder].orEmpty() else resolvePlaceholder(player, placeholder)
             } ?: return@mapNotNull null
             render(player, data.entries.fold(line) { text, (key, value) -> text.replace(key, value) })
         }
+        if (section != SidebarSection.QUESTS) return sectionLines
+        val daily = HookRegistry.adaptHook?.dailyLine(player) ?: return sectionLines
+        return sectionLines + render(player, daily)
     }
 
     override fun close() {

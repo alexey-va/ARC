@@ -4,6 +4,7 @@ import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -23,6 +24,7 @@ import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.inventory.PrepareItemCraftEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
@@ -94,6 +96,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     private val screens = BackpackScreens(this)
     private val protection = ContainerProtection()
     private val placed = mutableMapOf<UUID, BackpackDisplays.Placed>()
+    private val dropTicks = mutableMapOf<UUID, Int>()
     private val targets = mutableMapOf<Int, UUID>()
     private val recipeKey = NamespacedKey(plugin, "wearable_backpack")
     private var closed = false
@@ -447,10 +450,22 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
+    // Dropping the last item can send an empty-hand swing before the next tick.
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onDrop(event: PlayerDropItemEvent) {
+        dropTicks[event.player.uniqueId] = event.player.ticksLived
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onHandUse(event: PlayerInteractEvent) {
         val player = event.player
         if (event.hand != EquipmentSlot.HAND || !canUse(player)) return
+        if (event.action == Action.LEFT_CLICK_AIR) {
+            if (event.acceptsWornBackpackOpen(dropTicks[player.uniqueId]) && slots.get(player)?.worn != null) {
+                openEquipped(player)
+            }
+            return
+        }
         if (event.action == Action.RIGHT_CLICK_AIR) {
             val stack = player.inventory.itemInMainHand
             if (items.kind(stack) == null) return
@@ -548,6 +563,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
+        dropTicks.remove(event.player.uniqueId)
         storage.close(event.player)
         removePlacement(event.player.uniqueId)
         displays.wear(event.player, null, BackpackPosition.BACK)
@@ -630,6 +646,13 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         player.sendActionBar(Component.text(text, color))
     }
 }
+
+// An empty-hand right click in air need not reach Paper. A swing does, often pre-cancelled.
+internal fun PlayerInteractEvent.acceptsWornBackpackOpen(dropTick: Int?): Boolean =
+    hand == EquipmentSlot.HAND && action == Action.LEFT_CLICK_AIR && player.isSneaking &&
+        item?.isEmpty != false && player.inventory.itemInMainHand.isEmpty && player.gameMode != GameMode.SPECTATOR &&
+        !player.isInsideVehicle && !player.hasMetadata("arcbuilder-display-editor") &&
+        (dropTick == null || player.ticksLived - dropTick !in 0..1)
 
 internal fun PlayerInteractEvent.acceptsBackpackPlacement(fromWorn: Boolean): Boolean =
     hand == EquipmentSlot.HAND && action == Action.RIGHT_CLICK_BLOCK && player.isSneaking && blockFace == BlockFace.UP &&

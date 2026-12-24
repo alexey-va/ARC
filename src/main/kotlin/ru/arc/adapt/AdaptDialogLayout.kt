@@ -16,6 +16,19 @@ import java.text.NumberFormat
 import java.util.Locale
 
 internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
+    fun training(route: Training, skills: () -> Unit, accept: () -> Unit): PaperDialogScreen {
+        val title = text("Задание Селин", VIOLET)
+        val target = text("Найдите место на спавне", WHITE)
+            .appendNewline().append(text("${route.title} · ${route.x} ${route.y} ${route.z}", GOLD))
+            .appendNewline().append(text("+1 очко навыков · раз в сутки", GREEN))
+        return PaperDialogScreen(
+            id = "adapt.training", title = heading(title), externalTitle = title,
+            body = listOf(panel(listOf(listOf(target)), listOf(1))),
+            buttons = listOf(button("accept", text("Взять задание", GREEN), click = accept),
+                button("skills", text("Навыки ›", WHITE), click = skills)), columns = 2,
+        )
+    }
+
     fun skills(
         view: AdaptView, page: Int, select: (String) -> Unit, turn: (Int) -> Unit, guide: () -> Unit,
     ): PaperDialogScreen {

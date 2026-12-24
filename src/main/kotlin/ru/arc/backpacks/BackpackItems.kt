@@ -112,8 +112,12 @@ internal class BackpackItems(
 
     fun isBackpack(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(DESIGN) == true
 
-    fun starter(contents: List<ItemStack> = emptyList(), preview: Boolean = false): ItemStack? {
-        val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+    fun starter(
+        contents: List<ItemStack> = emptyList(),
+        preview: Boolean = false,
+        design: BackpackDesign = BackpackDesign.BEAR,
+    ): ItemStack? {
+        val kind = BackpackKind(design, BackpackTier.ONE)
         if (contents.size > kind.tier.size || !contents.all(::canDeposit)) return null
         if (preview) return model(kind.design)?.takeIf { it.type == Material.PAPER && !isBackpack(it) }
         return create(kind, Array(kind.tier.size) { contents.getOrNull(it) })
@@ -140,7 +144,7 @@ internal class BackpackItems(
                     .append(Component.text("${kind.tier.size} ячеек", NamedTextColor.AQUA))
                     .decoration(TextDecoration.ITALIC, false),
                 Component.empty().decoration(TextDecoration.ITALIC, false),
-                backpackGesture("ПКМ", "в воздухе — снаряжение"),
+                MENU_HELD,
                 OPEN_HELD,
                 backpackGesture("Shift + ПКМ", "по верху блока — поставить"),
             ))
@@ -170,10 +174,14 @@ internal class BackpackItems(
         if (kind(stack) == null) return false
         val meta = stack.itemMeta ?: return false
         val lore = meta.lore() ?: return false
-        val index = lore.indexOf(LEGACY_OPEN_HELD)
-        if (index < 0) return false
-        val updated = lore.toMutableList()
-        updated[index] = OPEN_HELD
+        val updated = lore.map { line ->
+            when (line) {
+                LEGACY_OPEN_HELD -> OPEN_HELD
+                LEGACY_MENU_HELD -> MENU_HELD
+                else -> line
+            }
+        }
+        if (updated == lore) return false
         meta.lore(updated)
         return stack.setItemMeta(meta)
     }
@@ -208,6 +216,8 @@ internal class BackpackItems(
     }
 
     companion object {
+        private val LEGACY_MENU_HELD = backpackGesture("ПКМ", "в воздухе — снаряжение")
+        private val MENU_HELD = backpackGesture("ПКМ", "в воздухе — меню рюкзака")
         private val LEGACY_OPEN_HELD = Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY)
             .decoration(TextDecoration.ITALIC, false)
         private val OPEN_HELD = backpackGesture("Shift + ПКМ", "в воздухе — открыть")

@@ -5,6 +5,30 @@ import io.kotest.matchers.shouldBe
 import java.nio.file.Files
 
 class RewardCatalogModuleConfigTest : StringSpec({
+    "case kits accept only supported native sets and cannot combine reward sources" {
+        val root = Files.createTempDirectory("arc-case-kit")
+        try {
+            val document = """
+                enabled: true
+                categories:
+                  case_daily:
+                    rolls: 1
+                    entries:
+                      starter: {kit: gardener, weight: 700}
+            """.trimIndent()
+            for (kit in RewardCatalogSource.Kit.entries) {
+                writeConfig(root, document.replace("gardener", kit.id))
+                RewardCatalogModuleConfig.load(root).snapshot().caseEntry("case_daily", "starter")?.second?.source shouldBe kit
+            }
+            for (invalid in listOf("anything", "gardener, preset: other")) {
+                writeConfig(root, document.replace("gardener", invalid))
+                runCatching { RewardCatalogModuleConfig.load(root).snapshot() }.isFailure shouldBe true
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "drawer backpacks require exactly one explicit, bounded treasure reference" {
         val root = Files.createTempDirectory("arc-drawer-backpack")
         try {

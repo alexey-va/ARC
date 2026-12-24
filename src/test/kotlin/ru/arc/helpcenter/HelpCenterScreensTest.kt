@@ -571,10 +571,14 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         open(HelpCenterPage.FEATURES)
         click("category_technology")
+        assertFalse(screen.buttons.any { it.id.value == "guide_skyblock" })
+        every { gateway.canOpenIslandsMenu() } returns true
+        open(HelpCenterPage.FEATURES)
+        click("category_technology")
         click("guide_skyblock")
         screens["guide-skyblock"] = screen
-        assertFalse(screen.buttons.any { it.id.value == "guide_islands_menu" })
-        assertTrue(body().contains("портал «Острова»"))
+        assertTrue(body().contains("/skyblock"))
+        every { gateway.canOpenIslandsMenu() } returns false
         open(HelpCenterPage.FEATURES)
         click("category_trade")
         click("guide_money")
@@ -1715,7 +1719,7 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$topic", screen.id)
             when (topic) {
                 "anchors" -> {
-                    listOf("Недельная реликвия", "Кейс Мастера", "талисман", "в одном мире", "Shift", "Лифт")
+                    listOf("Ежедневный тайник", "Недельная реликвия", "Кейс Мастера", "талисман", "в одном мире", "Shift", "Лифт")
                         .forEach { assertTrue(body().contains(it), it) }
                     assertFalse(body().contains("/arc anchor"))
                 }
@@ -1996,11 +2000,12 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "даже в присяде", "ЛКМ открывает настройки",
-                "сменить внешний вид", "выбор сочетания", "«Настройки» → «Управление»", "18 или 27", "/arc backpack").forEach {
+            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "даже в присяде", "ЛКМ — настройки", "За спиной · пустая рука",
+                "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "18 или 27", "/arc backpack").forEach {
                 assertTrue(body().contains(it), it)
             }
-            assertFalse(body().contains("Shift + ЛКМ"))
+            assertTrue(body().contains("Shift + ЛКМ в воздухе — открыть вещи"))
+            assertFalse(body().contains("меню снаряжения"))
             val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(parts.any { it.color()?.value() == 0x85dfc4 && plain(it).startsWith("Shift + ПКМ") })
             assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "кожи" })
@@ -2082,7 +2087,10 @@ class HelpCenterScreensTest {
         controller = newController(paper.createSimplePlugin("LocalFeatureGuides"), ai = false)
         searchCompletion = { _, _, _, _ -> error("Local guide search must not contact AI") }
         every { gateway.features() } returns emptySet()
-        for ((query, id) in listOf("скай блок" to "skyblock", "заработок" to "earning", "деньги" to "money",
+        controller.search(player, "скай блок")
+        paper.performTicks(2)
+        assertFalse(screen.buttons.any { it.id.value == "result_guide_skyblock" })
+        for ((query, id) in listOf("заработок" to "earning", "деньги" to "money",
             "быстрая продажа" to "resource-contracts", "подработки" to "odd-jobs",
             "/sell" to "resource-contracts", "автопродажа" to "resource-contracts",
             "сообщение при выходе" to "join-messages", "приветствие в чате" to "join-messages",
@@ -2115,13 +2123,13 @@ class HelpCenterScreensTest {
 
         open(HelpCenterPage.FEATURES)
         click("category_technology")
-        click("guide_skyblock")
-        assertFalse(screen.buttons.any { it.id.value == "guide_islands_menu" })
-        assertEquals("Острова", plain(screen.title))
-        assertTrue(body().contains("портал «Острова»"))
+        assertFalse(screen.buttons.any { it.id.value == "guide_skyblock" })
         every { gateway.canOpenIslandsMenu() } returns true
-        click("back")
+        open(HelpCenterPage.FEATURES)
+        click("category_technology")
         click("guide_skyblock")
+        assertEquals("Острова", plain(screen.title))
+        assertFalse(body().contains("портал «Острова»"))
         assertFalse(screen.buttons.single { it.id.value == "guide_islands_menu" }.closeDialogBeforeAction)
         click("guide_islands_menu")
         verify(exactly = 1) { gateway.openIslandsMenu(player) }
@@ -2136,7 +2144,7 @@ class HelpCenterScreensTest {
         click("guide_next")
         val secondPage = screen.buttons.map { it.id.value }.filter { it.startsWith("guide_") && it != "guide_previous" }
         (firstPage + secondPage).toSet() shouldBe HelpCenterGuideCatalog.topics
-            .filter { it.category == HelpCenterCategory.TECHNOLOGY }.map { "guide_${it.id.replace('-', '_')}" }.toSet()
+            .filter { it.category == HelpCenterCategory.TECHNOLOGY && it.id != "skyblock" }.map { "guide_${it.id.replace('-', '_')}" }.toSet()
         click("guide_mounts")
         click("back")
         screen.id shouldBe "help.guides.technology"

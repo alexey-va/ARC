@@ -883,7 +883,12 @@ internal class DungeonSaveMenus(
         "healing" -> "<#e8dfd2>Восстанавливает 2 сердца после питья.<newline><#e8dfd2>Зажмите ПКМ, чтобы выпить. После использования останется пустая бутылочка."
         "merchant" -> "<#e8dfd2>Настоящий свиток EliteMobs. ПКМ вызывает странствующего торговца и расходует свиток.<newline><#e8dfd2>Между вызовами — 60 секунд."
         "enchant_case" -> "<#e8dfd2>Одна книга EliteMobs с чарами I уровня.<newline>Критические удары — 40%; Ледокол — 30%;<newline>Молния — 20%; Огнемёт — 10%.<newline><newline>Открывается сразу. Книга привязана к вам.<newline>Применяется у зачарователя EliteMobs; его цена и шанс успеха оплачиваются отдельно."
-        "loot_case", "loot_case_large" -> "<#e8dfd2>Один случайный предмет снаряжения EliteMobs.<newline>Предел: ваш боевой уровень, максимум ${if (offer.id == "loot_case_large") 40 else 20}.<newline>Уровень награды: 80% предела — шанс 60%;<newline>90% — шанс 30%; 100% — шанс 10%.<newline>Округление вниз, минимум 1. Тип предмета случаен.<newline><newline>Открывается сразу. Награда привязана к вам.<newline>Уникальные награды боссов не выпадают."
+        "loot_case", "loot_case_large" -> {
+            val cap = if (offer.id == "loot_case_large") 40 else 20
+            "<#fff2df>Случайное снаряжение <#ffd67d>до ${cap}-го уровня<newline>" +
+                "<#fff2df>Сила зависит от <#86e5ff>вашего боевого уровня<newline>" +
+                "<#9bd48d>Кейс откроется сразу<newline><#d6c2ff>Добыча привяжется к вам"
+        }
         else -> ""
     })
     private fun balance(player: Player): Component = text("shop.balance", "<#e8dfd2>Ваши кристаллы: <#c7a0e8>💎 <value>",

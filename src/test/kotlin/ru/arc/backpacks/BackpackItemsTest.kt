@@ -161,6 +161,9 @@ class BackpackItemsTest {
             val legacy = Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY)
                 .decoration(TextDecoration.ITALIC, false)
             val customized = legacy.color(NamedTextColor.GOLD)
+            val previousMenu = backpackGesture("ПКМ", "в воздухе — снаряжение")
+            val menu = backpackGesture("ПКМ", "в воздухе — меню рюкзака")
+            checkNotNull(stack.itemMeta.lore()).contains(menu) shouldBe true
             val controls = checkNotNull(stack.itemMeta.lore()).single {
                 PlainTextComponentSerializer.plainText().serialize(it) == "Shift + ПКМ в воздухе — открыть"
             }
@@ -169,10 +172,10 @@ class BackpackItemsTest {
             val payload = byteArrayOf(4, 9, 2, 5)
             val contentsKey = NamespacedKey("arc", "wearable_backpack_contents_v1")
             stack.editPersistentDataContainer { it.set(contentsKey, PersistentDataType.BYTE_ARRAY, payload) }
-            stack.editMeta { it.lore(listOf(customized, legacy, customized)) }
+            stack.editMeta { it.lore(listOf(customized, previousMenu, legacy, customized)) }
 
             items.refreshControls(stack) shouldBe true
-            stack.itemMeta.lore() shouldBe listOf(customized, controls, customized)
+            stack.itemMeta.lore() shouldBe listOf(customized, menu, controls, customized)
             items.kind(stack) shouldBe kind
             stack.persistentDataContainer.get(contentsKey, PersistentDataType.BYTE_ARRAY)!!.toList() shouldBe payload.toList()
             items.refreshControls(stack) shouldBe false

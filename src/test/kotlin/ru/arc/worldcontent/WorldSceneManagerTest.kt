@@ -3,6 +3,7 @@ package ru.arc.worldcontent
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
+import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -50,6 +51,67 @@ class WorldSceneManagerTest :
                 manager.delete("spawn_decor", deletePreview.reviewDigest)
                 block.type shouldBe Material.DIRT
                 manager.get("spawn_decor")!!.objects.size shouldBe 0
+            }
+
+            it("deletes only reviewed decorations and rolls back to the live lever without rebuilding missing props") {
+                val world = server.addSimpleWorld("scene-retirement")
+                world.getChunkAt(0, 0).load()
+                val prop = world.getBlockAt(2, 70, 5)
+                val lever = world.getBlockAt(3, 70, 5)
+                val off = "minecraft:lever[face=floor,facing=north,powered=false]"
+                val on = off.replace("false", "true")
+                val spec = WorldSceneSpec(
+                    "station",
+                    listOf(
+                        SceneObjectSpec.block("prop", world.name, 2, 70, 5, "minecraft:stone"),
+                        SceneObjectSpec.block("switch", world.name, 3, 70, 5, off),
+                    ),
+                )
+                manager.apply(spec, manager.preview(spec).reviewDigest)
+                prop.type = Material.AIR
+                lever.setBlockData(Bukkit.createBlockData(on), false)
+                manager.preview(spec).conflicts shouldBe listOf("prop", "switch")
+                val removal = manager.previewDelete(spec.id)
+                removal.conflicts shouldBe emptyList()
+
+                lever.setBlockData(Bukkit.createBlockData(on.replace("north", "south")), false)
+                manager.previewDelete(spec.id).conflicts shouldBe listOf("switch")
+                runCatching { manager.delete(spec.id, removal.reviewDigest) }
+                    .exceptionOrNull().shouldBeInstanceOf<SceneReviewConflictException>()
+                manager.state(spec.id)!!.revision shouldBe 1
+                lever.setBlockData(Bukkit.createBlockData(on), false)
+                manager.delete(spec.id, manager.previewDelete(spec.id).reviewDigest).deleted shouldBe 2
+                prop.type shouldBe Material.AIR
+                lever.type shouldBe Material.AIR
+                val restore = manager.previewRollback(spec.id)
+                restore.createIds shouldBe listOf("switch")
+                manager.rollback(spec.id, restore.reviewDigest)
+                prop.type shouldBe Material.AIR
+                lever.blockData.asString shouldBe Bukkit.createBlockData(on).asString
+            }
+
+            it("keeps a foreign block and a hole in a previously solid floor as conflicts") {
+                val world = server.addSimpleWorld("scene-protect-floor")
+                world.getChunkAt(0, 0).load()
+                val floor = world.getBlockAt(3, 70, 6)
+                floor.type = Material.DIRT
+                val prop = world.getBlockAt(4, 70, 6)
+                val spec = WorldSceneSpec(
+                    "station_floor",
+                    listOf(
+                        SceneObjectSpec.block("floor", world.name, 3, 70, 6, "minecraft:stone"),
+                        SceneObjectSpec.block("prop", world.name, 4, 70, 6, "minecraft:stone"),
+                    ),
+                )
+                manager.apply(spec, manager.preview(spec).reviewDigest)
+                floor.type = Material.AIR
+                prop.type = Material.OAK_PLANKS
+                val removal = manager.previewDelete(spec.id)
+                removal.conflicts shouldBe listOf("floor", "prop")
+                runCatching { manager.delete(spec.id, removal.reviewDigest) }
+                    .exceptionOrNull().shouldBeInstanceOf<SceneReviewConflictException>()
+                floor.type shouldBe Material.AIR
+                prop.type shouldBe Material.OAK_PLANKS
             }
 
             it("refuses a stale review when the live preimage changes") {

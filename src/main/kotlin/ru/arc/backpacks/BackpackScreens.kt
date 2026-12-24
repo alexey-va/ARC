@@ -67,6 +67,7 @@ internal class BackpackScreens(
             }
             if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле."
                 else "Поставленный ранее рюкзак сохранён. Его можно вернуть в инвентарь."))
+            add(BackpackControls.body(player))
         }
         val buttons = buildList {
             if (worn != null) add(button("open", "Открыть рюкзак ›", close = true) { runtime.openEquipped(player) })
@@ -152,7 +153,8 @@ internal class BackpackScreens(
             add(controlsButton(player, reopen))
         }
         show(player, PaperDialogScreen(
-            id = "backpacks.settings", title = text("Настройки рюкзака", GOLD), buttons = actions,
+            id = "backpacks.settings", title = text("Настройки рюкзака", GOLD), body = listOf(BackpackControls.body(player)),
+            buttons = actions,
             columns = 2, exitButton = back { reopenEquipment(player) },
         ), reopen, {})
     }
@@ -162,25 +164,13 @@ internal class BackpackScreens(
 
     private fun openControls(player: Player, parent: () -> Unit, unavailable: Boolean = false) {
         val reopen = { openControls(player, parent) }
-        val hints = Component.join(JoinConfiguration.newlines(), listOf(
-            text("С рюкзаком в руке", GOLD),
-            backpackGesture("ПКМ в воздухе", "— снаряжение"),
-            backpackGesture("Shift + ПКМ в воздухе", "— открыть вещи"),
-            Component.empty(),
-            text("На земле", GOLD),
-            backpackGesture("Shift + ПКМ по верху блока", "— поставить рюкзак из руки"),
-            text("С пустой рукой ставится надетый рюкзак."),
-            backpackGesture("ПКМ по рюкзаку", "— открыть вещи, в том числе в присяде"),
-            backpackGesture("ЛКМ по рюкзаку", "— настройки"),
-        ))
         val body = buildList {
-            add(if (ArcMenus.dialogDecoration == null) PaperDialogBody(hints, WIDTH)
-                else DialogTables.filledBody(listOf(listOf(hints)), null, WIDTH, listOf(1), DialogTables.PanelSkin.COCOA))
+            add(BackpackControls.body(player, detailed = true))
             if (unavailable) add(PaperDialogBody(text("Выбор сочетания сейчас недоступен.", RED), WIDTH))
         }
         show(player, PaperDialogScreen(
             id = "backpacks.controls", title = text("Управление рюкзаком", GOLD), body = body,
-            buttons = listOf(button("hotkey", "Сочетание для надетого рюкзака ›", color = VIOLET) {
+            buttons = listOf(button("hotkey", "Изменить сочетание ›", color = VIOLET) {
                 if (!openHotkeys(player, reopen)) openControls(player, parent, unavailable = true)
             }), columns = 1, exitButton = back(parent),
         ), reopen, {})

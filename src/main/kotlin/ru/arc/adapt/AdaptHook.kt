@@ -29,11 +29,15 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
     val active: Boolean get() = !closed && adapt.isEnabled && adapt.adaptServer != null
     private val progress = IdentityHashMap<Player, AdaptProgress>()
     // Adapt 2.2.7 batches XP and exposes no level-up event. Read only online, settled profiles.
+    private val daily = AdaptDailyQuest(owner, adapt, ::profile, ::open)
+    fun dailyLine(player: Player) = daily.line(player)
+
     private val notices = repeating(period = 20.ticks, delay = 5.ticks) { notifyProgress() }
 
     override fun close() {
         closed = true
         notices.cancel()
+        daily.close()
         progress.clear()
         bookshelf.close()
         guard?.close()
@@ -65,6 +69,7 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         progress.keys.removeIf { !it.isOnline }
         for (player in adapt.server.onlinePlayers) {
             val data = profile(player)
+            daily.tick(player, data)
             if (data == null) {
                 progress.remove(player)
                 continue

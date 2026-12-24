@@ -436,6 +436,7 @@ class RewardCatalogGuiController internal constructor(
             }
             is RewardCatalogSource.Preset -> ItemPresets.resolveStacks(source.id, 1).getOrNull()
             is RewardCatalogSource.DrawerBackpack -> drawerBackpack(source.contents, grant)?.let(::listOf)
+            is RewardCatalogSource.Kit -> CatalogKits.resolve(source, grant)
             is RewardCatalogSource.Pouch -> Pouches.createStack(source.id).getOrNull()?.let(::listOf)
             is RewardCatalogSource.Seal -> sealStack(source.categoryId, entry.icon)?.let(::listOf)
             is RewardCatalogSource.ItemsAdder -> CustomStack.getInstance(source.id)?.itemStack
@@ -525,16 +526,19 @@ class RewardCatalogGuiController internal constructor(
         preview: ItemStack,
     ): List<Component> =
         buildList {
-            addAll(
-                trimBlankEdges(
-                    preview.itemMeta?.lore().orEmpty().take(MAX_INTRINSIC_LORE).map(::nonItalic).map(::contextualizeRewardCatalogNativeLore),
-                ),
-            )
-            appendSection(entry.description.map(::descriptionComponent).filter { it !in preview.itemMeta?.lore().orEmpty() })
+            // The first stack of a kit and the redeemable box have their own in-hand controls.
+            // Their preview describes the whole reward once, before the catalogue adds its action.
+            val authoredPreview = entry.description.isNotEmpty() &&
+                (entry.source is RewardCatalogSource.Kit || entry.source is RewardCatalogSource.DungeonCase)
+            val native = if (authoredPreview) emptyList() else preview.itemMeta?.lore().orEmpty()
+            addAll(trimBlankEdges(native.take(MAX_INTRINSIC_LORE).map(::nonItalic).map(::contextualizeRewardCatalogNativeLore)))
+            appendSection(entry.description.map(::descriptionComponent).filter { it !in native })
             appendSection(
                 buildList {
                     entry.rarity?.let { add(metadata("Редкость", authoredComponent(it, RARITY_DEFAULT))) }
-                    rewardAmount(resolved)?.let { add(metadata("Количество", authoredComponent(it, VALUE_DEFAULT))) }
+                    if (entry.source !is RewardCatalogSource.Kit && entry.source !is RewardCatalogSource.DungeonCase) {
+                        rewardAmount(resolved)?.let { add(metadata("Количество", authoredComponent(it, VALUE_DEFAULT))) }
+                    }
                 },
             )
         }
@@ -562,6 +566,7 @@ class RewardCatalogGuiController internal constructor(
         if (!entry.requires.all(enabled)) return false
         return when (entry.source) {
             is RewardCatalogSource.ItemsAdder -> enabled("ItemsAdder")
+            is RewardCatalogSource.Kit -> enabled(entry.source.provider)
             is RewardCatalogSource.DrawerBackpack -> enabled("ArcDrawers") && enabled("ItemsAdder")
             else -> true
         }

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.block.data.Bisected
+import org.bukkit.block.data.Powerable
 import org.bukkit.block.data.type.Bed
 import org.bukkit.block.data.type.Door
 import org.bukkit.block.data.type.Sign
@@ -135,7 +136,7 @@ class WorldSceneManager(
     fun previewDelete(id: String): ScenePreview {
         val current = repository.load().scenes[id.lowercase()]
             ?: throw NoSuchElementException("World scene not found: $id")
-        return previewAgainst(WorldSceneSpec(current.id, emptyList()), current)
+        return previewAgainst(WorldSceneSpec(current.id, emptyList()), deletionSnapshot(current))
     }
 
     @Synchronized
@@ -155,7 +156,15 @@ class WorldSceneManager(
         reviewDigest: String,
     ): SceneMutationResult {
         val store = repository.load()
-        val current = store.scenes[spec.id]
+        return reconcile(spec, reviewDigest, store, store.scenes[spec.id])
+    }
+
+    private fun reconcile(
+        spec: WorldSceneSpec,
+        reviewDigest: String,
+        store: WorldSceneStoreFile,
+        current: ManagedSceneState?,
+    ): SceneMutationResult {
         validate(spec, current, store)
         val preview = previewAgainst(spec, current)
         if (preview.reviewDigest != reviewDigest) {
@@ -208,9 +217,36 @@ class WorldSceneManager(
         id: String,
         reviewDigest: String,
     ): SceneMutationResult {
-        val current = repository.load().scenes[id.lowercase()]
+        val store = repository.load()
+        val current = store.scenes[id.lowercase()]
             ?: throw NoSuchElementException("World scene not found: $id")
-        return apply(WorldSceneSpec(current.id, emptyList()), reviewDigest)
+        return reconcile(WorldSceneSpec(current.id, emptyList()), reviewDigest, store, deletionSnapshot(current))
+    }
+
+    // Only explicit removal may accept an already cleared decoration or a flipped lever.
+    // Rebuild this snapshot at commit. The digest and the final per-block check still bind
+    // the exact live state, and rollback must not respawn props that were already absent.
+    private fun deletionSnapshot(current: ManagedSceneState): ManagedSceneState {
+        val rollback = current.currentSpec.objects.associateByTo(linkedMapOf()) { it.id }
+        val checked = current.objects.map { state ->
+            val spec = state.spec
+            if (spec.kind != SceneObjectKind.MINECRAFT_BLOCK || spec.legacyFurnitureId != null ||
+                state.priorBlockData != "minecraft:air" || state.appliedBlockData == null
+            ) return@map state
+            val live = liveDescription(state)
+            if (live == state.appliedBlockData) return@map state
+            if (live == state.priorBlockData) {
+                rollback.remove(spec.id)
+            } else {
+                if (!state.appliedBlockData.startsWith("minecraft:lever[")) return@map state
+                val lever = Bukkit.createBlockData(state.appliedBlockData) as? Powerable ?: return@map state
+                lever.isPowered = !lever.isPowered
+                if (lever.asString != live) return@map state
+                rollback[spec.id] = spec.copy(blockData = live)
+            }
+            state.copy(appliedBlockData = live)
+        }
+        return current.copy(currentSpec = current.currentSpec.copy(objects = rollback.values.toList()), objects = checked)
     }
 
     @Synchronized
@@ -380,6 +416,7 @@ class WorldSceneManager(
                 if (block.blockData.asString != state.appliedBlockData) {
                     throw SceneReviewConflictException("managed block changed: ${state.spec.id}")
                 }
+                if (state.appliedBlockData == state.priorBlockData) return
                 requireEmptyInventory(state.spec.id, block.state as? InventoryHolder)
                 block.setBlockData(Bukkit.createBlockData(requireNotNull(state.priorBlockData)), false)
             }

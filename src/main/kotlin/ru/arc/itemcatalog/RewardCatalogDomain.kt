@@ -10,6 +10,15 @@ sealed interface RewardCatalogSource {
     /** A functional tier-I backpack containing the four items from an ArcDrawers starter bundle. */
     data class DrawerBackpack(val contents: Treasure) : RewardCatalogSource
 
+    /** One indivisible case outcome, built from registered item providers on the Paper thread. */
+    enum class Kit(val id: String, val provider: String) : RewardCatalogSource {
+        DISK_STORAGE("disk_storage", "ArcDrawers"),
+        GARDENER("gardener", "ItemsAdder"),
+        BACKPACK_HIKER("backpack_hiker", "ItemsAdder"),
+        BACKPACK_MIMIC("backpack_mimic", "ItemsAdder"),
+        BACKPACK_HARVEST("backpack_harvest", "ItemsAdder"),
+    }
+
     data class Preset(val id: String) : RewardCatalogSource
 
     /** A transferable certificate that permanently unlocks one named particle preset. */

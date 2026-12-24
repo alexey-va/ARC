@@ -27,6 +27,7 @@ import ru.arc.treasure.core.TreasureMessage
 import ru.arc.treasure.core.TreasureStackFactory
 import ru.arc.treasure.core.Treasures
 import ru.arc.travelanchors.TravelAnchorsModule
+import ru.arc.ui.ControlIcons
 import ru.arc.util.TextUtil
 import ru.arc.util.Logging.warn
 import ru.arc.util.withCustomModelData
@@ -1325,6 +1326,16 @@ internal class CatalogPhysicalRewards(
         return stack.also {
             it.editMeta { meta ->
                 meta.displayName(TextUtil.mm(entry.name ?: "<gold>Запечатанная награда", true))
+                if (entry.source is RewardCatalogSource.DungeonCase) {
+                    meta.lore(buildList {
+                        add(TextUtil.mm("", true))
+                        entry.description.forEach { add(TextUtil.mm(it, true)) }
+                        add(TextUtil.mm("", true))
+                        add(ControlIcons.render(TextUtil.mm("<#a6ffce>ПКМ — открыть шкатулку", true)))
+                        add(TextUtil.mm("<#b8b8b8>До открытия можно передать другу", true))
+                    })
+                    return@editMeta
+                }
                 meta.lore((entry.description + when (val source = entry.source) {
                     is RewardCatalogSource.FurniturePackage -> {
                         val pack = settings.packages.getValue(source.id)
@@ -1335,7 +1346,6 @@ internal class CatalogPhysicalRewards(
                         )
                     }
                     is RewardCatalogSource.Mount -> listOf("<light_purple>Контракт открывает маунта I уровня.")
-                    is RewardCatalogSource.DungeonCase -> listOf("<#d6c2ff>При использовании создаёт один предмет EliteMobs вашего уровня.")
                     is RewardCatalogSource.TravelAnchors -> listOf("<#67f4dc>При использовании выдаёт ${source.amount} личных путевых якоря.")
                     is RewardCatalogSource.ParticlePreset -> listOf(
                         "<#d1beff>Включить образ: <#e9a6ff>/pp group load ${source.id}",

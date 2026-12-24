@@ -14,6 +14,7 @@ import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Test
 import ru.arc.gui.ArcDialogPresentation
 import ru.arc.gui.ArcMenus
+import ru.arc.gui.MenuShortcutGesture
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.PaperDialogClickContext
@@ -78,9 +79,9 @@ class BackpackScreensTest {
             screens.open(player, BackpackSlots(worn = bag))
             body() shouldContain "Положение"
             body() shouldContain "На спине"
-            body().contains("Shift + ПКМ") shouldBe false
+            body() shouldContain "Shift + ПКМ по верху блока"
             screens.open(player, occupied)
-            body().contains("Shift + ПКМ") shouldBe false
+            body() shouldContain "Забрать в инвентарь"
             body() shouldContain "Котёнок"
             body() shouldContain "9 ячеек"
             body() shouldContain "до 18 ячеек"
@@ -306,10 +307,12 @@ class BackpackScreensTest {
                 }
                 click("controls")
                 screen.id shouldBe "backpacks.controls"
-                for (line in listOf("Shift + ПКМ в воздухе", "по верху блока", "С пустой рукой", "в том числе в присяде", "ЛКМ по рюкзаку")) {
+                for (line in listOf("Рюкзак в руке", "ПКМ в воздухе —  меню рюкзака", "Shift + ПКМ в воздухе",
+                    "по верху блока", "Рюкзак на земле", "даже в присяде", "ЛКМ по рюкзаку",
+                    "Рюкзак за спиной", "пустая рука", "Shift + ЛКМ в воздухе")) {
                     body() shouldContain line
                 }
-                body().contains("Shift + ЛКМ") shouldBe false
+                body().contains("снаряжение") shouldBe false
                 click("hotkey")
                 leaveEditor()
                 screen.id shouldBe "backpacks.controls"
@@ -320,6 +323,42 @@ class BackpackScreensTest {
             editorAvailable = false
             click("hotkey")
             body() shouldContain "Выбор сочетания сейчас недоступен."
+        }
+    }
+
+    @Test
+    fun `main and settings reflect live personal bindings and pause without losing empty hand controls`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PackShortcut")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            val data = mutableMapOf(MenuShortcutGesture.SNEAK_SLOT_4.metaKey to "backpack")
+            val hook = mockk<LuckPermsHook> {
+                every { getCachedMeta(player.uniqueId, any()) } answers { data[secondArg<String>()] }
+            }
+            lateinit var screen: PaperDialogScreen
+            val screens = BackpackScreens(runtime) { _, value, _, _ -> screen = value }
+            fun body() = screen.body.joinToString("\n") { PlainTextComponentSerializer.plainText().serialize(it.text) }
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+            val previous = HookRegistry.luckPermsHook
+            try {
+                HookRegistry.luckPermsHook = hook
+                screens.open(player, BackpackSlots())
+                body() shouldContain "Shift + выбор ячейки 4"
+                click("settings")
+                body() shouldContain "Shift + выбор ячейки 4"
+                body() shouldContain "Забрать в инвентарь"
+                data[MenuShortcutGesture.JUMP_SWAP.metaKey] = "backpack"
+                click("controls")
+                body() shouldContain "Прыжок + F"
+                body() shouldContain "Shift + выбор ячейки 4"
+                data[MenuShortcutGesture.ENABLED_META_KEY] = "false"
+                screens.open(player, BackpackSlots())
+                body().contains("выбор ячейки 4") shouldBe false
+                body().contains("Прыжок + F") shouldBe false
+                body() shouldContain "Shift + ЛКМ в воздухе"
+            } finally {
+                HookRegistry.luckPermsHook = previous
+            }
         }
     }
 

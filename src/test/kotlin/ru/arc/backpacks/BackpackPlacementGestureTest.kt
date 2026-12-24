@@ -2,6 +2,7 @@ package ru.arc.backpacks
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.event.Event
@@ -12,6 +13,34 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackPlacementGestureTest : FunSpec({
+    test("only a deliberate sneaking empty main-hand air swing opens the worn bag in survival and creative") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("Wearer")
+            fun swing(action: Action = Action.LEFT_CLICK_AIR, hand: EquipmentSlot = EquipmentSlot.HAND) =
+                PlayerInteractEvent(player, action, null, null, BlockFace.SELF, hand).apply {
+                    setUseInteractedBlock(Event.Result.DENY)
+                }
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                player.gameMode = mode
+                player.isSneaking = true
+                swing().acceptsWornBackpackOpen(null) shouldBe true
+                swing().acceptsWornBackpackOpen(player.ticksLived) shouldBe false
+                swing().acceptsWornBackpackOpen(player.ticksLived - 1) shouldBe false
+                swing().acceptsWornBackpackOpen(player.ticksLived - 2) shouldBe true
+                swing(hand = EquipmentSlot.OFF_HAND).acceptsWornBackpackOpen(null) shouldBe false
+                swing(Action.RIGHT_CLICK_AIR).acceptsWornBackpackOpen(null) shouldBe false
+                player.inventory.setItemInMainHand(ItemStack(Material.PAPER))
+                swing().acceptsWornBackpackOpen(null) shouldBe false
+                player.inventory.setItemInMainHand(ItemStack.empty())
+                player.isSneaking = false
+                swing().acceptsWornBackpackOpen(null) shouldBe false
+            }
+            player.gameMode = GameMode.SPECTATOR
+            player.isSneaking = true
+            swing().acceptsWornBackpackOpen(null) shouldBe false
+        }
+    }
+
     test("sneaking empty-hand placement honors the block result and uses only the main-hand top-face click") {
         MockBukkitTestRuntime.open().use { paper ->
             val player = paper.addPlayer("Backpacker")

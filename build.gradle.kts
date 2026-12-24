@@ -83,14 +83,14 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.668"
+version = "1.4.669"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
 val arcCorePluginVersion: String by project
 val arcDungeonsPluginVersion: String by project
 val arcDungeonsCoreApiVersion: String by project
-val adaptApiVersion = "2.2.7-r3"
+val adaptApiVersion = "2.2.7-r4"
 val adaptApi = "ru.ruscrafting.thirdparty:adapt-api:$adaptApiVersion"
 val landsJar = providers.gradleProperty("landsJar").orNull?.let(::file)
 if (landsJar != null) require(landsJar.isFile) { "Lands JAR does not exist: $landsJar" }

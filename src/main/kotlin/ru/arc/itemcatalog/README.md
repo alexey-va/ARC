@@ -165,7 +165,7 @@ categories:
 
 Each entry has exactly one source: `treasure` (`pool` + `id`), `preset`,
 `pouch`, `seal`, `itemsadder`, `mount`, `package`, `dungeon-case`,
-`travel-anchors`, `drawer-backpack`, `particle-preset`, `veinminer-access`, `choice`, `personal-map`, or inert `planned`.
+`travel-anchors`, `drawer-backpack`, `kit`, `particle-preset`, `veinminer-access`, `choice`, `personal-map`, or inert `planned`.
 Categories are capped at 64, entries at 512 per category and 2,000 in total.
 Names, descriptions and rarity retain authored MiniMessage colors. Stories and
 native equipment metadata are preserved on actual prizes, including seal choices.
@@ -199,6 +199,14 @@ The preview uses only the model. A grant freezes one functional tier-I backpack
 with those four items. Missing providers, an unavailable model or malformed
 contents leave preparation unavailable. Keep the previous bundle entry at
 weight zero under its original ID for pending crate deliveries.
+
+`kit` selects one fixed outcome. `disk_storage` uses the registered ArcDrawers
+recipes for an empty disk, rack and controller. `gardener` uses ItemsAdder for
+a copper watering can, four beds and two tomato and two corn seeds. CustomCrops
+handles planting on Survival. `backpack_hiker`, `backpack_mimic` and
+`backpack_harvest` issue usable tier-I backpacks with a freely changeable
+design. Missing parts fail the entire preparation. The crate journal retains
+all prepared stacks together until the whole delivery fits.
 
 `parent` forms folders up to four levels deep. A case has `rolls: 1` and nonnegative
 entry `weight`, with at least one positive outcome. Weight zero retires an outcome

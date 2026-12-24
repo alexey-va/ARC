@@ -13,6 +13,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.NamespacedKey
 import org.bukkit.Material
@@ -39,6 +40,30 @@ import java.util.Comparator
 import java.util.concurrent.CompletableFuture
 
 class CatalogPhysicalRewardsTest : StringSpec({
+    "dungeon case keeps authored details and a single non-italic opening hint" {
+        MockBukkitTestRuntime.open().use {
+            val entry = RewardCatalogEntry(
+                "dungeon_case_loot", "<#c99cff>Шкатулка со снаряжением из данжа",
+                listOf("<#fff2df>Случайный предмет <#ffd67d>до 20-го уровня", "<#d6c2ff>Добыча привяжется к вам"),
+                null, emptyList(), RewardCatalogSource.DungeonCase("loot_case"), CatalogIconStyle("CHEST"),
+            )
+            val settings = RewardCatalogSettings(
+                true, "Награды", listOf(RewardCatalogCategory(
+                    "rewards", "Награды", emptyList(), CatalogIconStyle("CHEST"), listOf(entry),
+                )), RewardCatalogMessages.DEFAULT,
+            )
+            val meta = CatalogPhysicalRewards(settings).visualPreview(entry).itemMeta
+            val lore = requireNotNull(meta.lore())
+            (listOf(requireNotNull(meta.displayName())) + lore).forEach {
+                it.decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
+            }
+            lore.map(PlainTextComponentSerializer.plainText()::serialize) shouldBe listOf(
+                "", "Случайный предмет до 20-го уровня", "Добыча привяжется к вам", "",
+                "ПКМ — открыть шкатулку", "До открытия можно передать другу",
+            )
+        }
+    }
+
     "personal map preview uses short fallback lore only when the entry has no description" {
         MockBukkitTestRuntime.open().use {
             fun mapEntry(description: List<String>) = RewardCatalogEntry(
