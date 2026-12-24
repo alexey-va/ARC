@@ -31,6 +31,41 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class ControllerMenuTest : FunSpec({
+    test("shift-click follows chest screen order in both modes and leaves the cursor empty") {
+        for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) withWarehouse {
+            player.gameMode = mode
+            put(1, Drawer(DrawerLayout.TWO).insert(0, stone, 192)!!.drawer)
+            val inv = player.inventory
+            withMenu {
+                click(0, ClickType.SHIFT_LEFT)
+                inv.getItem(8) shouldBe stone.asQuantity(64)
+                inv.getItem(0) shouldBe null
+                click(89, ClickType.SHIFT_RIGHT)
+                inv.getItem(8) shouldBe null
+                stock()[stone] shouldBe 192
+
+                inv.setItem(7, stone.asQuantity(60))
+                inv.setItem(1, stone.asQuantity(3))
+                inv.setItem(35, stone.asQuantity(62))
+                click(0, ClickType.SHIFT_RIGHT)
+                inv.getItem(7) shouldBe stone.asQuantity(64)
+                inv.getItem(1) shouldBe stone.asQuantity(63)
+                inv.getItem(35) shouldBe stone.asQuantity(62)
+                inv.getItem(8) shouldBe null
+                repeat(9) { inv.setItem(it, stone.asQuantity(64)) }
+                click(0, ClickType.SHIFT_LEFT)
+                inv.getItem(35) shouldBe stone.asQuantity(64)
+                inv.getItem(34) shouldBe stone.asQuantity(62)
+                inv.getItem(9) shouldBe null
+                stock()[stone] shouldBe 64
+                click(79, ClickType.SHIFT_LEFT)
+                inv.getItem(34) shouldBe null
+                stock()[stone] shouldBe 126
+                player.itemOnCursor.isEmpty shouldBe true
+            }
+        }
+    }
+
     test("taking slot two leaves it empty and an emptied last page stays open until the player turns back") {
         withWarehouse {
             theme()
@@ -163,7 +198,7 @@ class ControllerMenuTest : FunSpec({
                 click(54, ClickType.SHIFT_LEFT)
                 top.getItem(2)!!.tooltip() shouldContain "На складе  76"
                 click(1, ClickType.SHIFT_RIGHT)
-                player.inventory.getItem(0) shouldBe items[9].asQuantity(39)
+                player.inventory.getItem(8) shouldBe items[9].asQuantity(39)
                 top.getItem(0)!!.type shouldBe Material.IRON_INGOT
                 top.getItem(1) shouldBe null
                 top.getItem(2)!!.type shouldBe Material.IRON_NUGGET
@@ -222,7 +257,7 @@ class ControllerMenuTest : FunSpec({
                 player.itemOnCursor.isEmpty shouldBe true
                 paper.performTicks(3)
                 click(0, ClickType.SHIFT_LEFT)
-                player.inventory.getItem(0) shouldBe items[0].asQuantity(48)
+                player.inventory.getItem(8) shouldBe items[0].asQuantity(48)
             }
         }
     }
@@ -335,8 +370,8 @@ class ControllerMenuTest : FunSpec({
                 top.getItem(1)!!.type shouldBe gold.type
                 // A returning type has the same identity, even within the stale-click window.
                 click(1, ClickType.SHIFT_LEFT)
-                player.inventory.getItem(0) shouldBe gold.asQuantity(13)
-                click(81, ClickType.SHIFT_LEFT)
+                player.inventory.getItem(8) shouldBe gold.asQuantity(13)
+                click(89, ClickType.SHIFT_LEFT)
                 add(stone.asQuantity(40))
                 menu.tick()
                 top.contents.take(3).map { it!!.type } shouldBe listOf(stone.type, gold.type, iron.type)
@@ -683,8 +718,8 @@ class ControllerMenuTest : FunSpec({
                 stock() shouldBe mapOf(gold to 1)
                 paper.performTicks(1)
                 click(0, ClickType.SHIFT_RIGHT)
-                player.inventory.getItem(0) shouldBe gold
-                click(81, ClickType.SHIFT_LEFT)
+                player.inventory.getItem(8) shouldBe gold
+                click(89, ClickType.SHIFT_LEFT)
                 oldView.topInventory.getItem(0)!!.type shouldBe gold.type
                 menu.disconnect(controller)
                 menu.viewers shouldBe 0

@@ -212,7 +212,7 @@ class CreativeRewardItemGuard(
             PhysicalRewardVoucher.fingerprintKey,
         )
         private val deniedMessage = Component.text(
-            "Денежные предметы и награды нельзя копировать или использовать в творческом режиме. Переключитесь в выживание.",
+            "Чтобы использовать денежный предмет или награду, перейдите в режим выживания.",
             NamedTextColor.RED,
         )
 

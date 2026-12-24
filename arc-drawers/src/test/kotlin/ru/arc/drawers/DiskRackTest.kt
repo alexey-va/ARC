@@ -95,13 +95,13 @@ class DiskRackTest : FunSpec({
                 denied += destination
                 storage.take(player, controller, named, single = false)
                 stock() shouldBe mapOf(stone to 22)
-                player.inventory.getItem(0) shouldBe named.asQuantity(17)
+                player.inventory.getItem(8) shouldBe named.asQuantity(17)
                 denied.clear()
                 stock()[named] shouldBe 65536
                 storage.take(player, controller, named, single = false)
                 stock()[named] shouldBe 65472
-                player.inventory.getItem(0) shouldBe named.asQuantity(64)
-                player.inventory.getItem(1) shouldBe named.asQuantity(17)
+                player.inventory.getItem(8) shouldBe named.asQuantity(64)
+                player.inventory.getItem(7) shouldBe named.asQuantity(17)
                 controllers.insert(controller, stone, 1).stored shouldBe 1
                 store.find(barrel)!!.drawer!!.slots.single().count shouldBe 23
             }

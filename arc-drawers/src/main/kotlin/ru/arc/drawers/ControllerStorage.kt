@@ -7,6 +7,10 @@ import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 
+// ChestMenu.quickMoveStack scans the player's visible slots backwards, for both merges and gaps.
+// Bukkit numbers the bottom row 0..8, followed by the three main rows 9..35.
+private val chestWithdrawalOrder = (8 downTo 0) + (35 downTo 9)
+
 /** Server-thread only. The menu holds examples, never items that can be transferred. */
 internal class ControllerStorage(
     private val controllers: DrawerControllers,
@@ -37,11 +41,11 @@ internal class ControllerStorage(
         val contents = inventory.storageContents
         val limit = minOf(item.maxStackSize, inventory.maxStackSize)
         // Plan space in the actual player inventory. Never equip armor or drop overflow.
-        val partial = contents.indices.filter { index ->
+        val partial = chestWithdrawalOrder.filter { index ->
             val stack = contents[index]
             stack != null && !stack.isEmpty && stack.amount < limit && stack.isSimilar(item)
         }
-        val targets = partial + contents.indices.filter { contents[it].let { it == null || it.isEmpty } }
+        val targets = partial + chestWithdrawalOrder.filter { contents[it].let { it == null || it.isEmpty } }
         if (targets.isEmpty()) return player.tell("controller_inventory_full")
         val room = targets.sumOf { limit - (contents[it]?.amount ?: 0) }
         var target = 0

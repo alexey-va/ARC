@@ -95,10 +95,10 @@ class ControllerStorageTest : FunSpec({
             storage.take(player, controller, stone, single = false)
             stock() shouldBe mapOf(stone to 16329, named to 4)
             store.find(split)!!.drawer!!.slots.first().sample shouldBe null
-            player.inventory.getItem(0) shouldBe stone.asQuantity(64)
+            player.inventory.getItem(8) shouldBe stone.asQuantity(64)
             (storage.revision(player, controller) != before) shouldBe true
             storage.take(player, controller, named, single = true)
-            player.inventory.getItem(1) shouldBe named
+            player.inventory.getItem(7) shouldBe named
             stock()[named] shouldBe 3
         }
     }
@@ -252,7 +252,7 @@ class ControllerStorageTest : FunSpec({
             storage.deposit(player, controller, 9, single = false)
             storage.take(other, controller, shown.item, single = false)
             other.inventory.contains(Material.STONE) shouldBe false
-            player.inventory.getItem(0) shouldBe stone
+            player.inventory.getItem(8) shouldBe stone
             stock() shouldBe mapOf(ItemStack.of(Material.DIAMOND) to 1)
         }
     }
