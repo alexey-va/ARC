@@ -99,7 +99,7 @@ class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageLi
                 .stringList("rtp-respawn.allowed-worlds", listOf("survival", "mining", "vanilla"))
                 .map { it.trim().lowercase(Locale.ROOT) }
                 .toSet()
-        val worldName = resolveNetworkRtpWorld(request.worldName, player.world.name, config.survivalRtpWorld())
+        val worldName = resolveNetworkRtpWorld(request.worldName, player.world.name, config.survivalRtpWorld(), allowedWorlds)
         if (worldName !in allowedWorlds) {
             player.sendMessage(TextUtil.mm("<red>Для этого мира RTP недоступен."))
             warn("Rejected network RTP request {} for disallowed world {}", request.requestId, worldName)
@@ -269,9 +269,10 @@ internal fun resolveNetworkRtpWorld(
     requestedWorld: String,
     playerWorld: String,
     survivalWorld: String = SURVIVAL_SELECTOR,
+    allowedWorlds: Set<String> = emptySet(),
 ): String =
     when (requestedWorld) {
-        NetworkRtpRequest.CURRENT_WORLD -> playerWorld.trim().lowercase(Locale.ROOT)
+        NetworkRtpRequest.CURRENT_WORLD -> allowedWorlds.singleOrNull() ?: playerWorld.trim().lowercase(Locale.ROOT)
         SURVIVAL_SELECTOR -> survivalWorld
         else -> requestedWorld
     }

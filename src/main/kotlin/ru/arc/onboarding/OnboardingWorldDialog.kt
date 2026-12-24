@@ -12,7 +12,7 @@ import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 
 /** Home destinations only; the service keeps ownership of progress checks and the existing RTP action. */
-internal class OnboardingWorldDialog(private val travel: (Player, String) -> Unit) {
+internal class OnboardingWorldDialog(private val vanillaOnly: Boolean = false, private val travel: (Player, String) -> Unit) {
     fun open(player: Player) {
         ArcMenus.openDialog(player, screen(), reopen = { open(player) })
     }
@@ -20,7 +20,9 @@ internal class OnboardingWorldDialog(private val travel: (Player, String) -> Uni
     internal fun screen() = PaperDialogScreen(
         id = "onboarding.world",
         title = text("title"),
-        body = listOf(
+        body = if (vanillaOnly) listOf(
+            PaperDialogBody(text("vanilla-tooltip"), WIDTH),
+        ) else listOf(
             PaperDialogBody(text("intro"), WIDTH),
             DialogTables.body(
                 rows = listOf(
@@ -33,11 +35,11 @@ internal class OnboardingWorldDialog(private val travel: (Player, String) -> Uni
                 columns = DialogTables.Columns.BALANCED,
             ),
         ),
-        buttons = listOf(destination("vanilla"), destination("survival")),
+        buttons = if (vanillaOnly) listOf(destination("vanilla")) else listOf(destination("vanilla"), destination("survival")),
         exitButton = PaperDialogButton(
             id = PaperDialogActionId.of("close"), label = text("close"), width = 200, onClick = {},
         ),
-        columns = 2,
+        columns = if (vanillaOnly) 1 else 2,
     )
 
     private fun destination(world: String) = PaperDialogButton(
@@ -60,7 +62,7 @@ internal class OnboardingWorldDialog(private val travel: (Player, String) -> Uni
             "intro" to "<#e8dfd2>Выберите мир. Найдём безопасное место.",
             "vanilla-label" to "<#77ee94>Обычный мир",
             "vanilla-description" to "<#e8dfd2>обычное выживание",
-            "vanilla-tooltip" to "<#e8dfd2>Найти безопасное место в обычном мире.",
+            "vanilla-tooltip" to "<#e8dfd2>Найдём безопасное место в обычном мире.",
             "survival-label" to "<#6de4f2>Новые биомы",
             "survival-description" to "<#e8dfd2>необычные ландшафты",
             "survival-tooltip" to "<#e8dfd2>Найти безопасное место среди новых биомов.",

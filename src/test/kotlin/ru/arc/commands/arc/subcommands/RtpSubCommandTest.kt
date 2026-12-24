@@ -29,6 +29,19 @@ class RtpSubCommandTest :
             rejections shouldBe 0
         }
 
+        "a bare backend command selects vanilla when it is the only destination" {
+            val player = mockk<Player>()
+            val id = UUID.randomUUID()
+            every { player.uniqueId } returns id
+            val sent = mutableListOf<BackendRtpRequest>()
+            RtpCommandHandler(
+                send = { _, request -> sent += request },
+                reject = { error("unexpected rejection") },
+                vanillaOnly = { true },
+            ).execute(player, emptyArray())
+            sent shouldBe listOf(BackendRtpRequest.create(id, "vanilla"))
+        }
+
         "defaults a missing world to survival" {
             val player = mockk<Player>(relaxed = true)
             val playerId = UUID.randomUUID()

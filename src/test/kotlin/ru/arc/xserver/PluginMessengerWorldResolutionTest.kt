@@ -28,6 +28,15 @@ class PluginMessengerWorldResolutionTest :
             resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, "Vanilla") shouldBe "vanilla"
         }
 
+        "a bare request from Iris uses the only open destination without rewriting explicit worlds" {
+            val allowed = setOf("vanilla")
+            val iris = "world_iris_survival"
+            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, iris, "vanilla", allowed) shouldBe "vanilla"
+            resolveNetworkRtpWorld("survival", iris, "vanilla", allowed) shouldBe "vanilla"
+            resolveNetworkRtpWorld("mining", iris, "vanilla", allowed) shouldBe "mining"
+            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, iris, iris, allowed + iris) shouldBe iris
+        }
+
         "preserves an explicitly requested world" {
             resolveNetworkRtpWorld("mining", "vanilla") shouldBe "mining"
         }

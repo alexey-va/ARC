@@ -62,6 +62,7 @@ internal class HelpCenterController(
     private val cosmeticsGateway: ru.arc.cosmetics.CosmeticsCoreGateway? = null,
     private val particlesGateway: ru.arc.cosmetics.PlayerParticlesGateway? = null,
     private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
+    private val vanillaOnly: () -> Boolean = { false },
     ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
 ) {
     private val presentation = HelpCenterPresentation(settings)
@@ -1297,6 +1298,7 @@ internal class HelpCenterController(
     }
 
     private fun openRtp(player: Player, returnTo: () -> Unit = { openTravel(player) }) {
+        if (vanillaOnly()) return openRtpMode(player, "vanilla", returnTo)
         val reopen = { openRtp(player, returnTo) }
         markNavigation(player, reopen)
         present(

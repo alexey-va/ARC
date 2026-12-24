@@ -12,6 +12,7 @@ import ru.arc.util.TextUtil
 internal class RtpCommandHandler(
     private val send: (Player, BackendRtpRequest) -> Unit,
     private val reject: (CommandSender) -> Unit,
+    private val vanillaOnly: () -> Boolean = { false },
 ) {
     fun execute(
         sender: CommandSender,
@@ -29,7 +30,7 @@ internal class RtpCommandHandler(
             reject(sender)
             return true
         }
-        val worldName = worldArgs.singleOrNull() ?: DEFAULT_WORLD
+        val worldName = worldArgs.singleOrNull() ?: if (vanillaOnly()) "vanilla" else DEFAULT_WORLD
         val mode =
             if (onlyIfFirstCount == 1) {
                 NetworkRtpMode.FIRST_ENTRY
@@ -62,6 +63,7 @@ object RtpSubCommand : SubCommand {
                     ?: player.sendMessage(TextUtil.mm("<red>Сетевой RTP временно недоступен."))
             },
             reject = { sender -> sendUsage(sender) },
+            vanillaOnly = { ru.arc.rtp.vanillaOnlyRtp() },
         )
 
     override fun execute(
@@ -84,7 +86,7 @@ object RtpSubCommand : SubCommand {
             else -> null
         }
 
-    private val PUBLIC_WORLDS = listOf("survival", "mining", "vanilla")
+    private val PUBLIC_WORLDS get() = if (ru.arc.rtp.vanillaOnlyRtp()) listOf("vanilla") else listOf("survival", "mining", "vanilla")
 }
 
 private const val DEFAULT_WORLD = "survival"

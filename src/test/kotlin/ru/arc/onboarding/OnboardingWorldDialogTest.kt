@@ -28,6 +28,15 @@ class OnboardingWorldDialogTest : FreeSpec({
     fun serialize(component: Component) = serializer.serialize(component)
     fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
 
+    "only vanilla is offered while other destinations are paused" {
+        val screen = OnboardingWorldDialog(vanillaOnly = true) { _, world -> destinations += world }.screen()
+        screen.columns shouldBe 1
+        screen.buttons.single().id.value shouldBe "vanilla"
+        screen.buttons.single().onClick.handle(context)
+        destinations.last() shouldBe "vanilla"
+        plain(screen.body.single().text) shouldContain "обычном мире"
+    }
+
     "the two settlement choices close to gameplay and route to the existing RTP world names" {
         val screen = dialog.screen()
         screen.id shouldBe "onboarding.world"
