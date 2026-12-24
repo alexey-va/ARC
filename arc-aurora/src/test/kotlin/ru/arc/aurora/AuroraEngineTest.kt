@@ -1676,6 +1676,30 @@ class AuroraEngineTest : FreeSpec({
         }
     }
 
+    "automatic nights halve the retained field while an explicit event with the same preset uses every slot" {
+        val base = skySettings(points = 96, shape = AuroraShape.LINE, packets = 2)
+        val settings = base.copy(
+            nightSky = AuroraNightSkySettings(enabled = true, preset = "night"),
+            eventPresets = mapOf("night" to base.profiles),
+            skyField = base.skyField.copy(maxScenes = 9, maxPerProfile = 9),
+        )
+        withEngine(settings) { fixture ->
+            fixture.player.world.time = 18000
+            fixture.pass()
+            fixture.sceneRows(0).size shouldBe 4
+            fixture.pass()
+            fixture.sceneRows(1).size shouldBe 4
+
+            fixture.event = settings.profiles
+            fixture.pass()
+            fixture.sceneRows(2).size shouldBe 9
+
+            fixture.event = null
+            fixture.pass()
+            fixture.sceneRows(3).size shouldBe 4
+        }
+    }
+
     "nearby viewers share world cell geometry despite different yaw and altitude" {
         val settings = skySettings(points = 12, shape = AuroraShape.LINE, packets = 2).copy(viewersPerTick = 2)
         withEngine(settings) { fixture ->

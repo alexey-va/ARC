@@ -546,7 +546,7 @@ profiles:
 # It intentionally bypasses the ordinary permission/toggle and time/biome filters.
 # Ping, loaded-chunk, passable-block and packet-budget gates still apply.
 # These decorative forms do not reveal treasure positions or change rewards.
-# The nightly catalogue shares nine world cells across traces, lanterns and animated figures.
+# Automatic nights use half of max-scenes (round down, minimum one). Events use the full field.
 # One familiar white wave and one rare crystal remain; no cube/star in this night catalogue.
 # Three short meteor variants repeat more often. FLAME is orange, not a red recolour.
 # The crystal holds its outline; celestial figures animate bounded local poses.

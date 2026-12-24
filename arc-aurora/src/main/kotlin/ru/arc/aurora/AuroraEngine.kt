@@ -1065,6 +1065,8 @@ internal class AuroraEngine(
 
     private fun planSky(input: Input, profiles: List<AuroraProfile>): List<SkyScene> {
         val field = settings.skyField
+        // Keep the closest eligible figures at their authored detail, including across replans.
+        val sceneLimit = if (input.selection.source == Source.NIGHTLY) maxOf(1, field.maxScenes / 2) else field.maxScenes
         val candidates = AuroraWorldField.candidates(input.world, profiles, input.x, input.z, input.age, field,
             terrainScenes = input.selection.source == Source.ORDINARY)
         val byCell = candidates.associateBy { it.cell }
@@ -1079,7 +1081,7 @@ internal class AuroraEngine(
                 (scene.x - input.x).let { it * it } + (scene.z - input.z).let { it * it } <=
                 (field.viewDistance + field.cullHysteresis).let { it * it } && !scene.culled.get() && !scene.rejected.get() &&
                 (scene.startsAt == Long.MAX_VALUE || input.age - scene.startsAt < scene.profile.sceneDurationTicks)
-            if (keep && active.size < field.maxScenes) active += scene
+            if (keep && active.size < sceneLimit) active += scene
             else {
                 rejected[cell] = scene.epoch // Never restart an expired/cancelled path in the same epoch.
                 if (scene.culled.get()) {
@@ -1096,7 +1098,7 @@ internal class AuroraEngine(
         if (input.previewDrain != null) return active
         // Preserve admitted scenes across cell/epoch boundaries; fill vacancies without nearest-slot churn.
         for (candidate in candidates) {
-            if (input.age < input.viewer.fieldAdmissionAfter || active.size >= field.maxScenes) break
+            if (input.age < input.viewer.fieldAdmissionAfter || active.size >= sceneLimit) break
             if (scenes.containsKey(candidate.cell) || retired.containsKey(candidate.cell) || rejected[candidate.cell] == candidate.epoch) continue
             if (candidate.profile.shape.isModel && active.count { it.profile.shape.isModel } >= field.maxLanternScenes) continue
             if (candidate.profile.shape != AuroraShape.SKY_LANTERNS &&
