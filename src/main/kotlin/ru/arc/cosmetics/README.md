@@ -10,8 +10,7 @@ particle presets. Backpack designs have their own chooser and require a worn
 pack. A preview never gives the player a copy of the item.
 
 `arc.wardrobe.starter` is a Bukkit default with twelve exact child permissions
-(visibility and wear for six accessories). The six matching PlayerParticles
-presets in `wardrobe_starter` use the same permission. No wildcard, inventory
+(visibility and wear for six accessories). The six ARC starter effects use the same permission. No wildcard, inventory
 wing, rank, certificate or editor permissions are included. A theme uses
 the available accessories, a single preset and, when worn, the pack design and
 position. Switching themes replaces starter accessories. The confirmation shows
@@ -26,10 +25,12 @@ The slots travel with the account. CosmeticsCore still owns per-server equipped
 state. Confirming one provider cannot guarantee an atomic cross-provider write.
 
 `arc-wardrobe-visibility` controls the viewer's own and other players' worn
-packs, including the rope and passenger views. PlayerParticles owns its viewer
-toggle. The vendor does not expose a per-observer hide control for accessories.
-Large wings and decorative backpacks cover the back mount only. The functional
-pack, inventory, hotkeys and placed models remain available.
+packs, including the rope and passenger views. The default hides the owner's
+own model. Both /arc backpack → Settings and Wardrobe → Visibility write the
+same verified pair: own, both, others or shown. Existing explicit values still
+work. Large wings suppress the back mount. The inventory, hotkeys and placed
+models stay available. Retired cosmetic backpacks can only be removed. Their
+definitions stay installed so old profiles still load and can be cleaned up.
 
 CosmeticsCore 1.3.17 uses its documented permissions, commands and PlaceholderAPI
 contract. ARC has no paid-JAR dependency and does not inspect private classes.
@@ -57,17 +58,35 @@ the gateway consumes no item and grants no permission. Removal remains possible 
 entitlement is lost. The exact desired operation is captured by the card, so a
 stale equip action cannot become a remove. Success requires a complete matching
 post-action equipped set, including unchanged other cosmetics.
+Selecting a hat replaces the previous hat in one click. On a failed addition
+ARC attempts to restore the previous hat only if the expected slot is still
+empty and the player still owns it. CosmeticsCore hides local helmet overrides
+in Creative to protect inventory integrity. ARC mirrors the selected public
+head model for its wearer as a private display passenger while standing or
+crouching in Creative. It never writes to the helmet slot. The public model
+does not include a provider-specific custom dye. In Survival, CosmeticsCore
+continues to render the equipped hat. Personal looks and themes use the same
+verified swap. A look containing only obsolete decorative packs cannot clear
+the current selection.
 Selecting one of ARC's three item-backed wings first removes only the other
 members of that same enum, checking each removal before adding the selection.
 Freed wing slots count toward capacity; other body cosmetics remain equipped.
 An unconfirmed partial operation is shown from actual state, without a promised rollback.
 
-PlayerParticles remains authoritative for accessible presets, overlap rules,
-commands, rendering and persistence. The native UI explains replacement versus
-addition from the provider's current setting. Apply/reset confirmations capture
-the provider snapshot; pending operations show a loading visit with the same
-screen ID, and a late completion cannot reopen a dismissed view. Readback proves
-the provider's current cache, not acknowledgement of its asynchronous database save.
+ARC renders the nine wardrobe effects. A rank's existing effect and style
+permissions or a certificate's permanent grant unlock each premium effect.
+`arc-wardrobe-effect` and `arc-wardrobe-particles` hold the selection and
+viewer switch independently. Existing rank permissions grant one, two,
+three or five simultaneous effects in selection order. A lost permission
+suppresses the effect without changing the saved list. Individual edits keep
+temporarily unavailable effects. Saved looks still encode at most one effect.
+The renderer rechecks entitlement, tracking,
+vanish and audience limits. The legacy SQLite file is opened read-only once
+off-thread on module start. Hidden viewers and recognized active groups are
+fallbacks only until that preference is changed. The three historical custom
+styles cannot be selected as new effects or copied to another account. Fixed
+world decorations render separately and never enter the wardrobe collection. Keep the legacy directory and its
+database for fallback and rollback.
 
 Focused tests cover the gateway guards and actual Core native-history cycles.
 `HelpCenterCosmeticsControllerTest` exports compiled screens under

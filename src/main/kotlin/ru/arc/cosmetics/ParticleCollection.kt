@@ -1,66 +1,60 @@
 package ru.arc.cosmetics
 
-private val collectionPresets = mapOf(
-    "arc_angel" to "angel",
-    "arc_rainbow" to "rainbows",
-    "arc_raincloud" to "raincloud",
-    "arc_angler" to null,
-    "arc_wayfarer" to null,
-    "arc_frost" to null,
-    "arc_meadow" to null,
-    "arc_ember" to null,
-    "arc_petals" to null,
-)
+import org.bukkit.entity.Player
+import java.util.UUID
 
-internal val particleCollectionPresetIds = collectionPresets.keys + collectionPresets.values.filterNotNull()
+internal data class ParticlePresetOption(val id: String, val name: String, val active: Boolean)
 
-/** Stable card key. The option's native [ParticlePresetOption.id] is the command argument. */
-internal fun ParticlePresetOption.collectionId(): String = canonicalId ?: id
-
-/** Identifies the whole active particle selection when one restorable collection preset matches it. */
-internal fun ParticlePresetsSnapshot.outfitPreset(): String? =
-    if (activeParticles.isEmpty()) null else presets.mapNotNull { preset ->
-        preset.canonicalId?.takeIf { activeParticles == preset.signature() && resolvePreset(it) != null }
-    }.singleOrNull()
-
-/** Resolves a saved key using the provider's current player-filtered options and native load rules. */
-internal fun ParticlePresetsSnapshot.resolvePreset(id: String): ParticlePresetOption? {
-    if (id !in collectionPresets) return null
-    return presets.singleOrNull { preset ->
-        preset.canonicalId == id && canLoadPreset(preset) &&
-            expectedParticlePresetTarget(emptyMap(), preset.particles, presetsReplaceActive, onePerStyle) == preset.signature()
-    }
+internal data class ParticlePresetsSnapshot(
+    val available: Boolean,
+    val presets: List<ParticlePresetOption> = emptyList(),
+    val activeCount: Int = 0,
+    val visible: Boolean = false,
+    val playerId: UUID? = null,
+    val legacyId: String? = null,
+    val limit: Int = 1,
+    val storedSelection: String? = null,
+) {
+    // Includes effects temporarily hidden by a lower rank or a revoked grant.
+    fun savedIds(): List<String> = storedSelection?.takeUnless { it == "off" }
+        ?.split(',', limit = MAX_WARDROBE_EFFECTS + 1) ?: activeIds().toList()
+    fun hasDormant(): Boolean = savedIds().size > activeCount
+    fun canAdd(): Boolean = legacyId == null && activeCount < limit && savedIds().size < MAX_WARDROBE_EFFECTS &&
+        savedIds().all { it in WardrobeCollection.effects } && savedIds().distinct().size == savedIds().size
+    fun activeIds(): Set<String> = presets.filter { it.active }.mapTo(linkedSetOf()) { it.id }
 }
 
-internal fun ParticlePresetsSnapshot.canLoadPreset(preset: ParticlePresetOption): Boolean =
-    available && preset.id !in shadowedPresetIds && preset.id.isNotBlank() &&
-        preset.id.none { it.isWhitespace() || Character.isISOControl(it) }
+internal data class ParticlePresetChange(val applied: Boolean, val snapshot: ParticlePresetsSnapshot)
 
-/** The unfiltered definitions establish equivalence only. Player permissions come from [ParticlePresetsSnapshot.presets]. */
-internal fun ParticlePresetsSnapshot.withParticleCollection(
-    definitions: Map<String, ParticlePresetOption>,
-): ParticlePresetsSnapshot {
-    val options = presets.toMutableList()
-    for ((canonical, alias) in collectionPresets) {
-        val definition = definitions[canonical]?.takeIf { it.id == canonical } ?: continue
-        if (alias != null) {
-            val alternative = definitions[alias]?.takeIf { it.id == alias } ?: continue
-            if (!equivalent(definition, alternative)) continue
-        }
+internal fun ParticlePresetsSnapshot.outfitPreset(): String? = presets.singleOrNull { it.active }?.id
 
-        val choices = options.filter { it.id == canonical || it.id == alias }
-        if (choices.any { !equivalent(definition, it) }) continue
-        val representative = choices.minWithOrNull(compareBy({ !canLoadPreset(it) }, { it.id != canonical })) ?: continue
-        options.removeAll(choices.toSet())
-        options.add(representative.copy(canonicalId = canonical))
-    }
-    return copy(presets = options.sortedWith(compareBy<ParticlePresetOption, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id }))
+internal fun ParticlePresetsSnapshot.resolvePreset(id: String): ParticlePresetOption? =
+    if (available && id in WardrobeCollection.effects) presets.singleOrNull { it.id == id } else null
+
+internal const val MAX_WARDROBE_EFFECTS = 5
+
+internal fun particleLimit(player: Player): Int = when {
+    player.hasPermission("playerparticles.particles.max.$MAX_WARDROBE_EFFECTS") -> MAX_WARDROBE_EFFECTS
+    player.hasPermission("playerparticles.particles.max.3") -> 3
+    player.hasPermission("playerparticles.particles.max.2") -> 2
+    else -> 1
 }
 
-private fun ParticlePresetsSnapshot.equivalent(first: ParticlePresetOption, second: ParticlePresetOption): Boolean =
-    first.name.isNotBlank() && first.name == second.name && first.particles.isNotEmpty() && first.signature() == second.signature() &&
-        (presetsReplaceActive || !onePerStyle ||
-            expectedParticlePresetTarget(emptyMap(), first.particles, false, true) ==
-            expectedParticlePresetTarget(emptyMap(), second.particles, false, true))
+// Rank and individual grants already live in LuckPerms. They do not require a plugin command or API.
+private val rankRequirements = mapOf(
+    "arc_raincloud" to listOf("effect.cloud", "effect.dripping_water", "style.overhead"),
+    "arc_rainbow" to listOf("effect.dust", "effect.entity_effect", "style.orbit", "style.feet"),
+    "arc_angel" to listOf("effect.dust", "style.wings", "style.halo"),
+    "legacy_dolphin" to listOf("effect.dolphin", "style.arrows"),
+    "legacy_dragon_breath" to listOf("effect.dragon_breath", "style.arrows"),
+    "legacy_rain" to listOf("effect.cloud", "effect.dripping_water", "style.death", "style.overhead"),
+).mapValues { (_, nodes) -> nodes.map { "playerparticles.$it" } }
 
-private fun ParticlePresetOption.signature(): Map<ParticlePresetSignature, Int> = particles.groupingBy { it }.eachCount()
+internal fun permitted(player: Player, id: String, previous: LegacyWardrobeParticles): Boolean {
+    val requirements = rankRequirements[id]
+    if (id in WardrobeCollection.effects) {
+        if (requirements == null) return player.hasPermission("arc.wardrobe.starter")
+        if (player.hasPermission("arc.cosmetics.particles.$id")) return true
+    } else if (previous.selected[player.uniqueId] != id || requirements == null) return false
+    return requirements.all { player.hasPermission(it) }
+}

@@ -15,7 +15,7 @@ import java.util.logging.Logger
 /** Orchestrates the existing providers. All Bukkit reads, including readback after asynchronous saves, run on the owner thread. */
 internal class WardrobeService(
     private val cosmetics: CosmeticsCoreGateway,
-    private val particles: PlayerParticlesGateway,
+    private val particles: WardrobeParticlesGateway,
 ) : AutoCloseable {
     private val tasks = LifecycleTaskScope()
     private val busy = ConcurrentHashMap.newKeySet<UUID>()
@@ -40,6 +40,8 @@ internal class WardrobeService(
     }
 
     fun blocked(snapshot: WardrobeSnapshot, look: WardrobeLook): String? {
+        if (look.cosmetics.any { it in retiredBackpackIds })
+            return "В этом образе остались только старые украшения. Замените его текущим образом."
         val bag = snapshot.backpack
         if (look.design != null) {
             if (!bag.available) return "Рюкзак загружается. Обновите гардероб."
@@ -48,7 +50,6 @@ internal class WardrobeService(
         }
         val effects = snapshot.particles
         if (!effects.available) return "Эффекты пока недоступны."
-        if (!effects.presetsReplaceActive) return "Изменился режим эффектов. Выберите эффект отдельно."
         if (look.particle != null && effects.resolvePreset(look.particle) == null)
             return "Проверьте доступ к эффекту «${WardrobeCollection.effects[look.particle] ?: "Неизвестный"}»."
         if (look.theme && look.cosmetics.isEmpty()) return null
@@ -86,8 +87,7 @@ internal class WardrobeService(
         }
 
     fun preferences(player: Player, expected: WardrobeSnapshot, value: WardrobePreferences) = guarded(player) {
-        if (snapshot(player).preferences != expected.preferences) return@guarded answer(CHANGED)
-        write(player, WardrobePreferences.KEY, value.encode(), "Видимость изменена.")
+        WardrobeVisibility.change(player, expected.preferences, value).thenApply { if (it) "Видимость изменена." else CHANGED }
     }
 
     private fun write(player: Player, key: String, value: String?, success: String): CompletableFuture<String> {
@@ -96,7 +96,6 @@ internal class WardrobeService(
         return hook.setMeta(id, key, value).thenCompose {
             tasks.callSync {
                 if (!player.isOnline || hook.getCachedMeta(id, key) != value) return@callSync UNCERTAIN
-                if (key == WardrobePreferences.KEY) WardrobeVisibility.invalidate(player)
                 success
             }
         }
@@ -118,12 +117,7 @@ internal class WardrobeService(
         val before = current.particles
         val preset = look.particle?.let { before.resolvePreset(it) }
         if (look.particle != null && expected.particles.resolvePreset(look.particle) != preset) return@guarded answer(CHANGED)
-        val change = when {
-            preset != null && !preset.active -> particles.applyPreset(player, preset.id, before)
-            preset == null && before.activeCount > 0 -> particles.reset(player, before)
-            else -> CompletableFuture.completedFuture(ParticlePresetChange(true, before))
-        }
-        change.thenCompose { result ->
+        particles.applyLook(player, look.particle, before).thenCompose { result ->
             if (!result.applied) return@thenCompose answer(UNCERTAIN)
             tasks.callSync { finishLook(player, look, current) }.thenCompose { it }
         }

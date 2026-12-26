@@ -44,6 +44,7 @@ internal class HelpCenterSettingsController(
     private val executeInventory: (Player, String) -> Boolean,
     private val openRoot: (Player) -> Unit,
     private val ignores: HelpCenterIgnoreSettings? = null,
+    private val particles: ru.arc.cosmetics.WardrobeParticlesGateway? = null,
 ) : AutoCloseable {
     private enum class Section(val key: String, val entries: List<String>) {
         CONTROLS("controls", listOf("shortcut", "escape", "shift-sign-edit", "stairs-sit")),
@@ -108,10 +109,16 @@ internal class HelpCenterSettingsController(
                         if (!gateway.execute(player, settings.action("quest-display"))) player.sendMessage(text("action-failed"))
                     }
                 } else null
-                "particles" -> if (HelpCenterFeature.PLAYER_PARTICLES in features && snapshot.particlesEnabled != null) contextButton("setting_particles", text("setting-particles-current", "state" to booleanState(snapshot.particlesEnabled)), text("setting-particles-tooltip")) {
-                    executeCatalog(player, "particles", it)
-                    openSection(player, section)
-                } else null
+                "particles" -> {
+                    val enabled = snapshot.particlesEnabled ?: return@mapNotNull null
+                    if (HelpCenterFeature.WARDROBE_EFFECTS !in features || particles == null) return@mapNotNull null
+                    button("setting_particles", text("setting-particles-current", "state" to booleanState(enabled)), text("setting-particles-tooltip")) {
+                        val before = particles.snapshot(player)
+                        update(player, {
+                            particles.setVisible(player, !enabled, before).thenApply { it.applied }
+                        }) { openSection(player, section) }
+                    }
+                }
                 "trails" -> {
                     val enabled = snapshot.trailsEnabled
                     if (HelpCenterFeature.TRAILS !in features || enabled == null) return@mapNotNull null

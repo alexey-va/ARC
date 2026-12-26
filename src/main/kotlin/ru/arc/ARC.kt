@@ -491,6 +491,7 @@ open class ARC : JavaPlugin() {
             nativeDrains += ArcRadioModule.drained()
             nativeDrains += ru.arc.backwings.BackWingsModule.drained()
             nativeDrains += ru.arc.backpacks.BackpacksModule.drained()
+            nativeDrains += ru.arc.helpcenter.HelpCenterModule.drained()
             moduleDrains += ru.arc.backpacks.BackpacksModule.storageDrained()
             moduleDrains += RedisModule.drained()
             nativeDrains += ru.arc.enchanting.EnchantingModule.drained()

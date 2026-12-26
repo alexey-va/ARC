@@ -70,7 +70,7 @@ sealed interface RewardCatalogSource {
 /** Stable reference within one configured choice pool. */
 data class RewardCatalogChoiceRef(val id: String, val categoryId: String, val entryId: String)
 
-/** Fixed grantable PlayerParticles entitlements; never accept an arbitrary permission suffix. */
+/** The fixed list of wardrobe effects that certificates can permanently unlock. */
 internal object ParticlePresetEntitlements {
     const val PERMISSION_PREFIX = "arc.cosmetics.particles."
     val IDS = setOf("arc_raincloud", "arc_angel", "arc_rainbow")

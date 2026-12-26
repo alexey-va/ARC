@@ -13,6 +13,9 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.verify
+import ru.arc.cosmetics.ParticlePresetChange
+import ru.arc.cosmetics.ParticlePresetsSnapshot
+import ru.arc.cosmetics.WardrobeParticlesGateway
 import io.papermc.paper.connection.PlayerGameConnection
 import io.papermc.paper.dialog.DialogResponseView
 import net.kyori.adventure.key.Key
@@ -89,6 +92,8 @@ class HelpCenterScreensTest {
     private lateinit var legacy: HelpCenterLegacySettings
     private val directory = Files.createTempDirectory("help-screens")
     private var chatMode = HelpCenterChatMode.LOCAL
+    private var particleView = true
+    private val particleGateway = mockk<WardrobeParticlesGateway>()
     private var permissions: LuckPermsHook? = null
     private var ignores: TestIgnores? = null
 
@@ -156,7 +161,14 @@ class HelpCenterScreensTest {
             chatMode = secondArg()
             CompletableFuture.completedFuture(Unit)
         }
-        every { gateway.settings(player) } answers { HelpCenterSettingSnapshot(chatMode, false, true) }
+        every { gateway.settings(player) } answers { HelpCenterSettingSnapshot(chatMode, false, particleView) }
+        every { particleGateway.snapshot(player) } answers { ParticlePresetsSnapshot(true, visible = particleView) }
+        every { particleGateway.setVisible(player, any(), any()) } answers {
+            val captured = thirdArg<ParticlePresetsSnapshot>()
+            val accepted = captured.visible == particleView && secondArg<Boolean>() != particleView
+            if (accepted) particleView = secondArg()
+            CompletableFuture.completedFuture(ParticlePresetChange(accepted, captured.copy(visible = particleView)))
+        }
         every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(emptyList(), 0, 3))
         every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(emptyList())
         every { gateway.loadWarps(player) } returns emptyList()
@@ -203,6 +215,7 @@ class HelpCenterScreensTest {
                 runtime?.openInFlow(viewer, screen, navigation.returnTarget(viewer), { navigation.visit(viewer) })
             }, legacy,
             closeDialog = { dialogCloses++ },
+            particlesGateway = particleGateway,
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
             permissions = { permissions },
@@ -3210,8 +3223,24 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `interface settings use wardrobe visibility directly without dispatching a plugin command`() {
+        open(HelpCenterPage.SETTINGS)
+        click("settings_interface")
+        val enabled = plain(screen.buttons.single { it.id.value == "setting_particles" }.label)
+        click("setting_particles")
+        paper.performTicks(2)
+        assertFalse(particleView)
+        assertFalse(plain(screen.buttons.single { it.id.value == "setting_particles" }.label) == enabled)
+        click("setting_particles")
+        paper.performTicks(2)
+        assertTrue(particleView)
+        assertEquals(enabled, plain(screen.buttons.single { it.id.value == "setting_particles" }.label))
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
     fun `unavailable trails and particles do not offer nonfunctional controls`() {
-        every { gateway.features() } returns HelpCenterFeature.entries.toSet() - setOf(HelpCenterFeature.TRAILS, HelpCenterFeature.PLAYER_PARTICLES)
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet() - setOf(HelpCenterFeature.TRAILS, HelpCenterFeature.WARDROBE_EFFECTS)
         open(HelpCenterPage.SETTINGS)
         click("settings_world")
         assertFalse(screen.buttons.any { it.id.value.startsWith("setting_trails") })

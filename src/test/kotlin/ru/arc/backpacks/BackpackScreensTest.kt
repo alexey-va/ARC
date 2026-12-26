@@ -14,11 +14,14 @@ import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Test
+import ru.arc.cosmetics.WardrobePreferences
+import ru.arc.cosmetics.WardrobeVisibility
 import ru.arc.gui.ArcDialogPresentation
 import ru.arc.gui.ArcMenus
 import ru.arc.gui.MenuShortcutGesture
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.luckperms.LuckPermsHook
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -67,7 +70,7 @@ class BackpackScreensTest {
             ids() shouldBe listOf("equip", "settings")
             plain.serialize(screen.buttons.first().label) shouldBe "Надеть"
             click("settings")
-            ids() shouldBe listOf("appearance", "position", "controls")
+            ids() shouldBe listOf("appearance", "position", "show_own", "controls")
             click("appearance")
             plain.serialize(screen.buttons[1].label) shouldBe "✔ Котёнок"
             click("design_gothic")
@@ -101,7 +104,7 @@ class BackpackScreensTest {
             verify { runtime.openEquipped(player) }
             click("settings")
             screen.id shouldBe "backpacks.settings"
-            ids() shouldBe listOf("appearance", "position", "controls")
+            ids() shouldBe listOf("appearance", "position", "show_own", "controls")
             click("appearance")
             ids() shouldBe BackpackDesign.entries.map { "design_${it.id}" }
             plain.serialize(screen.buttons[1].label) shouldBe "✔ Котёнок"
@@ -127,6 +130,99 @@ class BackpackScreensTest {
             every { runtime.openCurrentPlacedSettings(player) } returns false
             click("placed_settings")
             verify(exactly = 4) { runtime.openManagement(player) }
+        }
+    }
+
+    @Test
+    fun `backpack settings read the wardrobe preference and only toggle the owner's view`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PackVisibility")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            val plain = PlainTextComponentSerializer.plainText()
+            lateinit var screen: PaperDialogScreen
+            lateinit var reopen: () -> Unit
+            val screens = BackpackScreens(runtime) { _, value, restore, _ -> screen = value; reopen = restore }
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+            fun checkToggle(hidden: Boolean) {
+                screen.id shouldBe "backpacks.settings"
+                val toggle = screen.buttons.single { it.id.value == "show_own" }
+                plain.serialize(toggle.label) shouldBe (if (hidden) "○ Видеть свой рюкзак" else "✔ Видеть свой рюкзак")
+                toggle.label.color()?.value() shouldBe (if (hidden) 0xffffff else 0x9bd48d)
+                (requireNotNull(DialogTextLayout.naturalWidth(toggle.label)) in 1..(toggle.width - 8)) shouldBe true
+                plain.serialize(toggle.tooltip) shouldContain (if (hidden) "Показать" else "Скрыть")
+                plain.serialize(toggle.tooltip) shouldContain "Для других игроков ничего не изменится"
+                toggle.closeDialogBeforeAction shouldBe false
+            }
+            mockkObject(WardrobeVisibility) {
+                var preferences = WardrobePreferences()
+                every { WardrobeVisibility.preferences(player) } answers { preferences }
+                every { WardrobeVisibility.change(player, any(), any()) } answers {
+                    secondArg<WardrobePreferences>() shouldBe preferences
+                    preferences = thirdArg()
+                    CompletableFuture.completedFuture(true)
+                }
+                screens.open(player, BackpackSlots())
+                click("settings")
+                checkToggle(hidden = true)
+                // A wardrobe edit since opening invalidates the whole snapshot, including other flags.
+                preferences = preferences.copy(hideOtherBackpacks = true)
+                click("show_own")
+                checkToggle(hidden = true)
+                preferences = preferences.copy(hideOwnBackpack = false)
+                click("show_own")
+                verify(exactly = 0) { WardrobeVisibility.change(any(), any(), any()) }
+                checkToggle(hidden = false)
+                click("show_own")
+                preferences shouldBe WardrobePreferences(hideOwnBackpack = true, hideOtherBackpacks = true)
+                checkToggle(hidden = true)
+                click("show_own")
+                preferences shouldBe WardrobePreferences(hideOwnBackpack = false, hideOtherBackpacks = true)
+                checkToggle(hidden = false)
+                preferences = WardrobePreferences()
+                reopen()
+                checkToggle(hidden = true)
+                verify(exactly = 2) { WardrobeVisibility.change(player, any(), any()) }
+            }
+        }
+    }
+
+    @Test
+    fun `visibility failure allows retry and a late save never replaces a dismissed menu or its parent`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PackSave")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            lateinit var screen: PaperDialogScreen
+            lateinit var dismiss: () -> Unit
+            var shown = 0
+            val screens = BackpackScreens(runtime) { _, view, _, leave -> screen = view; dismiss = leave; shown++ }
+            fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
+            fun body() = screen.body.joinToString("\n") { PlainTextComponentSerializer.plainText().serialize(it.text) }
+            mockkObject(WardrobeVisibility) {
+                var write = CompletableFuture<Boolean>()
+                every { WardrobeVisibility.preferences(player) } returns WardrobePreferences()
+                every { WardrobeVisibility.change(player, any(), any()) } answers { write }
+                screens.open(player, BackpackSlots())
+                click("settings")
+                click("show_own")
+                screen.buttons shouldBe emptyList()
+                body() shouldContain "Сохраняем видимость"
+                write.completeExceptionally(IllegalStateException("save failed"))
+                body() shouldContain "Не удалось изменить видимость"
+                for (back in listOf(false, true)) {
+                    write = CompletableFuture()
+                    click("show_own")
+                    if (back) screens.open(player, BackpackSlots()) else dismiss()
+                    val before = shown
+                    write.complete(false)
+                    shown shouldBe before
+                    if (!back) {
+                        screens.open(player, BackpackSlots())
+                        click("settings")
+                    }
+                }
+                screen.id shouldBe "backpacks.equipment"
+                verify(exactly = 3) { WardrobeVisibility.change(player, any(), any()) }
+            }
         }
     }
 

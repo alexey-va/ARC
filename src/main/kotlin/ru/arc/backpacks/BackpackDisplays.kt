@@ -13,6 +13,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Display
 import org.bukkit.entity.Interaction
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.entity.Pose
 import org.bukkit.inventory.ItemStack
@@ -35,7 +36,9 @@ import ru.arc.playerseat.SEATED_SCALE
 import ru.arc.playerseat.SeatPassengerView
 import ru.arc.ui.ControlIcons
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
+import java.util.logging.Level
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -45,10 +48,11 @@ import kotlin.math.min
 import kotlin.math.sin
 
 internal class BackpackDisplays(
-    plugin: Plugin,
+    private val plugin: Plugin,
     private val items: BackpackItems,
     private val work: BudgetedTaskQueue,
     private val seatViewFor: (Player) -> SeatPassengerView?,
+    createDisplays: () -> PaperPacketDisplays = { PaperPacketDisplays(plugin, "wearable-backpacks", work) },
 ) {
     constructor(plugin: ARC, items: BackpackItems) : this(plugin, items, plugin.nativeWork, PlayerSeatModule::viewFor)
 
@@ -69,7 +73,7 @@ internal class BackpackDisplays(
     }
 
     // Queue poses before Core's same-tick capture drains the shared native work budget.
-    private val displays = PaperPacketDisplays(plugin, "wearable-backpacks", work)
+    private val displays = createDisplays()
 
     fun wear(player: Player, kind: BackpackKind?, position: BackpackPosition) {
         val previous = worn[player.uniqueId]
@@ -84,6 +88,8 @@ internal class BackpackDisplays(
         val location = player.location.apply { yaw = 0f; pitch = 0f }
         val display = displays.spawnItem(location, model)
         display.pauseWhenNotObserved = false
+        // Establish the native relation before any fallible pose/wardrobe lookup.
+        if (position != BackpackPosition.TRAIL) display.attachTo(player)
         val ownerDisplay = if (position == BackpackPosition.BACK || position == BackpackPosition.FRONT) {
             display.hideFrom(player)
             displays.spawnItem(location, model).apply {
@@ -106,7 +112,6 @@ internal class BackpackDisplays(
         val wearer = Worn(player, kind, position, display, ownerDisplay, trail)
         worn[player.uniqueId] = wearer
         wearer.update()
-        if (trail == null) display.attachTo(player)
     }
 
     fun showJaw(player: Player, placed: Placed?, open: Boolean) {
@@ -217,10 +222,13 @@ internal class BackpackDisplays(
     private inner class Worn(val player: Player, var kind: BackpackKind, val position: BackpackPosition,
                              val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?) {
         private var previous: WornPose? = null
+        private var previousWorld: UUID? = null
+        private var previousVehicle: Int? = null
+        private var lastSampleTick = 0
+        private var failed = false
         private val audience = WornBackpackAudience(player, position)
-        private val group = displays.createAudienceGroup { audience.allows(it) }
+        private val group = displays.createAudienceGroup { !failed && audience.allows(it) }
         private var miniature: PacketItemDisplay? = null
-        private var riding = false
 
         init {
             display.audienceGroup = group
@@ -236,6 +244,20 @@ internal class BackpackDisplays(
 
         fun update() {
             if (!player.isOnline || player.isDead) return
+            try {
+                updatePose()
+                failed = false
+            } catch (failure: RuntimeException) {
+                if (failure is CancellationException) throw failure
+                // A failed step would otherwise discard every later wearer in this budgeted frame.
+                // Withhold incomplete poses and retry from current state on the next normal sweep.
+                previous = null
+                if (!failed) plugin.logger.log(Level.WARNING, "Could not update a worn backpack pose", failure)
+                failed = true
+            }
+        }
+
+        private fun updatePose() {
             val scale = (player.getAttribute(Attribute.SCALE)?.value ?: 1.0).toFloat()
             val crouch = player.pose == Pose.SNEAKING
             if (trail != null) {
@@ -244,16 +266,21 @@ internal class BackpackDisplays(
             }
             audience.refresh()
             val seat = seatViewFor(player)
-            val changedSeat = riding != (seat != null)
-            riding = seat != null
-            val before = previous.takeUnless { changedSeat }
-            val pose = wornPose(player, position, kind.tier, scale, crouch, riding, before)
+            // The client uses the actual living vehicle for torso yaw. Only ARC seats shrink
+            // the passenger for the player(s) carrying them.
+            val vehicle = if (position == BackpackPosition.HEAD) null else player.vehicle as? LivingEntity
+            val vehicleId = vehicle?.entityId
+            val world = player.world.uid
+            val before = previous.takeIf { previousWorld == world && previousVehicle == vehicleId }
+            val pose = wornPose(player, position, kind.tier, scale, crouch, vehicle, before)
             val carriers = if (scale > SEATED_SCALE.toFloat()) seat?.carriersOf(player).orEmpty() else emptySet()
             // A stationary rider can acquire a new carrier without changing pose.
             val entering = updateCarriers(carriers)
+            val tick = Bukkit.getCurrentTick()
+            val missedSample = tick - lastSampleTick !in 0..1
+            lastSampleTick = tick
             if (pose == before && !entering) return
-            val duration = pose.interpolationFrom(before)
-            previous = pose
+            val duration = if (missedSample) 0 else pose.interpolationFrom(before)
             display.interpolationDuration = duration
             display.transformation = kind.wearTransform(position, pose)
             ownerDisplay?.let {
@@ -264,25 +291,29 @@ internal class BackpackDisplays(
                 it.interpolationDuration = if (entering) 0 else duration
                 it.transformation = kind.wearTransform(position, pose.forSeat())
             }
+            previous = pose
+            previousWorld = world
+            previousVehicle = vehicleId
         }
 
         private fun updateCarriers(carriers: Set<UUID>): Boolean {
-            if (audience.carriers === carriers) return false
-            audience.carriers = carriers
+            if (audience.carriers == carriers) return false
             // Replacing a gate invalidates a sliced Core capture for both sizes of this rider.
             val old = miniature
             old?.audienceGroup?.close()
             if (carriers.isEmpty()) {
                 old?.remove()
                 miniature = null
+                audience.carriers = emptySet()
                 return false
             }
             val small = old ?: displays.spawnItem(player.location.apply { yaw = 0f; pitch = 0f }, display.itemStack).apply {
                 pauseWhenNotObserved = false
                 attachTo(player)
             }
-            small.audienceGroup = displays.createAudienceGroup { audience.allows(it, miniature = true) }
+            small.audienceGroup = displays.createAudienceGroup { !failed && audience.allows(it, miniature = true) }
             miniature = small
+            audience.carriers = carriers
             return old == null
         }
 
@@ -544,9 +575,8 @@ internal class WornBackpackAudience(private val wearer: Player, private val posi
 
 /** Both cameras see the torso turn with the body. Only a head mount follows an independent glance. */
 internal fun wornPose(player: Player, position: BackpackPosition, tier: BackpackTier, scale: Float,
-                      crouch: Boolean, seated: Boolean, previous: WornPose?): WornPose {
+                      crouch: Boolean, carrier: LivingEntity?, previous: WornPose?): WornPose {
     val head = if (position == BackpackPosition.HEAD) player.location else null
-    val carrier = if (seated && head == null) player.vehicle as? Player else null
     val target = when {
         head != null -> head.yaw
         carrier != null -> seatedBodyYaw(player.location.yaw, carrier.bodyYaw)

@@ -452,7 +452,7 @@ internal data class FrozenPhysicalRecipe(
     val dungeonCaseId: String? = null,
     val dungeonCaseDefinition: String? = null,
     val travelAnchorAmount: Int? = null,
-    /** Stable approved PlayerParticles preset id; null for legacy and unrelated recipes. */
+    /** Stable wardrobe preset ID used by particle certificates. */
     val particlePresetId: String? = null,
     /** Fixed VeinMiner access days; absent from legacy and unrelated recipes. */
     val veinMinerDays: Int? = null,

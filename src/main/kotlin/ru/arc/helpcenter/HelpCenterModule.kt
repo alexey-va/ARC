@@ -4,10 +4,13 @@ import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.core.PluginModule
+import ru.arc.cosmetics.CosmeticsCoreGateway
+import ru.arc.cosmetics.CreativeHats
 import ru.arc.gui.ArcMenus
 import ru.arc.landsui.LandsUiModule
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
+import java.util.concurrent.CompletableFuture
 
 object HelpCenterModule : PluginModule {
     override val name = "HelpCenter"
@@ -19,6 +22,19 @@ object HelpCenterModule : PluginModule {
     @Volatile internal var enchantmentAcquisitionNetwork: HelpCenterEnchantmentAcquisitionNetwork? = null
         private set
 
+    private var hats: CreativeHats? = null
+    private var hatDrain = CompletableFuture.completedFuture<Void>(null)
+
+    fun drained(): CompletableFuture<Void> = hatDrain.copy()
+
+    private fun closeHats() {
+        val previous = hats ?: return
+        hats = null
+        val closing = previous.closeAsync()
+        hatDrain = if (hatDrain.isDone && !hatDrain.isCompletedExceptionally) closing
+            else CompletableFuture.allOf(hatDrain, closing)
+    }
+
     override fun init() = start(HelpCenterConfig.load(ARC.instance.dataPath, ARC.instance.runtimeProfile).snapshot())
 
     override fun reload() = init()
@@ -26,6 +42,7 @@ object HelpCenterModule : PluginModule {
     override fun shutdown() {
         HelpCenterAeNativeSources.clear()
         ArcMenus.configureDialogDecoration("")
+        closeHats()
         controller?.close()
         controller = null
         closeEnchantmentNetwork()
@@ -76,6 +93,7 @@ object HelpCenterModule : PluginModule {
             else configured.copy(personalHotkeysEnabled = false)
         personalHotkeysEnabled = settings.personalHotkeysEnabled
         HelpCenterAeNativeSources.start(org.bukkit.Bukkit.getPluginManager().getPlugin("AdvancedEnchantments"))
+        closeHats()
         controller?.close()
         controller = null
         closeEnchantmentNetwork()
@@ -95,6 +113,7 @@ object HelpCenterModule : PluginModule {
                 error("Could not start help center external acquisition network; local facts remain available", failure)
             }
         }
+        val cosmetics = CosmeticsCoreGateway(ARC.instance)
         controller = HelpCenterController(
             settings = settings,
             gateway = BukkitHelpCenterGateway(),
@@ -102,9 +121,13 @@ object HelpCenterModule : PluginModule {
             inventoryReturn = HelpCenterInventoryReturnRuntime(ARC.instance),
             inviteToLand = { player, target -> LandsUiModule.openInvite(player, target.id, target.name) },
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(ARC.instance.dataPath).snapshot(),
-            cosmeticsGateway = ru.arc.cosmetics.CosmeticsCoreGateway(ARC.instance),
-            particlesGateway = ru.arc.cosmetics.PlayerParticlesGateway(ARC.instance),
+            cosmeticsGateway = cosmetics,
+            particlesGateway = ru.arc.cosmetics.WardrobeParticlesGateway(ARC.instance),
         )
+        if (ARC.instance.runtimeProfile == ArcRuntimeProfile.FULL &&
+            ARC.instance.server.pluginManager.isPluginEnabled("CosmeticsCore")) {
+            hats = CreativeHats(ARC.instance, cosmetics::wornHatModel)
+        }
         info("Help center module initialized")
     }
 

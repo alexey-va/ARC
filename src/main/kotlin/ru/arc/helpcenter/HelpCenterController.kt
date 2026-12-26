@@ -64,7 +64,7 @@ internal class HelpCenterController(
     private val openGraves: (Player) -> Boolean = { player -> GravesModule.open(player) },
     private val searchService: HelpCenterSearchService = HelpCenterSearchService(options = settings.searchAi),
     private val cosmeticsGateway: ru.arc.cosmetics.CosmeticsCoreGateway? = null,
-    private val particlesGateway: ru.arc.cosmetics.PlayerParticlesGateway? = null,
+    private val particlesGateway: ru.arc.cosmetics.WardrobeParticlesGateway? = null,
     private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
     private val rtpWorlds: () -> RtpWorldBinding = ::currentRtpWorlds,
     ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
@@ -169,7 +169,7 @@ internal class HelpCenterController(
 
     private val personalSettings by lazy {
         HelpCenterSettingsController(settings, gateway, legacySettings, navigation, present,
-            ::executeCatalog, ::executeInventory, ::openSettingsRoot, ignores)
+            ::executeCatalog, ::executeInventory, ::openSettingsRoot, ignores, particlesGateway)
     }
 
     private val cosmetics by lazy {
@@ -1642,6 +1642,9 @@ internal class HelpCenterController(
             openWarps(player, context = context)
         } else if (id == "rtp") {
             openRtp(player, navigation.returnTarget(player) ?: { openTravel(player) })
+        } else if (id == "particles") {
+            val returnTo = navigation.returnTarget(player) ?: { openRoot(player) }
+            openWardrobe(player, returnTo)
         } else if (id == "backpack") {
             if (gateway.openBackpack(player)) {
                 markNavigation(player)
@@ -1764,7 +1767,7 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack")
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val PUBLIC_HOMES_PAGE_SIZE = 10
@@ -1871,7 +1874,7 @@ internal class HelpCenterController(
             CommandDefinition("lands-borders", HelpCenterCategory.SETTINGS, "lands view here", HelpCenterFeature.LANDS),
             CommandDefinition("trails-on", HelpCenterCategory.SETTINGS, "trails on", HelpCenterFeature.TRAILS),
             CommandDefinition("trails-off", HelpCenterCategory.SETTINGS, "trails off", HelpCenterFeature.TRAILS),
-            CommandDefinition("particles", HelpCenterCategory.SETTINGS, "pp toggle", HelpCenterFeature.PLAYER_PARTICLES),
+            CommandDefinition("particles", HelpCenterCategory.SETTINGS, "menu wardrobe", HelpCenterFeature.WARDROBE_EFFECTS),
             CommandDefinition("tpa-ignore", HelpCenterCategory.SETTINGS, "huskhomes:tpignore", HelpCenterFeature.HUSK_HOMES),
         )
 

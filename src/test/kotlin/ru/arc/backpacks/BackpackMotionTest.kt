@@ -7,6 +7,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.verify
 import org.bukkit.Location
+import org.bukkit.entity.Horse
 import org.bukkit.entity.Player
 import org.joml.Quaternionf
 import org.joml.Vector3f
@@ -26,7 +27,7 @@ class BackpackMotionTest : FunSpec({
         val look = Location(null, 0.0, 0.0, 0.0)
         every { wearer.location } returns look
         fun pose(position: BackpackPosition) =
-            wornPose(wearer, position, BackpackTier.ONE, 1f, false, false, null)
+            wornPose(wearer, position, BackpackTier.ONE, 1f, false, null, null)
         val still = pose(BackpackPosition.BACK)
         for (yaw in listOf(-50f, 0f, 50f)) for (pitch in listOf(-90f, 0f, 90f)) {
             look.yaw = yaw
@@ -36,16 +37,18 @@ class BackpackMotionTest : FunSpec({
             pose(BackpackPosition.HEAD) shouldBe still.copy(yaw = yaw, pitch = pitch)
         }
         val carrier = actor(2)
-        every { wearer.vehicle } returns carrier
         every { carrier.bodyYaw } returns 30f
-        wornPose(wearer, BackpackPosition.BACK, BackpackTier.ONE, 1f, false, true, still).yaw shouldBe 30f
+        wornPose(wearer, BackpackPosition.BACK, BackpackTier.ONE, 1f, false, carrier, still).yaw shouldBe 30f
+        val horse = mockk<Horse> { every { bodyYaw } returns 45f }
+        wornPose(wearer, BackpackPosition.FRONT, BackpackTier.ONE, 1f, false, horse, still).yaw shouldBe 45f
+        wornPose(wearer, BackpackPosition.HEAD, BackpackTier.ONE, 1f, false, horse, still).yaw shouldBe look.yaw
     }
 
     test("a reversal takes one sample, the yaw seam stays continuous and small drift accumulates") {
         val wearer = actor(1)
         fun turn(yaw: Float, previous: WornPose?): WornPose {
             every { wearer.bodyYaw } returns yaw
-            return wornPose(wearer, BackpackPosition.BACK, BackpackTier.THREE, 1f, false, false, previous)
+            return wornPose(wearer, BackpackPosition.BACK, BackpackTier.THREE, 1f, false, null, previous)
         }
         val first = turn(179f, null)
         first.interpolationFrom(null) shouldBe 0

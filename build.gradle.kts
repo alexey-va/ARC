@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.683"
+version = "1.4.684"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -253,8 +253,6 @@ dependencies {
     compileOnly("com.willfp:EcoJobs:2026.33") { isTransitive = false }
     compileOnly("com.willfp:eco:2026.33") { isTransitive = false }
 
-    // server-provided
-    compileOnly("dev.esophose:playerparticles:8.13") { isTransitive = false }
     // ArcExcellentCrates owns this service contract at runtime; never shade it into ARC.
     compileOnly(crateApiDependency)
     compileOnly("ru.ruscrafting.arc:arc-ranks-api:0.1.4")

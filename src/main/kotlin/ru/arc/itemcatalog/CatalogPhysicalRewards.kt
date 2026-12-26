@@ -1348,8 +1348,7 @@ internal class CatalogPhysicalRewards(
                     is RewardCatalogSource.Mount -> listOf("<light_purple>Контракт открывает маунта I уровня.")
                     is RewardCatalogSource.TravelAnchors -> listOf("<#67f4dc>При использовании выдаёт ${source.amount} личных путевых якоря.")
                     is RewardCatalogSource.ParticlePreset -> listOf(
-                        "<#d1beff>Включить образ: <#e9a6ff>/pp group load ${source.id}",
-                        "<#d1beff>Выбрать или отключить: <#e9a6ff>/pp",
+                        "<#d1beff>Выберите эффект в <#e9a6ff>/menu гардероб",
                     )
                     is RewardCatalogSource.VeinMinerAccess -> listOf(
                         "",

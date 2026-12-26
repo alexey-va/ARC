@@ -22,7 +22,7 @@ class ParticlePresetRewardsTest : StringSpec({
         rewards.ready("arc_raincloud") shouldBe false
     }
 
-    "readiness observes a refreshed native preset contract" {
+    "readiness follows the active wardrobe presets" {
         val runtime = FakeRuntime()
         val rewards = ParticlePresetRewards(runtime)
 
@@ -33,7 +33,9 @@ class ParticlePresetRewardsTest : StringSpec({
     }
 
     "effective duplicate ownership rejects before mutation and preserves transferability" {
-        val runtime = FakeRuntime().apply { alreadyHasPermission = true }
+        val runtime = FakeRuntime().apply {
+            effectivePermissions = setOf("arc.cosmetics.particles.arc_angel")
+        }
         val rewards = ParticlePresetRewards(runtime)
         val player = player()
 
@@ -44,9 +46,14 @@ class ParticlePresetRewardsTest : StringSpec({
         runtime.grants shouldBe emptyList()
     }
 
-    "grant completes Applied only after LuckPerms completes its durable save" {
+    "rank access can become permanent and the grant waits for the LuckPerms save" {
         val pendingSave = CompletableFuture<DataMutateResult>()
-        val runtime = FakeRuntime().apply { nextSave = pendingSave }
+        val runtime = FakeRuntime().apply {
+            effectivePermissions = setOf(
+                "playerparticles.effect.cloud", "playerparticles.effect.dripping_water", "playerparticles.style.overhead",
+            )
+            nextSave = pendingSave
+        }
         val rewards = ParticlePresetRewards(runtime)
         val playerId = UUID.fromString("00000000-0000-0000-0000-000000000001")
         val player = player(playerId)
@@ -91,20 +98,19 @@ class ParticlePresetRewardsTest : StringSpec({
         private fun player(id: UUID = UUID.fromString("00000000-0000-0000-0000-000000000002")): Player =
             mockk<Player>().also { every { it.uniqueId } returns id }
 
-        private class FakeRuntime(
-        ) : ParticlePresetRewards.Runtime {
+        private class FakeRuntime : ParticlePresetRewards.Runtime {
             var available = true
             var configured: Set<String> = ParticlePresetEntitlements.IDS
-            var alreadyHasPermission = false
+            var effectivePermissions = emptySet<String>()
             var nextSave: CompletableFuture<DataMutateResult> =
                 CompletableFuture.completedFuture(DataMutateResult.SUCCESS)
             val grants = mutableListOf<Pair<UUID, String>>()
 
-            override fun providersReady(): Boolean = available
+            override fun luckPermsReady(): Boolean = available
 
-            override fun hasVerifiedPreset(id: String): Boolean = id in configured
+            override fun hasPreset(id: String): Boolean = id in configured
 
-            override fun hasPermission(player: Player, permission: String): Boolean = alreadyHasPermission
+            override fun hasPermission(player: Player, permission: String): Boolean = permission in effectivePermissions
 
             override fun addPermission(playerId: UUID, permission: String): CompletableFuture<DataMutateResult> {
                 grants += playerId to permission

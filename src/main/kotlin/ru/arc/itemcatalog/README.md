@@ -303,23 +303,19 @@ archive and claim rules only.
 ### Cosmetic certificates and direct AE consumables
 
 `particle-preset` accepts only `arc_raincloud`, `arc_rainbow`, and `arc_angel`.
-`ParticlePresetRewards` validates the active PlayerParticles 8.13 preset and
-the exact `arc.cosmetics.particles.<id>` permission with native override enabled.
-It grants one permanent, context-free LuckPerms node through `modifyUser` and
-waits for the save before the existing shared voucher journal commits. It never
-grants effect/style wildcards or changes rank groups. Already-owned certificates
-are rejected without consumption and can be transferred. Unknown save outcomes
-retain journal recovery ownership, not a retryable/free second grant.
+`ParticlePresetRewards` checks that the wardrobe effect and LuckPerms are
+available. It grants the permanent, context-free `arc.cosmetics.particles.<id>`
+node through `modifyUser` and waits for the save before the shared voucher journal
+commits. A player with that permission can transfer the unused certificate.
+Rank access through the legacy effect and style permissions still allows
+redeeming a certificate for permanent access. The journal keeps uncertain saves
+available for recovery.
 
-These fixed entitlements use stable `particle-preset:<id>` keys and fingerprints,
-not a backend-local recipe archive. A certificate can therefore be redeemed on
-either configured backend even if that backend has never issued the preset.
-
-PlayerParticles defaults must allow GUI entry without individual effect/style
-permissions, and preset overlap must remain off. A claimed preset then works
-even with `playerparticles.particles.max.0`: native preset loading bypasses the
-manual-particle limit. Use `/pp` or `/pp group load <id>`; no flight is granted.
-Original unrestricted-by-preset-permission rank presets remain unchanged.
+Stable `particle-preset:<id>` keys and fingerprints let either configured
+backend redeem the certificate, even if it has never issued that preset.
+The catalogue ignores the old `PlayerParticles` requirement on these entries
+and on choice or map rewards that contain a certificate. ARC checks effect
+readiness. Players select or remove the effect in `/menu гардероб`.
 
 `AeNativeItems` materializes magic dust, white/black/holy-white scrolls and
 randomizers directly from AdvancedEnchantments' own factories. Case preparation

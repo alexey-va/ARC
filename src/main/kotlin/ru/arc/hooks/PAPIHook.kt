@@ -7,6 +7,7 @@ import org.bukkit.OfflinePlayer
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.ConfigManager
+import ru.arc.cosmetics.WardrobeParticlesGateway
 import ru.arc.jobs.JobsModule
 import ru.arc.mounts.api.ArcMountService.ActiveMountSnapshot
 import ru.arc.integrations.mounts.mountService
@@ -121,10 +122,8 @@ class PAPIHook internal constructor(
         return result + rname
     }
 
-    private fun formatParticleVisibility(player: OfflinePlayer): String {
-        val ph = PlaceholderAPI.setPlaceholders(player, "%playerparticles_can_see_particles%")
-        return if ("true" == ph) "&aВключено" else "&cОтключено"
-    }
+    private fun formatParticleVisibility(player: OfflinePlayer): String =
+        if (WardrobeParticlesGateway.shownTo(player.uniqueId) == true) "&aВключено" else "&cОтключено"
 
     private fun getWorldName(offlinePlayer: OfflinePlayer): String {
         val player = offlinePlayer as? Player ?: return "&7Обычный мир"

@@ -19,12 +19,11 @@ import ru.arc.cosmetics.CosmeticsCoreGateway
 import ru.arc.cosmetics.ParticlePresetChange
 import ru.arc.cosmetics.ParticlePresetOption
 import ru.arc.cosmetics.ParticlePresetsSnapshot
-import ru.arc.cosmetics.PlayerParticlesGateway
 import ru.arc.cosmetics.WardrobeCollection
 import ru.arc.cosmetics.WardrobeLook
+import ru.arc.cosmetics.WardrobeParticlesGateway
 import ru.arc.cosmetics.WardrobeService
 import ru.arc.cosmetics.WardrobeSnapshot
-import ru.arc.cosmetics.collectionId
 import ru.arc.helpcenter.WardrobeView.Companion.GOLD
 import ru.arc.helpcenter.WardrobeView.Companion.GREEN
 import ru.arc.helpcenter.WardrobeView.Companion.PINK
@@ -33,7 +32,6 @@ import ru.arc.helpcenter.WardrobeView.Companion.VIOLET
 import ru.arc.helpcenter.WardrobeView.Companion.WHITE
 import ru.arc.helpcenter.WardrobeView.Companion.text
 import ru.arc.paper.menu.PaperDialogActionId
-import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
@@ -45,7 +43,7 @@ internal class HelpCenterCosmeticsController(
     private val navigation: HelpCenterNavigation,
     private val show: (Player, PaperDialogScreen) -> Unit,
     private val cosmetics: CosmeticsCoreGateway,
-    private val particles: PlayerParticlesGateway,
+    private val particles: WardrobeParticlesGateway,
     private val wardrobe: WardrobeService = WardrobeService(cosmetics, particles),
 ) : AutoCloseable {
     private val view = WardrobeView(settings)
@@ -73,12 +71,12 @@ internal class HelpCenterCosmeticsController(
                 button(id, "$name ›", tip, color, action).let { it.copy(label = view.marker(symbol, it.label)) }
             val buttons = buildList {
                 if (clothes.available) for (category in CosmeticCategory.entries) {
-                    val options = clothes.entries.filter { it.entry.category == category }
+                    val options = clothes.entries.filter { !it.entry.retired && it.entry.category == category }
                     if (options.isEmpty()) continue
                     add(destination("category_${category.key}", category.caption, category.sprite,
                         "Открыто ${options.count { it.owned }} из ${options.size}") { catalog(category) })
                 }
-                if (current.particles.available) add(destination("effects", "Эффекты", "amethyst_shard", "Наборы частиц и их видимость.") { effects() })
+                if (current.particles.available) add(destination("effects", "Эффекты", "amethyst_shard", "Выберите эффект и настройте видимость частиц.") { effects() })
                 if (current.backpack.available) add(destination("backpacks", "Рюкзаки", "bundle", "Модель, положение и видимость рюкзака.") { backpacks() })
                 if (current.canSave || current.slots.any { it != null } || current.themes.isNotEmpty())
                     add(destination("looks", "Образы", "armor_stand", "Сохраните свой образ или подберите готовый.", VIOLET) { looks() })
@@ -86,13 +84,13 @@ internal class HelpCenterCosmeticsController(
                 if (current.backpack.available && current.storageReady || current.particles.available)
                     add(destination("visibility", "Видимость", "ender_eye", "Выберите, что видеть в игре.") { visibility() })
                 if (clothes.available && clothes.entries.any { it.equipped })
-                    add(button("equipped", "Надетые украшения ›", "Выберите предмет, чтобы снять его.") { catalog(null) })
+                    add(destination("equipped", "Сейчас надето", "leather_chestplate", "Выберите предмет, чтобы снять его.") { catalog(null) })
                 if (!clothes.available) add(retry { root() })
             }
-            display("", configured("title"), body, buttons) { root() }
+            display("", configured("title"), body, buttons, columns = if (buttons.size >= 6) 3 else 2) { root() }
         }
 
-        private fun summary(current: WardrobeSnapshot): PaperDialogBody {
+        private fun summary(current: WardrobeSnapshot): WardrobeView.Section {
             val pack = current.backpack
             val worn = buildList {
                 if (current.cosmetics.available) for (category in CosmeticCategory.entries) {
@@ -101,7 +99,7 @@ internal class HelpCenterCosmeticsController(
                         CosmeticCategory.BODY -> "На спине"
                         CosmeticCategory.BALLOON -> "Спутники"
                     }
-                    add(name to abbreviated(current.cosmetics.equipped(category).map { it.entry.name }))
+                    add(name to abbreviated(current.cosmetics.equipped(category).filterNot { it.entry.retired }.map { it.entry.name }))
                 }
             }
             val extrasTitle = when {
@@ -112,10 +110,10 @@ internal class HelpCenterCosmeticsController(
             val extras = buildList {
                 if (pack.available) {
                     add("Модель" to (pack.design?.label ?: "Не надет"))
-                    if (pack.design != null) add("Положение" to when {
-                        current.preferences.hideOwnBackpack -> "Скрыт"
-                        current.backpackObscured -> "Скрыт украшением"
-                        else -> pack.position.label
+                    if (pack.design != null) add(when {
+                        current.preferences.hideOwnBackpack -> "Для меня" to "Скрыт"
+                        current.backpackObscured -> "Для меня" to "Скрыт украшением"
+                        else -> "Положение" to pack.position.label
                     })
                 }
                 if (current.particles.available) add("Частицы" to activeEffects(current.particles))
@@ -124,9 +122,14 @@ internal class HelpCenterCosmeticsController(
         }
 
         private fun activeEffects(snapshot: ParticlePresetsSnapshot): String {
-            val names = snapshot.presets.filter { it.active }.map { it.name }
-            return if (names.isEmpty() && snapshot.activeCount > 0) "Активно ${snapshot.activeCount}" else abbreviated(names)
+            val names = snapshot.selectedNames()
+            return if (names.isEmpty() && snapshot.activeCount > 0) "Прежний эффект" else abbreviated(names)
         }
+
+        private fun ParticlePresetsSnapshot.selectedNames(except: String? = null) =
+            presets.filter { it.active && it.id != except }.map { it.name }
+
+        private fun ParticlePresetsSnapshot.slots() = "Выбрано" to "$activeCount из $limit"
 
         private fun abbreviated(names: List<String>): String = when (names.size) {
             0 -> "Нет"
@@ -137,15 +140,17 @@ internal class HelpCenterCosmeticsController(
         private fun catalog(category: CosmeticCategory?, requested: Int = 0, blocks: Boolean? = null) {
             val snapshot = wardrobe.snapshot(player).cosmetics
             val entries = snapshot.entries.filter {
-                if (category == null) it.equipped else it.entry.category == category && (blocks == null || blocks == it.entry.isBlock)
+                if (category == null) it.equipped
+                else !it.entry.retired && it.entry.category == category && (blocks == null || blocks == it.entry.isBlock)
             }.sortedWith(compareByDescending<CosmeticOption> { it.equipped }.thenByDescending { it.owned }.thenBy { it.entry.name })
             if (snapshot.available && category == CosmeticCategory.BALLOON && blocks == null &&
                 entries.any { it.entry.isBlock } && entries.any { !it.entry.isBlock }) {
                 val choices = listOf(false, true).map { group ->
                     val groupItems = entries.filter { it.entry.isBlock == group }
                     val name = if (group) "Летающие блоки" else "Шары и змеи"
-                    button(if (group) "blocks" else "balloons", "$name  ·  ${groupItems.size} ›",
+                    val action = button(if (group) "blocks" else "balloons", "$name  ·  ${groupItems.size} ›",
                         "Открыто ${groupItems.count { it.owned }} из ${groupItems.size}") { catalog(category, blocks = group) }
+                    action.copy(label = view.marker(if (group) "diamond_block" else "lead", action.label, group))
                 }
                 display("catalog.balloon", title(category.caption),
                     listOf(view.facts("Сейчас с вами" to abbreviated(entries.filter { it.equipped }.map { it.entry.name })),
@@ -154,6 +159,8 @@ internal class HelpCenterCosmeticsController(
                 return
             }
             val page = Page(requested, entries.size)
+            val visible = page.slice(entries)
+            val allLocked = visible.isNotEmpty() && visible.none { it.owned || it.equipped }
             val name = when (blocks) {
                 true -> "Летающие блоки"
                 false -> "Шары и змеи"
@@ -163,16 +170,21 @@ internal class HelpCenterCosmeticsController(
                 when {
                     !snapshot.available -> add(panel("unavailable"))
                     entries.isEmpty() -> add(panel("empty-category"))
-                    category != null -> {
+                    category == null -> add(view.prose("Выберите украшение, чтобы снять его."))
+                    else -> {
                         val equipped = snapshot.equipped(category)
-                        add(view.facts("Надето" to abbreviated(equipped.map { it.entry.name }),
-                            "Занято мест" to "${equipped.size} из ${snapshot.limits.getValue(category)}"))
+                        val rows = buildList {
+                            add("Надето" to abbreviated(equipped.filterNot { it.entry.retired }.map { it.entry.name }))
+                            add("Занято мест" to "${equipped.size} из ${snapshot.limits.getValue(category)}")
+                            if (allLocked) add("На странице" to "Нет открытых предметов")
+                        }
+                        add(view.facts(*rows.toTypedArray()))
                         add(view.progress("Открыто", entries.count { it.owned }, entries.size))
                     }
                 }
             }
             val actions = buildList {
-                if (snapshot.available) page.slice(entries).forEachIndexed { index, option ->
+                if (snapshot.available) visible.forEachIndexed { index, option ->
                     val entry = option.entry
                     val locked = !option.owned && !option.equipped
                     val tip = when {
@@ -180,7 +192,8 @@ internal class HelpCenterCosmeticsController(
                         option.equipped -> "Уже надето. Можно снять."
                         else -> WardrobeCollection.description(entry.id)
                     }
-                    add(choice("item_$index", entry.name, option.equipped, locked, tip) { item(entry) })
+                    val action = choice("item_$index", entry.name, option.equipped, locked && !allLocked, tip) { item(entry) }
+                    add(action.copy(label = view.itemLabel(entry, action.label)))
                 }
                 if (!snapshot.available) add(retry { catalog(category, page.number, blocks) })
             }
@@ -191,38 +204,47 @@ internal class HelpCenterCosmeticsController(
         private fun item(entry: CosmeticEntry, notice: Component? = null) {
             val snapshot = wardrobe.snapshot(player).cosmetics
             val option = snapshot.entries.firstOrNull { it.entry == entry }
+            val replacing = if (option?.equipped == false) snapshot.replacements(entry) else emptyList()
+            val mustRemove = entry.category == CosmeticCategory.HAT && replacing.any { !it.owned }
             val blocked = when {
                 !snapshot.available -> "unavailable"
                 option == null -> "changed"
                 option.equipped -> null
                 !option.owned -> "not-owned"
                 !snapshot.worldAllowed -> "world"
+                mustRemove -> "manual-removal"
                 !snapshot.hasSlot(entry) -> "limit"
                 else -> null
             }
             val body = buildList {
                 if (snapshot.available && option != null) {
-                    add(view.item(entry, entry.category.caption))
                     val state = when {
                         option.equipped -> "Надето"
                         option.owned -> "Открыто"
                         else -> "Ещё не открыто"
                     }
-                    add(view.facts("Состояние" to state))
+                    add(view.item(entry, "${entry.category.caption}  ·  $state"))
                     val description = WardrobeCollection.description(entry.id)
                     if (description.isNotBlank()) add(view.prose(description))
                 }
                 if (blocked == "not-owned") add(view.prose(WardrobeCollection.hint(entry.id)))
+                else if (blocked == "manual-removal") add(line("Сначала снимите «${replacing.first().entry.name}». Повторно надеть этот убор пока нельзя.", GOLD))
                 else if (blocked != null) add(panel(blocked))
-                else if (option?.equipped == false && snapshot.replacedWings(entry).isNotEmpty()) add(panel("wing-replace",
-                    "names" to snapshot.replacedWings(entry).joinToString(", ") { it.entry.name }))
+                else if (replacing.isNotEmpty()) {
+                    if (entry.category == CosmeticCategory.HAT) add(view.facts("Снимется" to replacing.single().entry.name))
+                    else add(panel("wing-replace", "names" to replacing.joinToString(", ") { it.entry.name }))
+                }
+                if (option?.equipped == true && entry.category == CosmeticCategory.HAT)
+                    add(view.prose("Вид от третьего лица — F5."))
                 if (notice != null) add(view.panel(notice))
             }
             val actions = buildList {
                 if (option != null && blocked == null) {
                     val equip = !option.equipped
                     add(button("change", if (equip) "Надеть" else "Снять", color = if (equip) GREEN else VIOLET) {
-                        val result = cosmetics.change(player, entry, equip)
+                        val result = cosmetics.change(player, entry, equip, snapshot)
+                        // The provider no longer returns a retired bag once it has been removed.
+                        if (entry.retired && !equip && result == CosmeticChange.APPLIED) return@button catalog(null)
                         val message = if (result == CosmeticChange.APPLIED) {
                             if (equip) "applied-equip" else "applied-remove"
                         } else result.name.lowercase().replace('_', '-')
@@ -254,10 +276,12 @@ internal class HelpCenterCosmeticsController(
                 for (i in page.indices) {
                     if (i < missing.size) {
                         val (id, name) = missing[i]
-                        add(button("effect_$i", "$name ›", WardrobeCollection.hint(id)) { lockedEffect(id, name) })
+                        val action = button("effect_$i", "$name ›", WardrobeCollection.hint(id)) { lockedEffect(id, name) }
+                        add(action.copy(label = view.effectLabel(id, action.label)))
                     } else {
                         val entry = index.missingItems[i - missing.size].entry
-                        add(button("item_$i", "${entry.name} ›", WardrobeCollection.hint(entry.id)) { item(entry) })
+                        val action = button("item_$i", "${entry.name} ›", WardrobeCollection.hint(entry.id)) { item(entry) }
+                        add(action.copy(label = view.itemLabel(entry, action.label)))
                     }
                 }
                 if (current.backpack.available && current.backpack.designs.isNotEmpty())
@@ -270,7 +294,7 @@ internal class HelpCenterCosmeticsController(
 
         private fun lockedEffect(id: String, name: String) {
             val snapshot = particles.snapshot(player)
-            val now = snapshot.presets.firstOrNull { it.collectionId() == id }
+            val now = snapshot.presets.firstOrNull { it.id == id }
             if (now != null) return preset(now, null)
             val body = buildList {
                 add(view.effect(id, "Эффект ещё не открыт"))
@@ -287,7 +311,9 @@ internal class HelpCenterCosmeticsController(
             val page = Page(requested, presets.size)
             val body = buildList {
                 if (!snapshot.available) add(panel("effects-unavailable")) else {
-                    add(view.facts("Сейчас" to activeEffects(snapshot), "Частицы" to if (snapshot.visible) "Видны" else "Скрыты"))
+                    val selection = if (snapshot.limit > 1 && snapshot.legacyId == null) snapshot.slots()
+                        else "Сейчас" to activeEffects(snapshot)
+                    add(view.facts(selection, "Частицы" to if (snapshot.visible) "Видны" else "Скрыты"))
                     if (presets.isEmpty()) add(panel("effects-empty"))
                 }
                 if (notice != null) add(view.panel(notice))
@@ -295,10 +321,12 @@ internal class HelpCenterCosmeticsController(
             val actions = buildList {
                 if (snapshot.available) {
                     page.slice(presets).forEachIndexed { index, preset ->
-                        add(choice("preset_$index", preset.name, preset.active, false,
-                            WardrobeCollection.description(preset.collectionId())) { preset(preset, page.number) })
+                        val action = choice("preset_$index", preset.name, preset.active, false,
+                            WardrobeCollection.description(preset.id)) { preset(preset, page.number) }
+                        add(action.copy(label = view.effectLabel(preset.id, action.label)))
                     }
-                    if (snapshot.activeCount > 0) add(button("reset", "Снять все эффекты ›", color = VIOLET) {
+                    if (snapshot.activeCount > 0) add(button("reset",
+                        if (snapshot.activeCount > 1) "Снять все эффекты ›" else "Снять эффект ›", color = VIOLET) {
                         resetEffects(page.number)
                     })
                     add(particleToggle(snapshot, "effects") { effects(page.number, it) })
@@ -311,49 +339,90 @@ internal class HelpCenterCosmeticsController(
         private fun preset(captured: ParticlePresetOption, page: Int?, notice: Component? = null) {
             val snapshot = particles.snapshot(player)
             val preset = snapshot.presets.firstOrNull { it.id == captured.id }
-            val id = captured.collectionId()
+            val id = captured.id
+            val combined = snapshot.available && preset != null && snapshot.limit > 1 && snapshot.legacyId == null
+            val replacing = combined && snapshot.activeCount > 0 && preset?.active == false
             val reason = when {
                 !snapshot.available -> "effects-unavailable"
                 preset == null -> "not-owned"
-                preset.id in snapshot.shadowedPresetIds -> "effects-shadowed"
-                preset.active && snapshot.presetsReplaceActive -> "effects-active"
-                snapshot.presetsReplaceActive -> "effects-replace"
-                else -> "effects-add"
+                preset.active -> "effects-active"
+                snapshot.legacyId != null -> "effects-legacy-replace"
+                combined -> null
+                snapshot.activeCount > 0 -> "effects-replace"
+                else -> null
             }
             val body = buildList {
                 if (preset != null) {
+                    add(view.effect(id, "Эффект частиц"))
                     val description = WardrobeCollection.description(id)
-                    add(view.effect(id, if (description.isEmpty()) "Эффект частиц" else description))
+                    if (description.isNotBlank()) add(view.prose(description))
                 }
-                add(panel(reason))
+                if (reason != null) add(panel(reason))
+                if (replacing) {
+                    add(view.facts(snapshot.slots(), "Сейчас" to snapshot.selectedNames().joinToString(", ")))
+                    if (snapshot.activeCount >= snapshot.limit) add(line("Все места заняты. Снимите один эффект или замените все.", GOLD))
+                }
+                if (snapshot.hasDormant() && preset?.active == false)
+                    add(line("При замене снимутся и временно недоступные эффекты.", GOLD))
+                if (snapshot.available && !snapshot.visible) add(line("Вы скрыли частицы. Включите их в разделе «Видимость».", GOLD))
                 if (notice != null) add(view.panel(notice))
             }
+            fun changePreset(operation: () -> CompletableFuture<ParticlePresetChange>) =
+                changeParticles("preset", { result ->
+                    if (page != null) effects(page, result) else preset(captured, null, result)
+                }, operation)
             val actions = buildList {
-                if (preset != null && snapshot.available && preset.id !in snapshot.shadowedPresetIds &&
-                    (!preset.active || !snapshot.presetsReplaceActive)) add(button("apply", "Применить набор", color = GREEN) {
-                    changeParticles("preset", { result ->
-                        if (page != null) effects(page, result) else preset(captured, null, result)
-                    }) { particles.applyPreset(player, preset.id, snapshot) }
-                })
+                if (preset != null && snapshot.available) {
+                    if (preset.active) {
+                        if (combined && snapshot.activeCount > 1) add(button("remove_one", "Снять этот эффект", color = RED) {
+                            changePreset { particles.removePreset(player, id, snapshot) }
+                        })
+                    } else {
+                        if (replacing && snapshot.canAdd()) add(button("add_effect", "Добавить эффект", color = GREEN) {
+                            changePreset { particles.addPreset(player, id, snapshot) }
+                        })
+                        val label = when {
+                            snapshot.hasDormant() -> "Заменить все"
+                            !replacing -> "Выбрать эффект"
+                            snapshot.activeCount == 1 -> "Заменить текущий"
+                            else -> "Заменить все"
+                        }
+                        add(button("apply", label, color = if (replacing) VIOLET else GREEN) {
+                            changePreset { particles.applyPreset(player, id, snapshot) }
+                        })
+                    }
+                }
             }
             display("preset", title(captured.name), body, actions) { preset(captured, page) }
         }
 
         private fun resetEffects(page: Int) {
             val snapshot = particles.snapshot(player)
-            val body = if (snapshot.available) panel("effects-reset-body", "count" to snapshot.activeCount.toString())
-                else panel("effects-unavailable")
+            val multiple = snapshot.activeCount > 1
+            val body = when {
+                !snapshot.available -> panel("effects-unavailable")
+                snapshot.activeCount == 0 -> panel("changed")
+                snapshot.legacyId != null -> panel("effects-legacy-reset")
+                multiple -> view.prose("Снимутся все выбранные эффекты — ${snapshot.selectedNames().joinToString(", ")}. Сохранённые образы останутся доступны.")
+                else -> panel("effects-reset-body", "effect" to activeEffects(snapshot), "count" to snapshot.activeCount.toString())
+            }
             val actions = buildList {
-                if (snapshot.available && snapshot.activeCount > 0) add(button("confirm", "Снять эффекты", color = RED) {
+                if (snapshot.available && snapshot.activeCount > 0) add(button("remove_effect",
+                    if (multiple) "Снять все эффекты" else "Снять эффект", color = RED) {
                     changeParticles("effects.reset", { effects(page, it) }) { particles.reset(player, snapshot) }
                 })
             }
-            display("effects.reset", configured("effects-reset-title"), listOf(body), actions) { resetEffects(page) }
+            val heading = if (multiple) title("Снять все эффекты") else configured("effects-reset-title")
+            val panels = buildList {
+                add(body)
+                if (snapshot.hasDormant()) add(line("Временно недоступные эффекты тоже снимутся.", GOLD))
+            }
+            display("effects.reset", heading, panels, actions) { resetEffects(page) }
         }
 
         private fun particleToggle(snapshot: ParticlePresetsSnapshot, id: String, result: (Component?) -> Unit) =
             toggle("visibility", "Видеть частицы", snapshot.visible, "Влияет только на то, что видите вы.") {
-                changeParticles(id, result) { particles.setVisible(player, !snapshot.visible) }
+                changeParticles(id, result) { particles.setVisible(player, !snapshot.visible, snapshot) }
             }
 
         private fun changeParticles(id: String, result: (Component?) -> Unit, operation: () -> CompletableFuture<ParticlePresetChange>) {
@@ -372,10 +441,15 @@ internal class HelpCenterCosmeticsController(
                     !pack.available -> add(view.prose("Рюкзак загружается. Повторите через несколько секунд."))
                     pack.design == null -> add(view.prose("Можно посмотреть все модели. Чтобы сменить вид, наденьте рюкзак в разделе «Мой рюкзак»."))
                     else -> add(view.facts("Модель" to pack.design.label, "Положение" to pack.position.label,
-                        "Вместимость" to "${pack.size} ячеек"))
+                        "Вместимость" to "${pack.size} ячеек", "Свой рюкзак" to when {
+                            !current.storageReady -> "Настройки загружаются"
+                            current.preferences.hideOwnBackpack -> "Скрыт"
+                            current.backpackObscured -> "Скрыт украшением"
+                            else -> "Виден"
+                        }))
                 }
-                if (current.backpackObscured) add(line("Украшение закрывает рюкзак. Смените его положение.", GOLD))
-                else if (pack.design != null && current.preferences.hideOwnBackpack) add(line("Свой рюкзак вы скрыли в настройках видимости."))
+                if (current.backpackObscured && !current.preferences.hideOwnBackpack)
+                    add(line("Смените положение рюкзака, чтобы его было видно.", GOLD))
                 if (notice != null) add(view.panel(notice))
             }
             val actions = buildList {
@@ -444,7 +518,7 @@ internal class HelpCenterCosmeticsController(
             val prefs = current.preferences
             val body = buildList {
                 add(view.prose(when {
-                    current.particles.available -> "Эти настройки видны только вам. Если скрыть частицы, выбранный эффект сохранится."
+                    current.particles.available -> "Эти настройки видны только вам. Если скрыть частицы, выбор эффектов сохранится."
                     current.backpack.available && current.storageReady -> "Эти настройки меняют видимость рюкзаков только для вас."
                     else -> "Настройки пока не загрузились. Откройте раздел чуть позже."
                 }))
@@ -479,8 +553,10 @@ internal class HelpCenterCosmeticsController(
                     if (!current.canSave) add(view.prose(when {
                         !current.cosmetics.available || !current.particles.available || !current.backpack.available ->
                             "Чтобы сохранить образ, дождитесь загрузки всех разделов гардероба."
+                        current.particles.activeCount > 1 ->
+                            "В образе можно сохранить только один эффект. Оставьте один или снимите все."
                         current.particles.activeCount > 0 && current.wornLook().particle == null ->
-                            "Для сохранения образа выберите один набор из коллекции или снимите эффекты."
+                            "Для сохранения образа выберите эффект из коллекции или снимите прежний."
                         else -> "Не удалось сохранить такое сочетание. Проверьте доступ к украшениям и эффектам."
                     }))
                 } else add(view.prose("Ваши образы пока не загрузились. Повторите чуть позже."))
@@ -506,8 +582,7 @@ internal class HelpCenterCosmeticsController(
             val actions = current.themes.mapIndexed { index, look ->
                 val details = listOfNotNull(WardrobeCollection.effects[look.particle], look.design?.label).joinToString(" · ")
                 val entry = button("theme_$index", "${look.name} ›", details) { look(look, null) }
-                val icon = look.particle?.let(WardrobeCollection::effectIcon)
-                if (icon == null) entry else entry.copy(label = view.marker(icon.lowercase(), entry.label, icon == "CHERRY_SAPLING"))
+                if (look.particle == null) entry else entry.copy(label = view.effectLabel(look.particle, entry.label))
             }
             display("looks.themes", title("Готовые образы"), body, actions) { themes() }
         }
@@ -533,13 +608,21 @@ internal class HelpCenterCosmeticsController(
                 val removing = current.cosmetics.entries.filter { it.equipped && it.entry.id !in target }.map { it.entry.name }
                 val explanation = buildList {
                     if (removing.isNotEmpty()) add("Снимутся украшения — ${removing.joinToString(", ")}.")
-                    if (current.particles.activeCount > 0 && current.wornLook().particle != look.particle)
-                        add(if (look.particle == null) "Текущие эффекты снимутся." else "Набор заменит текущие эффекты.")
+                    if (current.particles.legacyId == null && current.particles.activeCount > 1) {
+                        val removed = current.particles.selectedNames(except = look.particle)
+                        add(if (removed.size == 1) "Снимется эффект «${removed.single()}»."
+                            else "Снимутся эффекты — ${removed.joinToString(", ")}.")
+                    } else if (current.particles.legacyId == null && current.particles.activeCount > 0 && current.wornLook().particle != look.particle)
+                        add(if (look.particle == null) "Текущий эффект снимется." else "Выбранный эффект заменит текущий.")
+                    if (current.particles.hasDormant() && current.wornLook().particle != look.particle)
+                        add("Временно недоступные эффекты тоже снимутся.")
                     if (look.design == null && current.backpack.design != null) add("Рюкзак останется без изменений.")
                     if (look.theme && current.backpack.design == null) add("Наденьте рюкзак, чтобы добавить к образу тематическую модель.")
                 }
                 if (explanation.isNotEmpty()) add(view.prose(explanation.joinToString(" ")))
                 if (blocked != null) add(view.panel(text(blocked, GOLD)))
+                else if (current.particles.legacyId != null)
+                    add(panel(if (look.particle == null) "effects-legacy-reset" else "effects-legacy-replace"))
             }
             val actions = buildList {
                 if (blocked == null) add(button("apply_look", "Применить образ", color = GREEN) {
@@ -594,7 +677,7 @@ internal class HelpCenterCosmeticsController(
         private fun display(
             id: String,
             title: Component,
-            body: List<PaperDialogBody>,
+            body: List<WardrobeView.Section>,
             buttons: List<PaperDialogButton>,
             page: Page? = null,
             columns: Int = 2,
@@ -604,20 +687,28 @@ internal class HelpCenterCosmeticsController(
             val token = navigation.visit(player) { reopen(number) }
             val heading = if (page != null && page.total > 1)
                 title.append(text("  ·  ${number + 1} / ${page.total}")) else title
+            // A 427px GUI needs 20px outside the body and 10px for the panel's native padding.
+            // 394px splits exactly into both two and three columns with 2px gaps.
+            val grid = 394
+            fun cellWidth(count: Int) = (grid + 2) / count - 2
+            val preferred = if (page == null) minOf(columns, buttons.size.coerceAtLeast(1)) else columns
+            val required = buttons.maxOfOrNull(view::buttonWidth) ?: 0
+            val usedColumns = (preferred downTo 1).firstOrNull { cellWidth(it) >= required } ?: 1
+            val width = if (preferred == 1 && id.isNotEmpty() && page == null && required <= 300) 300 else cellWidth(usedColumns)
+            val panelWidth = width * usedColumns + 2 * (usedColumns - 1)
             val screen = PaperDialogScreen(
                 id = if (id.isEmpty()) "help.cosmetics" else "help.cosmetics.$id",
-                title = view.title(heading), body = body, buttons = buttons, columns = columns,
+                title = view.title(heading), externalTitle = heading, body = view.card(body, panelWidth), buttons = buttons, columns = usedColumns,
                 exitButton = button("back", "‹ Назад", "Вернуться на предыдущий экран.", action = returnTo).copy(width = 200),
             )
             val paged = if (page == null) screen else PaperDialogNavigation.bottom(screen,
                 if (number > 0) PaperDialogNavigation.previous(button("previous", "Предыдущая страница") {
                     reopen(number - 1)
-                }, text("Предыдущая страница")) else null,
+                }, text(if (usedColumns == 3) "Страница $number" else "Предыдущая страница")) else null,
                 if (number + 1 < page.total) PaperDialogNavigation.next(button("next", "Следующая страница") {
                     reopen(number + 1)
-                }, text("Следующая страница")) else null)
-            val width = when { columns == 3 -> 152; page != null -> 236; else -> 202 }
-            show(player, paged.copy(buttons = paged.buttons.map { it.copy(width = width) }))
+                }, text(if (usedColumns == 3) "Страница ${number + 2}" else "Следующая страница")) else null)
+            show(player, paged.copy(buttons = paged.buttons.map { view.button(it.copy(width = width)) }))
             return token
         }
     }
@@ -630,7 +721,7 @@ internal class HelpCenterCosmeticsController(
     }
 
     private fun title(value: String) = text(value, PINK)
-    private fun line(value: String, color: Int = WardrobeView.PROSE) = PaperDialogBody(text(value, color), WardrobeView.WIDTH)
+    private fun line(value: String, color: Int = WardrobeView.PROSE) = view.panel(text(value, color))
     private fun panel(key: String, vararg values: Pair<String, String>) = view.panel(configured(key, *values))
 
     private fun configured(key: String, vararg values: Pair<String, String>): Component = miniMessage.deserialize(

@@ -7,6 +7,7 @@ import org.bukkit.permissions.PermissionDefault
 import org.bukkit.plugin.PluginDescriptionFile
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackPosition
+import ru.arc.backpacks.WardrobeBackpack
 import ru.arc.backwings.BackWing
 
 class WardrobeLookTest : StringSpec({
@@ -26,6 +27,17 @@ class WardrobeLookTest : StringSpec({
             WardrobeLook.create(emptySet(), null, null, null, catalog)
     }
 
+    "retiring a cosmetic bag preserves the saved hat, effect and the real backpack" {
+        val catalog = CosmeticsSnapshot(true, listOf(option("witch_hat", CosmeticCategory.HAT)))
+        for (old in listOf("backpack", "leather_backpack")) {
+            val encoded = "1|$old,witch_hat|arc_frost|portal|trail"
+            val restored = requireNotNull(WardrobeLook.decode(encoded, catalog))
+            restored.encode() shouldBe "1|witch_hat|arc_frost|portal|trail"
+            restored.target(catalog) shouldBe setOf("witch_hat")
+            WardrobeLook.decode("1|$old,$old,witch_hat|arc_frost|portal|trail", catalog) shouldBe null
+        }
+    }
+
     "a malformed or unsupported recipe is rejected instead of losing part of its selection" {
         val catalog = CosmeticsSnapshot(true)
         listOf(
@@ -33,6 +45,18 @@ class WardrobeLookTest : StringSpec({
             "1|||portal|back|extra", "1||angel||", "1|a b|||", "1|a,a|||", "1|b,a|||", "1|a,b,c,d,e,f,g|||",
             "1|${"a".repeat(90)},${"b".repeat(90)}|||",
         ).forEach { WardrobeLook.decode(it, catalog) shouldBe null }
+    }
+
+    "new looks keep the real backpack design and skip legacy decorative bags" {
+        val snapshot = WardrobeSnapshot(
+            CosmeticsSnapshot(true, listOf(
+                option("cowboy_hat", CosmeticCategory.HAT, equipped = true),
+                option("backpack", CosmeticCategory.BODY, equipped = true, owned = false),
+                option("leather_backpack", CosmeticCategory.BODY, equipped = true, owned = false),
+            )), ParticlePresetsSnapshot(true), WardrobeBackpack(true, BackpackDesign.PORTAL, BackpackPosition.TRAIL),
+            emptyList(), emptyList(), WardrobePreferences(), backpackObscured = false, canSave = true,
+        )
+        snapshot.wornLook().encode() shouldBe "1|cowboy_hat||portal|trail"
     }
 
     "themes omit inaccessible accessories and choose backpack styles only when a backpack is worn" {
@@ -103,15 +127,16 @@ class WardrobeLookTest : StringSpec({
         WardrobeVisibility.blockedBy(setOf("red_parrot", "squirrel_tail", "star_kite")) shouldBe false
 
         val preferences = mapOf(
-            null to WardrobePreferences(),
+            "shown" to WardrobePreferences(hideOwnBackpack = false),
             "own" to WardrobePreferences(hideOwnBackpack = true),
-            "others" to WardrobePreferences(hideOtherBackpacks = true),
+            "others" to WardrobePreferences(hideOwnBackpack = false, hideOtherBackpacks = true),
             "both" to WardrobePreferences(hideOwnBackpack = true, hideOtherBackpacks = true),
         )
         for ((key, value) in preferences) {
             value.encode() shouldBe key
             WardrobePreferences.from(key) shouldBe value
         }
+        WardrobePreferences.from(null).hideOwnBackpack shouldBe true
         WardrobePreferences.from("future-setting") shouldBe WardrobePreferences()
     }
 })

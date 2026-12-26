@@ -3,7 +3,12 @@ package ru.arc.hooks
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import org.bukkit.OfflinePlayer
 import ru.arc.KotestTestBase
+import ru.arc.cosmetics.WardrobeParticlesGateway
 import ru.arc.mounts.api.ArcMountService.ActiveMountSnapshot
 import java.util.UUID
 
@@ -46,6 +51,20 @@ class PAPIHookTest :
                 mountPlaceholderValue(null, "mount_active") shouldBe "false"
                 mountPlaceholderValue(null, "mount_id") shouldBe ""
                 mountPlaceholderValue(snapshot, "mount_unknown").shouldBeNull()
+            }
+
+            it("formats arc_particles from wardrobe visibility") {
+                val id = UUID.randomUUID()
+                val player = mockk<OfflinePlayer> { every { uniqueId } returns id }
+                val hook = PAPIHook()
+
+                mockkObject(WardrobeParticlesGateway.Companion) {
+                    every { WardrobeParticlesGateway.shownTo(id) } returnsMany listOf(true, false, null)
+
+                    hook.onRequest(player, "particles") shouldBe "&aВключено"
+                    hook.onRequest(player, "particles") shouldBe "&cОтключено"
+                    hook.onRequest(player, "particles") shouldBe "&cОтключено"
+                }
             }
 
             it("resolves arc_players without an OfflinePlayer") {

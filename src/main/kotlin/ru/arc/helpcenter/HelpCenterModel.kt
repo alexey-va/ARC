@@ -90,7 +90,7 @@ enum class HelpCenterFeature(val pluginName: String?) {
     LANDS("Lands"),
     VOTES("ArcVotes"),
     CONTRACTS("ArcContracts"),
-    PLAYER_PARTICLES("PlayerParticles"),
+    WARDROBE_EFFECTS(null),
     HUSK_HOMES("HuskHomes"),
     PLAYER_WARPS("PlayerWarps"),
 }

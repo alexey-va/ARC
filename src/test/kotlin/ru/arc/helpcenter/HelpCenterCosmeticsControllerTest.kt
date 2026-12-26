@@ -15,6 +15,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackPosition
@@ -31,9 +32,9 @@ import ru.arc.cosmetics.CosmeticsSnapshot
 import ru.arc.cosmetics.ParticlePresetChange
 import ru.arc.cosmetics.ParticlePresetOption
 import ru.arc.cosmetics.ParticlePresetsSnapshot
-import ru.arc.cosmetics.PlayerParticlesGateway
 import ru.arc.cosmetics.WardrobeCollection
 import ru.arc.cosmetics.WardrobeLook
+import ru.arc.cosmetics.WardrobeParticlesGateway
 import ru.arc.cosmetics.WardrobePreferences
 import ru.arc.cosmetics.WardrobeService
 import ru.arc.cosmetics.WardrobeSnapshot
@@ -54,8 +55,10 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
         cosmeticsJourney { f ->
             f.open()
             f.screen.id shouldBe "help.cosmetics"
+            f.checkProgressPanel("Открыто украшений и эффектов")
             f.click("category_hat")
             f.export("hats")
+            f.checkProgressPanel("Открыто", "1 / 2")
             f.click("item_1")
             f.export("locked-hat")
             f.ids() shouldBe emptyList()
@@ -68,6 +71,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("change")
             f.screen.id shouldBe "help.cosmetics.item"
             f.body().contains("Предмет надет") shouldBe true
+            f.body().contains("F5") shouldBe true
             f.changeCalls shouldBe 1
             f.click("back")
             f.screen.id shouldBe "help.cosmetics.catalog.hat"
@@ -78,23 +82,150 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
         }
     }
 
+    "the sleeping fox replaces the cowboy hat in both modes and rejects a stale selection" {
+        cosmeticsJourney { f ->
+            val fox = CosmeticEntry("snow_fox_sleeping", "Спящий песец", CosmeticCategory.HAT, "potion:400005")
+            f.wardrobe = f.wardrobe.copy(entries = f.wardrobe.entries.map {
+                if (it.entry == f.hat) it.copy(equipped = true) else it
+            } + CosmeticOption(fox, false, true))
+            val captured = f.wardrobe
+            every { f.player.gameMode } returns GameMode.CREATIVE
+            f.open()
+            f.click("category_hat")
+            f.click("item_1")
+            f.body().contains("Снимется") shouldBe true
+            f.body().contains(f.hat.name) shouldBe true
+            f.plain(f.screen.title) shouldBe fox.name
+            f.body().contains("творческом") shouldBe false
+            f.body().contains("F5") shouldBe false
+            f.ids() shouldBe listOf("change")
+            f.export("replace-hat-creative")
+            f.wardrobe = captured.copy(entries = captured.entries.map { it.copy(equipped = it.entry == f.locked) })
+            f.click("change")
+            f.lastSelection shouldBe captured
+            f.wardrobe.equipped(CosmeticCategory.HAT).single().entry shouldBe f.locked
+            f.body().contains("Состояние изменилось") shouldBe true
+            f.ids() shouldBe emptyList()
+
+            for (mode in listOf(GameMode.CREATIVE, GameMode.SURVIVAL)) {
+                f.wardrobe = captured
+                every { f.player.gameMode } returns mode
+                f.click("back")
+                f.click("item_1")
+                f.plain(f.screen.title) shouldBe fox.name
+                f.body().contains(f.hat.name) shouldBe true
+                if (mode == GameMode.SURVIVAL) f.export("replace-hat")
+                f.click("change")
+                f.wardrobe.equipped(CosmeticCategory.HAT).single().entry shouldBe fox
+                f.body().contains("творческом") shouldBe false
+                f.body().contains("F5") shouldBe true
+                if (mode == GameMode.CREATIVE) f.export("equipped-fox-creative")
+                f.click("change")
+                f.wardrobe.equipped(CosmeticCategory.HAT) shouldBe emptyList()
+                f.body().contains("F5") shouldBe false
+            }
+            f.click("back")
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics"
+            f.closes shouldBe 0
+        }
+    }
+
+    "retired bags never appear in the collection but an equipped one can still be removed" {
+        cosmeticsJourney { f ->
+            val bag = CosmeticEntry("leather_backpack", "Кожаный рюкзак", CosmeticCategory.BODY)
+            val before = WardrobeIndex(f.current()).total
+            f.wardrobe = f.wardrobe.copy(entries = f.wardrobe.entries + CosmeticOption(bag, true, false))
+            WardrobeIndex(f.current()).total shouldBe before
+            f.open()
+            f.click("category_body")
+            f.screen.buttons.none { bag.name in f.plain(it.label) } shouldBe true
+            f.click("back")
+            f.click("equipped")
+            f.click(f.screen.buttons.single { bag.name in f.plain(it.label) }.id.value)
+            f.plain(f.screen.buttons.single().label) shouldBe "Снять"
+            f.click("change")
+            f.wardrobe.equippedIds().contains(bag.id) shouldBe false
+            f.screen.id shouldBe "help.cosmetics.catalog.equipped"
+            f.screen.buttons.none { bag.name in f.plain(it.label) } shouldBe true
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics"
+        }
+    }
+
     "three complete preset cycles return to the original cosmetics parent with both escape preferences" {
         for (escapeBack in listOf(true, false)) cosmeticsJourney(escapeBack) { f ->
             f.open()
             f.click("effects")
-            repeat(3) {
-                val inactive = f.screen.buttons.first { it.id.value.startsWith("preset_") && !f.plain(it.label).startsWith("✔") }
+            repeat(3) { round ->
+                // The native atlas object precedes the caption and its selection marker.
+                val options = f.screen.buttons.filter { it.id.value.startsWith("preset_") }
+                val selected = options.filter { '✔' in f.plain(it.label) }
+                selected.size shouldBe f.particleSnapshot.activeCount
+                val target = f.particleSnapshot.presets.first { !it.active }
+                val inactive = options.single { f.plain(it.label).endsWith("${target.name} ›") }
+                ('✔' in f.plain(inactive.label)) shouldBe false
                 f.click(inactive.id.value)
-                f.body().contains("заменит текущие") shouldBe true
+                f.plain(f.screen.title) shouldBe target.name
+                f.ids() shouldBe listOf("apply")
+                f.body().contains("нельзя") shouldBe false
+                if (round == 0) f.export("effect-card")
+                else f.body().contains("заменит", ignoreCase = true) shouldBe true
                 f.click("apply")
                 f.paper.performTicks(3)
                 f.screen.id shouldBe "help.cosmetics.effects"
+                f.particleSnapshot.presets.single { it.active }.id shouldBe target.id
+                val checked = f.screen.buttons.single { it.id.value.startsWith("preset_") && '✔' in f.plain(it.label) }
+                f.plain(checked.label).endsWith("✔ ${target.name} ›") shouldBe true
             }
             f.export("effects")
             f.click("back")
             f.screen.id shouldBe "help.cosmetics"
             f.closes shouldBe 0
             f.applyCalls shouldBe 3
+        }
+    }
+
+    "all nine owned effects use their own card, including a long description while particles are hidden" {
+        cosmeticsJourney { f ->
+            f.particleSnapshot = f.particleSnapshot.copy(
+                presets = WardrobeCollection.effects.map { (id, name) -> ParticlePresetOption(id, name, false) },
+                visible = false,
+            )
+            f.open()
+            f.click("effects")
+            f.export("all-effects")
+            val effects = f.ids().filter { it.startsWith("preset_") }
+            effects.size shouldBe 9
+            val names = mutableSetOf<String>()
+            for (id in effects) {
+                f.click(id)
+                val title = f.plain(f.screen.title)
+                names.add(title)
+                f.body().contains("скрыли частицы") shouldBe true
+                f.ids() shouldBe listOf("apply")
+                if (title == WardrobeCollection.effects.getValue("arc_wayfarer")) f.export("long-effect")
+                f.click("back")
+                f.screen.id shouldBe "help.cosmetics.effects"
+            }
+            names shouldBe WardrobeCollection.effects.values.toSet()
+            f.applyCalls shouldBe 0
+        }
+    }
+
+    "the decoration opt-out keeps the same actions and plain facts without private font characters" {
+        cosmeticsJourney(decorated = false) { f ->
+            f.open()
+            f.plain(f.screen.title) shouldBe "Гардероб"
+            f.screen.body.size shouldBe 1
+            f.body().contains("Открыто украшений и эффектов") shouldBe true
+            val contents = listOf(f.screen.title, f.screen.body.single().text) + f.screen.buttons.map { it.label }
+            contents.none { Regex("\\p{Co}").containsMatchIn(PlainTextComponentSerializer.plainText().serialize(it)) } shouldBe true
+            f.click("category_hat")
+            f.click("item_0")
+            f.ids() shouldBe listOf("change")
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics.catalog.hat"
         }
     }
 
@@ -117,34 +248,156 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
         }
     }
 
-    "native overlap copy and removal confirmation use actual snapshot semantics" {
+    "a selected effect can be inspected and removed without reapplying it" {
         cosmeticsJourney { f ->
-            f.particleSnapshot = f.particleSnapshot.copy(activeCount = 4, presetsReplaceActive = false,
-                presets = f.particleSnapshot.presets.map { it.copy(active = true) })
+            f.particleSnapshot = f.particleSnapshot.copy(activeCount = 1,
+                presets = f.particleSnapshot.presets.map { it.copy(active = it.id == "arc_meadow") })
             f.open()
             f.click("effects")
             f.click("preset_0")
-            f.body().contains("добавятся к текущим") shouldBe true
-            f.screen.buttons.map { it.id.value } shouldBe listOf("apply")
+            f.plain(f.screen.title).contains("Светлячки") shouldBe true
+            f.screen.buttons shouldBe emptyList()
+            f.export("active-effect")
             f.click("back")
             f.click("reset")
-            f.body().contains("4") shouldBe true
+            f.checkEffectRemoval()
+            f.body().contains("Светлячки") shouldBe true
+            f.body().contains("нельзя") shouldBe false
             f.export("reset-effects")
-            f.click("confirm")
+            f.click("remove_effect")
             f.paper.performTicks(3)
             f.particleSnapshot.activeCount shouldBe 0
             f.screen.id shouldBe "help.cosmetics.effects"
         }
     }
 
-    "a native preset shadowed by a personal saved group stays inspectable without an impossible apply" {
-        cosmeticsJourney { f ->
-            f.particleSnapshot = f.particleSnapshot.copy(shadowedPresetIds = f.particleSnapshot.presets.map { it.id }.toSet())
+    "rank slots let players add up to the limit, remove one and replace the entire selection" {
+        for (limit in listOf(2, 3, 5)) cosmeticsJourney { f ->
+            f.particleSnapshot = f.particleSnapshot.copy(limit = limit)
+            val ids = f.particleSnapshot.presets.map { it.id }
             f.open()
             f.click("effects")
+            f.body().contains("0 из $limit") shouldBe true
+            f.openEffect(ids.first())
+            f.ids() shouldBe listOf("apply")
+            f.complete("apply")
+            for (index in 1 until limit) {
+                f.openEffect(ids[index])
+                f.ids() shouldBe listOf("add_effect", "apply")
+                f.body().contains("$index из $limit") shouldBe true
+                if (index == limit - 1) f.export("add-effect-$limit")
+                f.complete("add_effect")
+                f.particleSnapshot.activeIds() shouldBe ids.take(index + 1).toSet()
+            }
+            f.screen.buttons.count { it.id.value.startsWith("preset_") && '✔' in f.plain(it.label) } shouldBe limit
+            f.body().contains("$limit из $limit") shouldBe true
+            f.export("effects-full-$limit")
+            f.openEffect(ids[limit])
+            f.ids() shouldBe listOf("apply")
+            f.plain(f.screen.buttons.single().label) shouldBe "Заменить все"
+            f.body().contains("Все места заняты") shouldBe true
+            if (limit == 5) f.export("replace-five-effects")
+            f.click("back")
+            f.openEffect(ids[1])
+            f.ids() shouldBe listOf("remove_one")
+            if (limit == 5) f.export("remove-one-effect")
+            f.complete("remove_one")
+            f.particleSnapshot.activeIds() shouldBe (ids.take(limit).toSet() - ids[1])
+            f.openEffect(ids[1])
+            f.complete("add_effect")
+            f.openEffect(ids[limit])
+            f.complete("apply")
+            f.particleSnapshot.activeIds() shouldBe setOf(ids[limit])
+            f.applyCalls shouldBe 2
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics"
+        }
+    }
+
+    "multi-effect looks preview real removals, block a lossy save and require confirmation to clear" {
+        cosmeticsJourney { f ->
+            f.slots[0] = f.current().wornLook()
+            f.particleSnapshot = f.particleSnapshot.copy(limit = 5, activeCount = 5,
+                presets = f.particleSnapshot.presets.mapIndexed { i, option -> option.copy(active = i < 5) })
+            val selected = f.particleSnapshot.activeIds()
+            f.open()
+            f.click("looks")
+            f.ids() shouldBe listOf("slot_0", "themes")
+            f.body().contains("только один эффект") shouldBe true
+            f.export("multi-effect-looks")
+            f.click("slot_0")
+            ("replace" in f.ids()) shouldBe false
+            f.body().contains("Снимутся эффекты") shouldBe true
+            f.export("multi-effect-personal-look")
+            f.click("back")
+            f.click("themes")
+            f.click("theme_0")
+            val removed = f.body().replace(Regex("\\s+"), " ").substringAfter("Снимутся эффекты")
+            for (id in selected) {
+                val name = WardrobeCollection.effects.getValue(id)
+                removed.contains(name) shouldBe (id != "arc_angler")
+            }
+            f.export("multi-effect-theme")
+            repeat(3) { f.click("back") }
+            f.click("effects")
+            f.click("reset")
+            f.checkEffectRemoval("Снять все эффекты")
+            f.export("reset-five-effects")
+            val warning = f.body().replace(Regex("\\s+"), " ")
+            selected.all { WardrobeCollection.effects.getValue(it) in warning } shouldBe true
+            f.click("back")
+            f.particleSnapshot.activeIds() shouldBe selected
+            f.click("reset")
+            f.complete("remove_effect")
+            f.particleSnapshot.activeIds() shouldBe emptySet()
+            f.particleSnapshot.activeCount shouldBe 0
+            f.click("back")
+            f.click("looks")
+            ("slot_1" in f.ids()) shouldBe true
+            f.slots[0]?.particle shouldBe null
+        }
+    }
+
+    "an active legacy effect can be removed without adding a phantom item to the collection" {
+        cosmeticsJourney { f ->
+            val count = WardrobeIndex(f.current()).total
+            f.slots[0] = f.current().wornLook()
+            f.particleSnapshot = f.particleSnapshot.copy(activeCount = 1, legacyId = "legacy_arrows", limit = 5)
+            fun checkWarning(operation: String) {
+                val warning = f.body().replace(Regex("\\s+"), " ")
+                warning.contains("После $operation прежний эффект нельзя выбрать снова") shouldBe true
+                warning.contains("legacy_arrows") shouldBe false
+            }
+            f.open()
+            f.click("looks")
+            f.ids() shouldBe listOf("slot_0", "themes")
+            f.click("slot_0")
+            checkWarning("снятия")
+            f.export("legacy-personal-look")
+            f.click("back")
+            f.click("themes")
+            f.click("theme_0")
+            checkWarning("замены")
+            f.export("legacy-theme-card")
+            repeat(3) { f.click("back") }
+            f.screen.id shouldBe "help.cosmetics"
+            f.click("effects")
+            f.body().contains("Прежний эффект") shouldBe true
+            f.ids().count { it.startsWith("preset_") } shouldBe 6
+            WardrobeIndex(f.current()).total shouldBe count
             f.click("preset_0")
-            f.screen.buttons shouldBe emptyList()
-            f.body().contains("совпадает имя") shouldBe true
+            f.ids() shouldBe listOf("apply")
+            checkWarning("замены")
+            f.export("legacy-replace")
+            f.click("back")
+            f.particleSnapshot.legacyId shouldBe "legacy_arrows"
+            f.click("reset")
+            f.checkEffectRemoval()
+            checkWarning("снятия")
+            f.export("legacy-reset")
+            f.complete("remove_effect")
+            f.particleSnapshot.activeCount shouldBe 0
+            f.particleSnapshot.legacyId shouldBe null
             f.applyCalls shouldBe 0
         }
     }
@@ -154,6 +407,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.open()
             f.body().contains("Котёнок") shouldBe true
             f.click("backpacks")
+            f.screen.columns shouldBe 3
             f.export("backpacks-first")
             val labels = mutableSetOf<String>()
             while (true) {
@@ -184,6 +438,16 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("back")
             f.screen.id shouldBe "help.cosmetics"
             f.closes shouldBe 0
+
+            f.pack = f.pack.copy(design = BackpackDesign.PUMPKIN)
+            f.click("backpacks")
+            f.screen.columns shouldBe 2
+            f.screen.buttons.any { f.plain(it.label) == "✔ Тыква со сладостями ›" } shouldBe true
+            f.export("backpacks-long-selected")
+            f.click("next")
+            f.click("previous")
+            f.screen.columns shouldBe 2
+            f.designWrites shouldBe 1
         }
     }
 
@@ -233,8 +497,6 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
                 extra("witch_hat", "Шляпа ведьмы", CosmeticCategory.HAT, true),
                 extra("squirrel_tail", "Беличий хвост", CosmeticCategory.BODY, true),
                 extra("bee_nest", "Пчелиное гнездо", CosmeticCategory.BODY),
-                extra("backpack", "Рюкзак", CosmeticCategory.BODY),
-                extra("leather_backpack", "Кожаный рюкзак", CosmeticCategory.BODY),
                 extra("wings_enderdragon", "Крылья дракона Края", CosmeticCategory.BODY),
                 extra("arc_galaxy_wings", "Галактические Крылья", CosmeticCategory.BODY),
                 extra("arc_dreadknight_wings", "Крылья Рыцаря Ужаса", CosmeticCategory.BODY),
@@ -244,9 +506,6 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
                 extra("locomotive", "Паровоз", CosmeticCategory.BALLOON),
             )
             f.wardrobe = f.wardrobe.copy(entries = (f.wardrobe.entries + extras + blocks).sortedBy { it.entry.name.lowercase() })
-            f.particleSnapshot = f.particleSnapshot.copy(presets = WardrobeCollection.effects.entries.take(6).map { (id, name) ->
-                ParticlePresetOption(id, name, false, canonicalId = id)
-            })
             f.wardrobe = f.wardrobe.copy(entries = f.wardrobe.entries.map {
                 if (it.entry == f.hat) it.copy(equipped = true) else it
             })
@@ -255,7 +514,12 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             })
             f.open()
             f.export("full-wardrobe")
-            f.checkProgressPanel("Открыто украшений и эффектов", "12 / 63")
+            val heading = f.body().lines().indexOfFirst { "Украшения" in it }
+            (heading >= 0) shouldBe true
+            f.body().lines()[heading + 1].isBlank() shouldBe true
+            f.body().lines()[heading + 2].contains("Голова") shouldBe true
+            f.checkProgressPanel("Открыто украшений и эффектов", "12 / 61")
+            f.screen.columns shouldBe 3
             f.ids().any { it in setOf("retry", "refresh") } shouldBe false
             f.click("category_balloon")
             f.ids() shouldBe listOf("balloons", "blocks")
@@ -272,6 +536,9 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("back")
             repeat(3) { f.click("next") }
             f.export("blocks-last")
+            f.screen.columns shouldBe 2
+            f.body().contains("Нет открытых предметов") shouldBe true
+            f.screen.buttons.any { "Эндерняковые кирпичи" in f.plain(it.label) } shouldBe true
             f.click("item_0")
             f.ids() shouldBe emptyList()
             f.click("back")
@@ -281,7 +548,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("back")
             f.click("collection")
             f.export("collection")
-            f.checkProgressPanel("Открыто украшений и эффектов", "12 / 63")
+            f.checkProgressPanel("Открыто украшений и эффектов", "12 / 61")
             f.screen.buttons.none { f.plain(it.label).contains("[Недоступно]") } shouldBe true
             val bag = f.screen.buttons.single { it.id.value == "backpacks" }
             f.plain(bag.label).contains("41") shouldBe true
@@ -350,15 +617,38 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
     "visibility writes stay independent and a late slot result cannot reopen a closed confirmation" {
         cosmeticsJourney { f ->
             f.open()
+            f.body().lines().any { "Для меня" in it && "Скрыт" in it } shouldBe true
+            f.body().contains("Положение") shouldBe false
+            f.click("backpacks")
+            f.body().contains("Скрыт") shouldBe true
+            f.export("backpacks-hidden")
             f.click("visibility")
             f.export("visibility")
+            fun ownLabel() = f.plain(f.screen.buttons.single { it.id.value == "show_own" }.label)
+            ownLabel() shouldBe "○ Видеть свой рюкзак"
+            f.complete("show_own")
+            f.preferences shouldBe WardrobePreferences(hideOwnBackpack = false)
+            ownLabel() shouldBe "✔ Видеть свой рюкзак"
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics.backpacks"
+            f.body().contains("Виден") shouldBe true
+            f.export("backpacks-visible")
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics"
+            f.body().lines().any { "Положение" in it && f.pack.position.label in it } shouldBe true
+            f.body().contains("Для меня") shouldBe false
+            f.export("wardrobe-visible")
+            f.click("backpacks")
+            f.click("visibility")
             f.complete("show_own")
             f.preferences shouldBe WardrobePreferences(hideOwnBackpack = true)
+            ownLabel() shouldBe "○ Видеть свой рюкзак"
             f.complete("show_others")
             f.preferences shouldBe WardrobePreferences(true, true)
             f.complete("visibility")
             f.particleSnapshot.visible shouldBe false
             f.preferences shouldBe WardrobePreferences(true, true)
+            f.click("back")
             f.click("back")
             f.click("looks")
             f.pendingWardrobe = CompletableFuture<String>()
@@ -427,7 +717,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
     }
 })
 
-private fun cosmeticsJourney(escapeBack: Boolean = true, block: (CosmeticsJourney) -> Unit) {
+private fun cosmeticsJourney(escapeBack: Boolean = true, decorated: Boolean = true, block: (CosmeticsJourney) -> Unit) {
     MockBukkitTestRuntime.open().use { paper ->
         val root = Files.createTempDirectory("cosmetics-dialog-")
         val plugin = paper.createSimplePlugin("CosmeticsDialog")
@@ -438,7 +728,7 @@ private fun cosmeticsJourney(escapeBack: Boolean = true, block: (CosmeticsJourne
         every { player.isOnline } returns true
         every { player invokeNoArgs "closeDialog" } answers { f.closes++; Unit }
         val navigation = HelpCenterNavigation(plugin)
-        val settings = HelpCenterConfig.load(root).snapshot().copy(decorationFont = "arc:dialog_ui")
+        val settings = HelpCenterConfig.load(root).snapshot().copy(decorationFont = if (decorated) "arc:dialog_ui" else "")
         ArcMenus.configureDialogDecoration(settings.decorationFont)
         val connection = mockk<PlayerGameConnection> { every { this@mockk.player } returns player }
         PaperDialogRuntime(plugin) { _, screen, registered -> f.screen = screen; f.registration = registered }.use { dialogs ->
@@ -483,6 +773,7 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
     lateinit var click: (String) -> Unit
     var closes = 0
     var changeCalls = 0
+    var lastSelection: CosmeticsSnapshot? = null
     var applyCalls = 0
     var pending: CompletableFuture<ParticlePresetChange>? = null
     val hat = CosmeticEntry("cowboy_hat", "Ковбойская шляпа", CosmeticCategory.HAT, "potion:300003")
@@ -492,10 +783,9 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
     var wardrobe = CosmeticsSnapshot(true, listOf(CosmeticOption(hat, false, true), CosmeticOption(locked, false, false),
         CosmeticOption(backpack, true, true), CosmeticOption(balloon, true, true)),
         mapOf(CosmeticCategory.HAT to 1, CosmeticCategory.BODY to 3, CosmeticCategory.BALLOON to 2), true)
-    var particleSnapshot = ParticlePresetsSnapshot(true, listOf(
-        ParticlePresetOption("northern_lights", "Северное сияние", false),
-        ParticlePresetOption("sparkles", "Золотые искры", false),
-    ), 0, true)
+    var particleSnapshot = ParticlePresetsSnapshot(true, WardrobeCollection.effects.entries.take(6).map { (id, name) ->
+        ParticlePresetOption(id, name, false)
+    }, 0, true)
     var pack = WardrobeBackpack(true, BackpackDesign.CAT, BackpackPosition.TRAIL, BackpackDesign.entries, 18)
     var preferences = WardrobePreferences()
     val slots = MutableList<WardrobeLook?>(WardrobeLook.SLOT_COUNT) { null }
@@ -508,7 +798,9 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
 
     fun current() = WardrobeSnapshot(wardrobe, particleSnapshot, pack, slots.toList(),
         WardrobeCollection.themes(wardrobe, pack.design != null), preferences, backpackObscured = false,
-        canSave = storage && wardrobe.available && pack.available && particleSnapshot.available, storageReady = storage)
+        canSave = storage && wardrobe.available && pack.available && particleSnapshot.available &&
+            particleSnapshot.legacyId == null && particleSnapshot.activeCount <= 1,
+        storageReady = storage)
 
     val service = mockk<WardrobeService> {
         every { snapshot(player) } answers { current() }
@@ -546,32 +838,53 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
     val cosmetics = mockk<CosmeticsCoreGateway> {
         every { canOpen(player) } returns true
         every { snapshot(player) } answers { wardrobe }
-        every { change(player, any(), any()) } answers {
+        every { change(player, any(), any(), any()) } answers {
             changeCalls++
             val entry = secondArg<CosmeticEntry>()
             val equip = thirdArg<Boolean>()
-            wardrobe = wardrobe.copy(entries = wardrobe.entries.map { if (it.entry == entry) it.copy(equipped = equip) else it })
+            lastSelection = arg<CosmeticsSnapshot>(3)
+            if (lastSelection != wardrobe) return@answers CosmeticChange.CHANGED
+            val replaced = if (equip) wardrobe.replacements(entry) else emptyList()
+            wardrobe = wardrobe.copy(entries = wardrobe.entries.map {
+                when {
+                    it.entry == entry -> it.copy(equipped = equip)
+                    it in replaced -> it.copy(equipped = false)
+                    else -> it
+                }
+            }.filterNot { it.entry.retired && !it.equipped })
             CosmeticChange.APPLIED
         }
     }
-    val particles = mockk<PlayerParticlesGateway> {
+
+    private fun selectEffects(ids: Set<String>): CompletableFuture<ParticlePresetChange> {
+        particleSnapshot = particleSnapshot.copy(activeCount = ids.size, legacyId = null,
+            presets = particleSnapshot.presets.map { it.copy(active = it.id in ids) })
+        return CompletableFuture.completedFuture(ParticlePresetChange(true, particleSnapshot))
+    }
+
+    val particles = mockk<WardrobeParticlesGateway> {
         every { snapshot(player) } answers { particleSnapshot }
         every { applyPreset(player, any(), any()) } answers {
             applyCalls++
-            pending ?: run {
-                val id = secondArg<String>()
-                particleSnapshot = particleSnapshot.copy(activeCount = 2,
-                    presets = particleSnapshot.presets.map { it.copy(active = it.id == id) })
-                CompletableFuture.completedFuture(ParticlePresetChange(true, particleSnapshot))
-            }
+            thirdArg<ParticlePresetsSnapshot>() shouldBe particleSnapshot
+            pending ?: selectEffects(setOf(secondArg<String>()))
         }
-        every { setVisible(player, any()) } answers {
+        every { addPreset(player, any(), any()) } answers {
+            thirdArg<ParticlePresetsSnapshot>() shouldBe particleSnapshot
+            selectEffects(particleSnapshot.activeIds() + secondArg<String>())
+        }
+        every { removePreset(player, any(), any()) } answers {
+            thirdArg<ParticlePresetsSnapshot>() shouldBe particleSnapshot
+            selectEffects(particleSnapshot.activeIds() - secondArg<String>())
+        }
+        every { setVisible(player, any(), any()) } answers {
+            thirdArg<ParticlePresetsSnapshot>() shouldBe particleSnapshot
             particleSnapshot = particleSnapshot.copy(visible = secondArg<Boolean>())
             CompletableFuture.completedFuture(ParticlePresetChange(true, particleSnapshot))
         }
         every { reset(player, any()) } answers {
-            particleSnapshot = particleSnapshot.copy(activeCount = 0, presets = particleSnapshot.presets.map { it.copy(active = false) })
-            CompletableFuture.completedFuture(ParticlePresetChange(true, particleSnapshot))
+            secondArg<ParticlePresetsSnapshot>() shouldBe particleSnapshot
+            selectEffects(emptySet())
         }
         every { close() } returns Unit
     }
@@ -583,21 +896,45 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
     }
 
     fun plain(component: Component): String = PlainTextComponentSerializer.plainText().serialize(component)
+        .replace(Regex("[\\p{Co}\uFFFC]"), "").trim()
     fun body(): String = screen.body.joinToString("\n") { plain(it.text) }
 
+    fun openEffect(id: String) {
+        val name = WardrobeCollection.effects.getValue(id)
+        click(screen.buttons.single { it.id.value.startsWith("preset_") && plain(it.label).endsWith("$name ›") }.id.value)
+        plain(screen.title) shouldBe name
+    }
+
+    fun checkEffectRemoval(caption: String = "Снять эффект") {
+        ids() shouldBe listOf("remove_effect")
+        val label = screen.buttons.single().label
+        plain(label) shouldBe caption
+        val points = PlainTextComponentSerializer.plainText().serialize(label).codePoints().toArray()
+        (0xF9044 in points) shouldBe true
+        (0xF9060 in points) shouldBe false
+    }
+
     fun checkProgressPanel(label: String, counter: String = "/") {
-        val progress = screen.body.single { plain(it.text).contains(label) }
-        val lines = plain(progress.text).lines()
-        lines.size shouldBe 4
-        GsonComponentSerializer.gson().serialize(progress.text).contains("arc:dialog_panel_plum") shouldBe true
-        lines[1].contains(label) shouldBe true
-        lines[1].contains(counter) shouldBe true
+        val progress = screen.body.single()
+        val lines = PlainTextComponentSerializer.plainText().serialize(progress.text).lines()
+        val caption = lines.indexOfFirst { it.contains(label) }
+        (caption > 0) shouldBe true
+        lines[caption].contains(counter) shouldBe true
+        val json = GsonComponentSerializer.gson().serialize(progress.text)
+        json.contains("arc:dialog_panel_ornate") shouldBe true
+        json.contains("arc:dialog_panel_plum") shouldBe false
         // Each violet segment has a left and a right half, whether filled or empty.
-        lines[2].codePoints().filter { it in 0xF9140..0xF9143 }.count() shouldBe 40L
+        lines[caption + 1].codePoints().filter { it in 0xF9140..0xF9143 }.count() shouldBe 40L
+        screen.exitButton?.width shouldBe 200
     }
 
     /** Compiled screen source for a renderer; deliberately separate from live-client acceptance. */
     fun export(name: String) {
+        screen.body.size shouldBe 1
+        (screen.body.single().width + 20 <= 427) shouldBe true
+        screen.buttons.chunked(screen.columns).forEach { row ->
+            (row.sumOf { it.width } + 2 * (row.size - 1) + 20 <= 427) shouldBe true
+        }
         val legacy = LegacyComponentSerializer.builder().character('&').hexColors().build()
         val gson = GsonComponentSerializer.gson()
         fun fields(component: (Component) -> Any) = mapOf(

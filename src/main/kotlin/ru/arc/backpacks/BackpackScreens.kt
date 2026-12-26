@@ -5,6 +5,8 @@ import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.entity.Player
+import ru.arc.cosmetics.WardrobePreferences
+import ru.arc.cosmetics.WardrobeVisibility
 import ru.arc.gui.ArcMenus
 import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.paper.menu.DialogDecoration
@@ -22,11 +24,17 @@ internal class BackpackScreens(
         ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss)
     },
 ) {
-    private class PositionSave(var onResult: ((Boolean) -> Unit)? = null)
-    private val positionSaves = mutableMapOf<UUID, PositionSave>()
+    private class SettingSave(var onResult: ((Boolean) -> Unit)? = null)
+    private val positionSaves = mutableMapOf<UUID, SettingSave>()
+    private val visibilitySaves = mutableMapOf<UUID, SettingSave>()
+
+    private fun leaveSettings(player: Player) {
+        positionSaves[player.uniqueId]?.onResult = null
+        visibilitySaves[player.uniqueId]?.onResult = null
+    }
 
     fun syncing(player: Player) {
-        positionSaves[player.uniqueId]?.onResult = null
+        leaveSettings(player)
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD),
             body = listOf(prose("Рюкзак ещё синхронизируется. Повторите через несколько секунд.")),
@@ -35,7 +43,7 @@ internal class BackpackScreens(
     }
 
     fun open(player: Player, state: BackpackSlots) {
-        positionSaves[player.uniqueId]?.onResult = null
+        leaveSettings(player)
         val worn = runtime.wornKind(state)
         val held = runtime.heldKind(player)
         val next = worn?.tier?.next()
@@ -102,7 +110,7 @@ internal class BackpackScreens(
     }
 
     fun placed(player: Player, kind: BackpackKind, anchor: BackpackDisplays.Placed, canWear: Boolean) {
-        positionSaves[player.uniqueId]?.onResult = null
+        leaveSettings(player)
         val details = card(kind.design.label, listOf(
             fact("Уровень ${kind.tier.label}", "${kind.tier.size} ячеек", DialogDecoration.FieldIcon.RANK),
         ))
@@ -144,18 +152,47 @@ internal class BackpackScreens(
     private fun settingsButton(player: Player, appearance: PaperDialogButton?) =
         button("settings", "Настройки ›") { openSettings(player, appearance) }
 
-    private fun openSettings(player: Player, appearance: PaperDialogButton?) {
+    private fun openSettings(player: Player, appearance: PaperDialogButton?, failed: Boolean = false) {
         val reopen = { openSettings(player, appearance) }
+        val pending = visibilitySaves[player.uniqueId]
+        val onResult: (Boolean) -> Unit = { saved -> if (player.isOnline) openSettings(player, appearance, failed = !saved) }
+        pending?.onResult = onResult
+        val body = buildList {
+            add(BackpackControls.body(player))
+            if (pending != null) add(prose("Сохраняем видимость рюкзака…"))
+            else if (failed) add(PaperDialogBody(text("Не удалось изменить видимость. Попробуйте ещё раз.", RED), WIDTH))
+        }
         val actions = buildList {
+            if (pending != null) return@buildList
             if (appearance != null) add(appearance)
             add(positionButton(player))
+            val expected = WardrobeVisibility.preferences(player)
+            val hidden = expected.hideOwnBackpack
+            add(button("show_own", if (hidden) "○ Видеть свой рюкзак" else "✔ Видеть свой рюкзак",
+                (if (hidden) "Показать" else "Скрыть") + " надетый рюкзак для себя.\nДля других игроков ничего не изменится.",
+                color = if (hidden) WHITE else GREEN) {
+                toggleVisibility(player, appearance, expected)
+            })
             add(controlsButton(player, reopen))
         }
         show(player, PaperDialogScreen(
-            id = "backpacks.settings", title = text("Настройки рюкзака", GOLD), body = listOf(BackpackControls.body(player)),
+            id = "backpacks.settings", title = text("Настройки рюкзака", GOLD), body = body,
             buttons = actions,
             columns = 2, exitButton = back { reopenEquipment(player) },
-        ), reopen, {})
+        ), reopen, {
+            if (pending != null && pending.onResult === onResult) pending.onResult = null
+        })
+    }
+
+    private fun toggleVisibility(player: Player, appearance: PaperDialogButton?, expected: WardrobePreferences) {
+        val id = player.uniqueId
+        if (id in visibilitySaves || WardrobeVisibility.preferences(player) != expected) return openSettings(player, appearance)
+        visibilitySaves[id] = SettingSave()
+        openSettings(player, appearance)
+        val next = expected.copy(hideOwnBackpack = !expected.hideOwnBackpack)
+        WardrobeVisibility.change(player, expected, next).whenComplete { saved, failure ->
+            visibilitySaves.remove(id)?.onResult?.invoke(failure == null && saved == true)
+        }
     }
 
     private fun controlsButton(player: Player, parent: () -> Unit) =
@@ -230,7 +267,7 @@ internal class BackpackScreens(
     private fun savePosition(player: Player, position: BackpackPosition) {
         val id = player.uniqueId
         if (id in positionSaves) return openPosition(player)
-        positionSaves[id] = PositionSave()
+        positionSaves[id] = SettingSave()
         openPosition(player)
         runtime.setPosition(player, position) { saved -> positionSaves.remove(id)?.onResult?.invoke(saved) }
     }

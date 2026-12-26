@@ -39,7 +39,7 @@ internal object WardrobeCollection {
     }
 
     fun description(id: String): String = cards[id]?.caption ?: when (id) {
-        "leather_backpack", "backpack" -> "Декоративный рюкзак без ячеек. Вещи остаются в вашем снаряжении."
+        "leather_backpack", "backpack" -> "Старое украшение можно только снять. Ваш рюкзак с вещами останется на месте."
         "arc_dreadknight_wings", "arc_decease_wings", "arc_galaxy_wings" ->
             "Возьмите крылья в руку и нажмите F. Если убрать предмет из инвентаря, крылья снимутся."
         "wings_enderdragon" -> "За спиной расправляются крылья дракона Края."

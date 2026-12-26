@@ -307,6 +307,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         .filterTo(linkedSetOf()) { feature ->
             (feature.pluginName == null || Bukkit.getPluginManager().isPluginEnabled(feature.pluginName)) &&
                 when (feature) {
+                    HelpCenterFeature.WARDROBE_EFFECTS -> ru.arc.cosmetics.WardrobeParticlesGateway.ready("arc_angler")
                     HelpCenterFeature.CONTRACTS -> ru.arc.commands.arc.subcommands.ContractsSubCommand.isAvailable()
                     HelpCenterFeature.PARKOUR -> ru.arc.parkour.ArcParkourModule.isAvailable()
                     HelpCenterFeature.BACKPACKS -> ru.arc.backpacks.BackpacksModule.isAvailable()
@@ -387,10 +388,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
                 HelpCenterChatMode.LOCAL
             },
             trailsEnabled = trailsState("trailsEnabled"),
-            particlesEnabled = runCatching {
-                me.clip.placeholderapi.PlaceholderAPI.setPlaceholders(player, "%playerparticles_can_see_particles%")
-                    .trim().toBooleanStrictOrNull()
-            }.getOrNull(),
+            particlesEnabled = ru.arc.cosmetics.WardrobeParticlesGateway.shownTo(player.uniqueId),
         )
     }
 

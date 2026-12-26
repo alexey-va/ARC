@@ -27,10 +27,15 @@ class CosmeticsCoreGatewayTest : FreeSpec({
                   chef_hat:
                     display_name: '&fКолпак повара'
                     type: HAT
-                    model: {gui: 'potion:400006'}
+                    model: {gui: 'potion:400006', normal: 'potion:400007'}
                   disabled:
                     enabled: false
                     type: UNKNOWN
+            """.trimIndent())
+            Files.writeString(root.resolve("cosmetics/default_pack/body.yml"), """
+                cosmetics:
+                  backpack: {display_name: Backpack, type: BODY_ITEM}
+                  leather_backpack: {display_name: Leather Backpack, type: BODY_ITEM, enabled: false}
             """.trimIndent())
             Files.writeString(root.resolve("cosmetics/ruscrafting/wings.yml"), """
                 cosmetics:
@@ -50,8 +55,9 @@ class CosmeticsCoreGatewayTest : FreeSpec({
             """.trimIndent())
             val catalog = CosmeticCatalog.load(root)
             val entries = catalog.entries.associateBy { it.id }
-            entries.keys shouldBe setOf("chef_hat", "arc_galaxy_wings", "unknown_wings", "private_hat", "staff_hat")
-            entries["chef_hat"] shouldBe CosmeticEntry("chef_hat", "Колпак повара", CosmeticCategory.HAT, "potion:400006")
+            entries.keys shouldBe setOf("chef_hat", "backpack", "arc_galaxy_wings", "unknown_wings", "private_hat", "staff_hat")
+            entries.getValue("backpack").retired shouldBe true
+            entries["chef_hat"] shouldBe CosmeticEntry("chef_hat", "Колпак повара", CosmeticCategory.HAT, "potion:400006", "potion:400007")
             entries["arc_galaxy_wings"]?.icon shouldBe "galaxy_set:galaxy_wings"
             entries["private_hat"]?.icon shouldBe null
             catalog.publicCollectionIds shouldBe setOf("chef_hat", "arc_galaxy_wings")
@@ -65,6 +71,24 @@ class CosmeticsCoreGatewayTest : FreeSpec({
             """.trimIndent())
             shouldThrow<IllegalArgumentException> { CosmeticCatalog.load(root) }
         } finally { root.toFile().deleteRecursively() }
+    }
+
+    "the Creative mirror follows the provider and never guesses an unavailable or ambiguous hat" {
+        val f = CosmeticsFixture()
+        f.gateway.wornHatModel(f.player) shouldBe null
+        f.wearing += f.otherHat.id
+        f.gateway.wornHatModel(f.player) shouldBe "potion:300003"
+        f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.APPLIED
+        f.gateway.wornHatModel(f.player) shouldBe "potion:400005"
+        f.wearing += f.otherHat.id
+        f.gateway.wornHatModel(f.player) shouldBe null
+        f.wearing -= f.otherHat.id
+        f.denied += "cosmeticscore.user.cosmetics.wear.${f.fox.id}"
+        f.gateway.wornHatModel(f.player) shouldBe null
+        f.denied.clear()
+        f.world = "blocked"
+        f.gateway.wornHatModel(f.player) shouldBe null
+        verify(exactly = 0) { f.player.inventory }
     }
 
     "collection exposes locked built-ins without revealing hidden third-party cosmetics or granting wear" {
@@ -100,18 +124,136 @@ class CosmeticsCoreGatewayTest : FreeSpec({
     }
 
     "permission loss fresh item ownership world restriction and category limit reject before dispatch" {
-        val f = CosmeticsFixture()
+        val f = CosmeticsFixture(bodyLimit = 1)
         f.denied += "cosmeticscore.user.cosmetics.wear.${f.hat.id}"
         f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.NOT_OWNED
         f.denied.clear()
         f.world = "blocked"
         f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.WORLD
         f.world = "allowed"
-        f.wearing += f.otherHat.id
-        f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.LIMIT
+        f.wearing += f.parrot.id
+        f.gateway.change(f.player, f.wing, true) shouldBe CosmeticChange.LIMIT
         f.hasWingItem = false
         f.gateway.change(f.player, f.wing, true) shouldBe CosmeticChange.NOT_OWNED
         f.commands shouldBe emptyList()
+    }
+
+    "the sleeping fox replaces a cowboy hat with every other category full and no inventory writes" {
+        val f = CosmeticsFixture(bodyLimit = 1)
+        val others = setOf(f.parrot.id, f.kite.id, f.otherBalloon.id)
+        f.wearing += others + f.otherHat.id
+        f.denied += "cosmeticscore.user.cosmetics.wear.${f.parrot.id}"
+        val before = f.gateway.collection(f.player)
+        before.hasSlot(f.fox) shouldBe true
+        before.replacements(f.fox).map { it.entry } shouldBe listOf(f.otherHat)
+        before.hasSlot(f.wing) shouldBe false
+        f.gateway.change(f.player, f.fox, true, before) shouldBe CosmeticChange.APPLIED
+        f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat", "cosmetics Viewer add snow_fox_sleeping")
+        f.wearing shouldBe others + f.fox.id
+        verify(exactly = 0) { f.player.inventory }
+    }
+
+    "old hat clicks cannot replace a different selection or remove a hat the player can no longer equip" {
+        val f = CosmeticsFixture()
+        f.wearing += f.otherHat.id
+        val before = f.gateway.collection(f.player)
+        f.wearing -= f.otherHat.id
+        f.wearing += f.hat.id
+        f.gateway.change(f.player, f.fox, true, before) shouldBe CosmeticChange.CHANGED
+        f.wearing += f.otherHat.id
+        f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.LIMIT
+        f.wearing -= f.hat.id
+        f.denied += "cosmeticscore.user.cosmetics.wear.${f.otherHat.id}"
+        f.gateway.change(f.player, f.fox, true, before) shouldBe CosmeticChange.NOT_OWNED
+        f.denied.clear()
+        f.denied += "cosmeticscore.user.cosmetics.wear.${f.fox.id}"
+        f.gateway.change(f.player, f.fox, true, before) shouldBe CosmeticChange.NOT_OWNED
+        f.wearing shouldBe setOf(f.otherHat.id)
+        f.commands shouldBe emptyList()
+    }
+
+    "a refused, failed or ineffective add restores the old hat after confirming the empty slot" {
+        for (failure in listOf("refused", "failed", "ignored")) {
+            val f = CosmeticsFixture()
+            f.wearing += setOf(f.otherHat.id, f.parrot.id)
+            f.intercept = { command ->
+                if (!command.endsWith("add snow_fox_sleeping")) null
+                else when (failure) {
+                    "refused" -> false
+                    "failed" -> error("vendor rejected add")
+                    else -> true
+                }
+            }
+            f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.UNCONFIRMED
+            f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat", "cosmetics Viewer add snow_fox_sleeping",
+                "cosmetics Viewer add cowboy_hat")
+            f.wearing shouldBe setOf(f.otherHat.id, f.parrot.id)
+        }
+    }
+
+    "a failed replacement cannot overwrite another hat or ignore the old hat's lost permission" {
+        val f = CosmeticsFixture()
+        f.wearing += f.otherHat.id
+        f.extraChange = { f.wearing += f.hat.id }
+        f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.UNCONFIRMED
+        f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat")
+        f.wearing shouldBe setOf(f.hat.id)
+
+        f.commands.clear()
+        f.wearing.clear()
+        f.wearing += f.otherHat.id
+        f.extraChange = {
+            f.denied += "cosmeticscore.user.cosmetics.wear.${f.otherHat.id}"
+            f.denied += "cosmeticscore.user.cosmetics.wear.${f.fox.id}"
+        }
+        f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.NOT_OWNED
+        f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat")
+        f.wearing shouldBe emptySet()
+    }
+
+    "an uncertain command is reconciled before recovery without replay or removal of the new hat" {
+        val f = CosmeticsFixture()
+        f.wearing += f.otherHat.id
+        f.extraChange = { if (f.fox.id in f.wearing) error("failed after add") }
+        f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.UNCONFIRMED
+        f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat", "cosmetics Viewer add snow_fox_sleeping")
+        f.wearing shouldBe setOf(f.fox.id)
+    }
+
+    "retired decorative backpacks can be removed but never equipped by a card or a saved outfit" {
+        val f = CosmeticsFixture()
+        for (bag in listOf(f.backpack, f.leather)) {
+            f.gateway.collection(f.player).entries.none { it.entry == bag } shouldBe true
+            f.gateway.snapshot(f.player).entries.none { it.entry == bag } shouldBe true
+            f.gateway.change(f.player, bag, true) shouldBe CosmeticChange.NOT_OWNED
+            val before = f.gateway.collection(f.player)
+            val oldLook = requireNotNull(WardrobeLook.decode("1|${bag.id}|||", before))
+            f.gateway.applySet(f.player, oldLook.target(before), before) shouldBe CosmeticChange.NOT_OWNED
+            f.wearing += bag.id
+            f.denied += "cosmeticscore.user.cosmetics.seeingui.${bag.id}"
+            f.denied += "cosmeticscore.user.cosmetics.wear.${bag.id}"
+            val worn = f.gateway.collection(f.player)
+            worn.equipped(CosmeticCategory.BODY) shouldBe listOf(CosmeticOption(bag, true, false))
+            f.gateway.change(f.player, bag, false, worn) shouldBe CosmeticChange.APPLIED
+            f.wearing shouldBe emptySet()
+        }
+        f.commands shouldBe listOf("cosmetics Viewer remove backpack", "cosmetics Viewer remove leather_backpack")
+        f.wearing += setOf(f.backpack.id, f.leather.id)
+        f.gateway.applySet(f.player, emptySet(), f.gateway.snapshot(f.player)) shouldBe CosmeticChange.APPLIED
+        f.wearing shouldBe emptySet()
+        verify(exactly = 0) { f.player.inventory }
+    }
+
+    "an unresolved legacy ID does not disable hats, but an unknown active category is never accepted as empty" {
+        val f = CosmeticsFixture()
+        f.unresolvedIds += setOf(f.backpack.id, f.leather.id)
+        f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.APPLIED
+        f.unknownBody = true
+        f.gateway.collection(f.player) shouldBe CosmeticsSnapshot(false)
+        f.unknownBody = false
+        f.unresolvedIds += f.parrot.id
+        f.gateway.snapshot(f.player) shouldBe CosmeticsSnapshot(false)
+        f.commands shouldBe listOf("cosmetics Viewer add chef_hat")
     }
 
     "an already equipped item can be removed after permission loss or leaving permitted worlds" {
@@ -182,7 +324,7 @@ class CosmeticsCoreGatewayTest : FreeSpec({
     "saved selection preflight checks ownership world slots and mutually exclusive wings without commands" {
         val f = CosmeticsFixture()
         val before = f.gateway.snapshot(f.player)
-        f.gateway.canApply(before, setOf(f.hat.id, f.wing.id, f.backpack.id)) shouldBe CosmeticChange.APPLIED
+        f.gateway.canApply(before, setOf(f.hat.id, f.wing.id, f.parrot.id)) shouldBe CosmeticChange.APPLIED
         f.gateway.canApply(before, setOf(f.hat.id, f.otherHat.id)) shouldBe CosmeticChange.LIMIT
         f.gateway.canApply(before, setOf(f.wing.id, f.dread.id)) shouldBe CosmeticChange.LIMIT
         f.gateway.canApply(before, setOf("retired_hat")) shouldBe CosmeticChange.NOT_OWNED
@@ -202,8 +344,8 @@ class CosmeticsCoreGatewayTest : FreeSpec({
         f.wearing shouldBe target
         f.commands shouldBe listOf(
             "cosmetics Viewer remove ${f.otherHat.id}",
-            "cosmetics Viewer remove ${f.dread.id}",
             "cosmetics Viewer add ${f.hat.id}",
+            "cosmetics Viewer remove ${f.dread.id}",
             "cosmetics Viewer add ${f.wing.id}",
         )
         f.gateway.applySet(f.player, target, f.gateway.snapshot(f.player)) shouldBe CosmeticChange.APPLIED
@@ -250,27 +392,44 @@ class CosmeticsCoreGatewayTest : FreeSpec({
         f.wearing += f.otherHat.id
         f.extraChange = { f.denied += "cosmeticscore.user.cosmetics.wear.${f.hat.id}" }
         f.gateway.applySet(f.player, setOf(f.hat.id), before) shouldBe CosmeticChange.UNCONFIRMED
-        f.commands shouldBe listOf("cosmetics Viewer remove ${f.otherHat.id}")
-        f.wearing shouldBe emptySet()
+        f.commands shouldBe listOf("cosmetics Viewer remove ${f.otherHat.id}", "cosmetics Viewer add ${f.otherHat.id}")
+        f.wearing shouldBe setOf(f.otherHat.id)
+    }
+
+    "a refused fox in a saved look restores the cowboy hat before changing other categories" {
+        val f = CosmeticsFixture()
+        f.wearing += setOf(f.otherHat.id, f.parrot.id)
+        f.intercept = { if (it.endsWith("add snow_fox_sleeping")) false else null }
+        f.gateway.applySet(f.player, setOf(f.fox.id), f.gateway.snapshot(f.player)) shouldBe CosmeticChange.UNCONFIRMED
+        f.wearing shouldBe setOf(f.otherHat.id, f.parrot.id)
+        f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat", "cosmetics Viewer add snow_fox_sleeping",
+            "cosmetics Viewer add cowboy_hat")
     }
 })
 
 private class CosmeticsFixture(bodyLimit: Int = 3) {
     val hat = CosmeticEntry("chef_hat", "Колпак повара", CosmeticCategory.HAT)
-    val otherHat = CosmeticEntry("cowboy_hat", "Ковбойская шляпа", CosmeticCategory.HAT)
+    val otherHat = CosmeticEntry("cowboy_hat", "Ковбойская шляпа", CosmeticCategory.HAT, wornModel = "potion:300003")
     val wing = CosmeticEntry(BackWing.GALAXY.cosmeticId, "Галактические Крылья", CosmeticCategory.BODY)
     val dread = CosmeticEntry(BackWing.DREADKNIGHT.cosmeticId, "Крылья Рыцаря Ужаса", CosmeticCategory.BODY)
     val backpack = CosmeticEntry("backpack", "Рюкзак", CosmeticCategory.BODY)
+    val leather = CosmeticEntry("leather_backpack", "Кожаный рюкзак", CosmeticCategory.BODY)
+    val fox = CosmeticEntry("snow_fox_sleeping", "Спящий песец", CosmeticCategory.HAT, wornModel = "potion:400005")
+    val parrot = CosmeticEntry("red_parrot", "Красный попугай", CosmeticCategory.BODY)
+    val kite = CosmeticEntry("star_kite", "Воздушный змей", CosmeticCategory.BALLOON)
+    val otherBalloon = CosmeticEntry("locomotive", "Паровоз", CosmeticCategory.BALLOON)
     val privateHat = CosmeticEntry("private_hat", "Особая шляпа", CosmeticCategory.HAT)
-    val entries = listOf(hat, otherHat, wing, dread, backpack, privateHat)
+    val entries = listOf(hat, otherHat, wing, dread, backpack, privateHat, leather, fox, parrot, kite, otherBalloon)
     val wearing = mutableSetOf<String>()
     val denied = mutableSetOf<String>()
     val commands = mutableListOf<String>()
     var world = "allowed"
     var hasWingItem = true
     var unresolved = false
+    val unresolvedIds = mutableSetOf<String>()
     var unknownBody = false
     var applyCommand = true
+    var intercept: (String) -> Boolean? = { null }
     var extraChange: () -> Unit = {}
     val player = mockk<Player> {
         every { name } returns "Viewer"
@@ -288,7 +447,7 @@ private class CosmeticsFixture(bodyLimit: Int = 3) {
         ),
         { true },
         { _, token ->
-            if (unresolved) token else {
+            if (unresolved || token.removePrefix("%cosmetics_has_equipped_").removeSuffix("%") in unresolvedIds) token else {
                 val category = CosmeticCategory.entries.firstOrNull { token == "%cosmetics_has_equipped_category_${it.key}%" }
                 if (category == null) wearing.contains(token.removePrefix("%cosmetics_has_equipped_").removeSuffix("%")).toString()
                 else (entries.any { it.category == category && it.id in wearing } || category == CosmeticCategory.BODY && unknownBody).toString()
@@ -296,12 +455,14 @@ private class CosmeticsFixture(bodyLimit: Int = 3) {
         },
         { command ->
             commands += command
-            if (applyCommand) {
-                val parts = command.split(' ')
-                if (parts[2] == "add") wearing += parts[3] else wearing -= parts[3]
+            intercept(command) ?: run {
+                if (applyCommand) {
+                    val parts = command.split(' ')
+                    if (parts[2] == "add") wearing += parts[3] else wearing -= parts[3]
+                }
+                extraChange()
+                true
             }
-            extraChange()
-            true
         },
         { _, _ -> hasWingItem },
     )

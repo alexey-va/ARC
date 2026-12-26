@@ -159,7 +159,7 @@ class RewardCatalogModuleConfigTest : StringSpec({
         val root = Files.createTempDirectory("arc-reward-particle-presets")
         try {
             val entries = ParticlePresetEntitlements.IDS.joinToString("\n") { id ->
-                "      $id:\n        particle-preset: $id"
+                "      $id:\n        particle-preset: $id\n        requires: [PlayerParticles, LuckPerms]"
             }
             writeConfig(root, """
                 enabled: true
@@ -168,10 +168,12 @@ class RewardCatalogModuleConfigTest : StringSpec({
                     entries:
             """.trimIndent() + "\n" + entries)
 
-            val sources = RewardCatalogModuleConfig.load(root).snapshot().categories.single().entries
-                .associate { it.id to it.source }
+            val configured = RewardCatalogModuleConfig.load(root).snapshot().categories.single().entries
+                .associateBy { it.id }
             ParticlePresetEntitlements.IDS.forEach { id ->
-                sources[id] shouldBe RewardCatalogSource.ParticlePreset(id)
+                val entry = configured.getValue(id)
+                entry.source shouldBe RewardCatalogSource.ParticlePreset(id)
+                entry.requires shouldBe listOf("LuckPerms")
             }
 
             writeConfig(root, """
@@ -183,6 +185,47 @@ class RewardCatalogModuleConfigTest : StringSpec({
                         particle-preset: arc_anything
             """.trimIndent())
             runCatching { RewardCatalogModuleConfig.load(root).snapshot() }.isFailure shouldBe true
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "legacy particle requirement is removed from the weighted rewards that contain a certificate" {
+        val root = Files.createTempDirectory("arc-reward-particle-requirements")
+        try {
+            writeConfig(root, """
+                categories:
+                  prizes:
+                    entries:
+                      rainbow: {particle-preset: arc_rainbow}
+                      anchors: {travel-anchors: 2}
+                      gear: {dungeon-case: loot_case}
+                      other: {travel-anchors: 3, requires: [PlayerParticles]}
+                  weekly:
+                    rolls: 1
+                    entries:
+                      gift:
+                        weight: 420
+                        requires: [EliteMobs, PlayerParticles, LuckPerms]
+                        choice:
+                          - {id: rainbow, category: prizes, entry: rainbow}
+                          - {id: anchors, category: prizes, entry: anchors}
+                          - {id: gear, category: prizes, entry: gear}
+                      map:
+                        weight: 200
+                        requires: [playerparticles, LuckPerms]
+                        personal-map:
+                          reward: {category: prizes, entry: rainbow}
+                          search: {server: survival, world: survival, radius: 96}
+            """.trimIndent())
+            val settings = RewardCatalogModuleConfig.load(root).snapshot()
+            val weekly = settings.categories.single { it.id == "weekly" }.entries.associateBy { it.id }
+            weekly.getValue("gift").requires shouldBe listOf("EliteMobs", "LuckPerms")
+            weekly.getValue("gift").weight shouldBe 420
+            weekly.getValue("map").requires shouldBe listOf("LuckPerms")
+            weekly.getValue("map").weight shouldBe 200
+            val other = settings.categories.single { it.id == "prizes" }.entries.single { it.id == "other" }
+            other.requires shouldBe listOf("PlayerParticles")
         } finally {
             root.toFile().deleteRecursively()
         }

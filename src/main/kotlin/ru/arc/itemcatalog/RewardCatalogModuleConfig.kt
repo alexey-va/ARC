@@ -17,10 +17,9 @@ class RewardCatalogModuleConfig(private val config: Config) {
         require(categoriesMap.size <= MAX_CATEGORIES) {
             "Reward catalog supports at most $MAX_CATEGORIES categories"
         }
-        val categories =
-            categoriesMap
-                .entries
-                .map { (rawId, rawValue) -> parseCategory(rawId, rawValue) }
+        val categories = migrateParticleRequirements(
+            categoriesMap.entries.map { (rawId, rawValue) -> parseCategory(rawId, rawValue) },
+        )
         val messages = parseMessages()
         val rootIcon = optionalIcon("root-icon", CatalogIconStyle("CHEST"))
         require(categories.sumOf { it.entries.size } <= MAX_ENTRIES) {
@@ -180,6 +179,30 @@ class RewardCatalogModuleConfig(private val config: Config) {
             }
         } else null
         return RewardCatalogEntry(id, name, description, rarity, requires, source, icon, weight, enchantments, previewItemsAdder, tooltipStyle)
+    }
+
+    /** Old catalogues also named the particle provider on choices and maps that contain a certificate. */
+    private fun migrateParticleRequirements(categories: List<RewardCatalogCategory>): List<RewardCatalogCategory> {
+        val particleEntries = categories.flatMap { category ->
+            category.entries.filter { it.source is RewardCatalogSource.ParticlePreset }.map { category.id to it.id }
+        }.toSet()
+        if (particleEntries.isEmpty()) return categories
+
+        return categories.map { category ->
+            val entries = category.entries.map entryLoop@{ entry ->
+                val requires = entry.requires.filterNot { it.equals("PlayerParticles", ignoreCase = true) }
+                if (requires.size == entry.requires.size) return@entryLoop entry
+
+                val usesParticlePreset = when (val source = entry.source) {
+                    is RewardCatalogSource.ParticlePreset -> true
+                    is RewardCatalogSource.Choice -> source.options.any { (it.categoryId to it.entryId) in particleEntries }
+                    is RewardCatalogSource.PersonalMap -> (source.rewardCategoryId to source.rewardEntryId) in particleEntries
+                    else -> false
+                }
+                if (usesParticlePreset) entry.copy(requires = requires) else entry
+            }
+            category.copy(entries = entries)
+        }
     }
 
     private fun validateHierarchy(categories: List<RewardCatalogCategory>) {

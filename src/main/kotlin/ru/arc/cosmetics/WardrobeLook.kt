@@ -51,7 +51,14 @@ internal data class WardrobeLook(
             val design = BackpackDesign.entries.firstOrNull { it.id == parts[3] }
             val position = BackpackPosition.entries.firstOrNull { it.id == parts[4] }
             val look = create(ids, effect, design, position, catalog)
-            return look.takeIf { it.encode() == value }
+            if (look.encode() != value) return null
+            // Retire only the two obsolete cosmetics. A stored functional pack and all other slots survive.
+            if (ids.none { it in retiredBackpackIds }) return look
+            val remaining = ids - retiredBackpackIds
+            // A retired-only recipe must not turn into the explicit "remove everything" recipe.
+            // Keep the original value replaceable/deletable, but never offer it for application.
+            if (remaining.isEmpty() && effect == null && design == null) return look.copy(name = "Старый образ")
+            return create(remaining, effect, design, position, catalog)
         }
 
         fun create(ids: Set<String>, effect: String?, design: BackpackDesign?, position: BackpackPosition?,
@@ -77,12 +84,12 @@ internal data class WardrobeSnapshot(
     internal val storageReady: Boolean = true,
     internal val slotValues: List<String?> = slots.map { it?.encode() },
 ) {
-    fun wornLook(): WardrobeLook = WardrobeLook.create(cosmetics.equippedIds(), particles.outfitPreset(),
+    fun wornLook(): WardrobeLook = WardrobeLook.create(cosmetics.equippedIds() - retiredBackpackIds, particles.outfitPreset(),
         backpack.design, backpack.position.takeIf { backpack.design != null }, cosmetics)
 
     fun sameSelection(other: WardrobeSnapshot): Boolean =
         cosmetics.equippedIds() == other.cosmetics.equippedIds() && particles.playerId == other.particles.playerId &&
-            particles.activeParticles == other.particles.activeParticles &&
-            particles.presetsReplaceActive == other.particles.presetsReplaceActive &&
+            particles.storedSelection == other.particles.storedSelection && particles.activeIds() == other.particles.activeIds() &&
+            particles.legacyId == other.particles.legacyId && particles.available == other.particles.available &&
             backpack == other.backpack
 }

@@ -118,8 +118,16 @@ class CatalogPhysicalRewardsTest : StringSpec({
                 val destination = CatalogPhysicalRewards(settings)
                 val issued = requireNotNull(origin.materialization(entry))
                 issued.sourceKey shouldBe "particle-preset:arc_rainbow"
+                issued.providerFingerprint shouldBe "440acb7841be55d9974217521b2cbb7c3a9a160e4999e7e3893728199944b50e"
                 destination.canMaterialize(issued.sourceKey) shouldBe true
-                requireNotNull(destination.resolve(issued.sourceKey)).fingerprint.sha256 shouldBe issued.providerFingerprint
+                val spec = requireNotNull(destination.resolve(issued.sourceKey))
+                spec.fingerprint.sha256 shouldBe issued.providerFingerprint
+                spec.preview.itemMeta.lore().orEmpty().map(PlainTextComponentSerializer.plainText()::serialize) shouldBe
+                    listOf(
+                        "Выберите эффект в /menu гардероб",
+                        "ПКМ с предметом в руке — получить награду.",
+                        "Можно хранить и передавать до использования.",
+                    )
                 every { anyConstructed<ParticlePresetRewards>().ready("arc_rainbow") } returns false
                 destination.canMaterialize(issued.sourceKey) shouldBe false
             } finally {
