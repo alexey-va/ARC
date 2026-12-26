@@ -5,6 +5,7 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Location
+import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -182,15 +183,20 @@ internal class NativeGraves(
         val before = NativeGraveItems.capture(player)
         val xp = if (keepXp) 0 else floor(NativeGraveItems.experiencePoints(before.level, before.progress) * settings.experienceFraction).toInt()
         if (drops.isEmpty() && xp == 0) return
-        if (records.values.count { it.ownerId == player.uniqueId && it.server == server && it.phase in setOf(NativeGravePhase.ACTIVE, NativeGravePhase.PREPARED) && (it.expiresAt < 0 || it.expiresAt > System.currentTimeMillis()) } >= settings.maxGraves) {
-            preserveDeath(event); feedback(player, "grave-limit-preserved"); return
-        }
         val location = player.location
-        val anchor = GraveDestinations.nearby(location.world, location.blockX, location.blockY, location.blockZ)
-            ?: lastSafe[player.uniqueId]?.takeIf { it.world.uid == location.world.uid &&
-                it.distanceSquared(location) <= 128.0 * 128.0 && GraveDestinations.safe(it) }
-        if (anchor == null) { preserveDeath(event); feedback(player, "placement-preserved"); return }
         val now = System.currentTimeMillis()
+        val occupied = mutableSetOf<Long>()
+        var owned = 0
+        for (grave in records.values) {
+            if (grave.server != server || (grave.expiresAt >= 0 && grave.expiresAt <= now) ||
+                (grave.phase != NativeGravePhase.ACTIVE && grave.phase != NativeGravePhase.PREPARED)) continue
+            if (grave.ownerId == player.uniqueId && ++owned >= settings.maxGraves) {
+                preserveDeath(event); feedback(player, "grave-limit-preserved"); return
+            }
+            if (grave.world == location.world.name) occupied += Block.getBlockKey(grave.x, grave.y, grave.z)
+        }
+        val anchor = GraveDestinations.placement(location, lastSafe[player.uniqueId], occupied)
+        if (anchor == null) { preserveDeath(event); feedback(player, "placement-preserved"); return }
         val graveId = UUID.randomUUID()
         val record = NativeGraveRecord(id = graveId, ownerId = player.uniqueId, ownerName = player.name,
             server = server, world = anchor.world.name, x = anchor.blockX,

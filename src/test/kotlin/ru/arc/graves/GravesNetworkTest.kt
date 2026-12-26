@@ -142,6 +142,49 @@ class GravesNetworkTest : FreeSpec({
         }
     }
 
+    "administrator visits use their own acknowledgement and never admit a paid player request" {
+        val source = InMemoryRedis(ServerIdentity { "spawn" })
+        val target = InMemoryRedis(ServerIdentity { "survival" })
+        val scheduler = TestTaskScheduler()
+        var received: Pair<UUID, UUID>? = null
+        var personalCalls = 0
+        GravesNetwork(source, "spawn", { _, _, _ -> false }, { 25_000L }, scheduler, noTimeout).use { from ->
+            GravesNetwork(target, "survival", { _, _, _ -> personalCalls++; false }, { 25_000L }, scheduler, noTimeout,
+                acceptAdminTransfer = { who, grave -> received = who to grave; true }).use {
+                from.prepare(playerId, graveId, "survival", 100.0, adminVisit = true).get() shouldBe false
+                val result = from.prepare(playerId, graveId, "survival", 0.0, adminVisit = true)
+                repeat(2) { scheduler.executeImmediate() }
+                val request = source.getPublishedMessages().single().message
+                val sent = GravesNetworkWire.travelCodec.decode(request)
+                sent.type shouldBe "ADMIN_PREPARE"
+                sent.quotedPrice shouldBe 0.0
+                val channel = GravesNetworkWire.TRAVEL_CHANNEL
+                source.simulateExternalMessage(channel, GravesNetworkWire.travelCodec.encode(sent.reply()), originServer = "survival")
+                scheduler.executeImmediate()
+                result.isDone shouldBe false
+                target.simulateExternalMessage(channel, request, originServer = "spawn")
+                repeat(2) { scheduler.executeImmediate() }
+                received shouldBe (playerId to graveId)
+                personalCalls shouldBe 0
+                val reply = target.getPublishedMessages().single().message
+                GravesNetworkWire.travelCodec.decode(reply).type shouldBe "ADMIN_PREPARED"
+                source.simulateExternalMessage(channel, reply, originServer = "survival")
+                scheduler.executeImmediate()
+                result.get(2, TimeUnit.SECONDS) shouldBe true
+            }
+        }
+    }
+
+    "admin requests with a price, the wrong server or expired correlation fail closed" {
+        val request = travelRequest(1_000L).copy(type = "ADMIN_PREPARE", quotedPrice = 0.0)
+        runCatching { GravesNetworkWire.travelCodec.encode(request.copy(quotedPrice = 1.0)) }.isFailure shouldBe true
+        GravesNetworkWire.isValidInboundRequest(request, "parkour", "survival", 1_000L) shouldBe false
+        GravesNetworkWire.isValidInboundRequest(request, "spawn", "survival", 11_001L) shouldBe false
+        val personal = request.copy(type = "PREPARE")
+        GravesNetworkWire.isExactReply(personal, request.reply().copy(type = "ADMIN_PREPARED"),
+            "survival", 1_001L, 10_000L) shouldBe false
+    }
+
     "rejects expired inbound preparation and ignores replies with mismatched grave identity" {
         val scheduler = TestTaskScheduler()
         val redis = InMemoryRedis(ServerIdentity { "survival" })

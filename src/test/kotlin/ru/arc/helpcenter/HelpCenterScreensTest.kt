@@ -51,6 +51,8 @@ import ru.arc.backpacks.BackpackSlots
 import ru.arc.backpacks.BackpackTier
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.backpacks.BackpacksRuntime
+import ru.arc.graves.GRAVES_ADMIN_PERMISSION
+import ru.arc.graves.GravesModule
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.hooks.cmi.IGNORE_ALL
 import ru.arc.hooks.cmi.IgnoreOptions
@@ -1155,6 +1157,49 @@ class HelpCenterScreensTest {
         paper.server.pluginManager.disablePlugin(drawers)
         checkHidden()
         executed shouldBe emptyList()
+    }
+
+    @Test
+    fun `grave help requires the active command, admin role and permission in role and search`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("GravesGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        val groups = mutableSetOf("admin")
+        every { hook.activeGroups(player) } returns groups
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val grant = player.addAttachment(plugin, GRAVES_ADMIN_PERMISSION, true)
+        mockkObject(GravesModule) {
+            every { GravesModule.isAvailable() } returns true
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/graves admin [сервер]"
+            body() shouldContain "Забрать вещи нельзя."
+            click("back")
+            click("search")
+            click("search", "/graves admin")
+            click("result_role_admin")
+            body() shouldContain "посмотреть содержимое или телепортироваться"
+            click("back")
+
+            grant.setPermission(GRAVES_ADMIN_PERMISSION, false)
+            click("result_role_admin")
+            body().contains("/graves admin") shouldBe false
+            click("back")
+            fun checkHidden() {
+                click("search", "graves")
+                screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            }
+            checkHidden()
+            grant.setPermission(GRAVES_ADMIN_PERMISSION, true)
+            groups.clear()
+            checkHidden()
+            groups += "admin"
+            every { GravesModule.isAvailable() } returns false
+            checkHidden()
+            executed shouldBe emptyList()
+        }
     }
 
     @Test

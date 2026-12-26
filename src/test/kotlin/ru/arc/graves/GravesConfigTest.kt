@@ -6,11 +6,34 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.arc.config.ConfigManager
+import java.nio.file.Files
 import java.nio.file.Path
 
 class GravesConfigTest {
     @TempDir
     lateinit var root: Path
+
+    @Test
+    fun `existing inspection-only config gains the new actions without changing local death policy`() {
+        val path = root.resolve("modules/graves.yml")
+        Files.createDirectories(path.parent)
+        Files.writeString(path, """
+            creation:
+              enabled: false
+            text:
+              admin-body: 'Только просмотр'
+              admin-entry-tooltip: 'Посмотреть вещи'
+              admin-title: 'Мои настройки'
+        """.trimIndent())
+        val loaded = GravesConfig.load(root).snapshot()
+        val plain = PlainTextComponentSerializer.plainText()
+        assertEquals(false, loaded.creationEnabled)
+        assertEquals("Мои настройки", plain.serialize(loaded.text("admin-title")))
+        assertEquals("Телепортироваться", plain.serialize(loaded.text("admin-teleport-label")))
+        assertEquals("Всего 2 · Страница 1/1", plain.serialize(loaded.text("admin-list-body",
+            "count" to "2", "page" to "1", "pages" to "1")))
+        assertTrue(Files.readString(path).contains("admin-teleport-label:"))
+    }
 
     @Test
     fun `defaults expose fee tracking and presentation policy`() {

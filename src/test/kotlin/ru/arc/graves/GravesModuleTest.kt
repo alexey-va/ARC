@@ -69,6 +69,36 @@ class GravesModuleTest : FunSpec({
         }
     }
 
+    test("a visit cannot survive dismissal or permission loss between SQL and chunk readiness") {
+        val f = AdminRequestFixture()
+        f.requests.use { requests ->
+            val lookup = requireNotNull(requests.begin(f.player))
+            requests.current(lookup) shouldBe true
+            requests.dismiss(lookup)
+            requests.complete(lookup) shouldBe false
+            val visit = requireNotNull(requests.begin(f.player, showLoading = false))
+            visit.showLoading shouldBe false
+            requests.current(visit) shouldBe true
+            f.allowed = false
+            requests.complete(visit) shouldBe false
+            f.allowed = true
+            requests.complete(visit) shouldBe false
+        }
+    }
+
+    test("an admin visit accepts a different owner only at the exact current active destination") {
+        val row = NativeGraveRecord(UUID(5, 6), UUID(7, 8), "Owner", "survival", "vanilla",
+            -525, 89, 2792, 1, -1, 0, emptyList())
+        row.matchesVisit(row.copy(), "survival") shouldBe true
+        row.matchesVisit(row, "spawn") shouldBe false
+        row.matchesVisit(null, "survival") shouldBe false
+        listOf(row.copy(id = UUID(1, 2)), row.copy(ownerId = UUID(1, 2)), row.copy(server = "spawn"),
+            row.copy(world = "world"), row.copy(x = 0), row.copy(y = 0), row.copy(z = 0),
+            row.copy(revision = 1), row.copy(phase = NativeGravePhase.CLAIMED)).forEach {
+            row.matchesVisit(it, "survival") shouldBe false
+        }
+    }
+
     test("actual command inventory world and quit events retire pending administrator work") {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->

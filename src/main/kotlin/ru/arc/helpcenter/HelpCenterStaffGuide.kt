@@ -7,6 +7,8 @@ import ru.arc.backpacks.BackpacksModule
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.AdminSubCommand
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
+import ru.arc.graves.GRAVES_ADMIN_PERMISSION
+import ru.arc.graves.GravesModule
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.pillory.PilloryCommand
 import ru.arc.pillory.PilloryModule
@@ -36,6 +38,7 @@ internal data class HelpCenterStaffGuide(
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
             when (line.permission) {
                 FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
+                GRAVES_ADMIN_PERMISSION -> allowed(line.permission) && GravesModule.isAvailable()
                 BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
                 "arcdrawers.admin" -> allowed(line.permission) && Bukkit.getPluginCommand("arcdrawers")?.let { command ->
                     command.plugin.name == "ArcDrawers" && command.plugin.isEnabled &&
@@ -145,6 +148,8 @@ internal data class HelpCenterStaffGuide(
                         StaffLine(AdminSubCommand.permission, "/arc admin", "Проверить готовность сервера и открыть список доступных команд."),
                         StaffLine(AdminSubCommand.permission, "/proxyarc admin", "Число игроков в сети и время до перезапуска прокси."),
                         StaffLine("arcdrawers.admin", "/arcdrawers admin", "Доступность хранилища и число открытых окон склада."),
+                        StaffLine(GRAVES_ADMIN_PERMISSION, "/graves admin [сервер]",
+                            "Выбери активную могилу. Можно посмотреть содержимое или телепортироваться к ней. Забрать вещи нельзя."),
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
                         StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arc furniture bench",
                             "Открыть книгу верстака без запуска сборки."),

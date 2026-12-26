@@ -14,6 +14,7 @@ import org.bukkit.damage.DamageSource
 import org.bukkit.entity.Player
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
+import org.bukkit.event.player.PlayerMoveEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.inventory.ItemStack
 import org.mockbukkit.mockbukkit.entity.PlayerMock
@@ -108,6 +109,61 @@ class NativeGravesRuntimeTest : FunSpec({
         }
     }
 
+    test("death above a ledge persists the nearby block before the last safe move") {
+        withGraveRuntime { f ->
+            val dropped = ItemStack(Material.DIAMOND)
+            f.player.inventory.setItem(0, dropped)
+            f.player.setLocation(Location(f.world, .5, 0.0, .5))
+            f.start()
+            val lastSafe = Location(f.world, 5.5, 18.0, 46.5)
+            val ledge = Location(f.world, -.5, 1.0, -1.5)
+            val event = PlayerDeathEvent(f.player, mockk<DamageSource>(), mutableListOf(dropped.clone()), 0, Component.empty(), true)
+            mockkObject(GraveDestinations)
+            try {
+                every { GraveDestinations.safe(any()) } answers { firstArg<Location>().let { it == ledge || it == lastSafe } }
+                f.paper.callEvent(PlayerMoveEvent(f.player, f.player.location, lastSafe))
+                f.paper.callEvent(event)
+            } finally {
+                unmockkObject(GraveDestinations)
+            }
+            f.scheduler.advanceMs(50)
+            f.flush()
+
+            val grave = f.store.rows().single()
+            Triple(grave.x, grave.y, grave.z) shouldBe Triple(-1, 1, -2)
+            grave.phase shouldBe NativeGravePhase.ACTIVE
+        }
+    }
+
+    test("an occupied anchor with no other safe place preserves inventory and the existing grave") {
+        withGraveRuntime { f ->
+            val active = f.active(listOf(ItemStack(Material.EMERALD)))
+            f.store.backing.insert(active).join() shouldBe true
+            val dropped = ItemStack(Material.DIAMOND)
+            f.player.inventory.setItem(0, dropped)
+            val before = NativeGraveItems.capture(f.player)
+            f.start()
+            val event = PlayerDeathEvent(f.player, mockk<DamageSource>(), mutableListOf(dropped.clone()), 0, Component.empty(), true)
+            val origin = f.player.location
+            mockkObject(GraveDestinations)
+            try {
+                every { GraveDestinations.safe(any()) } answers { firstArg<Location>() == origin }
+                f.paper.callEvent(event)
+            } finally {
+                unmockkObject(GraveDestinations)
+            }
+            f.scheduler.advanceMs(50)
+            f.flush()
+
+            event.keepInventory shouldBe true
+            event.drops shouldBe emptyList()
+            f.feedback shouldBe listOf("placement-preserved")
+            NativeGraveItems.capture(f.player) shouldBe before
+            f.store.rows() shouldBe listOf(active)
+            f.persistence.saves shouldBe emptyList()
+        }
+    }
+
     test("death keeps actual items until the grave intent is durable and waits for the player save") {
         withGraveRuntime { f ->
             val appearance = GraveAppearanceChoice("slate", true, "Ведро было. Реакции не было.")
@@ -125,7 +181,7 @@ class NativeGravesRuntimeTest : FunSpec({
             // BlockMock has no native collision bounding box; this case owns persistence ordering.
             mockkObject(GraveDestinations)
             try {
-                every { GraveDestinations.nearby(f.world, 0, 64, 0) } returns Location(f.world, .5, 64.0, .5)
+                every { GraveDestinations.placement(f.player.location, null, emptySet()) } returns Location(f.world, .5, 64.0, .5)
                 f.paper.callEvent(event)
             } finally {
                 unmockkObject(GraveDestinations)
@@ -177,7 +233,7 @@ class NativeGravesRuntimeTest : FunSpec({
             val event = PlayerDeathEvent(f.player, mockk<DamageSource>(), mutableListOf(dropped.clone()), 0, Component.empty(), true)
             mockkObject(GraveDestinations)
             try {
-                every { GraveDestinations.nearby(f.world, 0, 64, 0) } returns Location(f.world, .5, 64.0, .5)
+                every { GraveDestinations.placement(f.player.location, null, emptySet()) } returns Location(f.world, .5, 64.0, .5)
                 f.paper.callEvent(event)
             } finally {
                 unmockkObject(GraveDestinations)
@@ -215,7 +271,7 @@ class NativeGravesRuntimeTest : FunSpec({
             val event = PlayerDeathEvent(f.player, mockk<DamageSource>(), mutableListOf(dropped.clone()), 0, Component.empty(), true)
             mockkObject(GraveDestinations)
             try {
-                every { GraveDestinations.nearby(f.world, 0, 64, 0) } returns Location(f.world, .5, 64.0, .5)
+                every { GraveDestinations.placement(f.player.location, null, emptySet()) } returns Location(f.world, .5, 64.0, .5)
                 f.paper.callEvent(event)
             } finally {
                 unmockkObject(GraveDestinations)

@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 private const val GRAVE_PREPARE = "PREPARE"
 private const val GRAVE_PREPARED = "PREPARED"
+private const val ADMIN_PREPARE = "ADMIN_PREPARE"
+private const val ADMIN_PREPARED = "ADMIN_PREPARED"
 private const val GRAVE_REJECTED = "REJECTED"
 private const val GRAVE_REQUEST_TTL_MILLIS = 10_000L
 
@@ -66,6 +68,8 @@ internal data class GraveTravelMessage(
     val createdAtMillis: Long = 0L,
 )
 
+private fun GraveTravelMessage.preparedType() = if (type == ADMIN_PREPARE) ADMIN_PREPARED else GRAVE_PREPARED
+
 /**
  * Cross-server grave discovery and transfer preparation.
  *
@@ -80,6 +84,7 @@ internal class GravesNetwork(
     private val nowMillis: () -> Long = System::currentTimeMillis,
     scheduler: TaskScheduler = Tasks.scheduler,
     timeoutScheduler: RedisRequestTimeoutScheduler = ArcTaskRedisRequestTimeoutScheduler,
+    private val acceptAdminTransfer: (UUID, UUID) -> Boolean = { _, _ -> false },
 ) : AutoCloseable {
     private val log = LoggerFactory.getLogger(GravesNetwork::class.java)
     private val serverId = BackendServerId.of(localServer).value
@@ -177,19 +182,20 @@ internal class GravesNetwork(
         graveId: UUID,
         destinationServer: String,
         quotedPrice: Double,
+        adminVisit: Boolean = false,
     ): CompletableFuture<Boolean> {
         val target = BackendServerId.parseOrNull(destinationServer)?.value
         val now = nowMillis()
         if (
             closed.get() || target == null || target == serverId || now < 0L ||
-            !GravesNetworkWire.isValidPrice(quotedPrice)
+            !GravesNetworkWire.isValidPrice(quotedPrice) || (adminVisit && quotedPrice != 0.0)
         ) {
             return CompletableFuture.completedFuture(false)
         }
 
         val request = GraveTravelMessage(
             id = UUID.randomUUID().toString(),
-            type = GRAVE_PREPARE,
+            type = if (adminVisit) ADMIN_PREPARE else GRAVE_PREPARE,
             originServer = serverId,
             targetServer = target,
             playerId = playerId.toString(),
@@ -227,7 +233,7 @@ internal class GravesNetwork(
                             val prepared =
                                 failure == null &&
                                     reply is RedisRequestResult.Reply &&
-                                    reply.message.type == GRAVE_PREPARED &&
+                                    reply.message.type == request.preparedType() &&
                                     GravesNetworkWire.isFresh(
                                         request.createdAtMillis,
                                         nowMillis(),
@@ -286,11 +292,10 @@ internal class GravesNetwork(
         if (!GravesNetworkWire.isValidInboundRequest(message, transportOrigin, serverId, nowMillis())) return
 
         val accepted = try {
-            acceptTransfer(
-                UUID.fromString(message.playerId),
-                UUID.fromString(message.graveId),
-                canonicalPrice(message.quotedPrice),
-            )
+            val player = UUID.fromString(message.playerId)
+            val grave = UUID.fromString(message.graveId)
+            if (message.type == ADMIN_PREPARE) acceptAdminTransfer(player, grave)
+            else acceptTransfer(player, grave, canonicalPrice(message.quotedPrice))
         } catch (failure: RuntimeException) {
             log.warn(
                 "GRAVES_NETWORK phase=accept-transfer server={} request={} player={} grave={}",
@@ -309,7 +314,7 @@ internal class GravesNetwork(
                 accepted &&
                 GravesNetworkWire.isFresh(message.createdAtMillis, nowMillis(), GRAVE_REQUEST_TTL_MILLIS)
             ) {
-                GRAVE_PREPARED
+                message.preparedType()
             } else {
                 GRAVE_REJECTED
             },
@@ -508,8 +513,12 @@ internal object GravesNetworkWire {
         require(isUuid(message.id)) { "Grave travel message id is invalid" }
         message.replyTo?.let { require(isUuid(it)) { "Grave travel correlation id is invalid" } }
         require(
-            message.type == GRAVE_PREPARE || message.type == GRAVE_PREPARED || message.type == GRAVE_REJECTED,
+            message.type == GRAVE_PREPARE || message.type == GRAVE_PREPARED || message.type == GRAVE_REJECTED ||
+                message.type == ADMIN_PREPARE || message.type == ADMIN_PREPARED,
         ) { "Unknown grave travel message type" }
+        if (message.type == ADMIN_PREPARE || message.type == ADMIN_PREPARED) {
+            require(message.quotedPrice == 0.0) { "Administrator visits cannot carry a payment" }
+        }
         require(isSafeServerId(message.originServer)) { "Unsafe grave travel origin" }
         require(isSafeServerId(message.targetServer)) { "Unsafe grave travel target" }
         require(message.originServer != message.targetServer) { "Grave travel origin and target must differ" }
@@ -525,7 +534,7 @@ internal object GravesNetworkWire {
         localServer: String,
         nowMillis: Long,
     ): Boolean =
-        message.type == GRAVE_PREPARE &&
+        (message.type == GRAVE_PREPARE || (message.type == ADMIN_PREPARE && message.quotedPrice == 0.0)) &&
             message.replyTo == null &&
             message.originServer == transportOrigin &&
             message.originServer != localServer &&
@@ -539,9 +548,9 @@ internal object GravesNetworkWire {
         nowMillis: Long,
         ttlMillis: Long,
     ): Boolean =
-        request.type == GRAVE_PREPARE &&
+        (request.type == GRAVE_PREPARE || request.type == ADMIN_PREPARE) &&
             request.replyTo == null &&
-            (reply.type == GRAVE_PREPARED || reply.type == GRAVE_REJECTED) &&
+            (reply.type == request.preparedType() || reply.type == GRAVE_REJECTED) &&
             reply.replyTo == request.id &&
             reply.originServer == request.targetServer &&
             transportOrigin == request.targetServer &&

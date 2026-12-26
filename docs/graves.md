@@ -22,10 +22,19 @@ blocks on the owning backend. Overflow stays in the same grave.
 
 `/graves admin [server]` requires `arc.graves.admin` (default: operators) and
 reads all current ACTIVE graves from shared SQL, including offline owners and
-backends. An administrator can inspect another owner's contents without claim
-or travel actions. Permission, player identity and request lifetime are checked
-again before an asynchronous result is displayed. Ordinary players remain
-restricted to their own graves.
+backends. Select a grave to see its owner, world, coordinates and expiry.
+**Содержимое** opens a read-only chest. **Телепортироваться** visits a safe
+block beside that exact grave. The staff action neither charges Vault nor
+grants withdrawal. A remote visit needs the ADMIN_PREPARE acknowledgement
+from the destination, inventory synchronization and a new permission and
+active-record check on arrival. It cannot authorize a personal paid transfer.
+Ordinary players remain restricted to their own graves.
+
+On death ARC tries the death block first. It checks loaded blocks up to four
+blocks away per axis by increasing squared distance, skipping unsafe and
+occupied positions. Only if the entire search fails does it recheck the last
+safe position in this world within 128 blocks. If that also fails, the player
+keeps the items and XP. Existing graves retain their recorded position.
 
 ARC sends the owner a private chat message with a `/graves` link once the
 new grave's CREATE operation is durably acknowledged. Set

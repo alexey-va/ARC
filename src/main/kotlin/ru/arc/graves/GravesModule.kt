@@ -1,6 +1,8 @@
 package ru.arc.graves
 
 import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -58,6 +60,7 @@ object GravesModule : PluginModule {
     fun drained(): CompletableFuture<Void> = drain.copy()
     fun storageDrained(): CompletableFuture<Void> = storageDrain.copy()
     internal fun diagnostics(): String = runtime?.diagnostics() ?: "graves=off"
+    internal fun isAvailable(): Boolean = runtime != null
     fun activeCount(player: Player): Int = runtime?.views(player)?.size ?: 0
     fun open(player: Player): Boolean = runtime?.let { it.openPersonal(player); true } ?: false
     fun decorativeCommand(player: Player, args: List<String>): Boolean = runtime?.let { it.decorative.command(player, args); true } ?: false
@@ -83,7 +86,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         })
     private val legacyHolograms = LegacyGravesHolograms(plugin)
     private val redis = ARC.redisManager
-    private val network = redis?.let { GravesNetwork(it, server, ::acceptTransfer) }
+    private val network = redis?.let { GravesNetwork(it, server, ::acceptTransfer, acceptAdminTransfer = ::acceptAdminTransfer) }
     private val adminRequests = GravesAdminRequests()
     private val worldNames: Map<String, String> = ConfigManager.of(plugin.dataPath, "modules/misc.yml").map("world-names")
     private val barriers = GraveBarriers(plugin, server, settings.nearbyGlowRadius, ::currentMarker,
@@ -117,14 +120,14 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     private var imageInitRunning = false
     private var imageRetryTicks = 40L
     private val waitsForInventorySync = plugin.server.pluginManager.isPluginEnabled("HuskSync")
-    private data class Transfer(val grave: UUID, val price: Double, val expires: Long)
+    private data class Transfer(val grave: UUID, val price: Double, val expires: Long, val adminVisit: Boolean = false)
 
     private val menu = GravesMenu(settings, { if (owned.ready && !snapshotFailed) views(it) else null },
         ::price, ::teleport, { WorldNames.display(it, worldNames) }, { player, grave -> openContents(player, grave) })
     private val contentsMenu = GravesContentsMenu(settings, { WorldNames.display(it, worldNames) },
         ::canClaimContents, ::claimContents, ::requestContentsPage)
     private val adminMenu = GravesAdminMenu(settings, { WorldNames.display(it, worldNames) },
-        ::openAdmin, { player, grave -> openAdminContents(player, grave) })
+        ::openAdmin, { player, grave -> openAdminContents(player, grave) }, { player, grave -> visitAdminGrave(player, grave) })
 
     fun start() {
         Bukkit.getPluginManager().registerEvents(this, plugin)
@@ -288,16 +291,18 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     }
 
     private fun requestContentsPage(player: Player, grave: UUID, readOnly: Boolean, page: Int) {
-        if (readOnly) openAdminContents(player, grave, page) else openContents(player, grave, page)
+        if (readOnly) {
+            player.closeInventory()
+            ArcMenus.beginDialogFlow(player)
+            openAdminContents(player, grave, page)
+        } else openContents(player, grave, page)
     }
 
-    private fun beginAdmin(player: Player): GravesAdminRequests.Request? {
+    private fun beginAdmin(player: Player, showLoading: Boolean = true): GravesAdminRequests.Request? {
         if (closed || !player.isOnline || player.isDead) return null
         if (!player.hasPermission(GRAVES_ADMIN_PERMISSION)) { feedback(player, "admin-denied"); return null }
-        player.closeInventory()
-        ArcMenus.beginDialogFlow(player)
-        val request = adminRequests.begin(player) ?: return null
-        adminMenu.loading(player) { adminRequests.dismiss(request) }
+        val request = adminRequests.begin(player, showLoading) ?: return null
+        if (showLoading) adminMenu.loading(player) { adminRequests.dismiss(request) }
         return request
     }
 
@@ -319,6 +324,81 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
             if (record == null || failure != null) feedback(player, "contents-unavailable")
             else contentsMenu.open(player, record, readOnly = true, page = page)
         }
+    }
+
+    /** A visit never enters the owner's payment or inventory flows. The destination checks its own permission. */
+    private fun visitAdminGrave(player: Player, grave: UUID, arrived: Boolean = false) {
+        // The receiving server has no originating dialog. Leave any unrelated join UI alone.
+        val request = beginAdmin(player, showLoading = !arrived) ?: return
+        graveStore.thenCompose { it.findActive(grave, System.currentTimeMillis()) }.whenCompleteSync(tasks) { record, failure ->
+            if (!adminRequests.current(request)) return@whenCompleteSync
+            if (failure != null) warn("Grave visit lookup failed server={} grave={}", server, grave, failure)
+            when {
+                failure != null || record == null || !owned.playerReady(player.uniqueId) -> failVisit(request)
+                record.server == server -> visitLocal(request, record)
+                arrived -> failVisit(request)
+                else -> transferAdmin(request, record)
+            }
+        }
+    }
+
+    private fun failVisit(request: GravesAdminRequests.Request, reason: String = "admin-teleport-failed") {
+        if (!adminRequests.complete(request)) return
+        if (request.showLoading) ArcMenus.closeDialog(request.player)
+        feedback(request.player, reason)
+    }
+
+    private fun visitLocal(request: GravesAdminRequests.Request, record: NativeGraveRecord) {
+        val player = request.player
+        val world = Bukkit.getWorld(record.world) ?: return failVisit(request, "unavailable")
+        world.getChunkAtAsync(record.x shr 4, record.z shr 4, false).whenCompleteSync(tasks) { chunk, failure ->
+            if (!adminRequests.complete(request)) return@whenCompleteSync
+            if (request.showLoading) ArcMenus.closeDialog(player)
+            if (failure != null) warn("Grave visit chunk failed server={} grave={}", server, record.id, failure)
+            val target = if (failure == null && chunk != null && owned.playerReady(player.uniqueId) &&
+                record.matchesVisit(owned.find(record.id), server)) visitTarget(world, record) else null
+            if (target == null) { feedback(player, "admin-teleport-failed"); return@whenCompleteSync }
+            NativePaperTeleportExecutor.teleportAsync(player, target).whenCompleteSync(tasks) { moved, problem ->
+                if (problem != null) warn("Grave visit failed server={} grave={}", server, record.id, problem)
+                if (problem != null || moved != true) feedback(player, "admin-teleport-failed")
+            }
+        }
+    }
+
+    private fun transferAdmin(request: GravesAdminRequests.Request, record: NativeGraveRecord) {
+        val player = request.player
+        val bridge = network
+        if (bridge == null || record.server !in bridge.knownServers() || !outgoing.add(player.uniqueId)) {
+            return failVisit(request, "unavailable")
+        }
+        bridge.prepare(player.uniqueId, record.id, record.server, 0.0, adminVisit = true).whenCompleteSync(tasks) { accepted, failure ->
+            if (failure != null || accepted != true || !owned.playerReady(player.uniqueId)) {
+                outgoing.remove(player.uniqueId)
+                failVisit(request, "unavailable")
+                return@whenCompleteSync
+            }
+            if (!adminRequests.complete(request)) { outgoing.remove(player.uniqueId); return@whenCompleteSync }
+            ArcMenus.closeDialog(player)
+            player.sendMessage(settings.text("transfer", "server" to record.server))
+            XActionManager.movePlayerToServer(player, record.server)
+            tasks.runLater(20 * 30L) { outgoing.remove(player.uniqueId) }
+        }
+    }
+
+    // Only reserve a short-lived arrival. The wire message cannot grant authority to teleport.
+    private fun acceptAdminTransfer(player: UUID, grave: UUID): Boolean {
+        if (closed || !owned.ready || owned.find(grave)?.server != server || owned.blocked(player) ||
+            player in transfers || Bukkit.getPlayer(player) != null) return false
+        transfers[player] = Transfer(grave, 0.0, System.currentTimeMillis() + 30_000, adminVisit = true)
+        return true
+    }
+
+    private fun visitTarget(world: World, record: NativeGraveRecord): Location? {
+        val now = System.currentTimeMillis()
+        val occupied = (owned.views() + localViews + decorative.views()).asSequence()
+            .filter { it.server == server && it.world == world.name && it.active(now) }
+            .map { it.x to it.z }.toSet()
+        return GraveDestinations.visit(world, record.x, record.y, record.z, occupied)
     }
 
     internal fun price(player: Player): Double = if (player.hasPermission(settings.freePermission)) 0.0 else settings.defaultFee
@@ -384,11 +464,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         val world = Bukkit.getWorld(record.world)
         if (world == null) { payments.complete(player, record.id, true); feedback(player, "unavailable"); return }
         world.getChunkAtAsync(record.x shr 4, record.z shr 4, true).whenCompleteSync(tasks) { _, failure ->
-            val now = System.currentTimeMillis()
-            val occupied = (owned.views() + localViews).asSequence()
-                .filter { it.server == server && it.world == world.name && it.active(now) }
-                .map { it.x to it.z }.toSet()
-            val target = if (failure == null) GraveDestinations.visit(world, record.x, record.y, record.z, occupied) else null
+            val target = if (failure == null) visitTarget(world, record) else null
             if (target == null || !validLocal(player, record.id) || price(player) != quote) {
                 payments.complete(player, record.id, true); feedback(player, "teleport-failed"); return@whenCompleteSync
             }
@@ -421,6 +497,8 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
             if (args.size > 2) { feedback(player, "unavailable"); return }
             val filter = args.getOrNull(1)?.let { BackendServerId.parseOrNull(it)?.value }
             if (args.size == 2 && filter == null) { feedback(player, "unavailable"); return }
+            player.closeInventory()
+            ArcMenus.beginDialogFlow(player)
             openAdmin(player, serverFilter = filter)
         } else openPersonal(player)
     }
@@ -447,7 +525,8 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         val transfer = transfers.remove(playerId) ?: return
         if (transfer.expires < System.currentTimeMillis()) { feedback(player, "changed"); return }
         refresh()
-        teleportLocal(player, transfer.grave, transfer.price)
+        if (transfer.adminVisit) visitAdminGrave(player, transfer.grave, arrived = true)
+        else teleportLocal(player, transfer.grave, transfer.price)
     }
 
     @EventHandler fun quit(event: PlayerQuitEvent) {
@@ -491,28 +570,41 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     override fun close() { closeAsync() }
 }
 
-/** Owns only outstanding administrator SQL requests; it never stores grave contents. */
+/** Never let an old query authorize travel after a claim or a change to the selected destination. */
+internal fun NativeGraveRecord.matchesVisit(current: NativeGraveRecord?, localServer: String): Boolean =
+    current != null && server == localServer && current.server == localServer && current.id == id &&
+        current.phase == NativeGravePhase.ACTIVE && current.revision == revision && current.ownerId == ownerId &&
+        current.world == world && current.x == x && current.y == y && current.z == z
+
+/** Tracks administrator actions through asynchronous SQL, chunk and server lookups. */
 internal class GravesAdminRequests(private val currentPlayer: (UUID) -> Player? = Bukkit::getPlayer) : Listener, AutoCloseable {
-    class Request internal constructor(val nonce: Long, val player: Player, val world: UUID)
+    class Request internal constructor(val nonce: Long, val player: Player, val world: UUID, val showLoading: Boolean)
     private val requests = mutableMapOf<UUID, Request>()
     private var serial = 0L
     private var closed = false
 
-    fun begin(player: Player): Request? {
+    fun begin(player: Player, showLoading: Boolean = true): Request? {
         if (closed || !player.isOnline || player.isDead || !player.hasPermission(GRAVES_ADMIN_PERMISSION)) return null
-        return Request(++serial, player, player.world.uid).also { requests[player.uniqueId] = it }
+        return Request(++serial, player, player.world.uid, showLoading).also { requests[player.uniqueId] = it }
     }
 
     fun invalidate(player: Player) { requests.remove(player.uniqueId) }
     fun dismiss(request: Request) { if (requests[request.player.uniqueId] === request) requests.remove(request.player.uniqueId) }
 
+    fun current(request: Request): Boolean {
+        val player = request.player
+        if (requests[player.uniqueId] !== request) return false
+        if (!closed && player.isOnline && !player.isDead && currentPlayer(player.uniqueId) === player &&
+            player.world.uid == request.world && player.hasPermission(GRAVES_ADMIN_PERMISSION)) return true
+        dismiss(request)
+        return false
+    }
+
     /** Consume before opening either UI: its own InventoryOpen must not cancel the result. */
     fun complete(request: Request): Boolean {
-        if (requests[request.player.uniqueId] !== request) return false
-        requests.remove(request.player.uniqueId)
-        val player = request.player
-        return !closed && player.isOnline && !player.isDead && currentPlayer(player.uniqueId) === player &&
-            player.world.uid == request.world && player.hasPermission(GRAVES_ADMIN_PERMISSION)
+        if (!current(request)) return false
+        dismiss(request)
+        return true
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
