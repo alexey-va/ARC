@@ -1640,6 +1640,8 @@ internal class HelpCenterController(
             openRules(player)
         } else if (id == "warps") {
             openWarps(player, context = context)
+        } else if (id == "rtp") {
+            openRtp(player, navigation.returnTarget(player) ?: { openTravel(player) })
         } else if (id == "backpack") {
             if (gateway.openBackpack(player)) {
                 markNavigation(player)
@@ -1762,7 +1764,7 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "enchants", "resource-contracts", "contracts-hand", "backpack")
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val PUBLIC_HOMES_PAGE_SIZE = 10

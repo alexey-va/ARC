@@ -675,7 +675,7 @@ ProxyARC: после перехода игрока на survival он перед
 `ruscrafting:rtp` plugin message в ARC. ARC хранит в
 `data/rtp-players.json` UUID игроков, уже прошедших RTP, и отдельные списки по
 мирам. При первом посещении мира выбирает BetterRTP или LeafRTP по `modules/misc.yml`;
-при повторном — возвращает игрока на spawn мира.
+при повторном возвращает на последнюю позицию MyWorlds или на спавн мира, если позиции нет.
 
 ```bash
 /arc firstrtp Steve survival
@@ -706,10 +706,12 @@ ProxyARC: после перехода игрока на survival он перед
 
 ### /arc rtp
 
-Игровой backend-вход в публичный сетевой RTP. Команда не вызывает LeafRTP
-напрямую: ARC отправляет типизированный запрос в ProxyARC, а тот применяет
-переход на survival, cooldown и защиту от повторного запроса. Без мира целью
-служит `survival`. Первый обычный запрос в каждом мире автоматически проходит
+ARC отправляет запрос в ProxyARC для перехода на сервер Survival.
+Доступные миры задают `rtp-respawn.allowed-worlds` и список ProxyARC.
+Без аргументов `/arc rtp` выбирает `survival`, если он открыт, затем
+`vanilla` или единственный оставшийся мир. При закрытом Iris доступны
+`vanilla` и `mining`. Публичная команда `/rtp` на Survival сохраняет
+текущий мир, если он разрешён. Первый обычный запрос в каждом мире проходит
 через tracked first-RTP flow; после успешного completion все следующие обычные
 запросы снова всегда запускают RTP. Флаг `--only-if-first` сохраняет поведение
 порталов: RTP запускается только при первом посещении мира, а повторный вход
@@ -720,10 +722,9 @@ ProxyARC: после перехода игрока на survival он перед
 
 ```bash
 /arc rtp
-/arc rtp survival
 /arc rtp mining
 /arc rtp vanilla
-/arc rtp survival --only-if-first
+/arc rtp mining --only-if-first
 ```
 
 ---

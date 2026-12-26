@@ -2366,6 +2366,32 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `goals and search use the available RTP worlds and return to their source`() {
+        rtpWorlds = RtpWorldBinding("world_iris_survival", setOf("vanilla", "mining"))
+        open(HelpCenterPage.GOALS)
+        click("goal_explore")
+        assertFalse(screen.buttons.single { it.id.value == "goal_action_rtp" }.closeDialogBeforeAction)
+        click("goal_action_rtp")
+        screen.buttons.map { it.id.value } shouldBe listOf("rtp_vanilla", "rtp_mining")
+        click("back")
+        screen.id shouldBe "help.goal"
+
+        open(HelpCenterPage.COMMANDS)
+        click("search", "rtp")
+        click("result_rtp")
+        assertFalse(screen.buttons.single { it.id.value == "run_action" }.closeDialogBeforeAction)
+        click("run_action")
+        screen.id shouldBe "help.travel.rtp"
+        click("back")
+        screen.id shouldBe "help.action"
+        assertTrue(executed.isEmpty())
+        click("run_action")
+        click("rtp_mining")
+        click("new_place")
+        executed shouldBe listOf("arc rtp mining")
+    }
+
+    @Test
     fun `settlements are discoverable only with their provider and permission and retain native navigation`() {
         val permission = player.addAttachment(paper.createSimplePlugin("CivsAccess"), "arccivs.use", true)
         open(HelpCenterPage.ACTIVITIES)
