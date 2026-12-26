@@ -1,0 +1,26 @@
+fluid:pylon:biodiesel	Biodiesel	Топливо для дизельного карьера и бура.
+fluid:pylon:bronze	Liquid Bronze	В литейной машине из неё отливают трубы и листы.
+fluid:pylon:copper	Liquid Copper	В плавильне с оловом образует бронзу.
+fluid:pylon:dirty_hydraulic_fluid	Dirty Hydraulic Fluid	Без очистки годится для мерцающей бронзы.
+fluid:pylon:ethanol	Ethanol	Годится для котла и производства биодизеля.
+fluid:pylon:gold	Liquid Gold	Нужно для создания высших талисманов.
+fluid:pylon:hydraulic_fluid	Hydraulic Fluid	Питает трубогиб и нефтяную качалку.
+fluid:pylon:iron	Liquid Iron	В плавильне с углеродной пульпой даёт сталь.
+fluid:pylon:liquid_xp	Liquid Experience	В фонтане превращается в сферы опыта.
+fluid:pylon:mercury	Mercury	При выплавке золота часть ртути возвращается.
+fluid:pylon:obscyra	Obscyra	В коллиматоре из неё получают сгустки материи.
+fluid:pylon:plant_oil	Plant Oil	В котле из него готовят гидравлическую жидкость.
+fluid:pylon:reflector_fluid	Reflector Fluid	Нужна для изготовления солнечных линз.
+fluid:pylon:slurry	Slurry	В котле к ней можно добавить дроблёную руду.
+fluid:pylon:slurry_carbon	Carbon Slurry	Нужна для выплавки стали, железа и олова.
+fluid:pylon:slurry_coal	Coal Slurry	В плавильне превращается в углеродную пульпу.
+fluid:pylon:slurry_raw_copper	Raw Copper Slurry	В плавильне даёт медь без добавок.
+fluid:pylon:slurry_raw_gold	Raw Gold Slurry	С ртутью даёт золото и пульпу из рудного олова.
+fluid:pylon:slurry_raw_iron	Raw Iron Slurry	С углеродом даёт пульпу из губчатого железа.
+fluid:pylon:slurry_raw_tin	Raw Tin Slurry	Для выплавки олова нужна углеродная пульпа.
+fluid:pylon:slurry_redstone	Redstone Slurry	В плавильне из неё получают ртуть и серу.
+fluid:pylon:slurry_sponge_iron	Sponge Iron Slurry	Сетчатый фильтр отделит губчатое железо.
+fluid:pylon:steel	Liquid Steel	В плавильне с водой превращается в железо.
+fluid:pylon:sulfur	Sulfur	Отливайте серу в форме для слитка.
+fluid:pylon:tin	Liquid Tin	Расплава на один слиток хватит на две трубы.
+fluid:pylon:water	Water	Подведите воду по трубе к разбрызгивателю.

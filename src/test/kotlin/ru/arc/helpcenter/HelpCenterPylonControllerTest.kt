@@ -7,8 +7,10 @@ import io.mockk.every
 import io.mockk.mockk
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
@@ -16,10 +18,12 @@ import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryType
-import org.bukkit.persistence.PersistentDataType
+import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.gui.ArcMenuConfiguration
 import ru.arc.gui.ArcMenus
@@ -196,6 +200,9 @@ class HelpCenterPylonControllerTest {
         ids().contains("learn") shouldBe false
         click("guide")
         body() shouldContain "8 очков"
+        click("recipe")
+        body() shouldContain "Стеклянная панель"
+        click("back")
         click("back")
         payments shouldBe emptyList()
         snapshot = PylonSnapshot(2, listOf(baking.copy(cost = null)))
@@ -293,7 +300,13 @@ class HelpCenterPylonControllerTest {
         paper.press(12)
         screen.id shouldBe "help.pylon.item"
         body() shouldContain "сделать кожу"
-        ids() shouldBe listOf("chest")
+        ids() shouldBe listOf("chest", "recipe", "uses")
+        click("recipe")
+        screen.id shouldBe "help.pylon.recipe.0"
+        body() shouldContain "Гнилая плоть"
+        click("variant")
+        body() shouldContain "Печь"
+        click("back")
         handoff("chest")
         paper.press(1)
         screen.id shouldBe "help.pylon.guide"
@@ -411,7 +424,16 @@ class HelpCenterPylonControllerTest {
         body() shouldContain "2 очка"
         body() shouldNotContain "999"
         body() shouldNotContain "Изучено"
-        ids() shouldBe listOf("research")
+        ids() shouldBe listOf("research", "recipe", "uses")
+        click("recipe")
+        body() shouldContain "Смесительный котёл"
+        body() shouldContain "250 мВ"
+        click("components")
+        click("part_0")
+        body() shouldContain "Пшеница"
+        click("back")
+        click("back")
+        click("back")
         click("research")
         ids() shouldBe listOf("item_0", "item_1", "item_2")
         click("back")
@@ -433,7 +455,7 @@ class HelpCenterPylonControllerTest {
         paper.press(7)
         paper.press(10)
         screen.id shouldBe "help.pylon.item"
-        ids() shouldBe listOf("chest")
+        ids() shouldBe listOf("chest", "recipe")
         body() shouldNotContain "999"
         handoff("chest")
         paper.press(1)
@@ -501,13 +523,254 @@ class HelpCenterPylonControllerTest {
         payments shouldBe emptyList()
     }
 
-    private fun chest(test: Fixture.(MockBukkitTestRuntime) -> Unit) {
+    @Test
+    fun `the illustrated catalogue opens the recipe or the article and only the stated price is a purchase`() =
+        chest(packed = true) { paper ->
+            player.gameMode = GameMode.CREATIVE
+            open()
+            screen.inputs shouldBe emptyList()
+            screen.body.single().width shouldBe 300
+            screen.buttons.take(4).map { it.width } shouldBe listOf(250, 36, 250, 36)
+            val exit = requireNotNull(screen.exitButton)
+            exit.width shouldBe 92
+            ArcMenus.prepareDialog(screen, true, exit) shouldBe screen
+            click("result_0")
+            click("recipe_1")
+            body() shouldContain "Смесительный котёл"
+            body() shouldContain "Мука"
+            body() shouldContain "250 мВ"
+            click("method")
+            body() shouldContain "огонь"
+            click("station")
+            screen.id shouldBe "help.pylon.recipe.1"
+            click("back")
+            click("back")
+            click("components")
+            click("part_0")
+            body() shouldContain "Пшеница"
+            click("back")
+            click("back")
+            click("back")
+            click("item_1")
+            screen.id shouldBe "help.pylon.item"
+            click("uses")
+            label("use_0") shouldContain "Хлеб"
+            click("use_0")
+            body() shouldContain "Тесто"
+            click("back")
+            click("back")
+            payments shouldBe emptyList()
+            val old = button("learn")
+            label("learn") shouldContain "Изучить технологию · 2 очка"
+            click("learn")
+            old.onClick.handle(context)
+            payments shouldBe listOf("pylon:baking" to 2L)
+            body() shouldContain "Изучено"
+            click("back")
+            ids().contains("learn") shouldBe false
+            click("back")
+            handoff("chest_0")
+            name(4) shouldBe "Выпечка"
+            paper.press(11)
+            ids().contains("learn") shouldBe false
+            click("recipe")
+            click("back")
+            handoff("chest")
+            name(4) shouldBe "Выпечка"
+        }
+
+    @Test
+    fun `base tools and their stations are searchable in either language without a shared profile`() = chest(packed = true) {
+        player.gameMode = GameMode.SURVIVAL
+        snapshot = snapshot!!.copy(points = 999, remote = true, initialized = false)
+        open()
+        body() shouldNotContain "999"
+        for (query in listOf("жернов", "Grindstone")) {
+            click("search")
+            ids().intersect(setOf("available", "learned")) shouldBe emptySet()
+            click("search", query)
+            label("basic_0") shouldContain "Жёрнов"
+            click("basic_0")
+            screen.id shouldBe "help.pylon.basic"
+            body() shouldContain "Исследование не требуется"
+            ids().contains("learn") shouldBe false
+            click("recipe")
+            screen.id shouldBe "help.pylon.recipe.0"
+            click("back")
+            click("back")
+            click("clear")
+        }
+        click("guide")
+        body() shouldContain "расходуется"
+        click("recipe")
+        body() shouldContain "Медный слиток"
+        body() shouldContain "Стеклянная панель"
+        click("back")
+        click("basics")
+        click("more")
+        ids().contains("learn") shouldBe false
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `page pairs keep their positions and a lost pack switches to readable text on the next visit`() = chest(packed = true) {
+        val all = PylonSharedCatalog(pylonDescriptions()).entries.values.toList()
+        snapshot = PylonSnapshot(10, all)
+        open()
+        ids().takeLast(4) shouldBe listOf("search", "previous", "guide", "next")
+        val exit = requireNotNull(screen.exitButton)
+        ArcMenus.prepareDialog(screen, true, exit).buttons.map { it.width } shouldBe List(6) { listOf(250, 36) }.flatten()
+        click("previous")
+        label("result_0") shouldContain all[68].name
+        click("next")
+        label("result_0") shouldContain all.first().name
+        click("search")
+        click("available")
+        click("result_0")
+        (player as AtlasPlayer).pack = Status.DECLINED
+        click("back")
+        screen.inputs.single().initial shouldBe ""
+        label("available") shouldContain "✔"
+        val visible = body() + plain(screen.title) + screen.buttons.joinToString { plain(it.label) }
+        visible.codePoints().anyMatch { it in 0xE000..0xF8FF || it in 0xF0000..0xFFFFD } shouldBe false
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `a failed purchase and a changed offer have a fresh explicit action after retry`() = chest(packed = true) {
+        open()
+        click("result_0")
+        snapshot = snapshot!!.copy(researches = listOf(baking.copy(cost = 1)))
+        click("learn")
+        body() shouldContain "Цена или состав изменились"
+        ids() shouldBe listOf("refresh")
+        click("refresh")
+        label("learn") shouldContain "1 очко"
+        payments shouldBe emptyList()
+        outcome = PylonLearnResult.UNAVAILABLE
+        click("learn")
+        ids() shouldBe listOf("refresh")
+        click("refresh")
+        payments shouldBe listOf("pylon:baking" to 1L)
+        snapshot = null
+        unavailable = "Идёт синхронизация исследований."
+        click("item_0")
+        ids() shouldBe listOf("refresh")
+        body() shouldBe unavailable
+        screen.body.single().width shouldBe 274
+    }
+
+    @Test
+    fun `a proxy preference without a downloaded pack sends usable vanilla alternatives`() = chest(packed = true) { paper ->
+        (player as AtlasPlayer).pack = null
+        player.addAttachment(paper.createSimplePlugin("PackPreference"), "arc.apply-rp", true)
+        fun checkVanilla() {
+            val components = listOf(screen.title, requireNotNull(screen.exitButton).label) +
+                screen.body.map { it.text } + screen.buttons.map { it.label }
+            components.forEach { component ->
+                val translated = component as TranslatableComponent
+                translated.key() shouldBe "arc.ui.pylon.atlas"
+                translated.fallback() shouldBe "%s"
+                val plain = plain(translated.arguments().first().value() as Component)
+                plain.isNotBlank() shouldBe true
+                plain.codePoints().anyMatch { it in 0xE000..0xF8FF || it in 0xF0000..0xFFFFD } shouldBe false
+            }
+        }
+        open()
+        checkVanilla()
+        click("result_0")
+        checkVanilla()
+        click("item_1")
+        checkVanilla()
+        click("recipe")
+        checkVanilla()
+        val recipe = screen.body.single().text as TranslatableComponent
+        plain(recipe.arguments()[0].value() as Component) shouldContain "Вода · 250 мВ"
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `catalogue and item anchors survive switching the pack on later pages`() = chest(packed = true) {
+        val items = (1..18).map { PylonItem("pylon:part_$it", "Деталь $it", "Part $it") }
+        snapshot = PylonSnapshot(2, (1..18).map { baking.copy(id = "pylon:test_$it", name = "Группа $it", items = items) })
+        open()
+        click("next")
+        click("result_0")
+        click("next")
+        click("item_0")
+        (player as AtlasPlayer).pack = Status.DECLINED
+        click("back")
+        label("item_4") shouldBe "Деталь 5 ›"
+        click("back")
+        label("result_4") shouldContain "Группа 5"
+        screen.buttons.all { it.width <= 146 } shouldBe true
+        click("next")
+        click("result_0")
+        player.pack = Status.SUCCESSFULLY_LOADED
+        click("back")
+        label("result_0") shouldContain "Группа 9"
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `the chest search opens a base tool or a fluid and restores the result after reading`() = chest(packed = true) { paper ->
+        for ((query, expected) in listOf("Loupe" to "Лупа", "Обскира" to "Обскира")) {
+            open()
+            click("search")
+            handoff("chest", query)
+            name(10) shouldBe expected
+            paper.press(10)
+            screen.id shouldBe "help.pylon.basic"
+            ids().contains("learn") shouldBe false
+            click("recipe")
+            click("back")
+            handoff("chest")
+            name(10) shouldBe expected
+            paper.press(45)
+            label("basic_0") shouldContain expected
+        }
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `fluid recipes show volume and the whole press list can be filtered by the input`() = chest(packed = true) {
+        open()
+        click("guide")
+        click("fluids")
+        screen.id shouldBe "help.pylon.fluids"
+        click("back")
+        click("back")
+        click("search")
+        click("search", "Plant Oil")
+        click("basic_0")
+        click("recipe")
+        click("variant")
+        screen.id shouldBe "help.pylon.sources.0"
+        click("search", "пшениц")
+        label("source_0") shouldContain "100 мВ"
+        label("source_1") shouldContain "30 мВ"
+        click("source_1")
+        body() shouldContain "Семена пшеницы"
+        body() shouldContain "Выход · 30 мВ"
+        click("back")
+        screen.id shouldBe "help.pylon.basic"
+        payments shouldBe emptyList()
+    }
+
+    private class AtlasPlayer(server: ServerMock) : PlayerMock(server, "AtlasReader") {
+        var pack: Status? = Status.SUCCESSFULLY_LOADED
+        override fun getResourcePackStatus() = pack
+    }
+
+    private fun chest(packed: Boolean = false, test: Fixture.(MockBukkitTestRuntime) -> Unit) {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("PylonChest")
             val root = Files.createTempDirectory("pylon-chest")
             ArcMenus.initialize(plugin, root, ArcMenuConfiguration.prepare(root))
             try {
-                val fixture = Fixture(plugin, paper.addPlayer("Researcher"))
+                val player = if (packed) AtlasPlayer(paper.server).also { paper.server.addPlayer(it) }
+                    else paper.addPlayer("Researcher")
+                val fixture = Fixture(plugin, player)
                 fixture.navigation.use { fixture.test(paper) }
             } finally {
                 ArcMenus.close()
@@ -542,7 +805,8 @@ class HelpCenterPylonControllerTest {
         private var input = ""
         val context = mockk<PaperDialogClickContext> { every { text(any()) } answers { input } }
         val controller = HelpCenterPylonController(
-            mockk<HelpCenterSettings> { every { decorationFont } returns "" }, navigation, { _, value -> screen = value }, this,
+            mockk<HelpCenterSettings> { every { decorationFont } returns if (player is AtlasPlayer) "arc:dialog_ui" else "" },
+            navigation, { _, value -> screen = value }, this,
         )
 
         override fun unavailableReason(player: Player) = unavailable
@@ -567,7 +831,11 @@ class HelpCenterPylonControllerTest {
         fun ids() = screen.buttons.map { it.id.value }
         fun results() = screen.buttons.filter { it.id.value.startsWith("result_") }.map { plain(it.label) }
         fun body() = screen.body.joinToString("\n") { plain(it.text) }
-        fun plain(value: Component) = PlainTextComponentSerializer.plainText().serialize(value)
+        fun plain(value: Component): String {
+            val visible = if (value is TranslatableComponent && value.key() == "arc.ui.pylon.atlas")
+                value.arguments()[1].value() as Component else value
+            return PlainTextComponentSerializer.plainText().serialize(visible)
+        }
         fun button(id: String) = (screen.buttons + listOfNotNull(screen.exitButton)).single { it.id.value == id }
         fun label(id: String) = plain(button(id).label)
         fun slot(index: Int) = requireNotNull(player.openInventory.topInventory.getItem(index)) { "Empty slot $index" }

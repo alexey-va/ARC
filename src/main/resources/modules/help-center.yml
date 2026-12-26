@@ -681,7 +681,7 @@ text:
   highlights-fishing-body: "<#ffffff>Поймайте щуку на спавне."
   highlights-fishing-label: "<#86dcf1>Рыбалка ›"
   highlights-pylon-heading: "<#85dfc4>Исследования Pylon"
-  highlights-pylon-body: "<#ffffff>Изучайте вещи с лупой."
+  highlights-pylon-body: "<#ffffff>Лупа, очки и рецепты."
   highlights-pylon-label: "<#85dfc4>Исследования Pylon ›"
   highlights-enchants-heading: "<#c4abff>Зачарования"
   highlights-enchants-body: "<#ffffff>Подберите чары для брони."
@@ -1184,7 +1184,7 @@ intents:
     keywords: "входящие запросы принять отклонить награды приглашения"
   pylon:
     label: "Исследования Pylon"
-    description: "Как собрать лупу, получить очки и открыть предметы на Survival."
+    description: "Как собрать лупу, получить очки и найти рецепт."
     keywords: "пилон пейлон pylon rebar лупа loupe исследования технологии очки исследования исследовать предмет"
   highlights:
     label: "Особенности сервера"

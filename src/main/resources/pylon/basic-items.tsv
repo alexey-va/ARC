@@ -1,0 +1,40 @@
+pylon:charcoal_block	Block of Charcoal	Можно сжечь в печи целиком.
+pylon:coal_dust	Coal Dust	В обжиговой печи из неё получают углерод.
+pylon:copper_dust	Copper Dust	Входит в состав мерцающей пыли I.
+pylon:copper_sheet	Copper Sheet	Из него делают трубы и переносные баки.
+pylon:crude_alloy_furnace	Crude Alloy Furnace	Выплавляет бронзу из меди и олова.
+pylon:crushed_raw_copper	Crushed Raw Copper	В обжиговой печи даёт расплав меди и шлак.
+pylon:crushed_raw_gold	Crushed Raw Gold	В обжиговой печи даёт расплав железа и шлак.
+pylon:crushed_raw_iron	Crushed Raw Iron	Нужно для пульпы из губчатого железа.
+pylon:crushed_raw_tin	Crushed Raw Tin	В обжиговой печи даёт расплав олова и шлак.
+pylon:diamond_dust	Diamond Dust	Нужна для алтаря мерцания и улучшения талисманов.
+pylon:emerald_dust	Emerald Dust	Пока не нужна для других рецептов Pylon.
+pylon:fiber	Fiber	Нужно для бинтов и фильтрующих сеток.
+pylon:fine_sediment	Fine Sediment	В смесительном котле из него получают глину.
+pylon:flare_stack_structure	Flare Stack Structure	Над основанием факельной трубы ставят три секции.
+pylon:fluid_pipe_wood	Wooden Fluid Pipe	Стыкуется с трубами из того же материала.
+pylon:gold_dust	Gold Dust	Входит в состав мерцающей пыли II.
+pylon:gold_sheet	Gold Sheet	При плавке даёт столько же золота, сколько слиток.
+pylon:grindstone	Grindstone	Крутите рукоять, чтобы перемолоть руду или керн.
+pylon:grindstone_handle	Grindstone Handle	Ставится прямо на жёрнов для ручного помола.
+pylon:iron_dust	Iron Dust	Входит в огнеупорную смесь для кирпичей.
+pylon:iron_sheet	Iron Sheet	Нужен для лейки и смесительного котла.
+pylon:loupe	Loupe	Изучение даёт очки и расходует брошенный предмет.
+pylon:manual_core_drill	Manual Core Drill	Добывает поверхностные керны для жёрнова.
+pylon:manual_core_drill_lever	Manual Core Drill Lever	Запускает один цикл ручного бурения.
+pylon:mixing_pot	Mixing Pot	Для смешивания разведите огонь под котлом.
+pylon:piped_cauldron	Piped Cauldron	Принимает и отдаёт воду и лаву по трубам.
+pylon:portable_fluid_tank_wood	Wooden Portable Fluid Tank	Сохраняет содержимое при переносе.
+pylon:quartz_dust	Quartz Dust	Из неё делают отражающую жидкость для солнечных линз.
+pylon:raw_tin	Raw Tin	Плавится в слитки даже в обычной печи.
+pylon:raw_tin_block	Block of Raw Tin	Экономит место при хранении рудного олова.
+pylon:research_pack_1	Research Pack I	При открытии даёт очки исследований.
+pylon:rock_dust	Rock Dust	В смесительном котле из неё получают пульпу.
+pylon:shallow_core_chunk	Shallow Core Chunk	При помоле даёт уголь, рудную медь или олово.
+pylon:slag	Slag	В жёрнове из него получают гравий.
+pylon:stone_hammer	Stone Hammer	Бросьте заготовку на блок обычного камня.
+pylon:tin_block	Block of Tin	В трубогибе из него делают оловянные трубы.
+pylon:tin_dust	Tin Dust	Нужна для простого талисмана здоровья.
+pylon:tin_ingot	Tin Ingot	Из него выплавляют бронзу в печи для сплавов.
+pylon:tin_nugget	Tin Nugget	Нужен для снарядов гидравлической пушки.
+pylon:tin_sheet	Tin Sheet	Из него делают ротор и клапаны для машин.

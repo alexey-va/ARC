@@ -19,9 +19,9 @@ pylon:shimmer_magic_1	Магия мерцания I	Shimmer magic I	5	pylon:enri
 pylon:medicine_1	Медицина I	Medicine I	5	pylon:bandage	Бинт	Bandage	COBWEB	-
 pylon:medicine_1	Медицина I	Medicine I	5	pylon:splint	Шина	Splint	STICK	-
 pylon:pumps	Насосы	Pumps	5	pylon:water_pump	Водяной насос	Water Pump	BLUE_TERRACOTTA	-
-pylon:pumps	Насосы	Pumps	5	pylon:water_placer	Разливатель воды	Water Placer	DISPENSER	-
+pylon:pumps	Насосы	Pumps	5	pylon:water_placer	Раздатчик воды	Water Placer	DISPENSER	-
 pylon:pumps	Насосы	Pumps	5	pylon:water_drainer	Сборщик воды	Water Drainer	DISPENSER	-
-pylon:pumps	Насосы	Pumps	5	pylon:lava_placer	Разливатель лавы	Lava Placer	DISPENSER	-
+pylon:pumps	Насосы	Pumps	5	pylon:lava_placer	Раздатчик лавы	Lava Placer	DISPENSER	-
 pylon:pumps	Насосы	Pumps	5	pylon:lava_drainer	Сборщик лавы	Lava Drainer	DISPENSER	-
 pylon:irrigation	Орошение	Irrigation	5	pylon:watering_can	Лейка	Watering Can	BUCKET	-
 pylon:irrigation	Орошение	Irrigation	5	pylon:sprinkler	Разбрызгиватель	Sprinkler	FLOWER_POT	-
@@ -123,10 +123,10 @@ pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydrau
 pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_4	Солнечный очиститель гидрожидкости IV	Solar Hydraulic Purifier IV	WAXED_COPPER_BLOCK	-
 pylon:solar_hydraulic_purification	Очистка на солнце	Solar hydraulic purification	10	pylon:solar_hydraulic_purifier_5	Солнечный очиститель гидрожидкости V	Solar Hydraulic Purifier V	WAXED_COPPER_BLOCK	-
 pylon:fluid_machines_1	Потоки жидкостей I	Fluid Machines I	10	pylon:fluid_valve	Вентиль	Fluid Valve	STRUCTURE_VOID	minecraft:white_concrete
-pylon:fluid_machines_1	Потоки жидкостей I	Fluid Machines I	10	pylon:fluid_voider_1	Утилизатор жидкостей I	Fluid Voider I	STRUCTURE_VOID	minecraft:black_terracotta
+pylon:fluid_machines_1	Потоки жидкостей I	Fluid Machines I	10	pylon:fluid_voider_1	Уничтожитель жидкостей I	Fluid Voider I	STRUCTURE_VOID	minecraft:black_terracotta
 pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_filter	Фильтр жидкостей	Fluid Filter	STRUCTURE_VOID	minecraft:white_concrete
 pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_limiter	Ограничитель потока	Fluid Limiter	STRUCTURE_VOID	minecraft:white_concrete
-pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_voider_2	Утилизатор жидкостей II	Fluid Voider II	STRUCTURE_VOID	minecraft:black_terracotta
+pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:fluid_voider_2	Уничтожитель жидкостей II	Fluid Voider II	STRUCTURE_VOID	minecraft:black_terracotta
 pylon:fluid_machines_2	Потоки жидкостей II	Fluid Machines II	10	pylon:smokestack	Дымовая труба	Smokestack	BRICKS	-
 pylon:fluid_machines_3	Потоки жидкостей III	Fluid Machines III	10	pylon:fluid_meter	Расходомер	Fluid Meter	STRUCTURE_VOID	minecraft:light_blue_stained_glass
 pylon:fluid_machines_3	Потоки жидкостей III	Fluid Machines III	10	pylon:fluid_accumulator	Накопитель жидкости	Fluid Accumulator	STRUCTURE_VOID	minecraft:white_concrete
@@ -263,7 +263,7 @@ pylon:liselette_hydraulic_purification	Очистка по методу Лизе
 pylon:wither_reactivation	Пробуждение черепа визера	Wither reactivation	40	pylon:reactivated_wither_skull	Оживлённый череп визера	Reactivated Wither Skull	WITHER_SKELETON_SKULL	-
 pylon:wither_reactivation	Пробуждение черепа визера	Wither reactivation	40	pylon:hyper_activated_wither_skull	Усиленный череп визера	Hyper Activated Wither Skull	WITHER_SKELETON_SKULL	-
 pylon:diesel_production	Производство дизтоплива	Diesel production	40	pylon:fermenter	Ферментер	Fermenter	PINK_TERRACOTTA	-
-pylon:diesel_production	Производство дизтоплива	Diesel production	40	pylon:biorefinery	Завод биодизеля	Biorefinery	PURPLE_TERRACOTTA	-
+pylon:diesel_production	Производство дизтоплива	Diesel production	40	pylon:biorefinery	Завод по производству биодизеля	Biorefinery	PURPLE_TERRACOTTA	-
 pylon:french_revolution	Французская революция	The French Revolution	40	pylon:beheading_sword	Меч палача	Beheading Sword	DIAMOND_SWORD	-
 pylon:tea_brewing	Заваривание чая	Tea brewing	50	pylon:small_boiler	Малый паровой котёл	Small Boiler	BRICKS	-
 pylon:tea_brewing	Заваривание чая	Tea brewing	50	pylon:small_fluid_boiler	Малый котёл на жидком топливе	Small Fluid Boiler	BRICKS	-

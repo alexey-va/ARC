@@ -1,0 +1,278 @@
+"""Bind original atlas art and built-in client texture references. Never copy client assets."""
+
+import argparse
+import csv
+from io import BytesIO
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "src/main/resources/pylon"
+PACK = "plugins/ItemsAdder/contents/arc/resourcepack/arc"
+BASE = 0xF2000
+ICON = 0xF3000
+
+SHEETS = {
+    "icons": """pedestal bread tape drill hopper arrows elevator shimmer
+        medkit pump watering press bronze filter gears pick
+        pipe barrel sword tnt motor rotor spark potion
+        charm hammer crate book furnace rune tea oil""",
+    "supplies": """loupe flour dough jerky confetti pot grindstone pane
+        points chest blueprint funnel water steel piston tank""",
+    "extras": "screwdriver solder shaft blade nozzle valve gauge anvil",
+    "workshop": """skull refractory bricks mold alloy brace grille window
+        port_in port_out fluid_in fluid_out lens circuit cable splitter
+        extractor inserter monitor battery pliers breaker farmer quarry
+        nucleus chalk pipe_frame stack prism altar fountain granules""",
+    "fluids": """fluid_biodiesel fluid_bronze fluid_copper fluid_dirty_hydraulic_fluid fluid_ethanol
+        fluid_gold fluid_hydraulic_fluid fluid_iron fluid_liquid_xp fluid_mercury fluid_obscyra
+        fluid_plant_oil fluid_reflector_fluid fluid_slurry fluid_slurry_carbon fluid_slurry_coal
+        fluid_slurry_raw_copper fluid_slurry_raw_gold fluid_slurry_raw_iron fluid_slurry_raw_tin
+        fluid_slurry_redstone fluid_slurry_sponge_iron fluid_steel fluid_sulfur fluid_tin fluid_water""",
+}
+# Multi-level technologies share a silhouette. Item cards can be much more specific.
+TECH = {
+    "pedestal": "showing_off", "bread": "baking", "tape": "tape_measure", "drill": "drilling oil_drilling",
+    "hopper": "vacuum_hoppers", "arrows": "fletching", "elevator": "elevators",
+    "shimmer": "shimmer_magic shimmer_field_manipulation", "medkit": "medicine", "pump": "pumps",
+    "watering": "irrigation", "press": "pressing", "bronze": "smelting_1", "furnace": "smelting",
+    "filter": "manual_hydraulic_purification solar_hydraulic_purification straining thermal_hydraulic_purification liselette_hydraulic_purification",
+    "gears": "assembling components", "pick": "climbing_equipment deforestation", "pipe": "fluid_handling",
+    "barrel": "silos", "sword": "bronze_equipment hydraulic_combat french_revolution steel_tools",
+    "tnt": "combat_engineering", "motor": "diesel_booster hydraulic_machines diesel_machines",
+    "valve": "fluid_machines", "spark": "igneous_magic wither_reactivation", "potion": "experience_liquefaction potion_magic",
+    "charm": "talismans", "hammer": "improved_hammers", "crate": "cargo", "book": "scientific_revolution",
+    "blueprint": "portable_workstations", "rune": "runes", "tea": "tea_brewing advanced_tea_brewing",
+    "oil": "diesel_production", "iron_chestplate": "steel_armor",
+}
+ITEMS = {
+    "pedestal": "pedestal shimmer_pedestal potion_pedestal", "confetti": "confetti_popper",
+    "flour": "flour", "dough": "dough", "jerky": "monster_jerky", "tape": "tape_measure",
+    "drill": "improved_manual_core_drill manual_core_drill hydraulic_core_drill diesel_core_drill oil_sample_drill hydraulic_fracturing_drill copper_drill_bit bronze_drill_bit steel_drill_bit",
+    "pump": "water_pump hydraulic_pumpjack", "watering": "watering_can sprinkler", "press": "press diesel_press",
+    "bronze": "bronze_ingot", "steel": "steel_ingot tin_ingot wrought_iron", "pick": "climbing_pick",
+    "sword": "bronze_sword", "rotor": "rotor", "motor": "internal_combustion_engine hydraulic_motor diesel_booster",
+    "medkit": "medkit", "shimmer": "shimmer_dust_1 shimmer_dust_2 shimmer_dust_3", "gears": "kinetic_control_mechanism",
+    "piston": "hydraulic_hammer_head diesel_hammer_head hydraulic_press_piston",
+    "book": "research_pack_1 research_pack_2 research_pack_3", "rune": "soulbound_rune fireproof_rune",
+    "furnace": "bloomery kiln firebox fluid_firebox crude_alloy_furnace diesel_furnace smeltery_burner",
+    "tea": "small_boiler small_fluid_boiler large_boiler large_fluid_boiler",
+    "filter": "fluid_filter fluid_strainer filter_mesh cargo_filter",
+    "grindstone": "grindstone diesel_grindstone hydraulic_grindstone_turner",
+    "pot": "mixing_pot piped_cauldron diesel_mixing_attachment hydraulic_mixing_attachment",
+    "solder": "redstone_soldering_iron", "shaft": "axle steel_crankshaft weighted_shaft",
+    "blade": "sawblade hydraulic_table_saw diesel_table_saw", "nozzle": "nozzle", "anvil": "bronze_anvil",
+    "valve": "backflow_valve leaf_valve fluid_valve cargo_valve", "gauge": "analogue_display fluid_meter cargo_meter",
+    "pipe": "copper_pipe_assembly large_copper_pipe_assembly", "loupe": "loupe",
+    "potion": "cleansing_potion disinfectant", "spark": "ascendant_ember", "water": "water_placer water_drainer",
+    "iron_axe": "lumber_axe", "lava_bucket": "lava_placer lava_drainer",
+    "workbench": "assembly_table portable_crafting_table forming_table",
+    "water_bucket": "fluid_tank", "chest": "portable_ender_chest", "black_dye": "coal_dust carbon",
+    "copper_ingot": "copper_sheet", "iron_ingot": "iron_sheet steel_sheet tin_sheet", "gold_ingot": "gold_sheet",
+    "gold_nugget": "bronze_nugget", "iron_nugget": "tin_nugget steel_nugget", "glowstone_dust": "bronze_dust sulfur",
+    "skull": "reactivated_wither_skull hyper_activated_wither_skull shimmer_skull",
+    "refractory": "refractory_mix", "bricks": "refractory_bricks", "alloy": "casting_unit",
+    "mold": "brick_mold mold_nugget mold_ingot mold_block mold_sheet mold_pipe",
+    "brace": "iron_support_beam steel_support_beam", "grille": "bronze_grating bronze_foundation",
+    "window": "copper_framed_glass reinforced_glass reinforced_glass_casing",
+    "port_in": "item_input_hatch smeltery_input_hatch", "port_out": "item_output_hatch smeltery_output_hatch",
+    "fluid_in": "fluid_input_hatch", "fluid_out": "fluid_output_hatch", "lens": "solar_lens",
+    "circuit": "cargo_circuit", "cable": "cargo_duct", "splitter": "cargo_splitter cargo_merger",
+    "extractor": "cargo_extractor", "inserter": "cargo_inserter", "monitor": "cargo_monitor",
+    "battery": "fluid_accumulator cargo_accumulator cargo_fluid_accumulator",
+    "pliers": "tongs hydraulic_pipe_bender diesel_pipe_bender", "breaker": "hydraulic_breaker diesel_breaker",
+    "farmer": "hydraulic_farmer", "quarry": "diesel_quarry",
+    "nucleus": "shallow_core_chunk subsurface_core_chunk intermediate_core_chunk deep_core_chunk",
+    "chalk": "gypsum gypsum_block", "stack": "smokestack smokestack_cap smokestack_ring flare_stack",
+    "prism": "collimator collimator_pillar", "altar": "shimmer_altar potion_altar",
+    "fountain": "experience_fountain experience_fountain_spout", "granules": "gypsum_dust rock_dust steel_dust tin_dust",
+    "iron_block": "steel_block", "gold_block": "bronze_block", "yellow_concrete": "sulfur_block",
+    "soul_soil": "enriched_soul_soil", "obsidian": "obsidian_chip", "magma_cream": "igneous_composite",
+    "wheat": "fiber", "raw_iron": "raw_tin iron_bloom sponge_iron",
+}
+TAGS = {
+    "copper": "copper_ingot", "leaves": "oak_leaves", "coals": "coal", "fence_gates": "oak_planks", "logs": "oak_log", "planks": "oak_planks",
+    "stone_buttons": "stone", "wooden_fences": "oak_planks", "wooden_slabs": "oak_planks",
+    "wool": "white_wool", "wool_carpets": "white_wool", "dyes_settag": "blue_dye", "rocks": "cobblestone",
+}
+VANILLA = {
+    "large_fern": "large_fern_top", "lilac": "lilac_top", "melon": "melon_side", "peony": "peony_top",
+    "pumpkin": "pumpkin_side", "rose_bush": "rose_bush_top", "sunflower": "sunflower_front",
+    "tall_grass": "tall_grass_top", "seagrass": "kelp",
+    "glass_pane": "pane", "barrel": "barrel", "tnt": "tnt", "chest": "chest", "ender_chest": "chest",
+    "piston": "piston_top", "hopper": "hopper", "furnace": "furnace", "blast_furnace": "blast_furnace_front",
+    "dispenser": "dispenser_front", "daylight_detector": "daylight_detector_top", "hay_block": "hay_block_side",
+    "quartz_block": "quartz_block_side", "chiseled_quartz_block": "chiseled_quartz_block",
+    "lever": "lever", "stone_brick_wall": "stone_bricks", "smooth_stone_slab": "smooth_stone",
+    "stone_slab": "stone", "magma_block": "magma_cream", "target": "target_side", "crafting_table": "workbench",
+    "wither_skeleton_skull": "skull", "clock": "clock_00", "potion": "potion", "cactus": "cactus_side",
+    "redstone_torch": "redstone_torch", "chest_minecart": "chest", "heavy_core": "heavy_core",
+}
+
+
+def index(table):
+    return {name: ref for ref, group in table.items() for name in group.split()}
+
+
+def check_shared_resources(pack):
+    # The first argument is readable text for clients that lack this release of the pack.
+    if json.loads((pack / "lang/en_us.json").read_text()).get("arc.ui.pylon.atlas") != "%2$s":
+        raise SystemExit(f"Missing atlas artwork selector: {pack}")
+    providers = json.loads((pack / "font/fishing.json").read_text())["providers"]
+    for file, height, ascent, start, count in (
+        ("controls", 18, 13, 0xE160, 15), ("meter", 4, -3, 0xE180, 1), ("paper", 144, 11, 0xE190, 1),
+    ):
+        texture = f"arc:font/fishing/atlas_{file}.png"
+        match = [p for p in providers if p.get("file") == texture]
+        chars = [chr(start + i) for i in range(count)]
+        if (len(match) != 1 or match[0].get("type") != "bitmap" or
+                (match[0].get("height"), match[0].get("ascent")) != (height, ascent) or
+                match[0].get("chars", [])[:count] != chars or
+                not (pack / f"textures/font/fishing/atlas_{file}.png").is_file()):
+            raise SystemExit(f"Shared atlas controls changed: {pack} / {texture}")
+
+
+def build(ops, clients, check):
+    versions = json.loads((ops / "classic/plugins/ARC/scripts/resourcepack_clients.json").read_text())["clients"]
+    supported = set.intersection(*(set(client["textures"]) for client in versions))
+    rows = list(csv.reader((DATA / "research-catalog.tsv").open(), delimiter="\t"))
+    recipes = json.loads((DATA / "recipes.json").read_text())
+    technologies, items = index(TECH), index(ITEMS)
+    refs = {name: name for sheet in SHEETS.values() for name in sheet.split()}
+    for key, _, _, _, item, _, _, material, model in rows:
+        kind = key.split(":")[1]
+        tech = technologies.get(kind) or technologies[kind.rsplit("_", 1)[0]]
+        refs["tech/" + key] = tech
+        name = item.split(":")[1]
+        model = model.split(":")[1] if model != "-" else material.lower()
+        ref = items.get(name)
+        if not ref:
+            if name.endswith("_hammer"): ref = "hammer"
+            elif name.endswith("_screwdriver"): ref = "screwdriver"
+            elif name.startswith("portable_fluid_tank_"): ref = "tank"
+            elif name.startswith("fluid_pipe_"): ref = "pipe"
+            elif name.startswith("fluid_tank_casing_"): ref = "pipe_frame"
+            elif name.startswith("vacuum_hopper_"): ref = "hopper"
+            elif name.startswith("elevator_"): ref = "elevator"
+            elif name.startswith("explosive_target"): ref = "tnt"
+            elif name.endswith("_silo"): ref = "barrel"
+            elif name.startswith(("bronze_", "steel_")) and name.split("_")[1] in (
+                    "sword", "chestplate", "boots", "leggings", "helmet", "axe", "hoe", "pickaxe", "shovel"):
+                ref = ("golden_" if name.startswith("bronze_") else "iron_") + name.split("_")[1]
+            elif "minecraft:item/" + model in supported: ref = model
+            else: ref = tech
+        refs[item] = ref
+    for recipe in recipes:
+        for key in [recipe["result"], *(x["id"] for x in recipe["ingredients"])]:
+            if key in refs: continue
+            name = key.split(":")[-1]
+            if key.startswith("fluid:"):
+                ref = "fluid_" + name
+                assert ref in SHEETS["fluids"].split(), f"Missing fluid illustration: {name}"
+            elif key.startswith("#"): ref = TAGS[name]
+            elif key.startswith("minecraft:"): ref = VANILLA.get(name, name)
+            else:
+                ref = items.get(name) or {
+                    "charcoal_block": "coal_block", "raw_tin_block": "raw_iron_block", "tin_block": "iron_block",
+                    "grindstone_handle": "stick", "manual_core_drill_lever": "lever", "portable_fluid_tank_wood": "tank",
+                    "research_pack_1": "book", "shallow_core_chunk": "flint", "slag": "charcoal", "flare_stack_structure": "furnace",
+                    "fine_sediment": "sand", "fluid_pipe_wood": "pipe",
+                }.get(name, "gunpowder" if name.endswith("_dust") else "raw_iron")
+            refs[key] = ref
+
+    providers, art = [], {}
+    source = ops / "classic" / PACK
+    def add(texture, height, ascent, chars):
+        providers.append(dict(type="bitmap", file=texture + ".png", height=height, ascent=ascent, chars=chars))
+
+    frames = [
+        ("sign", 29, 19, 0, 1, 1), ("header", 36, 12, 1, 2, 2), ("meter", 6, -1, 3, 1, 1),
+        ("rows", 18, 13, 4, 1, 2),
+        ("tab", 18, 13, 6, 1, 1), ("card", 98, 12, 7, 1, 1), ("plate", 98, 12, 8, 1, 1),
+        ("slot", 18, 9, 9, 1, 1), ("letters", 7, -3, 64, 27, 27),
+    ]
+    paths = {file + ".png" for file, *_ in frames} | {name + ".png" for name in SHEETS}
+    directory = Path("textures/font/pylon")
+    for node in ("classic", "classic_survival"):
+        check_shared_resources(ops / node / PACK)
+        mirror = ops / node / PACK / directory
+        actual = {p.name for p in mirror.glob("*.png")}
+        if actual != paths:
+            raise SystemExit(f"Unexpected atlas files in {mirror}: {sorted(paths ^ actual)}")
+        for file in paths:
+            if (source / directory / file).read_bytes() != (mirror / file).read_bytes():
+                raise SystemExit(f"Atlas graphics differ: {mirror / file}")
+    sizes = dict(sign=(254, 29), header=(288, 36), meter=(86, 6), rows=(248, 36), tab=(34, 18),
+                 card=(248, 98), plate=(248, 98), slot=(18, 18), letters=(135, 7))
+    for file, height, ascent, offset, columns, count in frames:
+        with Image.open(source / directory / (file + ".png")) as png:
+            if png.size != sizes[file] or not png.convert("RGBA").getchannel("A").getbbox():
+                raise SystemExit(f"Empty or invalid atlas frame {file} {png.size}")
+        add("arc:font/pylon/" + file, height, ascent,
+            ["".join(chr(BASE + offset + i + j) for j in range(columns)) for i in range(0, count, columns)])
+
+    # Catalogues and list controls use 16px. Only publish the other sizes for textures drawn
+    # in those positions. Minecraft creates a bitmap provider for every file/size combination.
+    research = {row[4] for row in rows}
+    ingredients = {part["id"] for recipe in recipes for part in recipe["ingredients"]}
+    outputs = {recipe["result"] for recipe in recipes}
+    styles = {
+        0: {refs[key] for key in (research | outputs | ingredients)} | set(technologies.values()),
+        512: {refs[key] for key in (research | outputs)},
+        1024: {refs[part["id"]] for recipe in recipes if recipe["shape"] for part in recipe["ingredients"]},
+        1536: {refs[key] for key in ingredients},
+    }
+
+    def register(texture, names, image, columns):
+        first = len(art)
+        assert image.size == (columns * 16, len(names) // columns * 16), (texture, image.size)
+        for i, name in enumerate(names):
+            x, y = i % columns * 16, i // columns * 16
+            bbox = image.crop((x, y, x + 16, y + 16)).getchannel("A").getbbox()
+            assert bbox and name not in art, name
+            art[name] = (first + i, bbox[2])
+        for offset, height, ascent in [(0, 16, 12), (512, 48, 0), (1024, 16, 8), (1536, 8, 8)]:
+            if columns == 1 and names[0] not in styles[offset]: continue
+            add(texture, height, ascent, [
+                "".join(chr(ICON + offset + first + i + j) for j in range(columns))
+                for i in range(0, len(names), columns)])
+
+    for file, names in SHEETS.items():
+        register("arc:font/pylon/" + file, names.split(),
+                 Image.open(source / f"textures/font/pylon/{file}.png").convert("RGBA"),
+                 13 if file == "fluids" else 8)
+    for name in sorted(set(refs.values()) - art.keys()):
+        filename = "crafting_table_top" if name == "workbench" else name
+        texture = next((f"minecraft:{group}/{filename}" for group in ("item", "block")
+                        if f"minecraft:{group}/{filename}" in supported), None)
+        assert texture, name
+        path = texture.replace("minecraft:", "assets/minecraft/textures/") + ".png"
+        native = [Image.open(BytesIO(client.read(path))).convert("RGBA") for client in clients]
+        assert all(image.size == (16, 16) and image.getchannel("A").getbbox()[2] ==
+                   native[0].getchannel("A").getbbox()[2] for image in native), (name, [i.size for i in native])
+        register(texture, [name], native[0], 1)
+    chars = "".join(row for entry in providers for row in entry["chars"])
+    assert len(chars) == len(set(chars)), "Overlapping atlas glyph IDs"
+    assert len(art) <= 512
+    font = '{\n  "providers": [\n' + ",\n".join(
+        "    " + json.dumps(provider, ensure_ascii=False) for provider in providers) + "\n  ]\n}\n"
+    symbols = "".join(f"{key}\t{art[ref][0]}\t{art[ref][1]}\n" for key, ref in sorted(refs.items()))
+    for path, content in [(DATA / "illustrations.tsv", symbols),
+                          *((ops / node / PACK / "font/pylon.json", font) for node in ("classic", "classic_survival"))]:
+        if check:
+            if path.read_text() != content: raise SystemExit(f"Stale atlas index: {path}")
+        else:
+            path.write_text(content)
+    print(f"{len(art)} pictures, {len(refs)} keys, {len(providers)} providers")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ops", type=Path, default=ROOT.parent / "ruscrafting-ops")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("clients", type=Path, nargs="+")
+    args = parser.parse_args()
+    build(args.ops, [ZipFile(p) for p in args.clients], args.check)

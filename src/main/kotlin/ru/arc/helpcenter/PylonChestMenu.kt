@@ -21,7 +21,7 @@ import ru.arc.paper.menu.PaperMenuEntry
 import ru.arc.paper.menu.PaperMenuItemFactory
 import ru.arc.paper.menu.PaperMenuItemRenderContext
 
-/** An item offset survives the switch between eight dialog results and a larger chest page. */
+/** An item offset survives the switch between a dialog and a larger chest page. */
 internal data class PylonBrowse(val filter: PylonFilter, val query: String, val offset: Int)
 
 /** One invocation of the catalogue. It owns no inventory, payment or research state. */
@@ -33,6 +33,7 @@ internal class PylonChestMenu(
     private val guide: (() -> Unit) -> Unit,
     private val search: (PylonBrowse, (PylonBrowse) -> Unit) -> Unit,
     private val inspect: (PylonResearch, PylonItem, () -> Unit) -> Unit,
+    private val inspectBasic: (PylonItem, () -> Unit) -> Unit,
     private val study: (PylonResearch, Boolean) -> Unit,
 ) {
     fun catalog(requested: PylonBrowse) {
@@ -46,8 +47,10 @@ internal class PylonChestMenu(
         }
         val filter = if (snapshot.needsProfile) PylonFilter.ALL else requested.filter
         val hits = searchPylon(snapshot, filter, requested.query)
-        val state = requested.copy(filter = filter, offset = requested.offset.coerceIn(0, hits.lastIndex.coerceAtLeast(0)))
-        val page = Page(PYLON_CATALOG, hits.size, state.offset)
+        val basics = PylonRecipeBook.bundled.matchingArticles(filter, requested.query)
+        val count = hits.size + basics.size
+        val state = requested.copy(filter = filter, offset = requested.offset.coerceIn(0, (count - 1).coerceAtLeast(0)))
+        val page = Page(PYLON_CATALOG, count, state.offset)
         val following = when (state.filter) {
             PylonFilter.ALL -> PylonFilter.AVAILABLE
             PylonFilter.AVAILABLE -> PylonFilter.LEARNED
@@ -63,17 +66,26 @@ internal class PylonChestMenu(
             ) { catalog(state.copy(filter = following, offset = 0)) },
             "back" to page.action(page.button("back")) { openDialog { dialog(state) } },
         )
-        val entries = hits.drop(page.start).take(page.size).mapIndexed { index, hit ->
-            page.action(card(hit, snapshot)) {
-                research(state.copy(offset = page.start + index), hit.research.id, hit.item?.id)
+        val entries = (page.start until minOf(page.start + page.size, count)).map { index ->
+            val selected = state.copy(offset = index)
+            val hit = hits.getOrNull(index)
+            if (hit != null) page.action(card(hit, snapshot)) {
+                research(selected, hit.research.id, hit.item?.id)
+            } else {
+                val item = basics[index - hits.size]
+                val lore = listOf(text(item.originalName, MUTED), text(if (item.isFluid) "Жидкость" else "Без исследования", GREEN),
+                    Component.empty(), hint("Описание и рецепт"))
+                page.action(preview(item, item.name, lore, false)) {
+                    openDialog { inspectBasic(item) { catalog(selected) } }
+                }
             }
         }
-        page.open(snapshot, "Pylon · Исследования", "Найдено · ${hits.size}", controls,
+        page.open(snapshot, "Pylon · Исследования", "Найдено · $count", controls,
             entries.ifEmpty { listOf(emptyResult(state)) },
             resume = { catalog(state) }, turn = { catalog(state.copy(offset = it)) })
     }
 
-    private fun research(state: PylonBrowse, id: String, match: String?, offset: Int? = null) {
+    fun research(state: PylonBrowse, id: String, match: String?, offset: Int? = null) {
         if (navigation.closed || !player.isOnline) return
         val snapshot = source.snapshot(player)
         if (snapshot == null) {
@@ -229,9 +241,10 @@ internal class PylonChestMenu(
 
     /** Only carry the visual model. Never put a functional Rebar stack, its PDC or its inventory in a GUI. */
     private fun preview(item: PylonItem?, name: String, lore: List<Component>, glint: Boolean): ItemStack {
-        val icon = item?.let { source.preview(player, it.id) }?.takeUnless { it.type.isAir }
+        val icon = item?.takeUnless { it.isFluid }?.let { source.preview(player, it.id) }?.takeUnless { it.type.isAir }
         val original = icon?.itemMeta
-        return ItemStack.of(icon?.type ?: Material.BOOK).apply {
+        val material = icon?.type ?: if (item?.isFluid == true) Material.GLASS_BOTTLE else Material.BOOK
+        return ItemStack.of(material).apply {
             editMeta { meta ->
                 if (original?.hasItemModel() == true) meta.itemModel = original.itemModel
                 if (original != null) meta.setCustomModelDataComponent(original.customModelDataComponent)

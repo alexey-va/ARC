@@ -4,8 +4,7 @@ internal enum class PylonFilter { ALL, AVAILABLE, LEARNED }
 internal data class PylonHit(val research: PylonResearch, val item: PylonItem? = null)
 
 internal fun searchPylon(snapshot: PylonSnapshot, filter: PylonFilter, query: String): List<PylonHit> = buildList {
-    val needle = normalize(query)
-    fun matches(name: String, original: String) = needle in normalize(name) || needle in normalize(original)
+    val needle = normalizePylon(query)
     for (research in snapshot.researches) {
         if (filter == PylonFilter.AVAILABLE && !research.canLearn(snapshot.points)) continue
         if (filter == PylonFilter.LEARNED && !research.learned) continue
@@ -13,16 +12,17 @@ internal fun searchPylon(snapshot: PylonSnapshot, filter: PylonFilter, query: St
             add(PylonHit(research))
             continue
         }
-        val items = research.items.filter { matches(it.name, it.originalName) }
+        val items = research.items.filter { it.matchesPylon(needle) }
         // A same-named item already shows the price and links to the whole research.
-        if (matches(research.name, research.originalName) && items.none { it.name == research.name }) {
+        if ((needle in normalizePylon(research.name) || needle in normalizePylon(research.originalName)) && items.none { it.name == research.name }) {
             add(PylonHit(research))
         }
         items.forEach { add(PylonHit(research, it)) }
     }
 }
 
-private fun normalize(value: String) = value.lowercase().replace('ё', 'е')
+internal fun normalizePylon(value: String) = value.lowercase().replace('ё', 'е')
+internal fun PylonItem.matchesPylon(needle: String) = needle in normalizePylon(name) || needle in normalizePylon(originalName)
 internal fun PylonResearch.canLearn(points: Long) = !learned && cost != null && cost in 0..points && items.isNotEmpty()
 
 internal fun pylonItemUnit(count: Int) = when {

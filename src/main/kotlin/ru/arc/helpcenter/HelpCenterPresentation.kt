@@ -13,8 +13,10 @@ import ru.arc.text.TextAlignment
 import ru.arc.text.TextLayoutResult
 
 /** Native HelpCenter text compositions; utility buttons are styled at the shared ARC dialog boundary. */
-internal class HelpCenterPresentation(settings: HelpCenterSettings) {
-    private val font: Key? = settings.decorationFont.takeIf(String::isNotEmpty)?.let { Key.key(it) }
+internal class HelpCenterPresentation(fontKey: String) {
+    constructor(settings: HelpCenterSettings) : this(settings.decorationFont)
+
+    private val font: Key? = fontKey.takeIf(String::isNotEmpty)?.let { Key.key(it) }
     private val decoration = font?.let {
         DialogDecoration(it, 0xF9F00, 0xF9F10)
     }

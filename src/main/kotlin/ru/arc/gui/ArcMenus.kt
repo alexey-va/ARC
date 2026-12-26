@@ -145,6 +145,9 @@ object ArcMenus {
         prepareDialog(screen, escapeGoesBack, closeButton, preferBackFooter = false)
 
     internal fun prepareDialog(screen: PaperDialogScreen, escapeGoesBack: Boolean, closeButton: ru.arc.paper.menu.PaperDialogButton, preferBackFooter: Boolean): PaperDialogScreen {
+        // The atlas owns its paired paging controls and footer width. Reordering the last
+        // two buttons here separates the hit targets from their rows, like splitting a table.
+        if (screen.id == "help.pylon" || screen.id.startsWith("help.pylon.")) return screen
         val back = MenuEscapeBehavior.footerGoesBack(screen, preferBackFooter || escapeGoesBack)
         return dialogPresentation.screen(
             MenuEscapeBehavior.apply(screen, back, closeButton),
