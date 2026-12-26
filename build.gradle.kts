@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.684"
+version = "1.4.685"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -127,7 +127,10 @@ kotlin.target.compilations.getByName("integrationTest")
 repositories {
     exclusiveContent {
         forRepository { mavenCentral { name = "RebarCentral" } }
-        filter { includeModule("io.github.pylonmc", "rebar") }
+        filter {
+            includeModule("io.github.pylonmc", "rebar")
+            includeModule("io.github.pylonmc", "pylon")
+        }
     }
     mavenCentral {
         name = "CitizensLibby"
@@ -257,6 +260,7 @@ dependencies {
     compileOnly(crateApiDependency)
     compileOnly("ru.ruscrafting.arc:arc-ranks-api:0.1.4")
     compileOnly(libs.io.papermc.paper.paper.api)
+    compileOnly("io.github.pylonmc:pylon:0.45.2-26.3") { isTransitive = false }
     compileOnly("io.github.pylonmc:rebar:0.47.1-26.3") { isTransitive = false }
     compileOnly("com.bergerkiller.bukkit:MyWorlds:2.0.1-370")
     compileOnly("com.bergerkiller.bukkit:BKCommonLib:2.0.6-2110")

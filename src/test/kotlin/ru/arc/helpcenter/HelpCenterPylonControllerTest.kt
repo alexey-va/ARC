@@ -530,7 +530,7 @@ class HelpCenterPylonControllerTest {
             open()
             screen.inputs shouldBe emptyList()
             screen.body.single().width shouldBe 300
-            screen.buttons.take(4).map { it.width } shouldBe listOf(250, 36, 250, 36)
+            screen.buttons.take(4).map { it.width } shouldBe List(4) { 143 }
             val exit = requireNotNull(screen.exitButton)
             exit.width shouldBe 92
             ArcMenus.prepareDialog(screen, true, exit) shouldBe screen
@@ -602,12 +602,20 @@ class HelpCenterPylonControllerTest {
         }
         click("guide")
         body() shouldContain "расходуется"
+        listOf("Камень", "Песок", "Палка на земле", "5 блоков", "3 сек.", "Не уводите прицел").forEach {
+            body() shouldContain it
+        }
         click("recipe")
         body() shouldContain "Медный слиток"
         body() shouldContain "Стеклянная панель"
         click("back")
         click("basics")
-        click("more")
+        ids().takeLast(2) shouldBe listOf("previous", "next")
+        label("previous") shouldContain "Страница 8"
+        click("previous")
+        label("next") shouldContain "Страница 1"
+        click("next")
+        click("next")
         ids().contains("learn") shouldBe false
         payments shouldBe emptyList()
     }
@@ -617,11 +625,15 @@ class HelpCenterPylonControllerTest {
         val all = PylonSharedCatalog(pylonDescriptions()).entries.values.toList()
         snapshot = PylonSnapshot(10, all)
         open()
-        ids().takeLast(4) shouldBe listOf("search", "previous", "guide", "next")
+        ids().takeLast(4) shouldBe listOf("search", "guide", "previous", "next")
         val exit = requireNotNull(screen.exitButton)
-        ArcMenus.prepareDialog(screen, true, exit).buttons.map { it.width } shouldBe List(6) { listOf(250, 36) }.flatten()
+        ArcMenus.prepareDialog(screen, true, exit).buttons.map { it.width } shouldBe List(12) { 143 }
+        label("previous") shouldContain "Страница 18"
+        label("next") shouldContain "Страница 2"
         click("previous")
-        label("result_0") shouldContain all[68].name
+        label("result_0") shouldContain PylonArt.listName("tech/${all[68].id}", all[68].name)
+        label("previous") shouldContain "Страница 17"
+        label("next") shouldContain "Страница 1"
         click("next")
         label("result_0") shouldContain all.first().name
         click("search")
@@ -722,6 +734,10 @@ class HelpCenterPylonControllerTest {
             paper.press(10)
             screen.id shouldBe "help.pylon.basic"
             ids().contains("learn") shouldBe false
+            if (query == "Loupe") {
+                body() shouldContain "Палка на земле"
+                body() shouldContain "3 сек."
+            }
             click("recipe")
             click("back")
             handoff("chest")
@@ -746,6 +762,14 @@ class HelpCenterPylonControllerTest {
         click("recipe")
         click("variant")
         screen.id shouldBe "help.pylon.sources.0"
+        label("previous") shouldContain "Страница 17"
+        val first = label("source_0")
+        click("previous")
+        label("next") shouldContain "Страница 1"
+        click("next")
+        label("source_0") shouldBe first
+        click("search", "Листва джунглей")
+        label("source_0") shouldContain "Листья тропического дерева"
         click("search", "пшениц")
         label("source_0") shouldContain "100 мВ"
         label("source_1") shouldContain "30 мВ"

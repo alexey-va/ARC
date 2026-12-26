@@ -13,13 +13,11 @@ import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.ui.ControlIcons
 
-/**
- * Logical GUI pixels. The two-column atlas has the same 250 + 2 + 36 geometry as /fish.
- * Only the shared controls come from arc:fishing. The workshop and its tools use arc:pylon.
- */
+/** Every column in a native action grid takes its widest button. Keep the whole grid at 143 + 2 + 143. */
 internal object PylonArt {
     const val ROW = 250
-    const val TAB = 36
+    const val HALF = 143
+    const val NAME_WIDTH = 94
     const val EXIT = 92
     const val GREEN = 0xE164
     const val BOOK = 0xE165
@@ -38,6 +36,14 @@ internal object PylonArt {
     private const val LARGE = 0x200
     private const val GRID = 0x400
     private const val TINY = 0x600
+    private const val HALF_LEARNED = 0xE1D0
+    private const val HALF_ROW = 0xE1D1
+    private const val HALF_FACTS = 0xE1D2
+    private const val PREVIOUS = 0xE1D3
+    private const val NEXT = 0xE1D4
+    private const val HALF_GREEN = 0xE1D5
+    private const val HALF_BLUE = 0xE1D6
+    private const val HALF_WOOD = 0xE1D7
     private val theme = DialogDecoration.library()
     private val font: Key = Key.key("arc:pylon")
     private val controls: Key = Key.key("arc:fishing")
@@ -59,6 +65,9 @@ internal object PylonArt {
                 id to Sprite(index.toInt(), ink.toInt())
             }
         }
+
+    fun listName(ref: String, name: String): String =
+        fit(PylonNames.short(ref, name) ?: name, NAME_WIDTH)
 
     fun text(value: String, color: Int = PROSE): Component =
         Component.text(value, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
@@ -134,17 +143,6 @@ internal object PylonArt {
         val study = research != null
         val price = research?.cost?.takeIf { it >= 0 }
         val done = known && research?.learned == true
-        val column = when {
-            study || !hasResearch -> ""
-            section == "ПОИСК" -> "ЦЕНА ТЕХНОЛОГИИ"
-            else -> "ЦЕНА"
-        }
-        val tab = when {
-            study || hasBasics && !hasResearch -> "КРАФТ"
-            hasBasics -> "ДАЛЕЕ"
-            hasResearch -> "ВЕЩИ"
-            else -> ""
-        }
         val fallback = when {
             !known -> "Для изучения зайдите на Survival."
             !study -> "Изучено $learned из $total · У вас ${pylonPoints(snapshot.points)}"
@@ -192,9 +190,16 @@ internal object PylonArt {
                         if (slot >= 0) at(x + index * 6, glyph(BASE + 64 + slot), 6)
                     }
                 }
-                lettering(34, section)
-                lettering(234 - column.length * 6, column)
-                lettering(268 - tab.length * 3, tab)
+                lettering(36, section)
+                when {
+                    study || hasBasics && !hasResearch -> lettering(198, "КРАФТ")
+                    section == "ПОИСК" && hasResearch ->
+                        lettering(171, if (hasBasics) "ЦЕНА ИЛИ КРАФТ" else "ЦЕНА ТЕХНОЛОГИИ")
+                    hasResearch -> {
+                        lettering(156, "ЦЕНА")
+                        lettering(206, "ВЕЩИ")
+                    }
+                }
             }
         }
     }
@@ -225,16 +230,35 @@ internal object PylonArt {
         return fit(short, limit)
     }
 
-    fun tab(ref: String, number: Int? = null) = frame(TAB) {
-        at(-1, glyph(BASE + 6), 35)
-        icon(if (number == null) 8 else 1, ref)
-        if (number != null) center(24, number.toString(), CREAM)
+    fun entry(ref: String, name: String, learned: Boolean) = frame(HALF) {
+        at(-1, glyph(if (learned) HALF_LEARNED else HALF_ROW, controls), HALF - 1)
+        icon(8, ref)
+        write(34, listName(ref, name), if (learned) MINT else 0xFFFFFF)
+        write(131, "›", MINT)
     }
 
-    fun turn(previous: Boolean, page: Int) = frame(TAB) {
-        at(-1, glyph(if (previous) 0xE162 else 0xE163, controls), 35)
-        val label = page.toString()
-        write(if (previous) 31 - width(label) else 2, label, CREAM)
+    fun facts(status: String, count: Int, learned: Boolean) = frame(HALF) {
+        at(-1, glyph(HALF_FACTS, controls), HALF - 1)
+        center(23, fit(status, 43), if (learned) MINT else AMBER)
+        center(76, count.toString(), CREAM)
+        at(106, glyph(BASE + 6), 35)
+        icon(115, "chest")
+    }
+
+    fun halfControl(label: String, background: Int, ref: String?) = frame(HALF) {
+        val skin = when (background) {
+            GREEN -> HALF_GREEN
+            WOOD, GOLD -> HALF_WOOD
+            else -> HALF_BLUE
+        }
+        at(-1, glyph(skin, controls), HALF - 1)
+        if (ref != null) icon(6, ref)
+        center(70, fit(label, 82), 0xFFFFFF)
+    }
+
+    fun turn(previous: Boolean, page: Int) = frame(HALF) {
+        at(-1, glyph(if (previous) PREVIOUS else NEXT, controls), HALF - 1)
+        center(if (previous) 76 else 63, "Страница $page", CREAM)
     }
 
     fun control(label: String, background: Int, ref: String? = null) = frame(ROW) {
@@ -353,23 +377,33 @@ internal object PylonArt {
     })
 
     fun guide(caption: String): PaperDialogBody = panel(10, text(
-        "Наведите лупу на обычный блок или брошенный предмет и удерживайте ПКМ 3 секунды.\n" +
-            "Исследуйте разные виды. Блок или предмет расходуется.\n$caption"
+        "Наведите лупу на камень, песок или палку на земле в пределах 5 блоков.\n" +
+            "Удерживайте ПКМ 3 секунды на одной цели. Затем смените материал.\n" +
+            "Блок или предмет расходуется.\n$caption"
     )) { line ->
         when (line) {
             0 -> {
                 at(0, glyph(BASE + 7), 249)
                 icon(18, "loupe", LARGE)
-                write(90, "Лупа", CREAM)
+                write(90, "Лупа · до 5 блоков", CREAM)
             }
-            2 -> write(90, "Наведите на обычный блок")
-            3 -> write(90, "или брошенный предмет.")
-            4 -> {
-                write(90, "Удерживайте")
-                at(161, ControlIcons.render("ПКМ"), 25)
-                write(190, "3 сек.", MINT)
+            1 -> write(90, "Например, изучите")
+            2 -> {
+                icon(90, "minecraft:stone", TINY)
+                write(103, "Камень")
+                icon(158, "minecraft:sand", TINY)
+                write(171, "Песок")
             }
-            6 -> write(90, "Ищите разные виды.", CYAN)
+            3 -> {
+                icon(90, "minecraft:stick", TINY)
+                write(103, "Палка на земле")
+            }
+            5 -> {
+                write(90, "Держите")
+                at(136, ControlIcons.render("ПКМ"), 25)
+                write(166, "3 сек.", MINT)
+            }
+            6 -> write(90, "Не уводите прицел.", CYAN)
             8 -> center(124, "Блок или предмет расходуется", CORAL)
             9 -> center(124, fit(caption, 226), CREAM)
         }

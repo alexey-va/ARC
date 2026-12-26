@@ -24,6 +24,33 @@ class PylonSharedCatalogTest {
     }
 
     @Test
+    fun `compact labels fit each half row and lead back to the original article`() {
+        val snapshot = catalog.snapshot(null)
+        val book = PylonRecipeBook.bundled
+        val techs = snapshot.researches
+        val items = techs.flatMap { it.items } + book.basicItems("")
+        val fluids = book.fluidItems("")
+        val technologies = techs.map { "tech/${it.id}" to it.name }
+        listOf(technologies, items.map { it.id to it.name }, fluids.map { it.id to it.name }).forEach { group ->
+            val captions = group.map { (id, name) ->
+                val label = PylonArt.listName(id, name)
+                check(!label.contains('…') && PylonArt.width(label) <= PylonArt.NAME_WIDTH) { "$id → $label" }
+                label
+            }
+            captions.distinct().size shouldBe group.size
+        }
+        val tape = techs.single { it.id == "pylon:tape_measure" }
+        val label = PylonArt.listName("tech/${tape.id}", tape.name)
+        label shouldBe "Измерение длины"
+        searchPylon(snapshot, PylonFilter.ALL, label).any { it.research.id == tape.id } shouldBe true
+        PylonNames.short("tech/${tape.id}", "Совсем другая технология") shouldBe null
+        for (item in items + fluids) {
+            val text = PylonArt.listName(item.id, item.name)
+            item.matchesPylon(normalizePylon(text)) shouldBe true
+        }
+    }
+
+    @Test
     fun `transfer restores each recipe once and an old delivery cannot refill the balance`() {
         var profile = original
         profile.purchase(baking, 2) { profile = it } shouldBe PylonLearnResult.LEARNED

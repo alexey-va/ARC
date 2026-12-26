@@ -19,7 +19,7 @@ pylon:grindstone	Grindstone	Крутите рукоять, чтобы перем
 pylon:grindstone_handle	Grindstone Handle	Ставится прямо на жёрнов для ручного помола.
 pylon:iron_dust	Iron Dust	Входит в огнеупорную смесь для кирпичей.
 pylon:iron_sheet	Iron Sheet	Нужен для лейки и смесительного котла.
-pylon:loupe	Loupe	Изучение даёт очки и расходует брошенный предмет.
+pylon:loupe	Loupe	Держите ПКМ 3 секунды на одной цели в пределах 5 блоков. Попробуйте камень, песок или палку на земле. Блок или предмет расходуется.
 pylon:manual_core_drill	Manual Core Drill	Добывает поверхностные керны для жёрнова.
 pylon:manual_core_drill_lever	Manual Core Drill Lever	Запускает один цикл ручного бурения.
 pylon:mixing_pot	Mixing Pot	Для смешивания разведите огонь под котлом.

@@ -34,11 +34,29 @@ internal class PylonPage(val illustrated: Boolean) {
         icon: String? = null,
         tip: Component = Component.empty(),
         close: Boolean = false,
+        half: Boolean = false,
         click: (PaperDialogClickContext) -> Unit,
     ) = PaperDialogButton(PaperDialogActionId.of(id),
-        if (illustrated) pylonPicture(text(PylonArt.fit(label, 240)), PylonArt.control(label, background, icon))
-        else text(label, 0xFFFFFF),
-        tip, PylonArt.ROW, closeDialogBeforeAction = close, onClick = click)
+        when {
+            !illustrated -> text(label, 0xFFFFFF)
+            half -> pylonPicture(text(PylonArt.fit(label, 134)), PylonArt.halfControl(label, background, icon))
+            else -> pylonPicture(text(PylonArt.fit(label, 240)), PylonArt.control(label, background, icon))
+        },
+        tip, if (half) PylonArt.HALF else PylonArt.ROW, closeDialogBeforeAction = close, onClick = click)
+
+    fun entry(id: String, ref: String, name: String, tip: Component, learned: Boolean = false,
+              click: () -> Unit): PaperDialogButton {
+        val fallback = text(PylonArt.listName(ref, name) + " ›")
+        return PaperDialogButton(PaperDialogActionId.of(id),
+            pylonPicture(fallback, PylonArt.entry(ref, name, learned)), tip, PylonArt.HALF) { click() }
+    }
+
+    fun facts(id: String, status: String, count: Int, learned: Boolean, click: () -> Unit): PaperDialogButton {
+        val tip = text("Открыть в сундуке · $count ${pylonItemUnit(count)}")
+        return PaperDialogButton(PaperDialogActionId.of(id),
+            pylonPicture(text("$status · $count ${pylonItemUnit(count)}"), PylonArt.facts(status, count, learned)),
+            tip, PylonArt.HALF, closeDialogBeforeAction = true) { click() }
+    }
 
     fun row(id: String, ref: String, name: String, status: String, tip: Component, learned: Boolean = false,
             click: () -> Unit): PaperDialogButton {
@@ -48,18 +66,10 @@ internal class PylonPage(val illustrated: Boolean) {
             tip, PylonArt.ROW) { click() }
     }
 
-    fun tab(id: String, icon: String, tip: String, number: Int? = null, close: Boolean = false, click: () -> Unit): PaperDialogButton {
-        val label = when (icon) {
-            "blueprint" -> "Крафт"
-            "funnel" -> "Сброс"
-            "book" -> "?"
-            else -> if (number == null) "Вещи" else "× $number"
-        }
-        return PaperDialogButton(PaperDialogActionId.of(id), pylonPicture(text(label), PylonArt.tab(icon, number)),
-            text(tip), PylonArt.TAB, closeDialogBeforeAction = close) { click() }
-    }
+    fun turns(page: Int, pages: Int, click: (Int) -> Unit) =
+        if (pages <= 1) emptyList() else listOf(turn(page, pages, true, click), turn(page, pages, false, click))
 
-    fun turn(page: Int, pages: Int, previous: Boolean, click: (Int) -> Unit): PaperDialogButton {
+    private fun turn(page: Int, pages: Int, previous: Boolean, click: (Int) -> Unit): PaperDialogButton {
         val to = (page + if (previous) -1 else 1).mod(pages)
         val label = when {
             previous && to == pages - 1 -> "На последнюю страницу"
@@ -68,9 +78,10 @@ internal class PylonPage(val illustrated: Boolean) {
             else -> "Следующая страница"
         }
         val id = if (previous) "previous" else "next"
+        val fallback = text(if (previous) "‹ Страница ${to + 1}" else "Страница ${to + 1} ›", 0x92BED8)
         return PaperDialogButton(PaperDialogActionId.of(id),
-            pylonPicture(text(if (previous) "‹ ${to + 1}" else "${to + 1} ›"), PylonArt.turn(previous, to + 1)), text(label),
-            PylonArt.TAB) { click(to) }
+            if (illustrated) pylonPicture(fallback, PylonArt.turn(previous, to + 1)) else fallback,
+            text(label), PylonArt.HALF) { click(to) }
     }
 
     fun message(id: String, message: Component, backTo: (() -> Unit)?, actions: List<PaperDialogButton>) =

@@ -9,7 +9,7 @@ import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 
-/** Compact pages use the same list, tab and paging geometry as the fishing journal. */
+/** Two equal columns keep both page turns together under the entries, as in the fishing journal. */
 internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
     val ui = PylonPage(true)
 
@@ -54,26 +54,38 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
                     else addAll(research.items.take(4).map { text(it.name) })
                     if (item == null && research.items.size > 4) add(text("Ещё ${research.items.size - 4}"))
                 })
-                add(ui.row("result_$index", item?.id ?: "tech/${research.id}", name, status, tip, learned) { inspect(hit) })
+                add(ui.entry("result_$index", item?.id ?: "tech/${research.id}", name, tip, learned) { inspect(hit) })
                 val n = research.items.size
-                add(ui.tab("chest_$index", "chest", "Открыть в сундуке · $n ${pylonItemUnit(n)}", n, close = true) { chest(hit) })
+                if (query.isBlank()) {
+                    add(ui.facts("chest_$index", status, n, learned) { chest(hit) })
+                } else {
+                    val price = if (learned) "Изучено" else research.cost?.takeIf { it >= 0 }?.let(::pylonPoints) ?: "—"
+                    val hint = text("Открыть в сундуке · ${research.name}\n$n ${pylonItemUnit(n)}")
+                    add(ui.action("chest_$index", price, if (learned) PylonArt.GREEN else PylonArt.BLUE, "chest",
+                        hint, close = true, half = true) { chest(hit) })
+                }
             }
             addAll(basics)
             val label = when {
                 query.isNotBlank() -> "Поиск · $query"
-                snapshot.needsProfile -> "Поиск по названию"
-                else -> "Поиск и фильтры"
+                snapshot.needsProfile -> "Поиск"
+                else -> "Поиск и фильтр"
             }
-            add(ui.action("search", label, PylonArt.GREEN, "loupe", text("Искать по русскому или английскому названию")) { search() })
-            if (pages > 1) add(ui.turn(page, pages, true, turn))
-            else if (filter != PylonFilter.ALL || query.isNotBlank()) {
-                add(ui.tab("clear", "funnel", "Сбросить поиск и фильтр") { reset() })
-            } else add(ui.tab("chest", "chest", "Весь каталог в сундуке", close = true) { chest(null) })
-            add(ui.action("guide", if (snapshot.needsProfile) "Как начать на Survival" else "Как получить очки",
-                PylonArt.BOOK) { guide() })
-            if (pages > 1) add(ui.turn(page, pages, false, turn))
-            else add(ui.tab("catalog_chest", "crate", "Открыть список в сундуке", close = true) { chest(null) })
-            if (origin != null) add(ui.action("origin", "К предыдущему меню", PylonArt.WOOD, "book", close = true) { origin() })
+            val hint = if (query.isBlank()) "Искать по русскому или английскому названию" else "Изменить запрос «$query»"
+            add(ui.action("search", label, PylonArt.GREEN, "funnel", text(hint), half = true) { search() })
+            add(ui.action("guide", "Лупа и очки", PylonArt.BLUE, "loupe",
+                text("Как получить очки и изучить технологию"), half = true) { guide() })
+            if (origin != null || pages == 1) {
+                if (origin != null) {
+                    add(ui.action("origin", "К меню", PylonArt.WOOD, "book", close = true, half = true) { origin() })
+                } else if (filter != PylonFilter.ALL || query.isNotBlank()) {
+                    add(ui.action("clear", "Сбросить", PylonArt.WOOD, "funnel", text("Сбросить поиск и фильтр"),
+                        half = true) { reset() })
+                }
+                add(ui.action("catalog_chest", "В сундук", PylonArt.WOOD, "chest", text("Открыть список в сундуке"),
+                    close = true, half = true) { chest(null) })
+            }
+            addAll(ui.turns(page, pages, turn))
         }
         return ui.decorate(PaperDialogScreen(id = "help.pylon", title = text(numbered(title, page, pages)),
             body = body, buttons = buttons, columns = 2), back)
@@ -90,16 +102,15 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
             items.drop(page * SIZE).take(SIZE).forEachIndexed { index, item ->
                 val tip = Component.join(JoinConfiguration.newlines(), listOf(text(item.name, PylonArt.CREAM),
                     text(item.originalName, PylonArt.CYAN)) + PylonArt.wrap(item.about.orEmpty(), 206).map { text(it) })
-                add(ui.row("item_$index", item.id, item.name, "", tip) { inspect(item) })
+                add(ui.entry("item_$index", item.id, item.name, tip) { inspect(item) })
                 add(with(recipes) { ui.recipeButton(player, item, reopen, side = index) }
-                    ?: ui.tab("about_$index", "book", "Рецепта нет. Открыть описание") { inspect(item) })
+                    ?: ui.action("about_$index", "Описание", PylonArt.BLUE, "book",
+                        text("Рецепта нет. Открыть описание"), half = true) { inspect(item) })
             }
             add(primary)
-            if (pages > 1) {
-                add(ui.turn(page, pages, true, turn))
-                add(ui.action("chest", "Предметы в сундуке", PylonArt.WOOD, "chest", close = true) { chest() })
-                add(ui.turn(page, pages, false, turn))
-            } else add(ui.tab("chest", "chest", "Открыть предметы в сундуке", close = true) { chest() })
+            add(ui.action("chest", "В сундук", PylonArt.WOOD, "chest", text("Открыть предметы в сундуке"),
+                close = true, half = true) { chest() })
+            addAll(ui.turns(page, pages, turn))
         }
         return ui.decorate(PaperDialogScreen(id = "help.pylon.research", title = text(numbered(research.name, page, pages)),
             body = body, buttons = buttons, columns = 2), back)

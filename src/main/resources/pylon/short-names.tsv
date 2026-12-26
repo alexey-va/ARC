@@ -1,0 +1,280 @@
+tech/pylon:tape_measure	Измерение расстояний	Измерение длины
+tech/pylon:vacuum_hoppers_1	Вакуумные воронки I	Вакуумный сбор I
+tech/pylon:fletching	Изготовление стрел	Создание стрел
+tech/pylon:manual_hydraulic_purification	Ручная очистка жидкости	Ручная очистка
+tech/pylon:hydraulic_combat	Боевая гидравлика	Гидравлика в бою
+tech/pylon:bronze_equipment	Бронзовое снаряжение	Бронзовый набор
+tech/pylon:combat_engineering	Военная инженерия	Боевые ловушки
+tech/pylon:diesel_booster	Дизельный ускоритель	Дизельная тяга
+tech/pylon:igneous_magic	Магматическая магия	Магия магмы
+tech/pylon:solar_hydraulic_purification	Очистка на солнце	Очистка солнцем
+tech/pylon:fluid_machines_1	Потоки жидкостей I	Потоки I
+tech/pylon:fluid_machines_2	Потоки жидкостей II	Потоки II
+tech/pylon:fluid_machines_3	Потоки жидкостей III	Потоки III
+tech/pylon:improved_hammers	Улучшенные молоты	Мощные молоты
+tech/pylon:straining	Фильтрация жидкостей	Фильтрация
+tech/pylon:vacuum_hoppers_2	Вакуумные воронки II	Вакуумный сбор II
+tech/pylon:shimmer_field_manipulation	Управление полем мерцания	Поле мерцания
+tech/pylon:hydraulic_machines	Гидравлические машины	Гидроприводы
+tech/pylon:shimmer_magic_3	Магия мерцания III	Мерцание III
+tech/pylon:scientific_revolution_1	Научная революция I	Научный рывок I
+tech/pylon:portable_workstations	Переносные устройства	Переносные вещи
+tech/pylon:liselette_hydraulic_purification	Очистка по методу Лизетты	Метод Лизетты
+tech/pylon:wither_reactivation	Пробуждение черепа визера	Черепа визера
+tech/pylon:diesel_production	Производство дизтоплива	Биотопливо
+tech/pylon:french_revolution	Французская революция	Революция
+tech/pylon:scientific_revolution_2	Научная революция II	Научный рывок II
+tech/pylon:diesel_machines	Дизельные машины	Станки на дизеле
+tech/pylon:steel_tools	Стальные инструменты	Стальной набор
+tech/pylon:oil_drilling	Бурение нефтяных скважин	Добыча нефти
+tech/pylon:advanced_tea_brewing	Искусство заваривания чая	Мастерство чая
+pylon:confetti_popper	Хлопушка с конфетти	Хлопушка
+pylon:monster_jerky	Вяленое мясо монстра	Мясо монстра
+pylon:improved_manual_core_drill	Улучшенный ручной колонковый бур	Ручной бур +
+pylon:subsurface_core_chunk	Подповерхностный керн	Неглубокий керн
+pylon:vacuum_hopper_1	Вакуумная воронка I	Воронка сбора I
+pylon:vacuum_hopper_2	Вакуумная воронка II	Воронка сбора II
+pylon:shimmer_dust_2	Мерцающая пыль II	Пыль мерцания II
+pylon:enriched_soul_soil	Обогащённая почва душ	Жаркая почва душ
+pylon:manual_hydraulic_purifier	Ручной очиститель гидрожидкости	Ручной фильтр
+pylon:iron_screwdriver	Железная отвёртка	Отвёртка, железо
+pylon:bronze_screwdriver	Бронзовая отвёртка	Отвёртка, бронза
+pylon:steel_screwdriver	Стальная отвёртка	Отвёртка, сталь
+pylon:redstone_soldering_iron	Редстоуновый паяльник	Пайка редстоуном
+pylon:climbing_pick	Альпинистская кирка	Кирка скалолаза
+pylon:fluid_pipe_copper	Медная труба для жидкостей	Медная труба
+pylon:portable_fluid_tank_copper	Переносной медный бак	Медный бак
+pylon:fluid_pipe_tin	Оловянная труба для жидкостей	Оловянная труба
+pylon:portable_fluid_tank_tin	Переносной оловянный бак	Оловянный бак
+pylon:fluid_pipe_iron	Железная труба для жидкостей	Железная труба
+pylon:portable_fluid_tank_iron	Переносной железный бак	Железный бак
+pylon:silo_converter	Преобразователь хранилищ	Смена хранилища
+pylon:wooden_silo	Деревянное хранилище	Склад из дерева
+pylon:copper_silo	Медное хранилище	Медный склад
+pylon:tin_silo	Оловянное хранилище	Оловянный склад
+pylon:hydraulic_cannon	Гидравлическая пушка	Гидропушка
+pylon:tin_projectile	Оловянный снаряд	Ядро из олова
+pylon:bronze_boots	Бронзовые ботинки	Сапоги из бронзы
+pylon:bronze_leggings	Бронзовые поножи	Поножи из бронзы
+pylon:bronze_chestplate	Бронзовый нагрудник	Кираса из бронзы
+pylon:explosive_target_fiery	Зажигательная мишень	Огненная цель
+pylon:explosive_target_super	Мощная взрывная мишень	Взрывная цель +
+pylon:explosive_target_super_fiery	Мощная зажигательная мишень	Огненная цель +
+pylon:diesel_booster	Дизельный ускоритель	Разгон на дизеле
+pylon:leaf_valve	Лепестковый клапан	Клапан-лепесток
+pylon:analogue_display	Аналоговый индикатор	Прибор со шкалой
+pylon:filter_mesh	Фильтрующая сетка	Сетка фильтра
+pylon:abyssal_catalyst	Катализатор бездны	Реагент бездны
+pylon:hydraulic_cannon_chamber	Камора гидравлической пушки	Камора пушки
+pylon:fluid_input_hatch	Входной порт для жидкости	Вход жидкости
+pylon:fluid_output_hatch	Выходной порт для жидкости	Выход жидкости
+pylon:item_input_hatch	Входной порт для предметов	Вход предметов
+pylon:item_output_hatch	Выходной порт для предметов	Выход предметов
+pylon:iron_support_beam	Железная опорная балка	Железная балка
+pylon:bronze_foundation	Бронзовое основание	Бронзовая опора
+pylon:bronze_grating	Бронзовая решётка	Решётка, бронза
+pylon:large_copper_pipe_assembly	Большой блок медных труб	Медные трубы XL
+pylon:fluid_firebox	Топка на жидком топливе	Топка · жидкость
+pylon:copper_framed_glass	Стекло в медной раме	Стекло в меди
+pylon:steel_cylinder	Стальной цилиндр	Цилиндр, сталь
+pylon:steel_crankshaft	Стальной коленвал	Коленвал, сталь
+pylon:kinetic_control_mechanism	Регулятор движения	Регулятор хода
+pylon:internal_combustion_engine	Двигатель внутреннего сгорания	ДВС для станков
+pylon:cargo_circuit	Схема грузовой сети	Грузовая схема
+pylon:steel_support_beam	Стальная опорная балка	Стальная балка
+pylon:reinforced_glass	Армированное стекло	Усиленное стекло
+pylon:reinforced_glass_casing	Корпус из армированного стекла	Корпус из стекла
+pylon:reinforced_plating	Усиленная обшивка	Бронеплита
+pylon:distillation_tower_ring	Кольцо ректификационной колонны	Кольцо колонны
+pylon:smokestack_ring	Кольцо дымовой трубы	Кольцо дымохода
+pylon:smokestack_cap	Колпак дымовой трубы	Колпак дымохода
+pylon:covalent_binder	Ковалентное связующее	Связующее
+pylon:shimmer_bronze	Мерцающая бронза	Бронза мерцания
+pylon:shimmer_pedestal	Пьедестал мерцания	Стойка мерцания
+pylon:shimmer_magnet	Мерцающий магнит	Магнит мерцания
+pylon:obsidian_chip	Осколок обсидиана	Кусок обсидиана
+pylon:igneous_composite	Магматический композит	Композит магмы
+pylon:solar_hydraulic_purifier_1	Солнечный очиститель гидрожидкости I	Фильтр солнца I
+pylon:solar_hydraulic_purifier_2	Солнечный очиститель гидрожидкости II	Фильтр солнца II
+pylon:solar_hydraulic_purifier_3	Солнечный очиститель гидрожидкости III	Фильтр солнца III
+pylon:solar_hydraulic_purifier_4	Солнечный очиститель гидрожидкости IV	Фильтр солнца IV
+pylon:solar_hydraulic_purifier_5	Солнечный очиститель гидрожидкости V	Фильтр солнца V
+pylon:fluid_voider_1	Уничтожитель жидкостей I	Слив жидкостей I
+pylon:fluid_filter	Фильтр жидкостей	Фильтр для труб
+pylon:fluid_limiter	Ограничитель потока	Лимит потока
+pylon:fluid_voider_2	Уничтожитель жидкостей II	Слив жидкостей II
+pylon:fluid_accumulator	Накопитель жидкости	Буфер жидкости
+pylon:experience_fountain_spout	Сопло фонтана опыта	Сопло фонтана
+pylon:liquid_xp_bottle_1	Бутылочка жидкого опыта I	Флакон опыта I
+pylon:liquid_xp_bottle_2	Бутылочка жидкого опыта II	Флакон опыта II
+pylon:liquid_xp_bottle_3	Бутылочка жидкого опыта III	Флакон опыта III
+pylon:health_talisman_simple	Простой талисман здоровья	Амулет жизни I
+pylon:farming_talisman_simple	Простой талисман урожая	Амулет урожая I
+pylon:bartering_talisman_simple	Простой талисман обмена	Амулет обмена I
+pylon:water_breathing_talisman_simple	Простой талисман подводника	Амулет глубин I
+pylon:luck_talisman_simple	Простой талисман удачи	Амулет удачи I
+pylon:breeding_talisman_simple	Простой талисман животновода	Амулет стада I
+pylon:enchanting_talisman_simple	Простой талисман зачарования	Амулет чар I
+pylon:hunting_talisman_simple	Простой талисман охоты	Амулет охоты I
+pylon:experience_talisman_simple	Простой талисман опыта	Амулет опыта I
+pylon:fluid_pipe_bronze	Бронзовая труба для жидкостей	Бронзовая труба
+pylon:portable_fluid_tank_bronze	Переносной бронзовый бак	Бронзовый бак
+pylon:fluid_tank_casing_wood	Деревянная секция бака	Секция · дерево
+pylon:fluid_tank_casing_copper	Медная секция бака	Секция · медь
+pylon:fluid_tank_casing_tin	Оловянная секция бака	Секция · олово
+pylon:fluid_tank_casing_iron	Железная секция бака	Секция · железо
+pylon:fluid_tank_casing_bronze	Бронзовая секция бака	Секция · бронза
+pylon:iron_silo	Железное хранилище	Железный склад
+pylon:bronze_silo	Бронзовое хранилище	Бронзовый склад
+pylon:vacuum_hopper_3	Вакуумная воронка III	Воронка сбора III
+pylon:vacuum_hopper_4	Вакуумная воронка IV	Воронка сбора IV
+pylon:collimator_pillar	Колонна коллиматора	Колонна мерцания
+pylon:liselette_conductor	Проводник Лизетты	Провод Лизетты
+pylon:liselette_collector	Коллектор Лизетты	Сборщик Лизетты
+pylon:steel_silo	Стальное хранилище	Стальной склад
+pylon:hydraulic_grindstone_turner	Гидропривод жёрнова	Привод жёрнова
+pylon:hydraulic_mixing_attachment	Гидравлическая мешалка	Мешалка, гидро
+pylon:hydraulic_press_piston	Гидравлический поршень пресса	Поршень пресса
+pylon:hydraulic_hammer_head	Боёк гидравлического молота	Боёк гидромолота
+pylon:hydraulic_pipe_bender	Гидравлический трубогиб	Трубогиб, гидро
+pylon:hydraulic_table_saw	Гидравлическая циркулярная пила	Пила, гидро
+pylon:hydraulic_breaker	Гидравлический разрушитель блоков	Отбойник, гидро
+pylon:hydraulic_farmer	Гидравлический фермер	Фермер, гидро
+pylon:hydraulic_refueling_station	Станция заправки гидрожидкостью	Заправка, гидро
+pylon:hydraulic_experience_bottler	Гидравлический разливщик опыта	Розлив XP (гидро)
+pylon:cargo_extractor	Извлекатель предметов	Извлекатель
+pylon:cargo_inserter	Загрузчик предметов	Загрузчик
+pylon:cargo_valve	Грузовая заслонка	Заслонка груза
+pylon:cargo_splitter	Разделитель грузов	Делитель грузов
+pylon:cargo_merger	Объединитель грузов	Слияние грузов
+pylon:cargo_overflow_gate	Перепускная заслонка	Клапан перелива
+pylon:cargo_accumulator	Накопитель грузов	Сборщик партий
+pylon:cargo_fluid_accumulator	Накопитель грузов и жидкостей	Общий накопитель
+pylon:potion_pedestal	Пьедестал для зелий	Стойка для зелий
+pylon:ascendant_ember	Уголёк возвышения	Уголёк усиления
+pylon:eon_weave_crystal	Кристалл нитей времени	Кристалл времени
+pylon:shimmer_dust_3	Мерцающая пыль III	Пыль мерцания III
+pylon:research_pack_2	Исследовательский набор II	Научный набор II
+pylon:portability_catalyst	Катализатор портативности	Реагент переноса
+pylon:portable_crafting_table	Переносной верстак	Верстак с собой
+pylon:portable_ender_chest	Переносной эндер-сундук	Эндер-сундук
+pylon:burner_hydraulic_purifier	Очиститель гидрожидкости с горелкой	Фильтр с топкой
+pylon:convection_hydraulic_purifier	Конвекционный очиститель гидрожидкости	Тепловой фильтр
+pylon:fluid_pipe_obsidian	Обсидиановая труба для жидкостей	Труба, обсидиан
+pylon:portable_fluid_tank_obsidian	Переносной обсидиановый бак	Бак из обсидиана
+pylon:fluid_tank_casing_obsidian	Обсидиановая секция бака	Секция · обсидиан
+pylon:fluid_pipe_igneous_composite	Труба из магматического композита	Труба, композит
+pylon:portable_fluid_tank_igneous_composite	Бак из магматического композита	Бак из композита
+pylon:fluid_tank_casing_igneous_composite	Секция бака из магматического композита	Секция · композит
+pylon:health_talisman_advanced	Улучшенный талисман здоровья	Амулет жизни II
+pylon:farming_talisman_advanced	Улучшенный талисман урожая	Амулет урожая II
+pylon:bartering_talisman_advanced	Улучшенный талисман обмена	Амулет обмена II
+pylon:water_breathing_talisman_advanced	Улучшенный талисман подводника	Амулет глубин II
+pylon:luck_talisman_advanced	Улучшенный талисман удачи	Амулет удачи II
+pylon:breeding_talisman_advanced	Улучшенный талисман животновода	Амулет стада II
+pylon:enchanting_talisman_advanced	Улучшенный талисман зачарования	Амулет чар II
+pylon:hunting_talisman_advanced	Улучшенный талисман охоты	Амулет охоты II
+pylon:experience_talisman_advanced	Улучшенный талисман опыта	Амулет опыта II
+pylon:hydraulic_core_drill	Гидравлический колонковый бур	Гидробур
+pylon:intermediate_core_chunk	Керн средней глубины	Средний керн
+pylon:fireproof_rune	Руна огнестойкости	Руна от огня
+pylon:soulbound_rune	Руна привязки к душе	Руна привязки
+pylon:brick_mold	Форма для кирпичей	Форма кирпича
+pylon:refractory_mix	Огнеупорная смесь	Печная смесь
+pylon:unfired_refractory_brick	Необожжённый огнеупорный кирпич	Сырец для печи
+pylon:refractory_brick	Огнеупорный кирпич	Кирпич для печи
+pylon:refractory_bricks	Огнеупорные кирпичи	Печная кладка
+pylon:bronze_anvil	Бронзовая наковальня	Ковка на бронзе
+pylon:mold_nugget	Форма для кусочка металла	Форма кусочка
+pylon:forming_table	Формовочный стол	Стол для лепки
+pylon:liselette_hydraulic_purifier	Очиститель гидрожидкости Лизетты	Фильтр Лизетты
+pylon:reactivated_wither_skull	Оживлённый череп визера	Череп визера I
+pylon:hyper_activated_wither_skull	Усиленный череп визера	Череп визера II
+pylon:biorefinery	Завод по производству биодизеля	Завод биодизеля
+pylon:small_boiler	Малый паровой котёл	Котёл I, твёрдое
+pylon:small_fluid_boiler	Малый котёл на жидком топливе	Котёл I, жидкое
+pylon:research_pack_3	Исследовательский набор III	Научный набор III
+pylon:smeltery_controller	Контроллер плавильни	Пульт плавильни
+pylon:smeltery_burner	Горелка плавильни	Горелка плавки
+pylon:diesel_smeltery_heater	Дизельный нагреватель плавильни	Дизельная топка
+pylon:smeltery_hopper	Воронка плавильни	Воронка плавки
+pylon:smeltery_input_hatch	Входной порт плавильни	Вход плавильни
+pylon:smeltery_output_hatch	Выходной порт плавильни	Выход плавильни
+pylon:diesel_grindstone	Дизельный жёрнов	Жёрнов, дизель
+pylon:diesel_mixing_attachment	Дизельная мешалка	Мешалка, дизель
+pylon:diesel_hammer_head	Боёк дизельного молота	Боёк, дизель
+pylon:diesel_pipe_bender	Дизельный трубогиб	Трубогиб, дизель
+pylon:diesel_table_saw	Дизельная циркулярная пила	Пила, дизель
+pylon:diesel_quarry	Дизельный карьер	Карьер, дизель
+pylon:diesel_breaker	Дизельный разрушитель блоков	Отбойник, дизель
+pylon:diesel_brick_molder	Дизельный формовщик кирпичей	Формовка, дизель
+pylon:diesel_refueling_station	Станция заправки дизтопливом	Заправка, дизель
+pylon:diesel_experience_bottler	Дизельный разливщик опыта	Розлив XP (ДТ)
+pylon:steel_chestplate	Стальной нагрудник	Кираса из стали
+pylon:health_talisman_ultimate	Высший талисман здоровья	Амулет жизни III
+pylon:farming_talisman_ultimate	Высший талисман урожая	Амулет урожая III
+pylon:bartering_talisman_ultimate	Высший талисман обмена	Амулет обмена III
+pylon:water_breathing_talisman_ultimate	Высший талисман подводника	Амулет глубин III
+pylon:luck_talisman_ultimate	Высший талисман удачи	Амулет удачи III
+pylon:breeding_talisman_ultimate	Высший талисман животновода	Амулет стада III
+pylon:enchanting_talisman_ultimate	Высший талисман зачарования	Амулет чар III
+pylon:hunting_talisman_ultimate	Высший талисман охоты	Амулет охоты III
+pylon:experience_talisman_ultimate	Высший талисман опыта	Амулет опыта III
+pylon:fluid_pipe_steel	Стальная труба для жидкостей	Стальная труба
+pylon:portable_fluid_tank_steel	Переносной стальной бак	Стальной бак
+pylon:fluid_tank_casing_steel	Стальная секция бака	Секция · сталь
+pylon:diesel_core_drill	Дизельный колонковый бур	Дизельный бур
+pylon:oil_sample_drill	Нефтеразведочный бур	Бур для разведки
+pylon:hydraulic_fracturing_drill	Бур для гидроразрыва	Бур для разрыва
+pylon:hydraulic_fracture_seal	Заглушка для гидроразрыва	Заглушка трещины
+pylon:hydraulic_pumpjack	Гидравлическая нефтяная качалка	Нефтяная качалка
+pylon:large_boiler	Большой паровой котёл	Котёл II, твёрдое
+pylon:large_fluid_boiler	Большой котёл на жидком топливе	Котёл II, жидкое
+pylon:charcoal_block	Блок древесного угля	Блок угля (дрова)
+pylon:crude_alloy_furnace	Примитивная печь для сплавов	Печь для сплавов
+pylon:crushed_raw_copper	Дроблёная рудная медь	Медная крошка
+pylon:crushed_raw_gold	Дроблёное рудное золото	Золотая крошка
+pylon:crushed_raw_iron	Дроблёное рудное железо	Железная крошка
+pylon:crushed_raw_tin	Дроблёное рудное олово	Оловянная крошка
+pylon:flare_stack_structure	Каркас факельной трубы	Каркас факела
+pylon:fluid_pipe_wood	Деревянная труба для жидкостей	Труба из дерева
+pylon:manual_core_drill	Ручной колонковый бур	Ручной бур
+pylon:manual_core_drill_lever	Рычаг ручного колонкового бура	Рычаг бура
+pylon:mixing_pot	Смесительный котёл	Котёл для смесей
+pylon:piped_cauldron	Котёл с патрубком	Котёл с трубой
+pylon:portable_fluid_tank_wood	Переносной деревянный бак	Деревянный бак
+pylon:raw_tin_block	Блок рудного олова	Блок олова-сырца
+pylon:research_pack_1	Исследовательский набор I	Научный набор I
+pylon:shallow_core_chunk	Поверхностный керн	Верхний керн
+fluid:pylon:bronze	Расплавленная бронза	Жидкая бронза
+fluid:pylon:copper	Расплавленная медь	Жидкая медь
+fluid:pylon:dirty_hydraulic_fluid	Грязная гидравлическая жидкость	Грязная жидкость
+fluid:pylon:gold	Расплавленное золото	Жидкое золото
+fluid:pylon:hydraulic_fluid	Гидравлическая жидкость	Гидрожидкость
+fluid:pylon:iron	Расплавленное железо	Жидкое железо
+fluid:pylon:plant_oil	Растительное масло	Масло растений
+fluid:pylon:reflector_fluid	Отражающая жидкость	Состав для линз
+fluid:pylon:slurry_carbon	Углеродная пульпа	Пульпа углерода
+fluid:pylon:slurry_raw_copper	Пульпа из рудной меди	Медная пульпа
+fluid:pylon:slurry_raw_gold	Пульпа из рудного золота	Золотая пульпа
+fluid:pylon:slurry_raw_iron	Пульпа из рудного железа	Железная пульпа
+fluid:pylon:slurry_raw_tin	Пульпа из рудного олова	Оловянная пульпа
+fluid:pylon:slurry_redstone	Редстоуновая пульпа	Пульпа, редстоун
+fluid:pylon:slurry_sponge_iron	Пульпа из губчатого железа	Губчатая пульпа
+fluid:pylon:steel	Расплавленная сталь	Жидкая сталь
+fluid:pylon:tin	Расплавленное олово	Жидкое олово
+minecraft:birch_leaves	Берёзовые листья	Листья берёзы
+minecraft:closed_eyeblossom	Закрытая глазалия	Глазалия закрыта
+minecraft:dark_oak_leaves	Листья тёмного дуба	Лист·тёмный дуб
+minecraft:dark_oak_sapling	Саженец тёмного дуба	Тёмный дубок
+minecraft:flowering_azalea_leaves	Листья цветущей азалии	Листва в цвету
+minecraft:jungle_leaves	Листья тропического дерева	Листва джунглей
+minecraft:jungle_sapling	Саженец тропического дерева	Саженец джунглей
+minecraft:large_fern	Раскидистый папоротник	Папоротник 1×2
+minecraft:open_eyeblossom	Раскрытая глазалия	Глазалия открыта
+minecraft:orange_tulip	Оранжевый тюльпан	Рыжий тюльпан
+minecraft:pale_oak_leaves	Листья бледного дуба	Лист·бледный дуб
+minecraft:pale_oak_sapling	Саженец бледного дуба	Бледный дубок
+minecraft:redstone	Редстоуновая пыль	Пыль редстоуна
+minecraft:sugar_cane	Сахарный тростник	Тростник
+minecraft:torchflower_seeds	Семена факельника	Семя факельника

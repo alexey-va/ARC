@@ -14,7 +14,8 @@ internal fun searchPylon(snapshot: PylonSnapshot, filter: PylonFilter, query: St
         }
         val items = research.items.filter { it.matchesPylon(needle) }
         // A same-named item already shows the price and links to the whole research.
-        if ((needle in normalizePylon(research.name) || needle in normalizePylon(research.originalName)) && items.none { it.name == research.name }) {
+        if (PylonNames.matches("tech/${research.id}", research.name, needle, research.originalName) &&
+            items.none { it.name == research.name }) {
             add(PylonHit(research))
         }
         items.forEach { add(PylonHit(research, it)) }
@@ -22,7 +23,7 @@ internal fun searchPylon(snapshot: PylonSnapshot, filter: PylonFilter, query: St
 }
 
 internal fun normalizePylon(value: String) = value.lowercase().replace('ё', 'е')
-internal fun PylonItem.matchesPylon(needle: String) = needle in normalizePylon(name) || needle in normalizePylon(originalName)
+internal fun PylonItem.matchesPylon(needle: String) = PylonNames.matches(id, name, needle, originalName)
 internal fun PylonResearch.canLearn(points: Long) = !learned && cost != null && cost in 0..points && items.isNotEmpty()
 
 internal fun pylonItemUnit(count: Int) = when {

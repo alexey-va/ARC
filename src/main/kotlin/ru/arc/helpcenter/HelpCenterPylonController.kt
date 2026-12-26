@@ -322,8 +322,12 @@ internal class HelpCenterPylonController(
                 return
             }
             val guideLabel = when {
-                snapshot.needsProfile -> "Как начать на Survival"
-                !research.learned && cost != null && cost > snapshot.points -> "Нужно ещё ${pylonPoints(cost - snapshot.points)}"
+                snapshot.needsProfile -> if (item == null) "Как начать" else "Как начать на Survival"
+                !research.learned && cost != null && cost > snapshot.points -> {
+                    val left = pylonPoints(cost - snapshot.points)
+                    if (item == null) "Ещё $left" else "Нужно ещё $left"
+                }
+                item == null -> "Лупа и очки"
                 else -> "Как получить очки"
             }
             val primary = when {
@@ -332,10 +336,18 @@ internal class HelpCenterPylonController(
                     text("Все предметы технологии «${research.name}»")) {
                     details(player, researchId, reopen, group = group)
                 }
-                canPay -> ui.action("learn", "Изучить технологию · ${pylonPoints(cost)}", PylonArt.GREEN, "points",
-                    text("Открыть всю технологию «${research.name}»\n${items.size} ${pylonItemUnit(items.size)} за одну оплату")) { study() }
-                item == null || snapshot.needsProfile || !research.learned -> ui.action("guide", guideLabel,
-                    PylonArt.BOOK, tip = text("Как получить очки исследований")) { guide(player, reopen) }
+                canPay -> ui.action("learn",
+                    if (item == null) {
+                        val label = "Изучить ${pylonPoints(cost)}"
+                        if (PylonArt.width(label) <= 82) label else "Изучить $cost оч."
+                    } else "Изучить технологию · ${pylonPoints(cost)}",
+                    PylonArt.GREEN, "points",
+                    text("Открыть всю технологию «${research.name}»\n${items.size} ${pylonItemUnit(items.size)} за одну оплату"),
+                    half = item == null) { study() }
+                item == null || snapshot.needsProfile || !research.learned -> ui.action("guide",
+                    guideLabel,
+                    PylonArt.BOOK, if (item == null) "loupe" else null,
+                    tip = text("Как получить очки исследований"), half = item == null) { guide(player, reopen) }
                 else -> null
             }
             if (item != null) {
@@ -505,7 +517,7 @@ internal class HelpCenterPylonController(
             val caption = when {
                 snapshot.needsProfile -> "Сначала зайдите на Survival"
                 snapshot.remote -> "Лупа и /rb доступны на Survival"
-                else -> "У вас ${pylonPoints(snapshot.points)}"
+                else -> "Выберите технологию и жмите «Изучить»"
             }
             val buttons = buildList {
                 add(ui.action("recipe", "Как сделать лупу", PylonArt.BLUE, "blueprint") { recipes.loupe(player, reopen) })
@@ -544,9 +556,10 @@ internal class HelpCenterPylonController(
             .append(text(", а вокруг неё крестом — ")).append(text("4 медных слитка", GOLD)).append(text(".")),
             WIDTH, DialogTables.PanelSkin.EVERGREEN),
         presentation.panel(text("Возьмите лупу и удерживайте ").append(text("ПКМ 3 секунды", MINT))
-            .append(text(", наведя её на обычный блок или выброшенный предмет.\n\n"))
+            .append(text(", наведя её на обычный блок или выброшенный предмет в пределах 5 блоков.\n"))
+            .append(text("Попробуйте камень, песок или палку на земле. Не уводите прицел.\n\n"))
             .append(text("Исследуемый блок или предмет расходуется. ", RED))
-            .append(text("Исследуйте разные типы блоков и предметов, чтобы получать очки.")), WIDTH),
+            .append(text("Изучайте разные типы материалов. Выберите технологию и нажмите «Изучить».")), WIDTH),
     )
 
     private fun pages(size: Int, limit: Int) = ((size + limit - 1) / limit).coerceAtLeast(1)
