@@ -134,6 +134,23 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            replaceDefault("text.main-cosmetics-label", DEFAULT_TEXT.getValue("main-cosmetics-label"),
+                "<#f3a2c9>Косметика", "<color:#f3a2c9>Косметика")
+            replaceDefault("text.cosmetics-title", DEFAULT_TEXT.getValue("cosmetics-title"),
+                "<#f3a2c9>Косметика", "<color:#f3a2c9>Косметика")
+            replaceDefault("text.cosmetics-tooltip", DEFAULT_TEXT.getValue("cosmetics-tooltip"),
+                "<#e8dfd2>Головные уборы, вещи на спину, воздушные шары и эффекты частиц.", "<color:#e8dfd2>Головные уборы, вещи на спину, воздушные шары и эффекты частиц.")
+            replaceDefault("commands.particles.description", COMMANDS.getValue("particles").description,
+                "Включить или выключить личные частицы")
+            val wardrobe = HelpCenterGuideCatalog.byId.getValue("particles").defaults
+            replaceDefault("guides.particles.title", wardrobe.title,
+                "Личные частицы")
+            replaceDefault("guides.particles.description", wardrobe.description,
+                "Настроить отображение личных эффектов.")
+            replaceDefault("guides.particles.body", wardrobe.body,
+                "Откройте настройки интерфейса и найдите личные частицы. Доступный переключатель включает или выключает ваш эффект.\n\nЭто не управление всеми эффектами мира: боевые способности, события и эффекты других игровых механик имеют собственные правила.")
+            replaceDefault("guides.particles.keywords", wardrobe.keywords,
+                "частицы эффекты партиклы pp playerparticles косметика отключить")
             val messages = HelpCenterGuideCatalog.byId.getValue("messages").defaults
             // Islands use the same HelpCenter resource without the full CMI hooks.
             fun chatDefault(field: String, full: String, basic: String, vararg previous: String) {
@@ -465,9 +482,9 @@ class HelpCenterConfig(private val config: Config) {
             "main-skills-label" to "<#c4abff>Навыки",
             "main-quests-label" to "<#c4abff>Квесты",
             "main-trade-label" to "<#f4d87a>Торговля",
-            "main-cosmetics-label" to "<#f3a2c9>Косметика",
-            "cosmetics-tooltip" to "<#e8dfd2>Головные уборы, вещи на спину, воздушные шары и эффекты частиц.",
-            "cosmetics-title" to "<#f3a2c9>Косметика",
+            "main-cosmetics-label" to "<#f3a2c9>Гардероб",
+            "cosmetics-tooltip" to "<#e8dfd2>Соберите образ, смените облик рюкзака или выберите эффект.",
+            "cosmetics-title" to "<#f3a2c9>Гардероб",
             "cosmetics-category-hat" to "<#e8dfd2>Головной убор",
             "cosmetics-category-body" to "<#e8dfd2>На спине",
             "cosmetics-category-balloon" to "<#e8dfd2>Воздушные шары",
@@ -1463,7 +1480,7 @@ class HelpCenterConfig(private val config: Config) {
             "lands-borders" to HelpCenterCommandText("Границы поселения", "Показать границы участка", "чанки границы приват"),
             "trails-on" to HelpCenterCommandText("Протаптывать тропинки", "Создавать тропинки частой ходьбой по земле", "trails тропа тропинки дорожки земля ходьба"),
             "trails-off" to HelpCenterCommandText("Не протаптывать тропинки", "Отключить создание тропинок от своих шагов", "trails тропа тропинки дорожки земля ходьба"),
-            "particles" to HelpCenterCommandText("Частицы", "Включить или выключить личные частицы", "эффекты партиклы"),
+            "particles" to HelpCenterCommandText("Частицы", "Показать или скрыть частицы для себя", "эффекты партиклы"),
             "tpa-ignore" to HelpCenterCommandText("Запросы телепорта", "Включить или выключить входящие запросы", "tpa запросы игнор"),
             "vote" to HelpCenterCommandText(
                 "Голосование",

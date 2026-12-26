@@ -71,6 +71,30 @@ class PlayerParticlesGatewayTest : StringSpec({
         f.backend.commands shouldBe emptyList()
     }
 
+    "a saved collection key loads only the current permitted native alias and rejects a stale collection" {
+        val f = fixture()
+        val certificate = ParticlePresetOption("arc_angel", "Wings of Light", false, listOf(part("target")))
+        val rank = certificate.copy(id = "angel")
+        val definitions = listOf(certificate, rank).associateBy { it.id }
+        val permittedRank = state().copy(presets = listOf(rank))
+        f.backend.state = permittedRank.withParticleCollection(definitions)
+        val captured = f.gateway.snapshot(f.player)
+        val resolved = requireNotNull(captured.resolvePreset("arc_angel"))
+        resolved.id shouldBe "angel"
+
+        val changedCertificate = certificate.copy(particles = listOf(part("different_data")))
+        f.backend.state = permittedRank.withParticleCollection(definitions + (certificate.id to changedCertificate))
+        f.gateway.applyPreset(f.player, resolved.id, captured).join().applied shouldBe false
+        f.backend.commands shouldBe emptyList()
+
+        f.backend.state = permittedRank.withParticleCollection(definitions)
+        val result = f.gateway.applyPreset(f.player, resolved.id, captured)
+        f.backend.commands shouldBe listOf("pp group load angel")
+        f.backend.state = f.backend.state.copy(activeParticles = mapOf(part("target") to 1))
+        f.scheduler.tick(1)
+        result.join().applied shouldBe true
+    }
+
     "replacement succeeds only after exact native data readback, not dispatch or equal count" {
         val f = fixture()
         val result = f.gateway.applyPreset(f.player, "vendor_preset", f.gateway.snapshot(f.player))
@@ -158,6 +182,24 @@ class PlayerParticlesGatewayTest : StringSpec({
         f.gateway.snapshot(f.player).available shouldBe false
     }
 
+    "provider snapshot failures stop dispatch or fail pending readback without retrying an action" {
+        val f = fixture()
+        val captured = f.gateway.snapshot(f.player)
+        f.backend.snapshotFailure = IllegalStateException("provider unavailable")
+        f.gateway.applyPreset(f.player, "vendor_preset", captured).join().applied shouldBe false
+        f.backend.commands shouldBe emptyList()
+
+        f.backend.snapshotFailure = null
+        val pending = f.gateway.applyPreset(f.player, "vendor_preset", captured)
+        f.backend.snapshotFailure = IllegalStateException("provider unloaded")
+        f.scheduler.tick(1)
+        pending.join().applied shouldBe false
+        pending.join().snapshot.available shouldBe false
+        f.backend.commands shouldBe listOf("pp group load vendor_preset")
+        f.backend.failures shouldBe listOf("snapshot", "snapshot")
+        f.scheduler.pendingCount() shouldBe 0
+    }
+
     "production gateway loads and method discovery works without PlayerParticles API classes" {
         val plugin = mockk<Plugin>(relaxed = true)
         val player = mockk<Player>(relaxed = true)
@@ -171,7 +213,8 @@ class PlayerParticlesGatewayTest : StringSpec({
         val loader = object : URLClassLoader(arrayOf(location), PlayerParticlesGateway::class.java.classLoader) {
             override fun loadClass(name: String, resolve: Boolean): Class<*> {
                 if (name.startsWith("dev.esophose.playerparticles.")) throw ClassNotFoundException(name)
-                if (name.startsWith("ru.arc.cosmetics.PlayerParticlesGateway") || name.startsWith("ru.arc.cosmetics.ParticlePreset")) {
+                if (name.startsWith("ru.arc.cosmetics.PlayerParticlesGateway") || name.startsWith("ru.arc.cosmetics.ParticlePreset") ||
+                    name.startsWith("ru.arc.cosmetics.ParticleCollection")) {
                     return findLoadedClass(name) ?: findClass(name).also { if (resolve) resolveClass(it) }
                 }
                 return super.loadClass(name, resolve)
@@ -206,9 +249,13 @@ private class ParticleBackend : PlayerParticlesGateway.Backend {
     var state = state()
     var online = true
     var accepted = true
+    var snapshotFailure: Exception? = null
     val commands = mutableListOf<String>()
     val failures = mutableListOf<String>()
-    override fun snapshot(player: Player) = state
+    override fun snapshot(player: Player): ParticlePresetsSnapshot {
+        snapshotFailure?.let { throw it }
+        return state
+    }
     override fun current(player: Player) = online
     override fun execute(player: Player, command: String): Boolean { commands += command; return accepted }
     override fun failure(player: Player, operation: String, failure: Throwable?) { failures += operation }

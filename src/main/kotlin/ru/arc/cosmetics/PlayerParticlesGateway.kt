@@ -5,6 +5,7 @@ import dev.esophose.playerparticles.api.PlayerParticlesAPI
 import dev.esophose.playerparticles.config.Settings
 import dev.esophose.playerparticles.manager.ParticleGroupPresetManager
 import dev.esophose.playerparticles.particles.ParticlePair
+import dev.esophose.playerparticles.particles.preset.ParticleGroupPreset
 import org.bukkit.ChatColor
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
@@ -23,6 +24,7 @@ internal data class ParticlePresetOption(
     val name: String,
     val active: Boolean,
     internal val particles: List<ParticlePresetSignature> = emptyList(),
+    internal val canonicalId: String? = null,
 )
 
 internal fun expectedParticlePresetTarget(
@@ -90,8 +92,10 @@ internal class PlayerParticlesGateway(
     private var closed = false
 
     fun snapshot(player: Player): ParticlePresetsSnapshot {
-        if (closed || !backend.current(player)) return ParticlePresetsSnapshot(false)
-        return try { backend.snapshot(player) }
+        if (closed) return ParticlePresetsSnapshot(false)
+        return try {
+            if (backend.current(player)) backend.snapshot(player) else ParticlePresetsSnapshot(false)
+        }
         catch (failure: Exception) {
             backend.failure(player, "snapshot", failure)
             ParticlePresetsSnapshot(false)
@@ -102,9 +106,8 @@ internal class PlayerParticlesGateway(
         val before = snapshot(player)
         val preset = before.presets.firstOrNull { it.id == id }
         val captured = expected.presets.firstOrNull { it.id == id }
-        if (!fresh(player, expected, before) || preset == null || captured?.particles != preset.particles ||
-            id in before.shadowedPresetIds || id.isBlank() ||
-            id.any { it.isWhitespace() || Character.isISOControl(it) }) return rejected(before)
+        if (!fresh(player, expected, before) || preset == null || captured != preset ||
+            !expected.canLoadPreset(preset) || !before.canLoadPreset(preset)) return rejected(before)
         val target = expectedParticlePresetTarget(before.activeParticles, preset.particles,
             before.presetsReplaceActive, before.onePerStyle)
         return change(player, "pp group load $id") { after -> after.activeParticles == target }
@@ -208,17 +211,21 @@ internal class PlayerParticlesGateway(
             val active = signatures(api.getActivePlayerParticles(player)).groupingBy { it }.eachCount()
             val replacesActive = !Settings.PRESET_GROUPS_ALLOW_OVERLAPPING.get()
             val onePerStyle = Settings.PRESET_GROUPS_OVERLAPPING_ONE_PER_STYLE.get()
-            val presets = PlayerParticles.getInstance().getManager(ParticleGroupPresetManager::class.java)
-                .getPresetGroupsForPlayer(actor).map { preset ->
-                    val particles = signatures(preset.group.particles.values)
-                    val name = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', preset.displayName)).orEmpty()
-                    deriveParticlePresetOption(preset.group.name, name, particles, active, replacesActive, onePerStyle)
-                }.sortedWith(compareBy<ParticlePresetOption, String>(String.CASE_INSENSITIVE_ORDER) { it.name }.thenBy { it.id })
+            val manager = PlayerParticles.getInstance().getManager(ParticleGroupPresetManager::class.java)
+            fun option(preset: ParticleGroupPreset): ParticlePresetOption {
+                val particles = signatures(preset.group.particles.values)
+                val name = ChatColor.stripColor(ChatColor.translateAlternateColorCodes('&', preset.displayName)).orEmpty()
+                return deriveParticlePresetOption(preset.group.name, name, particles, active, replacesActive, onePerStyle)
+            }
+            val presets = manager.getPresetGroupsForPlayer(actor).map(::option)
+            val definitions = particleCollectionPresetIds.mapNotNull { id ->
+                manager.getPresetGroup(id)?.let { id to option(it) }
+            }.toMap()
             return ParticlePresetsSnapshot(
                 true, presets, active.values.sum(), actor.canSeeParticles(), replacesActive,
                 player.uniqueId, active, onePerStyle,
                 presets.mapNotNull { preset -> actor.getParticleGroupByName(preset.id)?.let { preset.id } }.toSet(),
-            )
+            ).withParticleCollection(definitions)
         }
 
         private fun signatures(particles: Collection<ParticlePair>): List<ParticlePresetSignature> =

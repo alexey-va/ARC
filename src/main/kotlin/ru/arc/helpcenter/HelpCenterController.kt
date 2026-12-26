@@ -198,6 +198,7 @@ internal class HelpCenterController(
             HelpCenterPage.PYLON -> pylon.open(player)
             HelpCenterPage.ANCHORS -> openFeatureGuide(player, "anchors", returnTo = null)
             HelpCenterPage.BACKPACKS -> openFeatureGuide(player, "backpack", returnTo = null)
+            HelpCenterPage.WARDROBE -> openWardrobe(player) { openRoot(player) }
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
             HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
             HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)
@@ -224,6 +225,11 @@ internal class HelpCenterController(
             HelpCenterPage.CONTEXT -> hub.openContext(player)
             HelpCenterPage.REQUESTS -> hub.openRequests(player)
         }
+    }
+
+    private fun openWardrobe(player: Player, returnTo: () -> Unit) {
+        val wardrobe = cosmetics
+        if (wardrobe != null && wardrobe.canOpen(player)) wardrobe.open(player, returnTo) else returnTo()
     }
 
     fun search(player: Player, query: String) {
@@ -307,7 +313,7 @@ internal class HelpCenterController(
                         }
                     }
                     if (cosmetics?.canOpen(player) == true) add(button("cosmetics", text("main-cosmetics-label"), text("cosmetics-tooltip")) {
-                        cosmetics?.open(player) { openRoot(player) }
+                        openWardrobe(player) { openRoot(player) }
                     })
                     add(button("help", text("main-help-label"), text("main-help-tooltip")) { openHelp(player) })
                     add(button("search", text("commands-label"), text("commands-tooltip")) { openCommands(player) })
@@ -680,11 +686,13 @@ internal class HelpCenterController(
                         HelpCenterPage.PRIVAT -> HelpCenterFeature.LANDS in features
                         HelpCenterPage.WARPS -> "warps" in available
                         HelpCenterPage.DUNGEONS_GUIDE -> "dungeons" in available
+                        HelpCenterPage.WARDROBE -> cosmetics?.canOpen(player) == true
                         else -> true
                     }
                     if (!allowed) null else button("guide_page_${action.page.name.lowercase()}", text(action.labelKey)) {
                         when (action.page) {
                             HelpCenterPage.RTP -> openRtp(player, reopen)
+                            HelpCenterPage.WARDROBE -> openWardrobe(player, reopen)
                             HelpCenterPage.PRIVAT -> if (HelpCenterFeature.LANDS in gateway.features()) open(player, action.page)
                             HelpCenterPage.DUNGEONS_GUIDE -> if (availableCatalog(player).any { it.id == "dungeons" }) open(player, action.page)
                             else -> open(player, action.page)

@@ -1,0 +1,329 @@
+package ru.arc.cosmetics
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import org.bukkit.entity.Player
+import ru.arc.backpacks.BackpackDesign
+import ru.arc.backpacks.BackpackPosition
+import ru.arc.backpacks.BackpacksModule
+import ru.arc.backpacks.BackpacksRuntime
+import ru.arc.backpacks.WardrobeBackpack
+import ru.arc.backwings.BackWing
+import ru.arc.core.Tasks
+import ru.arc.core.TestTaskScheduler
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.luckperms.LuckPermsHook
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+
+class WardrobeServiceTest : StringSpec({
+    "save and restore the whole selection through its canonical recipe and native particle command" {
+        wardrobeFixture {
+            equipped.addAll(setOf(hat.id, wing.id, balloon.id))
+            setActive("angel")
+            backpack = backpack.copy(design = BackpackDesign.PORTAL, position = BackpackPosition.TRAIL)
+            val savedSelection = snapshot()
+            savedSelection.canSave shouldBe true
+            val save = service.save(player, savedSelection, 1)
+            save.isDone shouldBe false
+            complete(save) shouldBe "Образ сохранён."
+            metadata shouldBe mapOf(WardrobeLook.key(1) to COMPLETE_LOOK)
+            snapshot().slots shouldBe listOf(null, savedSelection.wornLook(), null)
+
+            equipped.clear()
+            equipped.add(otherHat.id)
+            setActive("arc_frost")
+            backpack = backpack.copy(design = BackpackDesign.HIKER, position = BackpackPosition.BACK)
+            mutations.clear()
+            val current = snapshot()
+            val look = requireNotNull(current.slots[1])
+            val apply = service.apply(player, current, look)
+            apply.isDone shouldBe false
+            mutations shouldBe listOf("pp group load angel")
+            complete(apply) shouldBe "Образ «${look.name}» надет."
+
+            val after = snapshot()
+            after.wornLook() shouldBe savedSelection.wornLook()
+            after.backpack shouldBe savedSelection.backpack
+            mutations.takeLast(2) shouldBe listOf("design:portal", "position:trail")
+            metadata shouldBe mapOf(WardrobeLook.key(1) to COMPLETE_LOOK)
+        }
+    }
+
+    "a theme applies its available effect without changing unrelated cosmetics or adding a backpack" {
+        wardrobeFixture {
+            equipped.add(balloon.id)
+            backpack = WardrobeBackpack(available = true)
+            val current = snapshot()
+            val theme = current.themes.single { it.particle == "arc_frost" }
+            complete(service.apply(player, current, theme)) shouldBe "Образ «${theme.name}» надет."
+            val after = snapshot()
+            after.particles.outfitPreset() shouldBe "arc_frost"
+            after.cosmetics.equippedIds() shouldBe setOf(balloon.id)
+            after.backpack.design shouldBe null
+            mutations shouldBe listOf("pp group load arc_frost")
+        }
+    }
+
+    "an empty saved selection resets particles and unequips cosmetics without touching the backpack" {
+        wardrobeFixture {
+            equipped.add(hat.id)
+            setActive("arc_frost")
+            metadata[WardrobeLook.key(0)] = "1||||"
+            val current = snapshot()
+            val look = requireNotNull(current.slots[0])
+            complete(service.apply(player, current, look)) shouldBe "Образ «${look.name}» надет."
+            val after = snapshot()
+            after.particles.activeCount shouldBe 0
+            after.cosmetics.equippedIds() shouldBe emptySet()
+            after.backpack shouldBe current.backpack
+            mutations shouldBe listOf("pp reset", "cosmetics Wearer remove ${hat.id}")
+        }
+    }
+
+    "a stale selection or overwritten slot is rejected without changing any provider" {
+        wardrobeFixture {
+            val key = WardrobeLook.key(0)
+            metadata[key] = COMPLETE_LOOK
+            val captured = snapshot()
+            val look = requireNotNull(captured.slots[0])
+            backpack = backpack.copy(identity = UUID.randomUUID())
+            complete(service.apply(player, captured, look)) shouldBe CHANGED
+
+            backpack = captured.backpack
+            metadata[key] = "1||||"
+            complete(service.apply(player, captured, look)) shouldBe CHANGED
+            complete(service.save(player, captured, 0)) shouldBe CHANGED
+            complete(service.delete(player, captured, 0)) shouldBe CHANGED
+            mutations shouldBe emptyList()
+            metadata shouldBe mapOf(key to "1||||")
+
+            complete(service.delete(player, snapshot(), 0)) shouldBe "Образ удалён."
+            snapshot().slots shouldBe List(WardrobeLook.SLOT_COUNT) { null }
+            metadata shouldBe emptyMap()
+        }
+    }
+
+    "lost cosmetic permission, missing wing item and lost effect access block the whole outfit before writes" {
+        wardrobeFixture {
+            metadata[WardrobeLook.key(0)] = COMPLETE_LOOK
+            val captured = snapshot()
+            val look = requireNotNull(captured.slots[0])
+
+            allowWear(hat, false)
+            complete(service.apply(player, captured, look)) shouldContain hat.name
+            allowWear(hat, true)
+            hasWingItem = false
+            complete(service.apply(player, captured, look)) shouldContain "основной инвентарь"
+            hasWingItem = true
+            hasAngel = false
+            complete(service.apply(player, captured, look)) shouldContain "доступ к эффекту"
+            mutations shouldBe emptyList()
+        }
+    }
+
+    "replacing a saved look during particle confirmation stops subsequent outfit writes" {
+        wardrobeFixture {
+            val key = WardrobeLook.key(0)
+            metadata[key] = COMPLETE_LOOK
+            val current = snapshot()
+            val pending = service.apply(player, current, requireNotNull(current.slots[0]))
+            pending.isDone shouldBe false
+            metadata[key] = "1||||"
+            complete(pending) shouldBe UNCERTAIN
+            mutations shouldBe listOf("pp group load angel")
+            snapshot().cosmetics.equippedIds() shouldBe emptySet()
+        }
+    }
+
+    "changing the backpack during particle confirmation stops subsequent outfit writes" {
+        wardrobeFixture {
+            metadata[WardrobeLook.key(0)] = COMPLETE_LOOK
+            val current = snapshot()
+            val look = requireNotNull(current.slots[0])
+            val pending = service.apply(player, current, look)
+            pending.isDone shouldBe false
+            complete(service.apply(player, current, look)) shouldBe "Дождитесь предыдущего изменения."
+            backpack = backpack.copy(identity = UUID.randomUUID())
+            complete(pending) shouldBe UNCERTAIN
+            mutations shouldBe listOf("pp group load angel")
+            snapshot().cosmetics.equippedIds() shouldBe emptySet()
+        }
+    }
+
+    "metadata success must be confirmed and a confirmed visibility write invalidates the display cache" {
+        wardrobeFixture {
+            val current = snapshot()
+            keepMetadata = false
+            complete(service.save(player, current, 0)) shouldBe UNCERTAIN
+            snapshot().slots[0] shouldBe null
+            keepMetadata = true
+
+            WardrobeVisibility.hideOwn(player) shouldBe false
+            WardrobeVisibility.hideOthers(player) shouldBe false
+            val preferences = WardrobePreferences(hideOwnBackpack = true, hideOtherBackpacks = true)
+            complete(service.preferences(player, current, preferences)) shouldBe "Видимость изменена."
+            snapshot().preferences shouldBe preferences
+            WardrobeVisibility.hideOwn(player) shouldBe true
+            WardrobeVisibility.hideOthers(player) shouldBe true
+            complete(service.preferences(player, current, WardrobePreferences())) shouldBe CHANGED
+            metadata[WardrobePreferences.KEY] shouldBe "both"
+        }
+    }
+})
+
+private const val COMPLETE_LOOK = "1|arc_galaxy_wings,chef_hat,star_kite|arc_angel|portal|trail"
+private const val CHANGED = "Состояние изменилось. Обновите гардероб и повторите выбор."
+private const val UNCERTAIN = "Не всё удалось подтвердить. Проверьте, что сейчас надето."
+
+private fun wardrobeFixture(block: WardrobeFixture.() -> Unit) = failOnUnsupportedMockBukkitOperation {
+    MockBukkitTestRuntime.open().use { paper ->
+        paper.addSimpleWorld("wardrobe_test")
+        val scheduler = TestTaskScheduler()
+        Tasks.withScheduler(scheduler) {
+            val fixture = WardrobeFixture(paper, scheduler)
+            val previousHook = HookRegistry.luckPermsHook
+            try {
+                HookRegistry.luckPermsHook = fixture.hook
+                mockkObject(BackpacksModule) {
+                    every { BackpacksModule.wardrobeRuntime } returns fixture.backpackRuntime
+                    fixture.particles.use { fixture.service.use { fixture.block() } }
+                }
+            } finally {
+                WardrobeVisibility.invalidate(fixture.player)
+                HookRegistry.luckPermsHook = previousHook
+            }
+        }
+    }
+}
+
+private class WardrobeFixture(paper: MockBukkitTestRuntime, private val scheduler: TestTaskScheduler) {
+    val player = paper.addPlayer("Wearer")
+    val hat = CosmeticEntry("chef_hat", "Колпак повара", CosmeticCategory.HAT)
+    val otherHat = CosmeticEntry("witch_hat", "Шляпа ведьмы", CosmeticCategory.HAT)
+    val wing = CosmeticEntry(BackWing.GALAXY.cosmeticId, "Галактические крылья", CosmeticCategory.BODY)
+    val balloon = CosmeticEntry("star_kite", "Звезда", CosmeticCategory.BALLOON)
+    private val catalog = listOf(hat, otherHat, wing, balloon)
+    private val permissions = player.addAttachment(paper.createSimplePlugin("WardrobeFixture"))
+    val equipped = linkedSetOf<String>()
+    val mutations = mutableListOf<String>()
+    val metadata = mutableMapOf<String, String>()
+    var keepMetadata = true
+    var hasWingItem = true
+    var hasAngel = true
+    var backpack = WardrobeBackpack(true, BackpackDesign.HIKER, BackpackPosition.BACK,
+        listOf(BackpackDesign.HIKER, BackpackDesign.PORTAL), size = 27, identity = UUID.randomUUID())
+
+    init {
+        permissions.setPermission(CosmeticsCoreGateway.MENU_PERMISSION, true)
+        for (entry in catalog) {
+            permissions.setPermission("cosmeticscore.user.cosmetics.seeingui.${entry.id}", true)
+            allowWear(entry, true)
+        }
+    }
+
+    fun allowWear(entry: CosmeticEntry, allowed: Boolean) {
+        permissions.setPermission("cosmeticscore.user.cosmetics.wear.${entry.id}", allowed)
+    }
+
+    val hook = mockk<LuckPermsHook> {
+        every { cachedMetaLookup(player.uniqueId) } returns metadata::get
+        every { getCachedMeta(player.uniqueId, any()) } answers { metadata[secondArg<String>()] }
+        every { setMeta(player.uniqueId, any(), any()) } answers {
+            val key = secondArg<String>()
+            val value = thirdArg<String?>()
+            mutations += "meta:$key=$value"
+            if (keepMetadata) {
+                if (value == null) metadata.remove(key) else metadata[key] = value
+            }
+            CompletableFuture.completedFuture(null)
+        }
+    }
+
+    val backpackRuntime = mockk<BackpacksRuntime> {
+        every { wardrobeSnapshot(player) } answers { backpack }
+        every { changeWardrobeDesign(player, any(), any()) } answers {
+            secondArg<WardrobeBackpack>() shouldBe backpack
+            val design = thirdArg<BackpackDesign>()
+            mutations += "design:${design.id}"
+            backpack = backpack.copy(design = design)
+            true
+        }
+        every { changeWardrobePosition(player, any(), any()) } answers {
+            secondArg<WardrobeBackpack>() shouldBe backpack
+            val position = thirdArg<BackpackPosition>()
+            mutations += "position:${position.id}"
+            backpack = backpack.copy(position = position)
+            CompletableFuture.completedFuture(true)
+        }
+    }
+
+    private val cosmetics = CosmeticsCoreGateway(
+        CosmeticCatalog(catalog, CosmeticCategory.entries.associateWith { 1 }, listOf(player.world.name),
+            catalog.mapTo(mutableSetOf()) { it.id }),
+        { true },
+        { _, token ->
+            val id = token.removePrefix("%cosmetics_has_equipped_").removeSuffix("%")
+            val category = CosmeticCategory.entries.firstOrNull { id == "category_${it.key}" }
+            (if (category == null) id in equipped else catalog.any { it.category == category && it.id in equipped }).toString()
+        },
+        { command ->
+            mutations += command
+            val (_, _, action, id) = command.split(' ')
+            if (action == "add") equipped.add(id) else equipped.remove(id)
+        },
+        { _, _ -> hasWingItem },
+    )
+
+    private val presets = listOf(
+        ParticlePresetOption("angel", "Крылья света", false,
+            listOf(ParticlePresetSignature("dust", "wings", "")), canonicalId = "arc_angel"),
+        ParticlePresetOption("arc_frost", "Первый снег", false,
+            listOf(ParticlePresetSignature("snowflake", "feet", "")), canonicalId = "arc_frost"),
+    )
+    private var active = emptyList<ParticlePresetSignature>()
+
+    fun setActive(id: String?) {
+        active = id?.let { name -> presets.single { it.id == name }.particles }.orEmpty()
+    }
+
+    val particles = PlayerParticlesGateway(object : PlayerParticlesGateway.Backend {
+        override fun snapshot(player: Player) = ParticlePresetsSnapshot(
+            available = true,
+            presets = presets.filter { hasAngel || it.id != "angel" }.map { it.copy(active = it.particles == active) },
+            activeCount = active.size,
+            playerId = player.uniqueId,
+            activeParticles = active.groupingBy { it }.eachCount(),
+        )
+
+        override fun execute(player: Player, command: String): Boolean {
+            mutations += command
+            setActive(if (command == "pp reset") null else command.removePrefix("pp group load "))
+            return true
+        }
+
+        override fun current(player: Player) = player.isOnline
+
+        override fun failure(player: Player, operation: String, failure: Throwable?) {
+            throw AssertionError("Unexpected particle provider failure: $operation", failure)
+        }
+    }, scheduler)
+
+    val service = WardrobeService(cosmetics, particles)
+
+    fun snapshot() = service.snapshot(player)
+
+    fun complete(result: CompletableFuture<String>): String {
+        repeat(5) {
+            if (result.isDone) return result.join()
+            scheduler.tick()
+        }
+        error("Wardrobe action did not complete after five scheduler ticks")
+    }
+}

@@ -25,6 +25,7 @@ import org.joml.Vector3f
 import ru.arc.ARC
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
+import ru.arc.cosmetics.WardrobeVisibility
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
@@ -82,6 +83,7 @@ internal class BackpackDisplays(
         val model = items.wornModel(kind.design, position) ?: return
         val location = player.location.apply { yaw = 0f; pitch = 0f }
         val display = displays.spawnItem(location, model)
+        display.pauseWhenNotObserved = false
         val ownerDisplay = if (position == BackpackPosition.BACK || position == BackpackPosition.FRONT) {
             display.hideFrom(player)
             displays.spawnItem(location, model).apply {
@@ -96,6 +98,7 @@ internal class BackpackDisplays(
             display.interpolationDuration = 2
             val rope = Material.STRIPPED_SPRUCE_WOOD.createBlockData()
             Trail(List(2) { displays.spawnBlock(location, rope).apply {
+                pauseWhenNotObserved = false
                 teleportDuration = 2
                 interpolationDuration = 2
             } })
@@ -103,13 +106,7 @@ internal class BackpackDisplays(
         val wearer = Worn(player, kind, position, display, ownerDisplay, trail)
         worn[player.uniqueId] = wearer
         wearer.update()
-        if (trail == null) {
-            // Let the client interpolate from the first complete pose, never from an identity transform.
-            display.interpolationDuration = 2
-            ownerDisplay?.interpolationDuration = 1
-            display.pauseWhenNotObserved = false
-            display.attachTo(player)
-        }
+        if (trail == null) display.attachTo(player)
     }
 
     fun showJaw(player: Player, placed: Placed?, open: Boolean) {
@@ -218,16 +215,23 @@ internal class BackpackDisplays(
     }
 
     private inner class Worn(val player: Player, var kind: BackpackKind, val position: BackpackPosition,
-                       val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?) {
+                             val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?) {
         private var previous: WornPose? = null
-        private var previousOwner: WornPose? = null
-        private var seated: SeatedBackpack? = null
+        private val audience = WornBackpackAudience(player, position)
+        private val group = displays.createAudienceGroup { audience.allows(it) }
+        private var miniature: PacketItemDisplay? = null
         private var riding = false
+
+        init {
+            display.audienceGroup = group
+            ownerDisplay?.audienceGroup = group
+            trail?.rope?.forEach { it.audienceGroup = group }
+        }
 
         fun setModel(model: ItemStack) {
             display.itemStack = model
             ownerDisplay?.itemStack = model
-            seated?.miniature?.itemStack = model
+            miniature?.itemStack = model
         }
 
         fun update() {
@@ -238,51 +242,61 @@ internal class BackpackDisplays(
                 trail.update(player, kind, display, scale, crouch)
                 return
             }
-            val head = position == BackpackPosition.HEAD
-            val look = player.location
+            audience.refresh()
             val seat = seatViewFor(player)
-            val seatedYaw = if (seat != null && !head) (player.vehicle as? Player)?.let {
-                seatedBodyYaw(look.yaw, it.bodyYaw)
-            } else null
             val changedSeat = riding != (seat != null)
             riding = seat != null
-            val yaw = followYaw(if (changedSeat) null else previous?.yaw, seatedYaw ?: if (head) look.yaw else player.bodyYaw)
-            val pose = WornPose(kind.tier, yaw, if (head) look.pitch else 0f,
-                player.height.toFloat(), scale, crouch)
-            // Mount and dismount can leave every field of a stationary pose unchanged.
+            val before = previous.takeUnless { changedSeat }
+            val pose = wornPose(player, position, kind.tier, scale, crouch, riding, before)
             val carriers = if (scale > SEATED_SCALE.toFloat()) seat?.carriersOf(player).orEmpty() else emptySet()
-            val entering = carriers.isNotEmpty() && seated == null
-            if (entering) seated = SeatedBackpack(displays, display, player)
-            if (carriers.isEmpty() && seated != null) {
-                seated?.close()
-                seated = null
+            // A stationary rider can acquire a new carrier without changing pose.
+            val entering = updateCarriers(carriers)
+            if (pose == before && !entering) return
+            val duration = pose.interpolationFrom(before)
+            previous = pose
+            display.interpolationDuration = duration
+            display.transformation = kind.wearTransform(position, pose)
+            ownerDisplay?.let {
+                it.interpolationDuration = duration
+                it.transformation = kind.wearTransform(position, pose, selfView = true)
             }
-            seated?.showTo(carriers)
-            if (pose != previous || entering) {
-                previous = pose
-                display.transformation = kind.wearTransform(position, pose)
-                seated?.miniature?.transformation = kind.wearTransform(position, pose.forSeat())
-            }
-            if (ownerDisplay != null) {
-                // While riding, even the wearer's client turns the torso relative to the carrier.
-                val ownerYaw = followYaw(if (changedSeat) null else previousOwner?.yaw, seatedYaw ?: look.yaw)
-                val ownerPose = pose.copy(yaw = ownerYaw)
-                if (ownerPose != previousOwner) {
-                    previousOwner = ownerPose
-                    ownerDisplay.transformation = kind.wearTransform(position, ownerPose)
-                }
+            miniature?.let {
+                it.interpolationDuration = if (entering) 0 else duration
+                it.transformation = kind.wearTransform(position, pose.forSeat())
             }
         }
 
+        private fun updateCarriers(carriers: Set<UUID>): Boolean {
+            if (audience.carriers === carriers) return false
+            audience.carriers = carriers
+            // Replacing a gate invalidates a sliced Core capture for both sizes of this rider.
+            val old = miniature
+            old?.audienceGroup?.close()
+            if (carriers.isEmpty()) {
+                old?.remove()
+                miniature = null
+                return false
+            }
+            val small = old ?: displays.spawnItem(player.location.apply { yaw = 0f; pitch = 0f }, display.itemStack).apply {
+                pauseWhenNotObserved = false
+                attachTo(player)
+            }
+            small.audienceGroup = displays.createAudienceGroup { audience.allows(it, miniature = true) }
+            miniature = small
+            return old == null
+        }
+
         fun remove() {
-            seated?.close()
+            group.close()
+            miniature?.audienceGroup?.close()
+            miniature?.remove()
             ownerDisplay?.remove()
             display.remove()
             trail?.remove()
         }
     }
 
-    private class Trail(private val rope: List<PacketBlockDisplay>) {
+    private class Trail(val rope: List<PacketBlockDisplay>) {
         private var previous: Location? = null
         private var lastFeet: Location? = null
         private var lastShape: Triple<BackpackTier, Float, Boolean>? = null
@@ -461,7 +475,7 @@ internal fun nextMimicStep(step: Int, moving: Boolean): Int =
 
 internal fun mimicLift(step: Int): Double = .008 * step * (10 - step)
 
-/** Unwrap the angle across +/-180. Limit sharp turns so interpolation follows an arc around the torso. */
+/** The towed pack turns independently while the rope tightens. */
 internal fun followYaw(previous: Float?, target: Float): Float =
     if (previous == null) target else previous + Location.normalizeYaw(target - previous).coerceIn(-36f, 36f)
 
@@ -510,39 +524,52 @@ internal fun WornPose.forSeat(): WornPose {
     return if (size == scale) this else copy(scale = size, height = height * (size / scale))
 }
 
-/** One extra attached model for the entire stack below this rider, regardless of its depth. */
-private class SeatedBackpack(
-    private val displays: PaperPacketDisplays,
-    private val normal: PacketItemDisplay,
-    rider: Player,
-) : AutoCloseable {
-    private var viewers = emptySet<UUID>()
-    val miniature = displays.spawnItem(rider.location.apply { yaw = 0f; pitch = 0f }, normal.itemStack).apply {
-        audienceGroup = displays.createAudienceGroup { it.uniqueId in viewers }
-        pauseWhenNotObserved = false
-        interpolationDuration = 2
-        attachTo(rider)
+/** Core first checks range, world, chunk and explicit audiences, then evaluates this gate on Paper. */
+internal class WornBackpackAudience(private val wearer: Player, private val position: BackpackPosition) {
+    var carriers: Set<UUID> = emptySet()
+    private var covered = false
+
+    fun refresh() {
+        covered = position == BackpackPosition.BACK && WardrobeVisibility.obscured(wearer)
     }
 
-    fun showTo(carriers: Set<UUID>) {
-        if (viewers === carriers) return
-        // Changing a gate invalidates an in-flight frame even when only a lower link
-        // changed. The two models must never be selected from different snapshots.
-        viewers = carriers
-        normal.audienceGroup?.close()
-        normal.audienceGroup = displays.createAudienceGroup { it.uniqueId !in carriers }
-    }
-
-    override fun close() {
-        normal.audienceGroup?.close()
-        normal.audienceGroup = null
-        miniature.audienceGroup?.close()
-        miniature.remove()
+    fun allows(viewer: Player, miniature: Boolean = false): Boolean {
+        if (covered || (viewer.uniqueId in carriers) != miniature) return false
+        if (viewer.uniqueId == wearer.uniqueId) return !WardrobeVisibility.hideOwn(viewer)
+        // Core checks tracking and vanish for passengers. The rope and its pack are world-space.
+        if (position == BackpackPosition.TRAIL && (!wearer.isTrackedBy(viewer) || !viewer.canSee(wearer))) return false
+        return !WardrobeVisibility.hideOthers(viewer)
     }
 }
 
+/** Both cameras see the torso turn with the body. Only a head mount follows an independent glance. */
+internal fun wornPose(player: Player, position: BackpackPosition, tier: BackpackTier, scale: Float,
+                      crouch: Boolean, seated: Boolean, previous: WornPose?): WornPose {
+    val head = if (position == BackpackPosition.HEAD) player.location else null
+    val carrier = if (seated && head == null) player.vehicle as? Player else null
+    val target = when {
+        head != null -> head.yaw
+        carrier != null -> seatedBodyYaw(player.location.yaw, carrier.bodyYaw)
+        else -> player.bodyYaw
+    }
+    val yaw = previous?.let {
+        val delta = Location.normalizeYaw(target - it.yaw)
+        // Ignore sub-pixel tail motion as the native body settles; compare to the last sent pose.
+        if (abs(delta) < .35f) it.yaw else it.yaw + delta
+    } ?: target
+    return WornPose(tier, yaw, head?.pitch ?: 0f, player.height.toFloat(), scale, crouch)
+}
+
+/** The client lerps offsets along a chord, independently of mesh rotation. Never sweep a reversal
+ * through the player, or chase it for several more ticks after the torso has already turned. */
+internal fun WornPose.interpolationFrom(previous: WornPose?): Int =
+    if (previous == null || abs(yaw - previous.yaw) > 50f || abs(pitch - previous.pitch) > 50f ||
+        abs(height - previous.height) > .4f * scale) 0 else 1
+
 private const val STANDING_SHOULDER = 1.4071875f
 private const val CROUCHING_SHOULDER = 1.0946875f
+private const val SELF_SCALE = .8f
+private const val TORSO_DEPTH = .119f
 // Head mounts sit just inside the base skin, including skins without a hat layer.
 private const val CROWN = 0.46f
 
@@ -618,7 +645,7 @@ private val GOTHIC_FIT = BackpackFit(
 private fun travelMounts(tier: BackpackTier, top: Float, strapDepth: Float = 4.25f): Mounts {
     val size = TRAVEL_SCALE * tier.displayScale / 16f
     val y = STANDING_SHOULDER - top * size
-    val z = .119f + strapDepth * size
+    val z = TORSO_DEPTH + strapDepth * size
     val back = Mount(y, -z)
     return Mounts(back, back, Mount(y, z))
 }
@@ -751,9 +778,29 @@ private val BackpackDesign.fit: BackpackFit get() = when (this) {
 
 internal val BackpackKind.groundHintY: Double get() = design.fit.height * tier.displayScale + 0.14
 
-internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPose): Transformation {
+// Keep the scaled strap at the skin. Legacy straps extend inside the torso and can cross its
+// centre, so leave a small margin even at the midpoint of a client's interpolated turn.
+private fun BackpackKind.selfDepth(depth: Float, sneaking: Boolean): Float {
+    val strap = when (design) {
+        BackpackDesign.BEAR -> 4.1635f
+        BackpackDesign.CAT -> 3.75f
+        BackpackDesign.PUMPKIN -> 4.9f
+        BackpackDesign.GOTHIC -> 5.4f
+        else -> return TORSO_DEPTH + (depth - TORSO_DEPTH) * SELF_SCALE
+    }
+    if (sneaking) return depth // The crouched mounts already pull the straps clear of the head.
+    return maxOf(depth, .08f + strap * design.fit.scale * tier.displayScale * SELF_SCALE / 16f)
+}
+
+internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPose, selfView: Boolean = false): Transformation {
     val fit = design.fit
-    val size = tier.displayScale * if (position == BackpackPosition.HEAD) fit.headScale else 1f
+    // F5 and first person share one connection. Keep the same mount and yaw, with more clearance
+    // around the eyes for the private torso model, including the straps of the original designs.
+    val size = tier.displayScale * when {
+        position == BackpackPosition.HEAD -> fit.headScale
+        selfView -> SELF_SCALE
+        else -> 1f
+    }
     val front = position == BackpackPosition.FRONT
     val tilt: Float
     val local: Vector3f
@@ -770,7 +817,8 @@ internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPo
             front -> mounts.frontCrouched
             else -> mounts.backCrouched
         }
-        local = Vector3f(0f, mount.y, if (front && !pose.sneaking) -mount.z else mount.z)
+        val depth = if (selfView) selfDepth(abs(mount.z), pose.sneaking) else abs(mount.z)
+        local = Vector3f(0f, mount.y, if (front) depth else -depth)
         tilt = if (pose.sneaking) 0.5f + mount.tilt else 0f
         if (pose.sneaking) local.sub(0f, STANDING_SHOULDER, 0f).rotateX(0.5f).add(0f, CROUCHING_SHOULDER, 0f)
     }

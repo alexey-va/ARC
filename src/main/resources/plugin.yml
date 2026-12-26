@@ -118,6 +118,22 @@ commands:
     description: Materialize one exact physical ARC case reward
     usage: /arc-reward-issue <player> <case> <entry>
 permissions:
+  arc.wardrobe.starter:
+    description: Use the six wardrobe accessories and starter effects
+    default: true
+    children:
+      cosmeticscore.user.cosmetics.seeingui.red_parrot: true
+      cosmeticscore.user.cosmetics.wear.red_parrot: true
+      cosmeticscore.user.cosmetics.seeingui.star_kite: true
+      cosmeticscore.user.cosmetics.wear.star_kite: true
+      cosmeticscore.user.cosmetics.seeingui.snow_fox_sleeping: true
+      cosmeticscore.user.cosmetics.wear.snow_fox_sleeping: true
+      cosmeticscore.user.cosmetics.seeingui.cowboy_hat: true
+      cosmeticscore.user.cosmetics.wear.cowboy_hat: true
+      cosmeticscore.user.cosmetics.seeingui.witch_hat: true
+      cosmeticscore.user.cosmetics.wear.witch_hat: true
+      cosmeticscore.user.cosmetics.seeingui.squirrel_tail: true
+      cosmeticscore.user.cosmetics.wear.squirrel_tail: true
   arc.origin.pillory.admin:
     description: Assign, list and release sentences at the Spawn pillory
     default: op

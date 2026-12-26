@@ -4,6 +4,7 @@ import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -40,11 +41,12 @@ import ru.arc.ARC
 import ru.arc.config.ArcRedisConfig
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
-import ru.arc.core.whenCompleteSync
 import ru.arc.gui.ArcMenus
 import ru.arc.protection.ContainerProtection
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.logging.Level
 
 object BackpacksModule : PluginModule {
@@ -78,6 +80,7 @@ object BackpacksModule : PluginModule {
     fun storageDrained(): CompletableFuture<Void> = drain.slots.copy()
     fun isAvailable(): Boolean = runtime != null
     internal val activeItems: BackpackItems? get() = runtime?.items
+    internal val wardrobeRuntime: BackpacksRuntime? get() = runtime?.takeIf { Bukkit.isPrimaryThread() }
     fun openEquipped(player: Player): Boolean = runtime?.openEquipped(player) ?: false
     fun openManagement(player: Player): Boolean = runtime?.openManagement(player) ?: false
 }
@@ -93,6 +96,8 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     private val displays = BackpackDisplays(plugin, items)
     private val storage = BackpackStorage(plugin)
     private val slots = BackpackSlotStore(plugin, ARC.redisManager, checkNotNull(ARC.serverName), ::refreshWorn)
+    private val wornIdentity = mutableMapOf<UUID, UUID>()
+    private val pendingPositions = ConcurrentHashMap.newKeySet<UUID>()
     private val screens = BackpackScreens(this)
     private val protection = ContainerProtection()
     private val placed = mutableMapOf<UUID, BackpackDisplays.Placed>()
@@ -158,14 +163,56 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     internal fun groundPlaced(player: Player): Boolean = player.uniqueId in placed
     internal fun availableDesigns(): List<BackpackDesign> = BackpackDesign.entries.filter(items::available)
 
+    internal fun wardrobeSnapshot(player: Player): WardrobeBackpack {
+        if (!canUse(player)) return WardrobeBackpack()
+        val state = slots.get(player) ?: return WardrobeBackpack()
+        val kind = wornKind(state)
+        return WardrobeBackpack(
+            available = state.worn == null || kind != null,
+            design = kind?.design,
+            position = BackpackPosition.forPlayer(player),
+            designs = availableDesigns(),
+            size = kind?.tier?.size ?: 0,
+            identity = kind?.let { wornIdentity.getOrPut(player.uniqueId, UUID::randomUUID) },
+        )
+    }
+
+    private fun matchesWardrobeWorn(player: Player, expected: WardrobeBackpack): Boolean =
+        canUse(player) && expected.matchesWorn(items.kind(slots.get(player)?.worn), wornIdentity[player.uniqueId])
+
     fun setPosition(player: Player, position: BackpackPosition, onSaved: (Boolean) -> Unit) {
+        savePosition(player, position).thenAccept { saved -> tasks.runSync { onSaved(saved) } }
+    }
+
+    internal fun changeWardrobePosition(
+        player: Player, expected: WardrobeBackpack, target: BackpackPosition,
+    ): CompletableFuture<Boolean> {
+        if (!matchesWardrobeWorn(player, expected) || BackpackPosition.forPlayer(player) != expected.position) {
+            return CompletableFuture.completedFuture(false)
+        }
+        return savePosition(player, target) { matchesWardrobeWorn(player, expected) }
+    }
+
+    private fun savePosition(
+        player: Player, position: BackpackPosition, stillCurrent: () -> Boolean = { true },
+    ): CompletableFuture<Boolean> {
         val id = player.uniqueId
+        if (!canUse(player) || !pendingPositions.add(id)) return CompletableFuture.completedFuture(false)
+        // LuckPerms owns this player preference. Keep both menus' writes ordered through acknowledgement.
         val save = runCatching { position.saveFor(player) }.getOrElse { CompletableFuture.failedFuture(it) }
-        save.whenCompleteSync(tasks) { accepted, failure ->
-            if (failure != null) plugin.logger.log(Level.WARNING, "Could not save backpack position for $id", failure)
-            val saved = failure == null && accepted == true
-            if (saved) plugin.server.getPlayer(id)?.let(::refreshWorn)
-            onSaved(saved)
+        return save.thenCompose { accepted ->
+            tasks.callSync {
+                val current = plugin.server.getPlayer(id)
+                if (!accepted || current == null || BackpackPosition.forPlayer(current) != position) return@callSync false
+                refreshWorn(current)
+                current === player && canUse(player) && stillCurrent()
+            }
+        }.handle { saved, failure ->
+            pendingPositions.remove(id)
+            if (failure != null && failure !is CancellationException && failure.cause !is CancellationException) {
+                plugin.logger.log(Level.WARNING, "Could not save backpack position for $id", failure)
+            }
+            failure == null && saved == true
         }
     }
 
@@ -235,11 +282,19 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     }
 
     fun changeDesign(player: Player, design: BackpackDesign) {
-        changeWorn(player) { stack, kind, current ->
-            val updated = items.create(kind.copy(design = design), items.contents(stack, kind)) ?: return@changeWorn
-            slots.replace(player, current.copy(worn = updated))
-        }
+        applyWornDesign(player, design)
     }
+
+    internal fun changeWardrobeDesign(player: Player, expected: WardrobeBackpack, design: BackpackDesign): Boolean =
+        matchesWardrobeWorn(player, expected) && applyWornDesign(player, design, expected) == true
+
+    private fun applyWornDesign(player: Player, design: BackpackDesign, expected: WardrobeBackpack? = null): Boolean? =
+        changeWorn(player, reopen = expected == null) { _, _, current ->
+            val updated = items.redesignWorn(current, design, expected, wornIdentity[player.uniqueId]) ?: return@changeWorn false
+            if (updated === current) return@changeWorn true
+            slots.replace(player, updated)
+            slots.get(player) == updated
+        }
 
     fun changeHeldDesign(player: Player, slot: Int, expected: ItemStack, design: BackpackDesign) {
         if (!canUse(player)) return
@@ -308,20 +363,23 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
-    private fun changeWorn(player: Player, action: (ItemStack, BackpackKind, BackpackSlots) -> Unit) {
-        if (!canUse(player)) return
-        storage.close(player)
-        val current = slots.get(player) ?: run { unavailable(player); return }
-        val stack = current.worn ?: return
-        val kind = items.kind(stack) ?: run { notice(player, "Не удалось прочитать данные рюкзака."); return }
-        try {
+    private fun <T> changeWorn(
+        player: Player, reopen: Boolean = true, action: (ItemStack, BackpackKind, BackpackSlots) -> T,
+    ): T? {
+        if (!canUse(player)) return null
+        val applied = try {
+            storage.close(player)
+            val current = slots.get(player) ?: run { unavailable(player); return null }
+            val stack = current.worn ?: return null
+            val kind = items.kind(stack) ?: run { notice(player, "Не удалось прочитать данные рюкзака."); return null }
             action(stack, kind, current)
         } catch (failure: Exception) {
             unreadable(player, failure)
-            return
+            return null
         }
         refreshWorn(player)
-        openManagement(player)
+        if (reopen) openManagement(player)
+        return applied
     }
 
     private fun stowFromHand(player: Player, ground: Boolean): Boolean {
@@ -593,6 +651,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         dropTicks.remove(event.player.uniqueId)
+        wornIdentity.remove(event.player.uniqueId)
         storage.close(event.player)
         removePlacement(event.player.uniqueId)
         displays.wear(event.player, null, BackpackPosition.BACK)
@@ -601,6 +660,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onDeath(event: PlayerDeathEvent) {
+        wornIdentity.remove(event.entity.uniqueId)
         removePlacement(event.entity.uniqueId)
         displays.wear(event.entity, null, BackpackPosition.BACK)
     }
@@ -642,8 +702,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return BackpackDrain(displays.close(), slots.close())
     }
 
-    private fun refreshWorn(player: Player) {
+    internal fun refreshWorn(player: Player) {
         val kind = if (canUse(player)) items.kind(slots.get(player)?.worn) else null
+        if (kind == null) wornIdentity.remove(player.uniqueId)
         displays.wear(player, kind, if (kind == null) BackpackPosition.BACK else BackpackPosition.forPlayer(player))
     }
 

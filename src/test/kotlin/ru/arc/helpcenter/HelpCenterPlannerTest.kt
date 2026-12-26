@@ -184,6 +184,9 @@ class HelpCenterPlannerTest : StringSpec({
         HelpCenterPage.from("про меня") shouldBe HelpCenterPage.MY
         HelpCenterPage.from("privat") shouldBe HelpCenterPage.PRIVAT
         HelpCenterPage.from("правила") shouldBe HelpCenterPage.RULES
+        for (alias in listOf("Гардероб", "косметика", "образы", "wardrobe", "cosmetics")) {
+            HelpCenterPage.from(alias) shouldBe HelpCenterPage.WARDROBE
+        }
         HelpCenterPage.from("unknown") shouldBe null
     }
 

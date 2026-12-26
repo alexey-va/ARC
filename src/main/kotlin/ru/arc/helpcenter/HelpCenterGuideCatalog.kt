@@ -981,12 +981,15 @@ internal object HelpCenterGuideCatalog {
         HelpCenterGuideTopic(
             "particles", HelpCenterCategory.SETTINGS,
             HelpCenterGuideText(
-                "Личные частицы",
-                "Настроить отображение личных эффектов.",
-                "Откройте настройки интерфейса и найдите личные частицы. Доступный переключатель включает или выключает ваш эффект.\n\nЭто не управление всеми эффектами мира: боевые способности, события и эффекты других игровых механик имеют собственные правила.",
-                "частицы эффекты партиклы pp playerparticles косметика отключить",
+                "Гардероб и частицы",
+                "Собрать образ и настроить видимость.",
+                "Откройте «Гардероб» → «Образы». Выберите готовый образ или сохраните свой в одной из трёх ячеек. Чтобы сменить модель рюкзака, сначала наденьте его. Вещи останутся внутри.\n\nВ «Видимости» можно скрыть свой рюкзак, чужие рюкзаки или частицы. Выбранный эффект сохранится. Чтобы снять его для всех, откройте «Эффекты» и нажмите «Снять все эффекты».",
+                "гардероб косметика образ образы шапки крылья спутники шары модель рюкзака частицы эффекты партиклы pp playerparticles скрыть отключить",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label")),
+            listOf(
+                HelpCenterGuideAction.Page(HelpCenterPage.WARDROBE, "main-cosmetics-label"),
+                HelpCenterGuideAction.Page(HelpCenterPage.SETTINGS, "category-settings-label"),
+            ),
             setOf("particles"),
         ),
     )
