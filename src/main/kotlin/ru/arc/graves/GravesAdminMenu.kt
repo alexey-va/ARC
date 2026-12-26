@@ -72,7 +72,7 @@ internal class GravesAdminMenu(
             ), DialogTables.FactsLayout.ROWS, DialogTables.PanelSpec(DialogTables.PanelSkin.PLUM, 300, 1, true),
         )
         fun action(id: String, key: String, run: (Player, UUID) -> Unit) = PaperDialogButton(
-            PaperDialogActionId.of(id), settings.text("$key-label"), settings.text("$key-tooltip"),
+            PaperDialogActionId.of(id), settings.text("$key-label"), settings.text("$key-tooltip"), width = 148,
             onClick = { if (available(player, record, page, server)) run(player, record.id) },
         )
         showDialog(player, PaperDialogScreen(

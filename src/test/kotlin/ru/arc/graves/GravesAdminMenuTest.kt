@@ -61,6 +61,7 @@ class GravesAdminMenuTest : FunSpec({
         f.text() shouldContain "Бессрочно"
         f.text() shouldNotContain "survival"
         f.screen.buttons.map { it.id.value } shouldBe listOf("admin_contents", "admin_teleport")
+        (f.screen.buttons.sumOf { it.width } + 2 <= 300) shouldBe true
         f.screen.buttons.map { plain(it.label) } shouldBe listOf("Содержимое ›", "Телепортироваться")
         plain(f.screen.buttons.first().tooltip) shouldContain "только посмотреть"
         plain(f.screen.buttons.last().tooltip) shouldContain "без оплаты"
