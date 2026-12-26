@@ -255,13 +255,15 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             })
             f.open()
             f.export("full-wardrobe")
-            f.body().contains("12 / 63") shouldBe true
+            f.checkProgressPanel("Открыто украшений и эффектов", "12 / 63")
             f.ids().any { it in setOf("retry", "refresh") } shouldBe false
             f.click("category_balloon")
             f.ids() shouldBe listOf("balloons", "blocks")
             f.export("companions")
+            f.checkProgressPanel("Открыто спутников")
             f.click("blocks")
             f.export("blocks-first")
+            f.checkProgressPanel("Открыто")
             f.click("item_0")
             f.export("block-card")
             val card = GsonComponentSerializer.gson().serialize(f.screen.body.first().text)
@@ -279,6 +281,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("back")
             f.click("collection")
             f.export("collection")
+            f.checkProgressPanel("Открыто украшений и эффектов", "12 / 63")
             f.screen.buttons.none { f.plain(it.label).contains("[Недоступно]") } shouldBe true
             val bag = f.screen.buttons.single { it.id.value == "backpacks" }
             f.plain(bag.label).contains("41") shouldBe true
@@ -581,6 +584,17 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
 
     fun plain(component: Component): String = PlainTextComponentSerializer.plainText().serialize(component)
     fun body(): String = screen.body.joinToString("\n") { plain(it.text) }
+
+    fun checkProgressPanel(label: String, counter: String = "/") {
+        val progress = screen.body.single { plain(it.text).contains(label) }
+        val lines = plain(progress.text).lines()
+        lines.size shouldBe 4
+        GsonComponentSerializer.gson().serialize(progress.text).contains("arc:dialog_panel_plum") shouldBe true
+        lines[1].contains(label) shouldBe true
+        lines[1].contains(counter) shouldBe true
+        // Each violet segment has a left and a right half, whether filled or empty.
+        lines[2].codePoints().filter { it in 0xF9140..0xF9143 }.count() shouldBe 40L
+    }
 
     /** Compiled screen source for a renderer; deliberately separate from live-client acceptance. */
     fun export(name: String) {

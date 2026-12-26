@@ -37,9 +37,18 @@ internal class WardrobeView(settings: HelpCenterSettings) {
 
     fun progress(label: String, owned: Int, total: Int): PaperDialogBody {
         val value = text("$owned / $total", WHITE)
-        return decoration?.progressBody(text(label, VIOLET), owned.toDouble(), total.toDouble().takeIf { it > 0 },
-            value, WIDTH, 20, DialogDecoration.ProgressColor.VIOLET)
-            ?: PaperDialogBody(text("$label  ").append(value), WIDTH)
+        // Match the panel's 10px width reserve instead of the native progress body's 8px.
+        val progress = decoration?.progressBody(text(label, VIOLET), owned.toDouble(), total.toDouble().takeIf { it > 0 },
+            value, WIDTH - 2, 20, DialogDecoration.ProgressColor.VIOLET)
+            ?: return PaperDialogBody(text("$label  ").append(value), WIDTH)
+
+        // The bar uses negative spacing, which a table cell cannot measure. Reserve its lines,
+        // then keep the panel's background and bottom inset around the already aligned content.
+        val breaks = progress.text.children().filter { it == Component.newline() }
+        val frame = presentation.panel(Component.empty().children(breaks), WIDTH, DialogTables.PanelSkin.PLUM)
+        val rows = frame.text.children()
+        if (rows.size < 5) return progress
+        return frame.copy(text = frame.text.children(rows.take(2) + progress.text + rows.takeLast(2)))
     }
 
     fun facts(vararg rows: Pair<String, String>): PaperDialogBody =
