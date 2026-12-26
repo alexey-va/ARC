@@ -271,7 +271,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         } == true
 
     override fun canOpenFishingAtlas(player: Player): Boolean =
-        Bukkit.getPluginCommand("fish")?.let { command ->
+        Bukkit.getPluginCommand(HelpCenterCommands.FISHING_ATLAS)?.let { command ->
             command.plugin.name == "ArcFishing" && command.plugin.isEnabled &&
                 command.testPermissionSilent(player) && player.hasPermission("arcfishing.use")
         } == true

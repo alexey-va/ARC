@@ -526,6 +526,7 @@ internal object HelpCenterLexicon {
 }
 
 object HelpCenterCommands {
+    internal const val FISHING_ATLAS = "arcfishing:arcfishing"
     const val HOME_NAME_LIMIT = 16
     private val homeName = Regex("[A-Za-zА-Яа-яЁё0-9_-]{1,$HOME_NAME_LIMIT}")
     private val executable = Regex("[a-z0-9:_-]+(?: [a-z0-9:_-]+)*")

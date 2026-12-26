@@ -43,6 +43,49 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "existing fishing guides migrate to short fallback text while local wording survives reload" {
+        val root = Files.createTempDirectory("help-fishing")
+        try {
+            ConfigManager.clear()
+            val fresh = HelpCenterConfig.load(root).snapshot().guide("fishing")
+            val previous = """
+                <color:#85dfc4>/fish</color> — атлас с рисунками. <color:#85dfc4>/fish text</color> — список рыб.
+                На спавне ловля по атласу уже включена.
+                На Выживании включите её в атласе или командой <color:#85dfc4>/fish on</color>.
+                Команда <color:#85dfc4>/fish off</color> вернёт обычную рыбалку на Выживании.
+
+                Забросьте удочку. При сигнале <color:#f4d87a>«Клюёт!»</color> нажмите <color:#85dfc4>ПКМ</color>.
+                Дальше нажимайте <color:#85dfc4>ЛКМ или ПКМ</color>. Для отмены смените слот.
+                <color:#86dcf1>Подсечка</color> · Нажмите, когда ● войдёт в <color:#9bd48d>зелёную зону</color>.
+                <color:#86dcf1>Натяжение</color> · Держите ● в зоне до 100%. При рывке сделайте паузу.
+                <color:#86dcf1>Погоня</color> · Следуйте за рыбой. Клик двигает ● вправо, пауза — влево.
+
+                Улов с Выживания — для коллекции и <color:#86dcf1>витрины рыболова</color>.
+                Слышите хрюканье? Закиньте тесто к тростнику.
+                <color:#f3a2c9>Рыба-свинья</color> — трофей в обоих мирах. Матео её не принимает.
+
+                В баре <color:#f4bd6a>Матео</color> принимает только 16 видов по заказу <color:#f4d87a>«Улов со спавна»</color>.
+                Нажмите <color:#85dfc4>ПКМ по Матео</color>. Выберите «Сдать продукты».
+                Положите улов в ячейки справа. Проверьте цену и недельный лимит.
+                Нажмите <color:#9bd48d>«Продать»</color>.
+            """.trimIndent()
+            for (custom in listOf(false, true)) {
+                val saved = ConfigManager.ofModule(root, "help-center.yml")
+                saved.setString("guides.fishing.description", "Возьмите обычную удочку. Оставьте место для улова.")
+                saved.setString("guides.fishing.body", if (custom) "Наши места ловли." else previous)
+                saved.saveStrict()
+                ConfigManager.clear()
+                HelpCenterConfig.load(root)
+                ConfigManager.clear()
+                val reloaded = HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot()
+                reloaded.guide("fishing") shouldBe if (custom) fresh.copy(body = "Наши места ловли.") else fresh
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "persisted skills text is refreshed without replacing local explanations" {
         val root = Files.createTempDirectory("help-skills")
         try {

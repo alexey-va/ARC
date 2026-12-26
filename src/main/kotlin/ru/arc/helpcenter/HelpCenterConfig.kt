@@ -174,6 +174,31 @@ class HelpCenterConfig(private val config: Config) {
                 """.trimIndent(),
             )
             chatDefault("keywords", messages.keywords, basicChat.keywords)
+            val fishing = HelpCenterGuideCatalog.byId.getValue("fishing").defaults
+            replaceDefault("guides.fishing.description", fishing.description, "Возьмите обычную удочку. Оставьте место для улова.")
+            replaceDefault("guides.fishing.body", fishing.body,
+                """
+                <color:#85dfc4>/fish</color> — атлас с рисунками. <color:#85dfc4>/fish text</color> — список рыб.
+                На спавне ловля по атласу уже включена.
+                На Выживании включите её в атласе или командой <color:#85dfc4>/fish on</color>.
+                Команда <color:#85dfc4>/fish off</color> вернёт обычную рыбалку на Выживании.
+
+                Забросьте удочку. При сигнале <color:#f4d87a>«Клюёт!»</color> нажмите <color:#85dfc4>ПКМ</color>.
+                Дальше нажимайте <color:#85dfc4>ЛКМ или ПКМ</color>. Для отмены смените слот.
+                <color:#86dcf1>Подсечка</color> · Нажмите, когда ● войдёт в <color:#9bd48d>зелёную зону</color>.
+                <color:#86dcf1>Натяжение</color> · Держите ● в зоне до 100%. При рывке сделайте паузу.
+                <color:#86dcf1>Погоня</color> · Следуйте за рыбой. Клик двигает ● вправо, пауза — влево.
+
+                Улов с Выживания — для коллекции и <color:#86dcf1>витрины рыболова</color>.
+                Слышите хрюканье? Закиньте тесто к тростнику.
+                <color:#f3a2c9>Рыба-свинья</color> — трофей в обоих мирах. Матео её не принимает.
+
+                В баре <color:#f4bd6a>Матео</color> принимает только 16 видов по заказу <color:#f4d87a>«Улов со спавна»</color>.
+                Нажмите <color:#85dfc4>ПКМ по Матео</color>. Выберите «Сдать продукты».
+                Положите улов в ячейки справа. Проверьте цену и недельный лимит.
+                Нажмите <color:#9bd48d>«Продать»</color>.
+                """.trimIndent(),
+            )
             val skills = HelpCenterGuideCatalog.byId.getValue("skills").defaults
             replaceDefault("guides.skills.description", skills.description,
                 "Развивать способности обычными игровыми действиями.",

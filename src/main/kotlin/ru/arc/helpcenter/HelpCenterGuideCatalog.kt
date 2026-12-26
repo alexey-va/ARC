@@ -574,34 +574,11 @@ internal object HelpCenterGuideCatalog {
             "fishing", HelpCenterCategory.ACTIVITIES,
             HelpCenterGuideText(
                 "Рыбалка",
-                "Возьмите обычную удочку. Оставьте место для улова.",
-                """
-                <color:#85dfc4>/fish</color> — атлас с рисунками. <color:#85dfc4>/fish text</color> — список рыб.
-                На спавне ловля по атласу уже включена.
-                На Выживании включите её в атласе или командой <color:#85dfc4>/fish on</color>.
-                Команда <color:#85dfc4>/fish off</color> вернёт обычную рыбалку на Выживании.
-
-                Забросьте удочку. При сигнале <color:#f4d87a>«Клюёт!»</color> нажмите <color:#85dfc4>ПКМ</color>.
-                Дальше нажимайте <color:#85dfc4>ЛКМ или ПКМ</color>. Для отмены смените слот.
-                <color:#86dcf1>Подсечка</color> · Нажмите, когда ● войдёт в <color:#9bd48d>зелёную зону</color>.
-                <color:#86dcf1>Натяжение</color> · Держите ● в зоне до 100%. При рывке сделайте паузу.
-                <color:#86dcf1>Погоня</color> · Следуйте за рыбой. Клик двигает ● вправо, пауза — влево.
-
-                Улов с Выживания — для коллекции и <color:#86dcf1>витрины рыболова</color>.
-                Слышите хрюканье? Закиньте тесто к тростнику.
-                <color:#f3a2c9>Рыба-свинья</color> — трофей в обоих мирах. Матео её не принимает.
-
-                В баре <color:#f4bd6a>Матео</color> принимает только 16 видов по заказу <color:#f4d87a>«Улов со спавна»</color>.
-                Нажмите <color:#85dfc4>ПКМ по Матео</color>. Выберите «Сдать продукты».
-                Положите улов в ячейки справа. Проверьте цену и недельный лимит.
-                Нажмите <color:#9bd48d>«Продать»</color>.
-                """.trimIndent(),
+                "Атлас рыбака — места ловли, наживки и личные рекорды.",
+                "<color:#f4bd6a>Сейчас атлас недоступен.</color> Попробуйте открыть его на спавне или на Выживании.",
                 "рыбалка рыболовство рыболов рыба рыбу ловить поймать как ловить рыбу удочка поклёвка клюёт поплавок бегунок зелёная зона мини-игра улов со спавна куда продать рыбу сдать улов карп щука осётр рыба-луна customfishing атлас рыбака fish arcfishing рыбалка на выживании обычная рыбалка наживка тесто камыши тростник хрюканье рыба-свинья подсечка натяжение погоня витрина рыболова",
             ),
-            listOf(
-                HelpCenterGuideAction.FishingAtlas, HelpCenterGuideAction.Command("spawn"),
-                HelpCenterGuideAction.FarmingShop, HelpCenterGuideAction.MateoOrders,
-            ),
+            listOf(HelpCenterGuideAction.FishingAtlas, HelpCenterGuideAction.Command("spawn")),
         ),
         HelpCenterGuideTopic(
             "farms", HelpCenterCategory.ACTIVITIES,

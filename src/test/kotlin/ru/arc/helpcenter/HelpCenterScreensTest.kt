@@ -137,7 +137,7 @@ class HelpCenterScreensTest {
         gateway = mockk()
         every { gateway.serverName } returns "survival"
         every { gateway.canOpenGardenBook(player) } returns false
-        every { gateway.canOpenFishingAtlas(player) } returns true
+        every { gateway.canOpenFishingAtlas(player) } returns false
         every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
         every { gateway.canOpenIslandsMenu() } returns false
@@ -1836,7 +1836,7 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `garden and fishing routes follow the world and preserve the guide on inventory close and back`() {
+    fun `garden routes follow the world and preserve the guide on inventory close and back`() {
         val home = gateway.context(player)
         every { gateway.context(player) } returns home.copy(server = "spawn", world = "rc_origin_spawn")
         open(HelpCenterPage.ROOT)
@@ -1860,14 +1860,6 @@ class HelpCenterScreensTest {
         paper.performTicks(2)
         screenCount shouldBe beforeClose + 1
         screen.id shouldBe "help.guide.crops"
-        click("back")
-        screen.id shouldBe "help.highlights"
-        click("guide_fishing")
-        screen.buttons.map { it.id.value } shouldBe listOf("guide_fishing_atlas", "guide_farming_shop", "guide_mateo_orders")
-        listOf("обычную удочку", "Оставьте место для улова.", "/fish text", "/fish on", "/fish off",
-            "Клюёт!", "ЛКМ или ПКМ", "смените слот", "Подсечка", "зелёную зону", "Натяжение", "Погоня",
-            "Улов с Выживания", "витрины рыболова", "Рыба-свинья", "Матео её не принимает", "Улов со спавна", "Продать")
-            .forEach { body() shouldContain it }
         screen.buttons.last().closeDialogBeforeAction shouldBe false
         click("guide_mateo_orders")
         executed.last() shouldBe "arc contracts open food_orders"
@@ -1881,43 +1873,132 @@ class HelpCenterScreensTest {
             screen.buttons.map { it.id.value } shouldBe listOf("guide_garden_book", "guide_farming_shop", "command_spawn", "guide_mateo_orders")
             click("back")
             click("guide_fishing")
-            screen.buttons.take(2).map { it.id.value } shouldBe listOf("guide_fishing_atlas", "command_spawn")
+            screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
             click("command_spawn")
             executed.last() shouldBe "spawn"
         }
     }
 
     @Test
-    fun `fishing atlas uses the player command and rechecks access before leaving the article`() {
+    fun `fishing rechecks access and offers only relevant actions when an atlas cannot open`() {
         val access = BukkitHelpCenterGateway()
-        access.canOpenFishingAtlas(player) shouldBe false
+        every { gateway.canOpenFishingAtlas(player) } answers { access.canOpenFishingAtlas(player) }
+        open(HelpCenterPage.ROOT)
+        click("highlights")
+        plain(screen.buttons.single { it.id.value == "guide_fishing" }.tooltip) shouldBe "/arc help рыбалка"
+        click("guide_fishing")
+        screen.id shouldBe "help.guide.fishing"
+        body() shouldContain "Сейчас атлас недоступен."
+        body().contains("/fish text") shouldBe false
+        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
         val provider = paper.createSimplePlugin("ArcFishing")
+        registerFishingCommand(provider)
+        val permission = player.addAttachment(provider)
+        permission.setPermission("arcfishing.use", true)
+        click("back")
+        screen.id shouldBe "help.highlights"
+        plain(screen.buttons.single { it.id.value == "guide_fishing" }.tooltip) shouldContain "/fish"
+        permission.setPermission("arcfishing.use", false)
+        val home = gateway.context(player)
+        every { gateway.context(player) } returns home.copy(server = "spawn", world = "rc_origin_spawn")
+        click("guide_fishing")
+        screen.id shouldBe "help.guide.fishing"
+        screen.buttons shouldBe emptyList()
+        executed shouldBe emptyList()
+        permission.setPermission("arcfishing.use", true)
+        click("back")
+        every { gateway.execute(player, "arcfishing:arcfishing") } returns false andThen true
+        click("guide_fishing")
+        screen.buttons.map { it.id.value } shouldBe listOf("guide_fishing_atlas")
+        click("guide_fishing_atlas")
+        verify(exactly = 2) { gateway.execute(player, "arcfishing:arcfishing") }
+        dialogCloses shouldBe 0
+    }
+
+    private fun registerFishingCommand(provider: Plugin): PluginCommand {
         val command = PluginCommand::class.java.getDeclaredConstructor(String::class.java, Plugin::class.java)
             .apply { isAccessible = true }.newInstance("arcfishing", provider)
         command.setAliases(listOf("fish"))
         paper.server.commandMap.register("arcfishing", command)
-        val permission = player.addAttachment(provider)
-        permission.setPermission("arcfishing.use", true)
-        every { gateway.canOpenFishingAtlas(player) } answers { access.canOpenFishingAtlas(player) }
-        open(HelpCenterPage.FISHING)
-        val atlas = screen.buttons.first()
-        atlas.id.value shouldBe "guide_fishing_atlas"
-        plain(atlas.label) shouldBe "Атлас рыбака ›"
-        plain(atlas.tooltip) shouldContain "/fish"
-        atlas.closeDialogBeforeAction shouldBe false
-        click("guide_fishing_atlas")
-        executed shouldBe listOf("fish")
-        dialogCloses shouldBe 0
+        return command
+    }
 
-        open(HelpCenterPage.HIGHLIGHTS)
-        click("guide_fishing")
-        permission.setPermission("arcfishing.use", false)
-        click("guide_fishing_atlas")
-        executed shouldBe listOf("fish")
-        screen.id shouldBe "help.guide.fishing"
-        screen.buttons.none { it.id.value == "guide_fishing_atlas" } shouldBe true
-        click("back")
-        screen.id shouldBe "help.highlights"
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Two native runtimes share the actual visit history.
+    fun `fishing opens the atlas in one native click and Back restores highlights or the exact search`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("FishingMenu")
+        val provider = paper.createSimplePlugin("ArcFishing")
+        val access = BukkitHelpCenterGateway()
+        val profile = gateway.loadProfile(player, 3)
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        every { gateway.loadProfile(player, any()) } returns profile
+        every { gateway.canOpenFishingAtlas(player) } answers { access.canOpenFishingAtlas(player) }
+        every { gateway.execute(player, any()) } answers { access.execute(player, secondArg()) }
+        player.addAttachment(provider, "arcfishing.use", true)
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        lateinit var actionKey: (PaperDialogActionId) -> String
+        fun runtime(owner: Plugin) = PaperDialogRuntime(owner) { _, shown, session ->
+            screen = shown
+            actionKey = { session.key(it) }
+        }
+        runtime(plugin).use { dialogs ->
+            runtime(provider).use { atlas ->
+                controller = newController(plugin, ai = false, runtime = dialogs)
+                registerFishingCommand(provider).setExecutor { sender, _, _, _ ->
+                    sender shouldBe player
+                    atlas.openRoot(player, PaperDialogScreen(id = "fishing.atlas", title = Component.text("Атлас рыбака"),
+                        buttons = emptyList()))
+                    true
+                }
+                fun press(id: String? = null, input: String? = null) {
+                    val button = if (id == null) requireNotNull(screen.exitButton) else screen.buttons.single { it.id.value == id }
+                    button.closeDialogBeforeAction shouldBe false
+                    val key = Key.key(actionKey(button.id))
+                    val response = input?.let { value -> mockk<DialogResponseView> { every { getText(any()) } returns value } }
+                    val owner = if (screen.id == "fishing.atlas") atlas else dialogs
+                    owner.onCustomClick(mockk {
+                        every { commonConnection } returns connection
+                        every { identifier } returns key
+                        every { dialogResponseView } returns response
+                    })
+                    if (id == "guide_fishing" || id == "result_guide_fishing") screen.id shouldBe "fishing.atlas"
+                    paper.performTicks(2)
+                }
+                dialogs.beginFlow(player)
+                open(HelpCenterPage.ROOT)
+                press("highlights")
+                repeat(3) {
+                    press("guide_fishing")
+                    press()
+                    screen.id shouldBe "help.highlights"
+                }
+                press()
+                screen.id shouldBe "help.root"
+                press("search")
+                press("search", "рыба-свинья")
+                press("result_guide_fishing")
+                press()
+                screen.id shouldBe "help.search"
+                screen.inputs.single().initial shouldBe "рыба-свинья"
+                dialogs.beginFlow(player)
+                open(HelpCenterPage.FEATURES)
+                press("category_activities")
+                press("guide_fishing")
+                press()
+                screen.id shouldBe "help.guides.activities"
+                dialogs.beginFlow(player)
+                open(requireNotNull(HelpCenterPage.from("рыбалка")))
+                screen.id shouldBe "fishing.atlas"
+                verify(exactly = 6) { gateway.execute(player, "arcfishing:arcfishing") }
+                dialogCloses shouldBe 0
+                press()
+                dialogCloses shouldBe 1
+            }
+        }
     }
 
     @Test
@@ -1972,8 +2053,11 @@ class HelpCenterScreensTest {
         body() shouldContain "Свежие яблоки"
         body() shouldContain "Улов со спавна"
         click("guide_fishing")
+        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
+        click("back")
+        screen.id shouldBe "help.guide.resource-contracts"
+        click("guide_crops")
         every { gateway.features() } returns emptySet()
-        every { gateway.canOpenFishingAtlas(player) } returns false
         click("guide_mateo_orders")
         screen.buttons.any { it.id.value == "guide_mateo_orders" } shouldBe false
         every { gateway.canOpenFarmingShop(player) } returns false
@@ -1981,8 +2065,6 @@ class HelpCenterScreensTest {
         screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
         click("back")
         screen.id shouldBe "help.guide.resource-contracts"
-        click("guide_crops")
-        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
         executed.isEmpty() shouldBe true
     }
 

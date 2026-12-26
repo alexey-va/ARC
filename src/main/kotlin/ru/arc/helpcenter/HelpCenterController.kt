@@ -381,7 +381,9 @@ internal class HelpCenterController(
         val available = availableCatalog(player).associateBy { it.id }
         val topics = buildList {
             fun guide(id: String, page: HelpCenterPage) {
-                val shortcut = Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
+                val shortcut = if (page == HelpCenterPage.FISHING && gateway.canOpenFishingAtlas(player)) {
+                    text("guide-fishing-atlas-tooltip")
+                } else Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
                 add(id to button("guide_$id", text("highlights-$id-label"), shortcut) {
                     openFeatureGuide(player, id, reopen)
                 })
@@ -685,9 +687,18 @@ internal class HelpCenterController(
     }
 
     private fun openFeatureGuide(player: Player, id: String, returnTo: (() -> Unit)?) {
+        // Dispatch in the native callback so ArcFishing inherits the actual parent, including search results.
+        if (id == "fishing" && tryOpenFishingAtlas(player)) return
+        showFeatureGuide(player, id, returnTo)
+    }
+
+    private fun tryOpenFishingAtlas(player: Player): Boolean =
+        gateway.canOpenFishingAtlas(player) && execute(player, HelpCenterCommands.FISHING_ATLAS)
+
+    private fun showFeatureGuide(player: Player, id: String, returnTo: (() -> Unit)?) {
         val topic = HelpCenterGuideCatalog.byId[id]?.takeIf { guideAvailable(it.id) } ?: return
         val guide = guideText(player, id)
-        val reopen = { openFeatureGuide(player, id, returnTo) }
+        val reopen = { showFeatureGuide(player, id, returnTo) }
         markNavigation(player, reopen)
         val available = availableCatalog(player).associateBy { it.id }
         val features = gateway.features()
@@ -728,7 +739,7 @@ internal class HelpCenterController(
                 }
                 HelpCenterGuideAction.FishingAtlas -> if (!gateway.canOpenFishingAtlas(player)) null else {
                     button("guide_fishing_atlas", text("guide-fishing-atlas-label"), text("guide-fishing-atlas-tooltip")) {
-                        if (!gateway.canOpenFishingAtlas(player) || !execute(player, "fish")) reopen()
+                        if (!tryOpenFishingAtlas(player)) reopen()
                     }
                 }
                 HelpCenterGuideAction.FarmingShop -> if (!gateway.canOpenFarmingShop(player)) null else {
