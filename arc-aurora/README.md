@@ -115,6 +115,18 @@ Type a prefix and press Tab to browse the effects in that family. Existing comma
 | `DISPLAY_PAPER_CRANES` | Seven origami cranes form a chevron behind a golden leader and fan out again. |
 | `DISPLAY_STAR_WHALES` | A starry whale and calf swim overhead. The adult spouts a fountain of stars. |
 | `DISPLAY_HOT_AIR_BALLOONS` | Six balloons drift up together, their burners flaring in turn above woven baskets. |
+| `DISPLAY_SKY_JELLIES` | Three luminous jellyfish pulse under translucent bells, trailing long tentacles. |
+| `DISPLAY_FESTIVAL_KITES` | Bright kites dip and climb, streaming their ribbons and bows. |
+| `DISPLAY_FLYING_UMBRELLAS` | A gust turns one of the drifting umbrellas inside out in the rain. |
+| `DISPLAY_STAR_SEEDS` | Golden dandelion seeds rise on silvery tufts and whirl in a gust. |
+| `DISPLAY_SKY_HARBOR` | Two escorts sail beside a lantern-lit flagship under billowing sails. |
+| `DISPLAY_FESTIVAL_DRAGON` | A long red and gold dragon winds through the clouds. |
+| `DISPLAY_ORBITAL_STATION` | The solar wings turn as a shuttle leaves the station and docks again. |
+| `DISPLAY_GREAT_TURTLE` | An ancient turtle carries a tiny village and a working windmill. |
+| `DISPLAY_LAMPLIGHTER` | A lamplighter climbs a ladder, lights the stars and carries the ladder away. |
+| `DISPLAY_NIGHT_MAIL` | A snowy owl dives after a dropped envelope and rejoins the flock. |
+| `DISPLAY_STAR_FISHER` | An angler casts from a little wooden boat and reels in a star. |
+| `DISPLAY_MOON_MOTHS` | Patterned wings flutter in the moonlight and shed golden pollen. |
 | `DISPLAY_CLOUD_FOX` | A fox dives into a cloud and comes out carrying berries. |
 | `DISPLAY_FEATHER_GLIDER` | A winged diamond opens its feathers, banks and dives. |
 | `DISPLAY_FROG_RAIN` | Frogs fall all around the player. Turn around to see the full shower. |

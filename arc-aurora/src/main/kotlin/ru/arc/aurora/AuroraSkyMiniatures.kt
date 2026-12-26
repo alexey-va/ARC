@@ -15,6 +15,8 @@ data class AuroraMiniaturePart @JvmOverloads constructor(
     val rotation: Quaternionf,
     val scale: Vector3f,
     internal val generatedSprite: Boolean = false,
+    // A decrease marks a hidden return to the start, even when both sampled poses are visible.
+    internal val cyclePhase: Double = 0.0,
 ) {
     // Vanilla generated items occupy Z ±1/32 in the NONE display context. Blocks can fill Z ±1/2.
     internal fun meshRadius(): Double {
@@ -33,10 +35,11 @@ internal fun storyBeat(t: Double, start: Double, end: Double): Double =
 
 /** The authored coordinates use X across, Y up and positive Z towards the viewer. Angles are radians. */
 internal fun storyPart(material: Material, x: Double, y: Double, z: Double,
-    sx: Double, sy: Double, sz: Double, roll: Double = 0.0, yaw: Double = 0.0, pitch: Double = 0.0) =
+    sx: Double, sy: Double, sz: Double, roll: Double = 0.0, yaw: Double = 0.0, pitch: Double = 0.0,
+    cyclePhase: Double = 0.0) =
     AuroraMiniaturePart(material, AuroraOffset(x, y, z),
         Quaternionf().rotateZ(roll.toFloat()).rotateY(yaw.toFloat()).rotateX(pitch.toFloat()),
-        Vector3f(sx.toFloat(), sy.toFloat(), sz.toFloat()))
+        Vector3f(sx.toFloat(), sy.toFloat(), sz.toFloat()), cyclePhase = cyclePhase)
 
 object AuroraSkyMiniatures {
     private const val TURN = 2.0 * PI

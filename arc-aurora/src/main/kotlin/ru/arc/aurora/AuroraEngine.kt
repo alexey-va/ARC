@@ -835,7 +835,7 @@ internal class AuroraEngine(
                 val model = profile.skyModel.takeIf { index == modelIndex }
                 AuroraLanternDisplays.Part(model?.material ?: part.material,
                     Transformation(translation, Quaternionf(rotation).mul(part.rotation), Vector3f(part.scale).mul(size), Quaternionf()),
-                    model?.customModelData)
+                    model?.customModelData, part.cyclePhase)
             }
         }
         val spot = anchor.clone()
@@ -968,6 +968,10 @@ internal class AuroraEngine(
             val fixedFacing = when (profile.shape) {
                 AuroraShape.SKY_KOI, AuroraShape.NIGHT_EXPRESS, AuroraShape.PAPER_CRANES,
                 AuroraShape.STAR_WHALES, AuroraShape.HOT_AIR_BALLOONS,
+                AuroraShape.SKY_JELLIES, AuroraShape.FESTIVAL_KITES, AuroraShape.FLYING_UMBRELLAS,
+                AuroraShape.STAR_SEEDS, AuroraShape.SKY_HARBOR, AuroraShape.FESTIVAL_DRAGON,
+                AuroraShape.ORBITAL_STATION, AuroraShape.GREAT_TURTLE, AuroraShape.LAMPLIGHTER,
+                AuroraShape.NIGHT_MAIL, AuroraShape.STAR_FISHER, AuroraShape.MOON_MOTHS,
                 AuroraShape.DEATH_STAR, AuroraShape.BLINKING_EYE -> showcase.facingAtStart(pose)
                 AuroraShape.ENDLESS_TENTACLES -> showcase.facingAtStart(pose, upright = true).rotateY((index % 3 - 1) * 0.20f)
                 else -> null

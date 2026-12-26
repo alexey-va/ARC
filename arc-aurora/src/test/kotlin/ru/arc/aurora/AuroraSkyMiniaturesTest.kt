@@ -192,6 +192,18 @@ internal val skyProcessions = listOf(
     AuroraShape.PAPER_CRANES,
     AuroraShape.STAR_WHALES,
     AuroraShape.HOT_AIR_BALLOONS,
+    AuroraShape.SKY_JELLIES,
+    AuroraShape.FESTIVAL_KITES,
+    AuroraShape.FLYING_UMBRELLAS,
+    AuroraShape.STAR_SEEDS,
+    AuroraShape.SKY_HARBOR,
+    AuroraShape.FESTIVAL_DRAGON,
+    AuroraShape.ORBITAL_STATION,
+    AuroraShape.GREAT_TURTLE,
+    AuroraShape.LAMPLIGHTER,
+    AuroraShape.NIGHT_MAIL,
+    AuroraShape.STAR_FISHER,
+    AuroraShape.MOON_MOTHS,
 )
 
 internal val storyShapes = skyProcessions + listOf(

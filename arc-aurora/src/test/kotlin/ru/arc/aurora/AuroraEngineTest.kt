@@ -808,36 +808,49 @@ class AuroraEngineTest : FreeSpec({
         }
     }
 
-    "a delayed express skips the hidden return of a sleeper without snapping the locomotive" {
-        withEngine { fixture ->
-            val shape = AuroraShape.NIGHT_EXPRESS
-            val profile = skySettings(shape = shape).profiles.single()
-            val anchor = fixture.player.location
-            val key = AuroraSkyView(PaperVisualAudience(8.0, 16.0, 16.0), anchor, 4.0)
-            val packets = mockk<PaperPacketDisplays>()
-            val displays = AuroraLanternDisplays(packets)
-            val handles = List(2) { mockk<PacketItemDisplay>(relaxed = true) }
-            every { packets.spawnItem(anchor, any()) } returnsMany handles
-            fun pose(tick: Int) = List(AuroraSkyMiniatures.partCount(shape)) { slot ->
-                val part = AuroraSkyMiniatures.part(shape, slot, tick.toDouble() / (shape.storyDurationTicks - 1))
-                val c = part.center
-                val translation = Vector3f(c.x.toFloat(), c.y.toFloat(), c.z.toFloat()).mul(8f)
-                AuroraLanternDisplays.Part(part.material, Transformation(translation, part.rotation, part.scale, Quaternionf()))
+    for ((shape, start, end) in listOf(
+        Triple(AuroraShape.NIGHT_EXPRESS, 56, 68),
+        Triple(AuroraShape.FLYING_UMBRELLAS, 19, 43),
+        Triple(AuroraShape.LAMPLIGHTER, 364, 371),
+        Triple(AuroraShape.FESTIVAL_DRAGON, 30, 89),
+    )) {
+        "a late $shape frame skips a hidden return without snapping the rest of the scene" {
+            withEngine { fixture ->
+                val profile = skySettings(shape = shape).profiles.single()
+                val anchor = fixture.player.location
+                val key = AuroraSkyView(PaperVisualAudience(8.0, 16.0, 16.0), anchor, 4.0)
+                val packets = mockk<PaperPacketDisplays>()
+                val displays = AuroraLanternDisplays(packets)
+                val handles = List(2) { mockk<PacketItemDisplay>(relaxed = true) }
+                every { packets.spawnItem(anchor, any()) } returnsMany handles
+                fun pose(tick: Int) = List(AuroraSkyMiniatures.partCount(shape)) { slot ->
+                    val part = AuroraSkyMiniatures.part(shape, slot, tick.toDouble() / (shape.storyDurationTicks - 1))
+                    val c = part.center
+                    val translation = Vector3f(c.x.toFloat(), c.y.toFloat(), c.z.toFloat()).mul(8f)
+                    AuroraLanternDisplays.Part(part.material, Transformation(translation, part.rotation, part.scale, Quaternionf()),
+                        cyclePhase = part.cyclePhase)
+                }
+                val before = pose(start)
+                val after = pose(end)
+                val returning = when (shape) {
+                    AuroraShape.FLYING_UMBRELLAS -> 88
+                    AuroraShape.LAMPLIGHTER -> 15
+                    AuroraShape.FESTIVAL_DRAGON -> 126
+                    else -> before.indices.first { i ->
+                        before[i].transform.scale.x > 0f && after[i].transform.scale.x > 0f &&
+                            before[i].transform.translation.distance(after[i].transform.translation) > 16f
+                    }
+                }
+                (before[returning].transform.scale.x > 0f && after[returning].transform.scale.x > 0f) shouldBe true
+                val pair = listOf(0, returning)
+                fun send(frame: List<AuroraLanternDisplays.Part>, ticks: Int) =
+                    displays.updateStory(key, fixture.player, profile, anchor, pair.map(frame::get), 0, 2, ticks)
+                send(before, 3) shouldBe true
+                handles.forEachIndexed { index, handle -> every { handle.transformation } returns before[pair[index]].transform }
+                send(after, end - start) shouldBe true
+                verify { handles[0].interpolationDuration = end - start }
+                verify { handles[1].interpolationDuration = 0 }
             }
-            val before = pose(56)
-            val after = pose(68)
-            val returning = before.indices.first { i ->
-                before[i].transform.scale.x > 0f && after[i].transform.scale.x > 0f &&
-                    before[i].transform.translation.distance(after[i].transform.translation) > 16f
-            }
-            val pair = listOf(0, returning)
-            fun send(frame: List<AuroraLanternDisplays.Part>, ticks: Int) =
-                displays.updateStory(key, fixture.player, profile, anchor, pair.map(frame::get), 0, 2, ticks)
-            send(before, 3) shouldBe true
-            handles.forEachIndexed { index, handle -> every { handle.transformation } returns before[pair[index]].transform }
-            send(after, 12) shouldBe true
-            verify { handles[0].interpolationDuration = 12 }
-            verify { handles[1].interpolationDuration = 0 }
         }
     }
 

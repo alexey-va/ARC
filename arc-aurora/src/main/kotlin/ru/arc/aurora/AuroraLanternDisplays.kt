@@ -33,9 +33,10 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
 
     private class Scene(val model: Any, val world: UUID, count: Int, val group: PacketDisplayAudienceGroup?) {
         val handles = MutableList<PacketItemDisplay?>(count) { null }
-        val visible = BooleanArray(count)
+        val visiblePhase = DoubleArray(count) { -1.0 }
     }
-    internal data class Part(val material: Material, val transform: Transformation, val customModelData: Int? = null)
+    internal data class Part(val material: Material, val transform: Transformation,
+        val customModelData: Int? = null, val cyclePhase: Double = 0.0)
 
     private val viewers = mutableMapOf<UUID, MutableMap<AuroraSkyView, Scene>>()
     private val showcaseAudiences = mutableMapOf<UUID, Set<UUID>>()
@@ -112,8 +113,9 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
             val part = partAt(index)
             val handle = scene.handles[index]
             val visible = part.transform.scale.lengthSquared() > 0f
-            val wasVisible = scene.visible[index]
-            scene.visible[index] = visible
+            val previousPhase = scene.visiblePhase[index]
+            val wasVisible = previousPhase >= 0.0
+            scene.visiblePhase[index] = if (visible) part.cyclePhase else -1.0
             if (!visible) {
                 if (fixedAnchor) {
                     if (handle != null && wasVisible) {
@@ -154,10 +156,9 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
             } else {
                 handle.interpolationDelay = 0
                 // A late frame can skip the entire zero-scale trip back to the start.
-                // Snap only the recycled pieces. Normal 3–6 tick poses travel under four blocks.
-                val skippedReturn = interpolation > 7 &&
+                val skippedReturn = part.cyclePhase < previousPhase || (interpolation > 7 &&
                     (model == AuroraShape.NIGHT_EXPRESS || model == AuroraShape.HOT_AIR_BALLOONS) &&
-                    handle.transformation.translation.distanceSquared(part.transform.translation) > 4f * 4f
+                    handle.transformation.translation.distanceSquared(part.transform.translation) > 4f * 4f)
                 handle.interpolationDuration = if (fixedAnchor && (!wasVisible || skippedReturn)) 0 else interpolation
                 if (!fixedAnchor) {
                     handle.teleportDuration = interpolation
@@ -166,7 +167,7 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
                 handle.transformation = part.transform
             }
         }
-        return scene.visible.any { it }
+        return scene.visiblePhase.any { it >= 0.0 }
     }
 
     internal fun remove(viewer: UUID, key: AuroraSkyView) {

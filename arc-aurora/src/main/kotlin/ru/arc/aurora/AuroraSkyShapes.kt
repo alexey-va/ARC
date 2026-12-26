@@ -144,6 +144,10 @@ object AuroraSkyShapes {
             AuroraShape.SAKURA_IDOL, AuroraShape.JU_FUFU, AuroraShape.SAKURA_IDOL_2D, AuroraShape.JU_FUFU_2D,
             AuroraShape.SKY_KOI, AuroraShape.NIGHT_EXPRESS, AuroraShape.PAPER_CRANES,
             AuroraShape.STAR_WHALES, AuroraShape.HOT_AIR_BALLOONS,
+            AuroraShape.SKY_JELLIES, AuroraShape.FESTIVAL_KITES, AuroraShape.FLYING_UMBRELLAS,
+            AuroraShape.STAR_SEEDS, AuroraShape.SKY_HARBOR, AuroraShape.FESTIVAL_DRAGON,
+            AuroraShape.ORBITAL_STATION, AuroraShape.GREAT_TURTLE, AuroraShape.LAMPLIGHTER,
+            AuroraShape.NIGHT_MAIL, AuroraShape.STAR_FISHER, AuroraShape.MOON_MOTHS,
             AuroraShape.DEATH_STAR,
             AuroraShape.IMPERIAL_STAR_DESTROYER ->
                 error("Celestial animations are sampled as keyframes")
