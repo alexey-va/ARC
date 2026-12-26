@@ -21,7 +21,13 @@ class TabCompletionContractTest : TestBase() {
     fun `registered command boundaries suppress Bukkit player fallback`() {
         val player = server.addPlayer("CompletionPlayer")
         server.addPlayer("OtherPlayer")
-        for (label in listOf("menu", "g", "l", "graves", "arc-reward-issue")) {
+        val menu = requireNotNull(plugin.getCommand("menu"))
+        assertEquals(listOf("гардероб"), menu.tabComplete(player, "menu", arrayOf("")))
+        assertEquals(listOf("гардероб"), menu.tabComplete(player, "menu", arrayOf("гар")))
+        for (args in listOf(arrayOf("Other"), arrayOf("extra", ""), arrayOf("гардероб", ""))) {
+            assertEquals(emptyList<String>(), menu.tabComplete(player, "menu", args), "menu ${args.toList()}")
+        }
+        for (label in listOf("g", "l", "graves", "arc-reward-issue")) {
             val command = requireNotNull(plugin.getCommand(label))
             for (args in listOf(arrayOf(""), arrayOf("Other"), arrayOf("extra", ""))) {
                 assertEquals(emptyList<String>(), command.tabComplete(player, label, args), "$label ${args.toList()}")
