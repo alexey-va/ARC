@@ -723,7 +723,7 @@ class HelpCenterScreensTest {
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
         fun sectionIcons(name: String) = screens.getValue(name).buttons.mapNotNull { button ->
-            val points = plain(button.label).codePoints().filter { it in 0x10A000..0x10A01F || it == 0xE509 || it == 0xE504 }.toArray()
+            val points = plain(button.label).codePoints().filter { it in 0x10A000..0x10A022 || it == 0xE509 || it == 0xE504 }.toArray()
             if (points.isEmpty()) null else button.id.value to points.single()
         }
         val expectedRootIcons = listOf(
@@ -737,7 +737,7 @@ class HelpCenterScreensTest {
         sectionIcons("highlights") shouldBe listOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
             "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016, "command_farms" to 0x10A017,
-            "guide_furniture" to 0x10A002, "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A01C,
+            "guide_furniture" to 0x10A021, "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A022,
         )
         sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").map {
             if (it.first == "command_farms") "guide_farms" to 0x10A017 else it

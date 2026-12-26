@@ -15,6 +15,8 @@ import io.papermc.paper.connection.PlayerGameConnection
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.gui.ArcMenus
@@ -133,6 +135,15 @@ class AdaptDialogTest : StringSpec({
             short.bodyText() shouldContain "Свободно очков  1 из 1"
             if (theme != null) short.bodyText().lines().size shouldBe 4
             val button = short.buttons.first()
+            if (theme != null) {
+                val icon = button.label.children().single { it.font() == Key.key("arc:dialog_button_icons") }
+                plain(icon).codePoints().toArray().single() shouldBe 0x1FA93
+                icon.color() shouldBe NamedTextColor.WHITE
+                icon.shadowColor() shouldBe ShadowColor.none()
+                val fallback = root(axes.copy(id = "golemancy")).buttons.first().label
+                fallback.children().none { it.font() == Key.key("arc:dialog_button_icons") } shouldBe true
+                plain(fallback).codePoints().anyMatch { it == 0xE511 } shouldBe true
+            }
             button.label.colorOf("Топоры") shouldBe 0xFFFFFF
             plain(button.label) shouldNotContain "+"
             plain(button.tooltip) shouldContain "Автосбор · ур. 1\nУровень навыка  1/5 · ещё 4\nЦена  1 очко · свободно 1"

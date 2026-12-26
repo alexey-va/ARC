@@ -67,25 +67,32 @@ internal class ArcDialogPresentation(font: String) {
         return theme.headingBody(screen.title, width + extra, style).text
     }
 
-    /** Match framed controls' icon inset. Keep the native caption centred unless it needs more room. */
     private fun sectionButton(button: PaperDialogButton, point: Int): PaperDialogButton {
-        if (button.width !in 64..1024) return button
-        val width = button.width - 4
-        val iconInset = 14
-        val minStart = iconInset + 16
-        val textWidth = DialogTextLayout.naturalWidth(button.label) ?: return button
-        if (textWidth !in 1..(width - minStart)) return button
-        val spans = button.label.iterable(ComponentIteratorType.DEPTH_FIRST)
-        if (spans.any { it is TextComponent && '\n' in it.content() }) return button
-        val start = maxOf(minStart, (width - textWidth) / 2)
-        val icon = Component.text(String(Character.toChars(point)), NamedTextColor.WHITE)
-            // The fishing lure and wheat sheaf are ItemsAdder glyphs in the default font.
-            .font(if (point in 0xE500..0xE51F) Key.key("minecraft:default") else fieldFont).decorations(undecorated)
-        // These field glyphs have a measured 9px advance, including their trailing pixel.
-        val spacing = DialogTextLayout.spacing
+        val theme = decoration ?: return button
+        theme.iconButtonLabel(button.label, button.width, point)?.let { label ->
+            return if (label === button.label) button else button.copy(label = label)
+        }
+        // A custom frame font may predate the separate button sheet.
+        // Use the original scalars and face for these unframed sections.
+        val start = DialogDecoration.BUTTON_TEXT_X
+        val advance = button.width - 4
+        val text = DialogTextLayout.naturalWidth(button.label) ?: return button
+        if (button.width !in 64..1024 || text !in 1..(advance - start) ||
+            button.label.iterable(ComponentIteratorType.DEPTH_FIRST).any { it is TextComponent && '\n' in it.content() }
+        ) return button
+        val previous = when (point) {
+            0x10A021 -> 0x10A002
+            0x10A022 -> 0x10A01C
+            else -> point
+        }
+        val icon = Component.text(Character.toString(previous), NamedTextColor.WHITE)
+            .font(if (previous in 0xE500..0xE51F) Key.key("minecraft:default") else fieldFont)
+            .decorations(undecorated)
+        val measured = DialogTextLayout.naturalWidth(icon) ?: 9
+        val spaces = DialogTextLayout.spacing
         return button.copy(label = Component.empty()
-            .append(spacing.padding(iconInset)).append(icon).append(spacing.padding(start - iconInset - 9))
-            .append(button.label).append(spacing.padding(width - start - textWidth)))
+            .append(spaces.padding(14)).append(icon).append(spaces.padding(start - 14 - measured))
+            .append(button.label).append(spaces.padding(advance - start - text)))
     }
 
     fun button(button: PaperDialogButton): PaperDialogButton {
@@ -106,7 +113,7 @@ internal class ArcDialogPresentation(font: String) {
         val decoration = decoration ?: return button
         if (button.width !in 64..1024) return button
         val base = if (back) 0xF9050 else 0xF9000 + (action - 21) * 4
-        val icon = glyph(0xF9060 + action - 21, if (action == 33 || action == 38) 10 else 11)
+        val icon = glyph(0xF9060 + action - 21, if (action == 29 || action == 33 || action == 38) 10 else 11)
         // Replace known ornamental prefixes only on these explicit static controls.
         val prefix = when {
             back -> "‹ "
@@ -121,7 +128,8 @@ internal class ArcDialogPresentation(font: String) {
             it.match(" ?›$").replacement(Component.empty()).once()
         }
         val frame = DialogDecoration.ButtonFrame(glyph(base, 16), glyph(base + 1, 17), glyph(base + 3, 15))
-        return button.copy(label = decoration.buttonLabel(label, button.width, frame, icon))
+        return button.copy(label = decoration.iconButtonLabel(label, button.width, icon.codePoint, frame)
+            ?: decoration.buttonLabel(label, button.width, frame, icon))
     }
 
     // Producer-owned page roles; never classify translated captions or dynamic domain names.
@@ -150,9 +158,9 @@ internal class ArcDialogPresentation(font: String) {
         )
         val highlightIcons = mapOf(
             "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
-            "guide_furniture" to 0x10A002, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
+            "guide_furniture" to 0x10A021, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
             "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
-            "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A01C,
+            "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A022,
         )
     }
 }

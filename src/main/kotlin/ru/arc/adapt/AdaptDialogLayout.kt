@@ -321,7 +321,7 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         fun plain() = (if (value == Component.empty()) caption else caption.append(text(" · ")).append(value))
             .appendSpace().append(arrow)
         val skin = theme ?: return plain()
-        val left = if (icon == null) 10 else 29
+        val left = if (icon == null) 10 else DialogDecoration.BUTTON_TEXT_X
         val length = DialogTextLayout.naturalWidth(value) ?: return plain()
         val right = if (length == 0) BUTTON - 17 else BUTTON - 28 - length
         var shown: Component = caption
@@ -333,9 +333,9 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
             width = DialogTextLayout.naturalWidth(shown) ?: return plain()
         }
         return skin.buttonLabel(BUTTON) {
-            if (icon != null) {
+            if (icon != null && !buttonIcon(icon)) {
                 val glyph = text(Character.toString(icon), if (icon == AXE) GOLD else WHITE)
-                // The pinned metrics omit these 9px and 10px equipment icons.
+                // Optional skills and custom themes retain their native providers.
                 val advance = DialogTextLayout.naturalWidth(glyph) ?: if (icon in 0xE5B1..0xE5B3) 9 else 10
                 at(11 + (10 - advance) / 2, glyph, advance)
             }
@@ -369,7 +369,7 @@ internal class AdaptDialogLayout(private val theme: DialogDecoration?) {
         fun text(value: Any, color: Int = PROSE) = Component.text(value.toString(), TextColor.color(color))
             .decoration(TextDecoration.ITALIC, false)
 
-        // Vanilla axe and existing ItemsAdder symbols in minecraft:default.
+        // The button face reuses these scalar IDs without changing their inline fonts.
         const val AXE = 0x1FA93
         val skillIcons = mapOf(
             "agility" to 0xE5C5, "architect" to 0xE519, "axes" to AXE, "brewing" to 0xE508,

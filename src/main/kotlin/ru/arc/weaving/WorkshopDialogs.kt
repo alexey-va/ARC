@@ -180,6 +180,8 @@ internal object WorkshopDialogs {
         val frame = DialogDecoration.ButtonFrame(
             DialogDecoration.Glyph(0xF904C, 16), DialogDecoration.Glyph(0xF904D, 17), DialogDecoration.Glyph(0xF904F, 15),
         )
-        return ArcMenus.dialogDecoration?.buttonLabel(label, START, frame, DialogDecoration.Glyph(0xF9073, 10)) ?: label
+        val theme = ArcMenus.dialogDecoration ?: return label
+        return theme.iconButtonLabel(label, START, 0xF9073, frame)
+            ?: theme.buttonLabel(label, START, frame, DialogDecoration.Glyph(0xF9073, 10))
     }
 }

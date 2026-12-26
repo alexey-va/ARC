@@ -141,7 +141,10 @@ internal class BackpackScreens(
         width: Int, color: Int, frame: DialogDecoration.ButtonFrame? = null, icon: DialogDecoration.Glyph? = null,
     ): PaperDialogButton {
         val caption = label.color(TextColor.color(color))
-        val decorated = frame?.let { ArcMenus.dialogDecoration?.buttonLabel(caption, width, it, icon) }
+        val theme = ArcMenus.dialogDecoration
+        val decorated = if (frame == null || theme == null) null else
+            icon?.let { theme.iconButtonLabel(caption, width, it.codePoint, frame) }
+                ?: theme.buttonLabel(caption, width, frame, icon)
         return copy(label = decorated ?: caption, width = width)
     }
 

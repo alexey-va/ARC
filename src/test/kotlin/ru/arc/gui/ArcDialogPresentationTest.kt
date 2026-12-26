@@ -6,6 +6,7 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -21,6 +22,23 @@ class ArcDialogPresentationTest : FreeSpec({
         PaperDialogActionId.of(id), Component.text("Назад"), Component.text("Подсказка"), width,
         onClick = { },
     )
+    val iconFont = Key.key("arc:dialog_button_icons")
+    fun advance(span: Component): Int {
+        if (span.font() != Key.key("arc:dialog_ui")) return requireNotNull(DialogTextLayout.naturalWidth(span))
+        return (span as TextComponent).content().codePoints().map { cp ->
+            when (cp) {
+                in 0xF9F00..0xF9F09 -> 1 shl (cp - 0xF9F00)
+                in 0xF9F10..0xF9F19 -> -(1 shl (cp - 0xF9F10))
+                in 0xF9000..0xF9053 -> when (cp % 4) {
+                    0 -> 16
+                    1 -> 17
+                    3 -> 15
+                    else -> error("Unexpected frame tile: $cp")
+                }
+                else -> error("Unexpected dialog glyph: $cp")
+            }
+        }.sum()
+    }
     val screen = PaperDialogScreen(title = Component.text("Настройки"),
         buttons = listOf(button("search", 230)), exitButton = button("back", 150), id = "help.settings")
 
@@ -32,6 +50,19 @@ class ArcDialogPresentationTest : FreeSpec({
         decorated.buttons.single().tooltip shouldBe screen.buttons.single().tooltip
         decorated.buttons.single().closeDialogBeforeAction shouldBe screen.buttons.single().closeDialogBeforeAction
         decorated.exitButton!!.width shouldBe 150
+    }
+
+    "custom themes retain original section glyphs and the native handlers" {
+        val source = screen.copy(id = "help.highlights",
+            buttons = listOf(button("guide_furniture", 166), button("guide_pylon", 166)))
+        val actual = presentation("custom:dialog").screen(source, false)
+        actual.buttons.zip(listOf(0x10A002, 0x10A01C)).forEachIndexed { index, (shown, point) ->
+            val icon = shown.label.children().single { it.font() == Key.key("arc:dialog_field_icons") }
+            (icon as TextComponent).content() shouldBe Character.toString(point)
+            DialogTextLayout.naturalWidth(shown.label) shouldBe 162
+            shown.copy(label = source.buttons[index].label) shouldBe source.buttons[index]
+        }
+        presentation("").screen(source, false) shouldBe source
     }
 
     "authored headings frame the native component without changing the externally listed title or content" {
@@ -136,16 +167,51 @@ class ArcDialogPresentationTest : FreeSpec({
             val shown = theme.screen(view, false).buttons.single()
             shown.copy(label = label) shouldBe source
             val parts = shown.label.children()
-            val icon = parts.single { it.font() == Key.key("arc:dialog_field_icons") } as TextComponent
+            val icon = parts.single { it.font() == iconFont } as TextComponent
             icon.content().codePoints().toArray().single() shouldBe point
             icon.color() shouldBe NamedTextColor.WHITE
             TextDecoration.values().forEach { icon.decoration(it) shouldBe TextDecoration.State.FALSE }
-            fun advance(span: Component) = if (span === icon) 9 else requireNotNull(DialogTextLayout.naturalWidth(span))
-            parts.takeWhile { it !== icon }.sumOf(::advance) shouldBe 14
-            parts.takeWhile { it != label }.sumOf(::advance) shouldBe maxOf(30, (162 - advance(label)) / 2)
+            icon.shadowColor() shouldBe ShadowColor.none()
+            parts.takeWhile { it !== icon }.sumOf(::advance) + 2 shouldBe 12
+            parts.takeWhile { it != label }.sumOf(::advance) + 2 shouldBe 32
             parts.sumOf(::advance) shouldBe 162
             presentation("").screen(view, false) shouldBe view
         }
+    }
+
+    "left actions including the longest relocation label preserve frame, hitbox, text and click" {
+        val theme = presentation("arc:dialog_ui")
+        for ((id, caption, width) in listOf(
+            Triple("search", "Поиск", 166), Triple("settings", "Настройки", 166),
+            Triple("relocate_confirm", "Перенести точку", 150), Triple("graves", "Мои могилы: 2", 166),
+        )) {
+            val text = Component.text(caption, NamedTextColor.YELLOW)
+            val original = button(id, width).copy(label = text)
+            val shown = theme.button(original)
+            shown.copy(label = text) shouldBe original
+            val parts = shown.label.children()
+            val icon = parts.single { it.font() == iconFont }
+            icon.shadowColor() shouldBe null
+            parts.takeWhile { it !== icon }.sumOf(::advance) + 2 shouldBe 13
+            val captionSpan = parts.single { PlainTextComponentSerializer.plainText().serialize(it) == caption }
+            captionSpan.font() shouldBe null
+            captionSpan.color() shouldBe NamedTextColor.YELLOW
+            parts.takeWhile { it !== captionSpan }.sumOf(::advance) + 2 shouldBe 32
+            parts.sumOf(::advance) shouldBe width - 4
+        }
+    }
+
+    "role buttons keep their measured staff icon aligned with public captions" {
+        val source = button("role_builder", 166).copy(label = Component.text("Я Билдер"))
+        val shown = presentation("arc:dialog_ui").button(source)
+        shown.copy(label = source.label) shouldBe source
+        val parts = shown.label.children()
+        val icon = parts.single { (it as? TextComponent)?.content() == Character.toString(0xF9068) }
+        icon.font() shouldBe iconFont
+        advance(icon) shouldBe 12
+        parts.takeWhile { it !== icon }.sumOf(::advance) + 2 shouldBe 13
+        parts.takeWhile { it != source.label }.sumOf(::advance) + 2 shouldBe 32
+        parts.sumOf(::advance) shouldBe 162
     }
 
     "unrecognised routes, narrow buttons and unsupported captions retain the original button" {

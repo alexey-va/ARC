@@ -271,6 +271,11 @@ class DungeonAdventureMenusTest : FreeSpec({
         plain.serialize(next.label).contains("Страница 1 ›") shouldBe true
         plain.serialize(previous.label).codePoints().anyMatch { it == 0xF9063 } shouldBe true
         plain.serialize(next.label).codePoints().anyMatch { it == 0xF9064 } shouldBe true
+        for (pageButton in listOf(previous, next)) {
+            val arrow = pageButton.label.children().single { it.font()?.asString() == "arc:dialog_button_icons" }
+            arrow.shadowColor() shouldBe null
+            pageButton.width shouldBe 220
+        }
         plain.serialize(last.exitButton!!.label) shouldBe "‹ Назад"
         next.onClick.handle(input)
         plain.serialize(screens.last().body.single().text).endsWith("Страница 1 / 6") shouldBe true

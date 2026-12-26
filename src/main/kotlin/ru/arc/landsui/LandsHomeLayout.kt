@@ -63,7 +63,7 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
         return theme.buttonLabel(WIDTH) {
             at(-1, Glyph(base, 16))
             tile(14, INNER + 3, fill)
-            if (lands) at(11, field(0x10A003), 9) else at(11, Glyph(0xF9069, 11))
+            placeIcon(if (lands) 0x10A003 else 0xF9069)
             rule(31, left - 10)
         } to theme.buttonLabel(WIDTH) {
             tile(-3, INNER - 14, fill)
@@ -71,7 +71,7 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
             at(right, title, length)
             rule(right + length + 10, INNER - 31)
             if (expanded != null) at(INNER - 15 - arrowWidth / 2, arrow, arrowWidth)
-            else if (lands) at(INNER - 20, field(0x10A003), 9) else at(INNER - 22, Glyph(0xF9069, 11))
+            else placeIcon(if (lands) 0x10A003 else 0xF9069, right = true)
         }
     }
 
@@ -101,14 +101,16 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
     fun decorated(button: PaperDialogButton, icon: Int, accent: Boolean = false): PaperDialogButton {
         val caption = button.label.replaceText { it.match(" ?›$").replacement(Component.empty()).once() }
         val length = DialogTextLayout.naturalWidth(caption)
+        val textX = DialogDecoration.BUTTON_TEXT_X
         val face = if (theme == null || length == null) button.label
         else if (accent) {
             val frame = DialogDecoration.ButtonFrame(Glyph(0xF9000, 16), Glyph(0xF9001, 17), Glyph(0xF9003, 15))
-            theme.buttonLabel(caption, WIDTH, frame, Glyph(icon, 11))
-        } else if (length > ARROW_X - TEXT_X - 4) button.label
+            theme.iconButtonLabel(caption, WIDTH, icon, frame)
+                ?: theme.buttonLabel(caption, WIDTH, frame, Glyph(icon, 11))
+        } else if (length > ARROW_X - textX - 4) button.label
         else theme.buttonLabel(WIDTH) {
-            if (icon < 0x100000) at(11, Glyph(icon, 11)) else at(11, field(icon), 9)
-            at(TEXT_X, caption, length)
+            placeIcon(icon)
+            at(textX, caption, length)
             if (button.id.value != "claim_get") at(ARROW_X, arrow, 4)
         }
         return button.copy(width = WIDTH, label = face)
@@ -121,8 +123,14 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
         cells += PaperDialogButton.decoration(PaperDialogActionId.of("fill_$id"), label, WIDTH)
     }
 
-    private fun field(point: Int) = Component.text(String(Character.toChars(point)), NamedTextColor.WHITE)
-        .font(Key.key("arc:dialog_field_icons"))
+    private fun DialogDecoration.Row.placeIcon(point: Int, right: Boolean = false) {
+        if (buttonIcon(point, if (right) WIDTH else null)) return
+        if (point < 0x100000) return at(if (right) INNER - 22 else 11, Glyph(point, 11))
+        val field = Component.text(Character.toString(point), NamedTextColor.WHITE)
+            .font(Key.key("arc:dialog_field_icons"))
+        val advance = DialogTextLayout.naturalWidth(field) ?: 9
+        at(if (right) INNER - 11 - advance else 11, field, advance)
+    }
 
     companion object {
         const val WIDTH = 202

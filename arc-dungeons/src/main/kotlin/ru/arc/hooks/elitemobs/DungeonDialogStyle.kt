@@ -65,16 +65,19 @@ internal object DungeonDialogStyle {
     }
 
     private fun icon(button: PaperDialogButton, point: Int): PaperDialogButton {
+        decoration.iconButtonLabel(button.label, button.width, point)?.let { label ->
+            return if (label === button.label) button else button.copy(label = label)
+        }
+        // A dungeon-only glyph may have no dedicated button face. Retain its native provider.
         val width = button.width - 4
         val text = DialogTextLayout.naturalWidth(button.label) ?: return button
-        if (text !in 1..(width - 30)) return button
-        // The new menu atlas and lore icons are not yet in the core width snapshot.
+        val start = DialogDecoration.BUTTON_TEXT_X
+        if (text !in 1..(width - start)) return button
         val advance = when (point) {
             0xE524, 0xE18B -> 10
             0xF9066, 0xF9072 -> 11
             else -> 9
         }
-        val start = maxOf(30, (width - text) / 2)
         val spacing = DialogTextLayout.spacing
         return button.copy(label = Component.empty()
             .append(spacing.padding(14)).append(bitmap(point)).append(spacing.padding(start - 14 - advance))
@@ -87,6 +90,7 @@ internal object DungeonDialogStyle {
         val frame = DialogDecoration.ButtonFrame(DialogDecoration.Glyph(base, 16),
             DialogDecoration.Glyph(base + 1, 17), DialogDecoration.Glyph(base + 3, 15))
         val arrow = DialogDecoration.Glyph(if (next) 0xF9064 else 0xF9063, 11)
-        return button.copy(label = decoration.buttonLabel(button.label, button.width, frame, arrow, next))
+        return button.copy(label = decoration.iconButtonLabel(button.label, button.width, arrow.codePoint, frame, next)
+            ?: decoration.buttonLabel(button.label, button.width, frame, arrow, next))
     }
 }
