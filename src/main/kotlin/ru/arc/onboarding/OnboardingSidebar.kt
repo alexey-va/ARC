@@ -21,7 +21,7 @@ internal fun onboardingGuideLines(view: OnboardingGuideView): List<Component> {
     val goal = quest.goal
     if (!quest.accepted || quest.completed || goal == null || view.remainingTicks <= 0) return emptyList()
     val (step, heading, instruction) = when (goal) {
-        OnboardingQuestGoal.TRAVEL -> Triple(1, "Выберите мир", "обычный или новые биомы")
+        OnboardingQuestGoal.TRAVEL -> Triple(1, "Выберите мир", "у Проводника")
         OnboardingQuestGoal.HOME -> if (OnboardingMilestone.HOME_CREATED in quest.milestones)
             Triple(2, "Перенесите точку дома", "внутрь своего привата")
         else Triple(2, "Сохраните точку дома", "на месте будущей базы")

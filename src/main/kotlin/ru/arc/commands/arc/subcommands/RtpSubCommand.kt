@@ -7,12 +7,14 @@ import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.tabComplete
 import ru.arc.rtp.BackendRtpRequest
 import ru.arc.rtp.NetworkRtpMode
+import ru.arc.rtp.RtpWorldBinding
+import ru.arc.rtp.currentRtpWorlds
 import ru.arc.util.TextUtil
 
 internal class RtpCommandHandler(
     private val send: (Player, BackendRtpRequest) -> Unit,
     private val reject: (CommandSender) -> Unit,
-    private val vanillaOnly: () -> Boolean = { false },
+    private val worlds: () -> RtpWorldBinding = ::currentRtpWorlds,
 ) {
     fun execute(
         sender: CommandSender,
@@ -30,21 +32,35 @@ internal class RtpCommandHandler(
             reject(sender)
             return true
         }
-        val worldName = worldArgs.singleOrNull() ?: if (vanillaOnly()) "vanilla" else DEFAULT_WORLD
+        val binding = worlds()
+        val worldName = worldArgs.singleOrNull()?.trim()?.lowercase() ?: binding.defaultSelector
+        if (worldName == null || worldName !in binding.destinations) {
+            reject(sender)
+            return true
+        }
         val mode =
             if (onlyIfFirstCount == 1) {
                 NetworkRtpMode.FIRST_ENTRY
             } else {
                 NetworkRtpMode.REGULAR
             }
-        val request =
-            runCatching { BackendRtpRequest.create(player.uniqueId, worldName, mode) }
-                .getOrElse {
-                    reject(sender)
-                    return true
-                }
-        send(player, request)
+        send(player, BackendRtpRequest.create(player.uniqueId, worldName, mode))
         return true
+    }
+
+    fun tabComplete(args: Array<String>): List<String>? {
+        val selectors = worlds().destinations.keys.toList()
+        if (selectors.isEmpty()) return emptyList()
+        return when (args.size) {
+            1 -> (selectors + ONLY_IF_FIRST_FLAG).tabComplete(args[0])
+            2 ->
+                if (args[0].equals(ONLY_IF_FIRST_FLAG, ignoreCase = true)) {
+                    selectors.tabComplete(args[1])
+                } else if (args[0].lowercase() in selectors) {
+                    listOf(ONLY_IF_FIRST_FLAG).tabComplete(args[1])
+                } else emptyList()
+            else -> null
+        }
     }
 }
 
@@ -52,8 +68,8 @@ object RtpSubCommand : SubCommand {
     override val configKey = "rtp"
     override val defaultName = "rtp"
     override val defaultDescription = "Запустить сетевой RTP"
-    override val defaultUsage =
-        "/arc rtp [survival|mining|vanilla] [--only-if-first]"
+    override val defaultUsage: String
+        get() = "/arc rtp [${currentRtpWorlds().destinations.keys.reversed().joinToString("|")}] [$ONLY_IF_FIRST_FLAG]"
     override val defaultPlayerOnly = true
 
     private val handler =
@@ -63,7 +79,6 @@ object RtpSubCommand : SubCommand {
                     ?: player.sendMessage(TextUtil.mm("<red>Сетевой RTP временно недоступен."))
             },
             reject = { sender -> sendUsage(sender) },
-            vanillaOnly = { ru.arc.rtp.vanillaOnlyRtp() },
         )
 
     override fun execute(
@@ -74,20 +89,7 @@ object RtpSubCommand : SubCommand {
     override fun tabComplete(
         sender: CommandSender,
         args: Array<String>,
-    ): List<String>? =
-        when (args.size) {
-            1 -> (PUBLIC_WORLDS + ONLY_IF_FIRST_FLAG).tabComplete(args[0])
-            2 ->
-                if (args[0].equals(ONLY_IF_FIRST_FLAG, ignoreCase = true)) {
-                    PUBLIC_WORLDS.tabComplete(args[1])
-                } else if (PUBLIC_WORLDS.any { it.equals(args[0], ignoreCase = true) }) {
-                    listOf(ONLY_IF_FIRST_FLAG).tabComplete(args[1])
-                } else emptyList()
-            else -> null
-        }
-
-    private val PUBLIC_WORLDS get() = if (ru.arc.rtp.vanillaOnlyRtp()) listOf("vanilla") else listOf("survival", "mining", "vanilla")
+    ): List<String>? = handler.tabComplete(args)
 }
 
-private const val DEFAULT_WORLD = "survival"
 private const val ONLY_IF_FIRST_FLAG = "--only-if-first"

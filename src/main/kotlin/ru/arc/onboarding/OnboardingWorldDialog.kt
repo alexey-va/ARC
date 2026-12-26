@@ -12,35 +12,40 @@ import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 
 /** Home destinations only; the service keeps ownership of progress checks and the existing RTP action. */
-internal class OnboardingWorldDialog(private val vanillaOnly: Boolean = false, private val travel: (Player, String) -> Unit) {
+internal class OnboardingWorldDialog(
+    private val homeSelectors: () -> List<String> = { listOf("vanilla", "survival") },
+    private val travel: (Player, String) -> Unit,
+) {
     fun open(player: Player) {
         ArcMenus.openDialog(player, screen(), reopen = { open(player) })
     }
 
-    internal fun screen() = PaperDialogScreen(
-        id = "onboarding.world",
-        title = text("title"),
-        body = if (vanillaOnly) listOf(
-            PaperDialogBody(text("vanilla-tooltip"), WIDTH),
-        ) else listOf(
-            PaperDialogBody(text("intro"), WIDTH),
-            DialogTables.body(
-                rows = listOf(
-                    text("vanilla-label") to text("vanilla-description"),
-                    text("survival-label") to text("survival-description"),
-                ),
-                spec = DialogTables.Spec(rowSeparators = true),
-                frame = DialogTables.Frame.UNCOMMON,
-                width = WIDTH,
-                columns = DialogTables.Columns.BALANCED,
+    internal fun screen(): PaperDialogScreen {
+        val worlds = homeSelectors()
+        return PaperDialogScreen(
+            id = "onboarding.world",
+            title = text("title"),
+            body = when (worlds.size) {
+                0 -> listOf(PaperDialogBody(text("unavailable"), WIDTH))
+                1 -> listOf(PaperDialogBody(text("${worlds.single()}-tooltip"), WIDTH))
+                else -> listOf(
+                    PaperDialogBody(text("intro"), WIDTH),
+                    DialogTables.body(
+                        rows = worlds.map { text("$it-label") to text("$it-description") },
+                        spec = DialogTables.Spec(rowSeparators = true),
+                        frame = DialogTables.Frame.UNCOMMON,
+                        width = WIDTH,
+                        columns = DialogTables.Columns.BALANCED,
+                    ),
+                )
+            },
+            buttons = worlds.map(::destination),
+            exitButton = PaperDialogButton(
+                id = PaperDialogActionId.of("close"), label = text("close"), width = 200, onClick = {},
             ),
-        ),
-        buttons = if (vanillaOnly) listOf(destination("vanilla")) else listOf(destination("vanilla"), destination("survival")),
-        exitButton = PaperDialogButton(
-            id = PaperDialogActionId.of("close"), label = text("close"), width = 200, onClick = {},
-        ),
-        columns = if (vanillaOnly) 1 else 2,
-    )
+            columns = worlds.size.coerceAtLeast(1),
+        )
+    }
 
     private fun destination(world: String) = PaperDialogButton(
         id = PaperDialogActionId.of(world),
@@ -59,6 +64,7 @@ internal class OnboardingWorldDialog(private val vanillaOnly: Boolean = false, p
 
         internal val DEFAULT_TEXT = linkedMapOf(
             "title" to "<#92bed8>Мир для дома",
+            "unavailable" to "<#e8dfd2>Миры для дома временно недоступны.",
             "intro" to "<#e8dfd2>Выберите мир. Найдём безопасное место.",
             "vanilla-label" to "<#77ee94>Обычный мир",
             "vanilla-description" to "<#e8dfd2>обычное выживание",

@@ -5,6 +5,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.ARC
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
+import ru.arc.rtp.RtpWorldBinding
 import java.util.Locale
 
 internal class OnboardingConfig private constructor(
@@ -29,6 +30,9 @@ internal class OnboardingConfig private constructor(
     /** Mining remains available to the independent claim guide, but is not a home world. */
     fun allowsQuestWorld(worldName: String): Boolean =
         worldName.trim().lowercase(Locale.ROOT).let { it in worlds && it != "mining" }
+
+    fun homeSelectors(binding: RtpWorldBinding): List<String> =
+        binding.destinations.filterValues(::allowsQuestWorld).keys.toList()
 
     /** A presentation prerequisite only; the same world gate still owns every quest credit. */
     fun questWorldHint(worldName: String): Component? {

@@ -96,7 +96,6 @@ object HelpCenterModule : PluginModule {
             }
         }
         controller = HelpCenterController(
-            vanillaOnly = { ru.arc.rtp.vanillaOnlyRtp() },
             settings = settings,
             gateway = BukkitHelpCenterGateway(),
             openLands = LandsUiModule::open,

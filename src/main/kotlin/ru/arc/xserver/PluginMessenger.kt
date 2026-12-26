@@ -14,13 +14,12 @@ import ru.arc.rtp.BackendRtpReady
 import ru.arc.rtp.FirstRtpCoordinator
 import ru.arc.rtp.FirstRtpRouteResult
 import ru.arc.rtp.FirstRtpResult
-import ru.arc.rtp.SURVIVAL_SELECTOR
-import ru.arc.rtp.survivalRtpWorld
 import ru.arc.rtp.NetworkRtpMode
 import ru.arc.rtp.NetworkRtpRequest
 import ru.arc.rtp.PlayerRtpState
 import ru.arc.rtp.RegularRtpService
 import ru.arc.rtp.RtpPlayerRegistry
+import ru.arc.rtp.rtpWorldBinding
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
@@ -94,15 +93,10 @@ class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageLi
     ) {
         if (!player.isOnline) return
         val config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
-        val allowedWorlds =
-            config
-                .stringList("rtp-respawn.allowed-worlds", listOf("survival", "mining", "vanilla"))
-                .map { it.trim().lowercase(Locale.ROOT) }
-                .toSet()
-        val worldName = resolveNetworkRtpWorld(request.worldName, player.world.name, config.survivalRtpWorld(), allowedWorlds)
-        if (worldName !in allowedWorlds) {
+        val worldName = config.rtpWorldBinding().networkWorld(request.worldName, player.world.name)
+        if (worldName == null) {
             player.sendMessage(TextUtil.mm("<red>Для этого мира RTP недоступен."))
-            warn("Rejected network RTP request {} for disallowed world {}", request.requestId, worldName)
+            warn("Rejected network RTP request {} for disallowed world {}", request.requestId, request.worldName)
             return
         }
         val world = Bukkit.getWorld(worldName)
@@ -264,18 +258,6 @@ class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageLi
         }.onFailure { error("Error in sendPlayerToServer", it) }.getOrDefault(false)
     }
 }
-
-internal fun resolveNetworkRtpWorld(
-    requestedWorld: String,
-    playerWorld: String,
-    survivalWorld: String = SURVIVAL_SELECTOR,
-    allowedWorlds: Set<String> = emptySet(),
-): String =
-    when (requestedWorld) {
-        NetworkRtpRequest.CURRENT_WORLD -> allowedWorlds.singleOrNull() ?: playerWorld.trim().lowercase(Locale.ROOT)
-        SURVIVAL_SELECTOR -> survivalWorld
-        else -> requestedWorld
-    }
 
 internal enum class NetworkRtpDispatch {
     FIRST_ENTRY,

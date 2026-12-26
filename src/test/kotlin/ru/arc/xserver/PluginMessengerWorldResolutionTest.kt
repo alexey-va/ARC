@@ -12,33 +12,50 @@ import org.bukkit.potion.PotionEffectType.BLINDNESS
 import ru.arc.rtp.NetworkRtpMode
 import ru.arc.rtp.NetworkRtpRequest
 import ru.arc.rtp.PlayerRtpState
+import ru.arc.rtp.RtpWorldBinding
 
 class PluginMessengerWorldResolutionTest :
     FreeSpec({
         "the survival selector uses the new Bukkit world without remapping a bare or vanilla request" {
             val current = "world_iris_wild_263"
-            resolveNetworkRtpWorld("survival", "mining", current) shouldBe current
-            resolveNetworkRtpWorld("vanilla", current, current) shouldBe "vanilla"
-            resolveNetworkRtpWorld("mining", current, current) shouldBe "mining"
-            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, "survival_nether", current) shouldBe "survival_nether"
-            resolveNetworkRtpWorld("survival", "mining") shouldBe "survival"
+            val worlds = RtpWorldBinding(current, setOf(current, "vanilla", "mining"))
+            worlds.networkWorld("survival", "mining") shouldBe current
+            worlds.networkWorld("vanilla", current) shouldBe "vanilla"
+            worlds.networkWorld("mining", current) shouldBe "mining"
+            worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, "survival_nether") shouldBe null
+            RtpWorldBinding().networkWorld("survival", "mining") shouldBe "survival"
         }
 
         "resolves a bare proxy request to the carrier current world" {
-            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, "Vanilla") shouldBe "vanilla"
+            RtpWorldBinding().networkWorld(NetworkRtpRequest.CURRENT_WORLD, "Vanilla") shouldBe "vanilla"
         }
 
         "a bare request from Iris uses the only open destination without rewriting explicit worlds" {
             val allowed = setOf("vanilla")
             val iris = "world_iris_survival"
-            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, iris, "vanilla", allowed) shouldBe "vanilla"
-            resolveNetworkRtpWorld("survival", iris, "vanilla", allowed) shouldBe "vanilla"
-            resolveNetworkRtpWorld("mining", iris, "vanilla", allowed) shouldBe "mining"
-            resolveNetworkRtpWorld(NetworkRtpRequest.CURRENT_WORLD, iris, iris, allowed + iris) shouldBe iris
+            val worlds = RtpWorldBinding("vanilla", allowed)
+            worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe "vanilla"
+            worlds.networkWorld("survival", iris) shouldBe "vanilla"
+            worlds.networkWorld("mining", iris) shouldBe null
+            RtpWorldBinding(iris, allowed + iris).networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe iris
+        }
+
+        "the two-world pause redirects only bare requests outside the open worlds" {
+            val iris = "world_iris_survival"
+            for (binding in listOf(iris, "survival", "vanilla")) {
+                val worlds = RtpWorldBinding(binding, setOf("vanilla", "mining"))
+                for (from in listOf(iris, "vanilla_nether", "nether", "world_the_end")) {
+                    worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, from) shouldBe "vanilla"
+                }
+                worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, " Mining ") shouldBe "mining"
+                worlds.networkWorld("survival", "mining") shouldBe null
+                worlds.networkWorld(iris, "vanilla") shouldBe null
+                worlds.networkWorld("vanilla_nether", "vanilla") shouldBe null
+            }
         }
 
         "preserves an explicitly requested world" {
-            resolveNetworkRtpWorld("mining", "vanilla") shouldBe "mining"
+            RtpWorldBinding().networkWorld("mining", "vanilla") shouldBe "mining"
         }
 
         "routes an ordinary first world RTP through the tracked first flow" {

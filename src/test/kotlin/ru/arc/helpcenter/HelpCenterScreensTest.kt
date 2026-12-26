@@ -69,6 +69,7 @@ import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogRuntime
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.rtp.RtpWorldBinding
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.staffspells.api.StaffHudMode
 import ru.arc.staffspells.api.StaffHudPlacement
@@ -83,6 +84,7 @@ class HelpCenterScreensTest {
     private lateinit var gateway: HelpCenterGateway
     private lateinit var screen: PaperDialogScreen
     private var screenCount = 0
+    private var rtpWorlds = RtpWorldBinding()
     private var dialogCloses = 0
     private lateinit var legacy: HelpCenterLegacySettings
     private val directory = Files.createTempDirectory("help-screens")
@@ -204,6 +206,7 @@ class HelpCenterScreensTest {
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
             permissions = { permissions },
+            rtpWorlds = { rtpWorlds },
             ignoreSettings = { ignores },
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
             openGraves = { gravesOpenCalls++; gravesOpenResult },
@@ -2487,6 +2490,54 @@ class HelpCenterScreensTest {
         assertTrue(executed.isEmpty())
         click("new_place")
         assertEquals(listOf("arc rtp mining"), executed)
+    }
+
+    @Test
+    fun `paused Iris leaves vanilla and mining routes without advertising biomes`() {
+        rtpWorlds = RtpWorldBinding("world_iris_survival", setOf("vanilla", "mining"))
+        open(HelpCenterPage.TRAVEL)
+        click("rtp")
+        screen.buttons.map { it.id.value } shouldBe listOf("rtp_vanilla", "rtp_mining")
+        body() shouldContain "Мир добычи"
+        assertFalse(body().contains("биом"))
+        click("rtp_mining")
+        click("return_world")
+        open(HelpCenterPage.RTP)
+        click("rtp_mining")
+        click("new_place")
+        executed shouldBe listOf("arc rtp mining --only-if-first", "arc rtp mining")
+        open(HelpCenterPage.FEATURES)
+        click("category_travel")
+        click("guide_worlds")
+        body() shouldContain "Мир добычи"
+        assertFalse(body().contains("биом"))
+        click("guide_page_rtp")
+        click("rtp_mining")
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla"))
+        click("new_place")
+        executed.size shouldBe 2
+        open(HelpCenterPage.RTP)
+        screen.id shouldBe "help.travel.rtp.mode"
+        click("new_place")
+        executed.last() shouldBe "arc rtp vanilla"
+    }
+
+    @Test
+    fun `an open Iris world uses its Bukkit name for the current player and survival for travel`() {
+        val iris = "world_iris_survival"
+        rtpWorlds = RtpWorldBinding(iris, setOf("vanilla", "mining", iris))
+        player.teleport(paper.server.addSimpleWorld(iris).spawnLocation)
+        open(HelpCenterPage.RTP)
+        click("rtp_biomes")
+        screen.buttons.map { it.id.value } shouldBe listOf("new_place")
+        click("new_place")
+        executed shouldBe listOf("arc rtp survival")
+        val home = gateway.context(player)
+        every { gateway.context(player) } returns home.copy(world = iris)
+        open(HelpCenterPage.ROOT)
+        click("highlights")
+        click("guide_crops")
+        assertFalse(screen.buttons.any { it.id.value == "guide_page_rtp" })
     }
 
     @Test

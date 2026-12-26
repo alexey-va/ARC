@@ -1,6 +1,7 @@
 package ru.arc.helpcenter
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
@@ -25,6 +26,9 @@ import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
+import ru.arc.rtp.RtpWorldBinding
+import ru.arc.rtp.SURVIVAL_SELECTOR
+import ru.arc.rtp.currentRtpWorlds
 
 internal class HelpCenterController(
     private val settings: HelpCenterSettings,
@@ -62,7 +66,7 @@ internal class HelpCenterController(
     private val cosmeticsGateway: ru.arc.cosmetics.CosmeticsCoreGateway? = null,
     private val particlesGateway: ru.arc.cosmetics.PlayerParticlesGateway? = null,
     private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
-    private val vanillaOnly: () -> Boolean = { false },
+    private val rtpWorlds: () -> RtpWorldBinding = ::currentRtpWorlds,
     ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
 ) {
     private val presentation = HelpCenterPresentation(settings)
@@ -646,6 +650,21 @@ internal class HelpCenterController(
 
     private fun guideText(player: Player, id: String): HelpCenterGuideText {
         val guide = settings.guide(id)
+        if (id == "worlds" || id == "crops") {
+            val selectors = rtpWorlds().destinations.keys
+            if (id == "crops" && SURVIVAL_SELECTOR !in selectors && "vanilla" in selectors) {
+                return guide.copy(description = "На Выживании сажайте в обычном мире.")
+            }
+            if (id == "worlds" && selectors.size < 3) {
+                val labels = selectors.joinToString(", ") { plainText("rtp-${rtpKey(it)}-label") }
+                return guide.copy(
+                    description = labels.ifEmpty { plainText("action-unavailable") },
+                    body = plainText.serialize(rtpDescription(selectors)) +
+                        if (selectors.isEmpty()) "" else "\n\n" + plainText("rtp-mode-body"),
+                    keywords = "миры ртп rtp random случайное место $labels",
+                )
+            }
+        }
         if (id == "homes" && !gateway.canPlaceHome) {
             return HelpCenterGuideCatalog.homesFromSpawn.copy(title = guide.title)
         }
@@ -682,7 +701,10 @@ internal class HelpCenterController(
                 HelpCenterGuideAction.IgnoreSettings -> ignores.listButton(player, reopen)
                 is HelpCenterGuideAction.Page -> {
                     val allowed = when (action.page) {
-                        HelpCenterPage.RTP -> here?.server != "survival" || here.world !in setOf("vanilla", "survival")
+                        HelpCenterPage.RTP -> rtpWorlds().destinations.let { worlds ->
+                            worlds.isNotEmpty() && (here?.server != "survival" ||
+                                worlds.none { (selector, world) -> selector != "mining" && world.equals(here.world, true) })
+                        }
                         HelpCenterPage.PRIVAT -> HelpCenterFeature.LANDS in features
                         HelpCenterPage.WARPS -> "warps" in available
                         HelpCenterPage.DUNGEONS_GUIDE -> "dungeons" in available
@@ -1310,8 +1332,20 @@ internal class HelpCenterController(
         )
     }
 
+    private fun rtpKey(selector: String) = if (selector == SURVIVAL_SELECTOR) "biomes" else selector
+
+    private fun rtpDescription(selectors: Set<String>): Component = when (selectors.size) {
+        0 -> text("action-unavailable")
+        3 -> text("rtp-body")
+        else -> Component.join(JoinConfiguration.newlines(), selectors.map {
+            val key = rtpKey(it)
+            text("rtp-$key-label").append(Component.text(" · ")).append(text("rtp-$key-tooltip"))
+        })
+    }
+
     private fun openRtp(player: Player, returnTo: () -> Unit = { openTravel(player) }) {
-        if (vanillaOnly()) return openRtpMode(player, "vanilla", returnTo)
+        val selectors = rtpWorlds().destinations.keys
+        selectors.singleOrNull()?.let { return openRtpMode(player, it, returnTo) }
         val reopen = { openRtp(player, returnTo) }
         markNavigation(player, reopen)
         present(
@@ -1319,10 +1353,11 @@ internal class HelpCenterController(
             PaperDialogScreen(
                 id = "help.travel.rtp",
                 title = text("rtp-title"),
-                body = listOf(presentation.callout(text("rtp-body"), 500)),
-                buttons = listOf("vanilla", "mining", "biomes").map { destination ->
+                body = listOf(presentation.callout(rtpDescription(selectors), 500)),
+                buttons = selectors.map { selector ->
+                    val destination = rtpKey(selector)
                     button("rtp_$destination", text("rtp-$destination-label").append(Component.text(" ›")),
-                        text("rtp-$destination-tooltip")) { openRtpMode(player, destination, reopen) }
+                        text("rtp-$destination-tooltip")) { openRtpMode(player, selector, reopen) }
                 },
                 exitButton = backButton("back", player, action = { returnTo() }),
                 columns = 2,
@@ -1330,20 +1365,25 @@ internal class HelpCenterController(
         )
     }
 
-    private fun openRtpMode(player: Player, destination: String, returnTo: () -> Unit) {
-        markNavigation(player) { openRtpMode(player, destination, returnTo) }
+    private fun openRtpMode(player: Player, selector: String, returnTo: () -> Unit) {
+        val world = rtpWorlds().destinations[selector] ?: return returnTo()
+        markNavigation(player) { openRtpMode(player, selector, returnTo) }
+        val destination = rtpKey(selector)
         val command = settings.action("rtp-$destination")
-        val world = if (destination == "biomes") "survival" else destination
         val inWorld = player.world.name.equals(world, ignoreCase = true)
+        fun travel(action: String) {
+            if (rtpWorlds().destinations[selector] == world) execute(player, action)
+            else player.sendMessage(text("action-unavailable"))
+        }
         present(player, PaperDialogScreen(
             id = "help.travel.rtp.mode",
             title = text("rtp-$destination-label"),
             body = listOf(presentation.callout(text(if (inWorld) "rtp-current-body" else "rtp-mode-body"), 400)),
             buttons = buildList {
                 if (!inWorld) add(button("return_world", text("rtp-return-label")) {
-                    execute(player, "$command --only-if-first")
+                    travel("$command --only-if-first")
                 }.closing())
-                add(button("new_place", text("rtp-new-label")) { execute(player, command) }.closing())
+                add(button("new_place", text("rtp-new-label")) { travel(command) }.closing())
             },
             exitButton = backButton("back", player, action = { returnTo() }),
         ))
@@ -1487,7 +1527,7 @@ internal class HelpCenterController(
         contextButton("spawn", text("spawn-label"), commandTooltip("spawn")) { executeCatalog(player, "spawn", it) }.closing(),
         button("rtp", text("rtp-label"), text("rtp-tooltip")) { openRtp(player) },
         contextButton("back_command", text("back-command-label"), commandTooltip("back")) { executeCatalog(player, "back", it) }.closing(),
-    ).filter { it.id.value != "warps" || availableCatalog(player).any { command -> command.id == "warps" } }
+    ).filter { it.id.value !in setOf("warps", "rtp") || availableCatalog(player).any { command -> command.id == it.id.value } }
 
     private fun categoryButton(player: Player, category: HelpCenterCategory): PaperDialogButton =
         button("category_${category.configId}", text("category-${category.configId}-label"), text("category-body")) {
@@ -1640,7 +1680,8 @@ internal class HelpCenterController(
     private fun availableCatalog(player: Player): List<HelpCenterCommand> {
         val features = gateway.features()
         return catalog.filter { command ->
-            (command.requiredFeature == null || command.requiredFeature in features) &&
+            (command.id != "rtp" || rtpWorlds().destinations.isNotEmpty()) &&
+                (command.requiredFeature == null || command.requiredFeature in features) &&
                 (command.permission == null || player.hasPermission(command.permission)) &&
                 (command.anyPermissions.isEmpty() || command.anyPermissions.any(player::hasPermission))
         }
@@ -1654,7 +1695,7 @@ internal class HelpCenterController(
                 entry.command != null && entry.id !in availableIds -> null
                 entry.action is HelpCenterSearchAction.OpenGuide && !guideAvailable(entry.action.guideId) -> null
                 !canPlace && (entry.id == "home-create" || entry.id == "home-move") -> null
-                entry.id == "guide-messages" || entry.id == "guide-homes" -> guideText(player, entry.id.removePrefix("guide-")).let {
+                entry.id in setOf("guide-messages", "guide-homes", "guide-worlds", "guide-crops") -> guideText(player, entry.id.removePrefix("guide-")).let {
                     entry.copy(description = it.description, keywords = it.keywords)
                 }
                 else -> entry

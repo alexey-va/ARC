@@ -412,9 +412,10 @@ object OnboardingService : OnboardingBuildProgressService {
             OnboardingQuestGoal.TRAVEL -> {
                 val current = runtime ?: return
                 val runId = current.players[player.uniqueId]?.runId ?: return
-                OnboardingWorldDialog(vanillaOnly = ru.arc.rtp.vanillaOnlyRtp()) { viewer, world ->
+                fun homeSelectors() = current.config.homeSelectors(ru.arc.rtp.currentRtpWorlds())
+                OnboardingWorldDialog(::homeSelectors) { viewer, world ->
                     if (runtime === current && current.players[viewer.uniqueId]?.runId == runId &&
-                        questView(viewer)?.goal == OnboardingQuestGoal.TRAVEL && current.config.allowsQuestWorld(world)) {
+                        questView(viewer)?.goal == OnboardingQuestGoal.TRAVEL && world in homeSelectors()) {
                         viewer.performCommand("arc rtp $world")
                     }
                 }.open(player)

@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.config.Config
+import ru.arc.rtp.RtpWorldBinding
 import java.nio.file.Files
 
 class OnboardingConfigTest : FreeSpec({
@@ -39,6 +40,15 @@ class OnboardingConfigTest : FreeSpec({
             allowsQuestWorld("VANILLA") shouldBe true
             allowsQuestWorld("spawn") shouldBe false
         }
+    }
+
+    "home selection checks actual quest worlds and never offers mining as a settlement" {
+        val iris = "world_iris_survival"
+        val quest = config("worlds: [Vanilla, Mining, $iris]\n")
+        val paused = setOf("mining", "vanilla")
+        quest.homeSelectors(RtpWorldBinding(iris, paused)) shouldBe listOf("vanilla")
+        quest.homeSelectors(RtpWorldBinding(iris, paused + iris)) shouldBe listOf("vanilla", "survival")
+        quest.homeSelectors(RtpWorldBinding(iris, setOf("mining"))) shouldBe emptyList()
     }
 
     "world hints follow the configured quest gate and never expose an unknown world ID" {

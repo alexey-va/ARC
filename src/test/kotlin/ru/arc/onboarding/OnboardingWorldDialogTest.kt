@@ -29,7 +29,7 @@ class OnboardingWorldDialogTest : FreeSpec({
     fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
 
     "only vanilla is offered while other destinations are paused" {
-        val screen = OnboardingWorldDialog(vanillaOnly = true) { _, world -> destinations += world }.screen()
+        val screen = OnboardingWorldDialog({ listOf("vanilla") }) { _, world -> destinations += world }.screen()
         screen.columns shouldBe 1
         screen.buttons.single().id.value shouldBe "vanilla"
         screen.buttons.single().onClick.handle(context)
