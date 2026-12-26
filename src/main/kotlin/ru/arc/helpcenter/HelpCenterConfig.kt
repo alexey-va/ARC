@@ -387,6 +387,8 @@ class HelpCenterConfig(private val config: Config) {
             "guide-farming-shop-tooltip" to "<#e8dfd2>На второй странице — грядки, семена, саженцы, инструменты и удочки.",
             "guide-garden-book-label" to "<#9bd48d>Садовая книга ›",
             "guide-garden-book-tooltip" to "<#e8dfd2>Открытые виды и подсказки по селекции.<newline><#85dfc4>/огород <#e8dfd2>или <#85dfc4>/garden",
+            "guide-fishing-atlas-label" to "<#86dcf1>Атлас рыбака ›",
+            "guide-fishing-atlas-tooltip" to "<#e8dfd2>Места ловли, наживки и личные рекорды.<newline><#85dfc4>/fish",
             "guide-mateo-orders-label" to "<#f4d87a>Заказы Матео ›",
             "guide-mateo-orders-tooltip" to "<#e8dfd2>Проверьте цены и лимиты. Продать товар можно у Матео в баре на спавне.",
             "guide-furniture-recipes-label" to "<#85dfc4>Рецепты мебели ›",

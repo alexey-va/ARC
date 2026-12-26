@@ -1,16 +1,21 @@
 package ru.arc.weaving
 
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Material.*
+import org.bukkit.NamespacedKey
 import org.bukkit.Sound
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** CustomFishing/contents/item/default.yml. The provider records length in cm, not weight or angler. */
-private enum class Species(val id: String, val model: Int, val title: String, val cm: IntRange) {
+/** Shared catch models and lengths from CustomFishing, plus the ArcFishing-only trophy. */
+private enum class Species(
+    val id: String, val model: Int, val title: String, val cm: IntRange, val itemModel: NamespacedKey? = null,
+) {
     TUNA("tuna_fish", 50001, "Тунец", 40..180),
     PIKE("pike_fish", 50004, "Щука", 25..140),
     GOLD("gold_fish", 50007, "Золотая рыбка", 3..25),
@@ -27,9 +32,15 @@ private enum class Species(val id: String, val model: Int, val title: String, va
     STURGEON("sturgeon_fish", 50040, "Осётр", 50..220),
     BLUE("blue_jellyfish", 50043, "Синяя медуза", 2..35),
     PINK("pink_jellyfish", 50046, "Розовая медуза", 3..45),
+    SKOREN("skoren", 50170, "Скорен", 12..75, NamespacedKey("arc", "fishing/skoren")),
 }
 
-internal data class DomesticCatch(val title: String, val model: Int, val millimetres: Int) {
+internal fun isPublicFishModel(model: Float, itemModel: NamespacedKey?) =
+    Species.entries.any { it.model.toFloat() == model && (it.itemModel == null || it.itemModel == itemModel) }
+
+internal data class DomesticCatch(
+    val title: String, val model: Int, val millimetres: Int, val itemModel: NamespacedKey? = null,
+) {
     val length get() = domesticLength(millimetres)
     // An explicitly approximate game scale, never written back into the real catch.
     val weight: String get() {
@@ -43,18 +54,35 @@ private fun decimal(value: Double) = String.format(Locale.ROOT, "%.1f", value).r
 private fun domesticLength(mm: Int) = decimal(mm / 10.0) + " см"
 
 internal fun domesticCatch(id: String, model: Float, cm: Float): DomesticCatch? {
-    val kind = Species.entries.find { it.id == id && it.model.toFloat() == model } ?: return null
+    val kind = Species.entries.find { it != Species.SKOREN && it.id == id && it.model.toFloat() == model } ?: return null
     if (!cm.isFinite() || cm < kind.cm.first || cm > kind.cm.last) return null
     return DomesticCatch(kind.title, kind.model, (cm * 10).roundToInt())
 }
 
-/** Optional plugin, loaded through its own class loader. Never infer a length from lore or a renamed item. */
+private val fishVersion = NamespacedKey("arcfishing", "version")
+private val fishSpecies = NamespacedKey("arcfishing", "species")
+private val fishLength = NamespacedKey("arcfishing", "length_mm")
+
+/** Display only. Never infer a length from lore or a renamed item. */
 private fun catchIn(stack: ItemStack?): DomesticCatch? {
     if (stack == null || stack.type != COD || stack.isEmpty) return null
     val meta = stack.itemMeta
     if (meta.hasCustomName() || !meta.hasItemName()) return null
     val number = meta.customModelDataComponent.floats.singleOrNull() ?: return null
-    if (Species.entries.none { it.model.toFloat() == number }) return null
+    val kind = Species.entries.find { it.model.toFloat() == number } ?: return null
+    val data = meta.persistentDataContainer
+    if (data.has(fishVersion) || data.has(fishSpecies) || data.has(fishLength)) {
+        if (!data.has(fishVersion, PersistentDataType.INTEGER) || !data.has(fishSpecies, PersistentDataType.STRING) ||
+            !data.has(fishLength, PersistentDataType.INTEGER)) return null
+        if (data.get(fishVersion, PersistentDataType.INTEGER) != 1 ||
+            data.get(fishSpecies, PersistentDataType.STRING) != kind.id || meta.itemModel != kind.itemModel) return null
+        val mm = data.get(fishLength, PersistentDataType.INTEGER) ?: return null
+        if (mm !in kind.cm.first * 10..kind.cm.last * 10) return null
+        if (PlainTextComponentSerializer.plainText().serialize(meta.itemName()) != kind.title) return null
+        return DomesticCatch(kind.title, kind.model, mm, kind.itemModel)
+    }
+
+    // Older catches still require the optional CustomFishing provider.
     val plugin = Bukkit.getPluginManager().getPlugin("CustomFishing")?.takeIf { it.isEnabled } ?: return null
     return try {
         val api = plugin.javaClass.classLoader.loadClass("net.momirealms.customfishing.api.BukkitCustomFishingPlugin")
@@ -88,7 +116,7 @@ internal data class DomesticRecords(val best: Int = 0, val previous: Int = 0) {
 
 internal class DomesticTrophy : Exhibit() {
     override val publicUse = true
-    override val hint = "Shift + ПКМ · Положи улов Матео в ящик. ЛКМ · Сменить рыбу"
+    override val hint = "Shift + ПКМ · Положи улов в ящик. ЛКМ · Сменить рыбу"
     private var selected = 0
     private var catch: DomesticCatch? = null
     private var model: ItemStack? = null
@@ -126,6 +154,7 @@ internal class DomesticTrophy : Exhibit() {
                         val data = meta.customModelDataComponent
                         data.floats = listOf(result.model.toFloat())
                         meta.setCustomModelDataComponent(data)
+                        meta.itemModel = result.itemModel
                     }
                 }
             }

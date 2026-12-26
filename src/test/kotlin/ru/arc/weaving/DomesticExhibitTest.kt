@@ -6,8 +6,10 @@ import io.mockk.every
 import io.mockk.mockk
 import net.kyori.adventure.text.Component
 import org.bukkit.Material.*
+import org.bukkit.NamespacedKey
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -75,6 +77,71 @@ class DomesticExhibitTest : FunSpec({
         domesticCatch("carp_fish", 50019f, Float.NaN) shouldBe null
         domesticCatch("carp_fish", 50019.5f, 50f) shouldBe null
         domesticCatch("cat_fish", 50022f, 250f)?.millimetres shouldBe 2500
+        domesticCatch("skoren", 50170f, 50f) shouldBe null
+    }
+
+    test("the fishing cabinet displays validated ArcFishing catches without CustomFishing or private item data") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val inventory = paper.server.createInventory(null, 27)
+            val context = mockk<ExhibitContext>()
+            every { context.read(any()) } returns null
+            every { context.barrel.inventory } returns inventory
+            val species = NamespacedKey("arcfishing", "species")
+            val length = NamespacedKey("arcfishing", "length_mm")
+            val version = NamespacedKey("arcfishing", "version")
+            val skoren = NamespacedKey("arc", "fishing/skoren")
+            fun fish(mm: Int = 643, trophy: Boolean = false, models: List<Float> = listOf(if (trophy) 50170f else 50019f)) =
+                ItemStack(COD).apply {
+                    editMeta { meta ->
+                        meta.itemName(Component.text(if (trophy) "Скорен" else "Карп"))
+                        meta.lore(listOf(Component.text("Чужая подпись")))
+                        if (trophy) meta.itemModel = skoren
+                        meta.setCustomModelDataComponent(meta.customModelDataComponent.apply { floats = models })
+                        meta.persistentDataContainer.apply {
+                            set(species, PersistentDataType.STRING, if (trophy) "skoren" else "carp_fish")
+                            set(length, PersistentDataType.INTEGER, mm)
+                            set(version, PersistentDataType.INTEGER, 1)
+                        }
+                    }
+                }
+            fun display(stack: ItemStack): ExhibitFrame {
+                inventory.setItem(0, stack)
+                val cabinet = DomesticTrophy()
+                cabinet.load(context)
+                return ExhibitFrame().also(cabinet::draw)
+            }
+
+            for ((stack, title) in listOf(
+                fish(200) to "Карп · 20 см", fish() to "Карп · 64,3 см", fish(1000) to "Карп · 100 см",
+                fish(120, true) to "Скорен · 12 см", fish(750, true) to "Скорен · 75 см",
+            )) {
+                val frame = display(stack)
+                frame.labels.single { it.key == "size" }.text shouldBe title
+                val sprite = displayCopy(frame.items.single().stack).itemMeta
+                sprite.customModelDataComponent.floats shouldBe stack.itemMeta.customModelDataComponent.floats
+                sprite.itemModel shouldBe stack.itemMeta.itemModel
+                sprite.persistentDataContainer.isEmpty shouldBe true
+                sprite.hasLore() shouldBe false
+                inventory.getItem(0) shouldBe stack
+            }
+
+            for (invalid in listOf(
+                ItemStack(COD), fish(199), fish(1001), fish(119, true), fish(751, true),
+                fish(models = emptyList()), fish(models = listOf(50019f, 50019f)), fish(models = listOf(50019.5f)),
+                fish(models = listOf(50022f)), fish().apply { type = SALMON },
+                fish().apply { editMeta { it.customName(Component.text("Карп")) } },
+                fish().apply { editMeta { it.itemName(Component.text("Карп ")) } },
+                fish().apply { editMeta { it.itemModel = skoren } },
+                fish(trophy = true).apply { editMeta { it.itemModel = null } },
+                fish().apply { editMeta { it.persistentDataContainer.set(version, PersistentDataType.INTEGER, 2) } },
+                fish().apply { editMeta { it.persistentDataContainer.set(species, PersistentDataType.STRING, "unknown") } },
+                fish().apply { editMeta { it.persistentDataContainer.set(length, PersistentDataType.STRING, "643") } },
+            ) + listOf(species, length, version).map { key ->
+                fish().apply { editMeta { it.persistentDataContainer.remove(key) } }
+            }) {
+                display(invalid).items.isEmpty() shouldBe true
+            }
+        }
     }
 
     test("a repeat, a smaller catch and emptying the case do not replace the previous record") {

@@ -134,7 +134,7 @@ internal fun displayCopy(stack: ItemStack): ItemStack {
         if (original.hasItemModel()) copy.itemModel = original.itemModel
         if (stack.type == Material.COD) {
             val model = original.customModelDataComponent.floats.singleOrNull()
-            if (model != null && model.toInt() in 50001..50046 step 3 && model == model.toInt().toFloat()) {
+            if (model != null && isPublicFishModel(model, original.itemModel)) {
                 val data = copy.customModelDataComponent
                 data.floats = listOf(model)
                 copy.setCustomModelDataComponent(data)

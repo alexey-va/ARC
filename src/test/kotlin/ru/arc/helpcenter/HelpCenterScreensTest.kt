@@ -133,6 +133,7 @@ class HelpCenterScreensTest {
         gateway = mockk()
         every { gateway.serverName } returns "survival"
         every { gateway.canOpenGardenBook(player) } returns false
+        every { gateway.canOpenFishingAtlas(player) } returns true
         every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
         every { gateway.canOpenIslandsMenu() } returns false
@@ -1814,8 +1815,10 @@ class HelpCenterScreensTest {
         click("back")
         screen.id shouldBe "help.highlights"
         click("guide_fishing")
-        screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "guide_mateo_orders")
-        listOf("обычную удочку", "Оставьте место для улова.", "Клюёт!", "зелёную зону", "ПКМ ещё раз", "Улов со спавна", "Матео", "Продать")
+        screen.buttons.map { it.id.value } shouldBe listOf("guide_fishing_atlas", "guide_farming_shop", "guide_mateo_orders")
+        listOf("обычную удочку", "Оставьте место для улова.", "/fish text", "/fish on", "/fish off",
+            "Клюёт!", "ЛКМ или ПКМ", "смените слот", "Подсечка", "зелёную зону", "Натяжение", "Погоня",
+            "Улов с Выживания", "витрины рыболова", "Рыба-свинья", "Матео её не принимает", "Улов со спавна", "Продать")
             .forEach { body() shouldContain it }
         screen.buttons.last().closeDialogBeforeAction shouldBe false
         click("guide_mateo_orders")
@@ -1830,10 +1833,43 @@ class HelpCenterScreensTest {
             screen.buttons.map { it.id.value } shouldBe listOf("guide_garden_book", "guide_farming_shop", "command_spawn", "guide_mateo_orders")
             click("back")
             click("guide_fishing")
-            screen.buttons.first().id.value shouldBe "command_spawn"
+            screen.buttons.take(2).map { it.id.value } shouldBe listOf("guide_fishing_atlas", "command_spawn")
             click("command_spawn")
             executed.last() shouldBe "spawn"
         }
+    }
+
+    @Test
+    fun `fishing atlas uses the player command and rechecks access before leaving the article`() {
+        val access = BukkitHelpCenterGateway()
+        access.canOpenFishingAtlas(player) shouldBe false
+        val provider = paper.createSimplePlugin("ArcFishing")
+        val command = PluginCommand::class.java.getDeclaredConstructor(String::class.java, Plugin::class.java)
+            .apply { isAccessible = true }.newInstance("arcfishing", provider)
+        command.setAliases(listOf("fish"))
+        paper.server.commandMap.register("arcfishing", command)
+        val permission = player.addAttachment(provider)
+        permission.setPermission("arcfishing.use", true)
+        every { gateway.canOpenFishingAtlas(player) } answers { access.canOpenFishingAtlas(player) }
+        open(HelpCenterPage.FISHING)
+        val atlas = screen.buttons.first()
+        atlas.id.value shouldBe "guide_fishing_atlas"
+        plain(atlas.label) shouldBe "Атлас рыбака ›"
+        plain(atlas.tooltip) shouldContain "/fish"
+        atlas.closeDialogBeforeAction shouldBe false
+        click("guide_fishing_atlas")
+        executed shouldBe listOf("fish")
+        dialogCloses shouldBe 0
+
+        open(HelpCenterPage.HIGHLIGHTS)
+        click("guide_fishing")
+        permission.setPermission("arcfishing.use", false)
+        click("guide_fishing_atlas")
+        executed shouldBe listOf("fish")
+        screen.id shouldBe "help.guide.fishing"
+        screen.buttons.none { it.id.value == "guide_fishing_atlas" } shouldBe true
+        click("back")
+        screen.id shouldBe "help.highlights"
     }
 
     @Test
@@ -1868,6 +1904,7 @@ class HelpCenterScreensTest {
         controller.close()
         controller = newController(paper.createSimplePlugin("HarvestSearch"), ai = false)
         for ((query, topic) in listOf("рыбалка" to "fishing", "куда продать рыбу" to "fishing", "поклёвка" to "fishing",
+            "атлас рыбака" to "fishing", "рыба-свинья" to "fishing",
             "огород" to "crops", "семена томата" to "crops", "лейка" to "crops", "урожай с грядок" to "crops",
             "садоводство" to "crops", "садовая книга" to "crops", "клубника" to "crops", "голубика" to "crops",
             "вишня" to "crops", "кисточка для опыления" to "crops", "секатор" to "crops")) {
@@ -1888,6 +1925,7 @@ class HelpCenterScreensTest {
         body() shouldContain "Улов со спавна"
         click("guide_fishing")
         every { gateway.features() } returns emptySet()
+        every { gateway.canOpenFishingAtlas(player) } returns false
         click("guide_mateo_orders")
         screen.buttons.any { it.id.value == "guide_mateo_orders" } shouldBe false
         every { gateway.canOpenFarmingShop(player) } returns false

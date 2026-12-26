@@ -13,6 +13,7 @@ internal sealed interface HelpCenterGuideAction {
     data class Page(val page: HelpCenterPage, val labelKey: String) : HelpCenterGuideAction
     data class Topic(val id: String) : HelpCenterGuideAction
     data object GardenBook : HelpCenterGuideAction
+    data object FishingAtlas : HelpCenterGuideAction
     data object FarmingShop : HelpCenterGuideAction
     data object MateoOrders : HelpCenterGuideAction
     data object FurnitureRecipes : HelpCenterGuideAction
@@ -573,21 +574,34 @@ internal object HelpCenterGuideCatalog {
             "fishing", HelpCenterCategory.ACTIVITIES,
             HelpCenterGuideText(
                 "Рыбалка",
-                "Возьмите обычную удочку и найдите воду на спавне. Оставьте место для улова.",
+                "Возьмите обычную удочку. Оставьте место для улова.",
                 """
-                Удочку можно купить в <color:#85dfc4>/shop</color> на <color:#f4bd6a>второй странице</color> раздела «Фермерство».
+                <color:#85dfc4>/fish</color> — атлас с рисунками. <color:#85dfc4>/fish text</color> — список рыб.
+                На спавне ловля по атласу уже включена.
+                На Выживании включите её в атласе или командой <color:#85dfc4>/fish on</color>.
+                Команда <color:#85dfc4>/fish off</color> вернёт обычную рыбалку на Выживании.
 
-                Забросьте удочку. Когда появится <color:#f4d87a>«Клюёт!»</color>, нажмите <color:#85dfc4>ПКМ</color>.
-                На шкале дождитесь, пока бегунок войдёт в <color:#9bd48d>зелёную зону</color>.
-                Нажмите <color:#85dfc4>ПКМ ещё раз</color>, чтобы вытащить рыбу.
+                Забросьте удочку. При сигнале <color:#f4d87a>«Клюёт!»</color> нажмите <color:#85dfc4>ПКМ</color>.
+                Дальше нажимайте <color:#85dfc4>ЛКМ или ПКМ</color>. Для отмены смените слот.
+                <color:#86dcf1>Подсечка</color> · Нажмите, когда ● войдёт в <color:#9bd48d>зелёную зону</color>.
+                <color:#86dcf1>Натяжение</color> · Держите ● в зоне до 100%. При рывке сделайте паузу.
+                <color:#86dcf1>Погоня</color> · Следуйте за рыбой. Клик двигает ● вправо, пауза — влево.
 
-                В баре на спавне у <color:#f4bd6a>Матео</color> есть заказ <color:#f4d87a>«Улов со спавна»</color>.
-                Нажмите <color:#85dfc4>ПКМ</color> по Матео, выберите «Сдать продукты» и положите улов в ячейки справа.
-                Проверьте цену и свой недельный лимит, затем нажмите <color:#9bd48d>«Продать»</color>.
+                Улов с Выживания — для коллекции и <color:#86dcf1>витрины рыболова</color>.
+                Слышите хрюканье? Закиньте тесто к тростнику.
+                <color:#f3a2c9>Рыба-свинья</color> — трофей в обоих мирах. Матео её не принимает.
+
+                В баре <color:#f4bd6a>Матео</color> принимает только 16 видов по заказу <color:#f4d87a>«Улов со спавна»</color>.
+                Нажмите <color:#85dfc4>ПКМ по Матео</color>. Выберите «Сдать продукты».
+                Положите улов в ячейки справа. Проверьте цену и недельный лимит.
+                Нажмите <color:#9bd48d>«Продать»</color>.
                 """.trimIndent(),
-                "рыбалка рыболовство рыболов рыба рыбу ловить поймать как ловить рыбу удочка поклёвка клюёт поплавок бегунок зелёная зона мини-игра улов со спавна куда продать рыбу сдать улов карп щука осётр рыба-луна customfishing",
+                "рыбалка рыболовство рыболов рыба рыбу ловить поймать как ловить рыбу удочка поклёвка клюёт поплавок бегунок зелёная зона мини-игра улов со спавна куда продать рыбу сдать улов карп щука осётр рыба-луна customfishing атлас рыбака fish arcfishing рыбалка на выживании обычная рыбалка наживка тесто камыши тростник хрюканье рыба-свинья подсечка натяжение погоня витрина рыболова",
             ),
-            listOf(HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.FarmingShop, HelpCenterGuideAction.MateoOrders),
+            listOf(
+                HelpCenterGuideAction.FishingAtlas, HelpCenterGuideAction.Command("spawn"),
+                HelpCenterGuideAction.FarmingShop, HelpCenterGuideAction.MateoOrders,
+            ),
         ),
         HelpCenterGuideTopic(
             "farms", HelpCenterCategory.ACTIVITIES,

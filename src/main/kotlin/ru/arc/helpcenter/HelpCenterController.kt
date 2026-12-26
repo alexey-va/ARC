@@ -696,6 +696,11 @@ internal class HelpCenterController(
                         if (!gateway.canOpenGardenBook(player) || !execute(player, "garden")) reopen()
                     }
                 }
+                HelpCenterGuideAction.FishingAtlas -> if (!gateway.canOpenFishingAtlas(player)) null else {
+                    button("guide_fishing_atlas", text("guide-fishing-atlas-label"), text("guide-fishing-atlas-tooltip")) {
+                        if (!gateway.canOpenFishingAtlas(player) || !execute(player, "fish")) reopen()
+                    }
+                }
                 HelpCenterGuideAction.FarmingShop -> if (!gateway.canOpenFarmingShop(player)) null else {
                     button("guide_farming_shop", text("guide-farming-shop-label"), text("guide-farming-shop-tooltip")) {
                         if (gateway.canOpenFarmingShop(player)) executeInventory(player, "shop Farming") else reopen()

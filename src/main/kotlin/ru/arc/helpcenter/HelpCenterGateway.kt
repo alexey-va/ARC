@@ -63,6 +63,8 @@ interface HelpCenterGateway {
 
     fun canOpenGardenBook(player: Player): Boolean
 
+    fun canOpenFishingAtlas(player: Player): Boolean
+
     fun canOpenFarmingShop(player: Player): Boolean
 
     fun canOpenFurnitureRecipes(): Boolean
@@ -266,6 +268,12 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
     override fun canOpenGardenBook(player: Player): Boolean =
         ARC.serverName == "survival" && Bukkit.getPluginCommand("garden")?.let { command ->
             command.plugin.name == "ArcGarden" && command.plugin.isEnabled && command.testPermissionSilent(player)
+        } == true
+
+    override fun canOpenFishingAtlas(player: Player): Boolean =
+        Bukkit.getPluginCommand("fish")?.let { command ->
+            command.plugin.name == "ArcFishing" && command.plugin.isEnabled &&
+                command.testPermissionSilent(player) && player.hasPermission("arcfishing.use")
         } == true
 
     override fun canOpenFarmingShop(player: Player): Boolean =
