@@ -272,6 +272,9 @@ permissions:
   arc.chest-preview:
     description: View accessible container contents as private inspection icons
     default: false
+  arc.apply-rp:
+    description: Use the proxy resource pack when player preferences enable it
+    default: false
   arc.items.catalog.all:
     description: View the complete ItemsAdder registry in the ARC catalog
     default: op
