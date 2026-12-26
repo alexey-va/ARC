@@ -153,7 +153,12 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
                 }
             } else {
                 handle.interpolationDelay = 0
-                handle.interpolationDuration = if (fixedAnchor && !wasVisible) 0 else interpolation
+                // A late frame can skip the entire zero-scale trip back to the start.
+                // Snap only the recycled pieces. Normal 3–6 tick poses travel under four blocks.
+                val skippedReturn = interpolation > 7 &&
+                    (model == AuroraShape.NIGHT_EXPRESS || model == AuroraShape.HOT_AIR_BALLOONS) &&
+                    handle.transformation.translation.distanceSquared(part.transform.translation) > 4f * 4f
+                handle.interpolationDuration = if (fixedAnchor && (!wasVisible || skippedReturn)) 0 else interpolation
                 if (!fixedAnchor) {
                     handle.teleportDuration = interpolation
                     handle.teleport(center)

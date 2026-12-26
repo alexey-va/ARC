@@ -110,6 +110,11 @@ Type a prefix and press Tab to browse the effects in that family. Existing comma
 
 | Model showcase | Action |
 | --- | --- |
+| `DISPLAY_SKY_KOI` | Three koi swim in formation. The golden fish breaches and scatters blue droplets. |
+| `DISPLAY_NIGHT_EXPRESS` | A steam locomotive pulls two lit carriages along a track that breaks into sparks. |
+| `DISPLAY_PAPER_CRANES` | Seven origami cranes form a chevron behind a golden leader and fan out again. |
+| `DISPLAY_STAR_WHALES` | A starry whale and calf swim overhead. The adult spouts a fountain of stars. |
+| `DISPLAY_HOT_AIR_BALLOONS` | Six balloons drift up together, their burners flaring in turn above woven baskets. |
 | `DISPLAY_CLOUD_FOX` | A fox dives into a cloud and comes out carrying berries. |
 | `DISPLAY_FEATHER_GLIDER` | A winged diamond opens its feathers, banks and dives. |
 | `DISPLAY_FROG_RAIN` | Frogs fall all around the player. Turn around to see the full shower. |

@@ -85,6 +85,8 @@ object AuroraGeometry {
                 AuroraShape.CTHULHU, AuroraShape.DAGON, AuroraShape.HASTUR,
                 AuroraShape.AZATHOTH, AuroraShape.YOG_SOTHOTH, AuroraShape.NYARLATHOTEP, AuroraShape.SHUB_NIGGURATH,
                 AuroraShape.SAKURA_IDOL, AuroraShape.JU_FUFU, AuroraShape.SAKURA_IDOL_2D, AuroraShape.JU_FUFU_2D,
+                AuroraShape.SKY_KOI, AuroraShape.NIGHT_EXPRESS, AuroraShape.PAPER_CRANES,
+                AuroraShape.STAR_WHALES, AuroraShape.HOT_AIR_BALLOONS,
                 AuroraShape.DEATH_STAR,
                 AuroraShape.IMPERIAL_STAR_DESTROYER ->
                     error("Celestial animations require a sky scene")

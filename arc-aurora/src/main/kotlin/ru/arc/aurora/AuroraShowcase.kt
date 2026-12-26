@@ -139,6 +139,8 @@ internal class AuroraShowcase(
             AuroraShape.CTHULHU, AuroraShape.DAGON, AuroraShape.HASTUR, AuroraShape.AZATHOTH,
             AuroraShape.YOG_SOTHOTH, AuroraShape.NYARLATHOTEP, AuroraShape.SHUB_NIGGURATH,
             AuroraShape.BLINKING_EYE, AuroraShape.JU_FUFU, AuroraShape.JU_FUFU_2D,
+            AuroraShape.SKY_KOI, AuroraShape.NIGHT_EXPRESS, AuroraShape.PAPER_CRANES,
+            AuroraShape.STAR_WHALES, AuroraShape.HOT_AIR_BALLOONS,
             AuroraShape.DEATH_STAR, AuroraShape.IMPERIAL_STAR_DESTROYER -> 1
             else -> COPY_COUNT
         }

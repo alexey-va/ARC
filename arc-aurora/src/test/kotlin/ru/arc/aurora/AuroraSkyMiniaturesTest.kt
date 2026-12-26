@@ -74,7 +74,7 @@ class AuroraSkyMiniaturesTest : FreeSpec({
     }
 
     "looping figures hold their poses across the loop boundary" {
-        for (shape in listOf(AuroraShape.CTHULHU, AuroraShape.DAGON, AuroraShape.HASTUR, AuroraShape.AZATHOTH,
+        for (shape in skyProcessions + listOf(AuroraShape.CTHULHU, AuroraShape.DAGON, AuroraShape.HASTUR, AuroraShape.AZATHOTH,
             AuroraShape.YOG_SOTHOTH, AuroraShape.NYARLATHOTEP, AuroraShape.SHUB_NIGGURATH,
             AuroraShape.DEATH_STAR, AuroraShape.IMPERIAL_STAR_DESTROYER, AuroraShape.ENDLESS_TENTACLES,
             AuroraShape.BLINKING_EYE, AuroraShape.WATCHING_EYES)) {
@@ -186,7 +186,15 @@ class AuroraSkyMiniaturesTest : FreeSpec({
 
 })
 
-internal val storyShapes = listOf(
+internal val skyProcessions = listOf(
+    AuroraShape.SKY_KOI,
+    AuroraShape.NIGHT_EXPRESS,
+    AuroraShape.PAPER_CRANES,
+    AuroraShape.STAR_WHALES,
+    AuroraShape.HOT_AIR_BALLOONS,
+)
+
+internal val storyShapes = skyProcessions + listOf(
     AuroraShape.CLOUD_FOX,
     AuroraShape.VOID_CATHEDRAL,
     AuroraShape.SOLAR_CORSAIR,
