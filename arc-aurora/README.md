@@ -72,7 +72,17 @@ Lanterns have eight world-cell selection shares among 36 other sky variants,
 about 18% of cell assignments before distance,
 terrain and scene-budget checks. This makes them more common without attaching
 them to the camera or guaranteeing a group at every location. A cell retains
-its selected profile across lifecycles; its anchor jitter and motion seed vary.
+its base profile across lifecycles. Its anchor jitter and motion seed vary.
+
+During automatic nights only, `night-sky.rare-one-in` gives each eligible non-model
+cell a 1 in 96 chance per lifecycle to show a procession from `night-sky.rare-shapes`.
+The nine configured choices are equally likely. The cell seed fixes the result
+until the next lifecycle, so turning around or replanning cannot reroll it.
+At most one rare scene can occupy a viewer's existing night slots. It grows
+into view and recedes over a single 16–20 second cycle. Lantern cells, explicit
+events, previews and showcases keep their normal selection. The loader fills missing
+settings from the bundle. Set `rare-shapes: []` to disable these appearances.
+Both settings support reload.
 
 `SKY_LANTERNS` uses 1–6 stable item identities (`sky-points`, default profile: 6).
 `sky-model` configures `material`, optional `custom-model-data`, `scale` and

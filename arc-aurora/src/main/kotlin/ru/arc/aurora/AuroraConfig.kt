@@ -163,6 +163,13 @@ enum class AuroraShape(
         internal val active: List<AuroraShape> = entries.filterNot { it.isRetired }
     }
 
+    internal val isProcession: Boolean get() = when (this) {
+        SKY_KOI, NIGHT_EXPRESS, PAPER_CRANES, STAR_WHALES, HOT_AIR_BALLOONS,
+        SKY_JELLIES, FESTIVAL_KITES, FLYING_UMBRELLAS, STAR_SEEDS, SKY_HARBOR, FESTIVAL_DRAGON,
+        ORBITAL_STATION, GREAT_TURTLE, LAMPLIGHTER, NIGHT_MAIL, STAR_FISHER, MOON_MOTHS -> true
+        else -> false
+    }
+
     internal val isTrack: Boolean get() = when (this) {
         TRACK_SPIRAL, TRACK_PAIR, TRACK_SCATTER, TRACK_LENS, TRACK_KNOT,
         TRACK_FLYBY, TRACK_FLOCK, TRACK_KINK, TRACK_RIPPLE, TRACK_EYE, TRACK_SLINGSHOT, TRACK_SKIP -> true
@@ -304,6 +311,11 @@ object AuroraConfig {
             AuroraNightSkySettings(
                 enabled = night.boolean("enabled", false) && preset !in retiredPresets,
                 preset = preset,
+                rareShapes = night.strings("rare-shapes", emptyList(), allowEmpty = true).mapIndexed { index, name ->
+                    AuroraShape.active.firstOrNull { it.isProcession && it.matchesName(name) }
+                        ?: night.fail("rare-shapes[$index]", "expected a sky procession, got '$name'")
+                }.distinct().immutable(),
+                rareOneIn = night.int("rare-one-in", 96, 1..1000000),
                 timeStart = night.int("time-start", 13000, 0..23999),
                 timeEnd = night.int("time-end", 23000, 0..23999),
                 worlds = night.strings("worlds", listOf("*")).immutable(),

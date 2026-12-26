@@ -39,7 +39,7 @@ class AuroraNightSkyTest : FreeSpec({
         val source = nightConfig()
         AuroraConfig.parse(source).nightSky.enabled shouldBe true
         listOf(
-            "preset" to "missing", "time-start" to 24000, "time-end" to -1,
+            "rare-one-in" to 0, "preset" to "missing", "time-start" to 24000, "time-end" to -1,
             "environments" to listOf("MOON"), "worlds" to emptyList<String>(),
         ).forEach { (field, value) ->
             val invalid = nightConfig().apply { set("night-sky.$field", value) }
@@ -47,6 +47,31 @@ class AuroraNightSkyTest : FreeSpec({
         }
         source.set("event-presets.night", null)
         shouldThrow<AuroraConfigException> { AuroraConfig.parse(source) }.path shouldBe "night-sky.preset"
+    }
+
+    "older configs keep the original field and invalid rare selections fail on reload" {
+        val source = nightConfig()
+        AuroraConfig.parse(source).nightSky.rareShape(42) shouldBe null
+        source.set("night-sky.rare-shapes", listOf("sky_koi", "DISPLAY_SKY_KOI"))
+        AuroraConfig.parse(source).nightSky.rareShapes shouldBe listOf(AuroraShape.SKY_KOI)
+        for (invalid in listOf("JELLYFISH", "WAVE", "SKY_LANTERNS", "unknown")) {
+            source.set("night-sky.rare-shapes", listOf(invalid))
+            shouldThrow<AuroraConfigException> { AuroraConfig.parse(source) }.path shouldBe "night-sky.rare-shapes[0]"
+        }
+    }
+
+    "the rare draw is stable within a cell lifetime and rotates over successive lifetimes" {
+        val night = AuroraNightSkySettings(rareShapes = skyProcessions, rareOneIn = 96)
+        val counts = mutableMapOf<AuroraShape, Int>()
+        // Same cell and base profile, using the field's epoch stride.
+        repeat(96_000) { epoch ->
+            val seed = 0x5F77L xor (epoch * -7046029254386353131L)
+            val shape = night.rareShape(seed) ?: return@repeat
+            night.rareShape(seed) shouldBe shape
+            counts[shape] = counts.getOrDefault(shape, 0) + 1
+        }
+        counts.keys shouldBe skyProcessions.toSet()
+        (counts.values.sum() in 870..1130) shouldBe true
     }
 
     "players without ambient permission receive a retained night scene but no daytime ordinary particles" {

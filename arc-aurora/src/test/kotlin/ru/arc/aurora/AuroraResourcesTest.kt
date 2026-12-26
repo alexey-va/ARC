@@ -111,12 +111,20 @@ class AuroraResourcesTest : FreeSpec({
         descriptor.getStringList("depend").toSet() shouldBe setOf("ArcCore", "packetevents")
     }
 
-    "story miniatures are visible in the bundled and legacy showcases and stay out of the automatic sky" {
+    "only the selected processions enter rare nights while the base presets and showcases stay separate" {
         val bundled = AuroraConfig.parse(resource("config.yml"))
         val local = AuroraConfig.parse(YamlConfiguration())
         val builtIn = showcaseEffects(bundled)
         val legacy = showcaseEffects(local, bundled)
-        val automatic = bundled.profiles +
+        bundled.nightSky.rareShapes shouldBe listOf(
+            AuroraShape.SKY_JELLIES, AuroraShape.FESTIVAL_KITES, AuroraShape.STAR_SEEDS,
+            AuroraShape.FESTIVAL_DRAGON, AuroraShape.MOON_MOTHS, AuroraShape.SKY_KOI,
+            AuroraShape.PAPER_CRANES, AuroraShape.STAR_WHALES, AuroraShape.HOT_AIR_BALLOONS,
+        )
+        bundled.nightSky.rareOneIn shouldBe 96
+        local.nightSky.rareShapes shouldBe emptyList()
+        AuroraShape.active.filter { it.isProcession }.toSet() shouldBe skyProcessions.toSet()
+        val base = bundled.profiles +
             bundled.eventPresets.getValue("treasure-hunt") +
             bundled.eventPresets[bundled.nightSky.preset].orEmpty()
 
@@ -131,7 +139,7 @@ class AuroraResourcesTest : FreeSpec({
                 profile.points shouldBe AuroraSkyMiniatures.partCount(shape)
                 profile.sceneDurationTicks shouldBe shape.storyDurationTicks
                 profile.skyModel shouldBe null
-                automatic.any { it.shape == shape } shouldBe false
+                base.any { it.shape == shape } shouldBe false
             }
         }
     }

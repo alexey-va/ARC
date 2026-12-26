@@ -53,6 +53,13 @@ internal class AuroraEngine(
 ) : AutoCloseable {
     val showcaseShapes: Set<AuroraShape> get() = showcaseEffects.keys
 
+    // Keep the display definitions separate from both the ordinary field and explicit event presets.
+    private val rareNight = settings.nightSky.rareShapes.associateWith { shape ->
+        showcaseEffects.getValue(shape).copy(shapeSize = 7.5, verticalMin = 28.0, verticalMax = 44.0,
+            sceneDurationTicks = shape.storyDurationTicks, updateTicks = 3, spawnDelayTicks = 0)
+    }
+    private fun isRare(profile: AuroraProfile) = rareNight[profile.shape] === profile
+
     private enum class Source { ORDINARY, NIGHTLY, EVENT, SHOWCASE }
     private data class Selection(val source: Source, val profiles: List<AuroraProfile>) {
         fun sameAs(other: Selection): Boolean = source == other.source &&
@@ -135,8 +142,16 @@ internal class AuroraEngine(
         var animationCursor = 0
         var storyPose: List<AuroraLanternDisplays.Part>? = null // One complete phase while a small field budget sends its slices.
         var lastStoryPoseAt = Long.MIN_VALUE
+        var storyInterpolation = 0
         var modelCycle = -1L
         var renderedModels = false // The latest Main submission has a nonzero-size member and has not been retired.
+
+        fun discardPose() {
+            renderedModels = false
+            storyPose = null
+            animationCursor = 0
+            lastStoryPoseAt = Long.MIN_VALUE
+        }
     }
     private enum class Delivery { SUBMITTED, SKIPPED, OBSTRUCTED }
     private data class Input(
@@ -212,6 +227,7 @@ internal class AuroraEngine(
     fun debugSnapshot() = mapOf(
         "profiles" to settings.profiles.size.toString(), "presets" to settings.eventPresets.size.toString(),
         "night_sky" to settings.nightSky.enabled.toString(), "interval_ticks" to settings.intervalTicks.toString(),
+        "rare_shapes" to rareNight.size.toString(), "rare_one_in" to settings.nightSky.rareOneIn.toString(),
         "viewers_per_tick" to settings.viewersPerTick.toString(), "native_budget_micros" to settings.nativeBudgetMicros.toString(),
         "max_ping_ms" to settings.ping.maxCurrentMs.toString(), "max_average_ping_ms" to settings.ping.maxAverageMs.toString(),
         "showcases" to showcases.size.toString(), "planning" to planning.get().toString(),
@@ -476,7 +492,7 @@ internal class AuroraEngine(
 
     private fun retireModels(viewer: Viewer) {
         lanterns?.removeViewer(viewer.id)
-        viewer.sky?.scenes?.forEach { it.renderedModels = false }
+        viewer.sky?.scenes?.forEach { it.discardPose() }
         viewer.previewDrain = viewer.previewDrain?.copy(scenes = emptySet())
     }
 
@@ -507,7 +523,8 @@ internal class AuroraEngine(
             input.viewer.fieldProfiles = input.profiles
         }
         input.viewer.skyScenes.entries.removeIf { (_, scene) ->
-            scene.world != input.world || scene.revision != input.revision || sky.none { it === scene.profile }
+            scene.world != input.world || scene.revision != input.revision ||
+                (!isRare(scene.profile) && sky.none { it === scene.profile })
         }
         if (sky.isEmpty()) input.viewer.rejectedCells.clear()
         if (sky.isEmpty()) return Planned(planOrdinary(input, ordinary, settings.packetsPerViewer), SkyInput(input, emptyList(), 0))
@@ -577,10 +594,7 @@ internal class AuroraEngine(
                 if (detail == VisualDetail.HIDDEN || detail == VisualDetail.STATIC) {
                     if (!scene.hidden && model) {
                         lanterns?.remove(viewer.id, view)
-                        scene.renderedModels = false
-                        scene.storyPose = null
-                        scene.animationCursor = 0
-                        scene.lastStoryPoseAt = Long.MIN_VALUE
+                        scene.discardPose()
                     }
                     scene.hidden = true
                     skipStroke(scene, age)
@@ -813,11 +827,12 @@ internal class AuroraEngine(
             packFace -> AuroraJuFufu.packFaceIndex
             else -> -1
         }
+        val rare = isRare(profile)
         val worldFacing = scene.fixedFacing ?: when {
             profile.shape == AuroraShape.FROG_RAIN -> player.eyeLocation.let {
                 Quaternionf().rotationY(atan2(it.x - anchor.x, it.z - anchor.z).toFloat())
             }
-            sky.showcase != null || profile.shape == AuroraShape.INFERNAL_PENTAGRAM -> player.eyeLocation.let {
+            sky.showcase != null || rare || profile.shape == AuroraShape.INFERNAL_PENTAGRAM -> player.eyeLocation.let {
                 AuroraShowcase.storyFacing(it.x - anchor.x, it.y - anchor.y, it.z - anchor.z)
             }
             else -> Quaternionf().rotationY(atan2(scene.normalX, scene.normalZ).toFloat())
@@ -826,8 +841,10 @@ internal class AuroraEngine(
             // CENTER applies the client's camera orientation before translation: +X is screen-right,
             // +Y is up, and +Z faces the viewer. ItemDisplay's native half-turn applies to the mesh only.
             val rotation = if (billboard) Quaternionf() else worldFacing
-            val size = checkNotNull(scene.animation).size.toFloat()
             val progress = sceneAge.toDouble() / (profile.sceneDurationTicks - 1)
+            // A looping showcase starts at full size. An isolated night appearance grows and recedes as one figure.
+            val fade = if (rare) AuroraCelestialShapes.smooth(minOf(progress, 1.0 - progress) / 0.09) else 1.0
+            val size = (checkNotNull(scene.animation).size * fade).toFloat()
             List(profile.points) { index ->
                 val part = AuroraSkyMiniatures.part(profile.shape, index, progress, packFace)
                 val center = part.center
@@ -860,11 +877,19 @@ internal class AuroraEngine(
         }
         val cadence = if (sky.showcase == null) updateTicks else maxOf(updateTicks,
             Math.ceilDiv(sky.scenes.size, AuroraShowcase.STORY_COPIES_PER_VISIT))
-        val interpolation = if (sky.showcase == null || scene.lastStoryPoseAt == Long.MIN_VALUE) cadence
-            else maxOf(cadence, (age - scene.lastStoryPoseAt).coerceAtMost(59).toInt())
+        // Night models can span several visits. Every slice must interpolate over the same whole-pose interval.
+        if (first == 0) {
+            scene.storyInterpolation = if ((!rare && sky.showcase == null) || scene.lastStoryPoseAt == Long.MIN_VALUE) cadence
+                else maxOf(cadence, (age - scene.lastStoryPoseAt).coerceAtMost(59).toInt())
+            scene.lastStoryPoseAt = age
+        }
+        // Aim the early slices at the first tick when the whole pose can be present. If other
+        // effects or a skipped tick slow the visit down, late slices start without waiting.
+        val delay = if (rare) (Math.ceilDiv(profile.points, sky.budget) - 1 - (age - scene.lastStoryPoseAt))
+            .coerceIn(0L, 59L).toInt() else 0
         val displays = displaysFor(sky.input)
-        scene.renderedModels = displays.updateStory(checkNotNull(scene.view), player, profile, anchor, parts, first, end, interpolation)
-        scene.lastStoryPoseAt = age
+        scene.renderedModels = displays.updateStory(checkNotNull(scene.view), player, profile, anchor,
+            parts, first, end, scene.storyInterpolation, delay)
         scene.animationCursor = end % profile.points
         scene.storyPose = if (end < profile.points) parts else null
         scene.nextAt = age + if (end < profile.points) 1 else cadence
@@ -966,15 +991,9 @@ internal class AuroraEngine(
                 AuroraSkyShapes.heldMotion(pose.size, profile.sceneDurationTicks, profile.motionPeriodTicks, profile.skyOptions)
                 else listOf(AuroraOffset(0.0, 0.0, 0.0))
             val fixedFacing = when (profile.shape) {
-                AuroraShape.SKY_KOI, AuroraShape.NIGHT_EXPRESS, AuroraShape.PAPER_CRANES,
-                AuroraShape.STAR_WHALES, AuroraShape.HOT_AIR_BALLOONS,
-                AuroraShape.SKY_JELLIES, AuroraShape.FESTIVAL_KITES, AuroraShape.FLYING_UMBRELLAS,
-                AuroraShape.STAR_SEEDS, AuroraShape.SKY_HARBOR, AuroraShape.FESTIVAL_DRAGON,
-                AuroraShape.ORBITAL_STATION, AuroraShape.GREAT_TURTLE, AuroraShape.LAMPLIGHTER,
-                AuroraShape.NIGHT_MAIL, AuroraShape.STAR_FISHER, AuroraShape.MOON_MOTHS,
                 AuroraShape.DEATH_STAR, AuroraShape.BLINKING_EYE -> showcase.facingAtStart(pose)
                 AuroraShape.ENDLESS_TENTACLES -> showcase.facingAtStart(pose, upright = true).rotateY((index % 3 - 1) * 0.20f)
-                else -> null
+                else -> if (profile.shape.isProcession) showcase.facingAtStart(pose) else null
             }
             SkyScene(profile, input.world, input.revision, input.age,
                 AuroraSkyCell(index, 0), 0L, pose.anchor.x, pose.anchor.y, pose.anchor.z,
@@ -1114,7 +1133,15 @@ internal class AuroraEngine(
             val distanceSquared = (candidate.x - input.x).let { it * it } + (candidate.z - input.z).let { it * it }
             val outer = minOf(field.viewDistance, candidate.profile.radius)
             if (distanceSquared > outer * outer || distanceSquared < candidate.profile.minDistance * candidate.profile.minDistance) continue
-            createSkyScene(input, candidate).also { scenes[candidate.cell] = it; active += it }
+            // Substitute only a free particle slot. Lanterns keep their cells, and a second model never
+            // exceeds either the field's display budget or the single rare appearance per viewer.
+            val rare = if (input.selection.source == Source.NIGHTLY && !candidate.profile.shape.isModel &&
+                rareNight.isNotEmpty() && active.none { isRare(it.profile) } &&
+                active.count { it.profile.shape.isModel } < field.maxLanternScenes) {
+                settings.nightSky.rareShape(candidate.seed)?.let { rareNight.getValue(it) }
+            } else null
+            val selected = if (rare == null) candidate else candidate.copy(profile = rare)
+            createSkyScene(input, selected).also { scenes[candidate.cell] = it; active += it }
         }
         return active
     }

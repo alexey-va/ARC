@@ -8,6 +8,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.bukkit.HeightMap
 import org.bukkit.FluidCollisionMode
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
@@ -796,7 +797,8 @@ class AuroraEngineTest : FreeSpec({
             fun send(part: AuroraLanternDisplays.Part) =
                 displays.updateStory(key, fixture.player, profile, anchor, listOf(part), 0, 1, 5)
             send(first) shouldBe true
-            send(moved) shouldBe true
+            displays.updateStory(key, fixture.player, profile, anchor, listOf(moved), 0, 1, 5, delay = 3) shouldBe true
+            verify { handle.interpolationDelay = 3 }
             verify { handle.transformation = moved.transform }
             send(pose(2f, 0f)) shouldBe false
             send(first) shouldBe true
@@ -1743,6 +1745,87 @@ class AuroraEngineTest : FreeSpec({
             fixture.event = null
             fixture.pass()
             fixture.sceneRows(3).size shouldBe 4
+        }
+    }
+
+    for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+        "a rare automatic night in $mode replaces one line, respects the visit cap and stops on opt-out" {
+            val bundled = AuroraConfig.parse(YamlConfiguration().apply {
+                loadFromString(checkNotNull(javaClass.classLoader.getResourceAsStream("config.yml")).bufferedReader().use { it.readText() })
+            })
+            val shape = AuroraShape.SKY_JELLIES
+            val lines = skySettings(points = 96, shape = AuroraShape.LINE, packets = 18)
+            val settings = bundled.copy(
+                nightSky = bundled.nightSky.copy(enabled = true, preset = "night", rareShapes = listOf(shape), rareOneIn = 1),
+                eventPresets = bundled.eventPresets + ("night" to lines.profiles),
+                skyPacketsPerViewer = 18, nativeBudgetMicros = Int.MAX_VALUE,
+                skyField = lines.skyField.copy(maxScenes = 9, maxPerProfile = 9),
+            )
+            withEngine(settings, highSky = true) { fixture ->
+                fixture.player.world.time = 18000
+                fixture.player.gameMode = mode
+                var pose: List<AuroraLanternDisplays.Part>? = null
+                var interpolation = 0
+                var tick = 0
+                var poseStart = 0
+                var next = 0
+                var complete = 0
+                var sent = 0
+                every { fixture.lanterns.updateStory(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+                    arg<AuroraProfile>(2).shape shouldBe shape
+                    val parts = arg<List<AuroraLanternDisplays.Part>>(4)
+                    val first = arg<Int>(5)
+                    val end = arg<Int>(6)
+                    first shouldBe next
+                    if (first == 0) {
+                        pose = parts
+                        interpolation = arg<Int>(7)
+                        poseStart = tick
+                    } else {
+                        (parts === pose) shouldBe true
+                        arg<Int>(7) shouldBe interpolation
+                    }
+                    arg<Int>(8) shouldBe maxOf(0, poseStart + 6 - tick) // 120 parts, 18 per visit.
+                    sent += end - first
+                    next = end % parts.size
+                    if (next == 0 && parts.any { it.transform.scale.lengthSquared() > 0f }) {
+                        parts.size shouldBe AuroraSkyMiniatures.partCount(shape)
+                        complete++
+                    }
+                    true
+                }
+                var interrupted = false
+                repeat(160) {
+                    tick++
+                    sent = 0
+                    val before = fixture.emissions.size
+                    fixture.advance(1)
+                    (sent + fixture.emissions.size - before <= settings.skyPacketsPerViewer) shouldBe true
+                    if (!interrupted && complete >= 2 && next > 0) {
+                        interrupted = true
+                        fixture.currentPing = 500
+                        fixture.advance(8)
+                        fixture.currentPing = 50
+                        next = 0 // The handles were removed. The next pose must begin with the head again.
+                    }
+                }
+                interrupted shouldBe true
+                (complete >= 3) shouldBe true
+                val ordinary = lines.profiles.single().id
+                val retained = fixture.sceneRows(0)
+                retained.size shouldBe 4
+                retained.count { it.split(',')[2] == ordinary } shouldBe 3
+
+                clearMocks(fixture.lanterns, answers = false)
+                fixture.engine.setPersonallyEnabled(fixture.player, false)
+                fixture.advance(20)
+                verify { fixture.lanterns.removeViewer(fixture.player.uniqueId) }
+                fixture.engine.setPersonallyEnabled(fixture.player, true)
+                fixture.event = settings.eventPresets.getValue("night")
+                fixture.advance(100)
+                fixture.sceneRows(1).map { it.split(',')[2] } shouldBe List(9) { ordinary }
+                verify(exactly = 0) { fixture.lanterns.updateStory(any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+            }
         }
     }
 

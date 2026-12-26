@@ -76,17 +76,17 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
 
     /** A shared fixed origin lets every part send its motion in one metadata update. */
     internal fun updateStory(key: AuroraSkyView, player: Player, profile: AuroraProfile, anchor: Location,
-        parts: List<Part>, firstPart: Int, endPart: Int, interpolation: Int): Boolean {
+        parts: List<Part>, firstPart: Int, endPart: Int, interpolation: Int, delay: Int = 0): Boolean {
         if (closed) return false
         val billboard = if (profile.shape.usesBillboard) Display.Billboard.CENTER else Display.Billboard.FIXED
         return updateParts(key, player, profile.shape, parts.size, firstPart,
             Collections.nCopies(endPart - firstPart, anchor), interpolation, fixedAnchor = true, billboardMode = billboard,
-            partAt = parts::get)
+            delay = delay, partAt = parts::get)
     }
 
     private inline fun updateParts(key: AuroraSkyView, player: Player, model: Any, count: Int, firstPart: Int,
         centers: List<Location>, updateTicks: Int, fixedAnchor: Boolean = false,
-        billboardMode: Display.Billboard = Display.Billboard.FIXED, partAt: (Int) -> Part): Boolean {
+        billboardMode: Display.Billboard = Display.Billboard.FIXED, delay: Int = 0, partAt: (Int) -> Part): Boolean {
         val viewer = player.uniqueId
         val world = player.world.uid
         if (centers.any { it.world?.uid != world }) {
@@ -148,13 +148,13 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
                     // The engine checks the full swept model envelope; avoid an origin-based client box cutting off its bottom.
                     displayWidth = 0f
                     displayHeight = 0f
-                    interpolationDelay = 0
+                    interpolationDelay = delay
                     interpolationDuration = interpolation
                     teleportDuration = interpolation
                     transformation = part.transform
                 }
             } else {
-                handle.interpolationDelay = 0
+                handle.interpolationDelay = delay
                 // A late frame can skip the entire zero-scale trip back to the start.
                 val skippedReturn = part.cyclePhase < previousPhase || (interpolation > 7 &&
                     (model == AuroraShape.NIGHT_EXPRESS || model == AuroraShape.HOT_AIR_BALLOONS) &&

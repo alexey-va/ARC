@@ -28,6 +28,16 @@ class AuroraReloadTest : FreeSpec({
                 val profileId = initial.settings.profiles.first().id
                 val file = plugin.dataFolder.resolve("config.yml")
                 val candidate = YamlConfiguration.loadConfiguration(file)
+                candidate.set("night-sky.rare-shapes", emptyList<String>())
+                candidate.save(file)
+                paper.server.dispatchCommand(paper.server.consoleSender, "arcaurora reload") shouldBe true
+                plugin.engine!!.settings.nightSky.rareShapes shouldBe emptyList()
+
+                candidate.set("night-sky.rare-shapes", null)
+                candidate.save(file)
+                paper.server.dispatchCommand(paper.server.consoleSender, "arcaurora reload") shouldBe true
+                plugin.engine!!.settings.nightSky.rareShapes shouldBe initial.settings.nightSky.rareShapes
+
                 candidate.set("profiles.$profileId.radius", 14.0)
                 candidate.set("profiles.$profileId.sky-options.wave-amplitude", null)
                 candidate.set("sky-defaults.wave-amplitude", 0.31)
@@ -48,6 +58,8 @@ class AuroraReloadTest : FreeSpec({
                 candidate.set("sky-field.max-scenes", 8)
                 candidate.set("sky-field.max-lantern-scenes", 3)
                 candidate.set("night-sky.enabled", true)
+                candidate.set("night-sky.rare-shapes", listOf("PAPER_CRANES", "STAR_WHALES"))
+                candidate.set("night-sky.rare-one-in", 125)
                 candidate.set("night-sky.preset", "treasure-hunt")
                 candidate.set("night-sky.time-start", 12500)
                 candidate.set("night-sky.time-end", 23500)
@@ -79,7 +91,8 @@ class AuroraReloadTest : FreeSpec({
                 )
                 replacement.settings.skyField shouldBe reloadedField
                 val reloadedNight = AuroraNightSkySettings(enabled = true, timeStart = 12500,
-                    timeEnd = 23500, worlds = listOf("night_*"))
+                    timeEnd = 23500, worlds = listOf("night_*"),
+                    rareShapes = listOf(AuroraShape.PAPER_CRANES, AuroraShape.STAR_WHALES), rareOneIn = 125)
                 replacement.settings.nightSky shouldBe reloadedNight
 
                 candidate.set("profiles.$profileId.radius", 20.0)

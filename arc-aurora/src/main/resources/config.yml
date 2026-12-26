@@ -17,6 +17,19 @@ native-budget-micros: 1500
 night-sky:
   enabled: true
   preset: treasure-hunt
+  # Once per eligible non-model cell lifecycle, independently of the usual sky weights.
+  # At most one rare scene can occupy a viewer's existing night slots.
+  rare-one-in: 96
+  rare-shapes:
+    - SKY_JELLIES
+    - FESTIVAL_KITES
+    - STAR_SEEDS
+    - FESTIVAL_DRAGON
+    - MOON_MOTHS
+    - SKY_KOI
+    - PAPER_CRANES
+    - STAR_WHALES
+    - HOT_AIR_BALLOONS
   time-start: 13000
   time-end: 23000
   worlds: ['*']
