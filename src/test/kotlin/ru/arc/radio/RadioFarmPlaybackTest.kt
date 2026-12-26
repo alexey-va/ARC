@@ -71,6 +71,54 @@ class RadioFarmPlaybackTest : FreeSpec({
         }
     }
 
+    "farm files rotate on the same channel without admitting unrelated catalog entries" {
+        withFarmRadio { paper, radio, voice, clock ->
+            val farms = paper.createSimplePlugin("ArcFarms")
+            val dir = checkNotNull(paper.server.pluginManager.getPlugin("ARC")).dataPath.resolve("radio-tracks")
+            Files.write(dir.resolve("farm_02.wav"), wave(shortArrayOf(300)))
+            Files.write(dir.resolve("farm_01.wav"), wave(shortArrayOf(200)))
+            Files.write(dir.resolve("import-unrelated.wav"), wave(shortArrayOf(50)))
+            clock.tick(60)
+            clock.await { "farm_01" in radio.trackIds && "import-unrelated" in radio.trackIds }
+
+            val farmer = paper.addPlayer("Farmer")
+            farmer.setMetadata(KEY, FixedMetadataValue(farms, TRACK))
+            voice.listeners += farmer.uniqueId
+            clock.tick(10)
+            val loop = voice.channels.single()
+            repeat(2) {
+                loop.frames.poll(3, SECONDS) shouldBe 35
+                loop.frames.poll(3, SECONDS) shouldBe 70
+                loop.frames.poll(3, SECONDS) shouldBe 105
+            }
+            farmer.removeMetadata(KEY, farms)
+            clock.tick()
+            loop.active shouldBe false
+        }
+    }
+
+    "a broken farm file is skipped and the metadata contract survives removal of the original recording" {
+        withFarmRadio { paper, radio, voice, clock ->
+            val farms = paper.createSimplePlugin("ArcFarms")
+            val dir = checkNotNull(paper.server.pluginManager.getPlugin("ARC")).dataPath.resolve("radio-tracks")
+            Files.delete(dir.resolve("$TRACK.wav"))
+            Files.write(dir.resolve("farm_01.wav"), wave(shortArrayOf()))
+            Files.write(dir.resolve("farm_02.wav"), wave(shortArrayOf(200)))
+            clock.tick(60)
+            clock.await { TRACK !in radio.trackIds && "farm_02" in radio.trackIds }
+
+            val farmer = paper.addPlayer("Farmer")
+            farmer.setMetadata(KEY, FixedMetadataValue(farms, TRACK))
+            val other = paper.addPlayer("Other")
+            other.setMetadata(KEY, FixedMetadataValue(farms, "farm_02"))
+            voice.listeners += setOf(farmer.uniqueId, other.uniqueId)
+            clock.tick(10)
+            val loop = voice.channels.single()
+            loop.targets shouldBe setOf(farmer.uniqueId)
+            repeat(2) { loop.frames.poll(3, SECONDS) shouldBe 70 }
+        }
+    }
+
     "a missing or empty WAV never spins and a replacement recovers on reload" {
         withFarmRadio { paper, radio, voice, clock ->
             val farms = paper.createSimplePlugin("ArcFarms")

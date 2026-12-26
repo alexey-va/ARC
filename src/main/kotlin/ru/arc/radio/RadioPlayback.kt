@@ -8,6 +8,7 @@ import org.bukkit.plugin.Plugin
 import ru.arc.ARC
 import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.core.Tasks
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,6 +20,7 @@ private const val MAX_DENIED_BATCHES = 5
 private const val LIVE_TRACK = "live-radio"
 
 private const val FARM_TRACK = "valley_comes_alive"
+private const val FARM_PREFIX = "farm_"
 private const val FARM_METADATA = "arcfarms-radio-track"
 
 /** Paper owns audiences. The receiver, presenter and local farm loop each have one bounded audio lane. */
@@ -36,6 +38,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
     private var network: RadioNetwork? = null
     private var active: Transmission? = null
     private var farm: Transmission? = null
+    @Volatile private var farmPlaylist = emptyList<String>()
     private var farmTargets = emptySet<UUID>()
     private var farmScanTicks = 0
     @Volatile private var remoteChannels = emptyMap<UUID, RadioVoiceChannel>()
@@ -49,7 +52,14 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
     var settings = RadioSettings(false, emptySet(), 128, 35)
         private set
     var trackIds: List<String> = emptyList()
-        private set
+        private set(value) {
+            field = value
+            // ArcFarms keeps the original metadata marker. Publish a sorted snapshot for the audio worker.
+            farmPlaylist = buildList {
+                if (FARM_TRACK in value) add(FARM_TRACK)
+                value.filterTo(this) { it.startsWith(FARM_PREFIX) && it != FARM_PREFIX }
+            }
+        }
     var stations: List<RadioStation> = emptyList()
         private set
     val enabled: Boolean get() = settings.enabled
@@ -328,7 +338,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
         val discover = --farmScanTicks <= 0
         if (!discover && farm == null) return
         if (discover) farmScanTicks = 10
-        if (!voice.ready || trackIds.binarySearch(FARM_TRACK) < 0 ||
+        if (!voice.ready || farmPlaylist.isEmpty() ||
             !plugin.server.pluginManager.isPluginEnabled("ArcFarms")
         ) return stopFarm()
         val candidates = if (discover) plugin.server.onlinePlayers else farmTargets.mapNotNull(plugin.server::getPlayer)
@@ -355,9 +365,10 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
             return
         }
         stopFarm()
+        val firstTrack = farmPlaylist.firstOrNull() ?: return
         val id = UUID.randomUUID()
         val channel = voice.channel(id) ?: return
-        val stream = Transmission(id, FARM_TRACK, local = channel)
+        val stream = Transmission(id, firstTrack, local = channel)
         channel.updateTargets(audience)
         farmTargets = audience
         farm = stream
@@ -368,7 +379,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
                 stopFarm()
                 if (failure != null) {
                     farmScanTicks = 20 * 60
-                    plugin.logger.warning("ArcRadio stopped $FARM_TRACK · ${failure.javaClass.simpleName}")
+                    plugin.logger.warning("ArcRadio stopped farm playback · ${failure.javaClass.simpleName}")
                 }
             }
         }
@@ -433,23 +444,47 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
                     pacer.waitForNext()
                 }
 
-                if (stream.live != null) stream.live.read(::send)
-                else do {
-                    tracks.open(stream.track).use { track ->
+                fun play(id: String) {
+                    tracks.open(id).use { track ->
                         var played = false
                         while (!cancelled.get()) {
                             send(track.nextFrame() ?: break)
                             played = true
                         }
-                        check(played || cancelled.get()) { "Radio track is empty" }
+                        if (!played && !cancelled.get()) throw IOException("Radio track is empty")
                     }
-                } while (stream.scope == null && !cancelled.get())
+                }
+
+                when {
+                    stream.live != null -> stream.live.read(::send)
+                    stream.scope != null -> play(stream.track)
+                    else -> rotateFarm(stream, ::play)
+                }
                 if (!cancelled.get()) publish()
             }
         } finally {
             if (remote != null && published > 0 && cancelled.get() && !closed.get()) {
                 remote.publish(RadioBatch(stream.id, route, stream.track, published, System.currentTimeMillis(), emptyList()))
             }
+        }
+    }
+
+    private fun rotateFarm(stream: Transmission, play: (String) -> Unit) {
+        var id = stream.track
+        var failures = 0
+        val warned = mutableSetOf<String>()
+        while (!stream.cancelled.get()) {
+            try {
+                play(id)
+                failures = 0
+            } catch (failure: IOException) {
+                // A broken WAV must not silence the other tracks. Back off if a full turn failed.
+                if (++failures >= farmPlaylist.size) throw failure
+                if (warned.add(id)) plugin.logger.warning("ArcRadio skipped $id · ${failure.javaClass.simpleName}")
+            }
+            val playlist = farmPlaylist
+            if (playlist.isEmpty()) return
+            id = playlist[(playlist.indexOf(id) + 1) % playlist.size]
         }
     }
 
