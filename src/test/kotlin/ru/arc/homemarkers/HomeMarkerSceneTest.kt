@@ -37,6 +37,7 @@ import ru.arc.paper.scene.SpatialReach
 import ru.arc.paper.scene.SpatialSceneKey
 import ru.arc.paper.scene.SpatialSceneScope
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -273,13 +274,18 @@ private fun PaperSpatialControls<*, *>.captureNativeForTest(player: Player) {
     val capture = participant.javaClass.getDeclaredMethod("captureSteps", List::class.java).apply { isAccessible = true }
     // Preserve the visibility oracle too: a native capture includes its exact online audience.
     val viewerType = Class.forName("ru.arc.paper.display.PacketDisplayViewer")
+    val chunksType = Class.forName("ru.arc.paper.display.SentChunks")
+    val chunks = Proxy.newProxyInstance(chunksType.classLoader, arrayOf(chunksType)) { _, method, args ->
+        check(method.name == "contains")
+        player.isChunkSent(args.single() as Long)
+    }
     val viewerConstructor = viewerType.getDeclaredConstructor(Player::class.java, UUID::class.java,
         UUID::class.java, Int::class.javaPrimitiveType, Set::class.java, Double::class.javaPrimitiveType,
-        Double::class.javaPrimitiveType, Double::class.javaPrimitiveType, Set::class.java, List::class.java,
+        Double::class.javaPrimitiveType, Double::class.javaPrimitiveType, chunksType, List::class.java,
         Class.forName("ru.arc.paper.display.PacketDisplayView"), Double::class.javaPrimitiveType)
     val eye = player.eyeLocation
     val viewer = viewerConstructor.newInstance(player, player.uniqueId, player.world.uid, player.entityId,
-        emptySet<UUID>(), eye.x, eye.y - player.eyeHeight, eye.z, emptySet<Long>(), emptyList<Int>(), null, player.height)
+        emptySet<UUID>(), eye.x, eye.y - player.eyeHeight, eye.z, chunks, emptyList<Int>(), null, player.height)
     val steps = capture.invoke(participant, listOf(viewer)) as Iterator<*>
     val clock = TestTaskScheduler()
     LifecycleTaskScope(clock).use { scope ->
