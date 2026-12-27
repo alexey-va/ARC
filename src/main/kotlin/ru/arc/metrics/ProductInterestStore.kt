@@ -39,6 +39,9 @@ class ProductInterestStore private constructor(
     val recoveredInvalidPath: Path? = null,
 ) {
     private var uiDroppedEvents: Long = 0
+    private var clickCoverageStartedAt = lastSavedAt
+    private var acceptedClicks = 0L
+    private var clicksWithoutDetail = 0L
     private var capacityEvictions: Long = 0
     private var resultObservationStartedAt: Long = lastSavedAt
     private var engagementObservationStartedAt: Long = lastSavedAt
@@ -114,6 +117,9 @@ class ProductInterestStore private constructor(
         val players: List<PersistedPlayer>? = null,
         val capacityEvictions: Long = 0,
         val uiDroppedEvents: Long = 0,
+        val clickCoverageStartedAt: Long? = null,
+        val acceptedClicks: Long = 0,
+        val clicksWithoutDetail: Long = 0,
         val resultObservationStartedAt: Long? = null,
         val engagementObservationStartedAt: Long? = null,
         val measurementBoundaryAt: Long? = null,
@@ -349,16 +355,25 @@ class ProductInterestStore private constructor(
         record.lastSeenAt = maxOf(record.lastSeenAt, signal.occurredAt)
         val day = record.day(dayKey(signal.occurredAt))
         val key = "${signal.surface}|${signal.revision}|${signal.button}"
-        if (key !in day.ui && day.ui.size >= 128) {
-            uiDroppedEvents++
-            markDirty()
-            return false
+        val hasDetail = key in day.ui || day.ui.size < MAX_DAILY_UI_ROWS
+        if (hasDetail) {
+            val row = day.ui.getOrPut(key) { ProductUiRow(signal.surface, signal.revision, signal.button, signal.feature) }
+            row.add(signal.kind.name.lowercase())
+            row.durationMillis += signal.durationMillis.coerceAtMost((signal.occurredAt - measurementBoundaryAt).coerceAtLeast(0))
+            if (signal.feature != null) row.feature = signal.feature
         }
-        ProductEngagementObservations.keys(signal).forEach { day.observeEngagement(it, signal.occurredAt) }
-        val row = day.ui.getOrPut(key) { ProductUiRow(signal.surface, signal.revision, signal.button, signal.feature) }
-        row.add(signal.kind.name.lowercase())
-        row.durationMillis += signal.durationMillis.coerceAtMost((signal.occurredAt - measurementBoundaryAt).coerceAtLeast(0))
-        if (signal.feature != null) row.feature = signal.feature
+        // A menu revision can have many buttons. Keep its own bound and the closed mechanic catalog independent.
+        var dropped = !hasDetail
+        var engagementChanged = false
+        for (observation in ProductEngagementObservations.keys(signal)) {
+            if (observation.startsWith("menu|") && observation !in day.engagementFirst &&
+                day.engagementFirst.keys.count { it.startsWith("menu|") } >= MAX_DAILY_UI_ROWS) {
+                dropped = true
+            } else {
+                engagementChanged = day.observeEngagement(observation, signal.occurredAt) || engagementChanged
+            }
+        }
+        if (dropped) uiDroppedEvents++
         if (signal.kind == ProductUiKind.OPEN) {
             record.firstMenuAt = minOf(record.firstMenuAt ?: signal.occurredAt, signal.occurredAt)
             day.menuOpened = true
@@ -368,10 +383,19 @@ class ProductInterestStore private constructor(
                 click.destination = true
             }
         }
-        if (signal.kind == ProductUiKind.CLICK) record.uiAttribution = ProductUiAttribution(
-            signal.surface, signal.revision, signal.button, signal.feature, signal.occurredAt)
+        // The newest accepted click wins even without a row. Redis can deliver older clicks late.
+        if (signal.kind == ProductUiKind.CLICK) {
+            if (signal.occurredAt >= clickCoverageStartedAt) {
+                acceptedClicks++
+                if (!hasDetail) clicksWithoutDetail++
+            }
+            if (signal.occurredAt >= (record.uiAttribution?.occurredAt ?: 0L)) {
+                record.uiAttribution = ProductUiAttribution(
+                    signal.surface, signal.revision, signal.button, signal.feature, signal.occurredAt)
+            }
+        }
         markDirty()
-        return true
+        return hasDetail || engagementChanged || signal.kind == ProductUiKind.OPEN || signal.kind == ProductUiKind.CLICK
     }
 
     private fun PlayerRecord.uiRow(click: ProductUiAttribution): ProductUiRow? =
@@ -406,6 +430,7 @@ class ProductInterestStore private constructor(
             "definition" to "Actual menu views and rendered button impressions; core accepted/blocked actions and native physical attempts. No-choice means user close without a button press",
             "attribution" to "Last accepted click: another surface within 30 seconds; matching instrumented gameplay result within 10 minutes. Temporal association, not causality",
             "complete" to (uiDroppedEvents == 0L && rows.size <= limit), "droppedEvents" to uiDroppedEvents,
+            "clickCoverage" to mapOf("since" to clickCoverageStartedAt, "accepted" to acceptedClicks, "withoutDetail" to clicksWithoutDetail),
             "observedRows" to rows.size, "returnedRows" to rows.size.coerceAtMost(limit),
             "rows" to rows.take(limit).map { row -> linkedMapOf(
                 "surface" to row.surface, "revision" to row.revision, "button" to row.button,
@@ -461,6 +486,7 @@ class ProductInterestStore private constructor(
         measurementBoundaryAt = boundaryAt
         resultObservationStartedAt = observedAt
         engagementObservationStartedAt = observedAt
+        clickCoverageStartedAt = observedAt
         markDirty()
         return true
     }
@@ -476,7 +502,9 @@ class ProductInterestStore private constructor(
         val today = localDate(now)
         val points = mutableListOf<MetricPoint>()
         points += point("arc_product_measurement_version", "Product measurement semantics version", 3, scope)
-        points += point("arc_product_ui_dropped_events", "UI events discarded by the per-player bounded store", uiDroppedEvents, scope)
+        points += point("arc_product_ui_dropped_events", "UI events with missing detail due to per-player daily limits", uiDroppedEvents, scope)
+        points += point("arc_product_ui_accepted_clicks", "Accepted clicks since UI click coverage tracking began", acceptedClicks, scope)
+        points += point("arc_product_ui_clicks_without_detail", "Accepted clicks missing a daily button row since coverage tracking began", clicksWithoutDetail, scope)
         WINDOWS.forEach { days ->
             val window = "${days}d"
             val start = today.minusDays(days.toLong() - 1)
@@ -753,12 +781,6 @@ class ProductInterestStore private constructor(
     }
 
     private fun DailyRecord.observeEngagement(key: String, at: Long): Boolean {
-        // Normally implied by the UI row bound; also enforce after restoring bounded partial state.
-        if (key.startsWith("menu|") && key !in engagementFirst && engagementFirst.keys.count { it.startsWith("menu|") } >= 128) {
-            uiDroppedEvents++
-            markDirty()
-            return false
-        }
         val firstChanged = engagementFirst.putIfEarlier(key, at)
         val previous = engagementLast[key]
         engagementLast[key] = maxOf(previous ?: at, at)
@@ -1134,6 +1156,9 @@ class ProductInterestStore private constructor(
             savedAt = now,
             capacityEvictions = capacityEvictions,
             uiDroppedEvents = uiDroppedEvents,
+            clickCoverageStartedAt = clickCoverageStartedAt,
+            acceptedClicks = acceptedClicks,
+            clicksWithoutDetail = clicksWithoutDetail,
             resultObservationStartedAt = resultObservationStartedAt,
             engagementObservationStartedAt = engagementObservationStartedAt,
             measurementBoundaryAt = measurementBoundaryAt,
@@ -1243,6 +1268,7 @@ class ProductInterestStore private constructor(
         private const val OTHER_DETAIL = "__other__"
         private const val OVERFLOW_SOURCE = "overflow"
         private const val MAX_PARSED_DATES = 128
+        private const val MAX_DAILY_UI_ROWS = 128
         private val WINDOWS = listOf(1, 7, 28)
 
         fun open(
@@ -1295,6 +1321,16 @@ class ProductInterestStore private constructor(
                 ProductInterestStore(path, config, gson, records, model.savedAt.coerceAtMost(now), model.measurementBoundaryAt?.coerceAtLeast(0L) ?: 0L).also {
                     it.capacityEvictions = model.capacityEvictions.coerceAtLeast(0)
                     it.uiDroppedEvents = model.uiDroppedEvents.coerceAtLeast(0)
+                    // Legacy files lack click counts. Never interpret historical UI drops as lost clicks.
+                    if (model.clickCoverageStartedAt != null && model.clickCoverageStartedAt in 0..now &&
+                        model.clicksWithoutDetail in 0..model.acceptedClicks) {
+                        it.clickCoverageStartedAt = model.clickCoverageStartedAt
+                        it.acceptedClicks = model.acceptedClicks
+                        it.clicksWithoutDetail = model.clicksWithoutDetail
+                    } else {
+                        it.clickCoverageStartedAt = now
+                        it.markDirty()
+                    }
                     it.resultObservationStartedAt = model.resultObservationStartedAt?.takeIf { at -> at in 0..now } ?: now
                     // Save the new observation boundary even before the first new player arrives.
                     it.engagementObservationStartedAt = model.engagementObservationStartedAt?.takeIf { at -> at in 0..now } ?: now
@@ -1409,7 +1445,7 @@ class ProductInterestStore private constructor(
                 date = date,
                 engagementFirst = restoreEngagement(day.engagementFirst, date, zoneId),
                 engagementLast = restoreEngagement(day.engagementLast, date, zoneId),
-                ui = day.ui.orEmpty().filter { runCatching { it.valid() }.getOrDefault(false) }.take(128).associateBy { it.key }.toMutableMap(),
+                ui = day.ui.orEmpty().filter { runCatching { it.valid() }.getOrDefault(false) }.take(MAX_DAILY_UI_ROWS).associateBy { it.key }.toMutableMap(),
                 sessions = day.sessions,
                 sessionSeconds = day.sessionSeconds,
                 activeSeconds = day.activeSeconds,
@@ -1447,7 +1483,7 @@ class ProductInterestStore private constructor(
         private fun restoreEngagement(values: Map<String, Long>?, date: String, zone: java.time.ZoneId): MutableMap<String, Long> =
             values.orEmpty().filter { (key, at) -> ProductEngagementObservations.validKey(key) && at > 0 &&
                 Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString() == date
-            }.entries.take(128 + ProductEngagementObservations.mechanics.size * ProductEngagementObservations.stages.size)
+            }.entries.take(MAX_DAILY_UI_ROWS + ProductEngagementObservations.mechanics.size * ProductEngagementObservations.stages.size)
                 .associate { it.key to it.value }.toMutableMap()
 
         private fun detailId(

@@ -83,6 +83,7 @@ class ProductEngagementAnalysisTest : StringSpec({
         val day = json.getAsJsonArray("players")[0].asJsonObject.getAsJsonArray("days")[0].asJsonObject
         day.getAsJsonObject("engagementFirst").size() shouldBe 128
         day.getAsJsonObject("engagementLast").size() shouldBe 128
+        (store.report(start, 35, 100)["ui"] as Map<*, *>)["droppedEvents"] shouldBe 372L
         (store.report(start, 35, 100)["engagement"] as Map<*, *>)["complete"] shouldBe false
     }
     "future observation boundary is repaired durably without new events" {

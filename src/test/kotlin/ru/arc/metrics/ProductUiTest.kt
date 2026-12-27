@@ -249,6 +249,63 @@ class ProductUiTest : StringSpec({
         verifyCounts(ProductInterestStore.open(path, config, now))
     }
 
+    "full button detail keeps mechanic observations and replaces the previous accepted click" {
+        val path = Files.createTempDirectory("ui-overflow-").resolve("state.json")
+        val store = ProductInterestStore.open(path, config, now)
+        val rtp = event("one", ProductUiKind.CLICK, "rtp", feature = "rtp")
+        store.applyUi(rtp)
+        repeat(127) { store.applyUi(event("one", ProductUiKind.IMPRESSION, "button$it")) }
+        val homes = event("one", ProductUiKind.IMPRESSION, "homes", now + 1, "arc:travel", "homes")
+        store.applyUi(homes) shouldBe true
+        store.applyUi(homes.copy(kind = ProductUiKind.BLOCKED)) shouldBe false
+        store.applyUi(event("one", ProductUiKind.OPEN, at = now + 2, surface = "arc:travel")) shouldBe true
+        store.applyUi(homes.copy(kind = ProductUiKind.CLICK, occurredAt = now + 3)) shouldBe true
+        store.applyUi(homes.copy(kind = ProductUiKind.CLICK, occurredAt = now + 4)) shouldBe true
+        store.flush(now + 4, force = true)
+
+        val restored = ProductInterestStore.open(path, config, now + 5)
+        fun result(at: Long) = ProductSignal(ProductPseudonym.eventId(), "survival", rtp.player, at,
+            ProductEventKind.MEANINGFUL_OUTCOME, outcome = ProductOutcome.RTP_COMPLETE)
+        // An older click can arrive late from another server. Count it without changing the last choice.
+        restored.applyUi(event("one", ProductUiKind.CLICK, "rtp", now + 2, feature = "rtp").copy(source = "survival"))
+        restored.apply(result(now + 6))
+        fun rtpCounts() = rows(restored, now + 10).single { it["button"] == "rtp" }["events"] as Map<*, *>
+        rtpCounts()["destination"] shouldBe 1L
+        rtpCounts()["result"] shouldBe null
+        restored.applyUi(rtp.copy(occurredAt = now + 7)) shouldBe true
+        restored.applyUi(homes.copy(kind = ProductUiKind.CLICK, occurredAt = now + 6, source = "survival")) shouldBe true
+        restored.applyUi(homes.copy(kind = ProductUiKind.ATTEMPT, occurredAt = now + 8)) shouldBe false
+        restored.apply(result(now + 9))
+        rtpCounts()["result"] shouldBe 1L
+        rtpCounts()["click"] shouldBe 3L
+        restored.flush(now + 10, force = true)
+        val json = Gson().fromJson(Files.readString(path), com.google.gson.JsonObject::class.java)
+        val day = json.getAsJsonArray("players")[0].asJsonObject.getAsJsonArray("days")[0].asJsonObject
+        day.getAsJsonArray("ui").size() shouldBe 128
+        day.getAsJsonObject("engagementFirst")["homes|seen"].asLong shouldBe now + 1
+        day.getAsJsonObject("engagementFirst")["homes|selected"].asLong shouldBe now + 3
+        day.getAsJsonObject("engagementLast")["homes|selected"].asLong shouldBe now + 6
+        day.getAsJsonObject("engagementFirst")["menu|arc:travel|$revision"].asLong shouldBe now + 1
+        val ui = restored.report(now + 10, 1, 100)["ui"] as Map<*, *>
+        ui["droppedEvents"] shouldBe 7L
+        ui["clickCoverage"] shouldBe mapOf("since" to now, "accepted" to 6L, "withoutDetail" to 3L)
+        val metrics = restored.snapshot(now + 10, "network")
+        metrics.single { it.name == "arc_product_ui_accepted_clicks" }.value shouldBe 6.0
+        metrics.single { it.name == "arc_product_ui_clicks_without_detail" }.value shouldBe 3.0
+    }
+
+    "old UI drops do not become missing clicks and the new counter boundary survives a restart" {
+        val path = Files.createTempDirectory("ui-legacy-").resolve("state.json")
+        Files.writeString(path, """{"version":1,"savedAt":${now - 1000},"uiDroppedEvents":42,"players":[]}""")
+        val store = ProductInterestStore.open(path, config, now)
+        store.flush(now + 30_000) shouldBe true
+        val restored = ProductInterestStore.open(path, config, now + 31_000)
+        restored.applyUi(event("one", ProductUiKind.CLICK, "rtp", now - 1, feature = "rtp")) shouldBe true
+        val ui = restored.report(now + 31_000, 1, 100)["ui"] as Map<*, *>
+        ui["droppedEvents"] shouldBe 42L
+        ui["clickCoverage"] shouldBe mapOf("since" to now, "accepted" to 0L, "withoutDetail" to 0L)
+    }
+
     "UI capacity loss is visible and does not grow storage without bounds" {
         val store = ProductInterestStore.open(Files.createTempDirectory("ui-bounds-").resolve("state.json"), config, now)
         repeat(130) { store.applyUi(event("one", ProductUiKind.IMPRESSION, "button$it")) }

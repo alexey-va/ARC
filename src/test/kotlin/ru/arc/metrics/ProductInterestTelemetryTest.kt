@@ -189,6 +189,28 @@ class ProductInterestTelemetryTest :
             activation.first()["eligiblePlayers"] shouldBe 0
         }
 
+        "a full backend forwards a new mechanic and accepted choice without forwarding discarded attempts" {
+            val now = Instant.parse("2026-08-16T12:00:00Z").toEpochMilli()
+            val redis = InMemoryRedis(ServerIdentity { "survival" })
+            val telemetry = ProductInterestProcessor(
+                PrometheusMeterRegistry(PrometheusConfig.DEFAULT), ProductInterestConfig(networkEnabled = true),
+                "survival", Files.createTempDirectory("ui-forward-").resolve("state.json"), false, redis,
+                clockMillis = { now },
+            )
+            val player = "network-player"
+            telemetry.join(player, true, sample(player, "vanilla"), now = now)
+            val view = ProductUiView("arc:travel", "0123456789ab", mapOf("home" to ProductUiButton(1, ProductFeature.HOMES)))
+            repeat(128) { telemetry.ui(player, ProductUiKind.IMPRESSION, view, "filler$it", now = now) }
+            val before = redis.getPublishedMessages().size
+            telemetry.ui(player, ProductUiKind.IMPRESSION, view, "home", now = now)
+            telemetry.ui(player, ProductUiKind.ATTEMPT, view, "home", now = now)
+            telemetry.ui(player, ProductUiKind.CLICK, view, "home", now = now)
+            val forwarded = redis.getPublishedMessages().drop(before).filter { it.channel == ProductUiCodec.CHANNEL }
+                .map { ProductUiCodec.decode(it.message, it.originServer, now, 35, com.google.gson.Gson()) }
+            forwarded.map { it?.kind } shouldBe listOf(ProductUiKind.IMPRESSION, ProductUiKind.CLICK)
+            forwarded.map { it?.feature } shouldBe listOf("homes", "homes")
+        }
+
         "accepts validated network detail once and rejects origin spoofing" {
             val now = Instant.parse("2026-08-16T12:00:00Z").toEpochMilli()
             val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
