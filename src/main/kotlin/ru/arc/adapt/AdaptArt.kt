@@ -94,7 +94,13 @@ internal object AdaptArt {
         center(if (button == HALF) 70 else 123, fit(label, limit), WHITE)
     }
 
-    fun entry(name: String, status: String, skillId: String?, ready: Boolean, full: Boolean, learned: Boolean) = frame(HALF) {
+    fun entryMark(ready: Boolean, full: Boolean) = when {
+        ready -> "+"
+        full -> "✔"
+        else -> ""
+    }
+
+    fun entry(name: String, value: String, skillId: String?, ready: Boolean, full: Boolean, learned: Boolean) = frame(HALF) {
         val row = when {
             skillId == null -> if (ready) 7 else 6
             ready -> 4
@@ -103,8 +109,15 @@ internal object AdaptArt {
         }
         at(-1, glyph(row), HALF - 1)
         if (skillId != null) icon(3, skillId)
+        // Reserve the same space for a mark in every state. A four-digit level grows to the right.
+        val counter = fit(value, 31)
+        val advance = width(counter)
+        val counterX = maxOf(114, 123 - advance / 2).coerceAtMost(HALF - 4 - advance)
+        val mark = entryMark(ready, full)
+        val markX = minOf(114, counterX) - width(mark)
+        val nameEnd = minOf(105, markX)
         val left = when {
-            skillId == null -> 5
+            skillId == null -> (nameEnd - width(name)).coerceIn(2, 5)
             width(name) <= 79 -> 25
             else -> 23
         }
@@ -113,8 +126,9 @@ internal object AdaptArt {
             full || learned -> VIOLET
             else -> WHITE
         }
-        write(left, fit(name, 105 - left), tone)
-        center(123, fit(status, 31), if (tone == WHITE) GOLD else tone)
+        write(left, fit(name, nameEnd - left), tone)
+        if (mark.isNotEmpty()) write(markX, mark, tone)
+        write(counterX, counter, if (tone == WHITE) GOLD else tone)
     }
 
     fun inscription(label: String) = frame(HALF) {

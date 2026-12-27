@@ -143,13 +143,41 @@ class AdaptAtlasTest : StringSpec({
         label(skill.body.single().text, true) shouldContain notice
     }
 
-    "a mastered four-digit skill still shows the checkmark at the configured level cap" {
-        val skill = axe.copy(level = 1000, nextXp = null,
-            abilities = listOf(pickup.copy(level = 1, requiredLevel = null)))
-        val root = layout.skills(profile.copy(skills = listOf(skill)), 0, {}, {}, {})
-        label(root.buttons.first().label, true) shouldContain "1000✔"
-        val available = layout.skills(profile.copy(skills = listOf(axe.copy(level = 1000))), 0, {}, {}, {})
-        label(available.buttons.first().label, true) shouldContain "1000+"
+    "an upgrade or mastery mark precedes the counter without moving it" {
+        // Every illustrated button ends at the same x. The remaining padding pins the digits in place.
+        fun checkCounter(value: String, row: String, marker: String, unmarked: String) {
+            row shouldNotContain "…"
+            row shouldContain value
+            unmarked shouldContain value
+            unmarked shouldNotContain marker
+            (row.indexOf(marker) in 0 until row.indexOf(value)) shouldBe true
+            row.substringAfterLast(value) shouldBe unmarked.substringAfterLast(value)
+        }
+        fun abilityRow(level: Int, cap: Int, points: Int): String {
+            val skill = axe.copy(abilities = listOf(pickup.copy(name = "Чернильная завеса", level = level, maxLevel = cap)))
+            return label(layout.skill(profile.copy(points = points), skill, 0, null, {}, {}).buttons.single().label, true)
+        }
+        for ((level, cap) in listOf(0 to 1, 0 to 5, 2 to 5, 9 to 10, 10 to 15)) {
+            checkCounter("$level/$cap", abilityRow(level, cap, 1), "+", abilityRow(level, cap, 0))
+        }
+        val learned = abilityRow(1, 1, 0)
+        learned shouldContain "✔"
+        learned.substringAfterLast("1/1") shouldBe abilityRow(0, 5, 0).substringAfterLast("0/5")
+
+        fun skillRow(level: Int, points: Int, full: Boolean = false): String {
+            val skill = axe.copy(id = "unarmed", name = "Рукопашный бой", level = level,
+                abilities = listOf(if (full) pickup.copy(level = 1) else pickup))
+            val view = profile.copy(skills = listOf(skill), points = points)
+            return label(layout.skills(view, 0, {}, {}, {}).buttons.first().label, true)
+        }
+        for (level in listOf(5, 10, 100, 1000)) {
+            val plain = skillRow(level, 0)
+            checkCounter(level.toString(), skillRow(level, 1), "+", plain)
+            val full = skillRow(level, 0, full = true)
+            checkCounter(level.toString(), full, "✔", plain)
+            full.substringAfter(Character.toString(0xF5054)).substringBefore("Рукопашный бой") shouldBe
+                plain.substringAfter(Character.toString(0xF5054)).substringBefore("Рукопашный бой")
+        }
     }
 
     "the inset keeps every word, the no-pack path has no private use glyphs and the compact text fits" {

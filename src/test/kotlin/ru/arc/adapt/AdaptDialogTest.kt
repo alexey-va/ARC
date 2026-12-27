@@ -213,7 +213,7 @@ class AdaptDialogTest : StringSpec({
             finished.buttons.first().label.colorOf("✔ Топоры") shouldBe AdaptArt.VIOLET
             plain(finished.buttons.first().tooltip) shouldContain "Все способности на максимуме."
             val child = layout.skill(profile, complete, 0, null, {}, {})
-            child.buttons.single().label.colorOf(" · 1/1✔") shouldBe AdaptArt.VIOLET
+            child.buttons.single().label.colorOf(" · ✔ 1/1") shouldBe AdaptArt.VIOLET
         }
     }
 
@@ -289,7 +289,7 @@ class AdaptDialogTest : StringSpec({
         ready.bodyText() shouldContain "Бейте зомби булавой"
         ready.bodyText() shouldContain "+ Можно изучить"
         ready.bodyText() shouldContain "Свободно 6 из 9"
-        plain(ready.buttons.single().label) shouldContain "0/3 +"
+        plain(ready.buttons.single().label) shouldContain "+ 0/3"
         val blocked = layout.skill(poor, kinetics, 0, null, {}, {})
         plain(blocked.buttons.single().label) shouldNotContain "+"
     }

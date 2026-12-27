@@ -339,11 +339,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
     private fun skillRow(index: Int, skill: AdaptSkillView, points: Int, click: () -> Unit): PaperDialogButton {
         val next = skill.nextAbility(points)
         val ready = next?.canLearn(skill.level, points) == true
-        val prefix = when {
-            ready -> "+"
-            skill.fullyLearned -> "✔"
-            else -> ""
-        }
+        val prefix = AdaptArt.entryMark(ready, skill.fullyLearned)
         val color = when {
             ready -> GREEN
             skill.fullyLearned -> VIOLET
@@ -352,8 +348,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         val caption = (prefix + " " + fit(skill.name, 84)).trimStart()
         val plain = text(caption, color).append(text(" · ур. ${skill.level}", VIOLET))
         val face = picture(plain) {
-            val badge = if (skill.level >= 100) "${skill.level}$prefix" else "${skill.level} $prefix".trimEnd()
-            AdaptArt.entry(skill.name, badge, skill.id, ready, skill.fullyLearned, false)
+            AdaptArt.entry(skill.name, skill.level.toString(), skill.id, ready, skill.fullyLearned, false)
         }
         return PaperDialogButton(PaperDialogActionId.of("skill_$index"), face,
             tooltip(skill.name, skill.description, skillStatus(skill, next, points)), HALF) { click() }
@@ -364,13 +359,8 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
     ): PaperDialogButton {
         val ready = ability.canLearn(skill.level, points)
         val full = ability.level >= ability.maxLevel
-        val rank = "${ability.level}/${ability.maxLevel}"
-        val status = when {
-            full -> "$rank✔"
-            ready -> "$rank +"
-            ability.blockedReason != null -> "—"
-            else -> rank
-        }
+        val rank = if (!full && ability.blockedReason != null) "—" else "${ability.level}/${ability.maxLevel}"
+        val status = (AdaptArt.entryMark(ready, full) + " " + rank).trimStart()
         val tone = when {
             ready -> GREEN
             ability.level > 0 -> VIOLET
@@ -378,7 +368,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         }
         val name = ability.shortName ?: ability.name
         val label = text(fit(name, 100), WHITE).append(text(" · $status", tone))
-        val face = picture(label) { AdaptArt.entry(name, status, null, ready, full, ability.level > 0) }
+        val face = picture(label) { AdaptArt.entry(name, rank, null, ready, full, ability.level > 0) }
         val detail = when (val reason = blockedReason(ability)) {
             null -> requirements(skill, ability, points)
             else -> text(reason, if (full) VIOLET else MUTED)
