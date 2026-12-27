@@ -11,6 +11,7 @@ import ru.arc.adapt.AdaptArt.WHITE
 import ru.arc.adapt.AdaptArt.fit
 import ru.arc.adapt.AdaptArt.text
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -18,6 +19,8 @@ import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
+import ru.arc.text.TextAlignment
+import ru.arc.text.TextLayoutResult
 import ru.arc.ui.AtlasControls
 import ru.arc.ui.AtlasControls.HALF
 import ru.arc.ui.AtlasControls.WIDE
@@ -382,7 +385,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         }
         val description = ability.description.ifBlank { skill.name }
         return PaperDialogButton(PaperDialogActionId.of("ability_$index"), face,
-            tooltip(ability.name, description, detail), HALF) { click() }
+            tooltip(ability.name, abilityPreview(description), detail), HALF) { click() }
     }
 
     private fun total(label: String, count: Int) = PaperDialogButton.decoration(PaperDialogActionId.of("count"),
@@ -441,6 +444,16 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
     }
 
     private fun nextPoint(xp: Long) = text("До нового очка — ").append(text(xp, GOLD)).append(text(" опыта персонажа."))
+
+    // At 320 × 240, a first-row tooltip has room for six lines plus title, gap and requirements.
+    // Measure only. Keep the client's wrapping and the full description on the ability card.
+    private fun abilityPreview(description: String): String {
+        val wrapped = DialogTextLayout.layout(text(description), TextAlignment.LEFT, 170 + 8)
+        if (wrapped !is TextLayoutResult.Aligned || wrapped.lineCount <= 6) return description
+        val prefix = description.take(150)
+        val stop = prefix.lastIndexOf(". ")
+        return if (stop >= 0) prefix.take(stop + 1) else prefix.substringBeforeLast(' ').trimEnd() + "…"
+    }
 
     // Buttons wrap at 170 px, text hovers at a viewport-dependent width. Send only intentional breaks.
     private fun tooltip(name: String, description: String, status: Component) =

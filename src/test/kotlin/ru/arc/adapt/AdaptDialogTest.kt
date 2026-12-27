@@ -144,6 +144,25 @@ class AdaptDialogTest : StringSpec({
         }
     }
 
+    "a long first-row ability keeps its title and requirements in the preview and all details on the card" {
+        val opening = "Присядьте и нажмите ПКМ с костями, чтобы призвать временного слугу. " +
+            "За каждый уровень можно держать ещё одного."
+        val description = "$opening Слуги наследуют магию крови и атакуют ваших врагов. " +
+            "При превышении лимита исчезает старейший слуга."
+        val servant = AdaptAbilityView("tragoul-skeletal-servant", "Слуга-скелет", description, 0, 5, 13)
+        val magic = pickaxe.copy(id = "tragoul", name = "Магия крови", level = 0, abilities = listOf(servant))
+        val view = profile.copy(skills = listOf(magic), points = 1)
+        for (skin in listOf(null, DialogDecoration.library())) {
+            val layout = AdaptDialogLayout(skin)
+            val button = layout.skill(view, magic, 0, null, {}, {}).buttons.single()
+            plain(button.tooltip) shouldBe ("Слуга-скелет\n$opening\n\n" +
+                "Уровень навыка  0/13 · ещё 13\nЦена  1 очко · свободно 1")
+            val results = layout.results(view, AdaptSearch(AdaptFilter.NAME, "Слуга"), 0, { _, _ -> }, {}, {})
+            plain(results.buttons[1].tooltip) shouldBe plain(button.tooltip)
+            layout.ability(view, magic, servant, null) {}.bodyText() shouldContain description
+        }
+    }
+
     "Axes show the exact skill level threshold, a usable point and completion without relying on colour alone" {
         val pickup = AdaptAbilityView("axe-drop-to-inventory", "Автосбор", "", 0, 1, 5)
         val axes = AdaptSkillView("axes", "Топоры", "Рубите деревья.", 1, 0.0, 1500.0, listOf(pickup))
