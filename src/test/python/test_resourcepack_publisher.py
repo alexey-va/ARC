@@ -130,5 +130,97 @@ else: sys.exit(2)
         self.assertEqual(variant.read_bytes(), expected)
 
 
+class MirrorTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.lock = self.root / ".mc-ops/itemsadder-mirror/.lock"
+        self.source = self.root / "classic/plugins/ItemsAdder"
+        self.target = self.root / "classic_survival/plugins/ItemsAdder"
+        self.caches = ("custom_fires_ids_cache.yml", "font_images_unicode_cache.yml",
+                       "items_ids_cache.yml", "real_blocks_ids_cache.yml", "real_blocks_note_ids_cache.yml",
+                       "real_transparent_blocks_ids_cache.yml", "real_wire_ids_cache.yml")
+        for directory, version in ((self.source, "new"), (self.target, "old")):
+            (directory / "contents").mkdir(parents=True)
+            (directory / "contents" / version).write_text(version)
+            (directory / "storage").mkdir()
+            for cache in self.caches:
+                (directory / "storage" / cache).write_text(f"{version}: {cache}")
+        (self.target / "storage/local").write_text("untouched")
+        (self.source / "output").mkdir()
+        self.env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
+                        RP_SOURCE=str(self.source / "output/generated.zip"),
+                        IA_MIRROR_ENABLED="1", IA_MIRROR_ONLY="1", IA_MIRROR_TARGETS="classic_survival=survival",
+                        TEST_LOCK=str(self.lock))
+
+    def command(self, name, body):
+        path = self.root / name
+        path.write_text("#!/bin/sh\nset -eu\n" + body)
+        path.chmod(0o700)
+
+    def mirror(self, ok=False):
+        result = subprocess.run(["bash", str(SCRIPTS / "resourcepack_sync.sh")],
+                                env=self.env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        self.assertEqual((self.target / "storage/local").read_text(), "untouched")
+        self.assertFalse(list(self.target.glob(".arc-mirror-staging.*")))
+        return result.stdout + result.stderr
+
+    def assert_version(self, version):
+        self.assertEqual(list((self.target / "contents").iterdir()), [self.target / "contents" / version])
+        for cache in self.caches:
+            self.assertEqual((self.target / "storage" / cache).read_text(), f"{version}: {cache}")
+
+    def test_term_after_rename_restores_all_paths_and_unlocks_before_cleanup(self):
+        self.command("mv", """
+/bin/mv "$@"
+case "$INTERRUPT_AFTER:$2" in
+  backup:*/ItemsAdder/contents|install:*/.arc-mirror-staging.*/storage/items_ids_cache.yml)
+    kill -TERM "$PPID" ;;
+esac
+""")
+        self.command("rm", """
+if [ -d "$TEST_LOCK" ]; then echo "lock still held during cleanup" >&2; exit 1; fi
+exec /bin/rm "$@"
+""")
+        for phase in ("backup", "install"):
+            with self.subTest(phase=phase):
+                self.env["INTERRUPT_AFTER"] = phase
+                self.assertIn("Interrupted classic_survival ItemsAdder replacement", self.mirror())
+                self.assert_version("old")
+                self.assertFalse(self.lock.exists())
+
+    def test_replacement_failure_rolls_back_and_next_attempt_succeeds(self):
+        self.command("mv", """
+case "$2" in
+  */.arc-mirror-staging.*/storage/items_ids_cache.yml) exit 33 ;;
+esac
+exec /bin/mv "$@"
+""")
+        self.assertIn("Unable to activate classic_survival ItemsAdder storage/items_ids_cache.yml", self.mirror())
+        self.assert_version("old")
+        self.assertFalse(self.lock.exists())
+        (self.root / "mv").unlink()
+        self.mirror(ok=True)
+        self.assert_version("new")
+        self.assertFalse(self.lock.exists())
+
+    def test_term_during_lock_acquisition_releases_own_lock(self):
+        self.command("mkdir", """
+/bin/mkdir "$@"
+if [ "$2" = "$TEST_LOCK" ]; then kill -TERM "$PPID"; fi
+""")
+        self.mirror()
+        self.assertFalse(self.lock.exists())
+        self.assert_version("old")
+
+    def test_existing_lock_is_left_intact(self):
+        self.lock.mkdir(parents=True)
+        self.assertIn("Another ItemsAdder mirror is already running", self.mirror())
+        self.assertTrue(self.lock.is_dir())
+        self.assert_version("old")
+
+
 if __name__ == "__main__":
     unittest.main()

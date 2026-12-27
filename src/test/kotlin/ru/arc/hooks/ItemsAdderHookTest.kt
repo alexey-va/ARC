@@ -9,10 +9,14 @@ import io.kotest.matchers.ints.shouldBeExactly
 import io.kotest.matchers.paths.shouldExist
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.shouldBe
+import ru.arc.core.ScheduledTask
+import ru.arc.core.TaskScheduler
 import ru.arc.core.TestTaskScheduler
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -114,6 +118,163 @@ class ItemsAdderHookTest :
                 scheduler.tick()
 
                 publications shouldBeExactly 1
+            }
+
+            listOf("success", "failure", "exception").forEach { result ->
+                "publishes the latest stable replacement once after an overlapping $result" {
+                    val scheduler = TestTaskScheduler()
+                    val generatedZip = Files.createTempFile("arc-resourcepack-overlap", ".zip")
+                    generatedZip.writeText("old")
+                    val published = mutableListOf<String>()
+                    lateinit var hook: ItemsAdderHook
+                    hook = ItemsAdderHook(scheduler, GeneratedPackPublicationGate(generatedZip, 1, 2, 4)) {
+                        // Model the script's copy before another compression completes.
+                        published += generatedZip.readText()
+                        if (published.size == 1) {
+                            hook.requestPublish()
+                            generatedZip.writeText("second-pack")
+                            hook.requestPublish()
+                            generatedZip.writeText("latest-pack-in-this-burst")
+                            hook.requestPublish()
+                            if (result == "exception") error("failed after copying the ZIP")
+                            result == "success"
+                        } else {
+                            true
+                        }
+                    }
+
+                    hook.requestPublish()
+                    generatedZip.writeText("first")
+                    scheduler.tick(2)
+                    published shouldBe listOf("first")
+                    scheduler.tick()
+                    published shouldBe listOf("first")
+                    scheduler.tick()
+                    published shouldBe listOf("first", "latest-pack-in-this-burst")
+                    scheduler.tick(6)
+                    published.size shouldBeExactly 2
+                    scheduler.timerCount() shouldBeExactly 0
+                }
+            }
+
+            "waits for a replacement that finishes after the first publisher exits" {
+                val scheduler = TestTaskScheduler()
+                val generatedZip = Files.createTempFile("arc-resourcepack-late", ".zip")
+                generatedZip.writeText("old")
+                val published = mutableListOf<String>()
+                lateinit var hook: ItemsAdderHook
+                hook = ItemsAdderHook(scheduler, GeneratedPackPublicationGate(generatedZip, 1, 2, 4)) {
+                    published += generatedZip.readText()
+                    repeat(3) { hook.requestPublish() }
+                    true
+                }
+
+                hook.requestPublish()
+                generatedZip.writeText("first")
+                scheduler.tick(4)
+                published shouldBe listOf("first")
+                generatedZip.writeText("late replacement")
+                scheduler.tick(2)
+                published shouldBe listOf("first", "late replacement")
+                scheduler.tick(5)
+                published.size shouldBeExactly 2
+                scheduler.timerCount() shouldBeExactly 0
+            }
+
+            "keeps an event that arrives while the first replacement is stabilizing" {
+                val scheduler = TestTaskScheduler()
+                val generatedZip = Files.createTempFile("arc-resourcepack-stabilizing", ".zip")
+                generatedZip.writeText("old")
+                val published = mutableListOf<String>()
+                val hook = ItemsAdderHook(scheduler, GeneratedPackPublicationGate(generatedZip, 1, 2, 4)) {
+                    published += generatedZip.readText()
+                    if (published.size == 1) generatedZip.writeText("second replacement")
+                    true
+                }
+
+                hook.requestPublish()
+                generatedZip.writeText("first")
+                scheduler.tick()
+                hook.requestPublish()
+                scheduler.tick(3)
+                published shouldBe listOf("first", "second replacement")
+                scheduler.timerCount() shouldBeExactly 0
+            }
+
+            "keeps the third event when its zip arrives after the queued zip was copied" {
+                val scheduler = TestTaskScheduler()
+                val generatedZip = Files.createTempFile("arc-resourcepack-three", ".zip")
+                generatedZip.writeText("old")
+                val published = mutableListOf<String>()
+                lateinit var hook: ItemsAdderHook
+                hook = ItemsAdderHook(scheduler, GeneratedPackPublicationGate(generatedZip, 1, 2, 4)) {
+                    published += generatedZip.readText()
+                    when (published.size) {
+                        1 -> {
+                            hook.requestPublish()
+                            generatedZip.writeText("second")
+                            hook.requestPublish()
+                        }
+                        2 -> generatedZip.writeText("third zip")
+                    }
+                    true
+                }
+
+                hook.requestPublish()
+                generatedZip.writeText("first")
+                scheduler.tick(6)
+                published shouldBe listOf("first", "second", "third zip")
+                scheduler.timerCount() shouldBeExactly 0
+            }
+
+            "a compression at the last polling interval has time to replace the zip" {
+                val scheduler = TestTaskScheduler()
+                val generatedZip = Files.createTempFile("arc-resourcepack-final-poll", ".zip")
+                generatedZip.writeText("old")
+                var publications = 0
+                val hook = ItemsAdderHook(scheduler, GeneratedPackPublicationGate(generatedZip, 1, 2, 3)) {
+                    publications++
+                    true
+                }
+
+                hook.requestPublish()
+                scheduler.tick(2)
+                hook.requestPublish()
+                scheduler.tick()
+                generatedZip.writeText("new pack")
+                scheduler.tick(2)
+                publications shouldBeExactly 1
+                scheduler.timerCount() shouldBeExactly 0
+            }
+
+            "a rejected follow-up timer does not block the next event" {
+                val clock = TestTaskScheduler()
+                val scheduler = object : TaskScheduler by clock {
+                    var calls = 0
+
+                    override fun runTimerAsync(delayTicks: Long, periodTicks: Long, task: Runnable): ScheduledTask {
+                        if (++calls == 2) error("scheduler rejected follow-up")
+                        return clock.runTimerAsync(delayTicks, periodTicks, task)
+                    }
+                }
+                val generatedZip = Files.createTempFile("arc-resourcepack-scheduling", ".zip")
+                val published = mutableListOf<String>()
+                lateinit var hook: ItemsAdderHook
+                hook = ItemsAdderHook(scheduler, GeneratedPackPublicationGate(generatedZip, 1, 1, 3)) {
+                    published += generatedZip.readText()
+                    if (published.size == 1) hook.requestPublish()
+                    true
+                }
+
+                hook.requestPublish()
+                generatedZip.writeText("first")
+                clock.tick()
+                scheduler.calls shouldBeExactly 2
+                hook.requestPublish()
+                generatedZip.writeText("after rejection")
+                clock.tick()
+                published shouldBe listOf("first", "after rejection")
+                clock.timerCount() shouldBeExactly 0
             }
 
             "allows a later publication after the previous task fails" {
@@ -1107,6 +1268,115 @@ class ItemsAdderHookTest :
                     "${resourcePackZip.toAbsolutePath().normalize()}|test-access-key|test-bucket"
             }
 
+            "lets the publisher finish cleanup and returns before the shutdown grace expires" {
+                val directory = Files.createTempDirectory("arc-resourcepack-cleanup")
+                val zip = directory.resolve("generated.zip").apply { writeText("zip") }
+                val marker = directory.resolve("cleaned")
+                val script = directory.resolve("resourcepack_sync.sh")
+                script.writeText(
+                    """
+                    |#!/bin/sh
+                    |trap 'sleep 0.1; printf done > "$marker"; exit 143' TERM
+                    |for tick in 1 2 3 4 5 6 7 8 9 10; do sleep 1; done
+                    """.trimMargin(),
+                )
+                script.toFile().setExecutable(true).shouldBeTrue()
+
+                val start = System.nanoTime()
+                ResourcePackSyncScript(script, ::testEnvironment)
+                    .publish(zip, timeout = Duration.ofMillis(500))
+                    .shouldBeFalse()
+
+                marker.readText() shouldBe "done"
+                (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)).shouldBeTrue()
+            }
+
+            "a second interrupt during TERM cleanup preserves the grace period and interrupt flag" {
+                val directory = Files.createTempDirectory("arc-resourcepack-cleanup-interrupted")
+                val zip = directory.resolve("generated.zip").apply { writeText("zip") }
+                val ready = directory.resolve("ready")
+                val stopping = directory.resolve("stopping")
+                val cleaned = directory.resolve("cleaned")
+                val script = directory.resolve("resourcepack_sync.sh")
+                script.writeText(
+                    """
+                    |#!/bin/sh
+                    |trap 'printf stopping > "$stopping"; sleep 0.1; printf done > "$cleaned"; exit 143' TERM
+                    |printf ready > "$ready"
+                    |for tick in 1 2 3 4 5 6 7 8 9 10; do sleep 1; done
+                    """.trimMargin(),
+                )
+                script.toFile().setExecutable(true).shouldBeTrue()
+
+                var result: Boolean? = null
+                var interrupted = false
+                val worker = Thread.ofPlatform().daemon().start {
+                    result = ResourcePackSyncScript(script, ::testEnvironment).publish(zip)
+                    interrupted = Thread.currentThread().isInterrupted
+                }
+                try {
+                    for (marker in listOf(ready, stopping)) {
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                        while (!Files.exists(marker) && worker.isAlive && System.nanoTime() < deadline) Thread.sleep(2)
+                        marker.shouldExist()
+                        worker.interrupt()
+                    }
+                    worker.join(4_000)
+                    worker.isAlive.shouldBeFalse()
+                    result shouldBe false
+                    interrupted.shouldBeTrue()
+                    cleaned.readText() shouldBe "done"
+                } finally {
+                    worker.interrupt()
+                }
+            }
+
+            "times out a hung publisher and its child without waiting for stdout to close" {
+                val directory = Files.createTempDirectory("arc-resourcepack-timeout")
+                val zip = directory.resolve("generated.zip").apply { writeText("zip") }
+                val script = hangingPublisher(directory)
+                val pids = directory.resolve("pids")
+                val start = System.nanoTime()
+                try {
+                    ResourcePackSyncScript(script, ::testEnvironment)
+                        .publish(zip, timeout = Duration.ofMillis(500), shutdownGrace = Duration.ofMillis(250))
+                        .shouldBeFalse()
+                    (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5)).shouldBeTrue()
+                    pids.shouldExist()
+                    publisherProcesses(pids).none { it.isAlive }.shouldBeTrue()
+                } finally {
+                    stopHungFixture(pids)
+                }
+            }
+
+            "interrupting a hung publisher stops its child even with an unfinished stdout line" {
+                val directory = Files.createTempDirectory("arc-resourcepack-interrupt")
+                val zip = directory.resolve("generated.zip").apply { writeText("zip") }
+                val script = hangingPublisher(directory)
+                var result: Boolean? = null
+                var interrupted = false
+                val worker = Thread.ofPlatform().daemon().start {
+                    result = ResourcePackSyncScript(script, ::testEnvironment)
+                        .publish(zip, shutdownGrace = Duration.ofMillis(250))
+                    interrupted = Thread.currentThread().isInterrupted
+                }
+                val pids = directory.resolve("pids")
+                try {
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+                    while (!Files.exists(pids) && worker.isAlive && System.nanoTime() < deadline) Thread.sleep(10)
+                    pids.shouldExist()
+                    worker.interrupt()
+                    worker.join(4_000)
+                    worker.isAlive.shouldBeFalse()
+                    result shouldBe false
+                    interrupted.shouldBeTrue()
+                    publisherProcesses(pids).none { it.isAlive }.shouldBeTrue()
+                } finally {
+                    stopHungFixture(pids)
+                    worker.interrupt()
+                }
+            }
+
             "reports a non-zero script exit" {
                 val directory = Files.createTempDirectory("arc-resourcepack-sync-failure")
                 val resourcePackZip = directory.resolve("generated.zip")
@@ -1170,6 +1440,34 @@ class ItemsAdderHookTest :
             }
         }
     })
+
+private fun hangingPublisher(directory: Path): Path {
+    val script = directory.resolve("resourcepack_sync.sh")
+    script.writeText(
+        """
+        |#!/bin/sh
+        |trap '' TERM
+        |sleep 15 &
+        |printf 'unfinished output'
+        |printf '%s\n' "${'$'}${'$'}" "${'$'}!" > "$directory/pids.tmp"
+        |mv "$directory/pids.tmp" "$directory/pids"
+        |wait
+        """.trimMargin(),
+    )
+    script.toFile().setExecutable(true).shouldBeTrue()
+    return script
+}
+
+private fun publisherProcesses(pids: Path): List<ProcessHandle> =
+    pids.readLines().mapNotNull { ProcessHandle.of(it.toLong()).orElse(null) }
+
+private fun stopHungFixture(pids: Path) {
+    if (!Files.exists(pids)) return
+    val ids = pids.readLines().map { it.toLong() }
+    ProcessHandle.current().descendants().use { children ->
+        children.filter { it.pid() in ids }.forEach { it.destroyForcibly() }
+    }
+}
 
 private val itemsAdderIdMetadataFiles = listOf(
     "custom_fires_ids_cache.yml",

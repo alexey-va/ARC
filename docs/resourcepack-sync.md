@@ -4,6 +4,25 @@ ARC listens for `ItemsAdderPackCompressedEvent`, extracts
 the publisher, Python optimizer and pinned vanilla texture catalogue from the
 plugin JAR to `plugins/ARC/scripts/`, and runs the publisher asynchronously.
 
+ItemsAdder emits the event before it replaces `output/generated.zip`. ARC
+records the current file attributes and checks every 20 ticks for a changed
+file that stays stable for two consecutive checks. Repeated events share one
+timer and renew the 120-check limit. A timeout skips publication.
+
+Only one publisher runs at a time. Events during a run request one more check,
+even if the script fails. The check compares the latest ZIP with the stable
+file that started the previous run. A replacement already on disk can therefore
+publish without another compression. If the ZIP being published was already
+present at the latest event, ARC keeps a check for the replacement still due.
+An unchanged ZIP never triggers a retry.
+
+ARC allows the script 30 minutes, including output capture, uploads, proxy
+acknowledgement and mirror reloads. On timeout or interruption it requests
+shutdown of the script and its descendants, then force-stops survivors after
+15 seconds. Further interruptions leave that cleanup window intact. Check
+the publication log, S3 objects and mirror state before a manual retry.
+Termination cannot undo completed writes.
+
 All publication settings are read from
 `plugins/ARC/modules/resourcepack-sync.yml` and passed to the script as process
 environment variables. No external `.env` file is used.

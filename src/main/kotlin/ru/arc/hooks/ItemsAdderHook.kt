@@ -5,6 +5,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
+import ru.arc.core.ScheduledTask
 import ru.arc.core.TaskScheduler
 import ru.arc.core.Tasks
 import ru.arc.redis.RedisModuleConfig
@@ -14,14 +15,15 @@ import ru.arc.util.Logging.debug
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 class ItemsAdderHook internal constructor(
     private val scheduler: TaskScheduler,
@@ -45,47 +47,66 @@ class ItemsAdderHook internal constructor(
         },
     )
 
-    private val publishing = AtomicBoolean(false)
+    // The event and async polls share one slot. Never hold the monitor while running the publisher.
+    private var waiting: GeneratedPackPublicationGate.Attempt? = null
+    private var publishing: GeneratedPackPublicationGate.Snapshot? = null
 
     @EventHandler
     fun onPackCompressed(@Suppress("UNUSED_PARAMETER") event: ItemsAdderPackCompressedEvent) {
         requestPublish()
     }
 
+    @Synchronized
     internal fun requestPublish() {
-        if (!publishing.compareAndSet(false, true)) {
-            info("ItemsAdder resource pack publication is already running; duplicate event skipped")
+        val atEvent = generatedPack.snapshot()
+        val pending = waiting
+        if (pending != null) {
+            // An event just before the last poll still gets a full window for the replacement.
+            pending.lastEventSnapshot = atEvent
+            pending.polls = 0
             return
         }
 
-        val attempt = generatedPack.beginAttempt()
-        info("Waiting for ItemsAdder to replace generated.zip before publication")
-        val scheduled = AtomicReference<ru.arc.core.ScheduledTask?>()
+        // ItemsAdder can finish replacing the ZIP before the running script exits.
+        // Compare with the ZIP it was started for, even if several events arrived.
+        val source = publishing
+        val attempt = GeneratedPackPublicationGate.Attempt(source ?: atEvent, atEvent)
+        if (source != null) {
+            waiting = attempt
+        } else {
+            schedule(attempt)
+        }
+    }
+
+    private fun schedule(attempt: GeneratedPackPublicationGate.Attempt) {
+        waiting = attempt
+        info("Waiting for a stable ItemsAdder generated.zip before publication")
         try {
-            scheduled.set(
-                scheduler.runTimerAsync(
-                    generatedPack.pollIntervalTicks,
-                    generatedPack.pollIntervalTicks,
-                ) {
-                    when (generatedPack.poll(attempt)) {
-                        GeneratedPackPoll.WAITING -> Unit
-                        GeneratedPackPoll.READY -> {
-                            scheduled.get()?.cancel()
-                            publishAndFinish()
-                        }
-                        GeneratedPackPoll.TIMED_OUT -> {
-                            scheduled.get()?.cancel()
-                            warn(
-                                "ItemsAdder did not replace generated.zip after its finalization event; publication skipped",
-                            )
-                            publishing.set(false)
-                        }
+            lateinit var scheduled: ScheduledTask
+            val period = generatedPack.pollIntervalTicks
+            scheduled = scheduler.runTimerAsync(period, period) {
+                synchronized(this) {
+                    if (waiting !== attempt) return@runTimerAsync
+                    val result = generatedPack.poll(attempt)
+                    if (result == GeneratedPackPoll.WAITING) return@runTimerAsync
+
+                    scheduled.cancel()
+                    waiting = null
+                    if (result == GeneratedPackPoll.TIMED_OUT) {
+                        warn("ItemsAdder did not replace generated.zip after its finalization event; publication skipped")
+                        return@runTimerAsync
                     }
-                },
-            )
-        } catch (failure: Throwable) {
-            scheduled.get()?.cancel()
-            publishing.set(false)
+                    val ready = checkNotNull(attempt.lastChangedSnapshot)
+                    publishing = ready
+                    // This ZIP was already on disk at the last event. Its replacement is still due.
+                    if (ready == attempt.lastEventSnapshot) {
+                        waiting = GeneratedPackPublicationGate.Attempt(ready)
+                    }
+                }
+                publishAndFinish()
+            }
+        } catch (failure: RuntimeException) {
+            waiting = null
             error("Unable to schedule ItemsAdder generated.zip readiness check", failure)
         }
     }
@@ -93,10 +114,14 @@ class ItemsAdderHook internal constructor(
     private fun publishAndFinish() {
         try {
             publishResourcePack()
-        } catch (failure: Throwable) {
+        } catch (failure: Exception) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
             error("Unexpected error publishing the ItemsAdder resource pack", failure)
         } finally {
-            publishing.set(false)
+            synchronized(this) {
+                publishing = null
+                waiting?.let(::schedule)
+            }
         }
     }
 }
@@ -118,8 +143,6 @@ internal class GeneratedPackPublicationGate(
         require(requiredStablePolls > 0) { "requiredStablePolls must be positive" }
         require(maximumPolls >= requiredStablePolls) { "maximumPolls must cover the stability window" }
     }
-
-    fun beginAttempt(): Attempt = Attempt(baseline = snapshot())
 
     fun poll(attempt: Attempt): GeneratedPackPoll {
         attempt.polls++
@@ -143,6 +166,7 @@ internal class GeneratedPackPublicationGate(
 
     internal class Attempt internal constructor(
         internal val baseline: Snapshot?,
+        internal var lastEventSnapshot: Snapshot? = baseline,
         internal var lastChangedSnapshot: Snapshot? = null,
         internal var stablePolls: Int = 0,
         internal var polls: Int = 0,
@@ -154,7 +178,7 @@ internal class GeneratedPackPublicationGate(
         val fileKey: String?,
     )
 
-    private fun snapshot(): Snapshot? =
+    fun snapshot(): Snapshot? =
         try {
             val attributes = Files.readAttributes(path, BasicFileAttributes::class.java)
             if (!attributes.isRegularFile) {
@@ -175,7 +199,11 @@ internal class ResourcePackSyncScript(
     private val script: Path,
     private val processEnvironment: () -> Map<String, String>,
 ) {
-    fun publish(resourcePackZip: Path): Boolean {
+    fun publish(
+        resourcePackZip: Path,
+        timeout: Duration = Duration.ofMinutes(30),
+        shutdownGrace: Duration = Duration.ofSeconds(15),
+    ): Boolean {
         if (!Files.isRegularFile(resourcePackZip)) {
             warn("ItemsAdder resource pack does not exist: {}", resourcePackZip)
             return false
@@ -211,25 +239,99 @@ internal class ResourcePackSyncScript(
             processBuilder.environment()["RP_SOURCE"] = resourcePackZip.toAbsolutePath().normalize().toString()
 
             val process = processBuilder.start()
-            process.inputStream.bufferedReader().useLines { output ->
-                output.forEach { line -> info("resourcepack_sync: {}", line) }
-            }
-
-            val exitCode = process.waitFor()
-            if (exitCode == 0) {
-                info("ItemsAdder resource pack publication finished")
-                true
-            } else {
-                error("ItemsAdder resource pack publication failed with exit code {}", exitCode)
-                false
+            try {
+                process.outputStream.close()
+                if (!waitForPublisher(process, timeout)) {
+                    warn("ItemsAdder resource pack publication timed out after {}", timeout)
+                    return false
+                }
+                val exitCode = process.exitValue()
+                if (exitCode == 0) {
+                    info("ItemsAdder resource pack publication finished")
+                    true
+                } else {
+                    error("ItemsAdder resource pack publication failed with exit code {}", exitCode)
+                    false
+                }
+            } finally {
+                if (process.isAlive) stopPublisher(process, shutdownGrace)
             }
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
             warn("ItemsAdder resource pack publication was interrupted")
             false
         } catch (failure: IOException) {
-            error("Unable to start resource pack sync script {}", script, failure)
+            error("Unable to run resource pack sync script {}", script, failure)
             false
+        }
+    }
+
+    // A readLine() before waitFor() can block forever on an incomplete line or an inherited pipe.
+    // Read only available bytes and check the same deadline even under continuous output.
+    private fun waitForPublisher(process: Process, timeout: Duration): Boolean {
+        val deadline = System.nanoTime() + timeout.toNanos()
+        val input = process.inputStream
+        val buffer = ByteArray(8192)
+        val line = ByteArrayOutputStream()
+        fun logLine() {
+            info("resourcepack_sync: {}", line.toString(Charsets.UTF_8))
+            line.reset()
+        }
+
+        while (true) {
+            if (Thread.interrupted()) throw InterruptedException()
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) return false
+            val exited = !process.isAlive
+            val available = input.available()
+            if (available == 0) {
+                if (exited) {
+                    if (line.size() > 0) logLine()
+                    return true
+                }
+                process.waitFor(minOf(remaining, TimeUnit.MILLISECONDS.toNanos(100)), TimeUnit.NANOSECONDS)
+                continue
+            }
+            val count = input.read(buffer, 0, minOf(available, buffer.size))
+            for (index in 0 until count) {
+                val byte = buffer[index].toInt()
+                if (byte == '\n'.code) {
+                    logLine()
+                } else {
+                    line.write(byte)
+                    if (line.size() == buffer.size) logLine()
+                }
+            }
+        }
+    }
+
+    private fun stopPublisher(process: Process, shutdownGrace: Duration) {
+        // Keep the original handles even if the shell exits and its children get reparented.
+        val root = process.toHandle()
+        val tree = root.descendants().use { it.toList().asReversed() } + root
+        var interrupted = false
+        fun awaitExit(timeout: Duration) {
+            val deadline = System.nanoTime() + timeout.toNanos()
+            while (tree.any { it.isAlive } && System.nanoTime() < deadline) {
+                try {
+                    Thread.sleep(25)
+                } catch (_: InterruptedException) {
+                    // A second cancellation must not cut short the shell's rollback window.
+                    interrupted = true
+                }
+            }
+        }
+
+        try {
+            tree.forEach { it.destroy() }
+            awaitExit(shutdownGrace)
+            // Include helpers started during graceful shutdown, then escalate only for survivors.
+            if (root.isAlive) root.descendants().use { children -> children.forEach { it.destroyForcibly() } }
+            tree.filter { it.isAlive }.forEach { it.destroyForcibly() }
+            awaitExit(Duration.ofSeconds(1))
+            if (tree.any { it.isAlive }) warn("Resource pack publisher still has live processes after forced shutdown")
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt()
         }
     }
 

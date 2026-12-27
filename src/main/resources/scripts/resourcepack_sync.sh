@@ -70,15 +70,17 @@ mirror_cache_files=(
 )
 
 cleanup() {
+  trap '' HUP INT TERM
+  # Only private staging paths remain. Release the lock before a slow recursive delete.
+  if [[ -n "${mirror_lock_dir}" ]]; then
+    rmdir -- "${mirror_lock_dir}" || log "Unable to release ItemsAdder mirror lock: ${mirror_lock_dir}"
+  fi
   local mirror_staging_dir
   for mirror_staging_dir in "${mirror_staging_dirs[@]:-}"; do
     if [[ -n "${mirror_staging_dir}" && -d "${mirror_staging_dir}" ]]; then
       rm -rf -- "${mirror_staging_dir}"
     fi
   done
-  if [[ -n "${mirror_lock_dir}" && -d "${mirror_lock_dir}" ]]; then
-    rmdir -- "${mirror_lock_dir}" 2>/dev/null || true
-  fi
   if [[ -n "${staging_dir:-}" && -d "${staging_dir}" ]]; then
     rm -rf -- "${staging_dir}"
   fi
@@ -213,8 +215,14 @@ prepare_itemsadder_mirror() {
   mkdir -p -- "${mirror_backup_root}"
   chmod 700 "${mirror_backup_root}"
   lock_dir="${mirror_backup_root}/.lock"
-  mkdir -- "${lock_dir}" 2>/dev/null || die "Another ItemsAdder mirror is already running (${lock_dir})"
+  # Record ownership before honoring cancellation, including when the child receives TERM.
+  local interrupted=0
+  trap 'interrupted=1' HUP INT TERM
+  (trap '' HUP INT TERM; exec mkdir -- "${lock_dir}") 2>/dev/null ||
+    die "Another ItemsAdder mirror is already running (${lock_dir})"
   mirror_lock_dir="${lock_dir}"
+  trap - HUP INT TERM
+  (( interrupted == 0 )) || exit 143
 
   for ((index = 0; index < mirror_target_count; index++)); do
     target_itemsadder="${mirror_target_itemsadders[$index]}"
@@ -233,6 +241,24 @@ prepare_itemsadder_mirror() {
   done
 }
 
+# Called only from activate_itemsadder_target, with its current target and verified staging paths.
+abort_itemsadder_replacement() {
+  trap '' HUP INT TERM
+  local path restored=1
+  # A child can be killed after rename but before reporting success. Inspect both
+  # sides of each move instead of relying on the last mv exit status.
+  for path in "${paths[@]}"; do
+    if [[ ! -e "${mirror_staging_dir}/${path}" && -e "${target_itemsadder}/${path}" ]]; then
+      mv -- "${target_itemsadder}/${path}" "${backup_dir}/failed/${path}" || restored=0
+    fi
+    if [[ -e "${backup_dir}/${path}" && ! -e "${target_itemsadder}/${path}" ]]; then
+      mv -- "${backup_dir}/${path}" "${target_itemsadder}/${path}" || restored=0
+    fi
+  done
+  (( restored )) || die "$1; rollback incomplete, check ${backup_dir}"
+  die "$1; restored the previous paths from ${backup_dir}"
+}
+
 activate_itemsadder_target() {
   local index="$1"
   local target_itemsadder="${mirror_target_itemsadders[$index]}"
@@ -240,42 +266,24 @@ activate_itemsadder_target() {
   local target_session="${mirror_target_sessions[$index]}"
   local mirror_staging_dir="${mirror_staging_dirs[$index]}"
   local backup_id backup_dir target_log before_lines before_inode current_inode current_lines
-  local tmux_bin deadline reload_complete path installed cache
+  local tmux_bin deadline reload_complete path cache
   local -a paths=(contents)
-  local -a moved_paths=()
-  local -a installed_paths=()
   for cache in "${mirror_cache_files[@]}"; do paths+=("storage/${cache}"); done
   backup_id="$(date +%Y%m%d-%H%M%S)-$$"
   backup_dir="${mirror_backup_root}/${target_name}/${backup_id}"
   mkdir -p -- "${backup_dir}/storage" "${backup_dir}/failed/storage" "${target_itemsadder}/storage"
 
+  trap 'abort_itemsadder_replacement "Interrupted ${target_name} ItemsAdder replacement"' HUP INT TERM
   for path in "${paths[@]}"; do
     [[ -e "${target_itemsadder}/${path}" ]] || continue
-    if mv -- "${target_itemsadder}/${path}" "${backup_dir}/${path}"; then
-      moved_paths+=("${path}")
-    else
-      for installed in "${moved_paths[@]:-}"; do
-        [[ -n "${installed}" ]] || continue
-        mv -- "${backup_dir}/${installed}" "${target_itemsadder}/${installed}" || true
-      done
-      die "Unable to back up ${target_name} ItemsAdder ${path}; restored the previous paths from ${backup_dir}"
-    fi
+    mv -- "${target_itemsadder}/${path}" "${backup_dir}/${path}" ||
+      abort_itemsadder_replacement "Unable to back up ${target_name} ItemsAdder ${path}"
   done
   for path in "${paths[@]}"; do
-    if mv -- "${mirror_staging_dir}/${path}" "${target_itemsadder}/${path}"; then
-      installed_paths+=("${path}")
-    else
-      for installed in "${installed_paths[@]:-}"; do
-        [[ -n "${installed}" ]] || continue
-        mv -- "${target_itemsadder}/${installed}" "${backup_dir}/failed/${installed}" || true
-      done
-      for installed in "${moved_paths[@]:-}"; do
-        [[ -n "${installed}" ]] || continue
-        mv -- "${backup_dir}/${installed}" "${target_itemsadder}/${installed}" || true
-      done
-      die "Unable to activate ${target_name} ItemsAdder ${path}; restored the previous paths from ${backup_dir}"
-    fi
+    mv -- "${mirror_staging_dir}/${path}" "${target_itemsadder}/${path}" ||
+      abort_itemsadder_replacement "Unable to activate ${target_name} ItemsAdder ${path}"
   done
+  trap - HUP INT TERM
   rmdir -- "${mirror_staging_dir}/storage" "${mirror_staging_dir}"
   log "Activated ItemsAdder mirror on ${target_name}; previous contents and ID metadata saved in ${backup_dir}"
 
@@ -383,8 +391,6 @@ for path in backups[keep:]:
     shutil.rmtree(path)
 PY
   done
-  rmdir -- "${mirror_lock_dir}" 2>/dev/null || true
-  mirror_lock_dir=""
 }
 
 prepare_itemsadder_mirror

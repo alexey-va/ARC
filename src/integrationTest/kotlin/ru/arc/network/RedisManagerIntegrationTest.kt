@@ -28,28 +28,17 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Integration tests for RedisManager using Testcontainers.
  *
- * These tests require Docker to be running:
- * - Windows: Docker Desktop (auto-detected)
- * - macOS/Linux: Colima or Docker Desktop (auto-detected)
+ * Run this command from the repository root with JDK 25 and Docker running.
  *
- * Platform-specific setup:
+ * ```
+ * ./gradlew integrationTest --tests 'ru.arc.network.RedisManagerIntegrationTest'
+ * ```
  *
- * Windows (Docker Desktop):
- *   - Install and start Docker Desktop
- *   - Run: test-redis-windows.bat
- *   - Or: gradlew.bat test --tests 'RedisManagerIntegrationTest'
+ * On macOS, start the default Colima profile. The Gradle task uses its
+ * socket at `~/.colima/default/docker.sock`.
  *
- * macOS/Linux (Colima):
- *   - Use helper script: ./test-redis.sh
- *   - Or manually configure:
- *     docker context use colima
- *     export DOCKER_HOST="unix:///${HOME}/.colima/docker.sock"
- *     export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=${HOME}/.colima/docker.sock
- *     export TESTCONTAINERS_RYUK_DISABLED=true
- *     ./gradlew test --tests 'RedisManagerIntegrationTest'
- *
- * The test will auto-detect the Docker environment if env vars are not set.
- * See README-TESTCONTAINERS.md for detailed setup instructions.
+ * On Windows, start Docker Desktop and run
+ * `gradlew.bat integrationTest --tests "ru.arc.network.RedisManagerIntegrationTest"`.
  */
 @Tag("integration")
 @Testcontainers
