@@ -498,6 +498,8 @@ class HelpCenterConfig(private val config: Config) {
             "main-graves-label" to "<#c4a7e7><bold>Мои могилы: <#ffffff><count> <#c4a7e7>›</bold>",
             "graves-tooltip" to "<#e8dfd2>Открыть список активных могил и вернуть вещи.",
             "graves-unavailable" to "<#f4bd6a>Могилы сейчас недоступны. Попробуйте открыть список позже.",
+            "main-placed-backpack-label" to "<#85dfc4><bold>Рюкзак на земле ›</bold>",
+            "placed-backpack-tooltip" to "<#e8dfd2>Сервер <#ffffff><server><newline><#e8dfd2>Мир <#ffffff><world><newline><#e8dfd2>Координаты <#ffffff><x>, <y>, <z>",
             "main-now-label" to "<#86dcf1>Мой профиль",
             "main-teams-label" to "<#f3a2c9>Кланы",
             "main-travel-label" to "<#91c4ff>Телепортация",

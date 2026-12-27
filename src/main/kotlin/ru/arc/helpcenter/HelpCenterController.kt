@@ -10,6 +10,8 @@ import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
+import ru.arc.backpacks.BackpackPlacement
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.graves.GravesModule
@@ -62,6 +64,7 @@ internal class HelpCenterController(
     private val enchantmentAcquisition: (String) -> java.util.concurrent.CompletableFuture<HelpCenterEnchantmentAcquisition> = HelpCenterEnchantmentSources::describeAsync,
     private val activeGraveCount: (Player) -> Int = { player -> GravesModule.activeCount(player) },
     private val openGraves: (Player) -> Boolean = { player -> GravesModule.open(player) },
+    private val placedBackpack: (Player) -> BackpackPlacement? = BackpacksModule::placedLocation,
     private val searchService: HelpCenterSearchService = HelpCenterSearchService(options = settings.searchAi),
     private val cosmeticsGateway: ru.arc.cosmetics.CosmeticsCoreGateway? = null,
     private val particlesGateway: ru.arc.cosmetics.WardrobeParticlesGateway? = null,
@@ -287,9 +290,21 @@ internal class HelpCenterController(
                 title = text("root-title"),
                 body = body,
                 buttons = buildList {
+                    val available = availableCatalog(player).associateBy { it.id }
                     if (activeGraves > 0) {
                         add(button("graves", text("main-graves-label", "count" to activeGraves.toString()), text("graves-tooltip")) {
                             if (!openGraves(player)) player.sendMessage(text("graves-unavailable"))
+                        })
+                    }
+                    if ("backpack" in available) placedBackpack(player)?.let { point ->
+                        val tooltip = text("placed-backpack-tooltip", "server" to point.server,
+                            "world" to helpCenterLocationLabel(point.worldName), "x" to point.x.toString(),
+                            "y" to point.y.toString(), "z" to point.z.toString())
+                        add(contextButton("placed_backpack", text("main-placed-backpack-label"), tooltip) { context ->
+                            if (placedBackpack(player) != point) {
+                                context.reportOutcome("rejected", "backpack_moved", "command:backpack")
+                                openRoot(player)
+                            } else executeCatalog(player, "backpack", context)
                         })
                     }
                     staffGuides(player).forEach { role ->
@@ -298,7 +313,6 @@ internal class HelpCenterController(
                             openRole(player, role.group) { openRoot(player) }
                         })
                     }
-                    val available = availableCatalog(player).associateBy { it.id }
                     add(button("now", text("now-label"), text("now-tooltip")) { openNow(player) })
                     add(highlightsButton(player) { openRoot(player) })
                     add(button("travel", text("travel-label"), text("travel-tooltip")) { openTravel(player) })
@@ -325,7 +339,7 @@ internal class HelpCenterController(
                 }.map {
                     it.copy(
                         width = 166,
-                        label = if (it.id.value == "graves" || it.id.value.startsWith("role_")) it.label
+                        label = if (it.id.value == "graves" || it.id.value == "placed_backpack" || it.id.value.startsWith("role_")) it.label
                         else text("main-${it.id.value.removePrefix("root_")}-label"),
                     )
                 },

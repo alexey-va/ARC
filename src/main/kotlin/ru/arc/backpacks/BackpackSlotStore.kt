@@ -136,6 +136,12 @@ internal class BackpackSlotStore(
     fun get(player: Player): BackpackSlots? =
         sessions[player.uniqueId]?.takeIf { it.player === player }?.slots?.detached()
 
+    /** The main menu needs only the owner's mark. Avoid copying both inventories or loading chunks. */
+    fun placedLocation(player: Player): BackpackPlacement? {
+        val session = sessions[player.uniqueId]?.takeIf { it.player === player } ?: return null
+        return BackpackPlacement.read(session.slots?.ground)
+    }
+
     /** Native slot mutations call this on the same thread, before Paper can save the player. */
     fun replace(player: Player, slots: BackpackSlots) {
         val session = checkNotNull(sessions[player.uniqueId]?.takeIf { it.player === player && it.slots != null }) {

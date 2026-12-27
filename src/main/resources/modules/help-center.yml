@@ -113,6 +113,8 @@ text:
   main-graves-label: '<#c4a7e7><bold>Мои могилы: <#ffffff><count> <#c4a7e7>›</bold>'
   graves-tooltip: '<#e8dfd2>Открыть список активных могил и вернуть вещи.'
   graves-unavailable: '<#f4bd6a>Могилы сейчас недоступны. Попробуйте открыть список позже.'
+  main-placed-backpack-label: '<#85dfc4><bold>Рюкзак на земле ›</bold>'
+  placed-backpack-tooltip: '<#e8dfd2>Сервер <#ffffff><server><newline><#e8dfd2>Мир <#ffffff><world><newline><#e8dfd2>Координаты <#ffffff><x>, <y>, <z>'
   main-now-label: '<#86dcf1>Мой профиль'
   main-teams-label: '<#f3a2c9>Кланы'
   main-travel-label: '<#91c4ff>Телепортация'

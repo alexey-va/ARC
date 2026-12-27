@@ -51,18 +51,25 @@ class BackpackPlacementTest : FunSpec({
                     CompletableFuture.completedFuture(Unit)
                 }, savedReceipt = { _, _, _ -> {} }, onReady = {})
                 slots.track(owner)
+                slots.placedLocation(owner) shouldBe null
                 slots.replace(owner, BackpackSlots(worn = bare, ground = redesigned))
+                slots.placedLocation(owner) shouldBe point
+                slots.placedLocation(admin) shouldBe null
                 slots.quit(owner)
+                slots.placedLocation(owner) shouldBe null
                 slots.track(owner)
+                slots.placedLocation(owner) shouldBe point
                 BackpackPlacement.read(slots.get(owner)?.ground) shouldBe point
                 BackpackPlacement.read(slots.get(owner)?.worn) shouldBe null
                 repeat(36) { owner.inventory.setItem(it, ItemStack(Material.STONE)) }
                 slots.collect(owner, ground = true) shouldBe false
+                slots.placedLocation(owner) shouldBe point
                 BackpackPlacement.read(slots.get(owner)?.ground) shouldBe point
                 owner.inventory.setItem(7, null)
                 slots.collect(owner, ground = true) shouldBe true
                 slots.collect(owner, ground = true) shouldBe false
                 val collected = checkNotNull(owner.inventory.getItem(7))
+                slots.placedLocation(owner) shouldBe null
                 BackpackPlacement.read(collected) shouldBe null
                 val collectedKind = checkNotNull(items.kind(collected))
                 collectedKind.design shouldBe BackpackDesign.CAT
@@ -77,6 +84,7 @@ class BackpackPlacementTest : FunSpec({
                 clock.tick()
                 delivered shouldBe true
                 slots.get(owner)?.ground shouldBe null
+                slots.placedLocation(owner) shouldBe null
                 val received = checkNotNull(admin.inventory.getItem(0))
                 BackpackPlacement.read(received) shouldBe null
                 items.contents(received, collectedKind).toList() shouldBe contents.toList()

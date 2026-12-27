@@ -87,6 +87,7 @@ object BackpacksModule : PluginModule {
     internal val wardrobeRuntime: BackpacksRuntime? get() = runtime?.takeIf { Bukkit.isPrimaryThread() }
     fun openEquipped(player: Player): Boolean = runtime?.openEquipped(player) ?: false
     fun openManagement(player: Player): Boolean = runtime?.openManagement(player) ?: false
+    internal fun placedLocation(player: Player): BackpackPlacement? = runtime?.placedLocation(player)
 }
 
 internal data class BackpackDrain(
@@ -174,6 +175,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     internal fun wornKind(state: BackpackSlots): BackpackKind? = items.kind(state.worn)
     internal fun heldKind(player: Player): BackpackKind? = items.kind(player.inventory.itemInMainHand)
+    internal fun placedLocation(player: Player): BackpackPlacement? =
+        if (canUse(player)) slots.placedLocation(player) else null
+
     internal fun groundPlaced(player: Player): Boolean = player.uniqueId in placed
     internal fun groundInReach(player: Player): Boolean = placed[player.uniqueId]?.inReach(player) == true
     internal fun availableDesigns(): List<BackpackDesign> = BackpackDesign.entries.filter(items::available)

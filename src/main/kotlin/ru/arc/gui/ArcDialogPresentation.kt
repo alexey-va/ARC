@@ -99,7 +99,7 @@ internal class ArcDialogPresentation(font: String) {
         val action = when (button.id.value) {
             "search", "find_player", "search_again", "empty_search" -> 27
             "settings" -> 30
-            "graves" -> 33
+            "graves", "placed_backpack" -> 33
             "role_builder", "role_foreman", "role_moderator", "role_admin", "role_helper", "role_tester" -> 29
             "save" -> 26
             "confirm", "relocate_confirm", "tpa_accept", "duel_accept" -> 21
@@ -128,7 +128,8 @@ internal class ArcDialogPresentation(font: String) {
             it.match(" ?›$").replacement(Component.empty()).once()
         }
         val frame = DialogDecoration.ButtonFrame(glyph(base, 16), glyph(base + 1, 17), glyph(base + 3, 15))
-        return button.copy(label = decoration.iconButtonLabel(label, button.width, icon.codePoint, frame)
+        val point = if (button.id.value == "placed_backpack") BACKPACK_ICON else icon.codePoint
+        return button.copy(label = decoration.iconButtonLabel(label, button.width, point, frame)
             ?: decoration.buttonLabel(label, button.width, frame, icon))
     }
 
@@ -141,6 +142,7 @@ internal class ArcDialogPresentation(font: String) {
     private fun glyph(point: Int, advance: Int) = DialogDecoration.Glyph(point, advance)
 
     private companion object {
+        const val BACKPACK_ICON = 0x10A01E
         val fieldFont: Key = Key.key("arc:dialog_field_icons")
         val undecorated = TextDecoration.values().associateWith { TextDecoration.State.FALSE }
         // A 27px illustration with ascent 26 occupies three native 9px rows, drawn on the last baseline.
@@ -157,7 +159,7 @@ internal class ArcDialogPresentation(font: String) {
             "cosmetics" to 0x10A01B, "help" to 0x10A01C,
         )
         val highlightIcons = mapOf(
-            "guide_anchors" to 0x10A01D, "guide_backpack" to 0x10A01E, "guide_drawers" to 0x10A01F,
+            "guide_anchors" to 0x10A01D, "guide_backpack" to BACKPACK_ICON, "guide_drawers" to 0x10A01F,
             "guide_furniture" to 0x10A021, "command_enchants" to 0x10A01A, "command_mounts" to 0x10A016,
             "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
             "guide_crops" to 0xE509, "guide_fishing" to 0xE504, "guide_pylon" to 0x10A022,

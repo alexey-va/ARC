@@ -49,6 +49,7 @@ import ru.arc.config.ConfigManager
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackDisplays
 import ru.arc.backpacks.BackpackKind
+import ru.arc.backpacks.BackpackPlacement
 import ru.arc.backpacks.BackpackScreens
 import ru.arc.backpacks.BackpackSlots
 import ru.arc.backpacks.BackpackTier
@@ -113,6 +114,7 @@ class HelpCenterScreensTest {
         }
     }
     private var gravesCount = 0
+    private var groundPlacement: BackpackPlacement? = null
     private var gravesUnavailable = false
     private var gravesOpenCalls = 0
     private var landsOpenCalls = 0
@@ -223,6 +225,7 @@ class HelpCenterScreensTest {
             ignoreSettings = { ignores },
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
             openGraves = { gravesOpenCalls++; gravesOpenResult },
+            placedBackpack = { groundPlacement },
             searchService = HelpCenterSearchService(options = HelpCenterSearchOptions(enabled = ai),
                 complete = { model, tokens, system, request -> searchCompletion(model, tokens, system, request) }),
         )
@@ -370,6 +373,11 @@ class HelpCenterScreensTest {
         screen.buttons.any { it.id.value == "graves" } shouldBe false
         screen.buttons.map { it.id } shouldBe screens.getValue("root").buttons.drop(1).map { it.id }
         gravesCount = 2
+        groundPlacement = BackpackPlacement("survival", UUID(0, 3), "vanilla", -274, 68, 634, 69, -90f)
+        open(HelpCenterPage.ROOT)
+        screens["root-placed-backpack"] = screen
+        screen.buttons.take(2).map { it.id.value } shouldBe listOf("graves", "placed_backpack")
+        groundPlacement = null
         val staff = mockk<LuckPermsHook>()
         permissions = staff
         every { staff.hasPermissionAt(player, any(), any(), any()) } returns true
@@ -795,7 +803,7 @@ class HelpCenterScreensTest {
         ) }
         Files.writeString(output.parent.resolve("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(components))
         val checkedScreens = screens.filterKeys { !it.endsWith("-plain") }
-        val highlightedActions = setOf("graves", "search", "settings", "relocate_confirm") + HelpCenterStaffGuide.all.map { it.id }
+        val highlightedActions = setOf("graves", "placed_backpack", "search", "settings", "relocate_confirm") + HelpCenterStaffGuide.all.map { it.id }
         val highlightedBackpackSettings = setOf("appearance", "position", "controls")
         for ((name, view) in checkedScreens) {
             val framedActions = if (view.id == "backpacks.placed") {
@@ -1417,6 +1425,83 @@ class HelpCenterScreensTest {
             open(HelpCenterPage.ROOT)
             assertEquals("graves", screen.buttons.first().id.value)
             assertTrue(plain(screen.buttons.first().label).contains("Мои могилы: 1"))
+        }
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Native history and one-use action keys.
+    fun `placed backpack follows graves, refreshes stale coordinates and returns to the current root in both themes`() {
+        val plugin = paper.createSimplePlugin("BackpackRoot")
+        val profile = gateway.loadProfile(player, 3)
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        every { gateway.loadProfile(player, any()) } returns profile
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        val mark = BackpackPlacement("survival", UUID(0, 3), "mine<red>_east", -274, 68, 634, 69, -90f)
+        for (font in listOf("", "arc:dialog_ui")) {
+            controller.close()
+            val closesBeforeFlow = dialogCloses
+            lateinit var actionKey: (PaperDialogActionId) -> String
+            PaperDialogRuntime(plugin) { _, shown, session ->
+                screen = shown
+                actionKey = { session.key(it) }
+            }.use { dialogs ->
+                controller = newController(plugin, font, runtime = dialogs)
+                val backpacks = BackpackScreens(mockk<BackpacksRuntime>(relaxed = true)) { viewer, child, reopen, dismiss ->
+                    dialogs.openInFlow(viewer, child, reopen, dismiss)
+                }
+                var opens = 0
+                every { gateway.openBackpack(player) } answers {
+                    opens++
+                    val ground = ItemStack(Material.PAPER).also(requireNotNull(groundPlacement)::mark)
+                    backpacks.open(player, BackpackSlots(ground = ground))
+                    true
+                }
+                fun press(id: String? = null) {
+                    val button = if (id == null) requireNotNull(screen.exitButton) else screen.buttons.single { it.id.value == id }
+                    button.closeDialogBeforeAction shouldBe false
+                    val key = Key.key(actionKey(button.id))
+                    dialogs.onCustomClick(mockk {
+                        every { commonConnection } returns connection
+                        every { identifier } returns key
+                        every { dialogResponseView } returns null
+                    })
+                    paper.performTicks(2)
+                }
+                gravesCount = 1
+                groundPlacement = mark
+                dialogs.beginFlow(player)
+                open(HelpCenterPage.ROOT)
+                screen.buttons.take(3).map { it.id.value } shouldBe listOf("graves", "placed_backpack", "now")
+                val button = screen.buttons[1]
+                button.width shouldBe 166
+                val points = plain(button.label).codePoints().toArray()
+                (0xF9030 in points) shouldBe font.isNotEmpty()
+                (0x10A01E in points) shouldBe font.isNotEmpty()
+                plain(button.label) shouldContain "Рюкзак на земле"
+                plain(button.tooltip) shouldBe "Сервер survival\nМир mine<red>_east\nКоординаты -274, 69, 634"
+                groundPlacement = mark.copy(x = 75)
+                press("placed_backpack")
+                opens shouldBe 0
+                plain(screen.buttons[1].tooltip) shouldContain "75, 69, 634"
+                press("placed_backpack")
+                screen.id shouldBe "backpacks.equipment"
+                body() shouldContain "75, 69, 634"
+                opens shouldBe 1
+                gravesCount = 0
+                press()
+                screen.id shouldBe "help.root"
+                screen.buttons.first().id.value shouldBe "placed_backpack"
+                groundPlacement = null
+                press("placed_backpack")
+                screen.id shouldBe "help.root"
+                screen.buttons.first().id.value shouldBe "now"
+                screen.buttons.any { it.id.value == "placed_backpack" } shouldBe false
+                opens shouldBe 1
+                dialogCloses shouldBe closesBeforeFlow
+            }
         }
     }
 
