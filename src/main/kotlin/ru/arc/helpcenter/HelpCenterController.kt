@@ -421,9 +421,10 @@ internal class HelpCenterController(
         present(player, PaperDialogScreen(
             id = "help.highlights",
             title = text("highlights-title"),
-            buttons = buttons.map { it.copy(width = 192) },
+            // The native dialog reserves 20 px around the row and 2 px between buttons.
+            buttons = buttons.map { it.copy(width = 149) },
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
-            columns = 3,
+            columns = 2,
         ))
     }
 

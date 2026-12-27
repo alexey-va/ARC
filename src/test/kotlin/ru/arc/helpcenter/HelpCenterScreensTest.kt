@@ -311,8 +311,21 @@ class HelpCenterScreensTest {
         click("highlights")
         screens["highlights"] = screen
         screen.id shouldBe "help.highlights"
-        screen.columns shouldBe 3
-        screen.buttons.map { it.width } shouldBe List(10) { 192 }
+        fun checkFeatureGrid(view: PaperDialogScreen) {
+            view.columns shouldBe 2
+            view.buttons.map { it.width } shouldBe List(10) { 149 }
+            view.buttons.chunked(2).forEach { row ->
+                (20 + row.sumOf { it.width } + 2 <= 320) shouldBe true
+            }
+        }
+        checkFeatureGrid(screen)
+        screen.buttons.map { it.id.value }.chunked(2) shouldBe listOf(
+            listOf("guide_anchors", "guide_backpack"),
+            listOf("guide_drawers", "command_enchants"),
+            listOf("command_mounts", "command_farms"),
+            listOf("guide_furniture", "guide_crops"),
+            listOf("guide_fishing", "guide_pylon"),
+        )
         screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
             listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
                 "/arc help огород", "/arc help рыбалка", "/arc help пилон")
@@ -358,6 +371,8 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.FARMS
         click("highlights")
         screens["highlights-survival"] = screen
+        checkFeatureGrid(screen)
+        screen.buttons[5].id.value shouldBe "guide_farms"
         screen.body shouldBe listOf(art)
         every { gateway.context(player) } returns home
         every { gateway.canOpenGardenBook(player) } returns true
@@ -678,6 +693,7 @@ class HelpCenterScreensTest {
         screens["root-plain"] = screen
         click("highlights")
         screens["highlights-plain"] = screen
+        checkFeatureGrid(screen)
         screen.body shouldBe emptyList()
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
@@ -1843,7 +1859,8 @@ class HelpCenterScreensTest {
         assertEquals(HelpCenterPage.FEATURES, HelpCenterPage.from("features"))
         open(requireNotNull(HelpCenterPage.from("особенности")))
         assertTrue(screen.exitButton == null)
-        assertEquals(3, screen.columns)
+        assertEquals(2, screen.columns)
+        assertEquals(List(8) { 149 }, screen.buttons.map { it.width })
         assertEquals(listOf("guide_anchors", "guide_backpack", "guide_drawers", "guide_farms", "guide_furniture", "guide_crops", "guide_fishing", "guide_pylon"),
             screen.buttons.map { it.id.value })
         every { gateway.canOpenFurnitureRecipes() } returns false
