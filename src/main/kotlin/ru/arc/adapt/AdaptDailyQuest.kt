@@ -152,7 +152,8 @@ internal class AdaptDailyQuest(
         val route = dailyTraining(player.uniqueId.hashCode().toLong() + System.currentTimeMillis() / TRAINING_DAY,
             data.getStat(VISITS_STAT).toInt())
         ArcMenus.beginDialogFlow(player)
-        val screen = AdaptDialogLayout(ArcMenus.dialogDecoration).training(route, { skills(player) }) {
+        val screen = AdaptDialogLayout(ArcMenus.dialogDecoration).training(route, { skills(player) },
+            nested = ArcMenus.hasCurrentDialog(player)) {
             ArcMenus.closeDialog(player)
             if (profile(player) !== data || !eligible(player) ||
                 !acceptTraining(data, previous, route, System.currentTimeMillis())) return@training

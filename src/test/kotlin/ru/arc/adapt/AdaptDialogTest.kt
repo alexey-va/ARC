@@ -15,6 +15,7 @@ import io.papermc.paper.connection.PlayerGameConnection
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -44,7 +45,7 @@ class AdaptDialogTest : StringSpec({
 
             val permanent = card(ability.copy(permanent = true))
             permanent.bodyText() shouldContain "нельзя будет забыть"
-            if (theme == null) permanent.bodyText() shouldContain "Условие · Нужно · Есть\nУровень навыка · 5 · 7"
+            permanent.bodyText() shouldContain "Уровень навыка   7 / 5   ✔"
             plain(permanent.buttons.single().label) shouldBe "Изучить за 1 очко"
             offers.isEmpty() shouldBe true
             permanent.buttons.single().onClick.handle(mockk())
@@ -75,13 +76,13 @@ class AdaptDialogTest : StringSpec({
             card(ability.maxLevel + 2).buttons.isEmpty() shouldBe true
             val both = card(1)
             both.buttons.map { it.id.value } shouldBe listOf("confirm", "refund")
-            plain(both.buttons.first().label) shouldBe "Улучшить до ур. 2 за 1 очко"
+            plain(both.buttons.first().label) shouldBe "Получить ранг 2 за 1 очко"
             plain(both.buttons.last().label) shouldBe "Забыть · вернуть 1 очко"
             plain(both.buttons.last().tooltip) shouldContain "Вы забудете способность."
             val maxed = card(3).buttons.single()
             maxed.id.value shouldBe "refund"
-            plain(maxed.label) shouldBe "Снять уровень · вернуть 1 очко"
-            plain(maxed.tooltip) shouldContain "Уровень способности снизится до 2."
+            plain(maxed.label) shouldBe "Снять ранг · вернуть 1 очко"
+            plain(maxed.tooltip) shouldContain "Ранг способности снизится до 2."
             refunds shouldBe 0
             maxed.onClick.handle(mockk())
             refunds shouldBe 1
@@ -93,29 +94,34 @@ class AdaptDialogTest : StringSpec({
         val description = "Нажмите ПКМ по блоку железной киркой или лучше.\nПодсветку видите только вы."
         val layout = AdaptDialogLayout(DialogDecoration.library())
         val tools = listOf(pickaxe.copy(id = "axes", name = "Топоры"), pickaxe.copy(id = "swords", name = "Мечи"))
-        val labels = layout.skills(profile.copy(skills = tools), 0, {}, {}, {}).buttons.map { plain(it.label) }
-        labels[0] shouldContain "🪓"
-        labels[1] shouldContain "\uE18B"
+        val labels = layout.skills(profile.copy(skills = tools), 0, {}, {}, {}).buttons.map { it.label }
+        plain(art(labels[0])) shouldContain Character.toString(0xF5041)
+        plain(art(labels[1])) shouldContain Character.toString(0xF5046)
+        plain(labels[0]) shouldContain "Топоры"
+        plain(labels[1]) shouldContain "Мечи"
         val skills = List(13) { pickaxe.copy(id = "skill-$it", name = longName, description = description) }
         val view = profile.copy(skills = skills)
         val root = layout.skills(view, 0, {}, {}, {})
-        root.buttons.size shouldBe 14
-        root.buttons.takeLast(2).map { it.id.value } shouldBe listOf("guide", "next")
-        plain(root.buttons[12].label) shouldBe "Как развиваться ›"
-        // A fifth 9px line pushes the pagination button below the 26.3 viewport at 512 × 288.
-        val summary = root.bodyText().lines()
-        summary.size shouldBe 4
-        summary[1] shouldContain "Уровень персонажа"
-        summary[1] shouldContain "+ Можно выбрать способность"
-        summary[2] shouldContain "Очки общие для всех навыков"
-        summary[2] shouldContain "Свободно очков  6 из 9"
+        root.buttons.size shouldBe 12
+        root.buttons.takeLast(4).map { it.id.value } shouldBe listOf("search", "guide", "previous", "next")
+        root.buttons.all { it.width == 143 } shouldBe true
+        root.exitButton!!.width shouldBe 92
+        root.exitButton!!.closeDialogBeforeAction shouldBe true
+        plain(root.buttons[9].label) shouldBe "Где взять очки"
+        // 2×9 + 8 + 10 + 6×22 − 2 = 166 px. A third line would force scrolling at 320×240.
+        plain(art(root.body.single().text)).lines().size shouldBe 2
+        root.bodyText() shouldContain "Уровень персонажа 14"
+        root.bodyText() shouldContain "+ Можно изучить"
+        root.bodyText() shouldContain "Очки 6 из 9"
         val last = layout.skills(view, 999, {}, {}, {})
-        last.bodyText() shouldContain "+ Можно выбрать способность"
-        last.buttons.map { it.id.value } shouldBe listOf("skill_0", "guide", "previous")
+        last.bodyText() shouldContain "+ Можно изучить"
+        last.buttons.map { it.id.value } shouldBe listOf("skill_0", "skill_1", "skill_2", "skill_3", "skill_4",
+            "count", "search", "guide", "previous", "next")
+        last.buttons[5].isDecoration shouldBe true
         val item = last.buttons.first()
         plain(item.label) shouldContain "…"
-        plain(item.tooltip) shouldBe "\n$longName\n$description\n\n+ Можно изучить «Добыча жилы»\n" +
-            "Уровень навыка  7 · нужен 5\nЦена  1 очко · свободно 6\n"
+        plain(item.tooltip).replace('\n', ' ') shouldBe ("$longName $description  + Можно изучить «Добыча жилы» " +
+            "Уровень навыка  7 · нужен 5 Цена  1 очко · свободно 6").replace('\n', ' ')
         val basic = AdaptDialogLayout(null).skill(profile, pickaxe, 0, null, {}, {})
         basic.bodyText() shouldContain "45,5 / 80 опыта"
         basic.bodyText().any { it.code >= 0xE000 } shouldBe false
@@ -130,47 +136,49 @@ class AdaptDialogTest : StringSpec({
             fun root(skill: AdaptSkillView, points: Int = 1) =
                 layout.skills(AdaptView(1, points, listOf(skill), maxPower = 1), 0, {}, {}, {})
             val short = root(axes)
-            short.bodyText() shouldContain "Не хватает уровня навыка"
-            short.bodyText() shouldContain "Наведите курсор на навык"
-            short.bodyText() shouldContain "Свободно очков  1 из 1"
-            if (theme != null) short.bodyText().lines().size shouldBe 4
+            short.bodyText() shouldContain "Развивайте навыки"
+            short.bodyText() shouldContain "Очки 1 из 1"
+            if (theme != null) plain(art(short.body.single().text)).lines().size shouldBe 2
             val button = short.buttons.first()
             if (theme != null) {
-                val icon = button.label.children().single { it.font() == Key.key("arc:dialog_button_icons") }
-                plain(icon).codePoints().toArray().single() shouldBe 0x1FA93
+                val icon = art(button.label).children().single { it.font() == Key.key("arc:skills") &&
+                    plain(it) == Character.toString(0xF5041) }
+                plain(icon).codePoints().toArray().single() shouldBe 0xF5041
                 icon.color() shouldBe NamedTextColor.WHITE
                 icon.shadowColor() shouldBe ShadowColor.none()
                 val fallback = root(axes.copy(id = "golemancy")).buttons.first().label
-                fallback.children().none { it.font() == Key.key("arc:dialog_button_icons") } shouldBe true
-                plain(fallback).codePoints().anyMatch { it == 0xE511 } shouldBe true
+                plain(art(fallback)).codePoints().anyMatch { it == 0xF504D } shouldBe true
+                plain(fallback) shouldContain "Топоры"
             }
             button.label.colorOf("Топоры") shouldBe 0xFFFFFF
             plain(button.label) shouldNotContain "+"
-            plain(button.tooltip) shouldContain "Автосбор · ур. 1\nУровень навыка  1/5 · ещё 4\nЦена  1 очко · свободно 1"
+            plain(button.tooltip) shouldContain "Автосбор · ранг 1\nУровень навыка  1/5 · ещё 4\nЦена  1 очко · свободно 1"
             val list = layout.skill(profile.copy(points = 1), axes, 0, null, {}, {})
+            list.bodyText() shouldContain "Рубите деревья топором"
+            list.bodyText() shouldContain "Автосбор · ещё 4 ур."
             plain(list.buttons.single().tooltip) shouldContain "Уровень навыка  1/5 · ещё 4\nЦена  1 очко · свободно 1"
             val capped = root(axes.copy(nextXp = null))
             plain(capped.buttons.first().tooltip) shouldContain "Навык уже на максимальном уровне."
 
             val enough = axes.copy(level = 5)
             val ready = root(enough).buttons.first()
-            ready.label.colorOf("+ Топоры") shouldBe 0x9BD48D
+            ready.label.colorOf("+ Топоры") shouldBe AdaptArt.GREEN
             plain(ready.tooltip) shouldContain "+ Можно изучить «Автосбор»"
             plain(ready.tooltip) shouldNotContain "не хватает"
             plain(ready.tooltip) shouldContain "Цена  1 очко · свободно 1"
             val spent = root(enough, 0)
-            spent.bodyText() shouldContain "Нет свободных очков"
+            spent.bodyText() shouldContain "Очки потрачены"
             spent.buttons.first().label.colorOf("Топоры") shouldBe 0xFFFFFF
             plain(spent.buttons.first().tooltip) shouldContain "Цена  1 очко · свободно 0"
 
             val complete = enough.copy(abilities = listOf(pickup.copy(level = 1, requiredLevel = null)))
             val finished = root(complete, 0)
-            finished.bodyText() shouldContain "✔ Все способности на максимуме"
-            if (theme != null) finished.bodyText().lines().size shouldBe 4
-            finished.buttons.first().label.colorOf("✔ Топоры") shouldBe 0xC4ABFF
+            finished.bodyText() shouldContain "✔ Всё изучено"
+            if (theme != null) plain(art(finished.body.single().text)).lines().size shouldBe 2
+            finished.buttons.first().label.colorOf("✔ Топоры") shouldBe AdaptArt.VIOLET
             plain(finished.buttons.first().tooltip) shouldContain "Все способности на максимуме."
             val child = layout.skill(profile, complete, 0, null, {}, {})
-            child.buttons.single().label.colorOf("✔ 1 / 1") shouldBe 0xC4ABFF
+            child.buttons.single().label.colorOf(" · 1/1✔") shouldBe AdaptArt.VIOLET
         }
     }
 
@@ -181,21 +189,21 @@ class AdaptDialogTest : StringSpec({
         fun root(skills: List<AdaptSkillView>, page: Int = 0) =
             layout.skills(profile.copy(skills = skills), page, {}, {}, {})
         val hidden = root(listOf(empty))
-        hidden.bodyText() shouldContain "Пока нет способностей"
+        hidden.bodyText() shouldContain "Нет способностей"
         hidden.buttons.first().label.colorOf("Кинетика") shouldBe 0xFFFFFF
         plain(hidden.buttons.first().tooltip) shouldContain "Пока нет доступных способностей."
         val blocked = root(listOf(locked, empty))
-        blocked.bodyText() shouldContain "Изучение пока недоступно"
+        blocked.bodyText() shouldContain "Пока недоступно"
         blocked.buttons.first().label.colorOf("Горное дело") shouldBe 0xFFFFFF
         plain(blocked.buttons.first().tooltip) shouldContain "Добыча жилы · Требуется щит."
-        val skills = List(12) { kinetics.copy(id = "skill-$it") } +
+        val skills = List(8) { kinetics.copy(id = "skill-$it") } +
             pickaxe.copy(abilities = listOf(ability.copy(level = 1)))
         val first = root(skills)
-        first.bodyText() shouldContain "+ Улучшения на стр. 2"
-        first.buttons.take(12).forEach { plain(it.label) shouldNotContain "+" }
+        first.bodyText() shouldContain "+ На стр. 2"
+        first.buttons.take(8).forEach { plain(it.label) shouldNotContain "+" }
         val second = root(skills, 1)
-        second.bodyText() shouldContain "+ Можно выбрать способность"
-        second.buttons.first().label.colorOf("+ Горное дело") shouldBe 0x9BD48D
+        second.bodyText() shouldContain "+ Можно изучить"
+        second.buttons.first().label.colorOf("+ Горное дело") shouldBe AdaptArt.GREEN
         plain(second.buttons.first().tooltip) shouldContain "+ Можно улучшить «Добыча жилы»"
     }
 
@@ -203,19 +211,20 @@ class AdaptDialogTest : StringSpec({
         val layout = AdaptDialogLayout(null)
         val guide = layout.guide(profile.copy(skills = listOf(kinetics))) {}
         guide.bodyText() shouldContain "Уровень навыка открывает способности"
-        guide.bodyText() shouldContain "На изучение или улучшение уходит 1 очко. Уровень навыка сохраняется."
+        guide.bodyText() shouldContain "Цена — 1 очко"
+        guide.bodyText() shouldContain "Уровень сохраняется."
         guide.bodyText() shouldContain "Очки общие для всех навыков."
         guide.bodyText() shouldContain "До нового очка — 243 опыта персонажа."
         guide.bodyText() shouldContain "Пример · Лунный прыжок"
-        guide.bodyText() shouldContain "Для уровня 1  ·  Кинетика ур. 8  ·  1 очко"
+        guide.bodyText() shouldContain "Ранг 1  ·  Кинетика ур. 8  ·  1 очко"
         guide.bodyText() shouldContain "между уровнями"
         guide.buttons.single().closeDialogBeforeAction shouldBe false
         fun example(a: AdaptAbilityView) =
             layout.guide(profile.copy(skills = listOf(kinetics.copy(abilities = listOf(a))))) {}.bodyText()
         example(jump.copy(level = 1, requiredLevel = 13)) shouldContain
-            "Для уровня 2  ·  Кинетика ур. 13  ·  1 очко"
-        example(jump.copy(level = 3, requiredLevel = null)) shouldContain "Достигнут максимальный уровень."
-        example(jump.copy(level = 3, requiredLevel = null)) shouldNotContain "Для уровня"
+            "Ранг 2  ·  Кинетика ур. 13  ·  1 очко"
+        example(jump.copy(level = 3, requiredLevel = null)) shouldContain "Достигнут максимальный ранг."
+        example(jump.copy(level = 3, requiredLevel = null)) shouldNotContain "Ранг 4"
         val hidden = layout.guide(profile.copy(skills = listOf(kinetics.copy(abilities = emptyList())), xpToNextPower = null)) {}
         hidden.buttons.isEmpty() shouldBe true
         hidden.bodyText() shouldNotContain jump.name
@@ -229,23 +238,23 @@ class AdaptDialogTest : StringSpec({
 
         val poor = profile.copy(points = 0)
         val both = summary(v = poor, error = "Условия изменились.")
-        both shouldContain "Кинетика · Уровень способности 0 из 3"
-        both shouldContain "Уровень навыка · 8 · 1 · 7"
-        both shouldContain "Общие очки · 1 · 0 · 1"
-        both shouldContain "Отбрасывайте мобов ударами."
+        both shouldContain "Кинетика · Ранг 0 из 3"
+        both shouldContain "Уровень навыка   1 / 8   ·   ещё 7"
+        both shouldContain "Общие очки   0 / 1   ·   ещё 1"
+        both shouldContain "Бейте зомби булавой"
         both shouldContain "До нового очка — 243 опыта персонажа."
         both shouldContain "Условия изменились."
         val pointsOnly = summary(kinetics.copy(level = 8), poor)
-        pointsOnly shouldNotContain "Отбрасывайте мобов ударами."
-        pointsOnly shouldContain "Уровень навыка · 8 · 8 · —"
+        pointsOnly shouldNotContain "Бейте зомби булавой"
+        pointsOnly shouldContain "Уровень навыка   8 / 8   ✔"
         pointsOnly shouldContain "Развивайте любой навык"
         summary() shouldNotContain "До нового очка"
         summary(kinetics.copy(nextXp = null), poor.copy(xpToNextPower = null)) shouldNotContain "Развивайте"
         val ready = layout.skill(profile, kinetics.copy(level = 8), 0, null, {}, {})
-        ready.bodyText() shouldContain kinetics.description
-        ready.bodyText() shouldContain "Общие очки"
+        ready.bodyText() shouldContain "Бейте зомби булавой"
+        ready.bodyText() shouldContain "+ Можно изучить"
         ready.bodyText() shouldContain "Свободно 6 из 9"
-        plain(ready.buttons.single().label) shouldContain "0 / 3  +"
+        plain(ready.buttons.single().label) shouldContain "0/3 +"
         val blocked = layout.skill(poor, kinetics, 0, null, {}, {})
         plain(blocked.buttons.single().label) shouldNotContain "+"
     }
@@ -291,7 +300,7 @@ class AdaptDialogTest : StringSpec({
                             if (!ready) null else {
                                 val abilities = if (id == null) emptyList() else
                                     List(8) { ability.copy(id = "other-$it") } + ability.copy(level = level)
-                                val skills = List(11) { pickaxe.copy(id = "other-$it") } +
+                                val skills = List(7) { pickaxe.copy(id = "other-$it") } +
                                     kinetics.copy(abilities = if (id == "kinetics") listOf(jump) else emptyList()) +
                                     pickaxe.copy(abilities = abilities)
                                 profile.copy(skills = skills)
@@ -321,27 +330,27 @@ class AdaptDialogTest : StringSpec({
                         plain(shown.externalTitle) shouldBe "Кинетика"
                         press(null, "adapt.guide")
                         press(null, "adapt.skills")
-                        shown.buttons.last().id.value shouldBe "previous"
+                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
                         press("skill_0", "adapt.skill")
                         press("next", "adapt.skill")
-                        press("ability_0", "adapt.ability")
+                        press("ability_2", "adapt.ability")
                         press("confirm", "adapt.ability")
                         shown.bodyText() shouldContain "Условия изменились."
                         reject = false
                         repeat(3) { step ->
-                            if (step > 0) press("ability_0", "adapt.ability")
+                            if (step > 0) press("ability_2", "adapt.ability")
                             val spent = press("confirm", "adapt.skill")
                             send(spent)
                             level shouldBe step + 1
-                            shown.buttons.last().id.value shouldBe "previous"
+                            shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
                             shown.bodyText() shouldContain "Вы изучили"
                         }
                         press(null, "adapt.skills")
-                        shown.buttons.last().id.value shouldBe "previous"
+                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
                         closes shouldBe initialCloses
                         press("skill_0", "adapt.skill")
                         press("next", "adapt.skill")
-                        press("ability_0", "adapt.ability")
+                        press("ability_2", "adapt.ability")
                         press("refund", "adapt.ability")
                         shown.bodyText() shouldContain "От этого уровня зависит другая способность."
                         level shouldBe 3
@@ -350,7 +359,7 @@ class AdaptDialogTest : StringSpec({
                         send(refunded)
                         level shouldBe 2
                         shown.bodyText() shouldContain "Вы вернули 1 очко"
-                        shown.buttons.last().id.value shouldBe "previous"
+                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
                         closes shouldBe initialCloses
                     }
                 }
@@ -362,8 +371,16 @@ class AdaptDialogTest : StringSpec({
     }
 })
 
-private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
+internal fun skillText(component: Component, artwork: Boolean = false): Component {
+    if (component !is TranslatableComponent || component.key() != "arc.ui.skills.atlas") return component
+    component.fallback() shouldBe "%s"
+    component.arguments().size shouldBe 2
+    return component.arguments()[if (artwork) 1 else 0].value() as Component
+}
+private fun art(component: Component) = skillText(component, artwork = true)
+private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(skillText(component))
 private fun Component.colorOf(value: String): Int? =
-    if (this is TextComponent && content() == value) color()?.value()
+    if (this is TranslatableComponent && key() == "arc.ui.skills.atlas") skillText(this).colorOf(value)
+    else if (this is TextComponent && content() == value) color()?.value()
     else children().firstNotNullOfOrNull { it.colorOf(value) }
 private fun PaperDialogScreen.bodyText() = body.joinToString("\n") { plain(it.text) }

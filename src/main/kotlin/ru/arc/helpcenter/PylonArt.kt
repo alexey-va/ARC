@@ -18,7 +18,6 @@ internal object PylonArt {
     const val ROW = 250
     const val HALF = 143
     const val NAME_WIDTH = 94
-    const val EXIT = 92
     const val GREEN = 0xE164
     const val BOOK = 0xE165
     const val GOLD = 0xE166
@@ -39,8 +38,6 @@ internal object PylonArt {
     private const val HALF_LEARNED = 0xE1D0
     private const val HALF_ROW = 0xE1D1
     private const val HALF_FACTS = 0xE1D2
-    private const val PREVIOUS = 0xE1D3
-    private const val NEXT = 0xE1D4
     private const val HALF_GREEN = 0xE1D5
     private const val HALF_BLUE = 0xE1D6
     private const val HALF_WOOD = 0xE1D7
@@ -256,20 +253,10 @@ internal object PylonArt {
         center(70, fit(label, 82), 0xFFFFFF)
     }
 
-    fun turn(previous: Boolean, page: Int) = frame(HALF) {
-        at(-1, glyph(if (previous) PREVIOUS else NEXT, controls), HALF - 1)
-        center(if (previous) 76 else 63, "Страница $page", CREAM)
-    }
-
     fun control(label: String, background: Int, ref: String? = null) = frame(ROW) {
         at(-1, glyph(background, controls), 249)
         if (ref != null) icon(6, ref)
         center(123, fit(label, 183), 0xFFFFFF)
-    }
-
-    fun exit(back: Boolean) = frame(EXIT) {
-        at(-1, glyph(if (back) 0xE16A else 0xE169, controls), EXIT - 1)
-        center(49, if (back) "Назад" else "Закрыть", 0xFFFFFF)
     }
 
     fun card(item: PylonItem, research: PylonResearch?, status: String, hover: HoverEvent<*>?): PaperDialogBody {

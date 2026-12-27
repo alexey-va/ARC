@@ -119,7 +119,7 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
             !maxed && power != 1 -> "Стоимость изменилась. Изучение пока недоступно."
             missing.isNotEmpty() -> missing.joinToString(", ", prefix = "Требуется ") {
                 val name = AdaptationRequirements.find(it.adaptationId())?.displayName
-                "«${plain(name).ifEmpty { "Другая способность" }}» ур. ${it.level()}"
+                "«${plain(name).ifEmpty { "Другая способность" }}» · ранг ${it.level()}"
             }
             else -> null
         }
@@ -151,7 +151,7 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         return when (ability.learn(player, offer.level, true)) {
             Result.LEARNED -> null
             Result.INSUFFICIENT_POWER -> "Не хватает очков навыков. Повышайте уровни любых навыков."
-            else -> "Не удалось изучить способность. Проверьте условия и попробуйте снова."
+            else -> "Не удалось изучить. Проверьте условия."
         }
     }
 
@@ -162,15 +162,15 @@ internal class AdaptHook(owner: JavaPlugin, plugin: Plugin, lands: Plugin?) : Au
         // The provider clamps writes to maxLevel. Never let a lowered cap remove several ranks.
         if (expected !in 1..ability.maxLevel || learned == null || learned.isRegionGranted || learned.level != expected ||
             ability.isPermanent || AdaptConfig.get().learningEconomy.isEnabled
-        ) return "Сейчас этот уровень снять нельзя."
+        ) return "Сейчас этот ранг снять нельзя."
         val target = expected - 1
         // Check the same dependents as native unlearn before suppressing knowledge refunds.
         if (AdaptationRequirements.dependents(ability, data, target).isNotEmpty()) {
-            return "Этот уровень нужен для другой способности."
+            return "Этот ранг нужен другой способности."
         }
         // Adaptation.unlearn takes the rank being removed and subtracts one internally.
         return if (ability.unlearn(player, expected, true) == Result.UNLEARNED) null
-        else "Не удалось снять уровень. Проверьте условия и попробуйте снова."
+        else "Не удалось снять ранг. Повторите."
     }
 
     fun choices(): List<SidebarSkillChoice> = if (!active) emptyList() else skills()

@@ -188,13 +188,13 @@ class AdaptDailyQuestTest : StringSpec({
             var accepted = 0
             var opened = 0
             val screen = AdaptDialogLayout(theme).training(route, { opened++ }) { accepted++ }
-            val body = screen.body.joinToString { PlainTextComponentSerializer.plainText().serialize(it.text) }
+            val body = screen.body.joinToString { PlainTextComponentSerializer.plainText().serialize(skillText(it.text)) }
             body shouldContain route.objective
             body shouldContain route.hint
             body shouldContain "+1 очко навыков"
             Regex("""-?\d+ -?\d+ -?\d+""").containsMatchIn(body) shouldBe false
-            screen.buttons.map { PlainTextComponentSerializer.plainText().serialize(it.label) } shouldBe
-                listOf("Взять задание", "Навыки ›")
+            screen.buttons.map { PlainTextComponentSerializer.plainText().serialize(skillText(it.label)) } shouldBe
+                listOf("Взять задание", "Навыки")
             screen.buttons.last().onClick.handle(mockk())
             opened shouldBe 1
             accepted shouldBe 0

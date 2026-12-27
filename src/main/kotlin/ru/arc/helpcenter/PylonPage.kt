@@ -11,6 +11,7 @@ import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.ui.AtlasControls
 
 /**
  * The proxy owns the pack. A backend can see a null status while it is still downloading
@@ -67,22 +68,7 @@ internal class PylonPage(val illustrated: Boolean) {
     }
 
     fun turns(page: Int, pages: Int, click: (Int) -> Unit) =
-        if (pages <= 1) emptyList() else listOf(turn(page, pages, true, click), turn(page, pages, false, click))
-
-    private fun turn(page: Int, pages: Int, previous: Boolean, click: (Int) -> Unit): PaperDialogButton {
-        val to = (page + if (previous) -1 else 1).mod(pages)
-        val label = when {
-            previous && to == pages - 1 -> "На последнюю страницу"
-            !previous && to == 0 -> "На первую страницу"
-            previous -> "Предыдущая страница"
-            else -> "Следующая страница"
-        }
-        val id = if (previous) "previous" else "next"
-        val fallback = text(if (previous) "‹ Страница ${to + 1}" else "Страница ${to + 1} ›", 0x92BED8)
-        return PaperDialogButton(PaperDialogActionId.of(id),
-            if (illustrated) pylonPicture(fallback, PylonArt.turn(previous, to + 1)) else fallback,
-            text(label), PylonArt.HALF) { click(to) }
-    }
+        AtlasControls.turns(page, pages, illustrated, ::pylonPicture, click)
 
     fun message(id: String, message: Component, backTo: (() -> Unit)?, actions: List<PaperDialogButton>) =
         decorate(PaperDialogScreen(id = id, title = text("Атлас Pylon"), body = listOf(PaperDialogBody(message, 274)),
@@ -90,11 +76,7 @@ internal class PylonPage(val illustrated: Boolean) {
 
     fun decorate(screen: PaperDialogScreen, backTo: (() -> Unit)?): PaperDialogScreen {
         val back = backTo != null
-        val exit = if (illustrated) PaperDialogButton(
-            PaperDialogActionId.of(if (back) "back" else "close_menu"),
-            pylonPicture(text(if (back) "Назад" else "Закрыть"), PylonArt.exit(back)), Component.empty(),
-            PylonArt.EXIT, closeDialogBeforeAction = !back,
-        ) { backTo?.invoke() }
+        val exit = if (illustrated) AtlasControls.exit(back, ::pylonPicture) { backTo?.invoke() }
         else backTo?.let { returnTo ->
             PaperDialogButton(PaperDialogActionId.of("back"), text("‹ Назад"), width = 200) { returnTo() }
         }
