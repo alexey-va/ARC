@@ -34,6 +34,27 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         view: AdaptView, page: Int, select: (String) -> Unit, turn: (Int) -> Unit, guide: () -> Unit,
         search: () -> Unit = {}, nested: Boolean = false,
     ): PaperDialogScreen {
+        // Eight rows at 320 × 240, with the last cell reserved for search and help.
+        // Short lists have room for the expanded buttons. Larger future catalogues still paginate.
+        if (view.skills.size in (PAGE_SIZE + 1)..23) {
+            val heading = "Навыки  ·  Уровень ${view.level}  ·  ${adaptPoints(view.points)}"
+            val title = if (AdaptArt.width(heading) <= 180) heading
+                else "Навыки · Ур. ${view.level} · ${adaptPoints(view.points)}"
+            val buttons = buildList {
+                AdaptArt.indexSkills(view.skills).forEachIndexed { index, skill ->
+                    add(skillRow(index, skill, view.points, compact = true) { select(skill.id) })
+                }
+                val width = AdaptArt.indexWidth(size)
+                val label = if (width >= 103) "Поиск и помощь" else "Поиск"
+                val tip = text("Очки ${view.points} из ${view.maxPower}", GOLD)
+                    .let { tip -> view.xpToNextPower?.let { tip.appendNewline().append(nextPoint(it)) } ?: tip }
+                    .appendNewline().append(text("Найти способность или узнать, где взять очки."))
+                add(PaperDialogButton(PaperDialogActionId.of("search"), picture(text(label, WHITE)) {
+                    AdaptArt.indexButton(width, label, null, "", 0xB1EBFF)
+                }, tip, width) { search() })
+            }
+            return screen("adapt.skills", title, emptyList(), buttons, 3, nested)
+        }
         val slice = Slice(view.skills, page)
         val ready = view.skills.indexOfFirst { skill -> skill.abilities.any { it.canLearn(skill.level, view.points) } }
         val candidates = view.skills.mapNotNull { it.nextAbility(view.points) }
@@ -66,10 +87,11 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
     }
 
     fun skill(
-        view: AdaptView, skill: AdaptSkillView, page: Int, learned: String?,
+        view: AdaptView, skill: AdaptSkillView, page: Int, notice: AdaptSkillNotice?,
         select: (String) -> Unit, turn: (Int) -> Unit,
     ): PaperDialogScreen {
-        val slice = Slice(skill.abilities, page, abilityPageSize(skill.abilities.size))
+        val pageSize = abilityPageSize(skill.abilities.size)
+        val slice = Slice(skill.abilities, page, pageSize)
         val next = skill.nextAbility(view.points)
         val current = skill.xp.takeIf { it.isFinite() && it >= 0 }
         val target = skill.nextXp?.takeIf { it.isFinite() && it > 0 }
@@ -82,7 +104,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         }
         val tip = tooltip(skill.name, skill.description, skillStatus(skill, next, view.points))
         val action = when {
-            learned != null -> learned to GREEN
+            notice != null -> notice.message to GREEN
             skill.abilities.isEmpty() -> "Пока нет доступных способностей" to MUTED
             skill.fullyLearned -> "✔ Все способности на максимуме" to VIOLET
             next == null -> "Наведите на способность, чтобы узнать условия" to MUTED
@@ -98,22 +120,43 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         val hint = AdaptArt.hint(skill)
         val plain = text("$level   ·   $balance\n$amount\n$hint\n").append(text(action.first, action.second))
         val ratio = if (current != null && target != null) current / target else null
-        val body = if (illustrated) AdaptArt.card(plain, skill.id, listOf(headline to GOLD, amount to VIOLET,
-            hint to WHITE, action), ratio, tip) else PaperDialogBody(plain, WIDTH)
+        // Keep the same header on both pages. Six rows need the two-line overview.
+        val compact = if (slice.pages == 1) skill.abilities.size > 10 else pageSize > 8
+        val body = when {
+            compact -> {
+                val status = when {
+                    notice != null -> notice.compact
+                    skill.fullyLearned -> "✔ Всё изучено"
+                    next == null -> "См. условия"
+                    next.canLearn(skill.level, view.points) -> if (next.level == 0) "+ Можно изучить" else "+ Можно улучшить"
+                    skill.level < next.requiredLevel!! -> if (target == null) "Макс. уровень" else "Нужен ур. ${next.requiredLevel}"
+                    else -> "Нужно ${adaptPoints(next.power)}"
+                }
+                val points = "Очки ${view.points} из ${view.maxPower}"
+                val progress = if (AdaptArt.width(amount) <= 110) amount else amount.removeSuffix(" опыта")
+                val summary = text("$level · $points\n$progress · ").append(text(status, action.second)).hoverEvent(plain)
+                if (illustrated) AdaptArt.overview(summary, level to progress, points to status, action.second, plain)
+                else PaperDialogBody(summary, WIDTH)
+            }
+            illustrated -> AdaptArt.card(plain, skill.id, listOf(headline to GOLD, amount to VIOLET,
+                hint to WHITE, action), ratio, tip)
+            else -> PaperDialogBody(plain, WIDTH)
+        }
         val buttons = buildList {
             slice.entries.forEachIndexed { i, ability ->
                 add(abilityRow(i, skill, ability, view.points) { select(ability.id) })
             }
-            if (size % 2 == 1 && slice.pages > 1) add(total("Изучено", skill.abilities.count { it.level > 0 }))
+            if (size % 2 == 1 && (slice.pages > 1 || size > 8)) add(total("Изучено", skill.abilities.count { it.level > 0 }))
             addAll(slice.turns(turn))
         }
         return screen("adapt.skill", slice.title(skill.name), listOf(body), buttons, 2)
     }
 
-    fun find(initial: String, search: (AdaptSearch) -> Unit): PaperDialogScreen {
+    fun find(initial: String, guide: (String) -> Unit, search: (AdaptSearch) -> Unit): PaperDialogScreen {
+        fun draft(context: PaperDialogClickContext) =
+            context.text(SEARCH).orEmpty().trim().take(QUERY_LIMIT).dropLastWhile(Char::isHighSurrogate)
         fun submit(filter: AdaptFilter): (PaperDialogClickContext) -> Unit = { context ->
-            val draft = context.text(SEARCH).orEmpty().trim().take(QUERY_LIMIT).dropLastWhile(Char::isHighSurrogate)
-            search(AdaptSearch(filter, draft))
+            search(AdaptSearch(filter, draft(context)))
         }
         val body = overview(text("Ищите навык или способность.\nМожно ввести часть названия."),
             "Навык" to "Топоры", "Способность" to "Автосбор", VIOLET)
@@ -123,8 +166,10 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
                 tip = text("Все улучшения, на которые хватает уровня и очков."), click = submit(AdaptFilter.READY)),
             control("learned", "Уже изучено", icon = "crafting",
                 tip = text("Все ваши изученные способности."), click = submit(AdaptFilter.LEARNED)),
+            control("guide", "Где взять очки", icon = "enchanting",
+                tip = text("Как получить опыт и открыть способности.")) { guide(draft(it)) },
         )
-        return screen("adapt.find", "Поиск и фильтр", listOf(body), buttons).copy(inputs = listOf(
+        return screen("adapt.find", "Поиск и помощь", listOf(body), buttons).copy(inputs = listOf(
             PaperDialogTextInput(SEARCH, text("Название навыка или способности"), initial = initial, width = WIDE,
                 maxLength = QUERY_LIMIT)))
     }
@@ -176,7 +221,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
                     "В разделе «Уже изучено» можно проверить, какие очки получится вернуть."
                 else -> "Очки общие для всех навыков."
             }
-            else -> "Не хватает уровня" to "Откройте навык. Над способностями есть пример, как получить опыт."
+            else -> "Не хватает уровня" to "Наведите на навык в списке, чтобы узнать, как получить опыт."
         }
     }
 
@@ -336,7 +381,9 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         else -> null
     }
 
-    private fun skillRow(index: Int, skill: AdaptSkillView, points: Int, click: () -> Unit): PaperDialogButton {
+    private fun skillRow(
+        index: Int, skill: AdaptSkillView, points: Int, compact: Boolean = false, click: () -> Unit,
+    ): PaperDialogButton {
         val next = skill.nextAbility(points)
         val ready = next?.canLearn(skill.level, points) == true
         val prefix = AdaptArt.entryMark(ready, skill.fullyLearned)
@@ -345,13 +392,16 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             skill.fullyLearned -> VIOLET
             else -> WHITE
         }
-        val caption = (prefix + " " + fit(skill.name, 84)).trimStart()
-        val plain = text(caption, color).append(text(" · ур. ${skill.level}", VIOLET))
+        val width = if (compact) AdaptArt.indexWidth(index) else HALF
+        val caption = (prefix + " " + fit(skill.name, if (compact) width - 14 else 84)).trimStart()
+        val plain = if (compact) text(caption, color) else text(caption, color).append(text(" · ур. ${skill.level}", VIOLET))
         val face = picture(plain) {
-            AdaptArt.entry(skill.name, skill.level.toString(), skill.id, ready, skill.fullyLearned, false)
+            if (compact) AdaptArt.indexButton(width, skill.name, skill.id, prefix, color)
+            else AdaptArt.entry(skill.name, skill.level.toString(), skill.id, ready, skill.fullyLearned, false)
         }
+        val title = if (compact && next == null) "${skill.name} · ур. ${skill.level}" else skill.name
         return PaperDialogButton(PaperDialogActionId.of("skill_$index"), face,
-            tooltip(skill.name, skill.description, skillStatus(skill, next, points)), HALF) { click() }
+            tooltip(title, skill.description, skillStatus(skill, next, points)), width) { click() }
     }
 
     private fun abilityRow(

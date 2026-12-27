@@ -40,11 +40,15 @@ class AdaptAtlasTest : StringSpec({
 
     "the submitted field drives find, whereas quick lists recheck actual offers and ignore a draft" {
         var request: AdaptSearch? = null
-        val form = layout.find("старый запрос") { request = it }
+        var saved: String? = null
+        val form = layout.find("старый запрос", { saved = it }) { request = it }
         form.inputs.single().initial shouldBe "старый запрос"
         fun press(id: String, query: String?) {
             form.buttons.single { it.id.value == id }.onClick.handle(input(query))
         }
+        press("guide", "  Топоры  ")
+        saved shouldBe "Топоры"
+        request shouldBe null
         press("find", "  Авто  ")
         request shouldBe AdaptSearch(AdaptFilter.NAME, "Авто")
         press("find", "я".repeat(39) + "📔")
@@ -74,6 +78,14 @@ class AdaptAtlasTest : StringSpec({
         val poor = profile.copy(points = 0)
         message(poor) shouldContain "2040 опыта"
         message(poor.copy(xpToNextPower = null)) shouldNotContain "опыта"
+        val beginner = axe.copy(level = 1, abilities = List(12) { pickup.copy(id = "a$it") })
+        val low = profile.copy(skills = listOf(beginner))
+        message(low) shouldContain "Наведите на навык в списке"
+        for (ui in listOf(layout, AdaptDialogLayout(null))) {
+            val detail = ui.skill(low, beginner, 0, null, {}, {})
+            val summary = skillText(detail.body.single().text)
+            label(summary.hoverEvent()!!.value() as Component) shouldContain AdaptArt.hint(beginner)
+        }
         val learned = axe.copy(abilities = listOf(pickup.copy(level = 1, requiredLevel = null)))
         message(profile.copy(skills = listOf(learned))) shouldContain "Всё изучено"
         message(poor.copy(skills = listOf(learned, other), xpToNextPower = null)) shouldContain "вернуть"
@@ -82,7 +94,7 @@ class AdaptAtlasTest : StringSpec({
 
     "each pair routes to the source skill page or exact ability, including the last result after a page turn" {
         val skills = List(5) { axe.copy(id = "s$it", abilities =
-            List(8) { id -> pickup.copy(id = "other$id", name = "Название $id") } + pickup) }
+            List(12) { id -> pickup.copy(id = "other$id", name = "Название $id") } + pickup) }
         val view = profile.copy(skills = skills)
         val query = AdaptSearch(AdaptFilter.NAME, "автосбор")
         val hits = mutableListOf<Pair<AdaptHit, Boolean>>()
@@ -112,17 +124,24 @@ class AdaptAtlasTest : StringSpec({
     }
 
     "each source page shows each ability once and remains within the native grid budget" {
-        for (n in listOf(0, 1, 7, 8, 9, 10, 11, 12, 13, 14, 17, 18, 24)) {
+        for (n in 0..31) {
             val skill = axe.copy(abilities = List(n) { pickup.copy(id = "id$it", name = "Имя $it") })
             val selected = mutableListOf<String>()
-            val pages = ((n + 7) / 8).coerceAtLeast(1)
+            val pages = if (n <= 12) 1 else (n + 9) / 10
             for (p in 0 until pages) {
                 val screen = layout.skill(profile, skill, p, null, selected::add, {})
-                (screen.buttons.size <= 10) shouldBe true
-                screen.buttons.filter { it.id.value.startsWith("ability_") }.forEach { it.onClick.handle(input(null)) }
+                val lines = label(screen.body.single().text, true).lines().size
+                val rows = (screen.buttons.size + 1) / 2
+                (lines * 9 + 8 + 10 + rows * 22 - 2 <= 174) shouldBe true
+                screen.buttons.filter { it.id.value.startsWith("ability_") }.forEach {
+                    AdaptHit(skill, selected.size).sourcePage shouldBe p
+                    it.onClick.handle(input(null))
+                }
                 if (pages > 1) {
                     screen.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
                     screen.buttons.size % 2 shouldBe 0
+                } else {
+                    screen.buttons.none { it.id.value in listOf("next", "previous") } shouldBe true
                 }
                 screen.buttons.filter { it.id.value == "count" }.forEach {
                     it.isDecoration shouldBe true
@@ -133,14 +152,57 @@ class AdaptAtlasTest : StringSpec({
         }
     }
 
-    "the 23rd skill and a long success notice keep their counts visible in the illustrated grid" {
-        val skills = List(23) { axe.copy(id = "skill-$it") }
-        val root = layout.skills(profile.copy(skills = skills), 2, {}, {}, {})
-        val total = root.buttons.single { it.id.value == "count" }
-        label(total.label, true) shouldContain "Навыков · 23"
+    "all 23 skills and search fit in eight rows with the same targets with or without the pack" {
+        val names = listOf("Горное дело", "Топоры", "Раскопки", "Травничество", "Ремесло", "Строительство",
+            "Мечи", "Стрельба", "Щиты", "Охота", "Приручение", "Ловкость", "Зельеварение", "Чары",
+            "Морское дело", "Исследование", "Незер", "Разлом", "Магия времени", "Скрытность",
+            "Рукопашный бой", "Кинетика", "Магия крови")
+        val ids = requireNotNull(AdaptArt::class.java.getResourceAsStream("/adapt/skills.tsv"))
+            .bufferedReader().useLines { rows -> rows.map { it.substringBefore('\t') }.toList() }
+        val skills = names.mapIndexed { i, name -> axe.copy(id = ids[i], name = name) }
+        val order = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11, 12, 13, 14, 15, 16, 19, 18, 17, 20, 22, 21)
+        for (theme in listOf(null, DialogDecoration.library())) {
+            val selected = mutableListOf<String>()
+            val root = AdaptDialogLayout(theme).skills(profile.copy(skills = skills), 2, selected::add,
+                { error("No paging") }, { error("Guide is in search") }, { selected += "search" })
+            root.columns shouldBe 3
+            root.body.isEmpty() shouldBe true
+            root.buttons.size shouldBe 24
+            root.buttons.chunked(3).forEach { row -> (row.sumOf { it.width } + 4 + 20 <= 320) shouldBe true }
+            label(root.title) shouldContain "1 очко"
+            for ((i, button) in root.buttons.withIndex()) {
+                val name = order.getOrNull(i)?.let(names::get) ?: "Поиск и помощь"
+                button.id.value shouldBe if (i < 23) "skill_$i" else "search"
+                label(button.label, true) shouldContain name
+                label(button.label) shouldContain name
+                if (i < 23) {
+                    label(button.label, true) shouldContain "+"
+                    label(button.tooltip) shouldContain "Уровень навыка  5"
+                    if (theme != null) {
+                        label(button.label, true) shouldContain Character.toString(0xF5040 + order[i])
+                        (AdaptArt.width(name) + 30 <= button.width) shouldBe true
+                        // Keep the frame tiles in one run so the 24th button still reaches bounded readers.
+                        (skillText(button.label, true).children().size <= 8) shouldBe true
+                    }
+                }
+                button.onClick.handle(input(null))
+            }
+            selected shouldBe order.map { ids[it] } + "search"
+            label(root.buttons.last().tooltip) shouldContain "2040 опыта"
+            val locked = AdaptDialogLayout(theme).skills(profile.copy(skills = skills, points = 0), 0, {}, {}, {})
+            locked.buttons.map { label(it.label) } shouldBe root.buttons.map { label(it.label).removePrefix("+ ") }
+        }
+    }
+
+    "a long success notice keeps its count on the full skill card" {
         val notice = "Вы изучили «Сковывающий выстрел» · 6/6"
-        val skill = layout.skill(profile, axe, 0, notice, {}, {})
+        val result = AdaptSkillNotice(notice, "✔ Ранг 6/6")
+        val skill = layout.skill(profile, axe, 0, result, {}, {})
         label(skill.body.single().text, true) shouldContain notice
+        val longList = axe.copy(abilities = List(12) { pickup.copy(id = "item-$it") })
+        val compact = layout.skill(profile, longList, 0, result, {}, {})
+        label(compact.body.single().text, true) shouldContain result.compact
+        label(compact.body.single().text) shouldContain result.compact
     }
 
     "an upgrade or mastery mark precedes the counter without moving it" {
@@ -152,6 +214,14 @@ class AdaptAtlasTest : StringSpec({
             unmarked shouldNotContain marker
             (row.indexOf(marker) in 0 until row.indexOf(value)) shouldBe true
             row.substringAfterLast(value) shouldBe unmarked.substringAfterLast(value)
+            val gap = row.substringAfterLast(marker).substringBefore(value)
+            val padding = gap.codePoints().toArray().sumOf {
+                (it in 0xF9F00..0xF9F08) shouldBe true
+                1 shl (it - 0xF9F00)
+            }
+            val counterX = maxOf(114, 123 - AdaptArt.width(value) / 2).coerceAtMost(139 - AdaptArt.width(value))
+            // x=107 is the inset's left border for both skin types.
+            counterX - padding - AdaptArt.width(marker) shouldBe 100
         }
         fun abilityRow(level: Int, cap: Int, points: Int): String {
             val skill = axe.copy(abilities = listOf(pickup.copy(name = "Чернильная завеса", level = level, maxLevel = cap)))

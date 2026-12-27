@@ -6,6 +6,7 @@ import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogDecoration.Glyph
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.text.TextAlignment
@@ -100,6 +101,49 @@ internal object AdaptArt {
         else -> ""
     }
 
+    /** Three native columns, including the two 2px gutters and 10px window margins at GUI 320. */
+    fun indexWidth(index: Int) = when (index % 3) {
+        0 -> 105
+        1 -> 79
+        else -> 112
+    }
+
+    // Keep an 18px icon slot and reserve 12px for a mark and the frame, even when locked.
+    private const val INDEX_PADDING = 30
+
+    /** Swap only captions that would be clipped, with the closest mutually suitable cell.
+     * The order never depends on a player's points or ranks. Search and sidebar keep provider order. */
+    fun indexSkills(skills: List<AdaptSkillView>): List<AdaptSkillView> {
+        val cells = skills.map { it to width(it.name) }.toMutableList()
+        for (i in cells.indices) {
+            val available = indexWidth(i) - INDEX_PADDING
+            val required = cells[i].second
+            if (required <= available) continue
+            val other = cells.indices.filter { j ->
+                cells[j].second <= available && required <= indexWidth(j) - INDEX_PADDING
+            }.minByOrNull { kotlin.math.abs(i - it) } ?: continue
+            java.util.Collections.swap(cells, i, other)
+        }
+        return cells.map { it.first }
+    }
+
+    fun indexButton(button: Int, name: String, skillId: String?, mark: String, color: Int) = frame(button) {
+        val base = when {
+            skillId == null -> 0xF9018 // Search
+            mark == "+" -> 0xF9000
+            else -> 0xF9034
+        }
+        val end = button - 4
+        at(-1, Glyph(base, 16))
+        tile(14, end - 14, Glyph(base + 1, 17))
+        at(end - 14, Glyph(base + 3, 15))
+
+        icon(1, skillId ?: "discovery")
+        val space = if (skillId == null) end - 19 else button - INDEX_PADDING
+        write(18, fit(name, space), color)
+        if (mark.isNotEmpty()) write(end - 1 - width(mark), mark, color)
+    }.compact() // Coalesce the tiled frame and spacing into a single font run per button.
+
     fun entry(name: String, value: String, skillId: String?, ready: Boolean, full: Boolean, learned: Boolean) = frame(HALF) {
         val row = when {
             skillId == null -> if (ready) 7 else 6
@@ -109,24 +153,27 @@ internal object AdaptArt {
         }
         at(-1, glyph(row), HALF - 1)
         if (skillId != null) icon(3, skillId)
-        // Reserve the same space for a mark in every state. A four-digit level grows to the right.
+        // The inset starts at x=107. Marks belong to the name field, never to the counter.
         val counter = fit(value, 31)
         val advance = width(counter)
         val counterX = maxOf(114, 123 - advance / 2).coerceAtMost(HALF - 4 - advance)
         val mark = entryMark(ready, full)
-        val markX = minOf(114, counterX) - width(mark)
-        val nameEnd = minOf(105, markX)
-        val left = when {
-            skillId == null -> (nameEnd - width(name)).coerceIn(2, 5)
-            width(name) <= 79 -> 25
-            else -> 23
-        }
+        val markX = 100
         val tone = when {
             ready -> GREEN
             full || learned -> VIOLET
             else -> WHITE
         }
-        write(left, fit(name, nameEnd - left), tone)
+        // A few two-word captions need a 2px word space to clear the frame at both ends.
+        if (skillId == null && width(name) in 98..100 && ' ' in name) {
+            val first = name.substringBefore(' ')
+            write(1, first, tone)
+            write(1 + width(first) + 2, name.substringAfter(' '), tone)
+        } else {
+            val left = if (skillId == null) (markX - 1 - width(name)).coerceIn(2, 5)
+                else (markX - width(name)).coerceIn(18, 25)
+            write(left, fit(name, markX - left), tone)
+        }
         if (mark.isNotEmpty()) write(markX, mark, tone)
         write(counterX, counter, if (tone == WHITE) GOLD else tone)
     }
@@ -177,15 +224,16 @@ internal object AdaptArt {
         return PaperDialogBody(skillPicture(fallback, Component.join(JoinConfiguration.newlines(), rows)), 300)
     }
 
-    fun overview(fallback: Component, left: Pair<String, String>, right: Pair<String, String>, accent: Int) =
+    fun overview(fallback: Component, left: Pair<String, String>, right: Pair<String, String>, accent: Int,
+                 hover: Component = fallback) =
         panel(2, fallback, 1) { n ->
             if (n == 0) {
-                at(129, glyph(12).hoverEvent(fallback), 29)
-                center(61, fit(left.first, 110), GOLD, fallback)
-                center(227, fit(right.first, 110), GOLD, fallback)
+                at(129, glyph(12).hoverEvent(hover), 29)
+                center(61, fit(left.first, 110), GOLD, hover)
+                center(227, fit(right.first, 110), GOLD, hover)
             } else {
-                center(61, fit(left.second, 110), VIOLET, fallback)
-                center(227, fit(right.second, 110), accent, fallback)
+                center(61, fit(left.second, 110), VIOLET, hover)
+                center(227, fit(right.second, 110), accent, hover)
             }
         }
 

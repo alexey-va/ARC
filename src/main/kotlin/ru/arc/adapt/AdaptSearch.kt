@@ -1,9 +1,10 @@
 package ru.arc.adapt
 
-/** Nine abilities fit as six and three, not a full page followed by one lonely button. */
+/** Six rows fit with a short header. A page turn consumes one of those rows. */
 internal fun abilityPageSize(count: Int): Int {
-    val pages = (count + 7) / 8
-    return if (pages <= 1) 8 else 2 * ((count + 2 * pages - 1) / (2 * pages))
+    if (count <= 12) return 12
+    val pages = (count + 9) / 10
+    return 2 * ((count + 2 * pages - 1) / (2 * pages))
 }
 
 /** A search result links to the ability and to its containing page in the skill. */

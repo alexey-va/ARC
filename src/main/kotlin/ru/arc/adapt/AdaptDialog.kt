@@ -4,6 +4,8 @@ import org.bukkit.entity.Player
 import ru.arc.gui.ArcMenus
 import ru.arc.gui.MenuEscapeBehavior
 
+internal data class AdaptSkillNotice(val message: String, val compact: String)
+
 /** Main thread. Reads the loaded profile on each visit, including Back and post-transaction refreshes. */
 internal class AdaptDialog(
     private val read: (Player, String?) -> AdaptView?,
@@ -26,7 +28,10 @@ internal class AdaptDialog(
     private fun find(player: Player, initial: String = "") {
         val layout = AdaptDialogLayout(ArcMenus.dialogDecoration)
         var entered = initial
-        val screen = layout.find(initial) { request ->
+        val screen = layout.find(initial, guide = { draft ->
+            entered = draft
+            guide(player)
+        }) { request ->
             entered = request.query
             results(player, request)
         }
@@ -52,7 +57,8 @@ internal class AdaptDialog(
     }
 
     private fun show(
-        player: Player, skillId: String? = null, abilityId: String? = null, page: Int = 0, notice: String? = null,
+        player: Player, skillId: String? = null, abilityId: String? = null, page: Int = 0,
+        failure: String? = null, notice: AdaptSkillNotice? = null,
         nested: Boolean = true, changed: ((String) -> Unit)? = null,
     ) {
         val layout = AdaptDialogLayout(ArcMenus.dialogDecoration)
@@ -60,10 +66,10 @@ internal class AdaptDialog(
         val skill = view?.skills?.firstOrNull { it.id == skillId }
         val ability = skill?.abilities?.firstOrNull { it.id == abilityId }
         val reopen = { show(player, skillId, abilityId, page, nested = nested, changed = changed) }
-        fun complete(failure: String?, success: String) {
+        fun complete(failure: String?, success: AdaptSkillNotice) {
             when {
                 failure != null -> show(player, skillId, abilityId, page, failure, changed = changed)
-                changed != null -> changed(success)
+                changed != null -> changed(success.message)
                 else -> show(player, skillId, page = page, notice = success)
             }
         }
@@ -76,12 +82,14 @@ internal class AdaptDialog(
                 guide = { guide(player) }, search = { find(player) }, nested = nested)
             ability == null -> layout.skill(view, skill, page, notice,
                 select = { show(player, skill.id, it, page) }, turn = { show(player, skill.id, page = it) })
-            else -> layout.ability(view, skill, ability, notice,
+            else -> layout.ability(view, skill, ability, failure,
                 refund = refund?.let { remove ->
-                    { complete(remove(player, skill.id, ability.id, ability.level), "Вы вернули 1 очко навыков.") }
+                    { complete(remove(player, skill.id, ability.id, ability.level),
+                        AdaptSkillNotice("Вы вернули 1 очко навыков.", "Вернули 1 очко")) }
                 },
                 learn = { offer ->
-                    complete(learn(player, offer), "Вы изучили «${ability.name}» · ${offer.level}/${ability.maxLevel}")
+                    val rank = "${offer.level}/${ability.maxLevel}"
+                    complete(learn(player, offer), AdaptSkillNotice("Вы изучили «${ability.name}» · $rank", "✔ Ранг $rank"))
                 },
             )
         }

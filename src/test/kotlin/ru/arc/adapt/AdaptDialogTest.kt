@@ -99,7 +99,7 @@ class AdaptDialogTest : StringSpec({
         plain(art(labels[1])) shouldContain Character.toString(0xF5046)
         plain(labels[0]) shouldContain "Топоры"
         plain(labels[1]) shouldContain "Мечи"
-        val skills = List(13) { pickaxe.copy(id = "skill-$it", name = longName, description = description) }
+        val skills = List(29) { pickaxe.copy(id = "skill-$it", name = longName, description = description) }
         val view = profile.copy(skills = skills)
         val root = layout.skills(view, 0, {}, {}, {})
         root.buttons.size shouldBe 12
@@ -232,7 +232,7 @@ class AdaptDialogTest : StringSpec({
         blocked.buttons.first().label.colorOf("Горное дело") shouldBe 0xFFFFFF
         plain(blocked.buttons.first().tooltip) shouldContain "Добыча жилы · Требуется щит."
         val skills = List(8) { kinetics.copy(id = "skill-$it") } +
-            pickaxe.copy(abilities = listOf(ability.copy(level = 1)))
+            pickaxe.copy(abilities = listOf(ability.copy(level = 1))) + List(16) { kinetics.copy(id = "more-$it") }
         val first = root(skills)
         first.bodyText() shouldContain "+ На стр. 2"
         first.buttons.take(8).forEach { plain(it.label) shouldNotContain "+" }
@@ -334,7 +334,7 @@ class AdaptDialogTest : StringSpec({
                         val dialog = AdaptDialog(read = { _, id ->
                             if (!ready) null else {
                                 val abilities = if (id == null) emptyList() else
-                                    List(8) { ability.copy(id = "other-$it") } + ability.copy(level = level)
+                                    List(12) { ability.copy(id = "other-$it") } + ability.copy(level = level)
                                 val skills = List(7) { pickaxe.copy(id = "other-$it") } +
                                     kinetics.copy(abilities = if (id == "kinetics") listOf(jump) else emptyList()) +
                                     pickaxe.copy(abilities = abilities)
@@ -359,21 +359,22 @@ class AdaptDialogTest : StringSpec({
                         val initialCloses = closes
                         ready = true
                         press("retry", "adapt.skills")
-                        press("next", "adapt.skills")
+                        press("search", "adapt.find")
                         press("guide", "adapt.guide")
                         press("example", "adapt.skill")
                         plain(shown.externalTitle) shouldBe "Кинетика"
                         press(null, "adapt.guide")
+                        press(null, "adapt.find")
                         press(null, "adapt.skills")
-                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
-                        press("skill_0", "adapt.skill")
+                        shown.buttons.last().id.value shouldBe "search"
+                        press("skill_8", "adapt.skill")
                         press("next", "adapt.skill")
-                        press("ability_2", "adapt.ability")
+                        press("ability_4", "adapt.ability")
                         press("confirm", "adapt.ability")
                         shown.bodyText() shouldContain "Условия изменились."
                         reject = false
                         repeat(3) { step ->
-                            if (step > 0) press("ability_2", "adapt.ability")
+                            if (step > 0) press("ability_4", "adapt.ability")
                             val spent = press("confirm", "adapt.skill")
                             send(spent)
                             level shouldBe step + 1
@@ -381,11 +382,11 @@ class AdaptDialogTest : StringSpec({
                             shown.bodyText() shouldContain "Вы изучили"
                         }
                         press(null, "adapt.skills")
-                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
+                        shown.buttons.last().id.value shouldBe "search"
                         closes shouldBe initialCloses
-                        press("skill_0", "adapt.skill")
+                        press("skill_8", "adapt.skill")
                         press("next", "adapt.skill")
-                        press("ability_2", "adapt.ability")
+                        press("ability_4", "adapt.ability")
                         press("refund", "adapt.ability")
                         shown.bodyText() shouldContain "От этого уровня зависит другая способность."
                         level shouldBe 3
