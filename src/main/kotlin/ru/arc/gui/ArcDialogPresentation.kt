@@ -31,13 +31,20 @@ internal class ArcDialogPresentation(font: String) {
         val icons = when (ordered.id) {
             "help.root" -> rootIcons
             "help.highlights" -> highlightIcons
+            "backpacks.equipment", "backpacks.settings", "backpacks.placed",
+            "backpacks.position", "backpacks.controls" -> backpackIcons
             else -> emptyMap()
         }
         return ordered.copy(
             title = heading(ordered, decoration),
             body = if (ordered.id == "help.highlights") listOf(highlightArt) + ordered.body else ordered.body,
             buttons = ordered.buttons.map { item ->
-                icons[item.id.value]?.let { sectionButton(item, it) } ?: button(item)
+                val point = icons[item.id.value]
+                when {
+                    point == null -> button(item)
+                    ordered.id.startsWith("backpacks.") -> backpackButton(ordered, item, point)
+                    else -> sectionButton(item, point)
+                }
             },
             // Core supplies a missing footer using actual history, so a root cannot acquire a false Back.
             exitButton = ordered.exitButton?.let { if (footerIsBack) decorateButton(it, 24, back = true) else it },
@@ -66,6 +73,20 @@ internal class ArcDialogPresentation(font: String) {
         if (width !in 1..(280 - extra)) return screen.title
         return theme.headingBody(screen.title, width + extra, style).text
     }
+
+    private fun backpackButton(screen: PaperDialogScreen, button: PaperDialogButton, point: Int): PaperDialogButton {
+        val base = when (button.id.value) {
+            "charms", "held_charms" -> 0xF9020
+            "modules", "held_modules" -> 0xF9030
+            "equip" -> if (screen.id == "backpacks.placed") 0xF9000 else null
+            "open" -> if (screen.id == "backpacks.placed" && screen.buttons.first() === button) 0xF9080 else null
+            else -> null
+        }
+        val label = decoration?.iconButtonLabel(button.label, button.width, point, base?.let(::frame)) ?: return button
+        return button.copy(label = label)
+    }
+
+    private fun frame(base: Int) = DialogDecoration.ButtonFrame(glyph(base, 16), glyph(base + 1, 17), glyph(base + 3, 15))
 
     private fun sectionButton(button: PaperDialogButton, point: Int): PaperDialogButton {
         val theme = decoration ?: return button
@@ -127,7 +148,7 @@ internal class ArcDialogPresentation(font: String) {
         label = label.replaceText {
             it.match(" ?›$").replacement(Component.empty()).once()
         }
-        val frame = DialogDecoration.ButtonFrame(glyph(base, 16), glyph(base + 1, 17), glyph(base + 3, 15))
+        val frame = frame(base)
         val point = if (button.id.value == "placed_backpack") BACKPACK_ICON else icon.codePoint
         return button.copy(label = decoration.iconButtonLabel(label, button.width, point, frame)
             ?: decoration.buttonLabel(label, button.width, frame, icon))
@@ -143,6 +164,17 @@ internal class ArcDialogPresentation(font: String) {
 
     private companion object {
         const val BACKPACK_ICON = 0x10A01E
+        val backpackIcons = mapOf(
+            "charms" to 0x10A010, "held_charms" to 0x10A010,
+            "modules" to 0xE506, "held_modules" to 0xE506,
+            "appearance" to 0x10A01B, "position" to BACKPACK_ICON, "show_own" to 0x10A000,
+            "controls" to 0xF9069, "hotkey" to 0xF9069,
+            "open" to BACKPACK_ICON, "placed_settings" to BACKPACK_ICON, "equip" to 0xF9060,
+            "unequip" to 0x10A01F, "recover" to 0x10A01F, "upgrade" to 0xF9062,
+            "swap" to 0xF9072, "retry" to 0xF9072,
+            "backpack_position_back" to BACKPACK_ICON, "backpack_position_front" to 0x10A000,
+            "backpack_position_head" to 0x10A01B, "backpack_position_trail" to 0x10A011,
+        )
         val fieldFont: Key = Key.key("arc:dialog_field_icons")
         val undecorated = TextDecoration.values().associateWith { TextDecoration.State.FALSE }
         // A 27px illustration with ascent 26 occupies three native 9px rows, drawn on the last baseline.

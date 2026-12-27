@@ -179,6 +179,34 @@ class ArcDialogPresentationTest : FreeSpec({
         }
     }
 
+    "backpack settings keep one measured pack icon per action and leave unrelated screens alone" {
+        val actions = mapOf(
+            "charms" to 0x10A010, "held_charms" to 0x10A010, "modules" to 0xE506, "held_modules" to 0xE506,
+            "appearance" to 0x10A01B, "position" to 0x10A01E, "show_own" to 0x10A000, "controls" to 0xF9069,
+        )
+        val source = screen.copy(id = "backpacks.settings", exitButton = null,
+            buttons = actions.keys.map { button(it, 196).copy(label = Component.text("Улучшения · в руке ›")) })
+        val theme = presentation("arc:dialog_ui")
+        val styled = theme.screen(source, false)
+        styled.buttons.zip(source.buttons).forEach { (shown, original) ->
+            shown.copy(label = original.label) shouldBe original
+            val parts = shown.label.children()
+            val icon = parts.single { it.font() == iconFont } as TextComponent
+            icon.content().codePoints().toArray().single() shouldBe actions.getValue(original.id.value)
+            parts.takeWhile { it != original.label }.sumOf(::advance) + 2 shouldBe 32
+            parts.sumOf(::advance) shouldBe original.width - 4
+        }
+        presentation("").screen(source, false) shouldBe source
+        for ((id, action) in listOf("backpacks.equipment" to "unequip", "backpacks.placed" to "recover")) {
+            val view = source.copy(id = id, buttons = listOf(button(action, 150)))
+            val icon = theme.screen(view, false).buttons.single().label.children().single { it.font() == iconFont }
+            (icon as TextComponent).content() shouldBe Character.toString(0x10A01F)
+        }
+        for (id in listOf("backpacks.appearance", "other.settings")) {
+            theme.screen(source.copy(id = id), false).buttons shouldBe source.buttons
+        }
+    }
+
     "left actions including the longest relocation label preserve frame, hitbox, text and click" {
         val theme = presentation("arc:dialog_ui")
         for ((id, caption, width) in listOf(

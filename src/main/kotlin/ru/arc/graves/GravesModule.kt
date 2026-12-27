@@ -61,6 +61,7 @@ object GravesModule : PluginModule {
     fun storageDrained(): CompletableFuture<Void> = storageDrain.copy()
     internal fun diagnostics(): String = runtime?.diagnostics() ?: "graves=off"
     internal fun isAvailable(): Boolean = runtime != null
+    internal fun inventoryLocked(player: Player): Boolean = runtime?.inventoryLocked(player.uniqueId) == true
     fun activeCount(player: Player): Int = runtime?.views(player)?.size ?: 0
     fun open(player: Player): Boolean = runtime?.let { it.openPersonal(player); true } ?: false
     fun decorativeCommand(player: Player, args: List<String>): Boolean = runtime?.let { it.decorative.command(player, args); true } ?: false
@@ -96,6 +97,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         plugin.submitBackground { DecorativeGraveStore(plugin.dataPath) }, plugin.backgroundOwner(), epitaphs,
         { owned.views() + localViews }, ::refreshPlayers,
         ::decorativeAppearance, onHit = hud::decorativeHit, onBreak = hud::decorativeBreak)
+    fun inventoryLocked(id: UUID): Boolean = owned.blocked(id)
     private fun decorativeBarrier(id: UUID, block: org.bukkit.block.Block): Boolean = decorative.hasBarrier(id, block)
     private fun decorativeAppearance(record: DecorativeGraveRecord): GraveAppearance =
         hud.appearance(record.view(server), requireNotNull(Bukkit.getWorld(record.worldId))) { block ->

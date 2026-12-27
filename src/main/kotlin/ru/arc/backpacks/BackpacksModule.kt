@@ -5,6 +5,7 @@ import io.papermc.paper.event.packet.PlayerChunkLoadEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Location
@@ -44,6 +45,7 @@ import ru.arc.config.ArcRedisConfig
 import ru.arc.config.ConfigManager
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.PluginModule
+import ru.arc.graves.GravesModule
 import ru.arc.gui.ArcMenus
 import ru.arc.protection.ContainerProtection
 import java.util.UUID
@@ -107,16 +109,18 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     private val screens = BackpackScreens(this, serverName = serverName,
         worldNames = ConfigManager.of(plugin.dataPath, "modules/misc.yml").map("world-names"))
     private val protection = ContainerProtection()
+    private val automation = BackpackAutomation(plugin, slots, items, storage, protection, tasks)
     private val placed = mutableMapOf<UUID, BackpackDisplays.Placed>()
     private val waitingForChunk = mutableMapOf<UUID, BackpackPlacement>()
     private val dropTicks = mutableMapOf<UUID, Int>()
     private val targets = mutableMapOf<Int, UUID>()
     private val recipeKey = NamespacedKey(plugin, "wearable_backpack")
-    private val recipes = listOf(recipeKey) + BackpackCharm.entries.map { it.key }
+    private val recipes = listOf(recipeKey) + BackpackCharm.entries.map { it.key } + BackpackModuleType.entries.map { it.key }
     private var closed = false
 
     init {
         plugin.server.pluginManager.registerEvents(this, plugin)
+        plugin.server.pluginManager.registerEvents(automation, plugin)
         reloadModels()
         plugin.server.onlinePlayers.forEach(slots::track)
         tasks.runTimer(20L, 20L) {
@@ -143,6 +147,10 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         for (charm in BackpackCharm.entries) {
             plugin.server.removeRecipe(charm.key)
             if (!plugin.server.addRecipe(charm.recipe())) plugin.logger.warning("Cannot register ${charm.key}")
+        }
+        for (module in BackpackModuleType.entries) {
+            plugin.server.removeRecipe(module.key)
+            if (!plugin.server.addRecipe(module.recipe())) plugin.logger.warning("Cannot register ${module.key}")
         }
         plugin.server.onlinePlayers.forEach { player ->
             player.discoverRecipes(recipes)
@@ -235,8 +243,28 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
-    fun equip(player: Player) {
-        if (stowFromHand(player)) refreshWorn(player)
+    fun changeEquipment(player: Player, expectedWorn: ItemStack?, heldSlot: Int?, expectedHeld: ItemStack?) {
+        if (!canUse(player) || GravesModule.inventoryLocked(player)) return
+        storage.close(player)
+        if (heldSlot == null && expectedHeld == null && expectedWorn != null && slots.get(player)?.worn == expectedWorn) {
+            takeToInventory(player, ground = false)
+            openManagement(player)
+            return
+        }
+        val changed = try {
+            heldSlot != null && expectedHeld != null && slots.wearFromHand(player, heldSlot, expectedHeld, expectedWorn)
+        } catch (failure: Exception) {
+            unreadable(player, failure)
+            openManagement(player)
+            return
+        }
+        if (changed) {
+            wornIdentity.remove(player.uniqueId)
+            refreshWorn(player)
+            notice(player, if (expectedWorn == null) "Рюкзак надет." else "Рюкзаки поменялись местами.", NamedTextColor.GREEN)
+        } else {
+            notice(player, "Рюкзак изменился. Выберите его ещё раз.")
+        }
         openManagement(player)
     }
 
@@ -260,6 +288,24 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     fun openPlacedContents(player: Player, anchor: BackpackDisplays.Placed): Boolean =
         validatePlacement(player, anchor) && openStorage(player, anchor)
+
+    fun openCompartment(
+        player: Player, viewKind: BackpackView, anchor: BackpackDisplays.Placed? = null,
+        heldSlot: Int? = null, expected: ItemStack? = null,
+    ): Boolean {
+        if (!canUse(player) || (viewKind != BackpackView.CHARMS && viewKind != BackpackView.MODULES)) return false
+        if (anchor != null) {
+            return placed[player.uniqueId] === anchor && validatePlacement(player, anchor) &&
+                openStorage(player, anchor, viewKind)
+        }
+        if (expected == null) return false
+        if (heldSlot != null) {
+            if (player.inventory.heldItemSlot != heldSlot || player.inventory.itemInMainHand != expected) return false
+            return openHeldStorage(player, viewKind)
+        }
+        if (slots.get(player)?.worn != expected) return false
+        return openStorage(player, viewKind = viewKind)
+    }
 
     fun reclaimPlaced(player: Player, anchor: BackpackDisplays.Placed, wear: Boolean): Boolean {
         if (!validatePlacement(player, anchor)) return false
@@ -402,21 +448,20 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return applied
     }
 
-    private fun stowFromHand(player: Player, placement: BackpackPlacement? = null): Boolean {
+    private fun stowFromHand(player: Player, placement: BackpackPlacement): Boolean {
         if (!canUse(player)) return false
         storage.close(player)
         val current = slots.get(player) ?: return unavailable(player).let { false }
-        val ground = placement != null
-        if ((if (ground) current.ground else current.worn) != null) {
-            notice(player, if (ground) "Сначала заберите предыдущий рюкзак." else "Сначала снимите надетый рюкзак.")
+        if (current.ground != null) {
+            notice(player, "Сначала заберите предыдущий рюкзак.")
             return false
         }
         val stack = player.inventory.itemInMainHand.clone()
         val kind = items.kind(stack) ?: return false
         try {
             items.loadout(stack, kind) // Fail before removing a carried item with malformed data.
-            if (placement != null) placement.mark(stack) else BackpackPlacement.clearMark(stack)
-            slots.replace(player, if (ground) current.copy(ground = stack) else current.copy(worn = stack))
+            placement.mark(stack)
+            slots.replace(player, current.copy(ground = stack))
         } catch (failure: Exception) {
             unreadable(player, failure)
             return false
@@ -503,7 +548,15 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
-    private fun openStorage(player: Player, anchor: BackpackDisplays.Placed? = null): Boolean {
+    private fun title(kind: BackpackKind, view: BackpackView) = when (view) {
+        BackpackView.CARGO -> items.inventoryTitle(kind)
+        BackpackView.CHARMS -> Component.text("Чармы рюкзака", TextColor.color(0x20252b))
+        else -> Component.text("Улучшения рюкзака", TextColor.color(0x20252b))
+    }
+
+    private fun openStorage(
+        player: Player, anchor: BackpackDisplays.Placed? = null, viewKind: BackpackView = BackpackView.CARGO,
+    ): Boolean {
         val ground = anchor != null
         storage.close(player)
         val current = slots.get(player) ?: return unavailable(player)
@@ -515,13 +568,14 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
         return try {
             storage.open(
-                player, items.inventoryTitle(kind), items.loadout(stack, kind),
+                player, title(kind, viewKind), items.loadout(stack, kind), viewKind = viewKind,
                 worn = !ground,
                 valid = { canUse(player) && (anchor == null || placed[player.uniqueId] === anchor && anchor.inReach(player)) },
                 canDeposit = items::canDeposit,
-                onView = if (kind.design == BackpackDesign.MIMIC) { open ->
-                    displays.showJaw(player, anchor, open)
-                } else null,
+                onView = { open ->
+                    if (!open && !ground && canUse(player)) automation.refresh(player, slots.get(player)?.worn)
+                    if (kind.design == BackpackDesign.MIMIC) displays.showJaw(player, anchor, open)
+                },
             ) { edited ->
                 val latest = checkNotNull(slots.get(player)) { "Backpack slot departed before chest save" }
                 val backing = checkNotNull(if (ground) latest.ground else latest.worn) { "Backpack slot changed during chest save" }
@@ -537,7 +591,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
-    private fun openHeldStorage(player: Player): Boolean {
+    private fun openHeldStorage(player: Player, viewKind: BackpackView = BackpackView.CARGO): Boolean {
         storage.close(player)
         val inventory = player.inventory
         val slot = inventory.heldItemSlot
@@ -546,7 +600,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         var saved = stack.clone()
         return try {
             storage.open(
-                player, items.inventoryTitle(kind), items.loadout(stack, kind),
+                player, title(kind, viewKind), items.loadout(stack, kind), viewKind = viewKind,
                 valid = { canUse(player) && inventory.getItem(slot) == saved },
                 canDeposit = items::canDeposit,
                 heldSlot = slot,
@@ -677,7 +731,8 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         return true
     }
 
-    private fun isEquipment(item: ItemStack?) = items.isBackpack(item) || BackpackCharm.of(item) != null
+    private fun isEquipment(item: ItemStack?) =
+        items.isBackpack(item) || BackpackCharm.of(item) != null || BackpackModuleType.of(item) != null
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onPrepareCraft(event: PrepareItemCraftEvent) {
@@ -711,6 +766,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         wornIdentity.remove(event.player.uniqueId)
         storage.close(event.player)
         removePlacement(event.player.uniqueId)
+        automation.refresh(event.player, null)
         syncCharms(event.player, null)
         displays.wear(event.player, null, BackpackPosition.BACK)
         slots.quit(event.player)
@@ -720,6 +776,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     fun onDeath(event: PlayerDeathEvent) {
         wornIdentity.remove(event.entity.uniqueId)
         removePlacement(event.entity.uniqueId)
+        automation.refresh(event.entity, null)
         syncCharms(event.entity, null)
         displays.wear(event.entity, null, BackpackPosition.BACK)
     }
@@ -762,6 +819,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     fun close(): BackpackDrain {
         closed = true
         HandlerList.unregisterAll(this)
+        HandlerList.unregisterAll(automation)
         tasks.close()
         storage.close()
         placed.keys.toList().forEach(::removePlacement)
@@ -780,6 +838,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         val worn = if (canUse(player)) slots.get(player)?.worn else null
         val kind = items.kind(worn)
         syncCharms(player, worn)
+        automation.refresh(player, worn)
         if (kind == null) wornIdentity.remove(player.uniqueId)
         displays.wear(player, kind, if (kind == null) BackpackPosition.BACK else BackpackPosition.forPlayer(player))
     }

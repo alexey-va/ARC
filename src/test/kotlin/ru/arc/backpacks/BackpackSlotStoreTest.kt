@@ -26,6 +26,72 @@ import java.util.concurrent.CompletionException
 import java.util.concurrent.Executor
 
 class BackpackSlotStoreTest : FunSpec({
+    test("wearing and swapping two loaded bags use the selected hand even with a full inventory") {
+        withSlots { paper, plugin, _ ->
+            val player = paper.addPlayer("Exchange")
+            val slots = store(plugin, null, "local")
+            slots.track(player)
+            val items = BackpackItems()
+            val first = items.withContents(backpack("bear"), arrayOfNulls<ItemStack>(9).apply {
+                this[3] = ItemStack(Material.DIAMOND, 5)
+            })
+            items.saveCharms(first, arrayOf(BackpackCharm.FALL.item(), null, null))
+            val second = backpack("cat")
+            items.saveModules(second, arrayOf(null, BackpackModuleType.BUILDER.item(), null, null))
+            val ground = backpack("gothic")
+            slots.replace(player, BackpackSlots(ground = ground))
+            val inventory = player.inventory
+            inventory.heldItemSlot = 3
+            inventory.setItem(3, first)
+            slots.wearFromHand(player, 3, first, null) shouldBe true
+            inventory.itemInMainHand.isEmpty shouldBe true
+            slots.get(player) shouldBe BackpackSlots(first, ground)
+            repeat(36) { inventory.setItem(it, ItemStack(Material.STONE, 64)) }
+            inventory.setItem(3, second)
+            slots.collect(player, ground = false) shouldBe false
+            slots.wearFromHand(player, 3, second, first) shouldBe true
+            inventory.itemInMainHand shouldBe first
+            slots.get(player) shouldBe BackpackSlots(second, ground)
+            slots.wearFromHand(player, 3, second, first) shouldBe false
+            inventory.itemInMainHand shouldBe first
+            inventory.setItem(11, null)
+            slots.collect(player, ground = false) shouldBe true
+            inventory.getItem(11) shouldBe second
+            slots.get(player) shouldBe BackpackSlots(null, ground)
+            slots.close().join()
+        }
+    }
+
+    test("a stale hand, changed worn item or malformed incoming bag cannot replace the equipped bag") {
+        withSlots { paper, plugin, _ ->
+            val player = paper.addPlayer("StaleHand")
+            val slots = store(plugin, null, "local")
+            slots.track(player)
+            val first = backpack("bear")
+            val second = backpack("cat")
+            val inventory = player.inventory
+            inventory.heldItemSlot = 3
+            inventory.setItem(3, second)
+            inventory.setItem(4, second)
+            slots.replace(player, BackpackSlots(first))
+            slots.wearFromHand(player, 4, second, first) shouldBe false
+            slots.wearFromHand(player, 3, second, null) shouldBe false
+            slots.wearFromHand(player, 3, first, first) shouldBe false
+            slots.wearFromHand(player, 3, second, backpack("gothic")) shouldBe false
+            inventory.itemInMainHand shouldBe second
+            val broken = second.clone().apply {
+                editMeta { it.persistentDataContainer.set(NamespacedKey("arc", "wearable_backpack_modules_v1"),
+                    PersistentDataType.BYTE_ARRAY, byteArrayOf(0)) }
+            }
+            inventory.setItem(3, broken)
+            shouldThrow<IllegalArgumentException> { slots.wearFromHand(player, 3, broken, first) }
+            inventory.itemInMainHand shouldBe broken
+            inventory.getItem(4) shouldBe second
+            slots.get(player) shouldBe BackpackSlots(first)
+            slots.close().join()
+        }
+    }
+
     test("ground collection transfers the exact payload once and never touches either worn slot") {
         withSlots { paper, plugin, clock ->
             val owner = paper.addPlayer("Owner")

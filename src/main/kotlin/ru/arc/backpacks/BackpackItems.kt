@@ -12,7 +12,10 @@ import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.bukkit.persistence.PersistentDataType
+import ru.arc.graves.NativeGraveRecord
 import ru.arc.ui.ControlIcons
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 internal enum class BackpackDesign(val id: String, val item: String, val label: String, val rollsUpright: Boolean = false) {
     BEAR("bear", "bear_set:backpack", "Медвежонок"),
@@ -84,6 +87,10 @@ internal fun backpackCapacity(size: Int) = when (size % 100) {
 internal class BackpackLoadout(
     val cargo: Array<ItemStack?>,
     val charms: Array<ItemStack?> = arrayOfNulls(BackpackCharm.SLOTS),
+    val modules: Array<ItemStack?> = arrayOfNulls(BackpackModuleType.SLOTS),
+    val samples: Array<ItemStack?> = arrayOfNulls(BackpackFilterMode.SAMPLES),
+    val mode: BackpackFilterMode = BackpackFilterMode.ALLOW,
+    val envelopeBytes: Long = 0,
 )
 
 internal data class BackpackKind(val design: BackpackDesign, val tier: BackpackTier)
@@ -115,7 +122,7 @@ internal class BackpackItems(
         setData(DataComponentTypes.ITEM_MODEL, Key.key("arc", "backpacks/$folder$id"))
     }
 
-    fun isBackpack(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(DESIGN) == true
+    fun isBackpack(item: ItemStack?): Boolean = hasBackpackTag(item)
 
     fun starter(
         contents: List<ItemStack> = emptyList(),
@@ -194,11 +201,68 @@ internal class BackpackItems(
         val cargo = contents(item, source).copyOf(target.tier.size)
         val updated = create(target, cargo) ?: return null
         saveCharms(updated, charms(item))
+        saveModules(updated, modules(item))
+        saveFilter(updated, filterMode(item), samples(item))
         BackpackPlacement.copyMark(item, updated)
         return updated
     }
 
-    fun loadout(item: ItemStack, kind: BackpackKind) = BackpackLoadout(contents(item, kind), charms(item))
+    fun loadout(item: ItemStack, kind: BackpackKind): BackpackLoadout {
+        val cargo = contents(item, kind)
+        val charms = charms(item)
+        val modules = modules(item)
+        val samples = samples(item)
+        val mode = filterMode(item)
+        val data = item.persistentDataContainer
+        val compartmentBytes = PAYLOAD_TAGS.sumOf { data.get(it, PersistentDataType.BYTE_ARRAY)?.size ?: 0 }
+        val envelopeBytes = (uncompressedSize(item.serializeAsBytes()) - compartmentBytes).coerceAtLeast(0)
+        return BackpackLoadout(cargo, charms, modules, samples, mode, envelopeBytes)
+    }
+
+    fun modules(item: ItemStack): Array<ItemStack?> =
+        readSlots(item, MODULES, BackpackModuleType.SLOTS, MAX_MODULE_BYTES).also(::validateModules)
+
+    fun samples(item: ItemStack): Array<ItemStack?> =
+        readSlots(item, SAMPLES, BackpackFilterMode.SAMPLES, MAX_SAMPLE_BYTES).also(::validateSamples)
+
+    fun filterMode(item: ItemStack): BackpackFilterMode {
+        val data = item.persistentDataContainer
+        if (!data.has(FILTER_MODE)) return BackpackFilterMode.ALLOW
+        return BackpackFilterMode.valueOf(checkNotNull(data.get(FILTER_MODE, PersistentDataType.STRING)))
+    }
+
+    private fun validateModules(modules: Array<ItemStack?>) {
+        require(modules.size == BackpackModuleType.SLOTS)
+        val installed = mutableSetOf<BackpackModuleType>()
+        for (stack in modules) {
+            if (stack == null || stack.isEmpty) continue
+            require(installed.add(requireNotNull(BackpackModuleType.of(stack)))) { "Duplicate backpack module" }
+        }
+    }
+
+    private fun validateSamples(samples: Array<ItemStack?>) {
+        require(samples.size == BackpackFilterMode.SAMPLES)
+        for (stack in samples) {
+            if (stack == null || stack.isEmpty) continue
+            require(stack.amount == 1 && !isBackpack(stack) && !BackpackPanel.isControl(stack) && canDeposit(stack)) {
+                "Invalid backpack filter sample"
+            }
+        }
+    }
+
+    fun saveModules(item: ItemStack, modules: Array<ItemStack?>) {
+        validateModules(modules)
+        saveSlots(item, MODULES, modules, MAX_MODULE_BYTES)
+    }
+
+    fun saveFilter(item: ItemStack, mode: BackpackFilterMode, samples: Array<ItemStack?>) {
+        validateSamples(samples)
+        saveSlots(item, SAMPLES, samples, MAX_SAMPLE_BYTES)
+        check(item.editPersistentDataContainer { data ->
+            if (mode == BackpackFilterMode.ALLOW) data.remove(FILTER_MODE)
+            else data.set(FILTER_MODE, PersistentDataType.STRING, mode.name)
+        })
+    }
 
     fun contents(item: ItemStack, kind: BackpackKind): Array<ItemStack?> =
         readSlots(item, CONTENTS, kind.tier.size, MAX_CONTENT_BYTES)
@@ -261,8 +325,36 @@ internal class BackpackItems(
         private val TIER = NamespacedKey("arc", "wearable_backpack_tier")
         private val CONTENTS = NamespacedKey("arc", "wearable_backpack_contents_v1")
         private val CHARMS = NamespacedKey("arc", "wearable_backpack_charms_v1")
+        private val MODULES = NamespacedKey("arc", "wearable_backpack_modules_v1")
+        private val SAMPLES = NamespacedKey("arc", "wearable_backpack_samples_v1")
+        private val FILTER_MODE = NamespacedKey("arc", "wearable_backpack_filter_mode_v1")
+        private val PAYLOAD_TAGS = listOf(CONTENTS, CHARMS, MODULES, SAMPLES)
+        // Leave space for NBT field names, native stack count changes and the outer gzip stream.
+        private const val PAYLOAD_BUDGET = NativeGraveRecord.MAX_ITEM_BYTES - 4096
+
+        fun fitsPayload(item: ItemStack): Boolean = runCatching {
+            val encoded = item.serializeAsBytes()
+            permitsPayloadBytes(uncompressedSize(encoded)) && encoded.size <= NativeGraveRecord.MAX_ITEM_BYTES
+        }.getOrDefault(false)
+
+        fun permitsPayloadBytes(bytes: Long): Boolean = bytes <= PAYLOAD_BUDGET
+
+        fun compartmentSize(slots: Array<out ItemStack?>): Int =
+            if (slots.any { it != null && !it.isEmpty }) ItemStack.serializeItemsAsBytes(slots).size else 0
+
+        // Paper stores compressed NBT. The gzip footer gives its original byte count without inflation.
+        private fun uncompressedSize(bytes: ByteArray): Long {
+            if (bytes.size < 18 || bytes[0] != 0x1f.toByte() || bytes[1] != 0x8b.toByte()) return bytes.size.toLong()
+            return ByteBuffer.wrap(bytes, bytes.size - Int.SIZE_BYTES, Int.SIZE_BYTES)
+                .order(ByteOrder.LITTLE_ENDIAN).int.toUInt().toLong()
+        }
+
+        fun hasBackpackTag(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(DESIGN) == true
+        fun hasModules(item: ItemStack?): Boolean = item?.persistentDataContainer?.has(MODULES) == true
         const val MAX_ITEM_BYTES = 12 * 1024
         private const val MAX_CHARM_BYTES = 5 + BackpackCharm.SLOTS * (4 + MAX_ITEM_BYTES)
+        private const val MAX_MODULE_BYTES = 5 + BackpackModuleType.SLOTS * (4 + MAX_ITEM_BYTES)
+        private const val MAX_SAMPLE_BYTES = 5 + BackpackFilterMode.SAMPLES * (4 + MAX_ITEM_BYTES)
         const val MAX_CONTENT_BYTES = 512 * 1024
     }
 }

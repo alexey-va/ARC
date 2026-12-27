@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 import ru.arc.cosmetics.WardrobePreferences
 import ru.arc.cosmetics.WardrobeVisibility
 import ru.arc.gui.ArcMenus
@@ -29,6 +30,15 @@ internal class BackpackScreens(
     },
 ) {
     private class SettingSave(var onResult: ((Boolean) -> Unit)? = null)
+    private class Target(val kind: BackpackKind, val item: ItemStack, val heldSlot: Int? = null) {
+        val location = if (heldSlot == null) "На мне" else "В руке"
+    }
+
+    private class Settings(
+        val targets: List<Target> = emptyList(),
+        val appearance: PaperDialogButton? = null,
+        val equipment: List<PaperDialogButton> = emptyList(),
+    )
     private val positionSaves = mutableMapOf<UUID, SettingSave>()
     private val visibilitySaves = mutableMapOf<UUID, SettingSave>()
 
@@ -42,7 +52,7 @@ internal class BackpackScreens(
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD),
             body = listOf(prose("Рюкзак ещё синхронизируется. Повторите через несколько секунд.")),
-            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, settingsButton(player, null)), columns = 2,
+            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, settingsButton(player)), columns = 2,
         ), { runtime.openManagement(player) }, {})
     }
 
@@ -82,19 +92,31 @@ internal class BackpackScreens(
                 else "Поставленный ранее рюкзак сохранён. Его можно вернуть в инвентарь."))
             add(BackpackControls.body(player))
         }
+        val expectedWorn = state.worn?.clone()
+        val equipped = if (worn != null && expectedWorn != null) Target(worn, expectedWorn) else null
+        val hand = held?.let { Target(it, player.inventory.itemInMainHand.clone(), player.inventory.heldItemSlot) }
+        val unequip = expectedWorn?.let { item ->
+            button("unequip", "Снять", "Нужна одна свободная ячейка в инвентаре.", color = GOLD) {
+                runtime.changeEquipment(player, item, null, null)
+            }
+        }
+        // An unreadable occupied slot can be recovered from the main screen but never replaced.
+        val equip = if (expectedWorn == null && hand != null) {
+            button("equip", "Надеть", "Надеть рюкзак из руки.", color = GREEN) {
+                runtime.changeEquipment(player, null, hand.heldSlot, hand.item)
+            }
+        } else null
         val buttons = buildList {
             if (worn != null) add(button("open", "Открыть рюкзак ›", close = true) { runtime.openEquipped(player) })
-            if (state.worn != null) add(button("unequip", "Снять в инвентарь") {
-                runtime.take(player, ground = false)
-                runtime.openManagement(player)
-            })
-            if (state.worn == null && held != null) add(button("equip", "Надеть", color = GREEN) { runtime.equip(player) })
+            if (unequip != null) add(unequip.copy(label = text("Снять в инвентарь", WHITE)))
+            if (equip != null) add(equip)
             if (worn != null && next != null) add(button("upgrade", "Улучшить ${next.upgradeTarget}",
                 "Будут израсходованы кожа ×${next.leather} и железные слитки ×${next.iron}.", color = VIOLET) {
                 runtime.upgrade(player, worn.tier)
             })
             if (placed) {
-                if (placement == null || runtime.groundInReach(player)) add(button("placed_settings", "Настройки рюкзака на земле ›") {
+                if (placement == null || runtime.groundInReach(player)) add(button("placed_settings", "Рюкзак на земле ›",
+                    "Открыть настройки рюкзака на земле.") {
                     if (!runtime.openCurrentPlacedSettings(player)) reopenEquipment(player)
                 })
             } else if (state.ground != null) add(button("recover", "Вернуть в инвентарь") {
@@ -103,14 +125,17 @@ internal class BackpackScreens(
             })
             val appearance = when {
                 worn != null -> appearanceButton(player, worn.design) { runtime.changeDesign(player, it) }
-                state.worn == null && held != null -> {
-                    val slot = player.inventory.heldItemSlot
-                    val expected = player.inventory.itemInMainHand.clone()
-                    appearanceButton(player, held.design) { runtime.changeHeldDesign(player, slot, expected, it) }
+                state.worn == null && hand != null -> appearanceButton(player, hand.kind.design) {
+                    runtime.changeHeldDesign(player, checkNotNull(hand.heldSlot), hand.item, it)
                 }
                 else -> null
             }
-            add(settingsButton(player, appearance))
+            val equipment = if (equipped == null) listOfNotNull(equip) else listOfNotNull(unequip, hand?.let { other ->
+                button("swap", "Поменять местами", "Вы наденете рюкзак из руки.\nПрежний рюкзак вернётся в руку.", color = GREEN) {
+                    runtime.changeEquipment(player, equipped.item, other.heldSlot, other.item)
+                }
+            })
+            add(settingsButton(player, Settings(listOfNotNull(equipped, hand), appearance, equipment)))
         }
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD), body = body, buttons = buttons, columns = 2,
@@ -140,65 +165,108 @@ internal class BackpackScreens(
         val columns = if (canWear) 3 else 2
         val width = if (canWear) 150 else 196
         val actions = buildList {
-            if (canWear) add(button("equip", "Надеть", close = true) {
+            if (canWear) add(button("equip", "Надеть", color = GREEN, close = true) {
                 runtime.reclaimPlaced(player, anchor, wear = true)
-            }.placedStyle(width, GREEN, EQUIP_FRAME, EQUIP_ICON))
-            val open = button("open", "Открыть рюкзак ›", close = true) { runtime.openPlacedContents(player, anchor) }
-            add(if (canWear) open.placedStyle(width, WHITE) else open.placedStyle(width, 0x85dfc4, OPEN_FRAME))
-            add(button("recover", "Забрать в инвентарь", "Рюкзак займёт одну свободную ячейку.", close = true) {
+            })
+            add(button("open", "Открыть рюкзак ›", color = if (canWear) WHITE else MINT, close = true) {
+                runtime.openPlacedContents(player, anchor)
+            })
+            add(button("recover", "Забрать в инвентарь", "Рюкзак займёт одну свободную ячейку.", color = GOLD, close = true) {
                 runtime.reclaimPlaced(player, anchor, wear = false)
-            }.placedStyle(width, GOLD))
-            appearanceButton(player, kind.design) { runtime.changePlacedDesign(player, anchor, it) }
-                ?.let { add(it.placedStyle(width, VIOLET, SETTINGS_FRAME)) }
-            add(positionButton(player).placedStyle(width, 0x92bed8, SETTINGS_FRAME))
-            add(controlsButton(player, reopen).placedStyle(width, WHITE, SETTINGS_FRAME, SETTINGS_ICON))
-        }
+            })
+            for (view in compartments) add(compartmentButton(kind, "На земле", view) {
+                if (!runtime.openCompartment(player, view, anchor = anchor)) reopen()
+            })
+            appearanceButton(player, kind.design) { runtime.changePlacedDesign(player, anchor, it) }?.let { add(it) }
+            add(positionButton(player))
+            add(controlsButton(player, reopen))
+        }.map { it.copy(width = width) }
         show(player, PaperDialogScreen(
             id = "backpacks.placed", title = text("Рюкзак на земле", GOLD), body = listOf(details),
             buttons = actions, columns = columns,
         ), reopen, {})
     }
 
-    private fun PaperDialogButton.placedStyle(
-        width: Int, color: Int, frame: DialogDecoration.ButtonFrame? = null, icon: DialogDecoration.Glyph? = null,
-    ): PaperDialogButton {
-        val caption = label.color(TextColor.color(color))
-        val theme = ArcMenus.dialogDecoration
-        val decorated = if (frame == null || theme == null) null else
-            icon?.let { theme.iconButtonLabel(caption, width, it.codePoint, frame) }
-                ?: theme.buttonLabel(caption, width, frame, icon)
-        return copy(label = decorated ?: caption, width = width)
-    }
-
     private fun reopenEquipment(player: Player) {
         if (!runtime.openManagement(player)) ArcMenus.closeDialog(player)
     }
 
-    private fun settingsButton(player: Player, appearance: PaperDialogButton?) =
-        button("settings", "Настройки ›") { openSettings(player, appearance) }
+    private fun compartmentButton(
+        kind: BackpackKind, location: String, view: BackpackView, distinguish: Boolean = false, prefix: String = "",
+        open: () -> Unit,
+    ): PaperDialogButton {
+        val suffix = if (distinguish) " · ${location.lowercase()}" else ""
+        val target = "$location · ${kind.design.label}\n"
+        return if (view == BackpackView.CHARMS) button("${prefix}charms", "Чармы$suffix ›",
+            target + "До ${BackpackCharm.SLOTS} разных чармов.\nБонусы действуют, пока рюкзак надет.",
+            color = VIOLET, close = true, action = open)
+        else button("${prefix}modules", "Улучшения$suffix ›",
+            target + "Установите до ${BackpackModuleType.SLOTS} разных модулей.\nОни работают, пока рюкзак надет.\nНастройте фильтр автосбора.",
+            color = MINT, close = true, action = open)
+    }
 
-    private fun openSettings(player: Player, appearance: PaperDialogButton?, failed: Boolean = false) {
-        val reopen = { openSettings(player, appearance) }
+    private fun settingsButton(player: Player, settings: Settings = Settings()) =
+        button("settings", "Настройки ›") { openSettings(player, settings) }
+
+    private fun settingsSummary(targets: List<Target>): PaperDialogBody {
+        // Inspect only the two small compartments. A damaged compartment must not block other settings.
+        fun occupied(capacity: Int, read: () -> Array<ItemStack?>): Component = try {
+            text("${read().count { it != null && !it.isEmpty }} / $capacity", WHITE)
+        } catch (_: Exception) {
+            text("Нет данных", RED)
+        }
+        val groups = targets.map { target ->
+            val title = text(target.location, GOLD).append(text(" · ")).append(text(target.kind.design.label, WHITE))
+            DialogTables.FactsGroup(title, listOf(
+                text("Чармы", VIOLET) to occupied(BackpackCharm.SLOTS) { runtime.items.charms(target.item) },
+                text("Улучшения", MINT) to occupied(BackpackModuleType.SLOTS) { runtime.items.modules(target.item) },
+            ))
+        }
+        if (ArcMenus.dialogDecoration == null) {
+            val lines = groups.flatMap { group ->
+                listOf(group.title, Component.join(JoinConfiguration.separator(text("   ·   ")),
+                    group.facts.map { (label, amount) -> label.appendSpace().append(amount) }))
+            }
+            return PaperDialogBody(Component.join(JoinConfiguration.newlines(), lines), WIDTH)
+        }
+        // Two 195px cards fit the longest 155px model heading, the native gutter and widget insets.
+        return DialogTables.groupedFactsBody(groups,
+            DialogTables.PanelSpec(DialogTables.PanelSkin.ORNATE, 408, groups.size, groups.size == 1))
+    }
+
+    private fun openSettings(player: Player, settings: Settings, failed: Boolean = false) {
+        val reopen = { openSettings(player, settings) }
         val pending = visibilitySaves[player.uniqueId]
-        val onResult: (Boolean) -> Unit = { saved -> if (player.isOnline) openSettings(player, appearance, failed = !saved) }
+        val onResult: (Boolean) -> Unit = { saved -> if (player.isOnline) openSettings(player, settings, failed = !saved) }
         pending?.onResult = onResult
         val body = buildList {
-            add(BackpackControls.body(player))
+            if (settings.targets.isNotEmpty()) add(settingsSummary(settings.targets))
+            else add(prose("Наденьте рюкзак или возьмите его в руку, чтобы настроить чармы и улучшения."))
             if (pending != null) add(prose("Сохраняем видимость рюкзака…"))
             else if (failed) add(PaperDialogBody(text("Не удалось изменить видимость. Попробуйте ещё раз.", RED), WIDTH))
         }
         val actions = buildList {
             if (pending != null) return@buildList
-            if (appearance != null) add(appearance)
+            for (view in compartments) for (target in settings.targets) {
+                add(compartmentButton(target.kind, target.location, view, distinguish = settings.targets.size > 1,
+                    prefix = if (target.heldSlot == null) "" else "held_") {
+                    if (!runtime.openCompartment(player, view, heldSlot = target.heldSlot, expected = target.item)) {
+                        reopenEquipment(player)
+                    }
+                })
+            }
+            if (settings.equipment.size == 2) addAll(settings.equipment)
+            settings.appearance?.let { add(it) }
             add(positionButton(player))
             val expected = WardrobeVisibility.preferences(player)
             val hidden = expected.hideOwnBackpack
             add(button("show_own", if (hidden) "○ Видеть свой рюкзак" else "✔ Видеть свой рюкзак",
                 (if (hidden) "Показать" else "Скрыть") + " надетый рюкзак для себя.\nДля других игроков ничего не изменится.",
                 color = if (hidden) WHITE else GREEN) {
-                toggleVisibility(player, appearance, expected)
+                toggleVisibility(player, settings, expected)
             })
             add(controlsButton(player, reopen))
+            settings.equipment.singleOrNull()?.let { add(it) }
         }
         show(player, PaperDialogScreen(
             id = "backpacks.settings", title = text("Настройки рюкзака", GOLD), body = body,
@@ -209,11 +277,11 @@ internal class BackpackScreens(
         })
     }
 
-    private fun toggleVisibility(player: Player, appearance: PaperDialogButton?, expected: WardrobePreferences) {
+    private fun toggleVisibility(player: Player, settings: Settings, expected: WardrobePreferences) {
         val id = player.uniqueId
-        if (id in visibilitySaves || WardrobeVisibility.preferences(player) != expected) return openSettings(player, appearance)
+        if (id in visibilitySaves || WardrobeVisibility.preferences(player) != expected) return openSettings(player, settings)
         visibilitySaves[id] = SettingSave()
-        openSettings(player, appearance)
+        openSettings(player, settings)
         val next = expected.copy(hideOwnBackpack = !expected.hideOwnBackpack)
         WardrobeVisibility.change(player, expected, next).whenComplete { saved, failure ->
             visibilitySaves.remove(id)?.onResult?.invoke(failure == null && saved == true)
@@ -249,7 +317,7 @@ internal class BackpackScreens(
             .append(if (designs.any { it != current }) text("Вид изменится сразу. Вещи и вместимость сохранятся.")
                 else text("Другие модели сейчас недоступны."))
         val panel = if (ArcMenus.dialogDecoration == null) PaperDialogBody(summary, 340)
-            else DialogTables.filledBody(listOf(listOf(summary)), null, 340, listOf(1), DialogTables.PanelSkin.COCOA)
+            else DialogTables.filledBody(listOf(listOf(summary)), null, 340, listOf(1), DialogTables.PanelSkin.ORNATE)
         show(player, PaperDialogScreen(
             id = "backpacks.appearance", title = text("Внешний вид рюкзака", WHITE),
             body = listOf(panel), columns = 2, exitButton = back(),
@@ -262,7 +330,7 @@ internal class BackpackScreens(
     }
 
     private fun positionButton(player: Player) =
-        button("position", "Положение рюкзака ›", "Выберите, как носить рюкзак.") { openPosition(player) }
+        button("position", "Положение ›", "Выберите, как носить рюкзак.", color = 0x92bed8) { openPosition(player) }
 
     private fun openPosition(player: Player, failed: Boolean = false) {
         val pending = positionSaves[player.uniqueId]
@@ -303,7 +371,7 @@ internal class BackpackScreens(
             val lines = listOfNotNull(heading) + facts.map { (label, value) -> label.append(text("  ")).append(value) }
             return PaperDialogBody(Component.join(JoinConfiguration.newlines(), lines), WIDTH)
         }
-        val spec = DialogTables.PanelSpec(DialogTables.PanelSkin.COCOA, WIDTH, 1, true)
+        val spec = DialogTables.PanelSpec(DialogTables.PanelSkin.ORNATE, WIDTH, 1, true)
         return if (heading == null) DialogTables.factsBody(facts, DialogTables.FactsLayout.CAPSULES, spec)
             else DialogTables.groupedFactsBody(listOf(DialogTables.FactsGroup(heading, facts)), spec)
     }
@@ -327,21 +395,14 @@ internal class BackpackScreens(
         Component.text(value, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
 
     private companion object {
-        // arc:dialog_ui confirmation, double-corner and Settings frames from the Dialogue library.
-        val EQUIP_FRAME = frame(0xF9000)
-        val EQUIP_ICON = DialogDecoration.Glyph(0xF9060, 11)
-        val OPEN_FRAME = frame(0xF9080)
-        val SETTINGS_FRAME = frame(0xF9024)
-        val SETTINGS_ICON = DialogDecoration.Glyph(0xF9069, 11)
-        fun frame(base: Int) = DialogDecoration.ButtonFrame(
-            DialogDecoration.Glyph(base, 16), DialogDecoration.Glyph(base + 1, 17), DialogDecoration.Glyph(base + 3, 15),
-        )
+        val compartments = listOf(BackpackView.CHARMS, BackpackView.MODULES)
 
         const val WIDTH = 396
         const val WHITE = 0xffffff
         const val PROSE = 0xe8dfd2
         const val GOLD = 0xf4bd6a
         const val VIOLET = 0xc4a7e7
+        const val MINT = 0x85dfc4
         const val GREEN = 0x9bd48d
         const val RED = 0xff6b61
     }

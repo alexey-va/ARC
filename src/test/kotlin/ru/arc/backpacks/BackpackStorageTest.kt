@@ -28,71 +28,122 @@ import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackStorageTest : FunSpec({
-    test("all four pages share the held item, the cursor and the same view across immediate tab switches") {
+    test("all six tiers preserve every native cell across page boundaries, immediate navigation and reopen") {
         MockBukkitTestRuntime.open().use { paper ->
             val clock = TestTaskScheduler()
             Tasks.withScheduler(clock) {
-                val player = paper.addPlayer("FourPages")
+                val player = paper.addPlayer("Pages")
                 val items = BackpackItems { ItemStack(Material.PAPER) }
-                val kind = BackpackKind(BackpackDesign.CAT, BackpackTier.SIX)
-                val cargo = Array<ItemStack?>(108) { ItemStack(Material.COBBLESTONE, it % 64 + 1) }
-                val bag = checkNotNull(items.create(kind, cargo))
-                val saves = mutableListOf<Boolean>()
-                val jaw = mutableListOf<Boolean>()
                 BackpackStorage(paper.createSimplePlugin("PageStorageTest")).use { storage ->
-                    fun open() = storage.open(player, TITLE, items.loadout(bag, kind), { true }, { true },
-                        onView = { jaw += it }, worn = true) { edit ->
-                        edit.write(items, bag)
-                        saves += edit.charms
+                    for (tier in BackpackTier.entries) {
+                        val counts = when (tier) {
+                            BackpackTier.FIVE -> listOf(45, 36)
+                            BackpackTier.SIX -> listOf(45, 45, 18)
+                            else -> listOf(tier.size)
+                        }
+                        val kind = BackpackKind(BackpackDesign.CAT, tier)
+                        val cargo = Array<ItemStack?>(tier.size) { ItemStack(Material.COBBLESTONE, it % 64 + 1) }
+                        val bag = checkNotNull(items.create(kind, cargo))
+                        val jaw = mutableListOf<Boolean>()
+                        var saves = 0
+                        fun open() = storage.open(player, TITLE, items.loadout(bag, kind), { true }, items::canDeposit,
+                            onView = { jaw += it }, worn = true) { edit ->
+                            edit.charms shouldBe false
+                            edit.write(items, bag)
+                            saves++
+                        }
+                        storage.isOpen(player) shouldBe false
+                        open() shouldBe true
+                        storage.isOpen(player) shouldBe true
+                        val view = player.openInventory
+                        val chest = view.topInventory
+                        chest.size shouldBe minOf(54, tier.size)
+                        fun control(slot: Int) {
+                            val cursor = player.itemOnCursor.clone()
+                            paper.click(view, InventoryAction.PICKUP_ALL, slot).isCancelled shouldBe true
+                            (player.openInventory === view) shouldBe true
+                            player.itemOnCursor shouldBe cursor
+                        }
+                        if (counts.size > 1) control(45)
+                        var start = 0
+                        counts.forEachIndexed { index, count ->
+                            chest.contents.take(count) shouldBe cargo.drop(start).take(count)
+                            chest.contents.drop(count).all(BackpackPanel::isControl) shouldBe true
+                            val replacement = ItemStack(Material.DIAMOND, index + 1)
+                            player.setItemOnCursor(replacement)
+                            paper.click(view, InventoryAction.SWAP_WITH_CURSOR, count - 1).isCancelled shouldBe false
+                            chest.setItem(count - 1, replacement)
+                            player.setItemOnCursor(cargo[start + count - 1])
+                            cargo[start + count - 1] = replacement
+                            start += count
+                            if (counts.size > 1) {
+                                control(49)
+                                control(53)
+                            }
+                        }
+                        start shouldBe tier.size
+                        if (counts.size > 1) {
+                            repeat(counts.lastIndex) { control(45) }
+                            chest.contents.take(45) shouldBe cargo.take(45)
+                        }
+                        player.setItemOnCursor(null)
+                        player.closeInventory()
+                        clock.tick()
+                        storage.isOpen(player) shouldBe false
+                        jaw shouldBe listOf(true, false)
+                        saves shouldBe counts.size
+                        items.contents(bag, kind).toList() shouldBe cargo.toList()
+                        open() shouldBe true
+                        val reopened = player.openInventory
+                        for ((index, count) in counts.withIndex()) {
+                            reopened.topInventory.contents.take(count) shouldBe cargo.drop(index * 45).take(count)
+                            if (index < counts.lastIndex) paper.click(reopened, InventoryAction.PICKUP_ALL, 53)
+                        }
+                        player.closeInventory()
+                        saves shouldBe counts.size
                     }
-                    open() shouldBe true
-                    val view = player.openInventory
-                    val chest = view.topInventory
-                    chest.size shouldBe 36
-                    fun control(column: Int) {
-                        paper.click(view, InventoryAction.PICKUP_ALL, 27 + column).isCancelled shouldBe true
-                        (player.openInventory === view) shouldBe true
+                }
+            }
+        }
+    }
+
+    test("a short last page blocks every padded cell and preserves the last real slot on shift and drag") {
+        MockBukkitTestRuntime.open().use { paper ->
+            Tasks.withScheduler(TestTaskScheduler()) {
+                val player = paper.addPlayer("Padding")
+                val stone = ItemStack(Material.STONE)
+                BackpackStorage(paper.createSimplePlugin("PartialPageTest")).use { storage ->
+                    for ((size, available) in listOf(81 to 36, 108 to 18)) {
+                        var saved: Array<ItemStack?>? = null
+                        storage.open(player, TITLE, BackpackLoadout(arrayOfNulls(size)), { true }, { true }) {
+                            saved = it.slots
+                        } shouldBe true
+                        val view = player.openInventory
+                        val chest = view.topInventory
+                        repeat(if (size == 81) 1 else 2) { paper.click(view, InventoryAction.PICKUP_ALL, 53) }
+                        val last = available - 1
+                        chest.contents.take(available).all { it == null || it.isEmpty } shouldBe true
+                        player.setItemOnCursor(stone)
+                        for (slot in available until 54) {
+                            BackpackPanel.isControl(chest.getItem(slot)) shouldBe true
+                            paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, slot, ClickType.SHIFT_LEFT).isCancelled shouldBe true
+                            paper.click(view, InventoryAction.HOTBAR_SWAP, slot, ClickType.NUMBER_KEY, 0).isCancelled shouldBe true
+                            paper.click(view, InventoryAction.DROP_ALL_SLOT, slot, ClickType.CONTROL_DROP).isCancelled shouldBe true
+                            paper.callEvent(InventoryDragEvent(view, null, stone, false,
+                                mapOf(last to stone, slot to stone))).isCancelled shouldBe true
+                        }
+                        paper.click(view, InventoryAction.PLACE_ONE, available).isCancelled shouldBe true
+                        paper.callEvent(InventoryDragEvent(view, null, stone, false, mapOf(last to stone))).isCancelled shouldBe false
+                        player.setItemOnCursor(null)
+                        view.setItem(54, stone)
+                        paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, 54, ClickType.SHIFT_LEFT).isCancelled shouldBe false
+                        chest.setItem(last, stone)
+                        player.closeInventory()
+                        val result = checkNotNull(saved)
+                        result.size shouldBe size
+                        result.last() shouldBe stone
+                        result.dropLast(1).all { it == null } shouldBe true
                     }
-                    control(BackpackPanel.PREVIOUS)
-                    repeat(4) { page ->
-                        chest.contents.take(27) shouldBe cargo.drop(page * 27).take(27)
-                        val replacement = ItemStack(Material.DIAMOND, page + 1)
-                        player.setItemOnCursor(replacement)
-                        paper.click(view, InventoryAction.SWAP_WITH_CURSOR, 26).isCancelled shouldBe false
-                        chest.setItem(26, replacement)
-                        player.setItemOnCursor(cargo[page * 27 + 26])
-                        val cursor = player.itemOnCursor.clone()
-                        cargo[page * 27 + 26] = replacement
-                        control(BackpackPanel.NEXT)
-                        player.itemOnCursor shouldBe cursor
-                    }
-                    control(BackpackPanel.CHARMS)
-                    saves shouldBe listOf(false, false, false, false)
-                    val socket = BackpackPanel.charmSlots(chest)[1]
-                    val charm = BackpackCharm.STEP.item()
-                    player.setItemOnCursor(charm)
-                    paper.click(view, InventoryAction.PLACE_ALL, socket).isCancelled shouldBe false
-                    chest.setItem(socket, charm)
-                    player.setItemOnCursor(null)
-                    control(BackpackPanel.CARGO)
-                    chest.getItem(26) shouldBe cargo.last()
-                    repeat(3) { control(BackpackPanel.PREVIOUS) }
-                    chest.contents.take(27) shouldBe cargo.take(27)
-                    clock.tick()
-                    player.closeInventory()
-                    jaw shouldBe listOf(true, false)
-                    saves shouldBe listOf(false, false, false, false, true)
-                    items.contents(bag, kind).toList() shouldBe cargo.toList()
-                    items.charms(bag).map(BackpackCharm::of) shouldBe listOf(null, BackpackCharm.STEP, null)
-                    open() shouldBe true
-                    val reopened = player.openInventory
-                    paper.click(reopened, InventoryAction.PICKUP_ALL, 27 + BackpackPanel.CHARMS)
-                    BackpackCharm.of(reopened.topInventory.getItem(socket)) shouldBe BackpackCharm.STEP
-                    paper.click(reopened, InventoryAction.PICKUP_ALL, socket).isCancelled shouldBe false
-                    reopened.topInventory.clear(socket)
-                    player.closeInventory()
-                    items.charms(bag).toList() shouldBe listOf(null, null, null)
-                    items.contents(bag, kind).toList() shouldBe cargo.toList()
                 }
             }
         }
@@ -111,7 +162,7 @@ class BackpackStorageTest : FunSpec({
                 items.canDeposit(heavy) shouldBe true
                 val count = (BackpackItems.MAX_CONTENT_BYTES - 5 - 108 * 4) / heavy.serializeAsBytes().size
                 check(count in 28..81) { "Expected enough native data to fill the hidden pages, got $count stacks" }
-                val cargo = arrayOfNulls<ItemStack>(108).apply { repeat(count) { this[it + 27] = heavy } }
+                val cargo = arrayOfNulls<ItemStack>(108).apply { repeat(count) { this[107 - it] = heavy } }
                 val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.SIX)
                 val pack = checkNotNull(items.create(kind, cargo))
                 BackpackStorage(paper.createSimplePlugin("ByteBudgetTest")).use { storage ->
@@ -124,11 +175,74 @@ class BackpackStorageTest : FunSpec({
                     player.itemOnCursor shouldBe heavy
                     view.topInventory.getItem(0) shouldBe null
                     player.setItemOnCursor(null)
-                    paper.click(view, InventoryAction.PICKUP_ALL, 27 + BackpackPanel.NEXT)
-                    paper.click(view, InventoryAction.PICKUP_ALL, 0).isCancelled shouldBe false
-                    view.topInventory.clear(0)
+                    view.setItem(54, heavy)
+                    paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, 54, ClickType.SHIFT_LEFT).isCancelled shouldBe true
+                    paper.callEvent(InventoryDragEvent(view, null, heavy, false, mapOf(0 to heavy))).isCancelled shouldBe true
+                    repeat(2) { paper.click(view, InventoryAction.PICKUP_ALL, BackpackPanel.NEXT) }
+                    paper.click(view, InventoryAction.PICKUP_ALL, 17).isCancelled shouldBe false
+                    view.topInventory.clear(17)
                     player.closeInventory()
                     items.contents(pack, kind).count { it != null } shouldBe count - 1
+                }
+            }
+        }
+    }
+
+    test("cargo, charms, modules and filter samples share the grave item budget before a deposit") {
+        MockBukkitTestRuntime.open().use { paper ->
+            Tasks.withScheduler(TestTaskScheduler()) {
+                val player = paper.addPlayer("SharedBudget")
+                val items = BackpackItems { ItemStack(Material.PAPER) }
+                val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.SIX)
+                fun bulky(item: ItemStack, bytes: Int, seed: Int) = item.apply {
+                    editPersistentDataContainer {
+                        it.set(NamespacedKey("arc", "payload"), PersistentDataType.BYTE_ARRAY, kotlin.random.Random(seed).nextBytes(bytes))
+                    }
+                }
+                val heavy = bulky(ItemStack(Material.PAPER), 6000, 1)
+                val count = (BackpackItems.MAX_CONTENT_BYTES - 5 - kind.tier.size * 4) / heavy.serializeAsBytes().size - 1
+                val cargo = arrayOfNulls<ItemStack>(kind.tier.size).apply { repeat(count) { this[lastIndex - it] = heavy } }
+                val bag = checkNotNull(items.create(kind, cargo))
+                BackpackItems.fitsPayload(bag) shouldBe true
+                val charm = bulky(BackpackCharm.FALL.item(), 3500, 2)
+                val module = bulky(BackpackModuleType.COLLECTOR.item(), 3500, 3)
+                val sample = bulky(ItemStack(Material.PAPER), 7900, 4)
+                items.saveCharms(bag, arrayOf(charm, null, null))
+                items.saveModules(bag, arrayOf(module, null, null, null))
+                items.saveFilter(bag, BackpackFilterMode.ALLOW, arrayOfNulls<ItemStack>(9).apply { this[0] = sample })
+                BackpackItems.fitsPayload(bag) shouldBe false
+
+                BackpackStorage(paper.createSimplePlugin("SharedBackpackBudgetTest")).use { storage ->
+                    fun open(mode: BackpackView): InventoryView {
+                        storage.open(player, TITLE, items.loadout(bag, kind), { true }, items::canDeposit, viewKind = mode) {
+                            it.write(items, bag)
+                        } shouldBe true
+                        return player.openInventory
+                    }
+                    for ((mode, index, input) in listOf(
+                        Triple(BackpackView.CARGO, 0, ItemStack(Material.STONE)),
+                        Triple(BackpackView.CHARMS, BackpackPanel.charmSlots[1], BackpackCharm.WATER.item()),
+                        Triple(BackpackView.MODULES, BackpackPanel.moduleSlots[1], BackpackModuleType.BUILDER.item()),
+                    )) {
+                        val view = open(mode)
+                        player.setItemOnCursor(input)
+                        paper.click(view, InventoryAction.PLACE_ALL, index).isCancelled shouldBe true
+                        view.topInventory.getItem(index) shouldBe null
+                        player.setItemOnCursor(null)
+                        if (mode == BackpackView.CHARMS) {
+                            paper.click(view, InventoryAction.PICKUP_ALL, BackpackPanel.charmSlots[0]).isCancelled shouldBe false
+                        }
+                        player.closeInventory()
+                    }
+
+                    val filter = open(BackpackView.MODULES)
+                    paper.click(filter, InventoryAction.PICKUP_ALL, BackpackPanel.FILTER)
+                    val bottom = filter.topInventory.size
+                    filter.setItem(bottom, ItemStack(Material.STONE))
+                    paper.click(filter, InventoryAction.PICKUP_ALL, bottom).isCancelled shouldBe true
+                    items.samples(bag).count { it != null } shouldBe 1
+                    paper.click(filter, InventoryAction.PICKUP_ALL, 0).isCancelled shouldBe true
+                    items.samples(bag).all { it == null } shouldBe true
                 }
             }
         }
@@ -143,12 +257,15 @@ class BackpackStorageTest : FunSpec({
                 val second = BackpackCharm.WATER.item()
                 val bag = BackpackLoadout(arrayOfNulls(9), arrayOf(first, null, null))
                 BackpackStorage(paper.createSimplePlugin("SocketStorageTest")).use { storage ->
-                    storage.open(player, TITLE, bag, { true }, { true }, heldSlot = 2) {} shouldBe true
+                    var saved: BackpackEdit? = null
+                    storage.open(player, TITLE, bag, { true }, { true }, heldSlot = 2, viewKind = BackpackView.CHARMS) {
+                        saved = it
+                    } shouldBe true
                     val view = player.openInventory
                     val chest = view.topInventory
-                    val slots = BackpackPanel.charmSlots(chest)
+                    val slots = BackpackPanel.charmSlots
                     val bottom = chest.size
-                    val tab = 9 + BackpackPanel.CHARMS
+                    val tab = BackpackPanel.RECIPES
                     paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, tab, ClickType.SHIFT_LEFT).isCancelled shouldBe true
                     paper.click(view, InventoryAction.HOTBAR_SWAP, tab, ClickType.NUMBER_KEY, 1).isCancelled shouldBe true
                     paper.click(view, InventoryAction.DROP_ALL_SLOT, tab, ClickType.CONTROL_DROP).isCancelled shouldBe true
@@ -181,10 +298,171 @@ class BackpackStorageTest : FunSpec({
                     chest.setItem(slots[2], BackpackCharm.SNEAK.item())
                     paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, bottom, ClickType.SHIFT_RIGHT).isCancelled shouldBe true
                     paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, slots[0], ClickType.SHIFT_RIGHT).isCancelled shouldBe false
-                    paper.click(view, InventoryAction.PICKUP_ALL, 9 + BackpackPanel.CARGO).isCancelled shouldBe true
-                    chest.contents.take(9).all { it == null || it.isEmpty } shouldBe true
-                    view.setItem(bottom, stone)
-                    paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, bottom, ClickType.SHIFT_LEFT).isCancelled shouldBe false
+                    player.closeInventory()
+                    checkNotNull(saved).charms shouldBe true
+                    checkNotNull(saved).slots.map(BackpackCharm::of) shouldBe
+                        listOf(BackpackCharm.STEP, BackpackCharm.FALL, BackpackCharm.SNEAK)
+                }
+            }
+        }
+    }
+
+    test("every module fits every free socket once and switching to the filter flushes the pending edit") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val clock = TestTaskScheduler()
+            Tasks.withScheduler(clock) {
+                val player = paper.addPlayer("Modules")
+                val items = BackpackItems { ItemStack(Material.PAPER) }
+                val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.SIX)
+                val cargo = arrayOfNulls<ItemStack>(108).apply { this[107] = ItemStack(Material.IRON_INGOT, 34) }
+                val bag = checkNotNull(items.create(kind, cargo))
+                items.saveCharms(bag, arrayOf(null, BackpackCharm.WATER.item(), null))
+                val modules = BackpackModuleType.entries.reversed().map { it.item() }
+                val slots = BackpackPanel.moduleSlots
+                BackpackStorage(paper.createSimplePlugin("ModulesStorageTest")).use { storage ->
+                    var writes = 0
+                    fun open() = storage.open(player, TITLE, items.loadout(bag, kind), { true }, items::canDeposit,
+                        viewKind = BackpackView.MODULES) {
+                        it.charms shouldBe false
+                        it.write(items, bag)
+                        writes++
+                    }
+                    open() shouldBe true
+                    val view = player.openInventory
+                    val chest = view.topInventory
+                    chest.size shouldBe 27
+                    for (invalid in listOf(BackpackCharm.FALL.item(), ItemStack(Material.STONE), chest.getItem(20)!!)) {
+                        player.setItemOnCursor(invalid)
+                        paper.click(view, InventoryAction.PLACE_ALL, slots[0]).isCancelled shouldBe true
+                    }
+                    for ((i, module) in modules.withIndex()) {
+                        for (slot in slots.drop(i)) {
+                            player.setItemOnCursor(module)
+                            paper.click(view, InventoryAction.PLACE_ALL, slot).isCancelled shouldBe false
+                        }
+                        player.setItemOnCursor(null)
+                        view.setItem(27, module)
+                        paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, 27, ClickType.SHIFT_LEFT).isCancelled shouldBe false
+                        chest.setItem(slots[i], module)
+                        paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, 27, ClickType.SHIFT_LEFT).isCancelled shouldBe true
+                        val other = slots[(i + 1) % slots.size]
+                        paper.callEvent(InventoryDragEvent(view, null, module, false, mapOf(other to module))).isCancelled shouldBe true
+                        player.inventory.setItem(1, module)
+                        paper.click(view, InventoryAction.HOTBAR_SWAP, other, ClickType.NUMBER_KEY, 1).isCancelled shouldBe true
+                        player.inventory.setItemInOffHand(module)
+                        paper.click(view, InventoryAction.HOTBAR_SWAP, other, ClickType.SWAP_OFFHAND).isCancelled shouldBe true
+                    }
+                    writes shouldBe 0
+                    paper.click(view, InventoryAction.PICKUP_ALL, BackpackPanel.FILTER).isCancelled shouldBe true
+                    (player.openInventory === view) shouldBe true
+                    writes shouldBe 1
+                    clock.tick()
+                    chest.contents.all(BackpackPanel::isControl) shouldBe true
+                    items.modules(bag).toList() shouldBe modules
+                    paper.click(view, InventoryAction.PICKUP_ALL, BackpackPanel.BACK).isCancelled shouldBe true
+                    slots.map(chest::getItem) shouldBe modules
+                    player.closeInventory()
+                    writes shouldBe 1
+                    open() shouldBe true
+                    val reopened = player.openInventory
+                    slots.map(reopened.topInventory::getItem) shouldBe modules
+                    paper.click(reopened, InventoryAction.MOVE_TO_OTHER_INVENTORY, slots[3], ClickType.SHIFT_RIGHT).isCancelled shouldBe false
+                    reopened.topInventory.clear(slots[3])
+                    player.closeInventory()
+                    items.modules(bag).toList() shouldBe modules.take(3) + listOf(null)
+                    items.contents(bag, kind).toList() shouldBe cargo.toList()
+                    items.charms(bag).map(BackpackCharm::of) shouldBe listOf(null, BackpackCharm.WATER, null)
+                }
+            }
+        }
+    }
+
+    test("a filter edits nine virtual samples and three modes without taking, granting or depositing any item") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val clock = TestTaskScheduler()
+            Tasks.withScheduler(clock) {
+                val player = paper.addPlayer("Samples")
+                val items = BackpackItems { ItemStack(Material.PAPER) }
+                val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+                val bag = checkNotNull(items.create(kind))
+                val stacks = listOf(Material.STONE, Material.DIRT, Material.COBBLESTONE, Material.APPLE, Material.IRON_INGOT,
+                    Material.GOLD_INGOT, Material.DIAMOND, Material.EMERALD, Material.REDSTONE, Material.COAL)
+                    .mapIndexed { index, type -> ItemStack(type, index + 2) }
+                BackpackStorage(paper.createSimplePlugin("SamplesStorageTest")).use { storage ->
+                    var writes = 0
+                    fun open() = storage.open(player, TITLE, items.loadout(bag, kind), { true }, items::canDeposit,
+                        viewKind = BackpackView.MODULES) {
+                        it.write(items, bag)
+                        writes++
+                    }
+                    open() shouldBe true
+                    val view = player.openInventory
+                    val chest = view.topInventory
+                    fun select(slot: Int) {
+                        paper.click(view, InventoryAction.PICKUP_ALL, slot).isCancelled shouldBe true
+                        (player.openInventory === view) shouldBe true
+                    }
+                    select(BackpackPanel.FILTER)
+                    storage.isOpen(player) shouldBe true
+                    val bottom = chest.size
+                    for (invalid in listOf(bag, ItemStack(Material.SHULKER_BOX), chest.getItem(0)!!)) {
+                        view.setItem(bottom, invalid)
+                        select(bottom)
+                    }
+                    writes shouldBe 0
+                    stacks.forEachIndexed { index, item -> view.setItem(bottom + index, item) }
+                    val before = player.inventory.contents.map { it?.clone() }
+                    for (index in stacks.indices) select(bottom + index)
+                    writes shouldBe 9
+                    select(bottom)
+                    writes shouldBe 9
+                    items.samples(bag).map { it?.type } shouldBe stacks.take(9).map { it.type }
+                    items.samples(bag).all { it?.amount == 1 && !BackpackPanel.isControl(it) } shouldBe true
+                    val ghost = checkNotNull(chest.getItem(0))
+                    ghost.type shouldBe Material.PAPER
+                    ghost.itemMeta.itemModel shouldBe Material.STONE.key
+                    chest.contents.all(BackpackPanel::isControl) shouldBe true
+                    for (slot in listOf(0, bottom)) {
+                        paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, slot, ClickType.SHIFT_LEFT).isCancelled shouldBe true
+                        paper.click(view, InventoryAction.HOTBAR_SWAP, slot, ClickType.NUMBER_KEY, 1).isCancelled shouldBe true
+                        paper.click(view, InventoryAction.HOTBAR_SWAP, slot, ClickType.SWAP_OFFHAND).isCancelled shouldBe true
+                        paper.click(view, InventoryAction.COLLECT_TO_CURSOR, slot, ClickType.DOUBLE_CLICK).isCancelled shouldBe true
+                        paper.click(view, InventoryAction.DROP_ALL_SLOT, slot, ClickType.CONTROL_DROP).isCancelled shouldBe true
+                        paper.click(view, InventoryAction.CLONE_STACK, slot, ClickType.MIDDLE).isCancelled shouldBe true
+                        paper.click(view, InventoryAction.PICKUP_ALL_INTO_BUNDLE, slot, ClickType.RIGHT).isCancelled shouldBe true
+                        paper.callEvent(InventoryDragEvent(view, null, stacks[0], false, mapOf(slot to stacks[0]))).isCancelled shouldBe true
+                    }
+                    paper.callEvent(InventoryCreativeEvent(view, InventoryType.SlotType.CONTAINER, 0, ghost)).isCancelled shouldBe true
+                    writes shouldBe 9
+                    select(4)
+                    items.samples(bag)[4] shouldBe null
+                    select(bottom + 9)
+                    items.samples(bag)[4]?.type shouldBe Material.COAL
+                    for ((slot, mode) in BackpackPanel.modes) {
+                        select(slot)
+                        items.filterMode(bag) shouldBe mode
+                        val current = writes
+                        select(slot)
+                        writes shouldBe current
+                    }
+                    val finalWrites = writes
+                    player.inventory.contents.toList() shouldBe before
+                    player.itemOnCursor.isEmpty shouldBe true
+                    player.closeInventory()
+                    clock.tick()
+                    writes shouldBe finalWrites
+                    player.inventory.contents.toList() shouldBe before
+                    player.itemOnCursor.isEmpty shouldBe true
+                    storage.isOpen(player) shouldBe false
+                    items.contents(bag, kind).all { it == null } shouldBe true
+                    items.modules(bag).all { it == null } shouldBe true
+                    open() shouldBe true
+                    val reopened = player.openInventory
+                    paper.click(reopened, InventoryAction.PICKUP_ALL, BackpackPanel.FILTER)
+                    reopened.topInventory.getItem(4)?.itemMeta?.itemModel shouldBe Material.COAL.key
+                    items.filterMode(bag) shouldBe BackpackFilterMode.MATCH_CONTENTS
+                    paper.click(view, InventoryAction.PICKUP_ALL, 4).isCancelled shouldBe true
+                    writes shouldBe finalWrites
                 }
             }
         }
@@ -227,7 +505,7 @@ class BackpackStorageTest : FunSpec({
                     val view = player.openInventory
                     val bottom = view.topInventory.size
                     view.topInventory.type shouldBe InventoryType.CHEST
-                    view.topInventory.size shouldBe 18
+                    view.topInventory.size shouldBe 9
                     view.topInventory.contents.take(9).all { it == null || it.isEmpty } shouldBe true
 
                     player.setItemOnCursor(ordinary)

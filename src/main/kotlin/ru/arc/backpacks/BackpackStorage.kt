@@ -25,16 +25,28 @@ import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.plugin.Plugin
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.ScheduledTask
-import ru.arc.menu.MenuPageState
 import java.util.Collections
 import java.util.UUID
 import java.util.WeakHashMap
 import java.util.logging.Level
 
-/** Only the visible compartment changes in a native inventory transaction. */
-internal class BackpackEdit(val slots: Array<ItemStack?>, val charms: Boolean) {
+internal enum class BackpackView { CARGO, CHARMS, MODULES, FILTER }
+
+/** Commit only the changed compartment. A filter edit carries samples, never menu icons. */
+internal class BackpackEdit(
+    val slots: Array<ItemStack?>,
+    private val kind: BackpackView,
+    private val mode: BackpackFilterMode,
+) {
+    val charms get() = kind == BackpackView.CHARMS
+
     fun write(items: BackpackItems, item: ItemStack) {
-        if (charms) items.saveCharms(item, slots) else items.saveContents(item, slots)
+        when (kind) {
+            BackpackView.CARGO -> items.saveContents(item, slots)
+            BackpackView.CHARMS -> items.saveCharms(item, slots)
+            BackpackView.MODULES -> items.saveModules(item, slots)
+            BackpackView.FILTER -> items.saveFilter(item, mode, slots)
+        }
     }
 }
 
@@ -60,14 +72,18 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         heldSlot: Int? = null,
         onView: ((Boolean) -> Unit)? = null,
         worn: Boolean = false,
+        viewKind: BackpackView = BackpackView.CARGO,
         save: (BackpackEdit) -> Unit,
     ): Boolean {
         if (closed || !player.canAccessBackpack() || !valid()) return false
         require(BackpackTier.entries.any { it.size == contents.cargo.size } && contents.charms.size == BackpackCharm.SLOTS)
+        require(contents.modules.size == BackpackModuleType.SLOTS && contents.samples.size == BackpackFilterMode.SAMPLES)
         close(player)
         if (sessions.containsKey(player.uniqueId)) return false
-        val chest = plugin.server.createInventory(null, minOf(contents.cargo.size, PAGE_SIZE) + 9, title)
-        val session = Session(player, chest, valid, canDeposit, heldSlot, onView, contents, worn, save)
+        val size = if (viewKind == BackpackView.CARGO) minOf(contents.cargo.size, BackpackPanel.MAX_CHEST)
+            else BackpackPanel.SETTINGS_SIZE
+        val chest = plugin.server.createInventory(null, size, title)
+        val session = Session(player, chest, valid, canDeposit, heldSlot, onView, contents, worn, viewKind, save)
         session.render()
         chests += chest
         sessions[player.uniqueId] = session
@@ -85,6 +101,8 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
             if (session.view == null) sessions.remove(player.uniqueId, session)
         }
     }
+
+    fun isOpen(player: Player): Boolean = sessions[player.uniqueId]?.player === player
 
     fun flush(player: Player) {
         sessions[player.uniqueId]?.takeIf { it.player === player }?.flush()
@@ -123,12 +141,24 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         }
 
         val top = event.rawSlot in 0 until session.chest.size
+        if (session.filterOpen) {
+            // Even bottom-inventory actions (shift, collect, hotbar, bundle) must never touch a preview.
+            event.isCancelled = true
+            if (event.click == ClickType.LEFT && !BackpackPanel.isControl(event.cursor)) {
+                if (top) session.filterControl(event.rawSlot)
+                else if (event.cursor.isEmpty && event.clickedInventory === session.player.inventory) {
+                    session.addSample(event.currentItem)
+                }
+            }
+            return
+        }
         if (top && !session.isInput(event.rawSlot)) {
             event.isCancelled = true
             if (event.click == ClickType.LEFT || event.click == ClickType.RIGHT) session.navigate(event.rawSlot)
             return
         }
-        if (BackpackPanel.isControl(event.cursor) || !session.permitsClick(event, top)) {
+        if (BackpackPanel.isControl(event.currentItem) || BackpackPanel.isControl(event.cursor) ||
+            !session.permitsClick(event, top)) {
             event.isCancelled = true
             session.explainDenial()
             return
@@ -143,7 +173,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         val view = event.view
         if (view.topInventory !in chests) return
         val session = activeSession(view)
-        if (session == null) {
+        if (session == null || session.filterOpen || BackpackPanel.isControl(event.oldCursor)) {
             event.isCancelled = true
             return
         }
@@ -247,54 +277,129 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         val onView: ((Boolean) -> Unit)?,
         initial: BackpackLoadout,
         private val worn: Boolean,
+        private var kind: BackpackView,
         val save: (BackpackEdit) -> Unit,
     ) {
         var view: InventoryView? = null
         var pendingSave: ScheduledTask? = null
-        private val cells = chest.size - 9
-        private val sockets = BackpackPanel.charmSlots(chest)
-        private var page = MenuPageState.of(initial.cargo.size, PAGE_SIZE)
-        private var charms = false
-        private var cargo = initial.cargo
-        private var equipped = initial.charms
+        private var page = BackpackPanel.firstPage(initial.cargo.size)
+        private var inputs = emptyList<Int>()
+        private val offset get() = page.pageIndex * page.pageSize
+        private var stored = when (kind) {
+            BackpackView.CARGO -> initial.cargo
+            BackpackView.CHARMS -> initial.charms
+            BackpackView.MODULES, BackpackView.FILTER -> initial.modules
+        }
+        private var samples = initial.samples
+        private var mode = initial.mode
+        private val fixedBytes = initial.envelopeBytes + when (kind) {
+            BackpackView.CARGO -> BackpackItems.compartmentSize(initial.charms) + BackpackItems.compartmentSize(initial.modules)
+            BackpackView.CHARMS -> BackpackItems.compartmentSize(initial.cargo) + BackpackItems.compartmentSize(initial.modules)
+            BackpackView.MODULES, BackpackView.FILTER ->
+                BackpackItems.compartmentSize(initial.cargo) + BackpackItems.compartmentSize(initial.charms)
+        }
+        private var sampleBytes = BackpackItems.compartmentSize(samples)
         private var hiddenBytes = 0
+        private var maxVisibleStackBytes = BackpackItems.MAX_ITEM_BYTES
         private var sizeDenied = false
+
+        val filterOpen get() = kind == BackpackView.FILTER
 
         fun isHeldSlot(view: InventoryView, rawSlot: Int): Boolean =
             rawSlot >= 0 && view.getInventory(rawSlot) === player.inventory && view.convertSlot(rawSlot) == heldSlot
 
-        fun isInput(slot: Int): Boolean = if (charms) slot in sockets else slot in 0 until cells
-
-        private fun drawControls() = BackpackPanel.draw(chest, page, charms, worn, equipped.count { it != null })
+        fun isInput(slot: Int): Boolean = slot in inputs
 
         fun render() {
-            if (charms) {
-                sockets.forEachIndexed { index, slot -> chest.setItem(slot, equipped[index]?.clone()) }
-            } else {
-                val start = page.pageIndex * PAGE_SIZE
-                repeat(cells) { slot -> chest.setItem(slot, cargo[start + slot]?.clone()) }
-                // Only a bag with many heavy stacks on hidden pages can exhaust the native byte budget.
-                val hidden = cargo.filterIndexed { i, stack -> stack != null && i !in start until start + cells }
-                hiddenBytes = if ((hidden.size + cells) * BackpackItems.MAX_ITEM_BYTES < CARGO_BUDGET) 0
-                    else ItemStack.serializeItemsAsBytes(hidden.toTypedArray()).size
+            inputs = BackpackPanel.inputs(kind, page)
+            when (kind) {
+                BackpackView.CARGO -> {
+                    BackpackPanel.drawCargo(chest, page, inputs.size)
+                    val hidden = stored.copyOf()
+                    hidden.fill(null, offset, offset + inputs.size)
+                    hiddenBytes = BackpackItems.compartmentSize(hidden)
+                }
+                BackpackView.CHARMS -> BackpackPanel.drawCharms(chest, worn, stored.count { it != null })
+                BackpackView.MODULES -> BackpackPanel.drawModules(chest, stored.count { it != null }, mode, samples.count { it != null })
+                BackpackView.FILTER -> BackpackPanel.drawFilter(chest, mode, samples)
             }
-            drawControls()
+            // Legacy slots may contain a stack larger than the current deposit cap.
+            maxVisibleStackBytes = BackpackItems.MAX_ITEM_BYTES
+            for (index in inputs.indices) {
+                val item = stored[offset + index]?.takeUnless(ItemStack::isEmpty) ?: continue
+                maxVisibleStackBytes = maxOf(maxVisibleStackBytes, item.serializeAsBytes().size)
+            }
+            inputs.forEachIndexed { index, slot -> chest.setItem(slot, stored[offset + index]?.clone()) }
         }
 
         fun navigate(slot: Int) {
-            val nextPage = when (slot - cells) {
-                BackpackPanel.PREVIOUS -> if (!charms) page.previous() else return
-                BackpackPanel.NEXT -> if (!charms) page.next() else return
-                BackpackPanel.CHARMS, BackpackPanel.CARGO -> page
-                else -> return
-            }
-            val nextCharms = slot - cells == BackpackPanel.CHARMS
-            if (nextPage == page && nextCharms == charms) return
             // The previous native click may already be committed while its next-tick save is pending.
-            flush()
-            page = nextPage
-            charms = nextCharms
+            if (kind == BackpackView.MODULES && slot == BackpackPanel.FILTER) {
+                flush()
+                kind = BackpackView.FILTER
+            } else {
+                if (kind != BackpackView.CARGO) return
+                val nextPage = when (slot) {
+                    BackpackPanel.PREVIOUS -> page.previous()
+                    BackpackPanel.NEXT -> page.next()
+                    else -> return
+                }
+                if (page == nextPage) return
+                flush()
+                page = nextPage
+            }
             render()
+        }
+
+        fun filterControl(slot: Int) {
+            when {
+                slot == BackpackPanel.BACK -> {
+                    kind = BackpackView.MODULES
+                    render()
+                }
+                slot in samples.indices && samples[slot] != null ->
+                    saveFilter(samples.copyOf().apply { this[slot] = null }, mode)
+                else -> {
+                    val selected = BackpackPanel.modes[slot] ?: return
+                    if (mode != selected) saveFilter(samples, selected)
+                }
+            }
+        }
+
+        fun addSample(item: ItemStack?) {
+            if (item == null || item.isEmpty) return
+            if (BackpackPanel.isControl(item) || BackpackItems.hasBackpackTag(item) || !canDeposit(item)) {
+                player.sendActionBar(SAMPLE_DENIED)
+                return
+            }
+            if (samples.any { it?.isSimilar(item) == true }) {
+                player.sendActionBar(SAMPLE_EXISTS)
+                return
+            }
+            val slot = samples.indexOfFirst { it == null }
+            if (slot < 0) {
+                player.sendActionBar(FILTER_FULL)
+                return
+            }
+            val sample = item.clone().apply { amount = 1 }
+            val updated = samples.copyOf().apply { this[slot] = sample }
+            val updatedBytes = BackpackItems.compartmentSize(updated)
+            if (!BackpackItems.permitsPayloadBytes(fixedBytes + BackpackItems.compartmentSize(stored) + updatedBytes)) {
+                player.sendActionBar(TOO_HEAVY)
+                return
+            }
+            saveFilter(updated, mode, updatedBytes)
+        }
+
+        private fun saveFilter(
+            updated: Array<ItemStack?>, selected: BackpackFilterMode,
+            updatedBytes: Int = BackpackItems.compartmentSize(updated),
+        ) {
+            save(BackpackEdit(updated, BackpackView.FILTER, selected))
+            samples = updated
+            sampleBytes = updatedBytes
+            mode = selected
+            BackpackPanel.drawFilter(chest, mode, samples)
         }
 
         @Suppress("DEPRECATION")
@@ -310,10 +415,10 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
                     else -> false
                 }
                 // BundleMeta does not expose the selected index. Every possible withdrawal must fit.
-                InventoryAction.PLACE_FROM_BUNDLE -> !top || !charms && (event.cursor.itemMeta as? BundleMeta)?.items
+                InventoryAction.PLACE_FROM_BUNDLE -> !top || kind == BackpackView.CARGO && (event.cursor.itemMeta as? BundleMeta)?.items
                     ?.let { choices -> choices.isNotEmpty() && choices.all { permits(it, slot) } } == true
                 InventoryAction.PLACE_ALL_INTO_BUNDLE, InventoryAction.PLACE_SOME_INTO_BUNDLE ->
-                    !top || !charms && permitsBundleInsert(event)
+                    !top || kind == BackpackView.CARGO && permitsBundleInsert(event)
                 InventoryAction.NOTHING, InventoryAction.PICKUP_ALL, InventoryAction.PICKUP_SOME,
                 InventoryAction.PICKUP_HALF, InventoryAction.PICKUP_ONE, InventoryAction.DROP_ALL_CURSOR,
                 InventoryAction.DROP_ONE_CURSOR, InventoryAction.DROP_ALL_SLOT, InventoryAction.DROP_ONE_SLOT,
@@ -333,56 +438,66 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
 
         fun permitsDrag(deposits: Map<Int, ItemStack>): Boolean {
             if (deposits.keys.any { !isInput(it) }) return false
-            if (charms) return deposits.size == 1 && permits(deposits.values.first(), deposits.keys.first())
+            if (kind != BackpackView.CARGO) return deposits.size == 1 && permits(deposits.values.first(), deposits.keys.first())
             return deposits.values.all { !BackpackPanel.isControl(it) && canDeposit(it) } && fits(deposits.values)
         }
 
         private fun permits(item: ItemStack?, slot: Int): Boolean {
             if (item == null || item.isEmpty) return true
             if (BackpackPanel.isControl(item) || !canDeposit(item)) return false
-            if (!charms) return fits(listOf(item))
-            val charm = BackpackCharm.of(item) ?: return false
-            return sockets.none { it != slot && BackpackCharm.of(chest.getItem(it)) == charm } &&
-                (slot != -1 || sockets.any { chest.getItem(it)?.isEmpty != false })
+            if (kind == BackpackView.CARGO) return fits(listOf(item))
+            val type = socketType(item) ?: return false
+            return inputs.none { it != slot && socketType(chest.getItem(it)) == type } &&
+                (slot != -1 || inputs.any { chest.getItem(it)?.isEmpty != false }) && fits(listOf(item))
+        }
+
+        private fun socketType(item: ItemStack?): Enum<*>? = when (kind) {
+            BackpackView.CHARMS -> BackpackCharm.of(item)
+            BackpackView.MODULES -> BackpackModuleType.of(item)
+            else -> null
         }
 
         private fun fits(incoming: Collection<ItemStack>): Boolean {
-            if (hiddenBytes + cells * BackpackItems.MAX_ITEM_BYTES < CARGO_BUDGET) return true
+            val outside = fixedBytes + sampleBytes + hiddenBytes
+            val framing = 10L + (inputs.size + incoming.size) * Int.SIZE_BYTES
+            val stackBound = maxVisibleStackBytes.toLong()
+            val maxIncoming = incoming.size.toLong() * BackpackItems.MAX_ITEM_BYTES
+            if (BackpackItems.permitsPayloadBytes(outside + framing + inputs.size * stackBound + maxIncoming)) return true
             // Preflight before Paper takes anything. Charging the full incoming stack also covers
             // shift-click placement and is deliberately conservative for merges near the limit.
-            val occupied = Array(cells) { chest.getItem(it) }
-            val size = hiddenBytes + ItemStack.serializeItemsAsBytes(occupied).size +
-                ItemStack.serializeItemsAsBytes(incoming.toTypedArray()).size
-            sizeDenied = size > CARGO_BUDGET
+            val occupied = Array(inputs.size) { chest.getItem(it) }
+            val count = occupied.count { it != null && !it.isEmpty }
+            if (BackpackItems.permitsPayloadBytes(outside + framing + count * stackBound + maxIncoming)) return true
+            val size = outside + BackpackItems.compartmentSize(occupied) +
+                BackpackItems.compartmentSize(incoming.toTypedArray())
+            sizeDenied = !BackpackItems.permitsPayloadBytes(size)
             return !sizeDenied
         }
 
         fun explainDenial() {
             player.sendActionBar(when {
                 sizeDenied -> TOO_HEAVY
-                charms -> CHARM_DENIED
+                kind == BackpackView.CHARMS -> CHARM_DENIED
+                kind == BackpackView.MODULES -> MODULE_DENIED
                 else -> DEPOSIT_DENIED
             })
             sizeDenied = false
         }
 
         fun flush() {
-            val previous = if (charms) equipped else cargo
-            val offset = if (charms) 0 else page.pageIndex * PAGE_SIZE
+            // Filter samples are saved directly from the player's selection, never read from the chest.
             var changed: Array<ItemStack?>? = null
-            repeat(if (charms) sockets.size else cells) { index ->
-                val item = chest.getItem(if (charms) sockets[index] else index)?.takeUnless(ItemStack::isEmpty)
-                if (previous[offset + index] != item) {
-                    val updated = changed ?: previous.copyOf().also { changed = it }
+            inputs.forEachIndexed { index, slot ->
+                val item = chest.getItem(slot)?.takeUnless(ItemStack::isEmpty)
+                if (stored[offset + index] != item) {
+                    val updated = changed ?: stored.copyOf().also { changed = it }
                     updated[offset + index] = item?.clone()
                 }
             }
             val edited = changed ?: return
-            save(BackpackEdit(edited, charms))
-            if (charms) {
-                equipped = edited
-                drawControls()
-            } else cargo = edited
+            save(BackpackEdit(edited, kind, mode))
+            stored = edited
+            if (kind != BackpackView.CARGO) render()
         }
     }
 
@@ -390,10 +505,11 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         isOnline && !isDead
 
     private companion object {
-        const val PAGE_SIZE = 27
-        // Reserve room for all 108 native length prefixes and small count changes during merges.
-        const val CARGO_BUDGET = BackpackItems.MAX_CONTENT_BYTES - 4096
         val CHARM_DENIED = Component.text("Положите в свободную ячейку один чарм другого вида.", NamedTextColor.RED)
+        val MODULE_DENIED = Component.text("Положите в свободную ячейку один модуль другого вида.", NamedTextColor.RED)
+        val SAMPLE_DENIED = Component.text("Этот предмет нельзя добавить в фильтр.", NamedTextColor.RED)
+        val SAMPLE_EXISTS = Component.text("Такой образец уже есть в фильтре.", NamedTextColor.YELLOW)
+        val FILTER_FULL = Component.text("В фильтре нет места. Уберите один из образцов.", NamedTextColor.RED)
         val TOO_HEAVY = Component.text("Слишком много данных в рюкзаке. Выньте несколько сложных предметов.", NamedTextColor.RED)
         val DEPOSIT_DENIED = Component.text("Этот предмет нельзя положить в рюкзак.", NamedTextColor.RED)
     }

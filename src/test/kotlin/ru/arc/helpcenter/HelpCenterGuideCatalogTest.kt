@@ -286,6 +286,66 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "backpack settings replace only unchanged 1.4.695 and 1.4.696 guide fields on disk" {
+        val root = Files.createTempDirectory("help-backpack-settings")
+        try {
+            ConfigManager.clear()
+            val previous = HelpCenterGuideText(
+                "Рюкзак",
+                "Расширьте рюкзак с 9 до 108 ячеек. На последнем уровне четыре страницы по 27.",
+                """
+                <color:#f4bd6a>На верстаке</color>
+                Положите <color:#f4bd6a>сундук</color> в центр, <color:#f4bd6a>нить</color> над ним, а в остальные ячейки — по куску <color:#f4bd6a>кожи</color>.
+                Наденьте рюкзак в <color:#85dfc4>/arc backpack</color>. Там же его можно улучшить и бесплатно сменить внешний вид.
+
+                <color:#f4bd6a>Как открыть</color>
+                <color:#85dfc4>ПКМ в воздухе</color> — меню рюкзака в руке.
+                <color:#85dfc4>Shift + ПКМ в воздухе</color> — открыть вещи в рюкзаке в руке.
+                <color:#85dfc4>Shift + ЛКМ в воздухе</color> — открыть вещи в надетом рюкзаке пустой рукой.
+                Выбор сочетания — «Настройки» → «Управление».
+
+                <color:#f4bd6a>На земле</color>
+                <color:#85dfc4>Shift + ПКМ по верху блока</color> — поставить рюкзак из руки. С пустой рукой поставите надетый.
+                <color:#85dfc4>Shift + ПКМ по рюкзаку</color> — забрать в инвентарь.
+                <color:#85dfc4>ПКМ</color> — открыть вещи.
+                <color:#85dfc4>ЛКМ</color> — настройки.
+                Мир и координаты рюкзака видны в <color:#85dfc4>/arc backpack</color>.
+
+                <color:#f4bd6a>Чармы</color>
+                Откройте вещи и выберите <color:#85dfc4>«Чармы»</color> в нижнем ряду. Там есть рецепты и три ячейки для разных чармов.
+                Бонусы действуют, пока рюкзак надет.
+                """.trimIndent(),
+                "рюкзак рюкзаки сумка рецепт крафт скрафтить сделать надеть снять открыть поставить забрать вещи вместимость улучшить облик скин рюкзака кейсы горячие клавиши arc backpack страницы координаты найти потерял чарм чармы талисман амулет высокий шаг мягкая посадка пловец тихий ход baubles",
+            )
+            val current = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
+            fun checkUpdate(input: HelpCenterGuideText, expected: HelpCenterGuideText) {
+                val saved = ConfigManager.ofModule(root, "help-center.yml")
+                saved.setString("guides.backpack.title", input.title)
+                saved.setString("guides.backpack.description", input.description)
+                saved.setString("guides.backpack.body", input.body)
+                saved.setString("guides.backpack.keywords", input.keywords)
+                saved.saveStrict()
+                ConfigManager.clear()
+                HelpCenterConfig.load(root).snapshot().guide("backpack") shouldBe expected
+                ConfigManager.clear()
+                HelpCenterConfig(ConfigManager.ofModule(root, "help-center.yml")).snapshot().guide("backpack") shouldBe expected
+            }
+
+            checkUpdate(previous, current)
+            val localBody = previous.body + "\nМестная памятка."
+            checkUpdate(previous.copy(body = localBody), current.copy(body = localBody))
+            val local = previous.copy(
+                title = "Походное снаряжение",
+                description = previous.description + " Спросите у проводника.",
+                keywords = previous.keywords + " поход",
+            )
+            checkUpdate(local, local.copy(body = current.body))
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "only shipped f4962743 guide bodies change for returning players" {
         val root = Files.createTempDirectory("help-storage-controls-migration")
         try {

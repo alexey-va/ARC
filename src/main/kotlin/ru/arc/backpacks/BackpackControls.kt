@@ -45,13 +45,11 @@ internal object BackpackControls {
             row("ПКМ по рюкзаку", "открыть содержимое")
             row("ЛКМ по рюкзаку", "настройки")
             row("Shift + ПКМ по рюкзаку", "забрать в инвентарь")
-        }
-        heading("Надетый рюкзак · пустая рука")
-        row("Shift + ЛКМ в воздухе", "открыть содержимое")
-        if (detailed) {
+            heading("Надетый рюкзак · пустая рука")
+            row("Shift + ЛКМ в воздухе", "открыть содержимое")
             row("Shift + ПКМ по верху блока", "поставить на землю")
         } else {
-            heading("Установка и возврат")
+            row("Shift + ЛКМ в воздухе", "открыть надетый пустой рукой")
             row("Shift + ПКМ по верху блока", "поставить из руки или со спины")
             row("Shift + ПКМ по рюкзаку", "забрать в инвентарь")
         }
@@ -69,6 +67,6 @@ internal object BackpackControls {
         }
         val text = Component.join(JoinConfiguration.newlines(), lines)
         return if (!decorated) PaperDialogBody(text, 396) else
-            DialogTables.filledBody(listOf(listOf(text)), null, 396, listOf(1), DialogTables.PanelSkin.COCOA)
+            DialogTables.filledBody(listOf(listOf(text)), null, 396, listOf(1), DialogTables.PanelSkin.NAVY)
     }
 }

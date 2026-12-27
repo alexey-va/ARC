@@ -157,6 +157,33 @@ internal class BackpackSlotStore(
 
     fun collect(player: Player, ground: Boolean): Boolean = moveToInventory(player, player, ground)
 
+    /** Exchange the exact stacks shown in the dialog. The original hotbar slot is also the return slot. */
+    fun wearFromHand(player: Player, slot: Int, expectedHeld: ItemStack, expectedWorn: ItemStack?): Boolean {
+        val inventory = player.inventory
+        if (slot !in 0..8 || inventory.heldItemSlot != slot) return false
+        val current = get(player) ?: return false
+        if (current.worn != expectedWorn) return false
+        val original = inventory.getItem(slot)?.takeIf { it == expectedHeld }?.clone() ?: return false
+        val incoming = original.clone()
+        val kind = items.kind(incoming) ?: return false
+        items.loadout(incoming, kind)
+        BackpackPlacement.clearMark(incoming)
+        val outgoing = current.worn
+        if (outgoing != null) {
+            if (items.kind(outgoing) == null) return false
+            items.refreshPlacementHint(outgoing)
+        }
+        try {
+            inventory.setItem(slot, outgoing)
+            check(inventory.getItem(slot)?.takeUnless(ItemStack::isEmpty) == outgoing) { "Backpack exchange was not accepted" }
+            replace(player, current.copy(worn = incoming))
+        } catch (failure: Exception) {
+            inventory.setItem(slot, original)
+            throw failure
+        }
+        return true
+    }
+
     // Owner and staff have separate playerdata. Stage a recoverable native item before touching
     // either inventory. An interrupted or unverified handoff is never auto-replayed.
     fun collectAsAdmin(owner: Player, admin: Player, recheck: () -> Boolean, done: (Boolean) -> Unit) {

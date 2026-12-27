@@ -1,0 +1,424 @@
+{
+  "version": 1,
+  "title": "ARC backpack equipment and transfers",
+  "participants": [
+    1,
+    10,
+    30
+  ],
+  "assumptions": [
+    "Scenarios, not observed rates. One adoption session per week per active user, 1, 2 or 4 hours. Craft one, two or four different modules in the listed order. Every craft is deterministic, inputs consumed once. No roll, cooldown, skill level, server sale, money price or recurrent charge. One module of each kind per pack, active only on a worn pack. They can be removed and reinstalled.",
+    "Before: no modules. After: per full set 16 iron ingots, 8 redstone dust, 8 leather and one ordinary hopper, piston, brick and chest. Output is one of each module. No recipe salvage. All six bag tier prices, capacity, charm slots and reward weights remain as in backpacks-expansion-economy.json. A starter pack still costs seven leather, a string and a chest, or comes from an existing reward.",
+    "Collector routes eligible nearby pickups only, no magnet, increased drop or currency. Builder replenishes from existing stock only on actual placement. Unloader transfers matching items only into an accessible physical chest. Samples are references and cannot be withdrawn. Capacity, lock checks, full targets, nonstackables, concurrent inventory use and retained remainder must be checked.",
+    "Compactor uses vanilla reversible 9:1 only for unmodified iron, gold and copper ingots, diamonds and emeralds. The same 576 pieces manually packed into nine ordinary stacks fit one block stack. No smelting, extra drop, work or contract credit. Unpacking gives exactly 576. Separately test custom items and full target. Automation can reduce return trips and crafting time. Additional trade volume or throughput is unknown. A near-full 108-slot bag has the same 108 slots before and after.",
+    "Earlier Spawn ARC 168 h read with limit 60 returned zero ledger entries and one attempt, insufficient coverage for actual earnings or concentration. Existing SELL and dependent auto-sale are not changed or assumed as revenue, their target is zero. No change to contracts, budgets, rotation or payout multipliers. Direct delta per player-day and network-week is zero separately for Vault, tokens, XP, crystals and job points.",
+    "Accept as item costs and transfers with no currency creation. Check rollback on preflight failure, storage conservation, no custom-item conversion and repeat-safe handling of full containers. Recheck after release when representative activity is available."
+  ],
+  "currencies": {
+    "vault": {
+      "minor_per_unit": 100,
+      "flows": []
+    },
+    "tokens": {
+      "minor_per_unit": 100,
+      "flows": []
+    },
+    "xp": {
+      "minor_per_unit": 1,
+      "flows": []
+    },
+    "elite_crystals": {
+      "minor_per_unit": 1,
+      "flows": []
+    },
+    "job_points": {
+      "minor_per_unit": 1,
+      "flows": []
+    },
+    "iron_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_iron_ingot",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "4",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.1428571429",
+              "0.2857142857",
+              "0.5714285714"
+            ]
+          }
+        }
+      ]
+    },
+    "redstone": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_redstone",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "2",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.1428571429",
+              "0.2857142857",
+              "0.5714285714"
+            ]
+          }
+        }
+      ]
+    },
+    "leather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_leather",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "2",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.1428571429",
+              "0.2857142857",
+              "0.5714285714"
+            ]
+          }
+        }
+      ]
+    },
+    "hopper": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_hopper",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.1428571429",
+              "0.1428571429",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "backpack_collector": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_backpack_collector",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.1428571429",
+              "0.1428571429",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "piston": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_piston",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.1428571429",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "backpack_compactor": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_backpack_compactor",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.1428571429",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "brick": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_brick",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "backpack_builder": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_backpack_builder",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "chest": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_chest",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    },
+    "backpack_unloader": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_backpack_unloader",
+          "kind": "item",
+          "source": "ARC BackpackModuleType",
+          "basis": "per successful craft",
+          "before": {
+            "enabled": false,
+            "amount_per_event": {
+              "value": "0",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.0000000000"
+            ]
+          },
+          "after": {
+            "enabled": true,
+            "amount_per_event": {
+              "value": "1",
+              "unit": "major"
+            },
+            "events_per_player_day": [
+              "0.0000000000",
+              "0.0000000000",
+              "0.1428571429"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

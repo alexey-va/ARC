@@ -46,9 +46,12 @@ import ru.arc.adapt.AdaptDialog
 import ru.arc.adapt.AdaptSkillView
 import ru.arc.adapt.AdaptView
 import ru.arc.config.ConfigManager
+import ru.arc.backpacks.BackpackCharm
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackDisplays
+import ru.arc.backpacks.BackpackItems
 import ru.arc.backpacks.BackpackKind
+import ru.arc.backpacks.BackpackModuleType
 import ru.arc.backpacks.BackpackPlacement
 import ru.arc.backpacks.BackpackScreens
 import ru.arc.backpacks.BackpackSlots
@@ -521,8 +524,18 @@ class HelpCenterScreensTest {
         click("hotkey_slot_9")
         screens["hotkey-slot"] = screen
         val backpacks = mockk<BackpacksRuntime>(relaxed = true)
-        val equipped = BackpackSlots(worn = ItemStack(Material.PAPER))
-        every { backpacks.wornKind(equipped) } returns BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+        val items = BackpackItems { ItemStack(Material.PAPER) }
+        val wornBag = requireNotNull(items.create(BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)))
+        items.saveCharms(wornBag, arrayOf(BackpackCharm.STEP.item(), null, BackpackCharm.WATER.item()))
+        items.saveModules(wornBag, arrayOf(BackpackModuleType.COLLECTOR.item(), BackpackModuleType.BUILDER.item(),
+            null, BackpackModuleType.UNLOADER.item()))
+        val handBag = requireNotNull(items.create(BackpackKind(BackpackDesign.CAT, BackpackTier.TWO)))
+        items.saveCharms(handBag, arrayOf(null, BackpackCharm.FALL.item(), null))
+        items.saveModules(handBag, arrayOf(null, null, BackpackModuleType.COMPACTOR.item(), null))
+        val equipped = BackpackSlots(worn = wornBag)
+        every { backpacks.items } returns items
+        every { backpacks.wornKind(any()) } answers { items.kind(firstArg<BackpackSlots>().worn) }
+        every { backpacks.heldKind(player) } answers { items.kind(player.inventory.itemInMainHand) }
         every { backpacks.availableDesigns() } returns BackpackDesign.entries.toList()
         val backpackScreens = BackpackScreens(backpacks) { _, value, _, _ ->
             presentDialog(value, closeEscape = true, closeLabel = Component.text("Закрыть", NamedTextColor.WHITE))
@@ -532,7 +545,8 @@ class HelpCenterScreensTest {
         click("now_backpack")
         screens["backpack-equipped"] = screen
         val backpackBody = body().codePoints().toArray().toSet()
-        backpackBody.any { it in 0x106000..0x107834 } shouldBe true
+        backpackBody.any { it in 0x108000..0x109834 } shouldBe true
+        backpackBody.any { it in 0x100000..0x101834 } shouldBe true
         (0x10A000 in backpackBody && 0x10A001 in backpackBody) shouldBe true
         click("settings")
         screen.id shouldBe "backpacks.settings"
@@ -540,6 +554,21 @@ class HelpCenterScreensTest {
         click("position")
         screen.id shouldBe "backpacks.position"
         screens["backpack-position"] = screen
+        fun captureTwoBackpacks(suffix: String) {
+            val original = player.inventory.itemInMainHand
+            try {
+                player.inventory.setItemInMainHand(handBag)
+                backpackScreens.open(player, equipped)
+                click("settings")
+                screens["backpack-settings-both$suffix"] = screen
+                backpackScreens.open(player, BackpackSlots())
+                click("settings")
+                screens["backpack-settings-held$suffix"] = screen
+            } finally {
+                player.inventory.setItemInMainHand(original)
+            }
+        }
+        captureTwoBackpacks("")
         fun captureDesigns(suffix: String) {
             open(HelpCenterPage.MY)
             click("now_backpack")
@@ -559,7 +588,6 @@ class HelpCenterScreensTest {
         val placedAnchor = mockk<BackpackDisplays.Placed>()
         val groundOnly = BackpackSlots(ground = ItemStack(Material.PAPER))
         every { backpacks.wornKind(groundOnly) } returns null
-        every { backpacks.heldKind(player) } returns null
         every { backpacks.groundPlaced(player) } returns true
         every { backpacks.openCurrentPlacedSettings(player) } answers {
             backpackScreens.placed(player, placedKind, placedAnchor, canWear = true)
@@ -707,6 +735,7 @@ class HelpCenterScreensTest {
         screens["backpack-settings-plain"] = screen
         click("position")
         screens["backpack-position-plain"] = screen
+        captureTwoBackpacks("-plain")
         captureDesigns("-plain")
         open(HelpCenterPage.NOW)
         click("now_backpack")
@@ -763,6 +792,8 @@ class HelpCenterScreensTest {
             "profile" to "profile-plain", "commands" to "commands-plain", "guide-skills" to "guide-skills-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
+            "backpack-settings-both" to "backpack-settings-both-plain",
+            "backpack-settings-held" to "backpack-settings-held-plain",
             "backpack-appearance" to "backpack-appearance-plain",
             "backpack-placed-appearance" to "backpack-placed-appearance-plain",
             "backpack-placed" to "backpack-placed-plain")) {
@@ -820,14 +851,28 @@ class HelpCenterScreensTest {
         Files.writeString(output.parent.resolve("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(components))
         val checkedScreens = screens.filterKeys { !it.endsWith("-plain") }
         val highlightedActions = setOf("graves", "placed_backpack", "search", "settings", "relocate_confirm") + HelpCenterStaffGuide.all.map { it.id }
-        val highlightedBackpackSettings = setOf("appearance", "position", "controls")
+        val highlightedBackpackSettings = setOf("charms", "modules", "held_charms", "held_modules")
+        // Check the final labels after decoration, including conditional and two-backpack layouts.
+        // A frame or a keyboard glyph alone is not a button icon.
+        for ((name, view) in screens) {
+            if (!view.id.startsWith("backpacks.") || view.id == "backpacks.appearance") continue
+            for (button in view.buttons) {
+                withClue("$name/${button.id.value}") {
+                    button.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                        .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe
+                        (if (name.endsWith("-plain")) 0 else 1)
+                }
+            }
+        }
         for ((name, view) in checkedScreens) {
-            val framedActions = if (view.id == "backpacks.placed") {
-                highlightedActions + highlightedBackpackSettings + view.buttons.first().id.value
-            } else highlightedActions
+            val framedActions = when (view.id) {
+                "backpacks.placed" -> highlightedBackpackSettings + view.buttons.first().id.value
+                "backpacks.settings" -> highlightedBackpackSettings
+                else -> highlightedActions
+            }
             for (button in view.buttons + listOfNotNull(view.exitButton)) {
                 withClue("$name/${button.id.value}: ${plain(button.label)}") {
-                    plain(button.label).codePoints().anyMatch { it in 0xF9000..0xF908F } shouldBe
+                    plain(button.label).codePoints().anyMatch { it in 0xF9000..0xF905F || it in 0xF9080..0xF908F } shouldBe
                         (button.id.value in framedActions || button === view.exitButton && !button.closeDialogBeforeAction)
                 }
             }
@@ -2262,7 +2307,8 @@ class HelpCenterScreensTest {
         controller.close()
         controller = newController(paper.createSimplePlugin("BackpackGuideSearch"), ai = false)
         every { gateway.features() } returns setOf(HelpCenterFeature.BACKPACKS)
-        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак", "чармы")) {
+        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак", "чармы",
+            "автосбор рюкзака", "уплотнитель", "разгрузчик")) {
             controller.search(player, query)
             paper.performTicks(2)
             assertEquals("help.search", screen.id)
@@ -2271,7 +2317,8 @@ class HelpCenterScreensTest {
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
             listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "Shift + ПКМ по верху блока — поставить рюкзак", "Shift + ПКМ по рюкзаку — забрать в инвентарь", "ЛКМ — настройки", "Мир и координаты",
-                "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "108 ячеек", "четыре страницы", "три ячейки для разных чармов", "/arc backpack").forEach {
+                "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "108 ячеек",
+                "Чармы", "Улучшения", "3 разных чарма", "4 разных модуля", "/arc backpack").forEach {
                 assertTrue(body().contains(it), it)
             }
             assertTrue(body().contains("Shift + ЛКМ в воздухе — открыть вещи"))
