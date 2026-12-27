@@ -379,12 +379,12 @@ internal class HelpCenterController(
         val reopen = { openHighlights(player, returnTo) }
         markNavigation(player, reopen)
         val available = availableCatalog(player).associateBy { it.id }
-        val topics = buildList {
+        val buttons = buildList {
             fun guide(id: String, page: HelpCenterPage) {
                 val shortcut = if (page == HelpCenterPage.FISHING && gateway.canOpenFishingAtlas(player)) {
                     text("guide-fishing-atlas-tooltip")
                 } else Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
-                add(id to button("guide_$id", text("highlights-$id-label"), shortcut) {
+                add(button("guide_$id", text("highlights-$id-label"), shortcut) {
                     openFeatureGuide(player, id, reopen)
                 })
             }
@@ -392,28 +392,24 @@ internal class HelpCenterController(
             guide("backpack", HelpCenterPage.BACKPACKS)
             guide("drawers", HelpCenterPage.DRAWERS)
             for (id in listOf("enchants", "mounts")) {
-                available[id]?.let { add(id to commandButton(player, it)) }
+                available[id]?.let { add(commandButton(player, it)) }
             }
             val farms = available["farms"]?.let { commandButton(player, it) } ?: guideButton(player, "farms", reopen)
-            add("farms" to farms.copy(label = text("highlights-farms-label")))
+            add(farms.copy(label = text("highlights-farms-label")))
             guide("furniture", HelpCenterPage.FURNITURE)
             guide("crops", HelpCenterPage.CROPS)
             guide("fishing", HelpCenterPage.FISHING)
-            add("pylon" to button("guide_pylon", text("highlights-pylon-label"),
+            add(button("guide_pylon", text("highlights-pylon-label"),
                 Component.text("/arc help пилон", TextColor.color(0xe6fff3))) {
                 pylon.open(player, reopen)
             })
         }
-        val columns = 3
         present(player, PaperDialogScreen(
             id = "help.highlights",
             title = text("highlights-title"),
-            body = listOf(presentation.highlights(topics.map { (id) ->
-                text("highlights-$id-heading") to text("highlights-$id-body")
-            }, 580, columns)),
-            buttons = topics.map { (_, action) -> action.copy(width = 192) },
+            buttons = buttons.map { it.copy(width = 192) },
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
-            columns = columns,
+            columns = 3,
         ))
     }
 

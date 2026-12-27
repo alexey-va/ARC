@@ -313,15 +313,13 @@ class HelpCenterScreensTest {
         screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
             listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
                 "/arc help огород", "/arc help рыбалка", "/arc help пилон")
-        screen.body.size shouldBe 2
-        val art = screen.body.first()
+        val art = screen.body.single()
         (art.width - 8 >= 129) shouldBe true
         plain(art.text) shouldBe "\n\n" + String(Character.toChars(0x10A020))
         art.text.font()?.asString() shouldBe "arc:dialog_field_icons"
         art.text.color() shouldBe NamedTextColor.WHITE
         art.text.shadowColor() shouldBe ShadowColor.none()
         TextDecoration.values().forEach { art.text.decoration(it) shouldBe TextDecoration.State.FALSE }
-        plain(screen.body.last().text).codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
         val home = gateway.context(player)
         every { gateway.context(player) } returns home.copy(server = "spawn", world = "rc_origin_spawn")
         for (topic in listOf("anchors", "backpack", "drawers", "furniture", "crops", "fishing")) {
@@ -357,6 +355,7 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.FARMS
         click("highlights")
         screens["highlights-survival"] = screen
+        screen.body shouldBe listOf(art)
         every { gateway.context(player) } returns home
         every { gateway.canOpenGardenBook(player) } returns true
         for (topic in listOf("crops", "fishing")) {
@@ -671,15 +670,7 @@ class HelpCenterScreensTest {
         screens["root-plain"] = screen
         click("highlights")
         screens["highlights-plain"] = screen
-        screen.body.size shouldBe 1
-        for (button in screen.buttons) {
-            val heading = plain(button.label).removeSuffix(" ›")
-            body().contains("$heading:") shouldBe true
-        }
-        body().contains("с 9 до 27 ячеек") shouldBe true
-        body().contains("Подберите чары") shouldBe true
-        body().contains("свистком") shouldBe true
-        body().contains("Ферма, шахта или лесопилка") shouldBe true
+        screen.body shouldBe emptyList()
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
         click("highlights")
@@ -742,7 +733,6 @@ class HelpCenterScreensTest {
         sectionIcons("highlights-survival") shouldBe sectionIcons("highlights").map {
             if (it.first == "command_farms") "guide_farms" to 0x10A017 else it
         }
-        plain(screens.getValue("highlights").body.last().text).codePoints().anyMatch { it in 0x10A000..0x10A020 } shouldBe false
         sectionIcons("root-plain") shouldBe emptyList()
         sectionIcons("highlights-plain") shouldBe emptyList()
         for ((decorated, fallback) in listOf("root" to "root-plain", "highlights" to "highlights-plain",
@@ -2089,7 +2079,7 @@ class HelpCenterScreensTest {
         every { gateway.openFurnitureRecipes(player, capture(back)) } returns Unit
         open(HelpCenterPage.ROOT)
         click("highlights")
-        assertTrue(body().contains("Освойте сборочный верстак."))
+        screen.body shouldBe emptyList()
         click("guide_furniture")
         assertEquals("help.guide.furniture", screen.id)
         val article = body()
@@ -3709,13 +3699,13 @@ class HelpCenterScreensTest {
         assertTrue(executed.isEmpty())
         open(HelpCenterPage.HIGHLIGHTS)
         assertFalse(screen.buttons.any { it.id.value == "command_mounts" })
-        assertFalse(body().contains("свистком"))
+        screen.body shouldBe emptyList()
 
         access.setPermission("arc.mounts.use", true)
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.MOUNTS
         open(HelpCenterPage.HIGHLIGHTS)
         assertFalse(screen.buttons.any { it.id.value == "command_mounts" })
-        assertFalse(body().contains("свистком"))
+        screen.body shouldBe emptyList()
     }
 
     @Test
