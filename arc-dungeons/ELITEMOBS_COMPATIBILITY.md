@@ -5,6 +5,15 @@ contract before it installs the passive-class adapter. The rollout from
 **10.9.11** to **10.9.17** keeps the 76 native forms, the RusCrafting balance and
 the passive-only combat rules.
 
+## Backend role
+
+Only ARC's `survival` server role is portable. It skips local instances,
+arena levels, wormholes, checkpoint polling, dungeon sidebars and mob casters.
+Native inventory, player spells and combat, class permissions, skill sharing,
+enchantments, shop resets, synchronization and the existing lost-loot mailbox
+remain available. Spawn and unrecognized roles retain full hosting. World
+names and dungeon YAML toggles do not select a server role.
+
 ## Audited artifacts
 
 Official `com.magmaguy:EliteMobs` runtime JARs from

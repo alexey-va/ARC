@@ -46,11 +46,16 @@ import java.nio.file.Path
 import java.util.logging.Level
 import java.util.concurrent.CompletableFuture
 
+/** Only the canonical ARC backend chooses this role. World names do not identify a server. */
+internal fun runsLocalDungeons(serverName: String) = serverName != "survival"
+
 open class ArcDungeonsPlugin : JavaPlugin() {
     companion object { lateinit var instance: ArcDungeonsPlugin; private set }
     lateinit var legacyDataPath: Path
         private set
     lateinit var serverName: String
+        private set
+    internal var localDungeons = true
         private set
     internal var emHook: EMHook? = null
         private set
@@ -138,18 +143,19 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         host.ready().join()
         health = RuntimeHealthContribution(state = RuntimeHealthState.STARTING)
         legacyDataPath = host.legacyDataPath()
-        serverName = host.serverName()
+        val nextServer = host.serverName()
+        val nextLocalDungeons = runsLocalDungeons(nextServer)
         val redisGenerationId = host.sharedRedisGeneration()
-        val replaceRedis = redisGenerationId != redisGeneration
+        val replaceRedis = redisGenerationId != redisGeneration || (!initial && nextServer != serverName)
         val redisAvailable = host.sharedRedisAvailable()
         val service = server.servicesManager.load(ru.arc.paper.api.ArcRedisService::class.java)
         val consumerName = name
         val (menus, candidateRedis) = checkNotNull(background).submit {
             if (!initial) ConfigManager.reloadAll()
-            mergeDefaults()
+            mergeDefaults(nextLocalDungeons)
             ConfigManager.of(legacyDataPath, "modules/logging.yml")
             ConfigManager.of(legacyDataPath, "modules/misc.yml")
-            ConfigManager.of(legacyDataPath.resolve("lootchests"), "bosses.yml")
+            if (nextLocalDungeons) ConfigManager.of(legacyDataPath.resolve("lootchests"), "bosses.yml")
             val menus = DungeonsMenuSchema.prepare(legacyDataPath)
             menus to if (replaceRedis && redisAvailable) PaperRedisClient.openPrimary(checkNotNull(service), consumerName) else null
         }.join()
@@ -165,6 +171,8 @@ open class ArcDungeonsPlugin : JavaPlugin() {
             redisManager = candidateRedis
             redisGeneration = redisGenerationId
         }
+        serverName = nextServer
+        localDungeons = nextLocalDungeons
         if (initial) attachPreparedRuntime(menus)
         else {
             DungeonsMenus.reload(menus)
@@ -200,7 +208,8 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         ModuleRegistry.initAll()
         server.servicesManager.register(ArcStaffSpellService::class.java, requireNotNull(spells), this, ServicePriority.Normal)
         server.servicesManager.register(ArcDungeonsService::class.java, DungeonsServiceProvider(this), this, ServicePriority.Normal)
-        val command = EMDungeonCommand(ConfigManager.of(legacyDataPath, "modules/elitemobs.yml"))
+        val command = EMDungeonCommand(ConfigManager.of(legacyDataPath, "modules/elitemobs.yml"),
+            localDungeons = { localDungeons })
         for (name in listOf("dungeon", "dungeonstart", "dungeonsave", "dungeonsaves")) {
             getCommand(name)?.let { it.setExecutor(command); it.tabCompleter = command }
         }
@@ -215,10 +224,11 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         lifecycle.reportHealthEvery(1_200L)
     }
 
-    private fun mergeDefaults() {
-        for (resource in listOf("modules/elitemobs.yml", "modules/elitemobs-wormholes.yml",
-            "modules/elite-loot.yml", "modules/staff-spells.yml", "modules/enchanting.yml", "modules/arena-levels.yml",
-            "guis/eliteloot.yml")) {
+    private fun mergeDefaults(localDungeons: Boolean) {
+        val modules = listOf("modules/elitemobs.yml", "modules/elite-loot.yml", "modules/staff-spells.yml",
+            "modules/enchanting.yml", "guis/eliteloot.yml")
+        val local = if (localDungeons) listOf("modules/elitemobs-wormholes.yml", "modules/arena-levels.yml") else emptyList()
+        for (resource in modules + local) {
             ConfigManager.of(legacyDataPath, resource).mergeMissingFromBundled(resource)
             if (resource.startsWith("modules/")) ConfigManager.ofModule(legacyDataPath, resource.removePrefix("modules/"))
         }
@@ -278,7 +288,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         }
         return DungeonCommandStatus(pluginMeta.version, health, native, LostLootModule.isReady,
             qol?.pendingPortals, qol?.scoreboard?.viewerCount, runtime?.tasks?.trackedTaskCount(),
-            redisManager != null, sync, emSync?.debugDetails())
+            redisManager != null, sync, emSync?.debugDetails(), localDungeons)
     }
 
     private fun reloadNative() {
@@ -295,7 +305,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
                 // Resolve the version-dependent third-party getter before any native mutations.
                 NativeQuestTracking.current()
                 // Keep the candidate reachable before reload so rollback owns partial state.
-                val hook = emHook ?: EMHook().also { emHook = it }
+                val hook = emHook ?: EMHook(localDungeons).also { emHook = it }
                 hook.reload()
                 if (passiveClasses == null) {
                     attemptOptionalNativeIntegration(
@@ -316,11 +326,13 @@ open class ArcDungeonsPlugin : JavaPlugin() {
                         requireCleanRollback = true,
                     )
                 }
-                val levels = arenaLevels
-                if (levels == null) {
-                    NativeArenaLevels(this, ConfigManager.of(legacyDataPath, "modules/arena-levels.yml"))
-                        .also { arenaLevels = it }.install()
-                } else levels.reload()
+                if (localDungeons) {
+                    val levels = arenaLevels
+                    if (levels == null) {
+                        NativeArenaLevels(this, ConfigManager.of(legacyDataPath, "modules/arena-levels.yml"))
+                            .also { arenaLevels = it }.install()
+                    } else levels.reload()
+                }
                 if (dungeonQol == null) initializeDungeonQol()
                 synchronizeEliteMobs()
             },
@@ -330,13 +342,16 @@ open class ArcDungeonsPlugin : JavaPlugin() {
     }
 
     private fun initializeDungeonQol() {
-        val sidebar = requireNotNull(server.servicesManager.load(ArcSidebarService::class.java))
-            .register(this, "dungeon", ArcSidebarPriorities.DUNGEON)
+        val sidebar = if (localDungeons) requireNotNull(server.servicesManager.load(ArcSidebarService::class.java))
+            .register(this, "dungeon", ArcSidebarPriorities.DUNGEON) else null
         val qol = try {
-            EMDungeonQol(sidebar = sidebar)
+            // The class and equipment views also serve travelling players. No instance
+            // lookup, event registration, sidebar or polling belongs to those views.
+            if (localDungeons) EMDungeonQol(sidebar = sidebar)
+            else EMDungeonQol(resolve = { null }, inMatch = { false }, portable = true)
         } catch (failure: Throwable) {
             try {
-                sidebar.close()
+                sidebar?.close()
             } catch (cleanupFailure: Throwable) {
                 if (cleanupFailure !== failure) failure.addSuppressed(cleanupFailure)
             }
@@ -345,34 +360,39 @@ open class ArcDungeonsPlugin : JavaPlugin() {
 
         dungeonQol = qol
         listen(EMListener())
-        listen(PrimisOnboardingListener(this))
-        listen(EliteMobsEventAnnouncementGuard())
-        listen(PrimisPassages)
+        if (localDungeons) {
+            listen(PrimisOnboardingListener(this))
+            listen(EliteMobsEventAnnouncementGuard())
+            listen(PrimisPassages)
+        }
         val progressionOwner = DungeonProgression(sync = { emSync },
             text = { key, fallback -> qol.text("progression.$key", fallback) },
         ).also { progression = it }
         sharedSkillXp = DungeonSharedSkillXp(
             recipient = DungeonSharedSkillRouting::target,
             ready = { player -> emSync?.isReady(player.uniqueId) ?: !eliteSyncEnabled() },
-            awarded = progressionOwner::record,
+            awarded = { event, skill, amount -> if (localDungeons) progressionOwner.record(event, skill, amount) },
         ).also(::listen)
-        listen(progressionOwner)
-        mastery = DungeonMasteryEffects(
-            inDungeon = qol::masteryArea,
-            ready = { player -> emSync?.isReady(player.uniqueId) == true },
-        ).also {
-            listen(it)
-            it.start()
-            StaffSpellsModule.installMasteryCooldown(it::staffCooldownTicks)
+        if (localDungeons) {
+            listen(progressionOwner)
+            mastery = DungeonMasteryEffects(
+                inDungeon = qol::masteryArea,
+                ready = { player -> emSync?.isReady(player.uniqueId) == true },
+            ).also {
+                listen(it)
+                it.start()
+                StaffSpellsModule.installMasteryCooldown(it::staffCooldownTicks)
+            }
+            listen(qol.teleporter)
         }
-        listen(qol.teleporter)
         listen(DungeonCaseRewards)
-        listen(qol)
+        if (localDungeons) listen(qol)
         listen(ElitePickupListener())
         val arts = BladeArts().also(::listen)
         listen(BladeArtDamage)
         listen(BladeArtInput(arts.tasks, arts::cast, arts::parry))
         listen(BladeCombat(arts = arts))
+        if (!localDungeons) return
         if (server.pluginManager.isPluginEnabled("CMI")) listen(DungeonAdminExtractor())
         if (server.pluginManager.isPluginEnabled("LootChest")) {
             listen(LootChestListener(ConfigManager.of(legacyDataPath.resolve("lootchests"), "bosses.yml")))

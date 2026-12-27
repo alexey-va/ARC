@@ -38,6 +38,7 @@ chests:
 
 dungeon-qol:
   admin:
+    remote: 'Данжи доступны на спавне.'
     ready: '<#9bd48d>Данжи доступны.'
     absent: '<#e8dfd2>На этом сервере нет данжей.'
     waiting: '<#f4bd6a>Данжи загружаются.'
@@ -354,6 +355,9 @@ dungeon-qol:
     list-label: '<#ffb277>Выбрать данж ›'
     about-title: '<#86dcf1>О данже'
   adventure:
+    portable-intro: '<#e8dfd2>Входы в данжи находятся в <#ffb277>Гильдии на спавне.'
+    portable-guild-label: '<#92bed8>В Гильдию на спавне'
+    portable-guild-label-tooltip: '<#e8dfd2>Перейти к порталам и заданиям Гильдии'
     catalog-unavailable: '<#e8dfd2>На этом сервере нет доступных данжей. Перейдите в «Телепорты» → «Гильдия».'
     bestiary-label: '<#c4abff>Бестиарий ›'
     bestiary-label-tooltip: 'Противники, способности и шансы добычи; записи открываются после победы'

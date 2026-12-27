@@ -68,9 +68,6 @@ internal class DungeonAdventureMenus(
 
     fun main(player: Player, feedback: Component? = null) {
         val stats = data.stats(player).orEmpty().associate { it.key to it.value }
-        val current = dungeon.panelView(player)
-        val installed = data.catalog(player)
-        val inside = dungeon.insideInstance(player)
         val rows = listOf(
             label("combatLevel", "Боевой уровень") to value(stats["combatLevel"]),
             label("money", "Кристаллы") to (crystals(player)?.let {
@@ -80,6 +77,27 @@ internal class DungeonAdventureMenus(
             label("score", "Счёт приключений") to value(stats["score"]),
         )
         val body = mutableListOf(DungeonDialogStyle.facts(rows, 320))
+        val gearButton = button("gear", "gear-label", "<#86dcf1>Снаряжение ›", "Вещи, боевые параметры и выбранные перки") { gear(player) }
+        val skillsButton = button("skills", "skills-label", "<#c4abff>Навыки ›", "Опыт, способности и книги прохождений") { skills(player) }
+        val classesButton = button("classes", "classes-label", "<#c4abff>Классы ›", "Выбор класса, пассивы и ветки развития") { local.classes(player) }
+        val questsButton = button("quests", "quests-label", "<#c4abff>Задания ›", "Прогресс, отслеживание и управление заданиями") { local.quests(player, here = false) }
+        val statsButton = button("stats", "stats-label", "<#86dcf1>Статистика ›", "Рейтинг, пройденные данжи и достижения") { statistics(player) }
+        if (dungeon.portable) {
+            body += PaperDialogBody(text("portable-intro", "<#e8dfd2>Входы в данжи находятся в <#ffb277>Гильдии на спавне."), 468)
+            feedback?.let { body += PaperDialogBody(it, 468) }
+            val buttons = listOf(
+                gearButton, skillsButton, classesButton, questsButton, statsButton, local.lostLoot(player),
+                guide(player) { main(player, it) },
+                button("travel", "portable-guild-label", "<#92bed8>В Гильдию на спавне",
+                    "Перейти к порталам и заданиям Гильдии", close = true) { dungeon.action(player, "tp") },
+            ).map { DungeonDialogStyle.section(it.copy(width = 230)) }
+            show(player, PaperDialogScreen(id = "dungeon.main", title = text("title", "<#ffb277>Данжи и приключения"),
+                body = body, buttons = buttons, exitButton = rootExit(player), columns = 2)) { main(player) }
+            return
+        }
+        val current = dungeon.panelView(player)
+        val installed = data.catalog(player)
+        val inside = dungeon.insideInstance(player)
         if (installed.isEmpty()) body += PaperDialogBody(noLocalDungeons(), 468)
         else if (current == null && !inside && stats["dungeons"]?.let(::clean) == "0") {
             installed.firstOrNull { it.id.removeSuffix(".yml") == "primis_adventure" && it.permissionGranted }?.let {
@@ -92,11 +110,11 @@ internal class DungeonAdventureMenus(
             if (installed.isNotEmpty()) button("catalog", "catalog-label", "<#ffb277>Каталог данжей ›", "Поиск данжей и выбор сложности") {
                 catalog(player, context = it)
             } else null,
-            button("quests", "quests-label", "<#c4abff>Задания ›", "Прогресс, отслеживание и управление заданиями") { local.quests(player, here = false) },
+            questsButton,
             if (dungeon.partiesAvailable()) button("party", "party-label", "<#e5ba73>Группа ›", "Собрать группу и пригласить друзей") { local.party(player) } else null,
-            button("classes", "classes-label", "<#c4abff>Классы ›", "Выбор класса, пассивы и ветки развития") { local.classes(player) },
-            button("skills", "skills-label", "<#c4abff>Навыки ›", "Опыт, способности и книги прохождений") { skills(player) },
-            button("gear", "gear-label", "<#86dcf1>Снаряжение ›", "Вещи, боевые параметры и выбранные перки") { gear(player) },
+            classesButton,
+            skillsButton,
+            gearButton,
             button("bosses", "bosses-label", "<#ffb277>Боссы ›", "Найти живого босса и включить отслеживание") { bosses(player) },
             local.shopButton(player),
             local.lostLoot(player),
@@ -106,7 +124,7 @@ internal class DungeonAdventureMenus(
             } ?: if (inside) button("quit", "quit-label", "<#ff6b61>Выйти из данжа", "Покинуть наблюдение", close = true) {
                 dungeon.action(player, "quit")
             } else null,
-            button("stats", "stats-label", "<#86dcf1>Статистика ›", "Рейтинг, пройденные данжи и достижения") { statistics(player) },
+            statsButton,
             guide(player) { main(player, it) },
         ).map { DungeonDialogStyle.section(it.copy(width = 156)) }
         show(player, PaperDialogScreen(id = "dungeon.main", title = text("title", "<#ffb277>Данжи и приключения"),

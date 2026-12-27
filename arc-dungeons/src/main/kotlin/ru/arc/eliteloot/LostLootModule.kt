@@ -96,7 +96,8 @@ object LostLootModule : PluginModule {
                 PaperChunkTicketRegistry(plugin), protection,
                 isElite = { nativeAvailable() && NativeLostLootCredit.isElite(it) },
                 mobSource = { if (nativeAvailable()) NativeLostLootCredit.mobSource() else "" },
-                nativePrice = { if (nativeAvailable()) NativeLostLootCredit.resale(it) else null })
+                nativePrice = { if (nativeAvailable()) NativeLostLootCredit.resale(it) else null },
+                localDungeons = plugin.localDungeons)
             val owner = Generation(capture, prepared, worker)
             current = owner
             server.pluginManager.registerEvents(capture, plugin)

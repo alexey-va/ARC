@@ -99,7 +99,18 @@ class EMDungeonCommandTest : FreeSpec({
                     run(console, "debug")
                     consoleText() shouldBe snapshot
                 }
-                state = state.copy(health = RuntimeHealthContribution(RuntimeHealthState.DEGRADED),
+                state = state.copy(localDungeons = false)
+                root.execute(admin, "данж", arrayOf("admin")) shouldBe true
+                generateSequence { admin.nextComponentMessage() }.map(plain::serialize).toList() shouldBe listOf(
+                    "Данжи доступны на спавне.", "Хранилище добычи доступно.", "/loot — проверить потерянную добычу",
+                )
+                root.execute(console, "dungeon", arrayOf("debug")) shouldBe true
+                val portable = consoleText()
+                portable shouldContain "elite_mobs=ready lost_loot=true"
+                portable shouldContain "local_dungeons=false qol_enabled=false autosaves=false"
+                portable shouldContain "sync=running"
+
+                state = state.copy(localDungeons = true, health = RuntimeHealthContribution(RuntimeHealthState.DEGRADED),
                     native = "absent", lootReady = false, pendingPortals = null, scoreboardViewers = null,
                     sync = "no_native", syncDetails = null)
                 root.execute(admin, "данж", arrayOf("admin")) shouldBe true
@@ -137,6 +148,23 @@ class EMDungeonCommandTest : FreeSpec({
         executor.onCommand(player, command, "dungeonsaves", emptyArray()) shouldBe true
 
         calls shouldBe listOf("start" to listOf("ignored"), "save" to listOf("name"), "saves" to emptyList())
+    }
+
+    "the portable backend browses the remote guild and keeps class views without starting a local instance" {
+        val player = mockk<Player>(relaxed = true)
+        val dispatched = mutableListOf<String>()
+        val browsed = mutableListOf<String>()
+        every { command.name } returns "dungeon"
+        every { config.component(any(), any<String>(), any()) } returns Component.text("unavailable")
+        val executor = EMDungeonCommand(config, { _, action, _ -> dispatched += action }, { true },
+            { _, action -> browsed += action; true }, beginFlow = {}, localDungeons = { false })
+        listOf("menu", "тп", "gear", "classes", "skills", "quests", "stats", "start", "save").forEach {
+            executor.onCommand(player, command, "dungeon", arrayOf(it))
+        }
+        browsed shouldBe emptyList()
+        dispatched shouldBe listOf("menu", "тп", "gear", "classes", "skills", "quests", "stats")
+        executor.onTabComplete(player, command, "dungeon", arrayOf("start")) shouldBe emptyList()
+        executor.onTabComplete(player, command, "dungeon", arrayOf("клас")) shouldBe listOf("классы")
     }
 
     "global menu and portal command remain available without a local EliteMobs runtime" {

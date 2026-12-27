@@ -17,8 +17,11 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.ServicePriority
 import org.bukkit.configuration.file.YamlConfiguration
+import ru.arc.dungeons.api.ArcDungeonNavigation
 import ru.arc.dungeons.menu.DungeonsMenus
+import ru.arc.eliteloot.LostLootModule
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -37,8 +40,14 @@ class DungeonAdventureMenusTest : FreeSpec({
         permissionGranted = true, maxPlayers = 5, dynamic = false, availableLevels = emptyList(),
     )
 
-    fun fixture(player: Player, entries: List<DungeonCatalogEntry>, parties: Boolean = true): Triple<DungeonSaveMenus, DungeonAdventureService, MutableList<PaperDialogScreen>> {
-        val dungeon = mockk<EMDungeonQol>(relaxed = true)
+    fun fixture(
+        player: Player,
+        entries: List<DungeonCatalogEntry>,
+        parties: Boolean = true,
+        dungeon: EMDungeonQol = mockk(relaxed = true),
+        portable: Boolean = false,
+    ): Triple<DungeonSaveMenus, DungeonAdventureService, MutableList<PaperDialogScreen>> {
+        every { dungeon.portable } returns portable
         every { dungeon.panelView(player) } returns null
         every { dungeon.lastReturn(player) } returns null
         every { dungeon.partiesAvailable() } returns parties
@@ -60,8 +69,66 @@ class DungeonAdventureMenusTest : FreeSpec({
         every { progression.view(player) } answers { DungeonProgressionView(DungeonProgressionAvailability.READY,
             data.skills(player).orEmpty().map { DungeonProgressionSkill(it, null, "Опыт за бой с элитными мобами.") }) }
         val screens = mutableListOf<PaperDialogScreen>()
-        val menus = DungeonSaveMenus(dungeon, crystals = { "27" }, adventure = data) { _, screen, _ -> screens += screen }
+        val classes = mockk<DungeonClassService>()
+        every { classes.view(player) } returns DungeonClassesView(DungeonClassAvailability.LOADING)
+        val menus = DungeonSaveMenus(dungeon, crystals = { "27" }, adventure = data, classService = classes,
+            readQuests = { _, here -> check(!here); emptyList() }) { _, screen, _ -> screens += screen }
         return Triple(menus, data, screens)
+    }
+
+    "Survival has one personal home including guide return and never consults the hosting catalog" {
+        val player = paper.addPlayer("traveller")
+        val dungeon = mockk<EMDungeonQol>(relaxed = true)
+        val (menus, data, screens) = fixture(player, listOf(entry(1)), dungeon = dungeon, portable = true)
+        every { data.gear(player) } returns null
+        every { data.catalog(player) } throws AssertionError("A local catalog was requested on Survival")
+        val navigation = mockk<ArcDungeonNavigation>()
+        paper.server.servicesManager.register(ArcDungeonNavigation::class.java, navigation,
+            paper.createSimplePlugin("GuildGuide"), ServicePriority.Normal)
+        every { navigation.escapeGoesBack(player.uniqueId) } returns true
+        var returnFromGuide: Runnable? = null
+        every { navigation.openGuide(player, any()) } answers { returnFromGuide = secondArg(); true }
+        val click = mockk<PaperDialogClickContext>()
+        val plain = PlainTextComponentSerializer.plainText()
+        fun home() {
+            val screen = screens.last()
+            screen.id shouldBe "dungeon.main"
+            screen.columns shouldBe 2
+            screen.buttons.map { it.id.value } shouldBe listOf(
+                "gear", "skills", "classes", "quests", "stats", "lost_loot", "guide", "travel",
+            )
+            screen.buttons.all { it.width == 230 } shouldBe true
+            screen.body.any { plain.serialize(it.text).contains("Гильдии на спавне") } shouldBe true
+        }
+        fun press(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(click)
+        menus.main(player)
+        home()
+        for ((key, screen) in listOf("gear" to "gear", "skills" to "progression", "classes" to "classes",
+            "quests" to "quests", "stats" to "statistics")) {
+            press(key)
+            screens.last().id shouldBe "dungeon.$screen"
+            if (key == "quests") screens.last().buttons.none { it.id.value.startsWith("scope_") } shouldBe true
+            requireNotNull(screens.last().exitButton).onClick.handle(click)
+            home()
+        }
+        val before = screens.size
+        press("guide")
+        requireNotNull(returnFromGuide).run()
+        screens.size shouldBe before + 1
+        home()
+        verify(exactly = 1) { navigation.openGuide(player, any()) }
+        io.mockk.mockkObject(LostLootModule) {
+            every { LostLootModule.open(player) } returns true
+            press("lost_loot")
+            verify(exactly = 1) { LostLootModule.open(player) }
+        }
+        press("travel")
+        verify(exactly = 1) { dungeon.action(player, "tp", emptyList()) }
+        verify(exactly = 0) { data.catalog(any()); data.enter(any(), any(), any(), any()) }
+        every { navigation.escapeGoesBack(player.uniqueId) } returns false
+        menus.main(player)
+        home()
+        screens.last().exitButton?.id?.value shouldBe "close"
     }
 
     "outside a dungeon personal sections remain usable and local unavailable actions explain their scope" {
@@ -527,6 +594,9 @@ class DungeonAdventureMenusTest : FreeSpec({
         menus.catalog(player)
         screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(click)
         selected += screens.last()
+        val (portable, _, portableScreens) = fixture(player, emptyList(), portable = true)
+        portable.main(player)
+        selected += portableScreens.last()
         val legacy = LegacyComponentSerializer.builder().character('&').hexColors().useUnusualXRepeatedCharacterHexFormat().build()
         val content = linkedMapOf<String, Map<String, String>>()
         val glyphs = sortedSetOf<Int>()

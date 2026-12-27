@@ -31,8 +31,8 @@ marker. ARC case rewards and any entity with a player thrower or persistent
 ## Physical capture and SQL ownership
 
 Collection starts when the owner disconnects, changes worlds or moves more than
-64 blocks from the item. The periodic tracked-item sweep, loaded-chunk scan,
-owner departure and mailbox settlement share the runtime's native queue
+64 blocks from the item. The tracked-item sweep, instance scan, owner
+departure and mailbox settlement share the runtime's native queue
 (128 steps / 2 ms per tick across features). A step inspects one entity or binds
 one item; the clock cannot interrupt an individual native call.
 
@@ -50,13 +50,21 @@ capture, pickup or other disappearance. LostLoot never adds a ticket from a late
 entity unload event. `EntitiesUnloadEvent` only invalidates that chunk's native
 capture epoch: vanilla keeps the physical copy and later load reconciliation uses
 the journal UUID/tombstone to suppress duplicates. No unloaded entity object is
-serialized or revisited asynchronously. A cancellable world unload is refused
-until a sliced scan, durable capture and native removal have completed; the caller
-may retry it before deleting an instance. Lava/void destruction, consumption and
-administrator deletion are not undone.
+serialized or revisited asynchronously. A regular dungeon host refuses an
+instance unload until a sliced scan, durable capture and native removal have
+completed. The caller may retry before deleting the instance.
+
+Survival and confirmed temporary Iris Studio worlds admit individual Paper
+item additions, including items loaded from disk. They skip world and chunk
+scans at startup, on entity load and at shutdown. A temporary Iris key must
+also have an active Iris generator reporting `isStudio()`. On unload only the
+current visit's admitted items can require a retry, for example a bound drop
+awaiting a receipt. Empty worlds and unrelated drops can close immediately.
+Lava/void destruction, consumption and administrator deletion are not undone.
 
 The `LostLootProtection` listener is registered to the existing ArcCore host and
-retains only the memory UUID index. Known outbox/tombstone IDs and capture markers
+retains the journal index and active item UUIDs. Reload reattaches known live
+items by UUID through the native queue. Known outbox/tombstone IDs and capture markers
 cannot enter inventory, hoppers, merges or despawn during consumer disable and
 reload. Before the next journal cache is ready, canonical bound EliteMobs-source
 drops are protected as well; ordinary vanilla loot, case rewards and deliberate

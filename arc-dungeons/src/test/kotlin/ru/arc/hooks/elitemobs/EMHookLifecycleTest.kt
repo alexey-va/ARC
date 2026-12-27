@@ -71,6 +71,21 @@ class EMHookLifecycleTest {
     }
 
     @Test
+    fun `portable item integration retains shop policy without creating wormholes on start or reload`() {
+        val shop = mockk<ShopHolder>(relaxed = true)
+        val tasks = mutableListOf<FakeScheduledTask>()
+        val hook = EMHook(config(), null, { shop }) { _, _ -> FakeScheduledTask().also(tasks::add) }
+        hook.reload()
+        hook.reload()
+        tasks.size shouldBeExactly 2
+        tasks.first().isCancelled.shouldBeTrue()
+        tasks.last().isCancelled.shouldBeFalse()
+        hook.close()
+        tasks.last().isCancelled.shouldBeTrue()
+        verify(exactly = 3) { shop.deleteAll() }
+    }
+
+    @Test
     fun `reload replaces owned resources and close is idempotent`() {
         val firstWormholes = mockk<EMWormholes>(relaxed = true)
         val secondWormholes = mockk<EMWormholes>(relaxed = true)

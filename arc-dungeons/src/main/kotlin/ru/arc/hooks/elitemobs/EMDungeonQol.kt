@@ -80,6 +80,7 @@ internal class EMDungeonQol(
     private val leaveWormholeWorld: (Player, World) -> Unit = NativeWormholeCooldowns()::leftWorld,
     private val inMatch: (Player) -> Boolean = { MatchInstance.getAnyPlayerInstance(it) != null },
     sidebar: ArcSidebarHandle? = null,
+    internal val portable: Boolean = false,
 ) : Listener, AutoCloseable {
     private val scoreboardPreferenceKey = NamespacedKey("arc", "dungeon_scoreboard_enabled")
     internal val scoreboard = DungeonScoreboard(this, sidebar, enabled = ::scoreboardEnabled)
@@ -397,8 +398,12 @@ internal class EMDungeonQol(
     }
 
     internal fun action(player: Player, action: String, args: List<String> = emptyList()) {
+        if (portable && action !in portableDungeonActions) {
+            menus.main(player)
+            return
+        }
         when (action) {
-            "menu", "меню" -> if (panelView(player) != null) menus.panel(player) else menus.main(player)
+            "menu", "меню" -> if (!portable && panelView(player) != null) menus.panel(player) else menus.main(player)
             "global", "общее" -> menus.main(player)
             "list", "список" -> menus.catalog(player)
             "stats", "статистика" -> menus.statistics(player)

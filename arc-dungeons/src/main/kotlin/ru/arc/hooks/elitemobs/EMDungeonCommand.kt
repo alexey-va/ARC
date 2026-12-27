@@ -27,6 +27,18 @@ internal data class DungeonCommandStatus(
     val redisAttached: Boolean,
     val sync: String,
     val syncDetails: List<Pair<String, Int>>?,
+    val localDungeons: Boolean = true,
+)
+
+private fun browseDungeons(player: Player, action: String): Boolean {
+    if (action in setOf("tp", "тп", "порталы")) return player.performCommand("pw aguild")
+    val navigation = player.server.servicesManager.load(ArcDungeonNavigation::class.java) ?: return false
+    return navigation.openGuide(player, Runnable { navigation.openMain(player) })
+}
+
+internal val portableDungeonActions = setOf(
+    "menu", "меню", "global", "общее", "tp", "тп", "порталы", "stats", "статистика", "gear", "снаряжение",
+    "skills", "навыки", "classes", "классы", "quests", "задания", "journal", "shops", "магазины",
 )
 
 /** Scoped shortcuts: no native dungeon command executes outside its owning context. */
@@ -37,13 +49,10 @@ internal class EMDungeonCommand(
             ?: player.sendMessage(config.component("dungeon-qol.messages.unavailable", "<red>Данжи сейчас недоступны.</red>"))
     },
     private val available: () -> Boolean = { Bukkit.getPluginManager().isPluginEnabled("EliteMobs") },
-    private val browse: (Player, String) -> Boolean = { player, action ->
-        if (action in setOf("tp", "тп", "порталы")) player.performCommand("pw aguild")
-        else player.server.servicesManager.load(ArcDungeonNavigation::class.java)
-            ?.openGuide(player, Runnable {}) == true
-    },
+    private val browse: (Player, String) -> Boolean = ::browseDungeons,
     private val beginFlow: (Player) -> Unit = DungeonsMenus::beginDialogFlow,
     private val status: () -> DungeonCommandStatus = { ArcDungeonsPlugin.instance.commandStatus() },
+    private val localDungeons: () -> Boolean = { true },
 ) : CommandExecutor, TabCompleter {
     private fun CommandSender.localConsole() = this is ConsoleCommandSender && this !is RemoteConsoleCommandSender
     private fun CommandSender.admin() = localConsole() || (this is Player && isOnline && hasPermission("arc.dungeon.admin"))
@@ -70,7 +79,7 @@ internal class EMDungeonCommand(
             sender.sendMessage(config.component("dungeon-qol.messages.player-only", "<red>Эта команда доступна только игроку.</red>"))
             return true
         }
-        if (!available()) {
+        if (!available() || (!localDungeons() && action !in portableDungeonActions)) {
             if (action !in BROWSE_ACTIONS || !browse(player, action))
                 player.sendMessage(config.component("dungeon-qol.messages.unavailable", "<red>Данжи сейчас недоступны.</red>"))
             return true
@@ -84,7 +93,8 @@ internal class EMDungeonCommand(
         fun line(key: String, fallback: String) {
             sender.sendMessage(config.componentOrNull("dungeon-qol.admin.$key") ?: Component.text(fallback))
         }
-        when (state.native) {
+        if (!state.localDungeons) line("remote", "Данжи доступны на спавне.")
+        else when (state.native) {
             "ready" -> line("ready", "Данжи доступны.")
             "absent" -> line("absent", "На этом сервере нет данжей.")
             "waiting" -> line("waiting", "Данжи загружаются.")
@@ -93,7 +103,7 @@ internal class EMDungeonCommand(
         if (state.lootReady) line("loot-ready", "Хранилище добычи доступно.")
         else line("loot-unavailable", "Хранилище добычи недоступно.")
         if (sender is Player) {
-            if (state.native == "ready") line("list", "/dungeon list — открыть список данжей")
+            if (state.localDungeons && state.native == "ready") line("list", "/dungeon list — открыть список данжей")
             if (state.lootReady) line("loot", "/loot — проверить потерянную добычу")
         }
     }
@@ -104,8 +114,9 @@ internal class EMDungeonCommand(
         sender.sendMessage(StructuredDebugLine("ARCDUNGEONS_DEBUG").line(listOf(
             "version" to state.version, "health" to state.health.state.wireName,
             "elite_mobs" to state.native, "lost_loot" to state.lootReady, "modules" to modules.ifEmpty { "unavailable" },
-            "qol_enabled" to (config.booleanOrNull("dungeon-qol.enabled") ?: true),
-            "autosaves" to (config.booleanOrNull("dungeon-qol.saves.autosave-enabled") ?: true),
+            "local_dungeons" to state.localDungeons,
+            "qol_enabled" to (state.localDungeons && (config.booleanOrNull("dungeon-qol.enabled") ?: true)),
+            "autosaves" to (state.localDungeons && (config.booleanOrNull("dungeon-qol.saves.autosave-enabled") ?: true)),
             "pending_portals" to (state.pendingPortals ?: "unavailable"),
             "scoreboard_viewers" to (state.scoreboardViewers ?: "unavailable"),
             "tracked_tasks" to (state.tasks ?: "unavailable"), "redis_attached" to state.redisAttached, "sync" to state.sync,
@@ -119,9 +130,11 @@ internal class EMDungeonCommand(
             if (sender.localConsole()) add("debug")
         }
         if (sender !is Player || args[0].equals("debug", true)) return staff.filter { it.startsWith(args[0], true) }
-        val actions = if (available()) {
+        val actions = if (!available()) BROWSE_ACTIONS.toList()
+        else if (!localDungeons()) portableDungeonActions.toList()
+        else {
             listOf("меню", "menu", "общее", "список", "статистика", "снаряжение", "навыки", "боссы", "классы", "задания", "телепорты", "начать", "выйти", "вход", "вернуться", "продолжить", "магазины", "сохраниться", "сохранения", "тп", "помощь", "global", "stats", "gear", "skills", "bosses", "classes", "quests", "travel", "start", "quit", "entry", "return", "resume", "shops", "save", "saves", "tp", "list", "help")
-        } else BROWSE_ACTIONS.toList()
+        }
         return (actions + staff).filter { it.startsWith(args[0], ignoreCase = true) }
     }
 

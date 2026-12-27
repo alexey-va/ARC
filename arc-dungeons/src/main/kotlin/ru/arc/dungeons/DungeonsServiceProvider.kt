@@ -75,8 +75,10 @@ internal class DungeonsServiceProvider(private val plugin: ArcDungeonsPlugin) : 
         EliteLootManager.addDecorItem(LootType.valueOf(type), material, weight, modelId, color, itemsAdderNamespace, itemsAdderId)
     override fun resetShop() { requireNotNull(plugin.emHook).resetShop() }
     override fun openShop(player: Player, gear: Boolean) { requireNotNull(plugin.emHook).openShopGui(player, gear) }
-    override fun canLaunchSeasonDungeon(player: Player, world: String) = nativeReady() && plugin.emHook?.canLaunchSeasonDungeon(player, world) == true
+    override fun canLaunchSeasonDungeon(player: Player, world: String) = plugin.localDungeons &&
+        nativeReady() && plugin.emHook?.canLaunchSeasonDungeon(player, world) == true
     override fun launchSeasonDungeon(player: Player, world: String) {
+        check(plugin.localDungeons) { "This backend does not host dungeon instances" }
         check(nativeReady()) { "ArcDungeons native integration is unavailable" }
         requireNotNull(plugin.emHook).launchSeasonDungeon(player, world)
     }
@@ -85,7 +87,7 @@ internal class DungeonsServiceProvider(private val plugin: ArcDungeonsPlugin) : 
         DungeonsMenus.beginDialogFlow(player)
         plugin.dungeonQol?.action(player, action, arguments)
     }
-    override fun usesMenuShortcut(player: Player) = plugin.dungeonQol?.usesMenuShortcut(player) == true
+    override fun usesMenuShortcut(player: Player) = plugin.localDungeons && plugin.dungeonQol?.usesMenuShortcut(player) == true
     override fun scoreboardValue(player: UUID, key: String) =
         plugin.dungeonQol?.scoreboard?.value(player, key) ?: if (key == "active") "false" else ""
     override fun isEliteTreasureChest(location: Location): Boolean {

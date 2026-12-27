@@ -79,7 +79,7 @@ object StaffSpellsModule : PluginModule {
         }
         val config = StaffSpellConfig(ConfigManager.of(plugin.legacyDataPath, "modules/staff-spells.yml"))
         val settings = config.settings // Validate the replacement before closing the active generation.
-        val mobSettings = config.mobCasters
+        val mobSettings = if (plugin.localDungeons) config.mobCasters else StaffMobCasterSettings(enabled = false)
         shutdown()
         val scenery = config.sceneryWorlds.takeIf { it.isNotEmpty() }?.let { worlds ->
             StaffSceneryEffects(PaperPacketDisplays(plugin, "staff-scenery"), worlds).also {
@@ -97,7 +97,7 @@ object StaffSpellsModule : PluginModule {
             Bukkit.getPluginManager().registerEvents(it.defense, plugin)
             Bukkit.getPluginManager().registerEvents(it.summons, plugin)
             Bukkit.getPluginManager().registerEvents(it.conjurations, plugin)
-            Bukkit.getPluginManager().registerEvents(it.mobCasters, plugin)
+            if (mobSettings.enabled) Bukkit.getPluginManager().registerEvents(it.mobCasters, plugin)
             it.start()
         }
         guidanceHud = object : QuestGuidanceHudService {

@@ -206,7 +206,7 @@ internal class DungeonSaveMenus(
                 else text("quests.scope-option", "<white>○ <label>", "label" to label),
                 tooltip) { quests(player, local, if (selected) page else 0) }
         }
-        val scopes = listOf(
+        val scopes = if (dungeon.portable) emptyList() else listOf(
             scope(true, text("quests.here", "Здесь"), text("quests.here-tooltip", "Принятые и доступные задания этой локации и связанных миров")),
             scope(false, text("quests.all", "Все мои"), text("quests.all-tooltip", "Принятые задания из всех данжей")),
         )
@@ -221,7 +221,7 @@ internal class DungeonSaveMenus(
                 if (page > 0) action("previous", "quests.previous", "<#92bed8>‹ Предыдущая страница", "quests.previous-tooltip", "Показать предыдущие задания") { quests(player, here, page - 1) } else null,
                 if (page + 1 < pageCount) action("next", "quests.next", "<#92bed8>Следующая страница ›", "quests.next-tooltip", "Показать следующие задания") { quests(player, here, page + 1) } else null,
                 if (loading) action("refresh", "quests.refresh", "<#92bed8>Обновить", "quests.refresh-tooltip", "Прочитать текущий прогресс из EliteMobs") { quests(player, here, page) } else null,
-            ), exitButton = back { panel(player) }, columns = 2,
+            ), exitButton = back { if (dungeon.portable) main(player) else panel(player) }, columns = 2,
         )) { quests(player, here, page) }
     }
 

@@ -1,5 +1,6 @@
 package ru.arc.eliteloot
 
+import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent
 import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.entity.Item
@@ -33,6 +34,22 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 
 private const val CONVERSION_WORLD = "elitemobs_blueprint_conversion"
+private val studioKey = Regex("iris-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+/** Iris is optional. Only its active Studio generator can exempt a temporary key on a full server. */
+internal fun irisStudio(world: World): Boolean {
+    val key = world.key
+    if (key.namespace != "iris" || !studioKey.matches(key.key)) return false
+    val generator = world.generator ?: return false
+    if (generator.javaClass.name != "art.arcane.iris.platform.generation.BukkitChunkGenerator") return false
+    return try {
+        generator.javaClass.getMethod("isStudio").invoke(generator) == true
+    } catch (_: ReflectiveOperationException) {
+        false
+    } catch (_: LinkageError) {
+        false
+    }
+}
 
 internal fun lostLootMobSource(source: String?, template: String): Boolean {
     val parts = template.split("\$mob", limit = 2)
@@ -52,6 +69,8 @@ internal class LostEliteLoot(
     private val mobSource: () -> String,
     private val nativePrice: (ItemStack) -> Double? = { null },
     private val now: () -> Long = System::currentTimeMillis,
+    private val localDungeons: Boolean = true,
+    private val studio: (World) -> Boolean = ::irisStudio,
 ) : Listener, AutoCloseable {
     private class Tracked(
         val item: Item, val key: PaperChunkKey, val chunk: ChunkVisit, val world: WorldVisit,
@@ -101,7 +120,8 @@ internal class LostEliteLoot(
             ready.completeExceptionally(failure)
             Logging.error("LostEliteLoot local journal unavailable; bound loot remains protected", failure)
         }
-        scanLoadedWorlds()
+        if (localDungeons) scanLoadedWorlds()
+        reconcileKnownItems()
         tasks.runTimer(20, 20) { scheduleSweep(false); outbox.publishPending() }
         tasks.runTimer(1, 1) { if (quick.isNotEmpty()) scheduleSweep(true) }
         return ready.copy()
@@ -124,6 +144,16 @@ internal class LostEliteLoot(
         tracked[event.itemDrop.uniqueId]?.let { forget(event.itemDrop.uniqueId, it) }
     }
 
+    // Paper reports individual additions for loaded entities as well as fresh drops.
+    // No entity-list snapshots or per-chunk jobs are needed on the portable backend.
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun enteredWorld(event: EntityAddToWorldEvent) {
+        val item = event.entity as? Item ?: return
+        val world = event.world
+        if (closed || (localDungeons && !studio(world)) || server.getWorld(world.uid) !== world) return
+        track(item)
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun spawned(event: ItemSpawnEvent) {
         if (closed) return
@@ -133,7 +163,7 @@ internal class LostEliteLoot(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun ownerLeft(event: PlayerQuitEvent) {
-        if (!closed) { departed.add(event.player.uniqueId); scheduleSweep(false) }
+        if (!closed && tracked.isNotEmpty()) { departed.add(event.player.uniqueId); scheduleSweep(false) }
     }
     @EventHandler(priority = EventPriority.MONITOR)
     fun ownerJoined(event: PlayerJoinEvent) { departed.remove(event.player.uniqueId) }
@@ -172,11 +202,12 @@ internal class LostEliteLoot(
         tracked[id] = value
         quick[id] = value
         world.itemCount++
+        protection.observed(key.worldId, id)
         return value
     }
 
     private fun scheduleSweep(fast: Boolean) {
-        if (closed || outbox.state == LostLootOutbox.State.STARTING) return
+        if (closed || tracked.isEmpty() || outbox.state == LostLootOutbox.State.STARTING) return
         if ((if (fast) quickSweep else sweep)?.isDone == false) return
         val cursor = (if (fast) quick else tracked).entries.iterator()
         val result = nativeWork.submit({ !closed }) {
@@ -267,6 +298,7 @@ internal class LostEliteLoot(
         if (!tracked.remove(id, entry)) return
         quick.remove(id, entry)
         entry.world.itemCount--
+        protection.retired(entry.key.worldId, id)
         try { entry.lease?.close() } catch (failure: Throwable) {
             if (ticketFailure == null) ticketFailure = failure
             incident("ticket-release:$id", failure)
@@ -275,8 +307,9 @@ internal class LostEliteLoot(
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun loaded(event: EntitiesLoadEvent) {
+        if (closed || !localDungeons) return
         val nativeWorld = event.world
-        if (closed || server.getWorld(nativeWorld.name) !== nativeWorld) return
+        if (studio(nativeWorld) || server.getWorld(nativeWorld.name) !== nativeWorld) return
         val key = PaperChunkKey(nativeWorld.uid, event.chunk.x, event.chunk.z)
         val world = worlds.getOrPut(key.worldId, ::WorldVisit)
         val chunk = ChunkVisit()
@@ -310,6 +343,22 @@ internal class LostEliteLoot(
         val nativeWorld = event.world
         if (closed || server.getWorld(nativeWorld.name) !== nativeWorld) return
         val id = nativeWorld.uid
+        if (!localDungeons || studio(nativeWorld)) {
+            // The journal and item source may both lag ItemSpawnEvent. Only recheck
+            // admitted identities, including any not yet rebound after hotload.
+            for (itemId in protection.observedIn(id)) {
+                val entry = reconcileItem(itemId, id) ?: continue
+                val item = entry.item
+                if (item.world !== nativeWorld || !item.isValid || item.isDead) continue
+                if (entry.pending == null && !protection.locked(item) && owner(item) == null) continue
+                // This attempt owns only drops already present. The caller may
+                // abandon its close, so never latch a world-wide capture flag here.
+                entry.requested = true
+                event.isCancelled = true
+            }
+            if (event.isCancelled) scheduleSweep(false)
+            return
+        }
         val world = worlds.getOrPut(id, ::WorldVisit)
         // EliteMobs 10.9.17 creates this scratch world and unloads it in the same tick.
         // Cancelling that single attempt blocks every subsequent blueprint conversion.
@@ -346,6 +395,33 @@ internal class LostEliteLoot(
         if (server.getWorld(world.name) === world) worlds[world.uid]?.capture = null
     }
 
+    private fun reconcileItem(id: UUID, priorWorld: UUID? = null): Tracked? {
+        val entry = tracked[id] ?: (server.getEntity(id) as? Item)?.let { track(it) }
+        if (priorWorld != null && priorWorld != entry?.key?.worldId) protection.retired(priorWorld, id)
+        return entry
+    }
+
+    /** Rebind only known UUIDs after hotload. Server.getEntity never requests an unloaded chunk. */
+    private fun reconcileKnownItems() {
+        val active = protection.observedIds()
+        val journal = if (localDungeons) emptyList<String>().iterator() else outbox.index.ids()
+        if (!active.hasNext() && !journal.hasNext()) return
+        nativeWork.submit({ !closed }) {
+            when {
+                active.hasNext() -> {
+                    val (world, id) = active.next()
+                    reconcileItem(id, world)
+                }
+                journal.hasNext() -> reconcileItem(UUID.fromString(journal.next()))
+                else -> return@submit true
+            }
+            false
+        }.whenComplete { _, failure ->
+            if (failure != null && !closed && failure !is CancellationException)
+                Logging.error("LostEliteLoot item reconciliation was not admitted", failure)
+        }
+    }
+
     private fun scanLoadedWorlds() {
         val worlds = server.worlds.iterator()
         nativeWork.submit({ !closed }) {
@@ -355,7 +431,7 @@ internal class LostEliteLoot(
     }
 
     private fun scanWorld(world: World, force: Boolean = false): CompletableFuture<Unit> {
-        if (server.getWorld(world.name) !== world) return CompletableFuture.completedFuture(Unit)
+        if (studio(world) || server.getWorld(world.name) !== world) return CompletableFuture.completedFuture(Unit)
         val worldId = world.uid
         val visit = worlds.getOrPut(worldId, ::WorldVisit)
         val steps = sequence {

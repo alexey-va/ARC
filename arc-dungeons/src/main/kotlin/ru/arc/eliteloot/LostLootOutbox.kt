@@ -21,6 +21,7 @@ internal class LostLootIndex {
     internal data class Entry(val record: LostLootRecord, val certain: Boolean)
     private val values = ConcurrentHashMap<String, Entry>()
     fun get(id: String): Entry? = values[id]
+    fun ids() = values.keys.iterator()
     internal fun put(record: LostLootRecord, certain: Boolean) { values[record.id] = Entry(record, certain) }
 }
 

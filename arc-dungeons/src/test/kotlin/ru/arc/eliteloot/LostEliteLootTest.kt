@@ -1,5 +1,8 @@
 package ru.arc.eliteloot
 
+import art.arcane.iris.platform.generation.BukkitChunkGenerator
+import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
@@ -10,6 +13,8 @@ import net.kyori.adventure.text.Component
 import org.bukkit.Chunk
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.Server
+import org.bukkit.World
 import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.entity.EntityPickupItemEvent
@@ -123,14 +128,18 @@ class LostEliteLootTest : FreeSpec({
         publish: (LostLootRecord) -> CompletableFuture<Unit> = { CompletableFuture.completedFuture(Unit) },
         worker: BoundedAsyncExecutor = BoundedAsyncExecutor("lost-loot-outbox"),
         removeTicket: (PaperChunkKey) -> Boolean = openTickets::remove,
+        localDungeons: Boolean = true,
+        server: Server = paper.server,
+        studio: (World) -> Boolean = ::irisStudio,
     ): Pair<LostEliteLoot, LostLootOutbox> {
         val outbox = LostLootOutbox(open, publish, worker)
         val tickets = PaperChunkTicketRegistry(object : PaperChunkTicketBackend {
             override fun add(key: PaperChunkKey): PaperChunkTicketAddResult { openTickets.add(key); return PaperChunkTicketAddResult.ADDED }
             override fun remove(key: PaperChunkKey) = removeTicket(key)
         })
-        val loot = LostEliteLoot(paper.server, outbox, native, cleanup, tickets, protection,
-            isElite = { true }, mobSource = { "Выпало с \$mob" }, nativePrice = { 12.5 })
+        val loot = LostEliteLoot(server, outbox, native, cleanup, tickets, protection,
+            isElite = { true }, mobSource = { "Выпало с \$mob" }, nativePrice = { 12.5 },
+            localDungeons = localDungeons, studio = studio)
         loots.add(loot)
         paper.server.pluginManager.registerEvents(loot, plugin)
         loot.start()
@@ -318,6 +327,262 @@ class LostEliteLootTest : FreeSpec({
         tickUntil { mine.isDead }
         verify(exactly = 0) { theirs.remove(); manual.remove() }
         outbox.entry(mine.uniqueId.toString())?.record?.owner shouldBe player.uniqueId.toString()
+    }
+
+    "Survival never enumerates loaded worlds, chunks or entity lists and releases an empty world at once" {
+        val world = mockk<World>()
+        val uid = UUID.randomUUID()
+        every { world.uid } returns uid
+        every { world.name } returns "world_iris_survival"
+        val server = mockk<Server>()
+        every { server.getWorld("world_iris_survival") } returns world
+        val (loot, _) = service(localDungeons = false, server = server,
+            studio = { error("The backend role already selected event-only capture") })
+        ready(loot)
+        val loaded = mockk<EntitiesLoadEvent>()
+        loot.loaded(loaded)
+        scheduler.tick(45)
+        WorldUnloadEvent(world).also(loot::worldUnloading).isCancelled shouldBe false
+        verify(exactly = 0) { server.worlds; world.loadedChunks; loaded.entities; loaded.chunk }
+    }
+
+    "full backend skips an identified Studio at startup, chunk admission and close but still protects instance worlds" {
+        val studio = mockk<World>()
+        val id = UUID.randomUUID()
+        every { studio.uid } returns id
+        val name = "iris-${UUID.randomUUID()}"
+        every { studio.name } returns name
+        every { studio.key } returns NamespacedKey("iris", name)
+        every { studio.generator } returns BukkitChunkGenerator(true)
+        val server = mockk<Server>()
+        every { server.worlds } returns listOf(studio)
+        every { server.getWorld(name) } returns studio
+        val (loot, _) = service(server = server)
+        ready(loot)
+        val loaded = mockk<EntitiesLoadEvent>()
+        every { loaded.world } returns studio
+        loot.loaded(loaded)
+        scheduler.tick(30)
+        WorldUnloadEvent(studio).also(loot::worldUnloading).isCancelled shouldBe false
+        verify(exactly = 0) { studio.loadedChunks; loaded.entities; loaded.chunk }
+
+        every { server.getWorld("dungeon_instance") } answers { paper.server.getWorld("dungeon_instance") }
+        val instance = paper.server.addSimpleWorld("dungeon_instance")
+        WorldUnloadEvent(instance).also(loot::worldUnloading).isCancelled shouldBe true
+        scheduler.tick(30)
+        WorldUnloadEvent(instance).also(loot::worldUnloading).isCancelled shouldBe false
+    }
+
+    "only the Iris temporary key and a generator reporting Studio qualify for the exemption" {
+        val ordinary = mockk<World>()
+        every { ordinary.key } returns NamespacedKey("iris", "survival")
+        irisStudio(ordinary) shouldBe false
+        every { ordinary.key } returns NamespacedKey("minecraft", "iris-${UUID.randomUUID()}")
+        irisStudio(ordinary) shouldBe false
+        verify(exactly = 0) { ordinary.generator }
+        every { ordinary.key } returns NamespacedKey("iris", "iris-${UUID.randomUUID()}")
+        every { ordinary.generator } returns null
+        irisStudio(ordinary) shouldBe false
+        every { ordinary.generator } returns BukkitChunkGenerator(false)
+        irisStudio(ordinary) shouldBe false
+        every { ordinary.generator } returns BukkitChunkGenerator(true)
+        irisStudio(ordinary) shouldBe true
+    }
+
+    "ordinary and deliberate drops do not stall a Studio close or enter the mailbox" {
+        val player = paper.addPlayer("studio-ordinary")
+        val (loot, outbox) = service(studio = { it === player.world })
+        ready(loot)
+        val ordinary = entity(player, ItemStack.of(Material.STONE))
+        val manual = entity(player)
+        loot.spawned(ItemSpawnEvent(ordinary))
+        loot.spawned(ItemSpawnEvent(manual))
+        loot.manuallyDropped(PlayerDropItemEvent(player, manual))
+        WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe false
+        scheduler.tick(20)
+        verify(exactly = 0) { ordinary.remove(); manual.remove() }
+        outbox.entry(manual.uniqueId.toString()) shouldBe null
+        openTickets.size shouldBe 0
+    }
+
+    "Studio notices late binding and cannot unload before the exact item has a durable receipt" {
+        val player = paper.addPlayer("studio-owner")
+        val published = CompletableFuture<Unit>()
+        val (loot, outbox) = service(studio = { it === player.world }, publish = { published })
+        ready(loot)
+        val original = item(player)
+        val drop = entity(player, ItemStack.of(Material.STONE))
+        loot.spawned(ItemSpawnEvent(drop))
+        every { drop.itemStack } returns original
+        try {
+            WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe true
+            verify(exactly = 0) { drop.remove() }
+            tickUntil { drop.isDead }
+            val id = drop.uniqueId.toString()
+            val record = requireNotNull(LostLootStore(root).get(id))
+            ItemStack.deserializeBytes(Base64.getDecoder().decode(record.item)) shouldBe original
+            record.owner shouldBe player.uniqueId.toString()
+            outbox.entry(id)?.certain shouldBe true
+            verify(exactly = 1) { drop.remove() }
+            openTickets.size shouldBe 0
+            WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe false
+        } finally { published.complete(Unit) }
+    }
+
+    "Survival reconciles a loaded bound item once from Paper addition and suppresses a stale copy" {
+        val player = paper.addPlayer("event-owner")
+        val (loot, outbox) = service(localDungeons = false)
+        ready(loot)
+        val drop = entity(player)
+        val event = EntityAddToWorldEvent(drop, player.world)
+        paper.callEvent(event)
+        loot.spawned(ItemSpawnEvent(drop))
+        WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe true
+        tickUntil { drop.isDead }
+        outbox.entry(drop.uniqueId.toString())?.certain shouldBe true
+        val stale = entity(player, id = drop.uniqueId)
+        paper.callEvent(EntityAddToWorldEvent(stale, player.world))
+        paper.callEvent(EntityPickupItemEvent(player, stale, 0)).isCancelled shouldBe true
+        tickUntil { stale.isDead }
+        verify(exactly = 1) { drop.remove(); stale.remove() }
+        openTickets.size shouldBe 0
+        WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe false
+    }
+
+    "Survival reattaches a known live item across reload without walking worlds or saved chunks" {
+        val player = paper.addPlayer("reload-owner")
+        val drop = entity(player)
+        val world = player.world
+        val id = drop.uniqueId
+        val worldId = world.uid
+        val worldName = world.name
+        val ownerId = player.uniqueId
+        val server = mockk<Server>()
+        every { server.getWorld(worldName) } returns world
+        every { server.getWorld(worldId) } returns world
+        every { server.getEntity(id) } returns drop
+        every { server.getPlayer(ownerId) } returns player
+        val (original, _) = service(localDungeons = false, server = server)
+        ready(original)
+        original.enteredWorld(EntityAddToWorldEvent(drop, world))
+        tickUntil { openTickets.isNotEmpty() }
+        val drained = original.closeAsync()
+        tickUntil { drained.isDone }
+        openTickets.size shouldBe 0
+        val (next, outbox) = service(localDungeons = false, server = server)
+        ready(next)
+        // No scheduler tick: the consumer has not run its rebind queue yet.
+        WorldUnloadEvent(world).also(next::worldUnloading).isCancelled shouldBe true
+        tickUntil { drop.isDead }
+        outbox.entry(id.toString())?.certain shouldBe true
+        verify(exactly = 1) { server.getEntity(id); drop.remove() }
+        verify(exactly = 0) { server.worlds }
+        WorldUnloadEvent(world).also(next::worldUnloading).isCancelled shouldBe false
+    }
+
+    "the first drop between generations is protected before rebind and is captured exactly once" {
+        val player = paper.addPlayer("handoff-owner")
+        val drop = entity(player)
+        val ordinary = entity(player, ItemStack.of(Material.STONE))
+        val manual = entity(player)
+        val id = drop.uniqueId
+        val world = player.world
+        val worldId = world.uid
+        val worldName = world.name
+        val ownerId = player.uniqueId
+        val server = mockk<Server>()
+        every { server.getWorld(worldName) } returns world
+        every { server.getWorld(worldId) } returns world
+        every { server.getEntity(id) } returns drop
+        every { server.getPlayer(ownerId) } returns player
+        val (original, _) = service(localDungeons = false, server = server)
+        ready(original)
+        val drained = original.closeAsync()
+        tickUntil { drained.isDone }
+        listOf(drop, ordinary, manual).forEach { paper.callEvent(EntityAddToWorldEvent(it, world)) }
+        paper.callEvent(PlayerDropItemEvent(player, manual))
+        paper.callEvent(EntityRemoveFromWorldEvent(ordinary, world))
+        protection.observedIn(worldId) shouldBe setOf(id)
+        paper.callEvent(EntityPickupItemEvent(player, drop, 0)).isCancelled shouldBe true
+        paper.callEvent(EntityPickupItemEvent(player, manual, 0)).isCancelled shouldBe false
+
+        val (next, outbox) = service(localDungeons = false, server = server)
+        ready(next)
+        WorldUnloadEvent(world).also(next::worldUnloading).isCancelled shouldBe true
+        tickUntil { drop.isDead }
+        outbox.entry(id.toString())?.certain shouldBe true
+        LostLootStore(root).records().single().id shouldBe id.toString()
+        verify(exactly = 1) { drop.remove() }
+        verify(exactly = 0) { server.worlds; ordinary.remove(); manual.remove() }
+        protection.observedIn(worldId).isEmpty() shouldBe true
+    }
+
+    "the continuity guard only refuses a bound live item while the consumer is absent" {
+        val player = paper.addPlayer("guard-owner")
+        val drop = entity(player)
+        val id = drop.uniqueId
+        val world = mockk<World>()
+        val uid = UUID.randomUUID()
+        every { world.uid } returns uid
+        every { world.getEntity(id) } returns drop
+        every { drop.world } returns world
+        protection.added(EntityAddToWorldEvent(drop, world))
+        WorldUnloadEvent(world).also(protection::unloading).isCancelled shouldBe true
+        protection.removed(EntityRemoveFromWorldEvent(drop, world))
+        WorldUnloadEvent(world).also(protection::unloading).isCancelled shouldBe false
+        verify(exactly = 0) { world.loadedChunks; drop.remove() }
+    }
+
+    "an abandoned close requests only the items present at the attempt" {
+        val player = paper.addPlayer("later-owner")
+        val (loot, outbox) = service(localDungeons = false)
+        ready(loot)
+        val first = entity(player)
+        val second = entity(player)
+        val later = entity(player)
+        listOf(first, second).forEach { loot.enteredWorld(EntityAddToWorldEvent(it, player.world)) }
+        WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe true
+        loot.enteredWorld(EntityAddToWorldEvent(later, player.world))
+        tickUntil { first.isDead && second.isDead }
+        scheduler.tick(45)
+        outbox.entry(later.uniqueId.toString()) shouldBe null
+        paper.callEvent(EntityPickupItemEvent(player, later, 0)).isCancelled shouldBe false
+        verify(exactly = 0) { later.remove() }
+    }
+
+    "Survival reconciles a committed pre-start copy by UUID without delivering it again" {
+        val player = paper.addPlayer("stale-owner")
+        val drop = entity(player)
+        val id = drop.uniqueId
+        val worldId = player.world.uid
+        val server = mockk<Server>()
+        every { server.getWorld(worldId) } returns player.world
+        every { server.getEntity(id) } returns drop
+        val receipt = LostLootRecord(id.toString(), player.uniqueId.toString(), null, 123L, LostLootState.EXPORTED)
+        LostLootStore(root).write(receipt)
+        val (loot, _) = service(localDungeons = false, server = server,
+            publish = { error("An exported receipt must never be published twice") })
+        ready(loot)
+        paper.callEvent(EntityPickupItemEvent(player, drop, 0)).isCancelled shouldBe true
+        tickUntil { drop.isDead }
+        LostLootStore(root).get(id.toString()) shouldBe receipt
+        verify(exactly = 1) { server.getEntity(id); drop.remove() }
+        verify(exactly = 0) { server.worlds }
+    }
+
+    "a storage failure on Survival preserves the physical drop and refuses an unsafe unload" {
+        val player = paper.addPlayer("held-owner")
+        val drop = entity(player)
+        val (loot, _) = service(localDungeons = false, open = { error("journal offline") })
+        shouldThrow<ExecutionException> { loot.ready().get(1, TimeUnit.SECONDS) }
+        loot.enteredWorld(EntityAddToWorldEvent(drop, player.world))
+        repeat(2) {
+            WorldUnloadEvent(player.world).also(loot::worldUnloading).isCancelled shouldBe true
+            scheduler.tick(30)
+            paper.callEvent(EntityPickupItemEvent(player, drop, 0)).isCancelled shouldBe true
+        }
+        verify(exactly = 0) { drop.remove() }
+        drop.isValid shouldBe true
     }
 
     "the empty EliteMobs conversion workspace can unload on its only attempt" {

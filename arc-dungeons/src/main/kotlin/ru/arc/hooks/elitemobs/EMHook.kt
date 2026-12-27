@@ -22,13 +22,15 @@ import ru.arc.logging.ArcLogging.error
 
 class EMHook internal constructor(
     private val config: Config,
-    private val wormholesFactory: () -> EMWormholes,
+    private val wormholesFactory: (() -> EMWormholes)?,
     private val shopHolderFactory: () -> ShopHolder,
     private val scheduleShopReset: (intervalTicks: Long, reset: () -> Unit) -> ScheduledTask,
 ) : AutoCloseable {
-    constructor() : this(
+    constructor() : this(true)
+
+    internal constructor(localDungeons: Boolean) : this(
         config = ConfigManager.of(ru.arc.dungeons.ArcDungeonsPlugin.instance.legacyDataPath, "modules/elitemobs.yml"),
-        wormholesFactory = ::EMWormholes,
+        wormholesFactory = if (localDungeons) ::EMWormholes else null,
         shopHolderFactory = ::ShopHolder,
         scheduleShopReset = { intervalTicks, reset ->
             repeating(intervalTicks.ticks, delay = intervalTicks.ticks) {
@@ -115,14 +117,14 @@ class EMHook internal constructor(
         check(!closed) { "EMHook is closed" }
 
         val holder = shopHolder ?: shopHolderFactory()
-        val replacementWormholes = wormholesFactory()
+        val replacementWormholes = wormholesFactory?.invoke()
         val replacementTask =
             try {
-                replacementWormholes.init()
+                replacementWormholes?.init()
                 scheduleReset(holder)
             } catch (failure: Throwable) {
                 try {
-                    replacementWormholes.close()
+                    replacementWormholes?.close()
                 } catch (cleanupFailure: Throwable) {
                     failure.addSuppressed(cleanupFailure)
                 }
