@@ -122,21 +122,6 @@ internal object AdaptArt {
         center(70, fit(label, 96), MUTED)
     }
 
-    /** Unwrapped native tooltips can be wider than a 320 px viewport. Keep every word and explicit break. */
-    fun wrapTip(value: String): String = value.lines().joinToString("\n") { paragraph ->
-        buildString {
-            var line = ""
-            for (word in paragraph.split(' ')) {
-                val joined = if (line.isEmpty()) word else "$line $word"
-                if (line.isNotEmpty() && width(joined) > 226) {
-                    appendLine(line)
-                    line = word
-                } else line = joined
-            }
-            append(line)
-        }
-    }
-
     /** The inset uses one nine-pixel native line per slice, with the borders outside the text. */
     fun prose(value: Component): PaperDialogBody {
         val wrapped = DialogTextLayout.layout(value, TextAlignment.LEFT, 276) as? TextLayoutResult.Aligned

@@ -120,12 +120,28 @@ class AdaptDialogTest : StringSpec({
         last.buttons[5].isDecoration shouldBe true
         val item = last.buttons.first()
         plain(item.label) shouldContain "…"
-        plain(item.tooltip).replace('\n', ' ') shouldBe ("$longName $description  + Можно изучить «Добыча жилы» " +
-            "Уровень навыка  7 · нужен 5 Цена  1 очко · свободно 6").replace('\n', ' ')
+        plain(item.tooltip) shouldBe ("$longName\n$description\n\n+ Можно изучить «Добыча жилы»\n" +
+            "Уровень навыка  7 · нужен 5\nЦена  1 очко · свободно 6")
         val basic = AdaptDialogLayout(null).skill(profile, pickaxe, 0, null, {}, {})
         basic.bodyText() shouldContain "45,5 / 80 опыта"
         basic.bodyText().any { it.code >= 0xE000 } shouldBe false
         plain(basic.buttons.single().label) shouldContain ability.name
+    }
+
+    "skill tooltips leave paragraph wrapping to the client and preserve the original line breaks" {
+        val description = "Присядьте и срубите бревно. Остальные брёвна упадут одно за другим, " +
+            "пока вы крадётесь с тем же топором в руке.\nКаждое бревно расходует сытость."
+        val feller = AdaptAbilityView("axe-iris-feller", "Непрерывная рубка", description, 0, 3, 9)
+        val axes = pickaxe.copy(id = "axes", name = "Топоры", level = 0, abilities = listOf(feller))
+        val view = profile.copy(skills = listOf(axes), points = 0)
+        for (skin in listOf(null, DialogDecoration.library())) {
+            val layout = AdaptDialogLayout(skin)
+            val button = layout.skill(view, axes, 0, null, {}, {}).buttons.single()
+            plain(button.tooltip) shouldBe ("Непрерывная рубка\n$description\n\n" +
+                "Уровень навыка  0/9 · ещё 9\nЦена  1 очко · свободно 0")
+            val results = layout.results(view, AdaptSearch(AdaptFilter.NAME, "Топоры"), 0, { _, _ -> }, {}, {})
+            plain(results.buttons[1].tooltip) shouldBe plain(button.tooltip)
+        }
     }
 
     "Axes show the exact skill level threshold, a usable point and completion without relying on colour alone" {

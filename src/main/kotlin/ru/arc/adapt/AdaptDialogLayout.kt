@@ -54,9 +54,9 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             slice.entries.forEachIndexed { i, skill -> add(skillRow(i, skill, view.points) { select(skill.id) }) }
             if (size % 2 == 1) add(total("Навыков", view.skills.size))
             add(control("search", "Поиск и фильтр", AdaptArt.HALF_GREEN, "discovery",
-                text("Искать по названию или показать\nдоступные и изученные способности.")) { search() })
+                text("Искать по названию или показать доступные и изученные способности.")) { search() })
             add(control("guide", "Где взять очки", AdaptArt.HALF_BLUE, "enchanting",
-                text("Как получить опыт, открыть способности\nи потратить очки.")) { guide() })
+                text("Как получить опыт, открыть способности и потратить очки.")) { guide() })
             addAll(slice.turns(turn))
         }
         return screen("adapt.skills", slice.title("Навыки"), listOf(overview), buttons, 2, nested)
@@ -117,7 +117,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         val buttons = listOf(
             control("find", "Найти по названию", AdaptArt.GREEN_BUTTON, "discovery", click = submit(AdaptFilter.NAME)),
             control("ready", "Можно изучить", icon = "enchanting",
-                tip = text("Все улучшения, на которые хватает\nуровня и очков."), click = submit(AdaptFilter.READY)),
+                tip = text("Все улучшения, на которые хватает уровня и очков."), click = submit(AdaptFilter.READY)),
             control("learned", "Уже изучено", icon = "crafting",
                 tip = text("Все ваши изученные способности."), click = submit(AdaptFilter.LEARNED)),
         )
@@ -442,8 +442,9 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
 
     private fun nextPoint(xp: Long) = text("До нового очка — ").append(text(xp, GOLD)).append(text(" опыта персонажа."))
 
+    // Buttons wrap at 170 px, text hovers at a viewport-dependent width. Send only intentional breaks.
     private fun tooltip(name: String, description: String, status: Component) =
-        text(AdaptArt.wrapTip(name), VIOLET).appendNewline().append(text(AdaptArt.wrapTip(description)))
+        text(name, VIOLET).appendNewline().append(text(description))
             .append(text("\n\n")).append(status)
 
     private companion object {
