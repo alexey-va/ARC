@@ -2,6 +2,9 @@ package ru.arc.onboarding
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -15,6 +18,23 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import io.kotest.assertions.throwables.shouldThrow
 
 class ClaimBlockIdentityTest : FreeSpec({
+    "repeated held item checks read current markers without copying equipment metadata" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("held-check")
+            val tool = ClaimBlockItem.create(player.uniqueId, LandsUiConfig.defaults())
+            val held = mockk<ItemStack>()
+            every { held.type } returns Material.GRASS_BLOCK
+            every { held.hasItemMeta() } returns true
+            every { held.itemMeta } answers { tool.itemMeta }
+            every { held.persistentDataContainer } answers { tool.persistentDataContainer }
+            ClaimBlockIdentity.radius(held) shouldBe 0
+            tool.editMeta { it.persistentDataContainer.set(ClaimBlockItem.radiusKey, PersistentDataType.INTEGER, 3) }
+            ClaimBlockIdentity.radius(held) shouldBe 3
+            ClaimBlockIdentity.usableBy(held, player) shouldBe true
+            verify(exactly = 0) { held.itemMeta }
+        }
+    }
+
     "ARC tool keeps its owner and stack while changing radius without native Lands metadata" {
         MockBukkitTestRuntime.open().use { paper ->
             val player = paper.addPlayer("arc-claim-owner")

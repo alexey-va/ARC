@@ -1,5 +1,9 @@
 # Staff spell PvP
 
+Prototype creation and new native loot supply their spell, controls and charge
+component. Joining, switching slots or using an existing staff only reads its
+identity. These inputs never migrate held stacks or rewrite their lore.
+
 Ordinary player targets use the configured vanilla damage, attributed directly to
 the caster through `LivingEntity.damage(amount, caster)`. EliteMobs damage scaling
 and enchantment multipliers remain on the PvE route. World PvP, self/NPC/dead/

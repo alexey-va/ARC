@@ -27,7 +27,7 @@ import org.bukkit.plugin.ServicePriority
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import ru.arc.dungeons.api.ArcDungeonsService
-import ru.arc.listeners.PickupListener
+import ru.arc.listeners.ItemPresentationListener
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class EquipmentEnchantmentPresentationTest {
@@ -266,7 +266,7 @@ class EquipmentEnchantmentPresentationTest {
 
             val renamed = presented.clone().apply { addUnsafeEnchantment(Enchantment.SHARPNESS, 4) }
             val preview = PrepareInventoryResultEvent(mockk<InventoryView>(relaxed = true), renamed)
-            PickupListener().onPrepareResult(preview)
+            ItemPresentationListener().onPrepareResult(preview)
             assertEquals(4, preview.result!!.getEnchantmentLevel(Enchantment.SHARPNESS))
             assertNotEquals(presented.lore(), preview.result!!.lore())
             val cleared = preview.result!!.clone().apply { enchantments.keys.forEach(::removeEnchantment) }

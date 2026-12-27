@@ -14,13 +14,17 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.confirmVerified
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import io.papermc.paper.datacomponent.DataComponentTypes
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.entity.Item
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -31,11 +35,26 @@ import org.bukkit.inventory.meta.Damageable
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.dungeons.ElitePickupListener
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.dungeons.ArcDungeonsPlugin
+import ru.arc.dungeons.DungeonsServiceProvider
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
+import ru.arc.staffspells.StaffEliteItems
+import ru.arc.staffspells.StaffSpell
+import ru.arc.staffspells.StaffSpellConfig
+import ru.arc.staffspells.StaffSpellsModule
+import ru.arc.staffspells.StaffTestConfig
 import ru.arc.testing.ArcDungeonItemsFixture
 import java.util.UUID
 
 class BladeLootTest : FreeSpec({
+    "native loot presentation does not subscribe to stored inventory updates" {
+        ElitePickupListener::class.java.declaredMethods
+            .filter { it.isAnnotationPresent(EventHandler::class.java) }
+            .map { it.parameterTypes.single().simpleName }
+            .filter { it in setOf("InventoryOpenEvent", "InventoryCloseEvent", "PlayerJoinEvent",
+                "PlayerItemHeldEvent", "PlayerInventorySlotChangeEvent", "EntityPickupItemEvent") } shouldBe emptyList()
+    }
+
     "each tier has one exclusive draw and gives exactly the same weight to each blade" {
         val expected = mapOf(-1 to 0, 0 to 0, 19 to 0, 20 to 10, 39 to 10, 40 to 15, 59 to 15,
             60 to 20, 79 to 20, 80 to 25, 99 to 25, 100 to 30, 200 to 30)
@@ -62,16 +81,16 @@ class BladeLootTest : FreeSpec({
             val loot = BladeLoot { rolls++; 0 }
             val death = bladeDeath(player)
             val old = bladeSword(player)
-            loot.spawned(bladeDrop(player, old))
+            loot.spawned(bladeDrop(player, old)) shouldBe null
             loot.begin(death)
-            loot.spawned(bladeDrop(player, old, thrower = player.uniqueId))
-            loot.spawned(bladeDrop(player, old, manual = true))
+            loot.spawned(bladeDrop(player, old, thrower = player.uniqueId)) shouldBe null
+            loot.spawned(bladeDrop(player, old, manual = true)) shouldBe null
             loot.spawned(bladeDrop(player, bladeSword(other)))
             loot.spawned(bladeDrop(player, bladeSword(player, "Магазин")))
             loot.spawned(bladeDrop(player, bladeSword(player, "От другого моба")))
             val case = bladeSword(player)
             case.editMeta { it.persistentDataContainer.set(lostLootCaseKey, PersistentDataType.BYTE, 1) }
-            loot.spawned(bladeDrop(player, case))
+            loot.spawned(bladeDrop(player, case)) shouldBe null
             every { EliteItemManager.isEliteMobsItem(any()) } returns false
             loot.spawned(bladeDrop(player, old))
             every { EliteItemManager.isEliteMobsItem(any()) } returns true
@@ -116,11 +135,95 @@ class BladeLootTest : FreeSpec({
             upgraded.editMeta { (it as Damageable).damage = 12 }
             loot.spawned(bladeDrop(player, upgraded))
             bladeSerial(upgraded) shouldBe serial
-            val second = loot.spawned(bladeDrop(player, bladeSword(player)))
+            val second = requireNotNull(loot.spawned(bladeDrop(player, bladeSword(player))))
             bladeStyle(second) shouldBe BladeStyle.RIFT
             (bladeSerial(second) != serial) shouldBe true
             loot.finish(outer)
             rolls shouldBe 3
+        }
+    }
+
+    "a new AE result keeps blade identity and renders only a copy of native gear" {
+        withBladeItems { player, _ ->
+            val plugin = mockk<ArcDungeonsPlugin>()
+            every { plugin.isEnabled } returns true
+            every { plugin.emHook } returns mockk()
+            every { plugin.server.pluginManager.isPluginEnabled("EliteMobs") } returns true
+            val provider = DungeonsServiceProvider(plugin)
+            val result = bladeSword(player)
+            markBladeStyle(result, BladeStyle.WOLF)
+            val before = result.clone()
+            val prepared = provider.presentEliteEnchantmentResult(result)
+            result shouldBe before
+            bladeSerial(prepared) shouldBe bladeSerial(before)
+            plainBladeLore(prepared).count { it == BladeStyle.WOLF.title } shouldBe 1
+
+            val plain = ItemStack(Material.DIAMOND_SWORD)
+            every { EliteItemManager.isEliteMobsItem(plain) } returns false
+            (provider.presentEliteEnchantmentResult(plain) === plain) shouldBe true
+            every { plugin.isEnabled } returns false
+            (provider.presentEliteEnchantmentResult(result) === result) shouldBe true
+        }
+    }
+
+    "a broken item presentation does not interrupt later rolls in the same vote" {
+        withBladeItems { player, _ ->
+            val event = bladeDeath(player)
+            val bad = ItemStack(Material.STONE)
+            val before = bad.clone()
+            val winner = bladeSword(null)
+            val entries = mutableListOf<ItemStack>()
+            val table = mockk<SharedLootTable>()
+            every { table.getLoot() } answers { entries.toList() }
+            every { EliteItemManager.isEliteMobsItem(bad) } throws IllegalStateException("bad presentation")
+            val tables = SharedLootTable.getSharedLootTables()
+            tables[event.eliteEntity] = table
+            try {
+                val loot = BladeLoot(partyTables = null) { 3 }
+                loot.begin(event)
+                entries.addAll(listOf(bad, winner))
+                loot.finish(event)
+                bad shouldBe before
+                bladeStyle(winner) shouldBe BladeStyle.WOLF
+                plainBladeLore(winner).count { it == BladeStyle.WOLF.title } shouldBe 1
+            } finally {
+                tables.remove(event.eliteEntity)
+            }
+        }
+    }
+
+    "a charged staff in a fresh vote retains its native identity and use component" {
+        withBladeItems(staffProviders = true) { player, _ ->
+            val event = bladeDeath(player)
+            val item = ItemStack(Material.WOODEN_SPEAR)
+            val model = NamespacedKey("freeminecraftmodels", "fmm_item_id")
+            item.editMeta {
+                it.persistentDataContainer.set(model, PersistentDataType.STRING, "fmm_default_arcane_staff")
+                it.persistentDataContainer.set(StaffEliteItems.itemKey, PersistentDataType.STRING, StaffSpell.EMBER.id)
+            }
+            val entries = mutableListOf<ItemStack>()
+            val table = mockk<SharedLootTable>()
+            every { table.getLoot() } answers { entries.toList() }
+            every { WeaponIdentityResolver.progressionSkill(any()) } returns SkillType.STAVES
+            val tables = SharedLootTable.getSharedLootTables()
+            tables[event.eliteEntity] = table
+            val config = StaffSpellConfig(StaffTestConfig())
+            mockkObject(StaffSpellsModule)
+            try {
+                every { StaffSpellsModule.itemConfig() } returns config
+                val loot = BladeLoot(partyTables = null) { error("No blade roll for staff") }
+                loot.begin(event)
+                entries.add(item)
+                loot.finish(event)
+                (entries.single() === item) shouldBe true
+                item.persistentDataContainer.get(model, PersistentDataType.STRING) shouldBe "fmm_default_arcane_staff"
+                StaffSpell.from(item) shouldBe StaffSpell.EMBER
+                item.getData(DataComponentTypes.CONSUMABLE)?.consumeSeconds() shouldBe 3600f
+                (item.getData(DataComponentTypes.TOOLTIP_STYLE) != null) shouldBe true
+            } finally {
+                unmockkObject(StaffSpellsModule)
+                tables.remove(event.eliteEntity)
+            }
         }
     }
 
@@ -224,7 +327,7 @@ class BladeLootTest : FreeSpec({
             val loot = BladeLoot { 2 }
             val death = bladeDeath(player)
             loot.begin(death)
-            val sword = loot.spawned(bladeDrop(player, bladeSword(player)))
+            val sword = requireNotNull(loot.spawned(bladeDrop(player, bladeSword(player))))
             loot.finish(death)
             val serial = requireNotNull(bladeSerial(sword))
             val prepared = prepareEliteDrop(sword, processor = null)
@@ -286,8 +389,12 @@ private fun bladeDrop(player: Player, stack: ItemStack, thrower: UUID? = null, m
     return entity
 }
 
-private fun withBladeItems(test: (Player, Player) -> Unit) = failOnUnsupportedMockBukkitOperation {
+private fun withBladeItems(staffProviders: Boolean = false, test: (Player, Player) -> Unit) = failOnUnsupportedMockBukkitOperation {
     MockBukkitTestRuntime.open().use { runtime ->
+        if (staffProviders) {
+            runtime.createSimplePlugin("EliteMobs")
+            runtime.createSimplePlugin("FreeMinecraftModels")
+        }
         val items = ArcDungeonItemsFixture(runtime)
         Class.forName(WeaponIdentityResolver::class.java.name)
         mockkStatic(EliteItemManager::class, ItemSettingsConfig::class, WeaponIdentityResolver::class)

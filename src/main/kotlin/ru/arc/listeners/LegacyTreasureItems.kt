@@ -6,12 +6,13 @@ import de.tr7zw.changeme.nbtapi.iface.ReadableNBT
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.ItemMeta
 import ru.arc.ops.ItemPresets
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
 import ru.arc.util.customModelDataOrNull
 
-/** Restores only the old Denizen dungeon rewards, using the currently loaded preset. */
+/** Resolves the redemption contract of historical Denizen rewards on explicit use only. */
 internal object LegacyTreasureItems {
     private const val TREASURE_KEY = "arc:treasure_key"
     private const val USE_LORE = "Нажмите ПКМ для использования"
@@ -31,6 +32,19 @@ internal object LegacyTreasureItems {
         money(11137, "money_heap", "bigmoney", "Куча монет", 10000, 3000, 5000),
         money(11138, "money_bag", "hugemoney", "Мешок монет", 15000, 5000, 7500),
     )
+
+    // The box models are also used by ordinary ItemsAdder decorations. A name can be changed
+    // later, so guard the historical use hint even on a renamed box. Native tags are checked separately.
+    internal fun protectedAppearance(material: Material, meta: ItemMeta): Boolean {
+        if (shapes.none { it.material == material } || !isCarrierModel(material, meta.customModelDataOrNull)) return false
+        return material == Material.STICK || normalizedLore(meta) == listOf(USE_LORE)
+    }
+
+    private fun normalizedLore(meta: ItemMeta) =
+        meta.lore().orEmpty().map { normalize(plain.serialize(it)) }.filter(String::isNotEmpty)
+
+    internal fun isCarrierModel(material: Material, model: Int?): Boolean =
+        model != null && shapes.any { it.material == material && it.model == model }
 
     fun replacement(original: ItemStack): ItemStack? {
         val fingerprint = fingerprint(original, emptyMap()) ?: return null
@@ -69,12 +83,12 @@ internal object LegacyTreasureItems {
         if (shapes.none { it.material == material }) return null
         val meta = item.itemMeta ?: return null
         val model = meta.customModelDataOrNull ?: return null
-        if (shapes.none { it.material == material && it.model == model }) return null
+        if (!isCarrierModel(material, model)) return null
         return LegacyTreasureFingerprint(
             material,
             model,
             meta.displayName()?.let(plain::serialize)?.let(::normalize),
-            meta.lore().orEmpty().map { normalize(plain.serialize(it)) }.filter(String::isNotEmpty),
+            normalizedLore(meta),
             customData,
             meta.persistentDataContainer.keys.isNotEmpty() || meta.hasEnchants() ||
                 meta.hasAttributeModifiers() || meta.isUnbreakable,

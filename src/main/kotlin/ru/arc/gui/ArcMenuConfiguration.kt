@@ -416,11 +416,14 @@ object ArcMenuConfiguration {
     )
 
     fun load(dataRoot: Path): PaperMenuConfiguration {
-        return bind(prepare(dataRoot))
+        return bind(project(Config(dataRoot, RESOURCE)))
     }
 
-    /** Worker-only disk/YAML projection. Material validation remains in [bind] on Paper. */
-    internal fun prepare(dataRoot: Path): Config = Config(dataRoot, RESOURCE)
+    /** Worker-only. Save additions to the full shared file before filtering this private copy. */
+    internal fun prepare(dataRoot: Path): Config =
+        project(Config.loadWithBundledDefaults(dataRoot, RESOURCE))
+
+    private fun project(config: Config): Config = config
         .let(::withScreenDefaults)
         .let(::filterToArcMenus)
         .let(::withoutLegacyBaltopOptions)

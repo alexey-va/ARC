@@ -9,6 +9,7 @@ import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.Particle
 import org.bukkit.Registry
+import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.dungeons.api.ArcParticleQueue
 import ru.arc.config.Config
@@ -35,6 +36,42 @@ internal data class WormholeBoundaryCircle(val surfaceY: Double, val radius: Dou
 internal data class WormholeBoundaryPoint(val x: Double, val surfaceY: Double, val z: Double)
 
 internal data class WormholeBoundaryColumnPoint(val x: Double, val y: Double, val z: Double)
+
+/** One synchronous pass. A chest map may still have locations from an earlier world instance. */
+internal class ChestViewer(val player: Player) {
+    val location = player.location
+    val id = player.uniqueId.toString()
+}
+
+internal fun chestParticleCenter(key: Location, currentWorld: World): Location =
+    key.toCenterLocation().apply { world = currentWorld }
+
+internal inline fun chestReceivers(
+    viewers: List<ChestViewer>,
+    location: Location,
+    world: World,
+    distanceSquared: Double,
+    timers: () -> List<String>?,
+): List<Player> {
+    var cooldowns: List<String>? = null
+    var receivers: MutableList<Player>? = null
+    for (index in viewers.indices) {
+        val viewer = viewers[index]
+        val at = viewer.location
+        if (at.world != world) continue
+        val dx = location.x - at.x
+        val dy = location.y - at.y
+        val dz = location.z - at.z
+        if (dx * dx + dy * dy + dz * dz > distanceSquared) continue
+        if (cooldowns == null) cooldowns = timers() ?: return emptyList()
+        val id = viewer.id
+        if (cooldowns.any { it.length > id.length && it[id.length] == ':' &&
+                it.regionMatches(0, id, 0, id.length, ignoreCase = true) }) continue
+        if (receivers == null) receivers = ArrayList()
+        receivers.add(viewer.player)
+    }
+    return receivers.orEmpty()
+}
 
 private data class WormholeVisualCandidate(
     val location: Location,
@@ -201,11 +238,12 @@ class EMWormholes internal constructor(
     }
 
     private fun runChests() {
-        val players = Bukkit.getOnlinePlayers().toList()
+        val players = Bukkit.getOnlinePlayers()
         if (players.isEmpty()) return
         val chests = TreasureChest.getTreasureChestHashMap() ?: return
         if (chests.isEmpty()) return
 
+        val viewers = players.map(::ChestViewer)
         val distance = config.real("chests.distance", 40.0)
         val distanceSquared = distance * distance
         val particle = config.particle("chests.particle", Particle.END_ROD)
@@ -223,26 +261,15 @@ class EMWormholes internal constructor(
                 if (location == null) continue
                 val worldName = chest.worldName ?: continue
                 val world = Bukkit.getWorld(worldName) ?: continue
-                location.world = world
-
-                val receivers = ArrayList<Player>()
-                for (p in players) {
-                    val playerLocation = p.location
-                    if (playerLocation.world != world) continue
-                    if (location.distanceSquared(playerLocation) > distanceSquared) continue
-
-                    val restockTimers = EMChestCooldowns.timers(chest.customTreasureChestConfigFields) ?: continue
-                    val playerId = p.uniqueId.toString()
-                    val found = restockTimers.any { timer -> belongsToPlayer(timer, playerId) }
-                    if (found) continue
-                    receivers.add(p)
+                val receivers = chestReceivers(viewers, location, world, distanceSquared) {
+                    EMChestCooldowns.timers(chest.customTreasureChestConfigFields)
                 }
 
                 if (receivers.isNotEmpty()) {
                     queueParticle(
                         ParticleBuilder(particle)
                             .count(particleCount)
-                            .location(location.toCenterLocation())
+                            .location(chestParticleCenter(location, world))
                             .offset(particleOffset, particleOffset, particleOffset)
                             .extra(particleExtra)
                             .receivers(receivers)
@@ -391,11 +418,6 @@ class EMWormholes internal constructor(
     private fun queueParticle(particle: ParticleBuilder) {
         particleQueue.queue(particle)
     }
-
-    private fun belongsToPlayer(timer: String, playerId: String): Boolean =
-        timer.length > playerId.length &&
-            timer[playerId.length] == ':' &&
-            timer.regionMatches(0, playerId, 0, playerId.length, ignoreCase = true)
 
     private fun <T> snapshot(source: Iterable<T>): List<T> {
         val copy = ArrayList<T>()

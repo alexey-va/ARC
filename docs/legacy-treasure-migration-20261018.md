@@ -1,5 +1,10 @@
 # Legacy dungeon reward migration
 
+**Completed 2026-12-27.** The following describes the historical rollout.
+ARC 1.4.689 removes the inventory migration. A right-click can still redeem an
+old voucher through a validated temporary preset. The remaining items in the
+stack retain their metadata. Creative cannot redeem the legacy carriers.
+
 The owner requested automatic replacement of old enchantment boxes, Slimefun
 boxes and coin bundles. On 2026-10-18 the live plugin registry confirmed Denizen
 7302 on Spawn and no Denizen on Survival; the owner selected ARC on both nodes.

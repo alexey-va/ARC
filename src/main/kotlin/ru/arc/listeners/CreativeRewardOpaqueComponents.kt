@@ -43,7 +43,7 @@ internal object CreativeRewardOpaqueComponents {
             if (depth > MAX_DEPTH || --remaining < 0) return true
             val keys = node.keys
             if (keys.size > remaining) return true
-            if (keys.any { it in rewardKeys } || isLegacyMoney(node)) return true
+            if (keys.any { it in rewardKeys } || isLegacyReward(node)) return true
             for (key in keys) {
                 if (--remaining < 0) return true
                 when (node.getType(key)) {
@@ -83,11 +83,13 @@ internal object CreativeRewardOpaqueComponents {
         }
     }.getOrDefault(true)
 
-    private fun isLegacyMoney(node: ReadableNBT): Boolean {
+    private fun isLegacyReward(node: ReadableNBT): Boolean {
         if (node.getType("id") != NBTType.NBTTagString) return false
-        val id = node.getString("id")
-        if (id != "minecraft:stick" && id != "stick") {
-            return false
+        val material = when (node.getString("id").removePrefix("minecraft:")) {
+            "stick" -> Material.STICK
+            "iron_ingot" -> Material.IRON_INGOT
+            "sea_lantern" -> Material.SEA_LANTERN
+            else -> return false
         }
         val components = node.getCompound("components")
         val model = when (components?.getType("minecraft:custom_model_data")) {
@@ -101,8 +103,14 @@ internal object CreativeRewardOpaqueComponents {
             }
             else -> null
         }
-        if (model in 11135..11138) return true
-        val oldTag = node.getCompound("tag") ?: return false
-        return oldTag.getType("CustomModelData") == NBTType.NBTTagInt && oldTag.getInteger("CustomModelData") in 11135..11138
+        // Opaque entity stacks have not been materialized as Bukkit items. Box models shared
+        // with decor need a lore component to be redeemable. Native tokens are checked recursively.
+        val oldTag = node.getCompound("tag")
+        if (material != Material.STICK && components?.hasTag("minecraft:lore") != true &&
+            oldTag?.getCompound("display")?.hasTag("Lore") != true) return false
+        if (LegacyTreasureItems.isCarrierModel(material, model)) return true
+        if (oldTag == null) return false
+        return oldTag.getType("CustomModelData") == NBTType.NBTTagInt &&
+            LegacyTreasureItems.isCarrierModel(material, oldTag.getInteger("CustomModelData"))
     }
 }

@@ -290,15 +290,40 @@ internal fun travelAnchorOccludedProxyScale(scale: Float, actualDistance: Double
     if (actualDistance <= 0.0 || displayDistance >= actualDistance) scale
     else DisplayGeometry.distanceCompensatedScale(scale, actualDistance, displayDistance)
 
-internal fun travelAnchorSupportColumns(x: Double, z: Double): List<Pair<Int, Int>> =
-    buildList {
-        add(floor(x).toInt() to floor(z).toInt())
-        listOf(x - PLAYER_HALF_WIDTH, x + PLAYER_HALF_WIDTH).forEach { sampleX ->
-            listOf(z - PLAYER_HALF_WIDTH, z + PLAYER_HALF_WIDTH).forEach { sampleZ ->
-                add(floor(sampleX).toInt() to floor(sampleZ).toInt())
-            }
+internal fun travelAnchorSupportColumns(x: Double, z: Double): List<Pair<Int, Int>> {
+    val centerX = floor(x).toInt()
+    val centerZ = floor(z).toInt()
+    val minX = floor(x - PLAYER_HALF_WIDTH).toInt()
+    val maxX = floor(x + PLAYER_HALF_WIDTH).toInt()
+    val minZ = floor(z - PLAYER_HALF_WIDTH).toInt()
+    val maxZ = floor(z + PLAYER_HALF_WIDTH).toInt()
+    if (minX == maxX && minZ == maxZ) return listOf(centerX to centerZ)
+    return buildList(4) {
+        add(centerX to centerZ)
+        for (columnX in minX..maxX) for (columnZ in minZ..maxZ) {
+            if (columnX != centerX || columnZ != centerZ) add(columnX to columnZ)
         }
-    }.distinct()
+    }
+}
+
+internal fun travelAnchorBelow(
+    location: Location,
+    anchors: Set<TravelAnchorPosition>,
+    isAnchor: (Block) -> Boolean,
+): TravelAnchorPosition? {
+    if (anchors.isEmpty()) return null
+    val world = location.world
+    val worldId = world.uid
+    val columns = travelAnchorSupportColumns(location.x, location.z)
+    // Both samples often land on the same floor. Resolve blocks only at registered positions.
+    for (y in floor(location.y - 0.08).toInt() downTo floor(location.y - 0.4).toInt()) {
+        for ((x, z) in columns) {
+            val position = TravelAnchorPosition(worldId, x, y, z)
+            if (position in anchors && isAnchor(world.getBlockAt(x, y, z))) return position
+        }
+    }
+    return null
+}
 
 internal fun travelAnchorLabelScale(distance: Double, minimumScale: Float, maximumScale: Float): Float =
     (distance / 8.0).toFloat().coerceIn(minimumScale, maximumScale)
@@ -962,10 +987,10 @@ private fun ItemStack.withOwner(ownerName: String): ItemStack = apply {
 }
 
 private fun ItemStack?.hasMarker(key: NamespacedKey): Boolean =
-    this?.itemMeta?.persistentDataContainer?.has(key, PersistentDataType.BYTE) == true
+    this?.persistentDataContainer?.has(key, PersistentDataType.BYTE) == true
 
 private fun ItemStack?.owner(): String? =
-    this?.itemMeta?.persistentDataContainer?.get(ITEM_OWNER_KEY, PersistentDataType.STRING)
+    this?.persistentDataContainer?.get(ITEM_OWNER_KEY, PersistentDataType.STRING)
 
 private object TravelAnchorConfig {
     fun load(dataPath: Path): TravelAnchorSettings {
@@ -2234,13 +2259,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun rawAnchorBelow(location: Location): TravelAnchorPosition? =
-        listOf(0.08, 0.4).firstNotNullOfOrNull { offset ->
-            val y = floor(location.y - offset).toInt()
-            travelAnchorSupportColumns(location.x, location.z).firstNotNullOfOrNull { (x, z) ->
-                val block = location.world.getBlockAt(x, y, z)
-                TravelAnchorPosition.of(block).takeIf { it in anchors && isAnchor(block) }
-            }
-        }
+        travelAnchorBelow(location, anchors, ::isAnchor)
 
     private fun findVerticalTarget(player: Player, source: TravelAnchorPosition, upward: Boolean): TravelAnchorPosition? =
         findVerticalTarget(source, upward) { canAccess(player, it) }

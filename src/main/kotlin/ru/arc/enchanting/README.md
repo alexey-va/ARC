@@ -25,8 +25,10 @@ EM rolls and persists these values once in INTEGER PDC keys `arc:elite_book_succ
 and `arc:elite_book_destroy`. The exact persisted chances appear on the book.
 Existing AE success chances are preserved, while destruction is capped at 1%;
 zero risk stays zero. AE uses its own configured factory and apply engine. The
-ARC adapter refreshes old tooltips and normalizes risk before the native click
-handler validates the book. ARC cancels its `EnchantApplyEvent` after native
+ARC adapter checks risk only on validated application. Any necessary conversion
+is transient. Moving a book, rejecting a target or consuming one book from a
+stack leaves the stored copies unchanged. ARC 1.4.689 and ArcDungeons 0.1.89 use
+`ArcDungeonsService.presentEliteEnchantmentResult` for the newly enchanted result. ARC cancels its `EnchantApplyEvent` after native
 validation and settles its own independent rolls via the shared inventory helper.
 AE 9.24.15 otherwise ignores stored success for application and reverses the
 conditional destruction comparison. Native `AEAPI.applyEnchant` still handles the
@@ -100,18 +102,22 @@ templates supply white mouse glyphs for native previews. ARC binds the same
 glyphs to `ControlIcons` translations on inventory items, so clients without the
 pack see the button name. Both book styles retain non-italic roots.
 
-`PickupListener` also refreshes stored AE consumables in its existing player
-inventory pass. `AdvancedConsumableLore` reads AE's loaded config and groups at
-module start and recognizes native item markers, material, name and previous
-lore. Only presentation changes. The original amount, model, roll and other
-metadata stay on the clone. There is no container scan or factory reroll.
-The native book title contains the enchantment and level. ARC maps public AE
-groups to the six existing `lzblocks:tooltip/` frames on books and grouped
-consumables. It preserves unrelated artwork and does not infer a tier from
-name color. Archived text matching treats a raw mouse icon and the same
-translated control as the same hint.
-After changing AE templates, restart the backend to refresh both AE's cached
-items and the ARC binding. Check with `:test --tests ru.arc.enchanting.AdvancedConsumableLoreTest`.
+Inventory migration is complete. `ItemPresentationListener` handles equipment
+results, generated loot and fresh fishing catches. A delayed enchanting table
+update must still match the exact expected item in the original view. Joining,
+opening a chest, moving a stack or switching hotbar slots never schedules a
+presentation pass. Do not infer creation from a slot changing from empty to full.
+Direct grants and split chest loot both prepare the `Treasure.Item` prototype
+without mutating the configured template. Backpack transfers and staff actions
+also preserve the stored presentation. A personal map receives its description at
+initial activation and keeps it across routine cursor updates and view changes.
+
+`presentFreshAdvancedItem` formats new native books, dust and scrolls at their
+factory boundary. The original roll, provider fields and unrelated frames survive.
+Commands owned by AE that return no stack use the provider's own templates.
+ARC updates a changed target when an enchantment succeeds or consumes protection.
+Test these paths with `FreshAdvancedItemTest`, `AdvancedBookSafetyListenerTest`
+and `ItemPresentationListenerTest`. Verify display and consumption on Paper.
 
 The EM presentation rebuilds canonical book lore without equipment price, binding,
 source or retired enchanter instructions. Unrelated provider metadata is preserved.

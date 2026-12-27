@@ -116,7 +116,7 @@ class TreasureService(
         player: Player,
     ): GiveResult {
         val stack =
-            treasure.stack.clone().apply {
+            treasure.rewardPrototype().clone().apply {
                 amount = treasure.amount
             }
 

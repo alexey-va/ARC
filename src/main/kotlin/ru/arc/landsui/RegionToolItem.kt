@@ -12,9 +12,7 @@ internal object RegionToolItem {
     private val marker = NamespacedKey("arc", "region_tool")
     private val miniMessage = MiniMessage.miniMessage()
 
-    fun create(settings: LandsUiSettings): ItemStack = ItemStack(Material.DEBUG_STICK).also { refresh(it, settings) }
-
-    fun refresh(stack: ItemStack, settings: LandsUiSettings) {
+    fun create(settings: LandsUiSettings): ItemStack = ItemStack(Material.DEBUG_STICK).also { stack ->
         stack.editMeta { meta ->
             meta.displayName(parsed(settings.text("region-tool-name")))
             meta.lore(
@@ -31,7 +29,8 @@ internal object RegionToolItem {
 
     fun matches(stack: ItemStack?): Boolean = stack?.let {
         it.type == Material.DEBUG_STICK &&
-            it.itemMeta?.persistentDataContainer?.get(marker, PersistentDataType.BYTE) == 1.toByte()
+            it.persistentDataContainer.has(marker, PersistentDataType.BYTE) &&
+            it.persistentDataContainer.get(marker, PersistentDataType.BYTE) == 1.toByte()
     } == true
 
     private fun parsed(value: String): Component =

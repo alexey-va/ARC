@@ -1,18 +1,18 @@
 # EliteMobs spell weapons
 
-`StaffEliteItems` owns the in-place migration and separate `arc:elite_staff_spell`
+`StaffEliteItems` owns the assignment of the `arc:elite_staff_spell`
 identity. Only an EliteMobs item with a valid native WANDS/STAVES identity can
 use it. The original FMM ID and material remain the native progression identity.
 
 | Native family | Spell IDs |
 | --- | --- |
 | WANDS (8) | chain, mark, frost, lance, nova, lunar, requiem, prism |
-| STAVES (9) | ember, icicle, fault, gale, tide, necromancer, inferno, gravity, ossuary |
+| STAVES (8) | ember, icicle, fault, gale, tide, necromancer, gravity, ossuary |
 
-Assignment is uniform within the original family and persisted once. Drops and
-the existing EliteLoot inventory refresh use the same presentation owner; the
-held-slot/input boundary also migrates old items taken from storage. Unopened
-offline storage is not rewritten. Native item level, price, soulbind, durability,
+Assignment is uniform within the original family and persisted once when preparing
+an eligible new result. An existing inferno marker resolves to ember on a staff.
+Selecting a slot, joining and casting never assign a new spell or repaint a stored
+item. Native item level, price, soulbind, durability,
 attributes and enchantment records are preserved. Additive native upgrades clone
 the source, so the assigned spell survives. Repeat presentation removes only its
 recorded ARC lore block before appending current controls.

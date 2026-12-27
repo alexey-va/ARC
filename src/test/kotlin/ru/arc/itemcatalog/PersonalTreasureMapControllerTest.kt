@@ -13,6 +13,8 @@ import org.bukkit.Chunk
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
+import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.MapMeta
 import org.bukkit.map.MapRenderer
 import org.bukkit.map.MapView
 import org.bukkit.persistence.PersistentDataType
@@ -121,6 +123,56 @@ class PersonalTreasureMapControllerTest : StringSpec({
             }
         } catch (cause: Throwable) {
             throw AssertionError("Behavioral personal-map test aborted or failed", cause)
+        }
+    }
+
+    "only first activation writes map text while refresh and rebind preserve the owner's components" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("PersonalMapTextTest")
+            val player = paper.addPlayer("map-author")
+            val spec = testMapSpec()
+            val definition = testMapDefinition(player.world.name)
+            val voucher = PhysicalRewardVoucherIdentity(UUID.randomUUID(), spec.key, spec.fingerprint)
+            val unopened = PhysicalRewardVoucher.mark(ItemStack(Material.FILLED_MAP), voucher)
+            val scheduler = TestTaskScheduler()
+            val marker = RecordingPersonalTreasureMapMarker()
+            var server = "spawn"
+            newController(plugin, scheduler, marker, spec, definition, currentServer = { server }).use { controller ->
+                val first = controller.bindToOwner(player, unopened).shouldNotBeNull()
+                controller.identity(unopened) shouldBe null
+                first.itemMeta.displayName() shouldBe spec.preview.itemMeta.displayName()
+                first.itemMeta.lore() shouldBe spec.preview.itemMeta.lore()
+                val identity = controller.identity(first).shouldNotBeNull()
+                val name = Component.text("Дедушкина карта")
+                val lore = listOf(Component.empty(), Component.text("У старой сосны").hoverEvent(Component.text("Север")))
+                first.editMeta { meta ->
+                    meta.displayName(name)
+                    meta.lore(lore)
+                }
+                fun checkText(stack: ItemStack) {
+                    stack.itemMeta.displayName() shouldBe name
+                    stack.itemMeta.lore() shouldBe lore
+                    PhysicalRewardVoucher.identity(stack) shouldBe voucher
+                }
+
+                val destination = definition.destinationFor(voucher.id)
+                prepareSafeSurface(player.world, destination)
+                player.teleport(Location(player.world, destination.x, destination.y, destination.z))
+                player.inventory.setItemInMainHand(first)
+                scheduler.tick(20)
+                marker.visibleTo shouldBe player.uniqueId
+                checkText(player.inventory.itemInMainHand)
+                checkText(controller.bindToOwner(player, first).shouldNotBeNull())
+
+                server = "survival"
+                controller.refreshHeldMap(player)
+                val rebound = player.inventory.itemInMainHand
+                checkText(rebound)
+                val viewId = (rebound.itemMeta as MapMeta).mapView.shouldNotBeNull().id
+                (viewId != identity.mapViewId) shouldBe true
+                controller.identity(rebound) shouldBe identity.copy(mapViewServer = server, mapViewId = viewId)
+                controller.identity(first) shouldBe identity
+            }
         }
     }
 

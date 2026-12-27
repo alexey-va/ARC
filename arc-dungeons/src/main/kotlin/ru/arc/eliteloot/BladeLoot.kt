@@ -7,9 +7,13 @@ import com.magmaguy.elitemobs.items.customloottable.SharedLootTable
 import com.magmaguy.elitemobs.parties.PartyManager
 import com.magmaguy.elitemobs.skills.SkillType
 import com.magmaguy.elitemobs.skills.WeaponIdentityResolver
+import io.papermc.paper.datacomponent.DataComponentType
+import io.papermc.paper.datacomponent.DataComponentTypes
 import org.bukkit.entity.Item
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
+import ru.arc.logging.ArcLogging
+import ru.arc.staffspells.StaffEliteItems
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
 
@@ -64,11 +68,12 @@ internal class BladeLoot(
         deaths.addLast(Death(event, Vote(SharedLootTable.getSharedLootTables()[elite]), parties))
     }
 
-    fun spawned(item: Item): ItemStack {
-        val stack = item.itemStack
-        val event = deaths.lastOrNull()?.event ?: return stack
+    fun spawned(item: Item): ItemStack? {
+        val event = deaths.lastOrNull()?.event ?: return null
         if (item.thrower != null || item.persistentDataContainer.has(lostLootManualKey) ||
-            item.world != event.entity?.world) return stack
+            item.world != event.entity?.world) return null
+        val stack = item.itemStack
+        if (stack.persistentDataContainer.has(lostLootCaseKey)) return null
         assign(stack, event)
         return stack
     }
@@ -90,8 +95,32 @@ internal class BladeLoot(
         val first = if (table === previous.table) previous.existing else 0
         for (index in first until stacks.size) {
             val stack = stacks[index]
-            if (assign(stack, event)) renderBladeLore(stack)
+            // The provider retains these stacks. One malformed drop must not skip the other votes.
+            try {
+                assign(stack, event)
+                val prepared = prepareEliteDrop(stack, processor = null)
+                if (prepared !== stack) applyVotePresentation(stack, prepared)
+            } catch (failure: Exception) {
+                ArcLogging.warn("EliteLoot vote presentation failed for entry {} of {}", index, stacks.size, failure)
+            }
         }
+    }
+
+    // The vote owns the original object. Preserve components written directly through Paper
+    // even on stacks whose ItemMeta round-trip does not include them.
+    private fun applyVotePresentation(stack: ItemStack, prepared: ItemStack) {
+        stack.itemMeta = prepared.itemMeta
+        fun <T : Any> copy(type: DataComponentType.Valued<T>) {
+            val value = prepared.getData(type) ?: return
+            if (stack.getData(type) != value) stack.setData(type, value)
+        }
+        copy(DataComponentTypes.TOOLTIP_STYLE)
+        if (!prepared.persistentDataContainer.has(StaffEliteItems.itemKey, PersistentDataType.STRING)) return
+        copy(DataComponentTypes.CONSUMABLE)
+        copy(DataComponentTypes.ITEM_MODEL)
+        copy(DataComponentTypes.CUSTOM_MODEL_DATA)
+        copy(DataComponentTypes.DYED_COLOR)
+        copy(DataComponentTypes.EQUIPPABLE)
     }
 
     private fun assign(stack: ItemStack, event: EliteMobDeathEvent): Boolean {

@@ -38,6 +38,9 @@ class BackpackSlotStoreTest : FunSpec({
             val cargo = BackpackItems().withContents(backpack("cat"), arrayOfNulls<ItemStack>(9).apply {
                 this[3] = ItemStack(Material.DIAMOND, 5)
             })
+            // Collecting a previously stored bag must not rewrite its historical controls or payload.
+            val savedLore = listOf(backpackGesture("ПКМ", "в воздухе — снаряжение"))
+            cargo.editMeta { it.lore(savedLore) }
             slots.replace(owner, BackpackSlots(worn, cargo))
             val own = BackpackSlots(backpack("gothic"), backpack("pumpkin"))
             slots.replace(visitor, own)
@@ -60,6 +63,7 @@ class BackpackSlotStoreTest : FunSpec({
             collect() shouldBe true
             saves.isEmpty() shouldBe true
             visitor.inventory.getItem(12) shouldBe cargo
+            visitor.inventory.getItem(12)?.lore() shouldBe savedLore
             slots.get(owner) shouldBe BackpackSlots(worn, null)
             slots.get(visitor) shouldBe own
             visitor.inventory.setItem(11, null)

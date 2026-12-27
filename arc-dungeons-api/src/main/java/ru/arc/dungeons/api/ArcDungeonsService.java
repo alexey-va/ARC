@@ -38,6 +38,8 @@ public interface ArcDungeonsService {
     String scoreboardValue(UUID player, String key);
     boolean isEliteTreasureChest(Location location);
     boolean isEliteItem(ItemStack item);
+    /** Finalize a freshly enchanted native item without changing the source or rolling new loot. */
+    default ItemStack presentEliteEnchantmentResult(ItemStack item) { return item; }
     boolean isEliteMob(org.bukkit.entity.Entity entity);
     void reload();
 }

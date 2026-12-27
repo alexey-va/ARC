@@ -977,6 +977,8 @@ open class ARC : JavaPlugin() {
                 paths.filter { it.fileName.toString().endsWith(".yml") || it.fileName.toString().endsWith(".yaml") }
                     .forEach { path ->
                         val file = path.fileName.toString()
+                        // The menu owner merges and filters its own detached copy below.
+                        if ("$directory/$file" == ru.arc.gui.ArcMenuConfiguration.RESOURCE) return@forEach
                         ConfigManager.of(root, "$directory/$file")
                         if (directory == "modules") ConfigManager.ofModule(root, file)
                     }
@@ -985,8 +987,6 @@ open class ARC : JavaPlugin() {
         val profile = ArcRuntimeProfile.load(root)
         ConfigManager.of(root, "modules/misc.yml").mergeMissingFromBundled("config/portal-animation-defaults.yml")
         val menus = if ((activeProfile ?: profile) == ArcRuntimeProfile.FULL) {
-            ConfigManager.of(root, ru.arc.gui.ArcMenuConfiguration.RESOURCE)
-                .mergeMissingFromBundled(ru.arc.gui.ArcMenuConfiguration.RESOURCE)
             ru.arc.gui.ArcMenuConfiguration.prepare(root)
         } else null
         val joinMessageDialog = if ((activeProfile ?: profile) == ArcRuntimeProfile.FULL) {

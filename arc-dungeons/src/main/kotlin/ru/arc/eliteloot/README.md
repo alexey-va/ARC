@@ -1,7 +1,8 @@
 # EliteLoot presentation and shared lost loot
 
-`PickupListener` transforms native EM stacks when they appear in the world and
-refreshes inventory lore. `EliteLootProcessor` copies visual components without
+`ElitePickupListener` presents fresh EM drops during the corresponding death
+event. `BladeLoot` limits vote presentation to newly appended entries. Existing
+inventory items and manual throws keep their lore. `EliteLootProcessor` copies visual components without
 changing gameplay material, attributes, durability or native PDC. Ground effects
 follow physical items, including manual throws; cases never invoke this effect.
 

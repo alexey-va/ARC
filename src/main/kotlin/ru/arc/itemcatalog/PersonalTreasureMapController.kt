@@ -153,29 +153,39 @@ class PersonalTreasureMapController internal constructor(
             targetPolicyFingerprint = definition.searchPolicy?.targetPolicyFingerprint?.sha256,
         )
         val bound = stack.clone()
-        bound.editMeta { meta -> writeIdentity(meta.persistentDataContainer, identity) }
+        val presentation = spec.preview.itemMeta
+        bound.editMeta { meta ->
+            writeIdentity(meta.persistentDataContainer, identity)
+            presentation.displayName()?.let(meta::displayName)
+            meta.lore(presentation.lore())
+        }
         return decorateMap(player, bound)
     }
 
-    /** Rebinds a bound map to this runtime's view, including after a node transfer or plugin reload. */
+    /** Returns a detached map with this runtime's view, preserving the owner's name and lore. */
     fun decorateMap(player: Player, stack: ItemStack): ItemStack? {
         if (closed) return null
         val resolved = resolve(stack) ?: return null
-        val copy = stack.clone()
-        val view = ensureMapView(player, copy) ?: return null
-        val presentation = resolved.spec.preview.itemMeta
-        copy.editMeta { meta ->
-            val mapMeta = meta as? MapMeta ?: return@editMeta
-            presentation.displayName()?.let(mapMeta::displayName)
-            mapMeta.lore(presentation.lore())
-            mapMeta.isScaling = false
-            mapMeta.mapView = view
-            val data = mapMeta.persistentDataContainer
-            data.set(PersonalTreasureMapIdentity.mapViewServerKey, PersistentDataType.STRING, currentServer())
-            data.set(PersonalTreasureMapIdentity.mapViewIdKey, PersistentDataType.INTEGER, view.id)
-            data.set(PersonalTreasureMapIdentity.mapViewWorldKey, PersistentDataType.STRING, player.world.uid.toString())
-        }
-        return copy
+        val rebound = rebindView(player, stack, resolved.identity) ?: return null
+        return if (rebound === stack) stack.clone() else rebound
+    }
+
+    /** Restore the renderer even when the held stack already points at the right view. */
+    private fun rebindView(player: Player, stack: ItemStack, identity: PersonalTreasureMapIdentity): ItemStack? {
+        val view = ensureMapView(player, identity) ?: return null
+        val meta = stack.itemMeta as? MapMeta ?: return null
+        val server = currentServer()
+        val world = player.world.uid.toString()
+        if (identity.mapViewServer == server && identity.mapViewWorld == world && identity.mapViewId == view.id &&
+            !meta.isScaling && meta.hasMapView() && meta.mapView?.id == view.id
+        ) return stack
+        meta.isScaling = false
+        meta.mapView = view
+        val data = meta.persistentDataContainer
+        data.set(PersonalTreasureMapIdentity.mapViewServerKey, PersistentDataType.STRING, server)
+        data.set(PersonalTreasureMapIdentity.mapViewIdKey, PersistentDataType.INTEGER, view.id)
+        data.set(PersonalTreasureMapIdentity.mapViewWorldKey, PersistentDataType.STRING, world)
+        return stack.clone().also { it.itemMeta = meta }
     }
 
     fun identity(stack: ItemStack?): PersonalTreasureMapIdentity? = PersonalTreasureMapIdentity.read(stack)
@@ -301,12 +311,12 @@ class PersonalTreasureMapController internal constructor(
             clear(player.uniqueId)
             return
         }
-        val rebound = decorateMap(player, held)
+        val rebound = rebindView(player, held, resolved.identity)
         if (rebound == null) {
             clear(player.uniqueId)
             return
         }
-        if (rebound.itemMeta != held.itemMeta) player.inventory.setItemInMainHand(rebound)
+        if (rebound !== held && rebound.itemMeta != held.itemMeta) player.inventory.setItemInMainHand(rebound)
 
         val destination = resolved.destination
         if (destination == null) {
@@ -905,8 +915,7 @@ class PersonalTreasureMapController internal constructor(
     private fun isSafeAir(block: org.bukkit.block.Block): Boolean =
         block.isPassable && !block.isLiquid && block.type !in UNSAFE_MATERIALS
 
-    private fun ensureMapView(player: Player, stack: ItemStack): MapView? {
-        val identity = PersonalTreasureMapIdentity.read(stack) ?: return null
+    private fun ensureMapView(player: Player, identity: PersonalTreasureMapIdentity): MapView? {
         val server = currentServer()
         val worldId = player.world.uid
         val worldKey = worldId.toString()

@@ -171,7 +171,6 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
             if (!gateway.select(player, landId)) return player.sendMessage(text("land-gone"))
         }
         if (existing == null) inventory.setItem(slot, RegionToolItem.create(settings))
-        else inventory.getItem(slot)?.let { RegionToolItem.refresh(it, settings) }
         // Equip without discarding the previous held item.
         val held = inventory.heldItemSlot
         if (slot != held) {

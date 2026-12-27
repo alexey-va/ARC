@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.mockk.mockk
 import org.bukkit.Material
+import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import ru.arc.KotestTestBase
@@ -13,6 +14,19 @@ import ru.arc.enchanting.AdvancedBookCandidate
 class TreasureStackFactoryTest :
     KotestTestBase({
         describe("physical treasure materialization") {
+            it("decorates generated structure gear once and keeps the configured template pristine") {
+                val sword = ItemStack(Material.DIAMOND_SWORD).apply { addUnsafeEnchantment(Enchantment.SHARPNESS, 2) }
+                val result = TreasureStackFactory().create(Treasure.Item(sword, min = 2, max = 2), mockk<Player>())
+
+                result shouldHaveSize 2
+                result.forEach { item ->
+                    item.enchantments shouldBe sword.enchantments
+                    item.amount shouldBe 1
+                    item.lore().isNullOrEmpty() shouldBe false
+                }
+                sword.lore().isNullOrEmpty() shouldBe true
+            }
+
             it("clones and splits item quantities without mutating the authored stack") {
                 val source = ItemStack(Material.DIAMOND)
                 val factory = TreasureStackFactory(nextInt = { 0 })

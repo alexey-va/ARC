@@ -71,8 +71,6 @@ class AdvancedBookPresentationTest {
             val originalMeta = original.itemMeta as EnchantmentStorageMeta
             val presentedLore = requireNotNull(presentedMeta.lore())
             val presentedPdc = presentedMeta.persistentDataContainer
-            val riskNormalized = requireNotNull(copyNativeAdvancedBookMetadata(source, nativeBook))
-            val normalizedMeta = riskNormalized.itemMeta as EnchantmentStorageMeta
 
             assertNotSame(source, presented)
             assertEquals(Material.ENCHANTED_BOOK, presented.type)
@@ -104,13 +102,6 @@ class AdvancedBookPresentationTest {
             assertEquals(sourceMeta.storedEnchants, presentedMeta.storedEnchants)
             assertEquals(originalMeta.displayName(), source.itemMeta.displayName())
             assertEquals(originalMeta.lore(), source.itemMeta.lore())
-            assertEquals(originalMeta.displayName(), normalizedMeta.displayName())
-            assertEquals(originalMeta.lore(), normalizedMeta.lore())
-            assertFalse(normalizedMeta.persistentDataContainer.has(legacyBook, PersistentDataType.STRING))
-            assertEquals("experience", normalizedMeta.persistentDataContainer.get(bookData, PersistentDataType.STRING))
-            assertEquals(5, normalizedMeta.persistentDataContainer.get(level, PersistentDataType.INTEGER))
-            assertEquals(1, normalizedMeta.persistentDataContainer.get(failure, PersistentDataType.INTEGER))
-            assertEquals(88, normalizedMeta.persistentDataContainer.get(success, PersistentDataType.INTEGER))
         }
     }
 

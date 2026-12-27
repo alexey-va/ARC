@@ -19,7 +19,7 @@ class HookRegistryOwnershipTest :
                         registry.spawnerListener,
                         registry.blockListener,
                         registry.joinListener,
-                        registry.pickupListener,
+                        registry.itemPresentationListener,
                         registry.respawnListener,
                     )
                 ownedListeners.shouldNotBeEmpty()
@@ -31,7 +31,7 @@ class HookRegistryOwnershipTest :
                 registry.spawnerListener.shouldBeNull()
                 registry.blockListener.shouldBeNull()
                 registry.joinListener.shouldBeNull()
-                registry.pickupListener.shouldBeNull()
+                registry.itemPresentationListener.shouldBeNull()
                 registry.respawnListener.shouldBeNull()
                 ownedListeners.forEach { listener ->
                     HandlerList

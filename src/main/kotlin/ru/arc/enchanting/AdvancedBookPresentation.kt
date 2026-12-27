@@ -40,7 +40,6 @@ private data class AdvancedBookPresentationBinding(
     val removeWhiteScroll: Method,
     val enchantmentFromApplyEvent: Method,
     val destroyItemEventConstructor: Constructor<*>,
-    val consumables: AdvancedConsumableLore?,
 )
 
 private data class AdvancedBookData(
@@ -141,7 +140,6 @@ internal fun bindAdvancedBookPresentation() {
             removeWhiteScroll,
             enchantmentFromApplyEvent,
             destroyItemEventConstructor,
-            AdvancedConsumableLore.bind(provider),
         )
     } catch (failure: ReflectiveOperationException) {
         logAdvancedBookPresentationFailure(failure)
@@ -158,13 +156,9 @@ internal fun clearAdvancedBookPresentation() {
     advancedBookPresentationBinding = null
 }
 
-internal fun advancedLoreStatus(): String {
-    val binding = advancedBookPresentationBinding?.takeIf { it.provider.isEnabled }
-    return "bookLore=${binding != null} consumableLore=${binding?.consumables != null}"
-}
+internal fun advancedBookProviderReady(): Boolean = advancedBookPresentationBinding?.provider?.isEnabled == true
 
-internal fun presentAdvancedConsumable(item: ItemStack): ItemStack? =
-    advancedBookPresentationBinding?.takeIf { it.provider.isEnabled }?.consumables?.replacement(item)
+internal fun advancedLoreStatus(): String = "bookLore=${advancedBookProviderReady()} consumableLore=factory"
 
 /** The provider's actual level keys, including gaps; never synthesize unsupported levels. */
 internal fun configuredAdvancedBookLevels(enchantmentId: String): List<Int> {
@@ -189,12 +183,9 @@ internal fun createFreshAdvancedBook(enchantmentId: String, level: Int, viewer: 
     require(isAdvancedBookAvailableFromEnchanter(enchantmentId)) { "AE enchantment is not available from acquisition" }
     require(level in configuredAdvancedBookLevels(enchantmentId)) { "Unsupported AE enchantment level" }
     val data = AdvancedBookData(enchantmentId, level, ThreadLocalRandom.current().nextInt(40, 81), 1)
-    return createNativeBook(data, viewer, binding).also {
-        check(it.amount == 1 && isAdvancedBookRiskSafe(it)) { "AE returned an unsafe fresh book" }
-        advancedTooltip(AEAPI.getGroup(enchantmentId), it.getData(DataComponentTypes.TOOLTIP_STYLE))?.let { frame ->
-            it.setData(DataComponentTypes.TOOLTIP_STYLE, frame)
-        }
-    }
+    val native = createNativeBook(data, viewer, binding)
+    check(native.amount == 1 && isAdvancedBookRiskSafe(native)) { "AE returned an unsafe fresh book" }
+    return presentFreshAdvancedItem(native, AEAPI.getGroup(enchantmentId))
 }
 
 internal data class AdvancedMagicDust(val successPercent: Int, val lowerDestroy: Boolean)
@@ -299,32 +290,6 @@ internal fun isAdvancedBookRiskSafe(item: ItemStack): Boolean {
     }
 }
 
-/** Migrate legacy AE book data and cap the failure field that AE's apply getter will read. */
-internal fun normalizeAdvancedBookRisk(item: ItemStack, viewer: Player): ItemStack {
-    if (!isAdvancedEnchantmentsBook(item)) return item
-    val binding = advancedBookPresentationBinding ?: return item
-    if (!binding.provider.isEnabled) return item
-
-    return try {
-        val book = readAdvancedBookData(item, binding)
-        if (book.failure in 0..1 && isAdvancedBookRiskSafe(item)) return item
-        val nativeBook = createNativeBook(book.copy(failure = book.failure.coerceIn(0, 1)), viewer, binding)
-        val normalized = copyNativeAdvancedBookMetadata(item, nativeBook)
-            ?: error("AE native book factory returned incomplete canonical metadata")
-        check(isAdvancedBookRiskSafe(normalized)) { "AE native failure getter disagrees with normalized metadata" }
-        normalized
-    } catch (failure: ReflectiveOperationException) {
-        logAdvancedBookPresentationFailure(failure)
-        item
-    } catch (failure: LinkageError) {
-        logAdvancedBookPresentationFailure(failure)
-        item
-    } catch (failure: RuntimeException) {
-        logAdvancedBookPresentationFailure(failure)
-        item
-    }
-}
-
 /** Restyle a genuine AE book from AE's factory and canonicalize its four application fields. */
 internal fun presentAdvancedBook(item: ItemStack, viewer: Player): ItemStack {
     if (!isAdvancedEnchantmentsBook(item)) return item
@@ -412,25 +377,6 @@ internal fun copyNativeAdvancedBookPresentation(source: ItemStack, nativeBook: I
     advancedTooltip(group, source.getData(DataComponentTypes.TOOLTIP_STYLE))?.let {
         result.setData(DataComponentTypes.TOOLTIP_STYLE, it)
     }
-    return result
-}
-
-/** Copy only native AE book fields onto a source clone during apply preflight. */
-internal fun copyNativeAdvancedBookMetadata(source: ItemStack, nativeBook: ItemStack): ItemStack? {
-    if (source.type != Material.ENCHANTED_BOOK || nativeBook.type != Material.ENCHANTED_BOOK) return null
-    val nativeMeta = nativeBook.itemMeta ?: return null
-    val failure = nativeFailureValue(nativeMeta.persistentDataContainer) ?: return null
-    val result = source.clone()
-    val meta = result.itemMeta ?: return null
-    if (!copyCanonicalAdvancedBookFields(
-            meta.persistentDataContainer,
-            nativeMeta.persistentDataContainer,
-            failure,
-        )
-    ) {
-        return null
-    }
-    result.itemMeta = meta
     return result
 }
 

@@ -51,12 +51,18 @@ class CreativeRewardOpaqueComponentsTest : StringSpec({
         }
     }
 
-    "markerless legacy money is detected in current and historical serialized item formats" {
-        for (model in 11135..11138) {
+    "markerless legacy rewards are detected in current and historical serialized item formats" {
+        val carriers = (11135..11138).map { "minecraft:stick" to it } + listOf(
+            "minecraft:iron_ingot" to 12033, "iron_ingot" to 73026, "minecraft:sea_lantern" to 10000,
+        )
+        for ((material, model) in carriers) {
+            val hint = listOf("Нажмите ПКМ для использования")
             val formats = listOf(
-                nbt("id" to "minecraft:stick", "components" to nbt("minecraft:custom_model_data" to nbt("floats" to listOf(model.toFloat())))),
-                nbt("id" to "minecraft:stick", "components" to nbt("minecraft:custom_model_data" to model)),
-                nbt("id" to "minecraft:stick", "tag" to nbt("CustomModelData" to model)),
+                nbt("id" to material, "components" to nbt(
+                    "minecraft:custom_model_data" to nbt("floats" to listOf(model.toFloat())), "minecraft:lore" to hint,
+                )),
+                nbt("id" to material, "components" to nbt("minecraft:custom_model_data" to model, "minecraft:lore" to hint)),
+                nbt("id" to material, "tag" to nbt("CustomModelData" to model, "display" to nbt("Lore" to hint))),
             )
             formats.forEach { payload ->
                 CreativeRewardOpaqueComponents.containsProtectedData(
@@ -69,6 +75,9 @@ class CreativeRewardOpaqueComponentsTest : StringSpec({
     "ordinary custom carriers and marker-like prose remain allowed" {
         val ordinary = listOf(
             nbt("minecraft:custom_name" to "Named spawn egg"),
+            nbt("minecraft:entity_data" to nbt(
+                "id" to "minecraft:iron_ingot", "components" to nbt("minecraft:custom_model_data" to 73026),
+            )),
             nbt("minecraft:custom_name" to "Named block", "minecraft:block_entity_data" to nbt("CustomName" to "Display")),
             nbt("minecraft:entity_data" to nbt(
                 "id" to "minecraft:armor_stand", "CustomName" to "arc:treasure_key and money_token_mean",

@@ -5,6 +5,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
+import ru.arc.enchanting.presentFreshAdvancedItem
 import java.lang.invoke.MethodHandles
 import java.lang.invoke.MethodType
 import java.lang.reflect.InvocationTargetException
@@ -218,7 +219,7 @@ internal enum class NativeAeKind(marker: String) {
 
     fun matches(item: ItemStack, group: String?, success: Int?): Boolean {
         if (item.type.isAir || item.amount != 1) return false
-        val tags = item.itemMeta?.persistentDataContainer ?: return false
+        val tags = item.persistentDataContainer
         if (entries.any { it != this && tags.has(it.key) }) return false
         fun value(key: NamespacedKey) = if (tags.has(key, PersistentDataType.STRING)) tags.get(key, PersistentDataType.STRING) else null
         if (this == MAGIC_DUST) {
@@ -262,7 +263,7 @@ private class ReflectiveAeNativeItemFactories(
             }
             val stack = create(kind, nativeGroup, success) ?: return null
             require(kind.matches(stack, group, success)) { "AE returned a mismatched $kind reward" }
-            stack
+            presentFreshAdvancedItem(stack, if (kind == NativeAeKind.HOLY_WHITE_SCROLL) "LEGENDARY" else group)
         } catch (failure: ReflectiveOperationException) {
             logFailure(kind, failure)
             null

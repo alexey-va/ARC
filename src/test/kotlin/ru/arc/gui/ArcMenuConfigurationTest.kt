@@ -22,6 +22,37 @@ class ArcMenuConfigurationTest : StringSpec({
     beforeEach { paper = MockBukkitTestRuntime.open() }
     afterEach { paper.close() }
 
+    "preparation saves missing defaults before filtering and rereads operator changes" {
+        val root = Files.createTempDirectory("arc-menu-prepare")
+        val file = root.resolve(ArcMenuConfiguration.RESOURCE)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, """
+            menus:
+              layouts:
+                elite-loot: {rows: 5}
+                investigation-hub:
+                  elements:
+                    start: {slot: 15}
+        """.trimIndent())
+        val first = ArcMenuConfiguration.prepare(root)
+        first.exists("menus.layouts.elite-loot") shouldBe false
+        val saved = Files.readString(file)
+        saved.contains("elite-loot") shouldBe true
+        saved.contains("investigation-start") shouldBe true
+        ArcMenuConfiguration.bind(first).catalog.require(ArcMenuSchema.INVESTIGATION_HUB).slot("start").index shouldBe 15
+        ru.arc.config.Config(root, ArcMenuConfiguration.RESOURCE).apply {
+            setInt("menus.layouts.investigation-hub.elements.start.slot", 13)
+            save()
+        }
+        val second = ArcMenuConfiguration.prepare(root)
+        ArcMenuConfiguration.bind(second).catalog.require(ArcMenuSchema.INVESTIGATION_HUB).slot("start").index shouldBe 13
+        Files.readString(file).contains("elite-loot") shouldBe true
+        val damaged = "menus: [unfinished"
+        Files.writeString(file, damaged)
+        shouldThrow<Exception> { ArcMenuConfiguration.prepare(root) }
+        Files.readString(file) shouldBe damaged
+    }
+
     "bundled menu catalog validates every declared semantic screen" {
         val configuration = ArcMenuConfiguration.loadResource(javaClass.classLoader)
 

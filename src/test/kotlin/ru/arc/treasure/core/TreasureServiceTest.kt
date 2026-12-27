@@ -16,6 +16,7 @@ import net.milkbowl.vault.economy.Economy
 import net.milkbowl.vault.economy.EconomyResponse
 import org.bukkit.Bukkit
 import org.bukkit.Material
+import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
@@ -77,6 +78,16 @@ class TreasureServiceTest :
                 } finally {
                     unmockkObject(AeNativeItems)
                 }
+            }
+
+            it("gives enchanted structure items with their lore without editing the source") {
+                val sword = ItemStack(Material.DIAMOND_SWORD).apply { addUnsafeEnchantment(Enchantment.SHARPNESS, 2) }
+                val treasure = Treasure.Item(sword)
+                service.give(treasure, mockPlayer).shouldBeInstanceOf<GiveResult.Success>()
+                verify(exactly = 1) {
+                    mockInventory.addItem(match { it.enchantments == sword.enchantments && !it.lore().isNullOrEmpty() })
+                }
+                sword.lore().isNullOrEmpty() shouldBe true
             }
 
             it("should give item to player inventory") {

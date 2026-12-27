@@ -4,7 +4,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
 import net.kyori.adventure.text.Component
 import org.bukkit.inventory.ItemStack
-import org.bukkit.persistence.PersistentDataContainer
+import io.papermc.paper.persistence.PersistentDataContainerView
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.landsui.ClaimBlockItem
 
@@ -17,7 +17,8 @@ internal object ClaimBlockIdentity {
     fun matches(item: ItemStack): Boolean = radius(item) != null
 
     fun usableBy(item: ItemStack, player: Player): Boolean {
-        val data = item.itemMeta?.persistentDataContainer ?: return false
+        if (item.type.isAir) return false
+        val data = item.persistentDataContainer
         val owner = data.get(if (isArc(data)) ClaimBlockItem.ownerKey else ownerKey, PersistentDataType.STRING)
         return owner == null || owner == player.uniqueId.toString()
     }
@@ -43,13 +44,13 @@ internal object ClaimBlockIdentity {
 
     // Normal kit blocks use 0 or 1; bound special-item geometry to at most 81 chunks.
     fun radius(item: ItemStack): Int? {
-        if (!item.hasItemMeta()) return null
-        val data = item.itemMeta.persistentDataContainer
+        if (item.type.isAir) return null
+        val data = item.persistentDataContainer
         if (isArc(data)) return data.get(ClaimBlockItem.radiusKey, PersistentDataType.INTEGER)?.takeIf { it in 0..4 }
         if (data.get(type, PersistentDataType.STRING) != "CLAIM_BLOCK") return null
         return data.get(radiusKey, PersistentDataType.INTEGER)?.takeIf { it in 0..4 }
     }
 
-    private fun isArc(data: PersistentDataContainer): Boolean =
+    private fun isArc(data: PersistentDataContainerView): Boolean =
         data.get(ClaimBlockItem.markerKey, PersistentDataType.BYTE) == 1.toByte()
 }

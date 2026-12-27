@@ -2,7 +2,7 @@
 
 ArcDungeons is the separate plugin for dungeon gameplay, native EliteMobs
 integration, staff spells and lost loot. EliteMobs remains an optional external
-plugin. The Gradle subproject produces `ArcDungeons-0.1.82.jar`. ARC is the host.
+plugin. The Gradle subproject produces `ArcDungeons-0.1.89.jar`. ARC is the host.
 
 `/dungeon admin` reports dungeon and lost-loot readiness to players with
 `arc.dungeon.admin` and the local console. `/dungeon debug` is local-console
@@ -84,10 +84,11 @@ AdvancedEnchantments 9.24.15 and 9.25.1 use the native `BookMaker` through ARC's
 to `enchantment-book.lore` in AE's `config.yml`. Do not add a second AE effect
 catalog to ArcDungeons.
 
-`dungeons/ElitePickupListener.kt` refreshes existing personal-inventory books
-after joining, opening an inventory or changing a slot, with coalesced delayed
-work. Books stored in chests refresh after entering the player's inventory;
-no offline inventory or world-wide container scan is needed.
+`dungeons/ElitePickupListener.kt` presents newly generated physical loot during
+the native death handlers. New vote entries, shop purchases and case rewards
+are prepared at their own creation points. Joining, opening a container and
+moving stored items never run an inventory migration. Applying a book or
+grinding an item updates the operation's own result.
 
 Focused presentation coverage is in `EliteEnchantmentBookPresentationTest`
 and `AdvancedBookPresentationTest`. Component/render checks establish tooltip
@@ -146,14 +147,18 @@ Check a 320-pixel viewport with the pack and with the plain text fallback.
 
 ## Publishing the consumer API
 
+Version 0.1.9 adds `presentEliteEnchantmentResult` for newly applied AE enchantments.
+ArcDungeons completes its own lore and reindexes the native enchantment block on a copy.
+Older providers return the unchanged item.
+
 `arc-dungeons-api` is an immutable library coordinate, separate from the runtime
 plugin. Stage the Java API, sources, POM and Gradle metadata with JDK25:
 
 ```sh
 ./gradlew :arc-dungeons-api:publishMavenJavaPublicationToApiStagingRepository
 ./scripts/publish-staged-dungeons-api.sh --dry-run build/api-release-repository \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.8/arc-dungeons-api-0.1.8.{jar,pom,module} \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.8/arc-dungeons-api-0.1.8-sources.jar
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.9/arc-dungeons-api-0.1.9.{jar,pom,module} \
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.9/arc-dungeons-api-0.1.9-sources.jar
 ```
 
 After checking the exact committed API, repeat the helper without `--dry-run`.

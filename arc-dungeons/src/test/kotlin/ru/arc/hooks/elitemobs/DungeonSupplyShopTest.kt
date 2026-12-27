@@ -2,6 +2,9 @@ package ru.arc.hooks.elitemobs
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import net.kyori.adventure.text.Component
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -185,6 +188,25 @@ class DungeonSupplyShopTest : FreeSpec({
         shop.buy(player, quote, expected) shouldBe SupplyResult.NO_SPACE
         rolls shouldBe 0
         economy.withdraws shouldBe 0
+    }
+
+    "inventory checks read live case markers without copying item metadata" {
+        val player = paper.addPlayer("case-check")
+        val book = ItemStack(Material.BOOK)
+        val item = mockk<ItemStack>()
+        every { item.itemMeta } answers { book.itemMeta }
+        every { item.persistentDataContainer } answers { book.persistentDataContainer }
+        DungeonCaseRewards.foreign(null, player) shouldBe false
+        DungeonCaseRewards.foreign(ItemStack(Material.AIR), player) shouldBe false
+        DungeonCaseRewards.foreign(item, player) shouldBe false
+        book.editMeta {
+            it.persistentDataContainer.set(NamespacedKey("arc", "dungeon_case_reward"), PersistentDataType.BYTE, 1)
+            it.persistentDataContainer.set(NamespacedKey("elitemobs", "soulbind"), PersistentDataType.STRING, UUID.randomUUID().toString())
+        }
+        DungeonCaseRewards.foreign(item, player) shouldBe true
+        book.editMeta { it.persistentDataContainer.set(NamespacedKey("arc", "dungeon_case_reward"), PersistentDataType.STRING, "legacy") }
+        DungeonCaseRewards.foreign(item, player) shouldBe false
+        verify(exactly = 0) { item.itemMeta }
     }
 
     "case book ownership follows native soulbind including legitimate unbinding" {

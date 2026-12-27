@@ -291,9 +291,6 @@ internal class StaffSpellController(
     // Event ownership lives in StaffSpellInput; these wrappers preserve direct test entry points.
     internal fun onInteract(event: PlayerInteractEvent) = input.onInteract(event)
 
-    override fun refreshPrototypeLore(item: org.bukkit.inventory.ItemStack, spell: StaffSpell): Boolean =
-        config.refreshPrototypeLore(item, spell)
-
     override fun canCharge(player: Player, spell: StaffSpell, secondary: Boolean): Boolean {
         if (spell !in StaffSpell.available) {
             player.sendActionBar(config.text("retired"))

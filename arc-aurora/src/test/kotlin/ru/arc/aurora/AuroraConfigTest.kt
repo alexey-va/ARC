@@ -9,6 +9,17 @@ import org.bukkit.Particle
 import org.bukkit.configuration.file.YamlConfiguration
 
 class AuroraConfigTest : FreeSpec({
+    "exact names, wildcard lists and mixed filters preserve the original full-string glob rules" {
+        val names = listOf("", "world", "WORLD", "survival.nether", "survivalXnether", "iris:blue_forest",
+            "minecraft:snowy_beach", "world\n", "world\r", "world\u0085", "\u2028", "\u2029", "a[b]")
+        for (globs in listOf(emptyList(), listOf("*"), listOf("world", "a[b]", "survival.nether"),
+            listOf("iris:*_forest", "minecraft:*snowy*", "world"), listOf("*", "world\n"))) {
+            val filter = AuroraNameFilter(globs)
+            val original = globs.map { Regex(it.split('*').joinToString(".*", transform = Regex::escape)) }
+            names.forEach { name -> filter.matches(name) shouldBe original.any { it.matches(name) } }
+        }
+    }
+
     "defaults form one complete detached settings snapshot" {
         val source = profileConfig()
         val settings = AuroraConfig.parse(source)

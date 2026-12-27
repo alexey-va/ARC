@@ -2,6 +2,9 @@ package ru.arc.landsui
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.spyk
+import io.mockk.verify
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
@@ -30,6 +33,12 @@ class RegionToolItemTest : FreeSpec({
                     "На панели — создать или сбросить",
                 )
                 checkNotNull(item.itemMeta.displayName()).decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
+
+                item.editMeta { it.lore(listOf(Component.text("Моя заметка"))) }
+                val existing = spyk(item)
+                RegionToolItem.matches(existing) shouldBe true
+                verify(exactly = 0) { existing.itemMeta }
+                existing.lore() shouldBe listOf(Component.text("Моя заметка"))
             } finally {
                 ConfigManager.clear()
                 root.toFile().deleteRecursively()

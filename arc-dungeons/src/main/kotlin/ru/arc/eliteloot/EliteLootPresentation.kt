@@ -81,7 +81,7 @@ private fun eliteEffectHeading(): String? = ItemSettingsConfig.getLoreStructure(
     .firstOrNull { it.contains("\$ifPotionEffects") }
     ?.replace("\$ifPotionEffects", "")?.let(::plainEliteText)?.trim()?.takeIf(String::isNotEmpty)
 
-private fun finishEliteEquipmentLore(item: ItemStack) {
+internal fun finishEliteEquipmentLore(item: ItemStack) {
     val heading = eliteEffectHeading()
     val testBlade = item.persistentDataContainer.has(testBladeKey, PersistentDataType.BYTE)
     if (testBlade) clearTestBladeValue(item)

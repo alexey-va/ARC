@@ -14,6 +14,7 @@ import org.bukkit.event.inventory.InventoryCreativeEvent
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.dungeons.api.ArcBookApplicationOutcome
 import ru.arc.dungeons.api.ArcBookIdentity.isAdvancedEnchantmentsBook
+import ru.arc.dungeons.dungeonService
 import ru.arc.util.Logging
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
@@ -29,20 +30,15 @@ internal class AdvancedBookSafetyListener(private val config: EnchantingConfig) 
         val player = event.whoClicked as? Player ?: return
         val book = event.cursor
         if (!isAdvancedEnchantmentsBook(book)) return
-        val normalized = presentAdvancedBook(normalizeAdvancedBookRisk(book, player), player)
-        if (!isAdvancedBookRiskSafe(normalized)) {
-            event.isCancelled = true
-            if (event is InventoryCreativeEvent && player.gameMode == GameMode.CREATIVE) {
-                admitCreativeBook(player, book)
-            }
-            player.sendMessage(config.text("messages.unavailable"))
-            return
-        }
-        if (normalized != book) event.setCursor(normalized)
-        if (event.clickedInventory == player.inventory && event.currentItem?.let {
-                !it.type.isAir && it.type != Material.ENCHANTED_BOOK
-            } == true) {
+        val hasTarget = event.clickedInventory == player.inventory &&
+            event.currentItem?.let { !it.type.isAir && it.type != Material.ENCHANTED_BOOK } == true
+        if (hasTarget) {
+            // AE may reject the target. A swap or a rejected attempt must not rewrite either input.
             clicks[player.uniqueId] = event
+        } else if (event is InventoryCreativeEvent && !advancedBookProviderReady()) {
+            event.isCancelled = true
+            if (player.gameMode == GameMode.CREATIVE) admitCreativeBook(player, book)
+            player.sendMessage(config.text("messages.unavailable"))
         }
     }
 
@@ -78,7 +74,7 @@ internal class AdvancedBookSafetyListener(private val config: EnchantingConfig) 
         }
         if (!applying.add(player.uniqueId)) return
         val expectedBook = (if (bookSlot == null) player.itemOnCursor else player.inventory.getItem(bookSlot))?.clone()
-        if (expectedBook == null || target.amount != 1) {
+        if (expectedBook == null || !expectedBook.isSimilar(book) || target.amount != 1) {
             applying.remove(player.uniqueId)
             return
         }
@@ -90,7 +86,11 @@ internal class AdvancedBookSafetyListener(private val config: EnchantingConfig) 
                     player.openInventory.topInventory !== view ||
                     !enchantmentInputsMatch(target, expectedBook, player.inventory.getItem(slot),
                         if (bookSlot == null) player.itemOnCursor else player.inventory.getItem(bookSlot))) return@runLater
-                val chances = advancedBookChances(expectedBook)
+                // Enforce the cap on a transient copy only after native validation. The cursor and
+                // any unconsumed books retain their original presentation and identity.
+                val applicationBook = if (isAdvancedBookRiskSafe(expectedBook)) expectedBook
+                    else presentAdvancedBook(expectedBook, player)
+                val chances = advancedBookChances(applicationBook)
                 val random = ThreadLocalRandom.current()
                 var outcome = ArcBookApplicationOutcome.roll(
                     chances.success,
@@ -101,8 +101,8 @@ internal class AdvancedBookSafetyListener(private val config: EnchantingConfig) 
                 var protected = false
                 val result = when (outcome) {
                     ArcBookApplicationOutcome.SUCCESS -> AEAPI.applyEnchant(
-                        AEAPI.getBookEnchantment(expectedBook), AEAPI.getBookEnchantmentLevel(expectedBook),
-                        AEAPI.getEnchantLevel(AEAPI.getBookEnchantment(expectedBook), target) > 0, true, validatedTarget,
+                        AEAPI.getBookEnchantment(applicationBook), AEAPI.getBookEnchantmentLevel(applicationBook),
+                        AEAPI.getEnchantLevel(AEAPI.getBookEnchantment(applicationBook), target) > 0, true, validatedTarget,
                     )
                     ArcBookApplicationOutcome.FAILURE -> target
                     ArcBookApplicationOutcome.DESTROYED -> {
@@ -111,14 +111,24 @@ internal class AdvancedBookSafetyListener(private val config: EnchantingConfig) 
                             protected = true
                             saved
                         } else {
-                            if (advancedDestructionCancelled(event, target.clone(), player, expectedBook.clone())) {
+                            if (advancedDestructionCancelled(event, target.clone(), player, applicationBook.clone())) {
                                 outcome = ArcBookApplicationOutcome.FAILURE
                                 target
                             } else null
                         }
                     }
                 }
-                applyBookInInventory(player, slot, target, expectedBook, result, bookSlot)
+                val presented = if (result != null && (outcome == ArcBookApplicationOutcome.SUCCESS || protected)) {
+                    try {
+                        val elite = dungeonService()?.presentEliteEnchantmentResult(result)
+                        if (elite != null && elite !== result) elite else EquipmentEnchantmentPresentation.ordinary(result)
+                    } catch (failure: Exception) {
+                        // A failed decoration cannot invalidate the native result or allow an extra roll.
+                        Logging.warn("Equipment presentation failed after book application", failure)
+                        result
+                    }
+                } else result
+                applyBookInInventory(player, slot, target, expectedBook, presented, bookSlot)
                 player.updateInventory()
                 player.sendMessage(config.text(if (protected) "messages.protected" else "messages.${outcome.name.lowercase()}"))
             } catch (failure: Exception) {

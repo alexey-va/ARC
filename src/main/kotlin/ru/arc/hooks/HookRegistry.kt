@@ -40,7 +40,7 @@ import ru.arc.listeners.CMIListener
 import ru.arc.listeners.ChatListener
 import ru.arc.listeners.CommandListener
 import ru.arc.listeners.JoinListener
-import ru.arc.listeners.PickupListener
+import ru.arc.listeners.ItemPresentationListener
 import ru.arc.listeners.RespawnListener
 import ru.arc.listeners.SpawnerListener
 import ru.arc.misc.BuilderSurvivalSyncListener
@@ -58,7 +58,7 @@ class HookRegistry(
     var spawnerListener: SpawnerListener? = null
     var blockListener: BlockListener? = null
     var joinListener: JoinListener? = null
-    var pickupListener: PickupListener? = null
+    var itemPresentationListener: ItemPresentationListener? = null
     var betterRTPListener: BetterRTPListener? = null
     var leafRTPListener: LeafRTPListener? = null
     var respawnListener: RespawnListener? = null
@@ -286,7 +286,7 @@ class HookRegistry(
         spawnerListener = null
         blockListener = null
         joinListener = null
-        pickupListener = null
+        itemPresentationListener = null
         betterRTPListener = null
         leafRTPListener = null
         respawnListener = null
@@ -513,8 +513,8 @@ class HookRegistry(
         if (blockListener == null) {
             blockListener = registerListener(BlockListener())
         }
-        if (pickupListener == null) {
-            pickupListener = registerListener(PickupListener())
+        if (itemPresentationListener == null) {
+            itemPresentationListener = registerListener(ItemPresentationListener())
         }
         if (commandListener == null) {
             commandListener = registerListener(CommandListener())

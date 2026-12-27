@@ -8,6 +8,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import io.papermc.paper.event.player.PlayerPickEntityEvent
+import net.kyori.adventure.text.Component
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -54,7 +55,7 @@ import ru.arc.util.withCustomModelData
 
 class CreativeRewardItemGuardTest : StringSpec({
     "raw reward and pouch markers are protected by presence even without a valid value" {
-        for (tag in listOf("arc:treasure_key", "arc:pouch_id")) {
+        for (tag in listOf("arc:treasure_key", "arc:pouch_id", "ae_token", "slimefun_token")) {
             val data = mockk<ReadableNBT>()
             every { data.hasTag(any()) } answers { firstArg<String>() == tag }
             CreativeRewardItemGuard.hasRewardCarrierTag(data) shouldBe true
@@ -64,11 +65,22 @@ class CreativeRewardItemGuardTest : StringSpec({
         CreativeRewardItemGuard.hasRewardCarrierTag(ordinary) shouldBe false
     }
 
-    "legacy money cannot evade protection by renaming while ordinary decor remains usable" {
+    "legacy rewards cannot evade protection by renaming while ordinary decor remains usable" {
         withGuard { _, _, _ ->
             for (model in 11135..11138) {
                 isProtectedFixture(ItemStack(Material.STICK).withCustomModelData(model)) shouldBe true
             }
+            val boxes = listOf(Material.IRON_INGOT to 12033, Material.IRON_INGOT to 73026, Material.SEA_LANTERN to 10000)
+            for ((type, model) in boxes) {
+                val decor = ItemStack(type).withCustomModelData(model)
+                decor.editMeta { it.displayName(Component.text("Фантастический сундук")) }
+                isProtectedFixture(decor) shouldBe false
+                val renamed = decor.clone().apply {
+                    editMeta { it.lore(listOf(Component.text("Нажмите ПКМ для использования"))) }
+                }
+                isProtectedFixture(renamed) shouldBe true
+            }
+            isProtectedFixture(ItemStack(Material.SEA_LANTERN).withCustomModelData(10001)) shouldBe false
             isProtectedFixture(ItemStack(Material.STICK).withCustomModelData(11103)) shouldBe false
             isProtectedFixture(ItemStack(Material.IRON_INGOT).withCustomModelData(12034)) shouldBe false
             isProtectedFixture(ItemStack(Material.STONE)) shouldBe false

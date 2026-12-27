@@ -113,7 +113,7 @@ internal object DungeonCaseRewards : Listener {
     // Native soulbind protects pickup/combat. Also protect books transferred through a container.
     // The native unbinder remains supported: removing soulbind releases this guard as well.
     internal fun foreign(item: ItemStack?, player: Player): Boolean {
-        val data = item?.itemMeta?.persistentDataContainer ?: return false
+        val data = item?.persistentDataContainer ?: return false
         if (!data.has(sourceKey, PersistentDataType.BYTE)) return false
         val owner = data.get(soulbindKey, PersistentDataType.STRING) ?: return false
         return owner != player.uniqueId.toString() && !player.hasPermission("elitemobs.soulbind.bypass")
@@ -122,8 +122,10 @@ internal object DungeonCaseRewards : Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     fun click(event: InventoryClickEvent) {
         val player = event.whoClicked as? Player ?: return
-        val hotbar = if (event.hotbarButton in 0..8) player.inventory.getItem(event.hotbarButton) else null
-        if (listOf(event.currentItem, event.cursor, hotbar, player.inventory.itemInOffHand).any { foreign(it, player) }) event.isCancelled = true
+        if (foreign(event.currentItem, player) || foreign(event.cursor, player) ||
+            (event.hotbarButton in 0..8 && foreign(player.inventory.getItem(event.hotbarButton), player)) ||
+            foreign(player.inventory.itemInOffHand, player)
+        ) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

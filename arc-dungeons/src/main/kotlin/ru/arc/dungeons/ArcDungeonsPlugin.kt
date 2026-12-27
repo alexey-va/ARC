@@ -218,7 +218,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
     private fun mergeDefaults() {
         for (resource in listOf("modules/elitemobs.yml", "modules/elitemobs-wormholes.yml",
             "modules/elite-loot.yml", "modules/staff-spells.yml", "modules/enchanting.yml", "modules/arena-levels.yml",
-            "guis/eliteloot.yml", "guis/menus.yml")) {
+            "guis/eliteloot.yml")) {
             ConfigManager.of(legacyDataPath, resource).mergeMissingFromBundled(resource)
             if (resource.startsWith("modules/")) ConfigManager.ofModule(legacyDataPath, resource.removePrefix("modules/"))
         }

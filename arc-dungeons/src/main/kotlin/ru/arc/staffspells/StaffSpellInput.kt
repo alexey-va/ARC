@@ -26,7 +26,6 @@ import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
-import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
@@ -69,8 +68,6 @@ internal interface StaffSpellInputActions {
     fun canCharge(player: Player, spell: StaffSpell, secondary: Boolean = player.isSneaking): Boolean
     fun canHotkey(player: Player, spell: StaffSpell, key: StaffHotkey): Boolean = false
     fun hotkey(player: Player, spell: StaffSpell, key: StaffHotkey) = Unit
-    /** Refresh only ARC-owned text on prototype stacks; implementations without config keep old stacks. */
-    fun refreshPrototypeLore(item: ItemStack, spell: StaffSpell): Boolean = false
     fun defend(player: Player, spell: StaffSpell) = cast(player, StaffCastInput.of(player.isSneaking, true), 0.0)
     fun beginChannel(player: Player, spell: StaffSpell): Boolean = false
     fun updateChannel(player: Player, ticksHeld: Int): Boolean = false
@@ -123,7 +120,6 @@ internal class StaffSpellInput(
                 Bukkit.getPluginManager().registerEvents(it, ArcDungeonsPlugin.instance)
             }
         }
-        Bukkit.getOnlinePlayers().forEach(::upgradeHeldStaff)
         tasks.runTimer(1, 1, ::tickCharges)
     }
 
@@ -137,9 +133,6 @@ internal class StaffSpellInput(
                 StaffSpell.from(player.activeItem) == charge.spell) player.clearActiveItem()
         }
     }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    fun onJoin(event: PlayerJoinEvent) { upgradeHeldStaff(event.player) }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onPrepareCraft(event: PrepareItemCraftEvent) {
@@ -161,7 +154,7 @@ internal class StaffSpellInput(
     }
 
     private fun isStaffIngredient(item: ItemStack?): Boolean {
-        val data = item?.itemMeta?.persistentDataContainer ?: return false
+        val data = item?.persistentDataContainer ?: return false
         // Protect retired and migrated staves even when their combat provider is unavailable.
         return data.has(StaffSpell.itemKey) || data.has(StaffEliteItems.itemKey)
     }
@@ -172,7 +165,6 @@ internal class StaffSpellInput(
             clearPendingHotkey(event.player.uniqueId)
             cancel(event.player.uniqueId)
         }
-        upgradeStaffSlot(event.player, event.newSlot)
     }
 
     // FMM owns HIGHEST: consume the replacement input before its native projectile handler.
@@ -182,9 +174,8 @@ internal class StaffSpellInput(
 
         val player = event.player
         clearPendingHotkey(player.uniqueId)
-        upgradeStaffSlot(player, player.inventory.heldItemSlot)
-        val firstItem = player.inventory.itemInMainHand
-        val spell = StaffSpell.from(firstItem) ?: return
+        val item = player.inventory.itemInMainHand
+        val spell = StaffSpell.from(item) ?: return
         if (event.useItemInHand() == Event.Result.DENY) return
         if ((event.action == Action.RIGHT_CLICK_BLOCK || event.action == Action.LEFT_CLICK_BLOCK) &&
             event.useInteractedBlock() == Event.Result.DENY) return
@@ -198,10 +189,6 @@ internal class StaffSpellInput(
         }
         if (event.action !in setOf(Action.RIGHT_CLICK_AIR, Action.RIGHT_CLICK_BLOCK)) return
 
-        upgradeStaffSlot(player, player.inventory.heldItemSlot)
-        val item = player.inventory.itemInMainHand
-        if (event.useItemInHand() == Event.Result.DENY) return
-        if (event.action == Action.RIGHT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY) return
         event.setUseInteractedBlock(Event.Result.DENY)
         if (!player.isSneaking) {
             // Primary right-click is the attack path; held charges start native use here.
@@ -235,7 +222,6 @@ internal class StaffSpellInput(
         if (event.isCancelled) return
         val player = event.player
         clearPendingHotkey(player.uniqueId)
-        upgradeStaffSlot(player, player.inventory.heldItemSlot)
         val spell = StaffSpell.from(player.inventory.itemInMainHand) ?: return
         if (event.willAttack()) event.isCancelled = true
         routeLeftClick(player, spell)
@@ -418,9 +404,8 @@ internal class StaffSpellInput(
     internal fun interactEntity(player: Player, hand: EquipmentSlot, cancelEvent: () -> Unit) {
         if (hand != EquipmentSlot.HAND) return
         clearPendingHotkey(player.uniqueId)
-        upgradeStaffSlot(player, player.inventory.heldItemSlot)
-        val firstItem = player.inventory.itemInMainHand
-        val spell = StaffSpell.from(firstItem) ?: return
+        val item = player.inventory.itemInMainHand
+        val spell = StaffSpell.from(item) ?: return
         cancelEvent()
         routeRightClick(player, spell, startNativeUse = true)
     }
@@ -505,7 +490,6 @@ internal class StaffSpellInput(
     }
 
     internal fun leftClickModeledEntity(player: Player, cancelEvent: () -> Unit) {
-        upgradeStaffSlot(player, player.inventory.heldItemSlot)
         val spell = StaffSpell.from(player.inventory.itemInMainHand) ?: return
         cancelEvent()
         routeLeftClick(player, spell)
@@ -549,19 +533,4 @@ internal class StaffSpellInput(
     }
 
     private fun isChannel(spell: StaffSpell) = spell == StaffSpell.GRAVITY
-
-    private fun upgradeHeldStaff(player: Player) = upgradeStaffSlot(player, player.inventory.heldItemSlot)
-
-    /** Migrate the original stack before its first input, including items taken from old storage. */
-    private fun upgradeStaffSlot(player: Player, slot: Int): Boolean {
-        if (slot !in 0..8) return false
-        val item = player.inventory.getItem(slot) ?: return false
-        val migrated = StaffEliteItems.migrate(item)
-        val spell = StaffSpell.from(item)
-        val useComponentUpdated = spell != null && ensureStaffChargeUseComponent(item, spell)
-        val loreUpdated = spell != null && actions.refreshPrototypeLore(item, spell)
-        if (!migrated && !useComponentUpdated && !loreUpdated) return false
-        player.inventory.setItem(slot, item)
-        return true
-    }
 }

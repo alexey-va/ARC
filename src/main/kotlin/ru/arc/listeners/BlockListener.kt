@@ -73,7 +73,7 @@ class BlockListener : Listener {
     }
 
     private fun processTreasureItemUse(event: PlayerInteractEvent) {
-        var item = event.item ?: return
+        val item = event.item ?: return
         if (item.type == Material.AIR) return
         if (event.action != Action.RIGHT_CLICK_AIR && event.action != Action.RIGHT_CLICK_BLOCK) return
         if (event.hand != EquipmentSlot.HAND) return
@@ -86,13 +86,6 @@ class BlockListener : Listener {
             return
         }
 
-        LegacyTreasureItems.replacement(item)?.let { replacement ->
-            // PlayerInteractEvent retains the old stack; consume and read the new main-hand stack on this click.
-            if (event.player.inventory.itemInMainHand != item) return
-            event.player.inventory.setItemInMainHand(replacement)
-            item = replacement
-        }
-
         val playerId = event.player.uniqueId
         val now = System.currentTimeMillis()
         val lastUse = TREASURE_USE_COOLDOWN[playerId]
@@ -101,7 +94,17 @@ class BlockListener : Listener {
             return
         }
 
-        NBT.get<Unit>(item) { data ->
+        // Resolve the original voucher's redemption data only on use. Never rewrite the remaining stack.
+        val redeemable = LegacyTreasureItems.replacement(item) ?: item
+        if (redeemable !== item) {
+            if (event.player.gameMode == GameMode.CREATIVE) {
+                event.isCancelled = true
+                CreativeRewardItemGuard.deny(event.player)
+                return
+            }
+            if (event.player.inventory.itemInMainHand != item) return
+        }
+        NBT.get<Unit>(redeemable) { data ->
             if (data.hasTag("arc:pouch_id")) {
                 val pouchId = data.getString("arc:pouch_id")
                 event.isCancelled = true

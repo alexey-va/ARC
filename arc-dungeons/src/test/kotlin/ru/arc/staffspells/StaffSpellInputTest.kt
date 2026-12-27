@@ -487,7 +487,7 @@ class StaffSpellInputTest : FreeSpec({
         }
     }
 
-    "Ember, Icicle and Gravity items carry a silent long-use component and legacy stacks are upgraded once" {
+    "Ember, Icicle and Gravity are created with silent long use and their component setter is idempotent" {
         withInputHarness { _ ->
             val config = StaffSpellConfig(StaffTestConfig())
             listOf(StaffSpell.EMBER, StaffSpell.ICICLE, StaffSpell.GRAVITY).forEach { spell ->
@@ -511,10 +511,9 @@ class StaffSpellInputTest : FreeSpec({
         }
     }
 
-    "held legacy prototype refreshes only its owned lore once" {
+    "existing staff stays unchanged on start, join, selection and input" {
         withInputHarness { h ->
             val config = StaffSpellConfig(StaffTestConfig())
-            h.actions.config = config
             val expectedLore = config.item(StaffSpell.EMBER).lore()!!
             val item = org.bukkit.inventory.ItemStack(Material.DIAMOND_SWORD)
             val meta = item.itemMeta as Damageable
@@ -533,21 +532,16 @@ class StaffSpellInputTest : FreeSpec({
             val player = h.paper.addPlayer("staff-lore-refresh")
             player.inventory.setItemInMainHand(item)
 
+            val original = player.inventory.itemInMainHand.clone()
             h.input.start()
-            val refreshed = player.inventory.itemInMainHand
-            h.actions.prototypeLoreRefreshWrites shouldBe 1
-            refreshed.lore()!!.take(10) shouldBe expectedLore
-            refreshed.lore()!!.last() shouldBe Component.text("Посторонняя строка сохранена")
-            refreshed.type shouldBe Material.DIAMOND_SWORD
-            refreshed.itemMeta!!.displayName() shouldBe Component.text("Сохранённый предмет")
-            (refreshed.itemMeta as Damageable).damage shouldBe 17
-            refreshed.itemMeta!!.hasEnchant(Enchantment.UNBREAKING) shouldBe true
-            refreshed.itemMeta!!.persistentDataContainer.get(marker, PersistentDataType.STRING) shouldBe "preserve-me"
-
-            h.input.onJoin(org.bukkit.event.player.PlayerJoinEvent(player, "rejoined"))
-            h.actions.prototypeLoreRefreshAttempts shouldBe 2
-            h.actions.prototypeLoreRefreshWrites shouldBe 1
-            player.inventory.itemInMainHand.lore() shouldBe refreshed.lore()
+            player.inventory.itemInMainHand shouldBe original
+            h.paper.server.pluginManager.callEvent(org.bukkit.event.player.PlayerJoinEvent(player, "rejoined"))
+            h.input.onHeldSlot(PlayerItemHeldEvent(player, 1, 0))
+            h.input.onInteract(leftClick(player))
+            player.inventory.itemInMainHand shouldBe original
+            player.inventory.itemInMainHand.lore() shouldBe loreWithStaleInstructions
+            StaffSpell.from(player.inventory.itemInMainHand) shouldBe StaffSpell.EMBER
+            config.item(StaffSpell.EMBER).lore() shouldBe expectedLore
         }
     }
 
@@ -912,16 +906,6 @@ private class RecordingStaffSpellInputActions : StaffSpellInputActions {
     var usable = true
     var hotkeyUsable = true
     var channelUsable = true
-    var config: StaffSpellConfig? = null
-    var prototypeLoreRefreshAttempts = 0
-    var prototypeLoreRefreshWrites = 0
-
-    override fun refreshPrototypeLore(item: org.bukkit.inventory.ItemStack, spell: StaffSpell): Boolean {
-        prototypeLoreRefreshAttempts++
-        val updated = config?.refreshPrototypeLore(item, spell) ?: false
-        if (updated) prototypeLoreRefreshWrites++
-        return updated
-    }
 
     override fun canCharge(player: org.bukkit.entity.Player, spell: StaffSpell, secondary: Boolean) =
         usable && spell in StaffSpell.available

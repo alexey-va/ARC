@@ -3,6 +3,7 @@ package ru.arc.treasure.core
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import ru.arc.enchanting.AdvancedBookCandidate
+import ru.arc.enchanting.EquipmentEnchantmentPresentation
 import ru.arc.enchanting.configuredAdvancedBookLevels
 import ru.arc.enchanting.createFreshAdvancedBook
 import ru.arc.enchanting.eligibleAdvancedBookCandidates
@@ -11,6 +12,9 @@ import ru.arc.hooks.HookRegistry
 import ru.arc.ops.ItemPresets
 import java.util.Locale
 import java.util.concurrent.ThreadLocalRandom
+
+/** A read-only prototype. Each grant, including a split chest reward, owns its final copy. */
+internal fun Treasure.Item.rewardPrototype(): ItemStack = EquipmentEnchantmentPresentation.ordinary(stack)
 
 /**
  * Materializes a treasure as physical stacks without granting items or running payout effects.
@@ -57,7 +61,7 @@ internal class TreasureStackFactory(
         require(depth <= MAX_SUBPOOL_DEPTH) { "Treasure sub-pool nesting exceeds $MAX_SUBPOOL_DEPTH" }
         val output = mutableListOf<ItemStack>()
         when (treasure) {
-            is Treasure.Item -> appendSplit(output, treasure.stack, rollAmount(treasure.min, treasure.max))
+            is Treasure.Item -> appendSplit(output, treasure.rewardPrototype(), rollAmount(treasure.min, treasure.max))
             is Treasure.Enchant -> repeat(treasure.amount) { appendStack(output, treasure.randomBook()) }
             is Treasure.Potion -> repeat(treasure.amount) { appendStack(output, Treasure.Potion.randomPotion()) }
             is Treasure.Ae -> {

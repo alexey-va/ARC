@@ -56,6 +56,14 @@ internal object EquipmentEnchantmentPresentation {
         val legacyDisplays: Map<String, String> = emptyMap(),
         val iconOverrides: Map<Int, String> = emptyMap(),
     )
+
+    // A row can be compared with several enchantments and historical levels in one render.
+    // Keep distinct occurrences and their original styling, and never cache across item updates.
+    private class LoreCandidate(val row: Component) {
+        val text by lazy(LazyThreadSafetyMode.NONE) { plain.serialize(row) }
+        val encoded by lazy(LazyThreadSafetyMode.NONE) { legacy.serialize(row) }
+    }
+
     private enum class Statistic(val glyph: String) {
         PLAYER_KILLS(""), MOB_KILLS(""), SOULS(""), ORB(""), SLOTS(""), PROTECTION(""),
     }
@@ -167,22 +175,22 @@ internal object EquipmentEnchantmentPresentation {
         val serialized = if (previous != null) meta.getLore().orEmpty() else emptyList()
         val oldRows = previous?.get(rowsKey, PersistentDataType.LIST.strings()).orEmpty()
         // Preserve authored color, hover metadata and suffixes on existing native AE rows.
-        val available = lore.toMutableList()
+        val available = if (advanced.isEmpty()) mutableListOf() else lore.mapTo(ArrayList(lore.size), ::LoreCandidate)
         val matchedAdvanced = mutableListOf<Component>()
-        fun takeMatching(predicate: (Component) -> Boolean): Component? {
+        fun takeMatching(predicate: (LoreCandidate) -> Boolean): Component? {
             val index = available.indexOfFirst(predicate)
-            return if (index < 0) null else available.removeAt(index).also(matchedAdvanced::add)
+            return if (index < 0) null else available.removeAt(index).row.also(matchedAdvanced::add)
         }
         val retainedAdvanced = advanced.map { row ->
             val expected = plain.serialize(row)
+            val prefix = "$expected "
             val native = takeMatching {
-                val actual = plain.serialize(it)
-                actual == expected || actual.startsWith("$expected ")
+                it.text == expected || it.text.startsWith(prefix)
             }
-            val oldDisplay = legacyDisplays[legacy.serialize(row)]
+            val oldDisplay = if (legacyDisplays.isEmpty()) null else legacyDisplays[legacy.serialize(row)]
             if (oldDisplay == null) native ?: row else {
                 val old = takeMatching {
-                    val encoded = legacy.serialize(it)
+                    val encoded = it.encoded
                     encoded == oldDisplay || (native == null && encoded.startsWith(oldDisplay) &&
                         plain.serialize(legacy.deserialize(encoded.removePrefix(oldDisplay))).startsWith(" "))
                 }
@@ -192,9 +200,8 @@ internal object EquipmentEnchantmentPresentation {
                 if (level.isNotEmpty() && romanLevel.matches(level)) {
                     val stem = oldDisplay.substringBeforeLast(' ') + " "
                     takeMatching {
-                        val encoded = legacy.serialize(it)
-                        val candidate = encoded.removePrefix(stem)
-                        encoded.startsWith(stem) && candidate.isNotEmpty() && romanLevel.matches(candidate)
+                        val encoded = it.encoded
+                        encoded.startsWith(stem) && encoded.length > stem.length && romanLevel.matches(encoded.substring(stem.length))
                     }
                 }
                 native ?: old?.let { Component.text(expected.take(2), NamedTextColor.WHITE).append(it) } ?: row

@@ -9,6 +9,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.kyori.adventure.text.Component
@@ -27,6 +28,16 @@ import ru.arc.eliteloot.EliteLootProcessor
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class StaffEliteItemsTest : FreeSpec({
+    "ordinary hand checks read no metadata snapshots and never assign a spell" {
+        MockBukkitTestRuntime.open().use {
+            val item = spyk(ItemStack(Material.DIAMOND_SWORD))
+            StaffSpell.from(item) shouldBe null
+            StaffSpell.isDuelOnly(item) shouldBe false
+            StaffEliteItems.resolve(item) shouldBe null
+            verify(exactly = 0) { item.itemMeta }
+        }
+    }
+
     "migration offers exactly the configured 8 wand spells and 8 staff spells" {
         MockBukkitTestRuntime.open().use { paper ->
             enableEliteMobs(paper)

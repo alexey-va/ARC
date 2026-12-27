@@ -40,13 +40,15 @@ internal enum class StaffSpell(val id: String) {
         val itemKey = NamespacedKey("arc", "staff_spell_prototype")
         val duelOnlyKey = NamespacedKey("arc", "staff_spell_duel_only")
         fun from(item: ItemStack?): StaffSpell? {
-            val meta = item?.itemMeta ?: return null
-            val prototype = meta.persistentDataContainer.get(itemKey, PersistentDataType.STRING)
-                ?.let { id -> entries.find { it.id == id } }
-            return prototype ?: StaffEliteItems.resolve(item)
+            if (item == null || item.type.isAir) return null
+            val data = item.persistentDataContainer
+            if (!data.has(itemKey)) return StaffEliteItems.resolve(item)
+            if (!data.has(itemKey, PersistentDataType.STRING)) return null
+            val id = data.get(itemKey, PersistentDataType.STRING)
+            return entries.find { it.id == id }
         }
 
-        fun isDuelOnly(item: ItemStack?) = item?.itemMeta?.persistentDataContainer
+        fun isDuelOnly(item: ItemStack?) = item?.persistentDataContainer
             ?.get(duelOnlyKey, PersistentDataType.BYTE) == 1.toByte()
     }
 }
@@ -59,7 +61,6 @@ internal enum class StaffCastInput(val secondary: Boolean, val quick: Boolean) {
 }
 
 private const val STAFF_NATIVE_USE_SECONDS = 3_600f
-private const val STAFF_PROTOTYPE_LORE_LINES = 10
 private val STAFF_INPUT_COLOR = TextColor.color(0x73D9FF)
 private val STAFF_STATUS_COLOR = TextColor.color(0xBDCADA)
 
@@ -500,19 +501,6 @@ internal open class StaffSpellConfig(private val config: Config) {
 
     /** Duel items deliberately use a stable native base, independent of optional ItemsAdder startup timing. */
     fun duelItem(spell: StaffSpell) = buildItem(spell, duelOnly = true)
-
-    /** Refresh only ARC's known prototype lore block, preserving item model, enchantments, and extra lore. */
-    internal fun refreshPrototypeLore(item: ItemStack, spell: StaffSpell): Boolean {
-        if (item.type.isAir) return false
-        val meta = item.itemMeta ?: return false
-        if (meta.persistentDataContainer.get(StaffSpell.itemKey, PersistentDataType.STRING) != spell.id) return false
-        val currentLore = meta.lore().orEmpty()
-        val refreshedLore = prototypeLore(spell, StaffSpell.isDuelOnly(item)) + currentLore.drop(STAFF_PROTOTYPE_LORE_LINES)
-        if (currentLore == refreshedLore) return false
-        meta.lore(refreshedLore)
-        item.itemMeta = meta
-        return true
-    }
 
     /** Elite items keep their material and native data; only ARC's configured appearance is copied. */
     internal fun applyEliteStaffAppearance(item: ItemStack, spell: StaffSpell) {

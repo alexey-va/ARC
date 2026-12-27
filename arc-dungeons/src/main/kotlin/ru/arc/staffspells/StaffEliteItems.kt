@@ -48,25 +48,25 @@ internal object StaffEliteItems {
     /** Resolve a previously assigned spell without changing the stack. */
     fun resolve(item: ItemStack?): StaffSpell? {
         if (item == null || item.type.isAir) return null
-        val meta = item.itemMeta
-        val pdc = meta.persistentDataContainer
-        if (pdc.keys.contains(StaffSpell.itemKey)) return null
+        val pdc = item.persistentDataContainer
+        if (!pdc.has(itemKey, PersistentDataType.STRING) || pdc.has(StaffSpell.itemKey)) return null
         val id = pdc.get(itemKey, PersistentDataType.STRING) ?: return null
         val eligible = family(item) ?: return null
         return eligible.firstOrNull { it.id == id }
             ?: StaffSpell.EMBER.takeIf { id == StaffSpell.INFERNO.id && it in eligible }
     }
 
-    /** Assign one stable spell to an eligible legacy item; true means this call wrote the marker. */
+    /** Assign one stable spell while preparing a new native result; true means this call wrote the marker. */
     fun migrate(
         item: ItemStack?,
         choose: (List<StaffSpell>) -> StaffSpell = { it.random() },
     ): Boolean {
         if (item == null || item.type.isAir) return false
-        val pdc = item.itemMeta.persistentDataContainer
-        if (pdc.keys.contains(StaffSpell.itemKey)) return false
+        val pdc = item.persistentDataContainer
+        if (pdc.has(StaffSpell.itemKey)) return false
+        if (pdc.has(itemKey) && !pdc.has(itemKey, PersistentDataType.STRING)) return false
         val assigned = pdc.get(itemKey, PersistentDataType.STRING)
-        if (pdc.keys.contains(itemKey) && assigned != StaffSpell.INFERNO.id) return false
+        if (pdc.has(itemKey) && assigned != StaffSpell.INFERNO.id) return false
         val eligible = family(item) ?: return false
         if (assigned == StaffSpell.INFERNO.id && StaffSpell.EMBER !in eligible) return false
         val meta = item.itemMeta
@@ -101,7 +101,7 @@ internal object StaffEliteItems {
 
     private fun family(item: ItemStack?): List<StaffSpell>? {
         if (item == null || item.type.isAir) return null
-        if (!item.itemMeta.persistentDataContainer.keys.contains(fmmItemKey)) return null
+        if (!item.persistentDataContainer.has(fmmItemKey)) return null
         return try {
             if (!Bukkit.getPluginManager().isPluginEnabled("EliteMobs")) return null
             if (!Bukkit.getPluginManager().isPluginEnabled("FreeMinecraftModels")) return null

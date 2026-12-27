@@ -525,7 +525,6 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         if (event.action == Action.RIGHT_CLICK_AIR) {
             val stack = player.inventory.itemInMainHand
             if (items.kind(stack) == null) return
-            if (items.refreshControls(stack)) player.inventory.setItemInMainHand(stack)
             if (player.isSneaking) {
                 openHeldStorage(player)
             } else {

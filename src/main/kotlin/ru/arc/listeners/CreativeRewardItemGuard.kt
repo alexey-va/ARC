@@ -8,7 +8,6 @@ import io.papermc.paper.event.player.PlayerPickItemEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.GameMode
-import org.bukkit.Material
 import org.bukkit.block.Container
 import org.bukkit.block.TileState
 import org.bukkit.entity.ItemFrame
@@ -39,7 +38,6 @@ import org.bukkit.inventory.meta.BlockStateMeta
 import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.inventory.meta.CrossbowMeta
 import ru.arc.itemcatalog.PhysicalRewardVoucher
-import ru.arc.util.customModelDataOrNull
 
 /** Creative may rearrange existing rewards, but cannot create or use them. */
 class CreativeRewardItemGuard(
@@ -221,7 +219,8 @@ class CreativeRewardItemGuard(
         fun isProtected(stack: ItemStack?): Boolean = containsProtectedItems(sequenceOf(stack))
 
         internal fun hasRewardCarrierTag(data: ReadableNBT): Boolean =
-            data.hasTag("arc:treasure_key") || data.hasTag("arc:pouch_id")
+            data.hasTag("arc:treasure_key") || data.hasTag("arc:pouch_id") ||
+                data.hasTag("ae_token") || data.hasTag("slimefun_token")
 
         /** One budget covers every source root and all nested item slots; unreadable input is denied. */
         internal fun containsProtectedItems(
@@ -235,10 +234,9 @@ class CreativeRewardItemGuard(
                 if (item == null || item.type.isAir) return false
                 if (depth > MAX_DEPTH) return true
                 if (carrierMarker(item)) return true
-                // Historical money can be normalized from appearance; renaming must not bypass this gate.
-                if (item.type == Material.STICK && item.customModelDataOrNull in 11135..11138) return true
                 if (opaqueComponents(item)) return true
                 val meta = item.itemMeta ?: return false
+                if (LegacyTreasureItems.protectedAppearance(item.type, meta)) return true
                 if (voucherKeys.any { meta.persistentDataContainer.has(it) }) return true
                 if (meta.hasUseRemainder() && visit(meta.useRemainder ?: return true, depth + 1)) return true
                 return when (meta) {

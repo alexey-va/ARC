@@ -233,8 +233,8 @@ data class AuroraProfile(
     val skyModel: AuroraSkyModel? = null,
     val skyWeight: Int = 1,
 ) {
-    private val biomePatterns = biomes.map(::compileGlob)
-    private val worldPatterns = worlds.map(::compileGlob)
+    private val biomePatterns = AuroraNameFilter(biomes)
+    private val worldPatterns = AuroraNameFilter(worlds)
 
     /**
      * Bounds are inclusive; a time range wrapping midnight uses either side of the boundary.
@@ -253,8 +253,7 @@ data class AuroraProfile(
     ): Boolean {
         if (!y.isFinite() || y < minY || y > maxY || skyLight !in minSkyLight..maxSkyLight) return false
         if (underwater && !this.underwater) return false
-        if (biomePatterns.none { it.matches(normalizeBiomeKey(biomeKey)) } ||
-            worldPatterns.none { it.matches(worldName) }) return false
+        if (!biomePatterns.matches(normalizeBiomeKey(biomeKey)) || !worldPatterns.matches(worldName)) return false
         val dayTime = Math.floorMod(time, 24000L).toInt()
         val inTime = if (timeStart <= timeEnd) dayTime in timeStart..timeEnd
         else dayTime >= timeStart || dayTime <= timeEnd
@@ -665,7 +664,19 @@ object AuroraConfig {
 
 private fun normalizeBiomeKey(raw: String): String = if (raw == "*" || ':' in raw) raw else "minecraft:$raw"
 
-internal fun compileGlob(glob: String): Regex = Regex(glob.split('*').joinToString(".*", transform = Regex::escape))
+/** Exact names and a bare wildcard are common across dozens of profiles for the same viewer. */
+internal class AuroraNameFilter(globs: List<String>) {
+    private val all = "*" in globs
+    private val exact = globs.filterTo(hashSetOf()) { '*' !in it }
+    private val patterns = globs.filter { '*' in it && it != "*" }
+        .map { Regex(it.split('*').joinToString(".*", transform = Regex::escape)) }.toTypedArray()
+
+    fun matches(name: String): Boolean {
+        // Preserve the line terminators excluded by the original regex dot.
+        if (all && name.none { it == '\n' || it == '\r' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return true
+        return name in exact || patterns.any { it.matches(name) }
+    }
+}
 
 private fun <T> List<T>.immutable(): List<T> = Collections.unmodifiableList(toList())
 

@@ -74,7 +74,7 @@ internal object DebugSubCommand : SubCommand {
                 line(EnchantingModule.treeBreakDiagnostics())
                 line(PersonalLootModule.diagnostics())
             }
-            line(ARC.hookRegistry?.pickupListener?.diagnostics() ?: "inventoryRefresh=off")
+            line(ARC.hookRegistry?.itemPresentationListener?.diagnostics() ?: "inventoryRefresh=off")
         }
         if (section == null || section == "world") {
             line(HookRegistry.ignoreVisibility?.diagnostics() ?: "ignore=off")

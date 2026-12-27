@@ -497,11 +497,17 @@ internal class AuroraEngine(
     }
 
     private fun matching(player: Player, at: Location, candidates: List<AuroraProfile>, aboveSurface: Boolean = false): List<AuroraProfile> {
+        if (candidates.isEmpty()) return emptyList()
         val world = player.world
         val block = world.getBlockAt(at.blockX, at.blockY.coerceIn(world.minHeight, world.maxHeight - 1), at.blockZ)
         val biome = settings.canonicalBiomeKey(block.biome.key.toString())
-        val matches = candidates.filter { it.matches(biome, world.name, world.time, world.hasStorm(), world.isThundering,
-            at.y, block.lightFromSky.toInt(), !aboveSurface && block.type == Material.WATER) }
+        val name = world.name
+        val time = world.time
+        val storm = world.hasStorm()
+        val thunder = world.isThundering
+        val light = block.lightFromSky.toInt()
+        val underwater = !aboveSurface && block.type == Material.WATER
+        val matches = candidates.filter { it.matches(biome, name, time, storm, thunder, at.y, light, underwater) }
         // An eligible terrain profile still needs physical support. Its selection leaves biome ambience available.
         val priorities = matches.groupingBy { it.shape.followsTerrain }.fold(Int.MIN_VALUE) { priority, profile ->
             maxOf(priority, profile.priority)

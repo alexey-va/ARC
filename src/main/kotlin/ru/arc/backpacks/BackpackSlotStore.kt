@@ -218,7 +218,6 @@ internal class BackpackSlotStore(
         val inventory = recipient.inventory
         val slot = inventory.firstEmpty()
         if (slot !in 0..35) return false
-        items.refreshControls(stack)
         val previous = pickupStamp(owner)
         try {
             inventory.setItem(slot, stack)

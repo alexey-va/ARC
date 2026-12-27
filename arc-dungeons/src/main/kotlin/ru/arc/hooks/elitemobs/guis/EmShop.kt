@@ -6,6 +6,7 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.config.Config
 import ru.arc.dungeons.menu.DungeonsMenus
 import ru.arc.dungeons.menu.DungeonsMenuSchema
+import ru.arc.eliteloot.presentEliteItem
 import ru.arc.hooks.elitemobs.EMHook
 import ru.arc.paper.menu.PaperMenuEntry
 import ru.arc.paper.menu.PaperMenuItemRenderContext
@@ -86,8 +87,9 @@ object EmShop {
                         }),
                     )
                 else -> {
+                    val reward = presentEliteItem(item.stack.clone(), it)
                     emHook.removeBalance(it, item.price)
-                    it.inventory.addItem(item.stack.clone())
+                    it.inventory.addItem(reward)
                     open(config, it, shopHolder, isGear, emHook)
                 }
             }

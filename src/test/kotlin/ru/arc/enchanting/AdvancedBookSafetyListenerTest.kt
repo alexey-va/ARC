@@ -20,12 +20,104 @@ import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
+import org.bukkit.plugin.ServicePriority
+import ru.arc.dungeons.api.ArcDungeonsService
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.listeners.CreativeRewardItemGuard
 
 class AdvancedBookSafetyListenerTest : StringSpec({
+    "moving a book or rejecting its target never reformats its cursor or checks its odds" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            Tasks.install(TestTaskScheduler())
+            val fixture = fixture(runtime, "Movement", success = 50, destroy = 80)
+            val listener = AdvancedBookSafetyListener(mockk())
+            try {
+                mockBridge(fixture.book, fixture.player, BookApplicationChances(50, 1))
+                every { isAdvancedBookRiskSafe(fixture.book) } returns false
+                val before = fixture.player.itemOnCursor.clone()
+                listener.onBookClick(fixture.click)
+                listener.onClickFinished(fixture.click)
+                every { fixture.click.currentItem } returns null
+                listener.onBookClick(fixture.click)
+                listener.onClickFinished(fixture.click)
+                verify(exactly = 0) { presentAdvancedBook(any(), any()) }
+                verify(exactly = 0) { isAdvancedBookRiskSafe(any()) }
+                verify(exactly = 0) { fixture.click.setCursor(any()) }
+                fixture.player.itemOnCursor shouldBe before
+                fixture.player.inventory.getItem(0) shouldBe fixture.target
+            } finally {
+                listener.close()
+                unmockBridge()
+                Tasks.reset()
+            }
+        }
+    }
+
+    "a validated use of a legacy book caps risk on a temporary copy and preserves the remaining stack" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            val scheduler = TestTaskScheduler()
+            Tasks.install(scheduler)
+            val ae = runtime.createSimplePlugin("AdvancedEnchantments")
+            if (!ae.isEnabled) runtime.server.pluginManager.enablePlugin(ae)
+            val fixture = fixture(runtime, "Legacy", success = 0, destroy = 80)
+            val config = mockk<EnchantingConfig>()
+            every { config.text(any()) } returns Component.text("result")
+            val listener = AdvancedBookSafetyListener(config)
+            val safe = fixture.book.clone().apply { editMeta { it.lore(listOf(Component.text("temporary"))) } }
+            try {
+                mockBridge(fixture.book, fixture.player, BookApplicationChances(0, 0))
+                every { isAdvancedBookRiskSafe(fixture.book) } returns false
+                every { presentAdvancedBook(fixture.book, fixture.player) } returns safe
+                every { advancedBookChances(safe) } returns BookApplicationChances(0, 0)
+                val before = fixture.player.itemOnCursor.clone()
+                listener.onBookClick(fixture.click)
+                listener.onNativeApply(fixture.nativeApply)
+                scheduler.tick(1)
+                verify(exactly = 1) { advancedBookChances(safe) }
+                verify(exactly = 0) { fixture.click.setCursor(any()) }
+                fixture.player.itemOnCursor shouldBe before.apply { amount = 1 }
+                fixture.player.inventory.getItem(0) shouldBe fixture.target
+            } finally {
+                listener.close()
+                unmockBridge()
+                Tasks.reset()
+            }
+        }
+    }
+
+    "moving a high-risk book to an empty creative slot leaves it on the proposed cursor" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            Tasks.install(TestTaskScheduler())
+            val fixture = fixture(runtime, "CreativeMove", success = 50, destroy = 80)
+            fixture.player.gameMode = GameMode.CREATIVE
+            val click = mockk<InventoryCreativeEvent>(relaxed = true)
+            every { click.whoClicked } returns fixture.player
+            every { click.cursor } returns fixture.book
+            every { click.clickedInventory } returns fixture.player.inventory
+            every { click.currentItem } returns null
+            val listener = AdvancedBookSafetyListener(mockk(relaxed = true))
+            try {
+                mockBridge(fixture.book, fixture.player, BookApplicationChances(50, 1))
+                every { isAdvancedBookRiskSafe(fixture.book) } returns false
+                every { advancedBookProviderReady() } returns true
+                val contents = fixture.player.inventory.contents.toList()
+                listener.onBookClick(click)
+                listener.onClickFinished(click)
+                verify(exactly = 0) { isAdvancedBookRiskSafe(any()) }
+                verify(exactly = 0) { presentAdvancedBook(any(), any()) }
+                verify(exactly = 0) { click.isCancelled = true }
+                verify(exactly = 0) { click.setCursor(any()) }
+                fixture.player.inventory.contents.toList() shouldBe contents
+            } finally {
+                listener.close()
+                unmockBridge()
+                Tasks.reset()
+            }
+        }
+    }
+
     "missing provider bridge blocks application and preserves the proposed creative book" {
         MockBukkitTestRuntime.open().use { runtime ->
             clearAdvancedBookPresentation()
@@ -78,6 +170,7 @@ class AdvancedBookSafetyListenerTest : StringSpec({
                 Class.forName(AEAPI::class.java.name, true, AEAPI::class.java.classLoader)
                 mockkStatic(AEAPI::class)
                 listener.onBookClick(fixture.click)
+                verify(exactly = 0) { presentAdvancedBook(fixture.book, fixture.player) }
                 listener.onNativeApply(fixture.nativeApply)
                 verify { fixture.nativeApply.isCancelled = true }
                 verify { fixture.click.isCancelled = true }
@@ -117,6 +210,10 @@ class AdvancedBookSafetyListenerTest : StringSpec({
                 editMeta { it.persistentDataContainer.set(appliedKey, PersistentDataType.BYTE, 1) }
             }
             try {
+                val dungeon = mockk<ArcDungeonsService>()
+                val decorated = applied.clone().apply { editMeta { it.lore(listOf(Component.text("Чары"))) } }
+                every { dungeon.presentEliteEnchantmentResult(applied) } returns decorated
+                runtime.server.servicesManager.register(ArcDungeonsService::class.java, dungeon, aePlugin, ServicePriority.Normal)
                 mockBridge(fixture.book, fixture.player, BookApplicationChances(100, 0))
                 // Initialize the API's obfuscated constant table outside MockK's recording scope.
                 Class.forName(AEAPI::class.java.name, true, AEAPI::class.java.classLoader)
@@ -147,6 +244,8 @@ class AdvancedBookSafetyListenerTest : StringSpec({
                     appliedKey,
                     PersistentDataType.BYTE,
                 ) shouldBe 1.toByte()
+                verify(exactly = 1) { dungeon.presentEliteEnchantmentResult(applied) }
+                fixture.player.inventory.getItem(0) shouldBe decorated
                 fixture.player.itemOnCursor.amount shouldBe 1
                 fixture.player.openInventory.topInventory shouldBe fixture.topInventory
                 verify { fixture.nativeApply.isCancelled = true }
@@ -246,7 +345,6 @@ private fun fixture(
 
 private fun mockBridge(book: ItemStack, player: org.bukkit.entity.Player, chances: BookApplicationChances) {
     mockkStatic("ru.arc.enchanting.AdvancedBookPresentationKt")
-    every { normalizeAdvancedBookRisk(book, player) } returns book
     every { presentAdvancedBook(book, player) } returns book
     every { isAdvancedBookRiskSafe(book) } returns true
     every { advancedBookChances(book) } returns chances

@@ -257,6 +257,7 @@ private fun hudItem(material: Material, bookId: String? = null, claimOwner: Stri
     return mockk {
         every { type } returns material
         every { hasItemMeta() } returns true
+        every { persistentDataContainer } returns data
         every { itemMeta } returns meta
     }
 }

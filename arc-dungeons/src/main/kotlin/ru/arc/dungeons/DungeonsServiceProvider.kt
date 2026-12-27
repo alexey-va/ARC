@@ -17,6 +17,7 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.dungeons.api.ArcDungeonsService
 import ru.arc.dungeons.menu.DungeonsMenus
 import ru.arc.eliteloot.BladeStyle
+import ru.arc.eliteloot.finishEliteEquipmentLore
 import ru.arc.eliteloot.prepareTestBlades
 import ru.arc.eliteloot.EliteLootGuiFactory
 import ru.arc.eliteloot.EliteLootManager
@@ -94,6 +95,10 @@ internal class DungeonsServiceProvider(private val plugin: ArcDungeonsPlugin) : 
     override fun isEliteItem(item: ItemStack): Boolean {
         check(nativeReady()) { "ArcDungeons native integration is unavailable" }
         return EliteItemManager.isEliteMobsItem(item)
+    }
+    override fun presentEliteEnchantmentResult(item: ItemStack): ItemStack {
+        if (!nativeReady() || !EliteItemManager.isEliteMobsItem(item)) return item
+        return item.clone().also(::finishEliteEquipmentLore)
     }
     override fun isEliteMob(entity: Entity): Boolean {
         check(nativeReady()) { "ArcDungeons native integration is unavailable" }

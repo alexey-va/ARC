@@ -14,7 +14,7 @@ data class AuroraNightSkySettings(
     val rareShapes: List<AuroraShape> = emptyList(),
     val rareOneIn: Int = 96,
 ) {
-    private val worldPatterns = worlds.map(::compileGlob)
+    private val worldPatterns = AuroraNameFilter(worlds)
 
     /** The seed includes the base cell's epoch. Replanning the same cell cannot reroll its chance. */
     internal fun rareShape(seed: Long): AuroraShape? {
@@ -25,7 +25,7 @@ data class AuroraNightSkySettings(
     }
 
     fun matches(worldName: String, environment: World.Environment, time: Long): Boolean {
-        if (!enabled || environment !in environments || worldPatterns.none { it.matches(worldName) }) return false
+        if (!enabled || environment !in environments || !worldPatterns.matches(worldName)) return false
         val dayTime = Math.floorMod(time, 24000L).toInt()
         return if (timeStart <= timeEnd) dayTime in timeStart..timeEnd
             else dayTime >= timeStart || dayTime <= timeEnd

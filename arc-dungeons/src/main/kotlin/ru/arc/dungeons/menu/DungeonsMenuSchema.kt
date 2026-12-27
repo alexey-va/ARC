@@ -61,13 +61,14 @@ object DungeonsMenuSchema {
      * Config instance before validation; the on-disk file is never saved here.
      */
     fun load(legacyDataRoot: Path): PaperMenuConfiguration {
-        return bind(prepare(legacyDataRoot))
+        return bind(project(Config(legacyDataRoot, RESOURCE)))
     }
 
-    /** Worker-only YAML projection; native material checks remain in [bind]. */
-    internal fun prepare(legacyDataRoot: Path): Config {
-        val config = Config(legacyDataRoot, RESOURCE)
+    /** Worker-only. Save additions to the full shared file before filtering this private copy. */
+    internal fun prepare(legacyDataRoot: Path): Config =
+        project(Config.loadWithBundledDefaults(legacyDataRoot, RESOURCE))
 
+    private fun project(config: Config): Config {
         config.keys(LAYOUT_ROOT)
             .filterNot(layoutNames::contains)
             .forEach { config.removeKey("$LAYOUT_ROOT.$it") }

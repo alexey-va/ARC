@@ -156,23 +156,6 @@ internal class BackpackItems(
         return true
     }
 
-    fun refreshControls(stack: ItemStack): Boolean {
-        if (kind(stack) == null) return false
-        val meta = stack.itemMeta ?: return false
-        val lore = meta.lore() ?: return false
-        val updated = lore.map { line ->
-            when (line) {
-                LEGACY_OPEN_HELD, TEXT_OPEN_HELD -> OPEN_HELD
-                LEGACY_MENU_HELD, TEXT_MENU_HELD -> MENU_HELD
-                LEGACY_PLACE_HELD -> PLACE_HELD
-                else -> line
-            }
-        }
-        if (updated == lore) return false
-        meta.lore(updated)
-        return stack.setItemMeta(meta)
-    }
-
     fun contents(item: ItemStack, kind: BackpackKind): Array<ItemStack?> {
         val data = item.persistentDataContainer
         if (!data.has(CONTENTS)) return arrayOfNulls(kind.tier.size)
@@ -203,14 +186,8 @@ internal class BackpackItems(
     }
 
     companion object {
-        private val LEGACY_MENU_HELD = backpackGesture("ПКМ", "в воздухе — снаряжение")
-        private val TEXT_MENU_HELD = backpackGesture("ПКМ", "в воздухе — меню рюкзака")
-        private val LEGACY_OPEN_HELD = Component.text("Shift + ЛКМ/ПКМ в воздухе — открыть", NamedTextColor.GRAY)
-            .decoration(TextDecoration.ITALIC, false)
-        private val TEXT_OPEN_HELD = backpackGesture("Shift + ПКМ", "в воздухе — открыть")
-        private val LEGACY_PLACE_HELD = backpackGesture("Shift + ПКМ", "по верху блока — поставить")
-        private val MENU_HELD = ControlIcons.render(TEXT_MENU_HELD)
-        private val OPEN_HELD = ControlIcons.render(TEXT_OPEN_HELD)
+        private val MENU_HELD = ControlIcons.render(backpackGesture("ПКМ", "в воздухе — меню рюкзака"))
+        private val OPEN_HELD = ControlIcons.render(backpackGesture("Shift + ПКМ", "в воздухе — открыть"))
         private val PLACE_HELD = ControlIcons.render(backpackGesture("ПКМ", "по верху блока — поставить"))
         private val DESIGN = NamespacedKey("arc", "wearable_backpack_design")
         private val TIER = NamespacedKey("arc", "wearable_backpack_tier")

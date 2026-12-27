@@ -235,6 +235,27 @@ class TravelAnchorTargetingTest : FunSpec({
         travelAnchorSupportColumns(1.05, 0.5) shouldBe listOf(1 to 0, 0 to 0)
         travelAnchorSupportColumns(1.29, 1.29) shouldBe listOf(1 to 1, 0 to 0, 0 to 1, 1 to 0)
         travelAnchorSupportColumns(1.30, 0.5) shouldBe listOf(1 to 0)
+        travelAnchorSupportColumns(-0.15, -0.15) shouldBe listOf(-1 to -1, -1 to 0, 0 to -1, 0 to 0)
+    }
+
+    test("foot checks skip unregistered blocks, deduplicate a floor and keep the lower fallback") {
+        val world = mockk<org.bukkit.World>()
+        val id = UUID.randomUUID()
+        every { world.uid } returns id
+        val upper = TravelAnchorPosition(id, 1, 64, 0)
+        val lower = upper.copy(y = 63)
+        val top = mockk<org.bukkit.block.Block>()
+        val bottom = mockk<org.bukkit.block.Block>()
+        every { world.getBlockAt(1, 64, 0) } returns top
+        every { world.getBlockAt(1, 63, 0) } returns bottom
+        val feet = Location(world, 1.05, 65.0, 0.5)
+        travelAnchorBelow(feet, setOf(upper.copy(worldId = UUID.randomUUID()))) { true } shouldBe null
+        travelAnchorBelow(feet, setOf(upper, lower)) { false } shouldBe null
+        verify(exactly = 1) { world.getBlockAt(any<Int>(), any<Int>(), any<Int>()) }
+        feet.y = 64.2
+        travelAnchorBelow(feet, setOf(upper, lower)) { true } shouldBe upper
+        travelAnchorBelow(feet, setOf(upper, lower)) { it === bottom } shouldBe lower
+        verify(exactly = 1) { world.getBlockAt(1, 63, 0) }
     }
 
     test("distant and occluded anchors are flattened into camera-facing squares") {

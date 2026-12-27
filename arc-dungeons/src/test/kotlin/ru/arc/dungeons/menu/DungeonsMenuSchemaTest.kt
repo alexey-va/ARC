@@ -1,6 +1,7 @@
 package ru.arc.dungeons.menu
 
 import io.kotest.core.spec.style.FreeSpec
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.shouldBe
 import org.bukkit.Material
@@ -13,6 +14,33 @@ class DungeonsMenuSchemaTest : FreeSpec({
 
     beforeEach { paper = MockBukkitTestRuntime.open() }
     afterEach { paper.close() }
+
+    "preparation merges child defaults on disk before filtering out host menus" {
+        val root = Files.createTempDirectory("arc-dungeons-prepare")
+        val file = root.resolve(DungeonsMenuSchema.RESOURCE)
+        Files.createDirectories(file.parent)
+        Files.writeString(file, """
+            menus:
+              layouts:
+                investigation-hub: {rows: 3}
+                elite-loot:
+                  elements:
+                    previous: {slot: 46}
+        """.trimIndent())
+        val first = DungeonsMenuSchema.prepare(root)
+        first.exists("menus.layouts.investigation-hub") shouldBe false
+        val saved = Files.readString(file)
+        saved.contains("investigation-hub") shouldBe true
+        saved.contains("elite-loot-previous") shouldBe true
+        DungeonsMenuSchema.bind(first).catalog.require(DungeonsMenuSchema.ELITE_LOOT).slot("previous").index shouldBe 46
+        val second = DungeonsMenuSchema.prepare(root)
+        DungeonsMenuSchema.bind(second).catalog.require(DungeonsMenuSchema.ELITE_LOOT).slot("previous").index shouldBe 46
+        Files.readString(file) shouldBe saved
+        val damaged = "- invalid-shared-root\n"
+        Files.writeString(file, damaged)
+        shouldThrow<IllegalArgumentException> { DungeonsMenuSchema.prepare(root) }
+        Files.readString(file) shouldBe damaged
+    }
 
     "bundled child defaults match the three owned contracts and eleven templates" {
         val root = Files.createTempDirectory("arc-dungeons-bundled-menus")
