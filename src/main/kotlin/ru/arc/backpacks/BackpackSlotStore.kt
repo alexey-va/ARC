@@ -219,6 +219,9 @@ internal class BackpackSlotStore(
         val slot = inventory.firstEmpty()
         if (slot !in 0..35) return false
         val previous = pickupStamp(owner)
+        // get() detached this stack. A failed transfer keeps the mark on the authoritative ground item.
+        if (ground) BackpackPlacement.clearMark(stack)
+        items.refreshPlacementHint(stack)
         try {
             inventory.setItem(slot, stack)
             check(inventory.getItem(slot) == stack) { "Backpack inventory insert was not accepted" }
@@ -317,7 +320,7 @@ internal class BackpackSlotStore(
     private fun validateItems(slots: BackpackSlots, readContents: Boolean = false) {
         for (stack in listOfNotNull(slots.worn, slots.ground)) {
             val kind = requireNotNull(items.kind(stack)) { "Invalid item in backpack equipment" }
-            if (readContents) items.contents(stack, kind)
+            if (readContents) items.loadout(stack, kind)
         }
     }
 

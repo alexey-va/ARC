@@ -13,17 +13,21 @@ import org.joml.Vector3f
 import kotlin.math.abs
 
 class BackpackDisplaySizingTest : FunSpec({
-    test("only authored hologram controls are converted to icons") {
+    test("the hologram shows one action per line, with pickup on sneak use and no icons inside names") {
         val json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
         val name = json.serialize(BackpackDisplays.groundOwner("Shift"))
         name.contains("Shift") shouldBe true
         name.contains("arc.ui.control.") shouldBe false
         val collect = json.serialize(BackpackDisplays.PICKUP_HINT)
         collect.contains("arc.ui.control.shift") shouldBe true
-        collect.contains("arc.ui.control.lmb") shouldBe true
-        val manage = json.serialize(BackpackDisplays.GROUND_HINT)
-        manage.contains("arc.ui.control.rmb") shouldBe true
-        manage.contains("arc.ui.control.lmb") shouldBe true
+        collect.contains("arc.ui.control.rmb") shouldBe true
+        collect.contains("arc.ui.control.lmb") shouldBe false
+        val lines = json.serialize(BackpackDisplays.GROUND_HINT).split("\\n")
+        lines.size shouldBe 2
+        lines[0].contains("arc.ui.control.rmb") shouldBe true
+        lines[0].contains("открыть") shouldBe true
+        lines[1].contains("arc.ui.control.lmb") shouldBe true
+        lines[1].contains("настройки") shouldBe true
     }
 
     test("the four original packs stay close without pushing straps through the other side") {
@@ -156,7 +160,7 @@ class BackpackDisplaySizingTest : FunSpec({
         }
     }
 
-    test("all designs grow evenly in both torso positions and on the head") {
+    test("all designs grow evenly up to tier three in both torso positions and on the head") {
         val expected = mapOf(BackpackTier.ONE to 1f, BackpackTier.TWO to 1.15f, BackpackTier.THREE to 1.3f)
         for (design in BackpackDesign.entries) {
             for (position in listOf(BackpackPosition.BACK, BackpackPosition.FRONT, BackpackPosition.HEAD)) {
@@ -169,6 +173,28 @@ class BackpackDisplaySizingTest : FunSpec({
                     current.scale.z shouldBe current.scale.x
                     if (position == BackpackPosition.FRONT) (current.translation.z > 0) shouldBe true
                     if (position == BackpackPosition.BACK) (current.translation.z < 0) shouldBe true
+                }
+            }
+        }
+    }
+
+    test("extra storage tiers keep the same fit as tier three for every model and pose") {
+        for (design in BackpackDesign.entries) {
+            val base = BackpackKind(design, BackpackTier.THREE)
+            for (tier in listOf(BackpackTier.FOUR, BackpackTier.FIVE, BackpackTier.SIX)) {
+                val kind = base.copy(tier = tier)
+                tier.displayScale shouldBe base.tier.displayScale
+                kind.groundHintY shouldBe base.groundHintY
+                kind.trailPose(35f).eyelet shouldBe base.trailPose(35f).eyelet
+                for (crouch in listOf(false, true)) {
+                    val pose = WornPose(tier, 35f, -20f, if (crouch) 1.5f else 1.8f, 1f, crouch)
+                    for (position in listOf(BackpackPosition.BACK, BackpackPosition.FRONT, BackpackPosition.HEAD)) {
+                        val actual = kind.wearTransform(position, pose)
+                        val expected = base.wearTransform(position, pose.copy(tier = base.tier))
+                        actual.scale shouldBe expected.scale
+                        actual.translation shouldBe expected.translation
+                        actual.leftRotation shouldBe expected.leftRotation
+                    }
                 }
             }
         }

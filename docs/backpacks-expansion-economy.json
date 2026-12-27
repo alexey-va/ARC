@@ -1,0 +1,219 @@
+{
+  "version": 1,
+  "title": "ARC backpacks IV–VI and four craftable charms",
+  "participants": [
+    1,
+    10,
+    30
+  ],
+  "assumptions": [
+    "One adoption day per week for the same cohort, 1/2/4 active h on that day. One new bag through III before and after. After, cohorts finish IV/V/VI respectively and craft 1/3/4 charms. Events are weekly counts divided by seven. These are scenarios, not measurements. No time gate or currency charge.",
+    "The existing starter from a crate replaces the same 7 leather, 1 chest and 1 string craft in both scenarios. No crate weights or payments change. Buying materials and resale are outside the craft.",
+    "Each flow marked input consumes items. An output issues one item. A tier replaces the existing bag, never awards another. Maximum storage 27 to 108 per bag, plus three dedicated sockets. All existing upgrades and old contents are retained.",
+    "Two gold ingots and two amethyst shards plus the named central item per charm. At most three unique modifiers on a worn bag. Step height +0.45, safe fall +3 blocks, water movement efficiency +0.25, sneaking speed +0.15. No loot, work or contract multiplier.",
+    "Spawn ARC audit 168 h, since 1797798622027, limit 60. No ledger operations and one attempt returned. Insufficient coverage to infer actual earnings or concentration. Canonical SELL-off and future contracts remain distinct, no changes to either. Neither is counted as a direct payment here.",
+    "More carrying capacity and movement can reduce travel time. For a load of 108 full stacks, one worn bag alone needs four trips before and one after. Indirect market effects and changes in job throughput are unmeasured. No cash redemption, token exchange, XP, crystals or recurring payout. Repeat crafting always consumes the same ingredients.",
+    "Accept as an item sink. Verify one-time material withdrawal, no duplicate buffs, retained slots across upgrades, and pickup cleanup. Compare post-release audit with activation time and usable coverage."
+  ],
+  "currencies": {
+    "vault": {"minor_per_unit": 100, "flows": []},
+    "tokens": {"minor_per_unit": 100, "flows": []},
+    "xp": {"minor_per_unit": 1, "flows": []},
+    "elite_crystals": {"minor_per_unit": 1, "flows": []},
+    "leather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_tier_1_leather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "7", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "7", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_2_leather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "8", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "8", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_3_leather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "16", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "16", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_4_leather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "32", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_5_leather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "48", "unit": "major"}, "events_per_player_day": ["0.0", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_6_leather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "64", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.1428571429"]}
+        }
+      ]
+    },
+    "iron_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_tier_2_iron_ingot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "4", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "4", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_3_iron_ingot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "8", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "8", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_4_iron_ingot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "16", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_5_iron_ingot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "24", "unit": "major"}, "events_per_player_day": ["0.0", "0.1428571429", "0.1428571429"]}
+        },
+        {
+          "id": "input_tier_6_iron_ingot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "32", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.1428571429"]}
+        }
+      ]
+    },
+    "chest": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_chest", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "string": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_string", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "backpack": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_backpack", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "gold_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_charms_gold_ingot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "2", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.4285714286", "0.5714285714"]}
+        }
+      ]
+    },
+    "amethyst_shard": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_charms_amethyst_shard", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "2", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.4285714286", "0.5714285714"]}
+        }
+      ]
+    },
+    "rabbit_foot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_charm_rabbit_foot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "charm_rabbit_foot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_charm_rabbit_foot", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.1428571429", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "feather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_charm_feather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.0", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "charm_feather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_charm_feather", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.0", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "nautilus_shell": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_charm_nautilus_shell", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.0", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "charm_nautilus_shell": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_charm_nautilus_shell", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.0", "0.1428571429", "0.1428571429"]}
+        }
+      ]
+    },
+    "rabbit_hide": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "input_charm_rabbit_hide", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.1428571429"]}
+        }
+      ]
+    },
+    "charm_rabbit_hide": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_charm_rabbit_hide", "kind": "item", "source": "ARC BackpackTier / BackpackCharm", "basis": "per craft or upgrade",
+          "before": {"enabled": false, "amount_per_event": {"value": "0", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.0"]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": ["0.0", "0.0", "0.1428571429"]}
+        }
+      ]
+    }
+  }
+}

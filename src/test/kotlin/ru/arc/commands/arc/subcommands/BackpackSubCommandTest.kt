@@ -69,10 +69,10 @@ class BackpackSubCommandTest {
                     Tasks.withScheduler(TestTaskScheduler()) {
                         BackpackStorage(plugin).use { storage ->
                             storage.open(
-                                player, items.name(kind), kind.tier.size, items.contents(bag, kind),
+                                player, items.name(kind), items.loadout(bag, kind),
                                 { inventory.itemInMainHand == bag }, items::canDeposit, heldSlot = 1,
                             ) { error("Opening an empty backpack must not change its contents") } shouldBe true
-                            player.openInventory.topInventory.size shouldBe 9
+                            player.openInventory.topInventory.size shouldBe 18
                             player.closeInventory()
                         }
                     }

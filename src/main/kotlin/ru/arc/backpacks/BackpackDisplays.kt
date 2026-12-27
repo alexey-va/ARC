@@ -414,8 +414,8 @@ internal class BackpackDisplays(
         private const val BASE_HITBOX = 0.96f
         internal fun groundOwner(name: String) = Component.text("Рюкзак · ", NamedTextColor.WHITE)
             .append(Component.text(name, TextColor.color(0xf4bd6a)))
-        internal val PICKUP_HINT = ControlIcons.render(Component.text("Shift + ЛКМ — забрать", NamedTextColor.WHITE))
-        internal val GROUND_HINT = ControlIcons.render(Component.text("ПКМ — открыть   ЛКМ — настройки", NamedTextColor.WHITE))
+        internal val PICKUP_HINT = ControlIcons.render(Component.text("Shift + ПКМ — забрать", NamedTextColor.WHITE))
+        internal val GROUND_HINT = ControlIcons.render(Component.text("ПКМ — открыть\nЛКМ — настройки", NamedTextColor.WHITE))
 
         fun groundSurface(support: Block, kind: BackpackKind): Location? {
             if (!support.getRelative(BlockFace.UP).isEmpty) return null
@@ -541,11 +541,16 @@ internal fun trailingPoint(feet: Location, previous: Location?, scale: Float): L
 
 private fun radians(degrees: Float): Float = Math.toRadians(degrees.toDouble()).toFloat()
 
-internal val BackpackTier.displayScale: Float get() = when (this) {
-    BackpackTier.ONE -> 1f
-    BackpackTier.TWO -> 1.15f
-    BackpackTier.THREE -> 1.30f
+// Storage keeps growing after tier III, but the models have three measured fits.
+private enum class BackpackSize(val scale: Float) { SMALL(1f), MEDIUM(1.15f), LARGE(1.30f) }
+
+private val BackpackTier.displaySize: BackpackSize get() = when (this) {
+    BackpackTier.ONE -> BackpackSize.SMALL
+    BackpackTier.TWO -> BackpackSize.MEDIUM
+    BackpackTier.THREE, BackpackTier.FOUR, BackpackTier.FIVE, BackpackTier.SIX -> BackpackSize.LARGE
 }
+
+internal val BackpackTier.displayScale: Float get() = displaySize.scale
 
 internal data class WornPose(val tier: BackpackTier, val yaw: Float, val pitch: Float, val height: Float, val scale: Float, val sneaking: Boolean)
 // The client moves the passenger origin along with the scaled player. Shrink both the
@@ -672,8 +677,8 @@ private val GOTHIC_FIT = BackpackFit(
 )
 
 // Keep the strap against the torso and the top at shoulder level.
-private fun travelMounts(tier: BackpackTier, top: Float, strapDepth: Float = 4.25f): Mounts {
-    val size = TRAVEL_SCALE * tier.displayScale / 16f
+private fun travelMounts(displaySize: BackpackSize, top: Float, strapDepth: Float = 4.25f): Mounts {
+    val size = TRAVEL_SCALE * displaySize.scale / 16f
     val y = STANDING_SHOULDER - top * size
     val z = TORSO_DEPTH + strapDepth * size
     val back = Mount(y, -z)
@@ -689,19 +694,19 @@ private fun TrailMount.scaled(factor: Float) =
 private val LEATHER_FIT = BackpackFit(
     TRAVEL_SCALE, 0f, .40625 * TRAVEL_SCALE, .381855 * TRAVEL_SCALE, .8125 * TRAVEL_SCALE,
     TrailMount(.328125, .40625, .46484375, .109375f, .390625f).scaled(TRAVEL_SCALE), .64f,
-    *BackpackTier.entries.map { travelMounts(it, 6.5f) }.toTypedArray(),
+    *BackpackSize.entries.map { travelMounts(it, 6.5f) }.toTypedArray(),
 )
 private val HIKER_FIT = BackpackFit(
     TRAVEL_SCALE, 0f, .4375 * TRAVEL_SCALE, .435263 * TRAVEL_SCALE, .87890625 * TRAVEL_SCALE,
     TrailMount(.40625, .44140625, .4375, .15625f, .40625f).scaled(TRAVEL_SCALE), .60f,
-    *BackpackTier.entries.map { travelMounts(it, 7.0625f) }.toTypedArray(),
+    *BackpackSize.entries.map { travelMounts(it, 7.0625f) }.toTypedArray(),
 )
 
 // Both insulated boxes share the same shell and carry handle.
 private val COURIER_FIT = BackpackFit(
     TRAVEL_SCALE, 0f, .40625 * TRAVEL_SCALE, .488141 * TRAVEL_SCALE, .8125 * TRAVEL_SCALE,
     TrailMount(.40234375, .40625, .625, .3125f, .390625f).scaled(TRAVEL_SCALE), .56f,
-    *BackpackTier.entries.map { travelMounts(it, 6.5f, strapDepth = 6.25f) }.toTypedArray(),
+    *BackpackSize.entries.map { travelMounts(it, 6.5f, strapDepth = 6.25f) }.toTypedArray(),
 )
 
 // Atlas profiles are measured in 1/16 block units. Height and radius cover both jaw positions.
@@ -715,9 +720,9 @@ private fun collectionFit(
         TRAVEL_SCALE, 0f, (8 - bottom) * unit, radius * unit, (top - bottom) * unit,
         TrailMount(halfX * unit, halfZ * unit, height * unit, (tieY * unit).toFloat(), (tieZ * unit).toFloat()),
         crownScale,
-        *BackpackTier.entries.map { tier ->
-            val mounts = travelMounts(tier, (top - 8).toFloat(), strapDepth = 5.235f)
-            if (tier != BackpackTier.THREE) return@map mounts
+        *BackpackSize.entries.map { size ->
+            val mounts = travelMounts(size, (top - 8).toFloat(), strapDepth = 5.235f)
+            if (size != BackpackSize.LARGE) return@map mounts
             // Clear the floor in a crouch while keeping the top buckle below the chin.
             val front = mounts.frontCrouched
             mounts.copy(frontCrouched = Mount(front.y + .185f, front.z + .008f, tilt = .05f))
@@ -841,7 +846,7 @@ internal fun BackpackKind.wearTransform(position: BackpackPosition, pose: WornPo
         local = Vector3f(0f, CROWN, 0f)
             .rotateX(tilt).add(0f, headPivot, 0f)
     } else {
-        val mounts = fit.mounts[tier.ordinal]
+        val mounts = fit.mounts[tier.displaySize.ordinal]
         val mount = when {
             !pose.sneaking -> mounts.standing
             front -> mounts.frontCrouched

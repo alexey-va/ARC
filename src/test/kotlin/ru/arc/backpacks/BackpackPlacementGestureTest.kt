@@ -41,7 +41,7 @@ class BackpackPlacementGestureTest : FunSpec({
         }
     }
 
-    test("sneaking empty-hand placement honors the block result and uses only the main-hand top-face click") {
+    test("both held and worn placement require a sneaking main-hand click on an allowed top face") {
         MockBukkitTestRuntime.open().use { paper ->
             val player = paper.addPlayer("Backpacker")
             val block = player.world.getBlockAt(0, 64, 0).apply { type = Material.STONE }
@@ -64,17 +64,45 @@ class BackpackPlacementGestureTest : FunSpec({
             held.setUseItemInHand(Event.Result.DENY)
             held.acceptsBackpackPlacement(fromWorn = false) shouldBe false
 
-            interact(hand = EquipmentSlot.OFF_HAND).acceptsBackpackPlacement(fromWorn = true) shouldBe false
-            interact(face = BlockFace.NORTH).acceptsBackpackPlacement(fromWorn = true) shouldBe false
-            player.isSneaking = false
             for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
                 player.gameMode = mode
-                interact().acceptsBackpackPlacement(fromWorn = true) shouldBe false
-                interact(ItemStack(Material.PAPER)).acceptsBackpackPlacement(fromWorn = false) shouldBe true
-                interact(ItemStack(Material.PAPER), face = BlockFace.NORTH).acceptsBackpackPlacement(false) shouldBe false
-                interact(ItemStack(Material.PAPER)).apply { setUseInteractedBlock(Event.Result.DENY) }
-                    .acceptsBackpackPlacement(false) shouldBe false
+                for (fromWorn in listOf(true, false)) {
+                    val item = if (fromWorn) null else ItemStack(Material.PAPER)
+                    player.isSneaking = true
+                    interact(item).acceptsBackpackPlacement(fromWorn) shouldBe true
+                    interact(item, hand = EquipmentSlot.OFF_HAND).acceptsBackpackPlacement(fromWorn) shouldBe false
+                    interact(item, face = BlockFace.NORTH).acceptsBackpackPlacement(fromWorn) shouldBe false
+                    interact(item).apply { setUseInteractedBlock(Event.Result.DENY) }
+                        .acceptsBackpackPlacement(fromWorn) shouldBe false
+                    player.isSneaking = false
+                    interact(item).acceptsBackpackPlacement(fromWorn) shouldBe false
+                }
             }
+        }
+    }
+
+    test("only sneak use picks up a placed pack and staff cannot open or configure another player's pack") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val owner = paper.addPlayer("Owner")
+            val guest = paper.addPlayer("Guest")
+            val id = owner.uniqueId
+            owner.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.OPEN
+            owner.placedBackpackAction(id, rightClick = false) shouldBe PlacedBackpackAction.SETTINGS
+            owner.isSneaking = true
+            owner.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.PICK_UP
+            owner.placedBackpackAction(id, rightClick = false) shouldBe PlacedBackpackAction.SETTINGS
+
+            guest.isSneaking = true
+            guest.placedBackpackAction(id, rightClick = true) shouldBe null
+            guest.addAttachment(paper.createSimplePlugin("BackpackGestureTest"), "arc.admin", true)
+            guest.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.ADMIN_PICK_UP
+            guest.placedBackpackAction(id, rightClick = false) shouldBe null
+            guest.isSneaking = false
+            guest.placedBackpackAction(id, rightClick = true) shouldBe null
+            guest.placedBackpackAction(id, rightClick = false) shouldBe null
+            guest.gameMode = GameMode.SPECTATOR
+            guest.isSneaking = true
+            guest.placedBackpackAction(id, rightClick = true) shouldBe null
         }
     }
 })

@@ -87,7 +87,7 @@ class BackpackScreensTest {
             body() shouldContain "На спине"
             body() shouldContain "Shift + ПКМ по верху блока"
             screens.open(player, occupied)
-            body() shouldContain "Shift + ЛКМ по рюкзаку"
+            body() shouldContain "Shift + ПКМ по рюкзаку"
             body() shouldContain "Котёнок"
             body() shouldContain "9 ячеек"
             body() shouldContain "до 18 ячеек"
@@ -118,6 +118,11 @@ class BackpackScreensTest {
             placed = true
             screens.open(player, occupied)
             body() shouldContain "27 ячеек"
+            body() shouldContain "до 54 ячеек"
+            ids().contains("upgrade") shouldBe true
+            worn = BackpackKind(BackpackDesign.GOTHIC, BackpackTier.SIX)
+            screens.open(player, occupied)
+            body() shouldContain "108 ячеек"
             body() shouldContain "Рюкзак стоит на земле."
             ids().contains("upgrade") shouldBe false
             ids().contains("recover") shouldBe false
@@ -407,14 +412,16 @@ class BackpackScreensTest {
                 click("controls")
                 screen.id shouldBe "backpacks.controls"
                 for (line in listOf("Рюкзак в руке", "ПКМ в воздухе —  меню рюкзака", "Shift + ПКМ в воздухе",
-                    "ПКМ по верху блока —  поставить на землю", "Рюкзак на земле", "ПКМ по рюкзаку —  открыть содержимое",
-                    "ЛКМ по рюкзаку —  настройки", "Shift + ЛКМ по рюкзаку —  забрать в инвентарь",
-                    "Рюкзак за спиной", "пустая рука", "Shift + ЛКМ в воздухе")) {
+                    "Shift + ПКМ по верху блока —  поставить на землю", "Рюкзак на земле", "ПКМ по рюкзаку —  открыть содержимое",
+                    "ЛКМ по рюкзаку —  настройки", "Shift + ПКМ по рюкзаку —  забрать в инвентарь",
+                    "Надетый рюкзак", "пустая рука", "Shift + ЛКМ в воздухе")) {
                     body() shouldContain line
                 }
                 body().contains("снаряжение") shouldBe false
                 body().contains("в присяде") shouldBe false
-                body().substringBefore("Рюкзак на земле").contains("Shift + ПКМ по верху блока") shouldBe false
+                body().substringBefore("Рюкзак на земле") shouldContain "Shift + ПКМ по верху блока"
+                body().substringAfter("Надетый рюкзак") shouldContain "Shift + ПКМ по верху блока"
+                body().contains("Shift + ЛКМ по рюкзаку") shouldBe false
                 click("hotkey")
                 leaveEditor()
                 screen.id shouldBe "backpacks.controls"
@@ -434,7 +441,7 @@ class BackpackScreensTest {
         val decorated = ControlIcons.body(panel.text)
         val icons = decorated.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>()
         icons.map { it.key().substringAfterLast('.') } shouldBe listOf(
-            "rmb", "shift", "rmb", "rmb", "rmb", "lmb", "shift", "lmb",
+            "rmb", "shift", "rmb", "shift", "rmb", "rmb", "lmb", "shift", "rmb",
             "shift", "lmb", "shift", "rmb", "shift",
         )
         PlainTextComponentSerializer.plainText().serialize(decorated) shouldContain " + 4"
@@ -460,7 +467,7 @@ class BackpackScreensTest {
                 body() shouldContain "Shift + 4"
                 click("settings")
                 body() shouldContain "Shift + 4"
-                body() shouldContain "Shift + ЛКМ по рюкзаку"
+                body() shouldContain "Shift + ПКМ по рюкзаку"
                 data[MenuShortcutGesture.JUMP_SWAP.metaKey] = "backpack"
                 click("controls")
                 body() shouldContain "Прыжок + F"

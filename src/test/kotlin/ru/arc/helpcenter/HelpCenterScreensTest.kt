@@ -2160,7 +2160,7 @@ class HelpCenterScreensTest {
         controller.close()
         controller = newController(paper.createSimplePlugin("BackpackGuideSearch"), ai = false)
         every { gateway.features() } returns setOf(HelpCenterFeature.BACKPACKS)
-        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак")) {
+        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак", "чармы")) {
             controller.search(player, query)
             paper.performTicks(2)
             assertEquals("help.search", screen.id)
@@ -2168,8 +2168,8 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "ПКМ по верху блока — поставить рюкзак", "Shift + ЛКМ — забрать в инвентарь", "ЛКМ — настройки", "За спиной · пустая рука",
-                "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "18 или 27", "/arc backpack").forEach {
+            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "Shift + ПКМ по верху блока — поставить рюкзак", "Shift + ПКМ по рюкзаку — забрать в инвентарь", "ЛКМ — настройки", "Мир и координаты",
+                "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "108 ячеек", "четыре страницы", "три ячейки для разных чармов", "/arc backpack").forEach {
                 assertTrue(body().contains(it), it)
             }
             assertTrue(body().contains("Shift + ЛКМ в воздухе — открыть вещи"))

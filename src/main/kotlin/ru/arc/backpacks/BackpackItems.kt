@@ -62,10 +62,29 @@ internal enum class BackpackTier(val label: String, val size: Int, val leather: 
     ONE("I", 9, 0, 0),
     TWO("II", 18, 8, 4),
     THREE("III", 27, 16, 8),
+    FOUR("IV", 54, 32, 16),
+    FIVE("V", 81, 48, 24),
+    SIX("VI", 108, 64, 32),
     ;
 
     fun next() = entries.getOrNull(ordinal + 1)
+    val capacity: String get() = backpackCapacity(size)
+    val upgradeTarget: String get() = if (size % 10 == 1 && size % 100 != 11) "до $size ячейки" else "до $size ячеек"
 }
+
+internal fun backpackCapacity(size: Int) = when (size % 100) {
+    in 11..14 -> "$size ячеек"
+    else -> when (size % 10) {
+        1 -> "$size ячейка"
+        2, 3, 4 -> "$size ячейки"
+        else -> "$size ячеек"
+    }
+}
+
+internal class BackpackLoadout(
+    val cargo: Array<ItemStack?>,
+    val charms: Array<ItemStack?> = arrayOfNulls(BackpackCharm.SLOTS),
+)
 
 internal data class BackpackKind(val design: BackpackDesign, val tier: BackpackTier)
 
@@ -127,7 +146,7 @@ internal class BackpackItems(
             meta.lore(listOf(
                 Component.empty().decoration(TextDecoration.ITALIC, false),
                 Component.text("Вместимость ", NamedTextColor.GRAY)
-                    .append(Component.text("${kind.tier.size} ячеек", NamedTextColor.AQUA))
+                    .append(Component.text(kind.tier.capacity, NamedTextColor.AQUA))
                     .decoration(TextDecoration.ITALIC, false),
                 Component.empty().decoration(TextDecoration.ITALIC, false),
                 MENU_HELD,
@@ -146,24 +165,63 @@ internal class BackpackItems(
         Component.text("Рюкзак ${kind.tier.label} · ${kind.design.label}", NamedTextColor.WHITE)
             .decoration(TextDecoration.ITALIC, false)
 
+    /** Replace only the old stock placement line, keeping custom lore and the original item. */
+    fun refreshPlacementHint(item: ItemStack) {
+        val lore = item.itemMeta.lore()?.toMutableList() ?: return
+        val index = lore.indexOf(LEGACY_PLACE_HELD)
+        if (index < 0) return
+        lore[index] = PLACE_HELD
+        check(item.editMeta { it.lore(lore) })
+    }
+
+    fun inventoryTitle(kind: BackpackKind): Component =
+        Component.text("Рюкзак ${kind.tier.label} · ${kind.tier.capacity}", TextColor.color(0x20252b))
+
     /** Recheck the exact copy after the modal choice. A changed hotbar or payload invalidates the action. */
     fun redesignHeld(inventory: PlayerInventory, slot: Int, expected: ItemStack, design: BackpackDesign): Boolean {
         if (inventory.heldItemSlot != slot) return false
         val stack = inventory.getItem(slot)?.takeIf { it == expected } ?: return false
         val kind = kind(stack) ?: return false
-        val updated = create(kind.copy(design = design), contents(stack, kind)) ?: return false
+        val updated = remodel(stack, kind.copy(design = design)) ?: return false
         inventory.setItem(slot, updated)
         return true
     }
 
-    fun contents(item: ItemStack, kind: BackpackKind): Array<ItemStack?> {
+    /** Rebuild the model without dropping sockets or the checked-out ground position. */
+    fun remodel(item: ItemStack, target: BackpackKind): ItemStack? {
+        val source = requireNotNull(kind(item))
+        require(target.tier.size >= source.tier.size)
+        val cargo = contents(item, source).copyOf(target.tier.size)
+        val updated = create(target, cargo) ?: return null
+        saveCharms(updated, charms(item))
+        BackpackPlacement.copyMark(item, updated)
+        return updated
+    }
+
+    fun loadout(item: ItemStack, kind: BackpackKind) = BackpackLoadout(contents(item, kind), charms(item))
+
+    fun contents(item: ItemStack, kind: BackpackKind): Array<ItemStack?> =
+        readSlots(item, CONTENTS, kind.tier.size, MAX_CONTENT_BYTES)
+
+    fun charms(item: ItemStack): Array<ItemStack?> =
+        readSlots(item, CHARMS, BackpackCharm.SLOTS, MAX_CHARM_BYTES).also(::validateCharms)
+
+    private fun readSlots(item: ItemStack, key: NamespacedKey, size: Int, limit: Int): Array<ItemStack?> {
         val data = item.persistentDataContainer
-        if (!data.has(CONTENTS)) return arrayOfNulls(kind.tier.size)
-        val serialized = checkNotNull(data.get(CONTENTS, PersistentDataType.BYTE_ARRAY)) { "Invalid backpack data tag" }
-        validateBackpackItemFrame(serialized, kind.tier.size, MAX_CONTENT_BYTES)
+        if (!data.has(key)) return arrayOfNulls(size)
+        val serialized = checkNotNull(data.get(key, PersistentDataType.BYTE_ARRAY)) { "Invalid backpack data tag" }
+        validateBackpackItemFrame(serialized, size, limit)
         val items = ItemStack.deserializeItemsFromBytes(serialized)
-        require(items.size == kind.tier.size) { "Backpack capacity mismatch" }
-        return Array(items.size) { slot -> items[slot].takeUnless(ItemStack::isEmpty) }
+        require(items.size == size) { "Backpack capacity mismatch" }
+        return Array(size) { slot -> items[slot].takeUnless(ItemStack::isEmpty) }
+    }
+
+    private fun validateCharms(charms: Array<ItemStack?>) {
+        require(charms.size == BackpackCharm.SLOTS)
+        val seen = mutableSetOf<BackpackCharm>()
+        for (stack in charms) if (stack != null && !stack.isEmpty) {
+            require(seen.add(requireNotNull(BackpackCharm.of(stack)) { "Invalid backpack charm" })) { "Duplicate backpack charm" }
+        }
     }
 
     fun withContents(item: ItemStack, contents: Array<ItemStack?>): ItemStack =
@@ -171,12 +229,21 @@ internal class BackpackItems(
 
     fun saveContents(item: ItemStack, contents: Array<ItemStack?>) {
         require(contents.size == kind(item)?.tier?.size) { "Backpack capacity mismatch" }
-        val serialized = if (contents.any { it != null && !it.isEmpty }) {
-            ItemStack.serializeItemsAsBytes(contents).also { require(it.size <= MAX_CONTENT_BYTES) }
+        saveSlots(item, CONTENTS, contents, MAX_CONTENT_BYTES)
+    }
+
+    fun saveCharms(item: ItemStack, charms: Array<ItemStack?>) {
+        validateCharms(charms)
+        saveSlots(item, CHARMS, charms, MAX_CHARM_BYTES)
+    }
+
+    private fun saveSlots(item: ItemStack, key: NamespacedKey, slots: Array<ItemStack?>, limit: Int) {
+        val serialized = if (slots.any { it != null && !it.isEmpty }) {
+            ItemStack.serializeItemsAsBytes(slots).also { require(it.size <= limit) }
         } else null
         check(item.editPersistentDataContainer { data ->
-            if (serialized == null) data.remove(CONTENTS)
-            else data.set(CONTENTS, PersistentDataType.BYTE_ARRAY, serialized)
+            if (serialized == null) data.remove(key)
+            else data.set(key, PersistentDataType.BYTE_ARRAY, serialized)
         })
     }
 
@@ -188,11 +255,14 @@ internal class BackpackItems(
     companion object {
         private val MENU_HELD = ControlIcons.render(backpackGesture("ПКМ", "в воздухе — меню рюкзака"))
         private val OPEN_HELD = ControlIcons.render(backpackGesture("Shift + ПКМ", "в воздухе — открыть"))
-        private val PLACE_HELD = ControlIcons.render(backpackGesture("ПКМ", "по верху блока — поставить"))
+        private val LEGACY_PLACE_HELD = ControlIcons.render(backpackGesture("ПКМ", "по верху блока — поставить"))
+        private val PLACE_HELD = ControlIcons.render(backpackGesture("Shift + ПКМ", "по верху блока — поставить"))
         private val DESIGN = NamespacedKey("arc", "wearable_backpack_design")
         private val TIER = NamespacedKey("arc", "wearable_backpack_tier")
         private val CONTENTS = NamespacedKey("arc", "wearable_backpack_contents_v1")
-        private const val MAX_ITEM_BYTES = 12 * 1024
+        private val CHARMS = NamespacedKey("arc", "wearable_backpack_charms_v1")
+        const val MAX_ITEM_BYTES = 12 * 1024
+        private const val MAX_CHARM_BYTES = 5 + BackpackCharm.SLOTS * (4 + MAX_ITEM_BYTES)
         const val MAX_CONTENT_BYTES = 512 * 1024
     }
 }

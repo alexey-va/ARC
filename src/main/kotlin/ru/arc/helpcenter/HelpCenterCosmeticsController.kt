@@ -9,6 +9,7 @@ import org.bukkit.entity.Player
 import ru.arc.backpacks.BackpackDesign
 import ru.arc.backpacks.BackpackPosition
 import ru.arc.backpacks.BackpackWardrobe
+import ru.arc.backpacks.backpackCapacity
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.cosmetics.CosmeticCategory
@@ -441,7 +442,7 @@ internal class HelpCenterCosmeticsController(
                     !pack.available -> add(view.prose("Рюкзак загружается. Повторите через несколько секунд."))
                     pack.design == null -> add(view.prose("Можно посмотреть все модели. Чтобы сменить вид, наденьте рюкзак в разделе «Мой рюкзак»."))
                     else -> add(view.facts("Модель" to pack.design.label, "Положение" to pack.position.label,
-                        "Вместимость" to "${pack.size} ячеек", "Свой рюкзак" to when {
+                        "Вместимость" to backpackCapacity(pack.size), "Свой рюкзак" to when {
                             !current.storageReady -> "Настройки загружаются"
                             current.preferences.hideOwnBackpack -> "Скрыт"
                             current.backpackObscured -> "Скрыт украшением"

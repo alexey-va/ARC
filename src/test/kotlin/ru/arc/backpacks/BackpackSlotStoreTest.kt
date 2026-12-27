@@ -115,6 +115,44 @@ class BackpackSlotStoreTest : FunSpec({
         }
     }
 
+    test("the fourth page, sockets and a second placed bag arrive in the same handoff") {
+        withSlots { paper, plugin, clock ->
+            val redis = SlotRedis()
+            val spawn = store(plugin, redis, "spawn")
+            val survival = store(plugin, redis, "survival")
+            val source = paper.addPlayer("PackTransfer")
+            val target = PlayerMock(paper.server, source.name, source.uniqueId)
+            val items = BackpackItems { ItemStack(Material.PAPER) }
+            val kind = BackpackKind(BackpackDesign.CAT, BackpackTier.SIX)
+            val cargo = arrayOfNulls<ItemStack>(108).apply {
+                this[0] = ItemStack(Material.DIAMOND, 3)
+                this[107] = ItemStack(Material.EMERALD, 5)
+            }
+            val worn = checkNotNull(items.create(kind, cargo))
+            val charms = arrayOf(BackpackCharm.STEP.item(), null, BackpackCharm.WATER.item())
+            items.saveCharms(worn, charms)
+            val ground = backpack("bear")
+            val point = BackpackPlacement("spawn", source.world.uid, source.world.name, -9, 63, 23, 64, 51f)
+            point.mark(ground)
+            spawn.track(source)
+            clock.tick()
+            spawn.replace(source, BackpackSlots(worn, ground))
+            spawn.quit(source)
+            clock.tick()
+            survival.track(target)
+            clock.tick()
+            val received = checkNotNull(survival.get(target))
+            val arrived = checkNotNull(received.worn)
+            items.kind(arrived) shouldBe kind
+            items.contents(arrived, kind).toList() shouldBe cargo.toList()
+            items.charms(arrived).map(BackpackCharm::of) shouldBe listOf(BackpackCharm.STEP, null, BackpackCharm.WATER)
+            BackpackPlacement.read(received.ground) shouldBe point
+            spawn.get(source) shouldBe null
+            survival.close().join()
+            spawn.close().join()
+        }
+    }
+
     test("foreign backend waits for the quit save and receives the latest two slots exactly once") {
         withSlots { paper, plugin, clock ->
             val redis = SlotRedis()

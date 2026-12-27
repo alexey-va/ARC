@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import ru.arc.ARC
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.hasSubcommandAccess
@@ -53,8 +54,10 @@ internal object AdminSubCommand : SubCommand {
             if (sender is Player && sender.hasPermission(SNAPSHOT_VIEW_PERMISSION)) {
                 hint(InvlistSubCommand, "история инвентаря", " <игрок>")
             }
-            if (sender is Player) hint(SchedulesSubCommand, "расписание команд")
-            else hint(AuditSubCommand, "история операций", " <игрок>")
+            if (sender is Player) {
+                hint(SchedulesSubCommand, "расписание команд")
+                if (BackpacksModule.isAvailable()) hint(BackpackSubCommand, "рюкзак и чармы")
+            } else hint(AuditSubCommand, "история операций", " <игрок>")
         }
         hint(ReloadSubCommand, "перечитать настройки ARC")
         return true

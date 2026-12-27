@@ -11,8 +11,25 @@ import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Test
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.ui.ControlIcons
 
 class BackpackItemsTest {
+    @Test
+    fun `existing packs keep their custom lore and cargo when the old placement hint is updated`() {
+        MockBukkitTestRuntime.open().use {
+            val items = BackpackItems { ItemStack(Material.PAPER) }
+            val pack = checkNotNull(items.starter(listOf(ItemStack(Material.APPLE))))
+            val kind = checkNotNull(items.kind(pack))
+            val current = checkNotNull(pack.itemMeta.lore()).last()
+            val old = ControlIcons.render(backpackGesture("ПКМ", "по верху блока — поставить"))
+            val added = Component.text("Мой рюкзак")
+            pack.editMeta { it.lore(listOf(added, old, added)) }
+            repeat(2) { items.refreshPlacementHint(pack) }
+            pack.itemMeta.lore() shouldBe listOf(added, current, added)
+            items.contents(pack, kind).first()?.type shouldBe Material.APPLE
+        }
+    }
+
     @Test
     fun `opening a mimic only swaps its display copy`() {
         MockBukkitTestRuntime.open().use {
@@ -161,7 +178,7 @@ class BackpackItemsTest {
                 .filterIsInstance<TranslatableComponent>().map { it.fallback() }
             keys(menu) shouldBe listOf("ПКМ")
             keys(controls) shouldBe listOf("Shift", "ПКМ")
-            keys(place) shouldBe listOf("ПКМ")
+            keys(place) shouldBe listOf("Shift", "ПКМ")
             controls.color()?.value() shouldBe 0x85dfc4
             controls.decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
             items.kind(stack) shouldBe kind

@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.cosmetics.WardrobePreferences
 import ru.arc.cosmetics.WardrobeVisibility
@@ -15,11 +16,14 @@ import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.util.WorldNames
 import java.util.UUID
 
 internal class BackpackScreens(
     private val runtime: BackpacksRuntime,
     private val openHotkeys: (Player, () -> Unit) -> Boolean = HelpCenterModule::openBackpackHotkeys,
+    private val serverName: String? = null,
+    private val worldNames: Map<String, String> = emptyMap(),
     private val show: (Player, PaperDialogScreen, () -> Unit, () -> Unit) -> Unit = { player, screen, reopen, dismiss ->
         ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss)
     },
@@ -48,21 +52,22 @@ internal class BackpackScreens(
         val held = runtime.heldKind(player)
         val next = worn?.tier?.next()
         val placed = state.ground != null && runtime.groundPlaced(player)
+        val placement = BackpackPlacement.read(state.ground)
         val body = buildList {
             when {
                 worn != null -> {
                     add(card(worn.design.label, buildList {
                         add(fact("Положение", BackpackPosition.forPlayer(player).label, DialogDecoration.FieldIcon.PLAYER))
-                        add(fact("Уровень ${worn.tier.label}", "${worn.tier.size} ячеек", DialogDecoration.FieldIcon.RANK))
+                        add(fact("Уровень ${worn.tier.label}", worn.tier.capacity, DialogDecoration.FieldIcon.RANK))
                         if (next != null) add(fact(
-                            "Улучшение до ${next.size} ячеек", "Кожа ×${next.leather}  ·  Железные слитки ×${next.iron}",
+                            "Улучшение ${next.upgradeTarget}", "Кожа ×${next.leather}  ·  Железные слитки ×${next.iron}",
                         ))
                     }))
                 }
                 state.worn != null -> add(prose("Слот рюкзака занят. Снимите предмет, чтобы проверить его."))
                 held != null -> {
                     add(card(held.design.label, listOf(
-                        fact("В руке", "Уровень ${held.tier.label}  ·  ${held.tier.size} ячеек", DialogDecoration.FieldIcon.PLAYER),
+                        fact("В руке", "Уровень ${held.tier.label}  ·  ${held.tier.capacity}", DialogDecoration.FieldIcon.PLAYER),
                     )))
                 }
                 state.ground == null -> {
@@ -72,7 +77,8 @@ internal class BackpackScreens(
                     add(prose("Слот рюкзака свободен. Возьмите готовый рюкзак в руку, чтобы надеть."))
                 }
             }
-            if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле."
+            if (placement != null) add(card(if (placed) "Рюкзак на земле" else "Место рюкзака", locationFacts(player, placement)))
+            else if (state.ground != null) add(prose(if (placed) "Рюкзак стоит на земле."
                 else "Поставленный ранее рюкзак сохранён. Его можно вернуть в инвентарь."))
             add(BackpackControls.body(player))
         }
@@ -83,13 +89,15 @@ internal class BackpackScreens(
                 runtime.openManagement(player)
             })
             if (state.worn == null && held != null) add(button("equip", "Надеть", color = GREEN) { runtime.equip(player) })
-            if (worn != null && next != null) add(button("upgrade", "Улучшить до ${next.size} ячеек",
+            if (worn != null && next != null) add(button("upgrade", "Улучшить ${next.upgradeTarget}",
                 "Будут израсходованы кожа ×${next.leather} и железные слитки ×${next.iron}.", color = VIOLET) {
                 runtime.upgrade(player, worn.tier)
             })
-            if (placed) add(button("placed_settings", "Настройки рюкзака на земле ›") {
-                if (!runtime.openCurrentPlacedSettings(player)) reopenEquipment(player)
-            }) else if (state.ground != null) add(button("recover", "Вернуть в инвентарь") {
+            if (placed) {
+                if (placement == null || runtime.groundInReach(player)) add(button("placed_settings", "Настройки рюкзака на земле ›") {
+                    if (!runtime.openCurrentPlacedSettings(player)) reopenEquipment(player)
+                })
+            } else if (state.ground != null) add(button("recover", "Вернуть в инвентарь") {
                 runtime.take(player, ground = true)
                 runtime.openManagement(player)
             })
@@ -109,11 +117,25 @@ internal class BackpackScreens(
         ), { runtime.openManagement(player) }, {})
     }
 
-    fun placed(player: Player, kind: BackpackKind, anchor: BackpackDisplays.Placed, canWear: Boolean) {
+    private fun locationFacts(player: Player, point: BackpackPlacement): List<Pair<Component, Component>> {
+        val world = if (WorldNames.configured(point.worldName, worldNames) == null) point.worldName else
+            PlainTextComponentSerializer.plainText().serialize(WorldNames.display(point.worldName, worldNames))
+        val distance = point.distance(serverName, player.location)?.let { "  ·  $it м" }.orEmpty()
+        return listOf(
+            fact("Мир и сервер", "$world  ·  ${point.server}", DialogDecoration.FieldIcon.WORLD),
+            fact("Координаты", "${point.x}, ${point.y}, ${point.z}$distance", DialogDecoration.FieldIcon.COORDINATES),
+        )
+    }
+
+    fun placed(
+        player: Player, kind: BackpackKind, anchor: BackpackDisplays.Placed, canWear: Boolean,
+        placement: BackpackPlacement? = null,
+    ) {
         leaveSettings(player)
-        val details = card(kind.design.label, listOf(
-            fact("Уровень ${kind.tier.label}", "${kind.tier.size} ячеек", DialogDecoration.FieldIcon.RANK),
-        ))
+        val details = card(kind.design.label, buildList {
+            add(fact("Уровень ${kind.tier.label}", kind.tier.capacity, DialogDecoration.FieldIcon.RANK))
+            if (placement != null) addAll(locationFacts(player, placement))
+        })
         val reopen = { if (!runtime.openPlacedSettings(player, anchor)) reopenEquipment(player) }
         val columns = if (canWear) 3 else 2
         val width = if (canWear) 150 else 196

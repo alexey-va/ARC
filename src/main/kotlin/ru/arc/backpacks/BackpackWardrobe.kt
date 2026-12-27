@@ -47,6 +47,6 @@ internal fun BackpackItems.redesignWorn(
     val kind = kind(worn) ?: return null
     if (expected != null && (!expected.matchesWorn(kind, identity) || design !in expected.designs)) return null
     if (design == kind.design) return current
-    val updated = create(kind.copy(design = design), contents(worn, kind)) ?: return null
+    val updated = remodel(worn, kind.copy(design = design)) ?: return null
     return current.copy(worn = updated)
 }

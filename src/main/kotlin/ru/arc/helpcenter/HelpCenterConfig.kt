@@ -257,8 +257,28 @@ class HelpCenterConfig(private val config: Config) {
             replaceDefault("text.ignore-all-body", DEFAULT_TEXT.getValue("ignore-all-body"),
                 "<color:#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><color:#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков.",
             )
-            replaceDefault("guides.backpack.description", defaults.description, "Надеть рюкзак и открыть его содержимое.")
+            replaceDefault("guides.backpack.description", defaults.description,
+                "Надеть рюкзак и открыть его содержимое.", "В рюкзаке 9 ячеек. С улучшениями их станет 18 или 27.",
+            )
             replaceDefault("guides.backpack.body", defaults.body,
+                """
+                <color:#f4bd6a>На верстаке</color>
+                Положите <color:#f4bd6a>сундук</color> в центр, <color:#f4bd6a>нить</color> над ним, а в остальные ячейки — по куску <color:#f4bd6a>кожи</color>.
+                Готовый рюкзак можно выиграть в кейсах на спавне. <color:#85dfc4>Облик меняется бесплатно.</color>
+
+                <color:#f4bd6a>В руке</color>
+                <color:#85dfc4>ПКМ в воздухе</color> — меню рюкзака. <color:#85dfc4>Shift + ПКМ в воздухе</color> — открыть вещи.
+                <color:#85dfc4>ПКМ по верху блока</color> — поставить рюкзак.
+
+                <color:#f4bd6a>За спиной · пустая рука</color>
+                <color:#85dfc4>Shift + ЛКМ в воздухе</color> — открыть вещи.
+                <color:#85dfc4>Shift + ПКМ по верху блока</color> — поставить рюкзак.
+
+                <color:#f4bd6a>На земле</color>
+                <color:#85dfc4>ПКМ</color> — открыть вещи. <color:#85dfc4>ЛКМ</color> — настройки. Там можно надеть рюкзак или сменить внешний вид.
+                <color:#85dfc4>Shift + ЛКМ</color> — забрать в инвентарь.
+                Выбор сочетания — /arc backpack → «Настройки» → «Управление».
+                """.trimIndent(),
                 """
                 На верстаке положите сундук в центр, нить над ним и семь кож в остальные ячейки. Возьмите рюкзак в основную руку и нажмите ПКМ в воздухе, чтобы открыть меню снаряжения. Оно также доступно по /arc backpack.
 
@@ -278,6 +298,7 @@ class HelpCenterConfig(private val config: Config) {
                     "Для открытия можно назначить сочетание в разделе «Горячие клавиши».",
             )
             replaceDefault("guides.backpack.keywords", defaults.keywords,
+                "рюкзак рюкзаки сумка рецепт крафт скрафтить сделать надеть снять открыть поставить забрать вещи вместимость улучшить облик скин рюкзака кейсы горячие клавиши arc backpack",
                 "рюкзак сумка надеть снять открыть вещи вместимость backpack",
                 "рюкзак сумка рецепт крафт надеть снять открыть поставить вещи вместимость backpack",
             )

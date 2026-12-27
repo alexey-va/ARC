@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
 import ru.arc.ARC
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.bschests.PersonalLootModule
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
@@ -73,6 +74,7 @@ internal object DebugSubCommand : SubCommand {
             if (section == "items") {
                 line(EnchantingModule.treeBreakDiagnostics())
                 line(PersonalLootModule.diagnostics())
+                line(BackpacksModule.diagnostics())
             }
             line(ARC.hookRegistry?.itemPresentationListener?.diagnostics() ?: "inventoryRefresh=off")
         }
