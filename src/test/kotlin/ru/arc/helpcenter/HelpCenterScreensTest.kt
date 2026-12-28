@@ -150,8 +150,6 @@ class HelpCenterScreensTest {
         every { gateway.canOpenFishingAtlas(player) } returns false
         every { gateway.canOpenFarmingShop(player) } returns true
         every { gateway.canOpenFurnitureRecipes() } returns true
-        every { gateway.canOpenIslandsMenu() } returns false
-        every { gateway.openIslandsMenu(player) } returns true
         every { gateway.openDungeons(player) } answers { dungeonOpenCalls++; true }
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         every { gateway.pendingRequests(player) } returns HelpCenterPendingRequests()
@@ -636,16 +634,6 @@ class HelpCenterScreensTest {
         screens["goal-earn-limited"] = screen
         every { gateway.features() } returns HelpCenterFeature.entries.toSet()
         open(HelpCenterPage.FEATURES)
-        click("category_technology")
-        assertFalse(screen.buttons.any { it.id.value == "guide_skyblock" })
-        every { gateway.canOpenIslandsMenu() } returns true
-        open(HelpCenterPage.FEATURES)
-        click("category_technology")
-        click("guide_skyblock")
-        screens["guide-skyblock"] = screen
-        assertTrue(body().contains("/skyblock"))
-        every { gateway.canOpenIslandsMenu() } returns false
-        open(HelpCenterPage.FEATURES)
         click("category_trade")
         click("guide_money")
         screens["guide-money"] = screen
@@ -682,8 +670,6 @@ class HelpCenterScreensTest {
         controller.close()
         controller = newController(plugin, "arc:dialog_ui", closeEscape = true, ai = false)
         open(HelpCenterPage.COMMANDS)
-        click("search", "скай блок")
-        screens["search-skyblock"] = screen
         click("search", "подработки")
         screens["search-odd-jobs"] = screen
         controller.close()
@@ -1141,7 +1127,7 @@ class HelpCenterScreensTest {
             click("back")
             checkHidden()
             grant.setPermission(node, true)
-            ARC.serverName = "slimefun"
+            ARC.serverName = "test-node"
             checkHidden()
             ARC.serverName = "spawn"
             groups.clear()
@@ -2404,9 +2390,6 @@ class HelpCenterScreensTest {
         controller = newController(paper.createSimplePlugin("LocalFeatureGuides"), ai = false)
         searchCompletion = { _, _, _, _ -> error("Local guide search must not contact AI") }
         every { gateway.features() } returns emptySet()
-        controller.search(player, "скай блок")
-        paper.performTicks(2)
-        assertFalse(screen.buttons.any { it.id.value == "result_guide_skyblock" })
         for ((query, id) in listOf("заработок" to "earning", "деньги" to "money",
             "быстрая продажа" to "resource-contracts", "подработки" to "odd-jobs",
             "/sell" to "resource-contracts", "автопродажа" to "resource-contracts",
@@ -2420,7 +2403,7 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$id", screen.id)
             assertTrue(body().length > 100)
             assertTrue(executed.isEmpty())
-            assertFalse(screen.buttons.any { it.id.value in setOf("command_jobs", "guide_islands_menu") })
+            assertFalse(screen.buttons.any { it.id.value == "command_jobs" })
             click("back")
             assertEquals("help.search", screen.id)
             assertEquals(query, screen.inputs.single().initial)
@@ -2428,7 +2411,7 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `guide actions recheck permissions and the islands menu is offered only on its server`() {
+    fun `guide actions recheck permissions`() {
         val access = player.addAttachment(paper.createSimplePlugin("GuideActionAccess"), "arcecojobs.use", true)
         open(HelpCenterPage.FEATURES)
         click("category_trade")
@@ -2436,20 +2419,6 @@ class HelpCenterScreensTest {
         assertTrue(screen.buttons.any { it.id.value == "command_jobs" })
         access.setPermission("arcecojobs.use", false)
         click("command_jobs")
-        assertTrue(executed.isEmpty())
-
-        open(HelpCenterPage.FEATURES)
-        click("category_technology")
-        assertFalse(screen.buttons.any { it.id.value == "guide_skyblock" })
-        every { gateway.canOpenIslandsMenu() } returns true
-        open(HelpCenterPage.FEATURES)
-        click("category_technology")
-        click("guide_skyblock")
-        assertEquals("Острова", plain(screen.title))
-        assertFalse(body().contains("портал «Острова»"))
-        assertFalse(screen.buttons.single { it.id.value == "guide_islands_menu" }.closeDialogBeforeAction)
-        click("guide_islands_menu")
-        verify(exactly = 1) { gateway.openIslandsMenu(player) }
         assertTrue(executed.isEmpty())
     }
 
@@ -2461,7 +2430,7 @@ class HelpCenterScreensTest {
         click("guide_next")
         val secondPage = screen.buttons.map { it.id.value }.filter { it.startsWith("guide_") && it != "guide_previous" }
         (firstPage + secondPage).toSet() shouldBe HelpCenterGuideCatalog.topics
-            .filter { it.category == HelpCenterCategory.TECHNOLOGY && it.id != "skyblock" }.map { "guide_${it.id.replace('-', '_')}" }.toSet()
+            .filter { it.category == HelpCenterCategory.TECHNOLOGY }.map { "guide_${it.id.replace('-', '_')}" }.toSet()
         click("guide_mounts")
         click("back")
         screen.id shouldBe "help.guides.technology"

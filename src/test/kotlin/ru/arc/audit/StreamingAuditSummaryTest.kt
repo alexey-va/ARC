@@ -60,8 +60,6 @@ class StreamingAuditSummaryTest : FreeSpec({
                 rapidAmount = 250_000.0,
                 rapidTransactions = 40,
                 largeTransactionAmount = 100_000.0,
-                slimefunBuyOnlyPolicyEnabled = false,
-                slimefunBuyOnlyPolicyActivatedAt = 0,
                 shopMaterials = emptySet(),
                 concentrationGroups = emptyMap(),
             )
@@ -97,8 +95,6 @@ class StreamingAuditSummaryTest : FreeSpec({
             rapidAmount = 250_000.0,
             rapidTransactions = 40,
             largeTransactionAmount = 100_000.0,
-            slimefunBuyOnlyPolicyEnabled = false,
-            slimefunBuyOnlyPolicyActivatedAt = 0,
             shopMaterials = emptySet(),
             concentrationGroups = emptyMap(),
         )

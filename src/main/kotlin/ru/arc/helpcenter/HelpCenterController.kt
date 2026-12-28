@@ -172,7 +172,7 @@ internal class HelpCenterController(
 
     private val personalSettings by lazy {
         HelpCenterSettingsController(settings, gateway, legacySettings, navigation, present,
-            ::executeCatalog, ::executeInventory, ::openSettingsRoot, ignores, particlesGateway)
+            ::executeCatalog, ::executeInventory, ::openRoot, ignores, particlesGateway)
     }
 
     private val cosmetics by lazy {
@@ -298,7 +298,7 @@ internal class HelpCenterController(
                     }
                     if ("backpack" in available) placedBackpack(player)?.let { point ->
                         val tooltip = text("placed-backpack-tooltip", "server" to point.server,
-                            "world" to helpCenterLocationLabel(point.worldName), "x" to point.x.toString(),
+                            "world" to point.worldName, "x" to point.x.toString(),
                             "y" to point.y.toString(), "z" to point.z.toString())
                         add(contextButton("placed_backpack", text("main-placed-backpack-label"), tooltip) { context ->
                             if (placedBackpack(player) != point) {
@@ -617,10 +617,8 @@ internal class HelpCenterController(
         )
     }
 
-    private fun guideAvailable(id: String): Boolean = id != "skyblock" || gateway.canOpenIslandsMenu()
-
     private fun openSearchCatalog(player: Player) {
-        val guides = HelpCenterGuideCatalog.topics.filter { guideAvailable(it.id) }
+        val guides = HelpCenterGuideCatalog.topics
         markNavigation(player) { openSearchCatalog(player) }
         present(player, PaperDialogScreen(
                 id = "help.catalog",
@@ -640,7 +638,7 @@ internal class HelpCenterController(
     }
 
     private fun openGuideCategory(player: Player, category: HelpCenterCategory, requestedPage: Int = 0) {
-        val topics = HelpCenterGuideCatalog.topics.filter { it.category == category && guideAvailable(it.id) }
+        val topics = HelpCenterGuideCatalog.topics.filter { it.category == category }
         val pages = maxOf(1, (topics.size + GUIDE_PAGE_SIZE - 1) / GUIDE_PAGE_SIZE)
         val page = requestedPage.coerceIn(0, pages - 1)
         markNavigation(player) { openGuideCategory(player, category, page) }
@@ -707,7 +705,7 @@ internal class HelpCenterController(
         gateway.canOpenFishingAtlas(player) && execute(player, HelpCenterCommands.FISHING_ATLAS)
 
     private fun showFeatureGuide(player: Player, id: String, returnTo: (() -> Unit)?) {
-        val topic = HelpCenterGuideCatalog.byId[id]?.takeIf { guideAvailable(it.id) } ?: return
+        val topic = HelpCenterGuideCatalog.byId[id] ?: return
         val guide = guideText(player, id)
         val reopen = { showFeatureGuide(player, id, returnTo) }
         markNavigation(player, reopen)
@@ -775,12 +773,6 @@ internal class HelpCenterController(
                         } else reopen()
                     }
                 }
-                HelpCenterGuideAction.IslandsMenu -> if (!gateway.canOpenIslandsMenu()) null else {
-                    button("guide_islands_menu", text("guide-islands-menu-label")) {
-                        markNavigation(player)
-                        if (!gateway.openIslandsMenu(player)) player.sendMessage(text("action-unavailable"))
-                    }
-                }
             }
         }
         present(player, PaperDialogScreen(
@@ -810,7 +802,7 @@ internal class HelpCenterController(
         val body = mutableListOf(PaperDialogBody(text(
             "players-body", "count" to result.items.size.toString(), "total" to result.total.toString(),
             "page" to (result.page + 1).toString(), "pages" to result.pages.toString(),
-            "scope" to if (localOnly) helpCenterLocationLabel(currentServer) else plainText("players-all-servers"),
+            "scope" to if (localOnly) currentServer else plainText("players-all-servers"),
         ), width = 420))
         if (result.items.isEmpty()) body += PaperDialogBody(text("players-empty"))
         val returnToList = { openPlayers(player, query, result.page, localOnly) }
@@ -820,7 +812,7 @@ internal class HelpCenterController(
             inputs = listOf(PaperDialogTextInput(PLAYER_SEARCH_INPUT, text("players-input"), initial = query, maxLength = 16)),
             buttons = result.items.mapIndexed { index, target ->
                 button("player_$index", text("player-label", "player" to target.name),
-                    text("player-tooltip", "server" to (target.server?.let(::helpCenterLocationLabel) ?: plainText("player-server-unknown")))) {
+                    text("player-tooltip", "server" to (target.server ?: plainText("player-server-unknown")))) {
                     openPlayer(player, target, returnToList)
                 }
             } + buildList {
@@ -870,7 +862,7 @@ internal class HelpCenterController(
                     DialogTables.body(
                         rows = listOf(
                             text("table-player-label") to Component.text(target.name),
-                            text("table-server-label") to Component.text(target.server?.let(::helpCenterLocationLabel) ?: plainText("player-server-unknown")),
+                            text("table-server-label") to Component.text(target.server ?: plainText("player-server-unknown")),
                         ),
                         headers = text("table-label-heading") to text("table-value-heading"),
                         frame = DialogTables.Frame.EPIC,
@@ -943,15 +935,6 @@ internal class HelpCenterController(
     }
 
     private fun openSettings(player: Player) = personalSettings.open(player)
-
-    private fun openSettingsRoot(player: Player) {
-        if (gateway.canOpenIslandsMenu()) {
-            markNavigation(player)
-            if (!gateway.openIslandsMenu(player)) openRoot(player)
-        } else {
-            openRoot(player)
-        }
-    }
 
     private fun openRecovery(player: Player, returnTo: HelpCenterPage = HelpCenterPage.COMMANDS) {
         markNavigation(player) { openRecovery(player, returnTo) }
@@ -1124,8 +1107,8 @@ internal class HelpCenterController(
                 text("home-label", "home" to home.name),
                 text(
                     "home-tooltip",
-                    "server" to helpCenterLocationLabel(home.server),
-                    "world" to helpCenterLocationLabel(home.world),
+                    "server" to home.server,
+                    "world" to home.world,
                     "x" to home.x.toString(),
                     "y" to home.y.toString(),
                     "z" to home.z.toString(),
@@ -1201,7 +1184,7 @@ internal class HelpCenterController(
             ), width = 500)),
             buttons = visible.mapIndexed { index, warp ->
                 contextButton("warp_$index", text("warp-label", "warp" to warp.name),
-                    text("warp-tooltip", "owner" to warp.owner, "world" to helpCenterLocationLabel(warp.world))) {
+                    text("warp-tooltip", "owner" to warp.owner, "world" to warp.world)) {
                     openWarp(player, warp, page)
                     it.reportOutcome("succeeded", null, "warp:${warp.id}")
                 }
@@ -1220,8 +1203,8 @@ internal class HelpCenterController(
         val body = mutableListOf(
             DialogTables.body(rows = listOf(
                 text("warp-owner-label") to text("warp-value", "value" to warp.owner),
-                text("warp-server-label") to text("warp-value", "value" to helpCenterLocationLabel(warp.server)),
-                text("warp-world-label") to text("warp-value", "value" to helpCenterLocationLabel(warp.world)),
+                text("warp-server-label") to text("warp-value", "value" to warp.server),
+                text("warp-world-label") to text("warp-value", "value" to warp.world),
                 text("warp-price-label") to text("warp-value", "value" to warp.priceLabel),
             ), frame = DialogTables.Frame.RARE, width = 320),
             PaperDialogBody(text("warp-description", "description" to (warp.description ?: settings.text("warp-no-description"))), width = 500),
@@ -1276,7 +1259,7 @@ internal class HelpCenterController(
             button(
                 "public_home_$index",
                 text("public-home-label", "home" to home.name),
-                text("public-home-tooltip", "owner" to home.owner, "world" to helpCenterLocationLabel(home.world)),
+                text("public-home-tooltip", "owner" to home.owner, "world" to home.world),
             ) { openPublicHome(player, home, page) }
         } + buildList {
             if (page > 0) add(button("previous", text("page-previous-label")) { openPublicHomes(player, page - 1) })
@@ -1318,8 +1301,8 @@ internal class HelpCenterController(
                     DialogTables.body(
                         rows = listOf(
                             text("table-owner-label") to Component.text(home.owner),
-                            text("table-server-label") to Component.text(helpCenterLocationLabel(home.server)),
-                            text("table-world-label") to Component.text(helpCenterLocationLabel(home.world)),
+                            text("table-server-label") to Component.text(home.server),
+                            text("table-world-label") to Component.text(home.world),
                             text("table-coordinates-label") to Component.text("${home.x}, ${home.y}, ${home.z}"),
                         ),
                         frame = DialogTables.Frame.RARE,
@@ -1475,8 +1458,8 @@ internal class HelpCenterController(
                 title = text("home-title", "home" to home.name),
                 body = listOf(DialogTables.body(
                     rows = listOf(
-                        text("table-server-label") to Component.text(helpCenterLocationLabel(home.server)),
-                        text("table-world-label") to Component.text(helpCenterLocationLabel(home.world)),
+                        text("table-server-label") to Component.text(home.server),
+                        text("table-world-label") to Component.text(home.world),
                         text("table-coordinates-label") to Component.text("${home.x}, ${home.y}, ${home.z}"),
                         text("table-home-visibility-label") to text("home-visibility-$visibility"),
                     ),
@@ -1720,7 +1703,6 @@ internal class HelpCenterController(
         return searchCatalog.mapNotNull { entry ->
             when {
                 entry.command != null && entry.id !in availableIds -> null
-                entry.action is HelpCenterSearchAction.OpenGuide && !guideAvailable(entry.action.guideId) -> null
                 !canPlace && (entry.id == "home-create" || entry.id == "home-move") -> null
                 entry.id in setOf("guide-messages", "guide-homes", "guide-worlds", "guide-crops") -> guideText(player, entry.id.removePrefix("guide-")).let {
                     entry.copy(description = it.description, keywords = it.keywords)
@@ -1913,12 +1895,6 @@ internal class HelpCenterController(
     }
 }
 
-internal fun helpCenterLocationLabel(id: String): String = when {
-    id.equals("slimefun_hub", ignoreCase = true) -> "Хаб островов"
-    id.equals("slimefun", ignoreCase = true) || id.startsWith("slimefun_", ignoreCase = true) -> "Острова"
-    else -> id
-}
-
 internal fun resolveHelpCenterWorldLabel(
     kind: HelpCenterWorldKind,
     raw: String,
@@ -1931,7 +1907,6 @@ internal fun resolveHelpCenterWorldLabel(
         world == "em_adventurers_guild" || world == "ag" -> alias("world-alias-adventure-guild")
         world == "nether" || world.endsWith("_nether") -> alias("world-alias-nether")
         world == "end" || world.endsWith("_the_end") -> alias("world-alias-end")
-        world == "slimefun" || world.startsWith("slimefun_") -> helpCenterLocationLabel(raw)
         world.startsWith("em_") -> alias("world-alias-dungeon")
         world.startsWith("parkour") -> alias("world-alias-parkour")
         world == "survival" -> alias("world-alias-biomes")

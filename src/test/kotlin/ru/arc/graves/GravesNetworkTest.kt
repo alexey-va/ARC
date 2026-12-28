@@ -1,7 +1,6 @@
 package ru.arc.graves
 
 import io.kotest.core.spec.style.FreeSpec
-import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import ru.arc.core.TestTaskScheduler
 import ru.arc.redis.InMemoryRedis
@@ -17,86 +16,32 @@ class GravesNetworkTest : FreeSpec({
     val otherGraveId = UUID.fromString("33333333-3333-4333-8333-333333333333")
     val noTimeout = RedisRequestTimeoutScheduler { _, _ -> RedisRequestTimeoutHandle {} }
 
-    "publishes complete snapshots and exposes only fresh remote graves for the owner" {
+    "publishes only a v1 presence lease and never accepts inventories as server discovery" {
         val redis = InMemoryRedis(ServerIdentity { "spawn" })
-        GravesNetwork(redis, "spawn", { _, _, _ -> false }, nowMillis = { 10_000L }, scheduler = TestTaskScheduler())
+        var now = 10_000L
+        GravesNetwork(redis, "spawn", { _, _, _ -> false }, nowMillis = { now }, scheduler = TestTaskScheduler())
             .use { network ->
-                network.publish(listOf(grave(graveId, playerId, "spawn"))).get(2, TimeUnit.SECONDS)
+                network.publishPresence().get(2, TimeUnit.SECONDS)
+                val published = redis.getHash(GravesNetworkWire.PRESENCE_HASH).getValue("spawn")
+                GravesNetworkWire.snapshotCodec.decode(published).graves.isEmpty() shouldBe true
                 redis.saveMap(
                     GravesNetworkWire.PRESENCE_HASH,
                     mapOf(
-                        "survival" to GravesNetworkWire.snapshotCodec.encode(
-                            GraveServerSnapshot(
-                                serverId = "survival",
-                                publishedAtMillis = 10_000L,
-                                sequence = 1L,
-                                graves = listOf(grave(otherGraveId, playerId, "survival").toNetwork()),
-                            ),
-                        ),
+                        "survival" to """{"serverId":"survival","publishedAtMillis":10000,"sequence":1,"graves":[]}""",
+                        "parkour" to """{"serverId":"parkour","publishedAtMillis":10000,"sequence":1,"graves":[{}]}""",
                     ),
                 )
-
                 network.refresh().get(2, TimeUnit.SECONDS)
-
-                network.views(playerId).map(GraveView::id) shouldContainExactly listOf(otherGraveId)
                 network.knownServers() shouldBe setOf("spawn", "survival")
-
-                network.publish(emptyList()).get(2, TimeUnit.SECONDS)
-                GravesNetworkWire.snapshotCodec.decode(
-                    redis.getHash(GravesNetworkWire.PRESENCE_HASH).getValue("spawn"),
-                ).graves shouldBe emptyList()
+                now += 15_001
+                network.knownServers() shouldBe emptySet<String>()
             }
     }
 
-    "publishes full GravesX inventories and preserves styled Russian names beyond the old 512-summary cap" {
-        val redis = InMemoryRedis(ServerIdentity { "spawn" })
-        val scheduler = TestTaskScheduler()
-        GravesNetwork(redis, "spawn", { _, _, _ -> false }, nowMillis = { 10_000L }, scheduler = scheduler)
-            .use { network ->
-                val styledRussianName = """{"text":"Зачарованный меч с древним узором","color":"gold","italic":false}"""
-                val graves = (0 until 512).map { graveIndex ->
-                    val id = UUID.nameUUIDFromBytes("grave-$graveIndex".toByteArray())
-                    grave(id, playerId, "spawn").copy(
-                        items = List(54) {
-                            GraveItem(styledRussianName, amount = 64)
-                        },
-                    )
-                }
-
-                network.publish(graves).get(2, TimeUnit.SECONDS)
-
-                val snapshot = GravesNetworkWire.snapshotCodec.decode(
-                    redis.getHash(GravesNetworkWire.PRESENCE_HASH).getValue("spawn"),
-                )
-                snapshot.graves.size shouldBe 512
-                snapshot.graves.sumOf { it.items.size } shouldBe 27_648
-                snapshot.graves.first().items.first().nameJson shouldBe styledRussianName
-            }
-    }
-
-    "keeps the grave discoverable when one item has oversized display data or stack count" {
-        val redis = InMemoryRedis(ServerIdentity { "spawn" })
-        GravesNetwork(
-            redis = redis,
-            localServer = "spawn",
-            acceptTransfer = { _, _, _ -> false },
-            nowMillis = { 10_000L },
-            scheduler = TestTaskScheduler(),
-        ).use { network ->
-            val id = UUID.nameUUIDFromBytes("grave-with-oversized-item".toByteArray())
-            val view = grave(id, playerId, "spawn").copy(
-                items = listOf(GraveItem("{\"text\":\"${"x".repeat(10_000)}\"}", Int.MAX_VALUE)),
-            )
-
-            network.publish(listOf(view)).get(2, TimeUnit.SECONDS)
-
-            val published = GravesNetworkWire.snapshotCodec.decode(
-                redis.getHash(GravesNetworkWire.PRESENCE_HASH).getValue("spawn"),
-            ).graves.single()
-            published.id shouldBe id.toString()
-            published.items.single().nameJson shouldBe "{\"text\":\"Предмет\"}"
-            published.items.single().amount shouldBe Int.MAX_VALUE
-        }
+    "keeps styled item summaries and falls back for oversized display names" {
+        val styled = """{"text":"Зачарованный меч с древним узором","color":"gold","italic":false}"""
+        GraveItem.summary(styled, 64) shouldBe GraveItem(styled, 64)
+        GraveItem.summary("x".repeat(10_000), Int.MAX_VALUE) shouldBe GraveItem("""{"text":"Предмет"}""", Int.MAX_VALUE)
     }
 
     "prepares a fresh inbound transfer on the server scheduler and replies with its exact correlation" {
@@ -254,34 +199,6 @@ class GravesNetworkTest : FreeSpec({
         }.isFailure shouldBe true
     }
 })
-
-private fun grave(id: UUID, ownerId: UUID, server: String) = GraveView(
-    id = id,
-    ownerId = ownerId,
-    server = server,
-    world = "world",
-    x = 10,
-    y = 64,
-    z = 20,
-    createdAt = 1_000L,
-    expiresAt = 30_000L,
-    experience = 4,
-    items = listOf(GraveItem("{\"text\":\"Железо\"}", 2)),
-)
-
-private fun GraveView.toNetwork() = GraveNetworkView(
-    id = id.toString(),
-    ownerId = ownerId.toString(),
-    server = server,
-    world = world,
-    x = x,
-    y = y,
-    z = z,
-    createdAt = createdAt,
-    expiresAt = expiresAt,
-    experience = experience,
-    items = items.map { GraveNetworkItem(it.nameJson, it.amount) },
-)
 
 private fun travelRequest(createdAtMillis: Long) = GraveTravelMessage(
     id = UUID.randomUUID().toString(),

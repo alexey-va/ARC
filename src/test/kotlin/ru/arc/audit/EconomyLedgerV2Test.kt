@@ -54,7 +54,7 @@ class EconomyLedgerV2Test : FreeSpec({
                                 "minecraft:stone",
                                 5,
                                 5.0,
-                                customItemId = "SLIMEFUN_TEST_ITEM",
+                                customItemId = "CUSTOM_TEST_ITEM",
                             ),
                         ),
                     priceComponents = mapOf("vault" to 25.0),
@@ -82,7 +82,7 @@ class EconomyLedgerV2Test : FreeSpec({
             val restored = Common.gson.fromJson(Common.gson.toJson(original), Transaction::class.java)
 
             restored shouldBe original
-            restored.context?.normalizedItems?.single()?.customItemId shouldBe "SLIMEFUN_TEST_ITEM"
+            restored.context?.normalizedItems?.single()?.customItemId shouldBe "CUSTOM_TEST_ITEM"
             restored.context?.normalizedJobBreakdown?.single()?.job shouldBe "miner"
         }
     }
@@ -616,7 +616,7 @@ class EconomyLedgerV2Test : FreeSpec({
             burn["topPlayerShare"] shouldBe 0.6
         }
 
-        "reports only post-activation Slimefun sales as policy violations" {
+        "preserves the ledger policy envelope and both timestamps of an aggregated sale" {
             val data = AuditData.create("Seller", "survival:seller")
             fun saleContext(providerTimestamp: Long) =
                 EconomyLedgerContext(
@@ -624,22 +624,22 @@ class EconomyLedgerV2Test : FreeSpec({
                     status = EconomyEventStatus.SUCCEEDED,
                     providerTimestamp = providerTimestamp,
                     action = "sell_all_command",
-                    shopId = "Slimefun",
+                    shopId = "Blocks",
                     items =
                         listOf(
                             EconomyLedgerItem(
-                                "Slimefun.page2.items.49",
+                                "Blocks.page2.items.49",
                                 "minecraft:activator_rail",
                                 1,
                                 165.0,
-                                customItemId = "BASIC_CIRCUIT_BOARD",
+                                customItemId = "DECORATIVE_RAIL",
                             ),
                         ),
                 )
             data.operation(
                 165.0,
                 Type.SHOP,
-                "pre-policy sale",
+                "first sale",
                 AuditMetadata(EconomySource.SHOP, EconomyFlow.MINT, server = "survival"),
                 saleContext(1_000),
                 at = 1_000,
@@ -647,7 +647,7 @@ class EconomyLedgerV2Test : FreeSpec({
             data.operation(
                 330.0,
                 Type.SHOP,
-                "post-policy sale",
+                "last sale",
                 AuditMetadata(EconomySource.SHOP, EconomyFlow.MINT, server = "survival"),
                 saleContext(20_000),
                 at = 20_000,
@@ -661,24 +661,12 @@ class EconomyLedgerV2Test : FreeSpec({
                     limit = 20,
                     serverFilter = null,
                     anomalies = emptyList(),
-                    slimefunBuyOnlyPolicyEnabled = true,
-                    slimefunBuyOnlyPolicyActivatedAt = 10_000,
                 )
             val policy = summary["policyViolations"] as Map<*, *>
-            val policySummary = (policy["policies"] as List<*>).single() as Map<*, *>
-            val recent = (policy["recent"] as List<*>).single() as Map<*, *>
             val sale = ((summary["adminShopSales"] as Map<*, *>)["items"] as List<*>).single() as Map<*, *>
 
-            policySummary["policy"] shouldBe "slimefun_buy_only"
-            policySummary["enabled"] shouldBe true
-            policySummary["activatedAt"] shouldBe 10_000L
-            policySummary["records"] shouldBe 1
-            policySummary["operations"] shouldBe 1L
-            policySummary["income"] shouldBe 330.0
-            policySummary["players"] shouldBe 1
-            recent["amount"] shouldBe 330.0
-            recent["policy"] shouldBe "slimefun_buy_only"
-            recent["evidence"] shouldBe "persisted_admin_shop_sale_after_policy_activation"
+            policy["policies"] shouldBe emptyList<Any>()
+            policy["recent"] shouldBe emptyList<Any>()
             sale["firstTimestamp"] shouldBe 1_000L
             sale["lastTimestamp"] shouldBe 20_000L
         }
@@ -853,41 +841,6 @@ class EconomyLedgerV2Test : FreeSpec({
             registry.get("arc_economy_context_total")
                 .tags("source", "shop", "field", "items", "present", "false")
                 .counter().count() shouldBeExactly 1.0
-        }
-
-        "counts active policy violations without player or item labels" {
-            val registry = SimpleMeterRegistry()
-            val clock = TestTimeProvider(20_000)
-            val config =
-                TestAuditConfig(
-                    slimefunBuyOnlyPolicyEnabled = true,
-                    slimefunBuyOnlyPolicyActivatedAt = 10_000,
-                )
-            val monitor = EconomyAuditMonitor(config, { registry }, clock)
-            val metadata = AuditMetadata(EconomySource.SHOP, EconomyFlow.MINT, server = "survival")
-            fun context(timestamp: Long) =
-                EconomyLedgerContext(
-                    recordKind = EconomyRecordKind.TRANSACTION,
-                    status = EconomyEventStatus.SUCCEEDED,
-                    providerTimestamp = timestamp,
-                    action = "sell_all_command",
-                    shopId = "Slimefun",
-                    items = listOf(EconomyLedgerItem("Slimefun.page2.items.49", quantity = 1)),
-                )
-
-            monitor.observe("Before", 165.0, metadata, "pre-policy", context(9_999))
-            monitor.observe("After", 165.0, metadata, "post-policy", context(10_000))
-
-            registry.get("arc_economy_policy_violations_total")
-                .tag("policy", "slimefun_buy_only")
-                .counter().count() shouldBeExactly 1.0
-            registry.get("arc_economy_policy_enabled")
-                .tag("policy", "slimefun_buy_only")
-                .gauge().value() shouldBeExactly 1.0
-            registry.get("arc_economy_policy_activation_timestamp_seconds")
-                .tag("policy", "slimefun_buy_only")
-                .gauge().value() shouldBeExactly 10.0
-            monitor.recent(20).single().kind shouldBe "policy_violation_slimefun_buy_only"
             registry.meters.flatMap { it.id.tags }.map { it.key }.toSet()
                 .intersect(setOf("player", "item", "counterparty", "correlation")) shouldBe emptySet()
         }

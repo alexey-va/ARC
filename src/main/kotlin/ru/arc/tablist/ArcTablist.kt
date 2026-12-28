@@ -73,8 +73,7 @@ internal class ArcTablist(private val plugin: ARC) : AutoCloseable {
     private fun maximumRows() = config.int("maximum-rows", 22).coerceIn(8, 40)
 
     private fun sectionTemplates(section: TablistSection, serverId: String): List<String> {
-        val layout = if (serverId.equals("slimefun", true)) "slimefun.sections" else "sections"
-        return config.stringList("$layout.${section.id}").mapNotNull { resolveServerSidebarLine(it, serverId) }
+        return config.stringList("sections.${section.id}").mapNotNull { resolveServerSidebarLine(it, serverId) }
     }
 
     private fun sectionRows(

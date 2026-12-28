@@ -177,7 +177,6 @@ repositories {
             includeGroupAndSubgroups("ru.ruscrafting")
             includeModule("bank", "Bank")
             includeModule("betterrtp", "BetterRTP")
-            includeModule("com.github.Slimefun", "Slimefun4")
             includeModule("com.github.Zrips", "Jobs")
             includeModule("com.magmaguy", "BetterStructures")
             includeModule("io.josemmo", "Yamipa")
@@ -205,9 +204,6 @@ repositories {
     maven("https://mvn-repo.arim.space/lesser-gpl3/")
     maven("https://repo.magmaguy.com/releases")
     maven("https://repo.bluecolored.de/releases")
-    maven("https://repo.bg-software.com/repository/api/") {
-        content { includeGroup("com.bgsoftware") }
-    }
     mavenCentral()
 }
 
@@ -268,9 +264,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.4.0")
     compileOnly("javazoom:jlayer:1.0.1")
     testImplementation("javazoom:jlayer:1.0.1")
-    // Exact GravesX 2026.4.9.2 release API. Runtime is server-provided; never shade this GPL-3.0 JAR.
-    compileOnly(files("libs/gravesx-api-2026.4.9.2.jar"))
-    testImplementation(files("libs/gravesx-api-2026.4.9.2.jar"))
     compileOnly(libs.net.advancedplugins.advancedenchantments)
     compileOnly("io.netty:netty-transport:4.2.7.Final") // Supplied by Paper. Project inventory packets before encoding.
     compileOnly(libs.com.github.retrooper.packetevents.spigot) {
@@ -278,9 +271,6 @@ dependencies {
         exclude(group = "io.netty")
     }
     compileOnly(libs.com.denizenscript.denizen) { isTransitive = false }
-    compileOnly(libs.com.github.slimefun.slimefun4)
-    // SSB is server-provided; compile against its published API without shading it into ARC.
-    compileOnly("com.bgsoftware:SuperiorSkyblockAPI:2026.2")
     compileOnly(libs.com.magmaguy.betterstructures)
     compileOnly(libs.betterrtp.betterrtp)
     // Private mirror of the exact server-provided LeafRTP JAR; never shaded.
@@ -357,7 +347,6 @@ dependencies {
     // MockK
     testImplementation("io.mockk:mockk:1.14.7")
     testImplementation(libs.com.olziedev.playerwarps)
-    testRuntimeOnly("com.bgsoftware:SuperiorSkyblockAPI:2026.2")
 
     // Testcontainers — integration tests source set
     "integrationTestImplementation"("ru.ruscrafting.arc:arc-core-integration-testing:$arcCoreVersion")

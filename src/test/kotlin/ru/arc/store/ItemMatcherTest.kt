@@ -60,11 +60,6 @@ class ItemMatcherTest :
                 ItemMatcher.modelData(false).matches(plain).shouldBeTrue()
             }
 
-            it("does not classify items as Slimefun when the hook is unavailable") {
-                ItemMatcher.sfItem(true).matches(ItemStack(Material.STONE)).shouldBeFalse()
-                ItemMatcher.sfItem(false).matches(ItemStack(Material.STONE)).shouldBeFalse()
-            }
-
             it("an empty matcher never matches") {
                 ItemMatcher().matches(ItemStack(Material.STONE)).shouldBeFalse()
                 ItemMatcher().matchesCustomNbtTags { true }.shouldBeFalse()

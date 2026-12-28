@@ -22,13 +22,11 @@ class ArcBaseSidebarConfigTest : StringSpec({
 
         val stream = requireNotNull(javaClass.classLoader.getResourceAsStream("modules/scoreboard.yml"))
         val config = stream.use { YamlConfiguration.loadConfiguration(InputStreamReader(it)) }
-        listOf("sections.skills", "slimefun.sections.skills").forEach { path ->
-            config.getStringList(path) shouldContainExactly listOf(
-                "&6Навыки",
-                "?&6| &f%arc_sidebar_skill_1%",
-                "?&6| &f%arc_sidebar_skill_2%",
-            )
-        }
+        config.getStringList("sections.skills") shouldContainExactly listOf(
+            "&6Навыки",
+            "?&6| &f%arc_sidebar_skill_1%",
+            "?&6| &f%arc_sidebar_skill_2%",
+        )
     }
 
     "scoreboard hides clients below the configured minimum protocol" {
@@ -167,23 +165,6 @@ class ArcBaseSidebarConfigTest : StringSpec({
         resolveOptionalSidebarLine("?&6| %arcranks_quest_board_1%") { placeholder ->
             if (placeholder == "%arcranks_quest_board_1%") "&fСобрать пшеницу &a12/64" else placeholder
         } shouldBe "&6| %arcranks_quest_board_1%"
-    }
-
-    "island worlds keep their technical IDs out of sidebar and tablist text" {
-        ArcBaseSidebar.islandPlace("slimefun_hub") shouldBe "Хаб SkyBlock"
-        ArcBaseSidebar.islandPlace("slimefun_skyblock_nether") shouldBe "Острова"
-        ArcBaseSidebar.islandPlace("slimefun") shouldBe "Мир ресурсов"
-    }
-
-    "SkyBlock sidebar exposes only its local currency and island navigation" {
-        val stream = requireNotNull(javaClass.classLoader.getResourceAsStream("modules/scoreboard.yml"))
-        val config = stream.use { YamlConfiguration.loadConfiguration(InputStreamReader(it)) }
-        config.getStringList("enabled-servers") shouldContain "slimefun"
-        val rows = composeSidebarSections({ it.defaultEnabled }, { config.getStringList("slimefun.sections.${it.id}") }, "", String::isBlank)
-        (rows.size in 1..15) shouldBe true
-        rows shouldContain "&6| &fСлаймы: &a%rediseco_bal_formatted_shorthand_slimes%"
-        rows shouldContain "&6| &fМеню: &e/skyblock"
-        rows.none { "vault%" in it || "tokens%" in it || "quest" in it || "bank" in it } shouldBe true
     }
 
     "overflow drops complete auxiliary sections and keeps active goals" {

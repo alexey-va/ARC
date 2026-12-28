@@ -843,15 +843,6 @@ internal data class FrozenTreasureNode(
                 }
                 require(stack == null && itemId == null && exclude == null && commands == null && poolId == null && children == null)
             }
-            "slimefun" -> {
-                validateIntRange()
-                require(itemId?.length in 1..256)
-                val bytes = Base64.getDecoder().decode(requireNotNull(stack))
-                require(bytes.size <= 512 * 1024)
-                if (validateBukkitStacks) require(!ItemStack.deserializeBytes(bytes).type.isAir)
-                require(exclude == null && commands == null && poolId == null && children == null)
-                require(aeKind == null && itemName == null && amount == null && aeArgs == null && aeGroup == null && aeMaxLevel == null)
-            }
             else -> error("Unknown frozen treasure type: $type")
         }
     }

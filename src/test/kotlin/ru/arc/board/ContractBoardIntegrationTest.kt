@@ -75,13 +75,13 @@ class ContractBoardIntegrationTest : StringSpec({
             val service = mockk<ArcContractsService>()
             every { service.itemMaterial("minecraft:cobblestone") } returns Material.COBBLESTONE
             every { service.itemMaterial("arc:any_raw_fish") } returns Material.COD
-            every { service.itemMaterial("slimefun:basic_circuit_board") } returns null
+            every { service.itemMaterial("unavailable:custom_item") } returns null
             every { service.itemMaterial("minecraft:not_a_material") } returns null
             runtime.server.servicesManager.register(ArcContractsService::class.java, service, runtime.createSimplePlugin("ArcContracts"), ServicePriority.Normal)
             try {
                 materialFor("minecraft:cobblestone") shouldBe Material.COBBLESTONE
                 materialFor("arc:any_raw_fish") shouldBe Material.COD
-                materialFor("slimefun:basic_circuit_board") shouldBe Material.PAPER
+                materialFor("unavailable:custom_item") shouldBe Material.PAPER
                 materialFor("minecraft:not_a_material") shouldBe Material.PAPER
             } finally {
                 runtime.server.servicesManager.unregister(ArcContractsService::class.java, service)

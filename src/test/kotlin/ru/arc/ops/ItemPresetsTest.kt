@@ -27,12 +27,6 @@ class ItemPresetsTest :
 
         describe("ItemPresets") {
 
-            it("does not grant retired presets") {
-                listOf("sf_lootbox", "sf_lootbox_advanced", "sf_lootbox_master").forEach {
-                    ItemPresets.resolveStacks(it, 2).isFailure shouldBe true
-                }
-            }
-
             it("should resolve lootbox bundle preset") {
                 val specs = ItemPresets.resolveSpecs("lootbox_bundle", 1).getOrThrow()
 
@@ -71,7 +65,7 @@ class ItemPresetsTest :
             }
 
             it("should normalize preset names") {
-                ItemPresets.normalize("SF-Lootbox") shouldBe "sf_lootbox"
+                ItemPresets.normalize("AE-Lootbox") shouldBe "ae_lootbox"
             }
 
             it("should reject unsafe preset names") {

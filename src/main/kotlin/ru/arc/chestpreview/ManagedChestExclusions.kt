@@ -11,7 +11,6 @@ import org.bukkit.plugin.Plugin
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.ARC
 import ru.arc.hooks.ManagedCrates
-import ru.arc.hooks.slimefun.SlimefunItemAccess
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.UUID
@@ -31,7 +30,6 @@ internal class ManagedChestExclusions(
     fun isManaged(block: Block): Boolean = failClosed {
         managedCrate(block) ||
             pluginManages(ITEMS_ADDER_PLUGIN, block, ::isItemsAdderBlock) ||
-            pluginManages(SLIMEFUN_PLUGIN, block, ::isSlimefunBlock) ||
             pluginManages(ELITE_MOBS_PLUGIN, block, ::isEliteMobsTreasureChest) ||
             pluginManages(QUICK_SHOP_PLUGIN, block, ::isQuickShopInventory) ||
             pluginManages(AUTO_SELL_PLUGIN, block, ::isAutoSellChest)
@@ -51,13 +49,6 @@ internal class ManagedChestExclusions(
         block: Block,
     ): Boolean {
         return CustomBlock.byAlreadyPlaced(block) != null || CustomFurniture.byAlreadySpawned(block) != null
-    }
-
-    private fun isSlimefunBlock(
-        _plugin: Plugin,
-        block: Block,
-    ): Boolean {
-        return SlimefunItemAccess.blockId(block) != null
     }
 
     private fun isEliteMobsTreasureChest(
@@ -171,7 +162,6 @@ internal class ManagedChestExclusions(
     private companion object {
         const val PERSONAL_LOOT_UUID_KEY = "ploot_uuid"
         const val ITEMS_ADDER_PLUGIN = "ItemsAdder"
-        const val SLIMEFUN_PLUGIN = "Slimefun"
         const val ELITE_MOBS_PLUGIN = "EliteMobs"
         const val QUICK_SHOP_PLUGIN = "QuickShop-Hikari"
         const val AUTO_SELL_PLUGIN = "AutoSellChests"

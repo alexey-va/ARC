@@ -28,26 +28,24 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.util.Locale
 
-class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageListener {
-    private val launcherPrivateMessages = if (fullProfile) LauncherPrivateMessageChannel(ARC.instance) { ARC.serverName } else null
+class PluginMessenger : PluginMessageListener {
+    private val launcherPrivateMessages = LauncherPrivateMessageChannel(ARC.instance) { ARC.serverName }
 
     init {
         Bukkit.getServer().messenger.registerOutgoingPluginChannel(ARC.instance, "BungeeCord")
-        if (fullProfile) {
-            Bukkit.getServer().messenger.registerOutgoingPluginChannel(
-                ARC.instance,
-                BackendRtpRequest.CHANNEL,
-            )
-            Bukkit.getServer().messenger.registerOutgoingPluginChannel(
-                ARC.instance,
-                BackendRtpReady.CHANNEL,
-            )
-            Bukkit.getServer().messenger.registerIncomingPluginChannel(
-                ARC.instance,
-                NetworkRtpRequest.CHANNEL,
-                this,
-            )
-        }
+        Bukkit.getServer().messenger.registerOutgoingPluginChannel(
+            ARC.instance,
+            BackendRtpRequest.CHANNEL,
+        )
+        Bukkit.getServer().messenger.registerOutgoingPluginChannel(
+            ARC.instance,
+            BackendRtpReady.CHANNEL,
+        )
+        Bukkit.getServer().messenger.registerIncomingPluginChannel(
+            ARC.instance,
+            NetworkRtpRequest.CHANNEL,
+            this,
+        )
     }
 
     override fun onPluginMessageReceived(
@@ -199,22 +197,20 @@ class PluginMessenger(private val fullProfile: Boolean = true) : PluginMessageLi
     }
 
     fun shutdown() {
-        launcherPrivateMessages?.close()
-        if (fullProfile) {
-            Bukkit.getServer().messenger.unregisterIncomingPluginChannel(
-                ARC.instance,
-                NetworkRtpRequest.CHANNEL,
-                this,
-            )
-            Bukkit.getServer().messenger.unregisterOutgoingPluginChannel(
-                ARC.instance,
-                BackendRtpRequest.CHANNEL,
-            )
-            Bukkit.getServer().messenger.unregisterOutgoingPluginChannel(
-                ARC.instance,
-                BackendRtpReady.CHANNEL,
-            )
-        }
+        launcherPrivateMessages.close()
+        Bukkit.getServer().messenger.unregisterIncomingPluginChannel(
+            ARC.instance,
+            NetworkRtpRequest.CHANNEL,
+            this,
+        )
+        Bukkit.getServer().messenger.unregisterOutgoingPluginChannel(
+            ARC.instance,
+            BackendRtpRequest.CHANNEL,
+        )
+        Bukkit.getServer().messenger.unregisterOutgoingPluginChannel(
+            ARC.instance,
+            BackendRtpReady.CHANNEL,
+        )
         Bukkit.getServer().messenger.unregisterOutgoingPluginChannel(ARC.instance, "BungeeCord")
     }
 

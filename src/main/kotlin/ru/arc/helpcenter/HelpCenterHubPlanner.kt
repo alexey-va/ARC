@@ -50,7 +50,6 @@ object HelpCenterHubPlanner {
             val byHand = item != null && when (item.itemsAdderId?.substringBefore(':')) {
                 null -> true
                 "customcrops" -> item.material == "APPLE"
-                "customfishing" -> item.material == "COD"
                 else -> false
             }
             add(if (byHand) "contracts-hand" else "resource-contracts")

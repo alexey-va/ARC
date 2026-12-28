@@ -64,12 +64,12 @@ temporary gates or their owner exclusions.
 
 ## Deploy
 
-For a separate mode such as Slimefun, set `plugins/ARC/modules/runtime.yml`
+For a utility-only server, set `plugins/ARC/modules/runtime.yml`
 to `profile: isolated` before startup. This composition initializes only
 Config, OpsHttp, Restart and ItemInfo, and exposes `/arc help`, `/arc reload` and
 `/arc restart`. It does not initialize Redis, synchronization, gameplay hooks,
 economy, AI, menus, chunk tickets, telemetry providers or the base sidebar.
-ItemInfo retains Slimefun/ItemsAdder block hints using read-only identity APIs
+ItemInfo retains ItemsAdder block hints using read-only identity APIs
 and cached LuckPerms preferences, without registering gameplay listeners.
 Ops HTTP still uses its own token and loopback configuration. Server identity
 comes from `modules/redis.yml` even though its Redis connection stays inactive.

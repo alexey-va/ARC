@@ -49,6 +49,33 @@ class NativeGravesRuntimeTest : FunSpec({
         }
     }
 
+    test("only active stored loot can be claimed and a staged copy never grants a second payout") {
+        withGraveRuntime { f ->
+            val loot = namedStack(Material.EMERALD, 3, "Saved loot")
+            val active = f.active(listOf(loot), experience = 7).copy(revision = 1)
+            val staged = f.active(listOf(loot), experience = 7).copy(phase = NativeGravePhase.IMPORTED)
+            f.store.backing.insert(active).join() shouldBe true
+            f.store.backing.insert(staged).join() shouldBe true
+            f.start()
+
+            val view = f.engine.views().single()
+            view.id shouldBe active.id
+            f.engine.find(staged.id) shouldBe null
+            f.engine.canClaim(f.player, view.copy(id = staged.id)) shouldBe false
+            f.engine.claim(f.player, view)
+            f.flush()
+            f.engine.claim(f.player, view)
+            f.flush()
+
+            f.player.inventory.getItem(0) shouldBe loot
+            f.player.totalExperience shouldBe 7
+            f.persistence.saves.size shouldBe 1
+            f.store.rows().single { it.id == active.id }.phase shouldBe NativeGravePhase.CLAIMED
+            f.store.rows().single { it.id == staged.id } shouldBe staged
+            f.engine.views().isEmpty() shouldBe true
+        }
+    }
+
     test("disabled creation preserves both death policies and existing graves remain claimable") {
         withGraveRuntime(creationEnabled = false) { f ->
             val oldGrave = f.active(listOf(ItemStack(Material.EMERALD)))

@@ -7,7 +7,6 @@ enum class EconomySource(val label: String, val type: Type) {
     JOBS("jobs", Type.JOB),
     SHOP("shop", Type.SHOP),
     AUTOSELL("autosell", Type.SHOP),
-    CUSTOM_FISHING("custom_fishing", Type.OTHER),
     CRATES("crates", Type.OTHER),
     BATTLE_PASS("battle_pass", Type.OTHER),
     REFERRAL("referral", Type.OTHER),
@@ -259,7 +258,6 @@ object EconomyAttributionResolver {
             haystack.contains("ru.ruscrafting.farms") -> EconomySource.FARMS
             haystack.contains("autosellchest") -> EconomySource.AUTOSELL
             haystack.contains("economyshopgui") -> EconomySource.SHOP
-            haystack.contains("customfishing") -> EconomySource.CUSTOM_FISHING
             haystack.contains("excellentcrates") -> EconomySource.CRATES
             haystack.contains("battlepass") -> EconomySource.BATTLE_PASS
             haystack.contains("referral") -> EconomySource.REFERRAL

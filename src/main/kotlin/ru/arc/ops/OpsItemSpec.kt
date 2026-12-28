@@ -35,7 +35,7 @@ import ru.arc.util.itemStack
  *   "itemFlags": ["HIDE_ENCHANTS"],
  *   "glowing": true,
  *   "nbt": "{CustomTag:1b}",
- *   "customData": {"arc:treasure_key": "sf", "slimefun_token": 1}
+ *   "customData": {"arc:treasure_key": "ae", "ae_token": "true"}
  * }
  * ```
  */

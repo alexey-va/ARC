@@ -7,6 +7,9 @@ import kotlin.math.ceil
 private const val ACTIVITY_BUCKET_MILLIS = 5 * 60 * 1000L
 private const val ACTIVITY_BUCKET_MINUTES = 5
 
+// Ledger v2 consumers require the policy lists even when no policies are configured.
+private val emptyPolicyViolations = mapOf("policies" to emptyList<Any>(), "recent" to emptyList<Any>())
+
 private fun economyAccountKey(playerName: String, context: EconomyLedgerContext?): String =
     context?.accountId?.trim()?.takeIf { it.isNotEmpty() }?.let { "account:$it" }
         ?: "name:${playerName.trim().lowercase(Locale.ROOT)}"
@@ -508,8 +511,6 @@ internal fun buildAuditSummary(
     rapidAmount: Double = 250_000.0,
     rapidTransactions: Int = 40,
     largeTransactionAmount: Double = 100_000.0,
-    slimefunBuyOnlyPolicyEnabled: Boolean = false,
-    slimefunBuyOnlyPolicyActivatedAt: Long = 0L,
     shopMaterials: Set<String> = emptySet(),
     concentrationGroups: Map<String, Set<String>> = emptyMap(),
 ): Map<String, Any?> {
@@ -674,13 +675,6 @@ internal fun buildAuditSummary(
             largeTransactionAmount,
             limit,
         )
-    val policyViolations =
-        summarizePolicyViolations(
-            records = persistedRecords,
-            slimefunBuyOnlyEnabled = slimefunBuyOnlyPolicyEnabled,
-            slimefunBuyOnlyActivatedAt = slimefunBuyOnlyPolicyActivatedAt,
-            limit = limit,
-        )
 
     val contextCoverage =
         listOf("balance", "session", "world", "counterparty", "items", "correlation", "providerTimestamp", "action", "jobsBreakdown")
@@ -817,7 +811,7 @@ internal fun buildAuditSummary(
                 stats.toMap("player", playerNames[key] ?: key)
             },
         "unknownOrigins" to ranked(unknownOrigins, "origin"),
-        "policyViolations" to policyViolations,
+        "policyViolations" to emptyPolicyViolations,
         "recentAnomalies" to
             anomalies
                 .filter { anomaly ->
@@ -826,50 +820,6 @@ internal fun buildAuditSummary(
         "derivedAnomalies" to derivedAnomalies,
         "recentEvents" to recentEvents,
         "recentFailures" to recentFailures,
-    )
-}
-
-private fun summarizePolicyViolations(
-    records: List<Pair<String, Transaction>>,
-    slimefunBuyOnlyEnabled: Boolean,
-    slimefunBuyOnlyActivatedAt: Long,
-    limit: Int,
-): Map<String, Any?> {
-    val violations =
-        records.filter { (_, transaction) ->
-            EconomyPolicy.isSlimefunBuyOnlyViolation(
-                amount = transaction.amount,
-                source = transaction.normalizedSource,
-                flow = transaction.normalizedFlow,
-                context = transaction.context,
-                eventTimestamp = transaction.context?.providerTimestamp ?: transaction.timestamp2,
-                enabled = slimefunBuyOnlyEnabled,
-                activatedAt = slimefunBuyOnlyActivatedAt,
-            )
-        }
-    val recent =
-        violations.sortedByDescending { (_, transaction) -> transaction.timestamp2 }
-            .take(limit)
-            .map { entry ->
-                LinkedHashMap(ledgerEventMap(entry)).apply {
-                    put("policy", EconomyPolicy.SLIMEFUN_BUY_ONLY)
-                    put("evidence", "persisted_admin_shop_sale_after_policy_activation")
-                }
-            }
-    return linkedMapOf(
-        "policies" to
-            listOf(
-                linkedMapOf(
-                    "policy" to EconomyPolicy.SLIMEFUN_BUY_ONLY,
-                    "enabled" to slimefunBuyOnlyEnabled,
-                    "activatedAt" to slimefunBuyOnlyActivatedAt.takeIf { it > 0L },
-                    "records" to violations.size,
-                    "operations" to violations.sumOf { (_, transaction) -> transaction.occurrenceCount.toLong() },
-                    "income" to violations.sumOf { (_, transaction) -> transaction.amount.coerceAtLeast(0.0) },
-                    "players" to violations.map { (player, _) -> player.lowercase() }.toSet().size,
-                ),
-            ),
-        "recent" to recent,
     )
 }
 
@@ -1002,8 +952,6 @@ internal class StreamingAuditSummary(
     private val rapidAmount: Double,
     private val rapidTransactions: Int,
     private val largeTransactionAmount: Double,
-    private val slimefunBuyOnlyPolicyEnabled: Boolean,
-    private val slimefunBuyOnlyPolicyActivatedAt: Long,
     private val shopMaterials: Set<String>,
     private val concentrationGroups: Map<String, Set<String>>,
 ) {
@@ -1032,13 +980,8 @@ internal class StreamingAuditSummary(
     private val concentrationGroupStats = concentrationGroups.mapValues { MutableAuditStats(trackBalanceProfile = true) }
     private val recentEvents = ArrayDeque<Pair<String, Transaction>>()
     private val recentFailures = ArrayDeque<Pair<String, Transaction>>()
-    private val recentPolicyViolations = ArrayDeque<Pair<String, Transaction>>()
-    private val policyPlayers = linkedSetOf<String>()
     private val rapidStates = linkedMapOf<List<String>, RapidState>()
     private val largeAnomalies = mutableListOf<Map<String, Any?>>()
-    private var policyRecords = 0L
-    private var policyOperations = 0L
-    private var policyIncome = 0.0
     private var minted = 0.0
     private var burned = 0.0
     private var transferIn = 0.0
@@ -1145,7 +1088,6 @@ internal class StreamingAuditSummary(
         operations += transaction.occurrenceCount
         records++
         observeCoverage(transaction)
-        observePolicy(player, transaction)
         observeAnomalies(player, transaction)
     }
 
@@ -1174,29 +1116,6 @@ internal class StreamingAuditSummary(
             (largeAnomalies + rapidAnomalies)
                 .sortedByDescending { abs((it["amount"] as Number).toDouble()) }
                 .take(limit)
-        val policyViolations =
-            linkedMapOf(
-                "policies" to
-                    listOf(
-                        linkedMapOf(
-                            "policy" to EconomyPolicy.SLIMEFUN_BUY_ONLY,
-                            "enabled" to slimefunBuyOnlyPolicyEnabled,
-                            "activatedAt" to slimefunBuyOnlyPolicyActivatedAt.takeIf { it > 0L },
-                            "records" to policyRecords,
-                            "operations" to policyOperations,
-                            "income" to policyIncome,
-                            "players" to policyPlayers.size,
-                        ),
-                    ),
-                "recent" to
-                    recentPolicyViolations.toList().asReversed().map { entry ->
-                        LinkedHashMap(ledgerEventMap(entry)).apply {
-                            put("policy", EconomyPolicy.SLIMEFUN_BUY_ONLY)
-                            put("evidence", "persisted_admin_shop_sale_after_policy_activation")
-                        }
-                    },
-            )
-
         return linkedMapOf(
             "ledgerSchemaVersion" to 2,
             "generatedAt" to generatedAt,
@@ -1293,7 +1212,7 @@ internal class StreamingAuditSummary(
                     stats.toMap("player", playerNames[key] ?: key)
                 },
             "unknownOrigins" to ranked(unknownOrigins, "origin"),
-            "policyViolations" to policyViolations,
+            "policyViolations" to emptyPolicyViolations,
             "recentAnomalies" to
                 anomalies.filter { anomaly ->
                     anomaly.timestamp >= since && (serverFilter.isNullOrBlank() || anomaly.server == serverFilter)
@@ -1324,25 +1243,6 @@ internal class StreamingAuditSummary(
     private fun observeCoverage(transaction: Transaction) {
         oldest = minOf(oldest ?: transaction.timestamp, transaction.timestamp)
         newest = maxOf(newest ?: transaction.timestamp2, transaction.timestamp2)
-    }
-
-    private fun observePolicy(player: String, transaction: Transaction) {
-        if (
-            !EconomyPolicy.isSlimefunBuyOnlyViolation(
-                amount = transaction.amount,
-                source = transaction.normalizedSource,
-                flow = transaction.normalizedFlow,
-                context = transaction.context,
-                eventTimestamp = transaction.context?.providerTimestamp ?: transaction.timestamp2,
-                enabled = slimefunBuyOnlyPolicyEnabled,
-                activatedAt = slimefunBuyOnlyPolicyActivatedAt,
-            )
-        ) return
-        policyRecords++
-        policyOperations += transaction.occurrenceCount
-        policyIncome += transaction.amount.coerceAtLeast(0.0)
-        policyPlayers += player.lowercase()
-        retainRecent(recentPolicyViolations, player to transaction)
     }
 
     private fun observeAnomalies(player: String, transaction: Transaction) {

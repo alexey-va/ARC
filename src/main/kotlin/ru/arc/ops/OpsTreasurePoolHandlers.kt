@@ -219,12 +219,6 @@ object OpsTreasurePoolHandlers {
                 val amount = optionalInt(body, "amount", path, 1, 1, MAX_PRESET_AMOUNT)
                 Treasure.Preset(preset, amount, weight, messages, id)
             }
-            "slimefun" -> {
-                val itemId = requiredString(body, "itemId", path, MAX_EXTERNAL_ID_LENGTH)
-                require(EXTERNAL_ID_PATTERN.matches(itemId)) { "$path.itemId has an invalid value" }
-                val range = parseIntRange(body.get("amount"), "$path.amount", 1, MAX_ITEM_AMOUNT)
-                Treasure.Slimefun(itemId, range.first, range.second, weight, messages, id)
-            }
             else -> error("unreachable")
         }
     }
@@ -489,10 +483,6 @@ object OpsTreasurePoolHandlers {
             is Treasure.Preset -> {
                 result["preset"] = treasure.preset
                 result["amount"] = treasure.amount
-            }
-            is Treasure.Slimefun -> {
-                result["itemId"] = treasure.itemId
-                result["amount"] = rangeToMap(treasure.min, treasure.max)
             }
         }
         result["messages"] = treasure.messages.map(::messageToMap)
@@ -788,7 +778,6 @@ object OpsTreasurePoolHandlers {
             "potion" to setOf("amount"),
             "ae" to setOf("kind", "name", "amount", "args", "group", "maxLevel"),
             "preset" to setOf("preset", "amount"),
-            "slimefun" to setOf("itemId", "amount"),
         )
     private val AE_BOOK_GROUPS = setOf("SIMPLE", "UNIQUE", "ELITE", "ULTIMATE", "LEGENDARY", "FABLED")
     private val MESSAGE_FIELDS =

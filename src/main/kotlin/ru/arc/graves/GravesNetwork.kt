@@ -34,27 +34,10 @@ internal data class GraveServerSnapshot(
     val serverId: String = "",
     val publishedAtMillis: Long = 0L,
     val sequence: Long = 0L,
-    val graves: List<GraveNetworkView> = emptyList(),
-)
-
-internal data class GraveNetworkView(
-    val id: String = "",
-    val ownerId: String = "",
-    val server: String = "",
-    val world: String = "",
-    val x: Int = 0,
-    val y: Int = 0,
-    val z: Int = 0,
-    val createdAt: Long = 0L,
-    val expiresAt: Long = 0L,
-    val experience: Int = 0,
-    val items: List<GraveNetworkItem> = emptyList(),
-)
-
-internal data class GraveNetworkItem(
-    val nameJson: String = "",
-    val amount: Int = 0,
-)
+) {
+    // v1 readers require this field. Discovery and inventory belong exclusively to SQL.
+    val graves: List<Nothing> = emptyList()
+}
 
 internal data class GraveTravelMessage(
     val id: String = "",
@@ -71,7 +54,7 @@ internal data class GraveTravelMessage(
 private fun GraveTravelMessage.preparedType() = if (type == ADMIN_PREPARE) ADMIN_PREPARED else GRAVE_PREPARED
 
 /**
- * Cross-server grave discovery and transfer preparation.
+ * Cross-server availability and transfer preparation.
  *
  * The owning backend/store remains authoritative for grave state. Every public
  * callback or prepare completion is marshalled through this bridge's lifecycle
@@ -132,8 +115,8 @@ internal class GravesNetwork(
         onHandlerFailure = { failure -> log.warn("GRAVES_NETWORK phase=redis-handler server={}", serverId, failure) },
     )
 
-    /** Publishes a complete local snapshot, including an empty snapshot when no graves remain. */
-    fun publish(views: List<GraveView>): CompletableFuture<Unit> {
+    /** Announce that this backend can receive a transfer request. */
+    fun publishPresence(): CompletableFuture<Unit> {
         val snapshot = try {
             val publishedAt = nowMillis()
             require(publishedAt >= 0L) { "Grave snapshot clock must not be negative" }
@@ -141,7 +124,6 @@ internal class GravesNetwork(
                 serverId = serverId,
                 publishedAtMillis = publishedAt,
                 sequence = nextSequence(publishedAt),
-                graves = views.map(::toNetworkView),
             ).also(GravesNetworkWire::validateSnapshot)
         } catch (failure: RuntimeException) {
             return CompletableFuture.failedFuture(failure)
@@ -156,21 +138,6 @@ internal class GravesNetwork(
         } else {
             presence.refresh().thenApply { Unit }
         }
-
-    /** Returns fresh remote graves for a player; local H2 views stay with the GravesX adapter. */
-    fun views(ownerId: UUID): List<GraveView> {
-        if (closed.get()) return emptyList()
-        val now = nowMillis()
-        return presence.snapshot()
-            .asSequence()
-            .filter { it.serverId != serverId }
-            .flatMap { it.graves.asSequence() }
-            .filter { it.ownerId == ownerId.toString() }
-            .map(GravesNetworkWire::toGraveView)
-            .filter { it.active(now) }
-            .sortedWith(compareByDescending<GraveView> { it.createdAt }.thenBy { it.server }.thenBy { it.id.toString() })
-            .toList()
-    }
 
     /** Freshly leased server ids, including this node after its first published refresh. */
     fun knownServers(): Set<String> =
@@ -372,29 +339,6 @@ internal class GravesNetwork(
         }
     }
 
-    private fun toNetworkView(view: GraveView): GraveNetworkView {
-        require(view.server == serverId) { "Cannot publish a grave owned by another server" }
-        return GraveNetworkView(
-            id = view.id.toString(),
-            ownerId = view.ownerId.toString(),
-            server = view.server,
-            world = view.world,
-            x = view.x,
-            y = view.y,
-            z = view.z,
-            createdAt = view.createdAt,
-            expiresAt = view.expiresAt,
-            experience = view.experience,
-            // Item names and counts are display-only summaries. Keep an unusual
-            // custom name or stack from hiding the grave itself from the network.
-            items = view.items.asSequence()
-                .filter { it.amount > 0 }
-                .take(GravesNetworkWire.MAX_ITEMS_PER_GRAVE)
-                .map { GraveNetworkItem(GravesNetworkWire.safeItemNameJson(it.nameJson), it.amount) }
-                .toList(),
-        )
-    }
-
     private fun canonicalPrice(value: Double): Double = if (value == 0.0) 0.0 else value
 
     private companion object {
@@ -414,27 +358,8 @@ internal object GravesNetworkWire {
     const val PRESENCE_HASH = "arc:graves:v1:servers"
     const val TRAVEL_CHANNEL = "arc:graves:v1:travel"
 
-    private const val MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+    private const val MAX_SNAPSHOT_BYTES = 1024
     private const val MAX_TRAVEL_BYTES = 4 * 1024
-    private const val MAX_GRAVES_PER_SERVER = 512
-    internal const val MAX_ITEMS_PER_GRAVE = 128
-    private const val MAX_TOTAL_ITEMS_PER_SERVER = 32_768
-    private const val MAX_ITEM_NAME_JSON_CHARS = 512
-    private const val MAX_ITEM_NAME_JSON_BYTES = 1_024
-    private const val FALLBACK_ITEM_NAME_JSON = "{\"text\":\"Предмет\"}"
-
-    private val itemContract = JsonObjectContract(setOf("nameJson", "amount"))
-    private val graveContract = JsonObjectContract(
-        allowedFields = setOf(
-            "id", "ownerId", "server", "world", "x", "y", "z", "createdAt", "expiresAt", "experience", "items",
-        ),
-        fieldContracts = mapOf(
-            "items" to JsonArrayContract(
-                maxEntries = MAX_ITEMS_PER_GRAVE,
-                elementContract = itemContract,
-            ),
-        ),
-    )
 
     val snapshotCodec: RedisWireCodec<GraveServerSnapshot> = Utf8BoundedRedisWireCodec(
         delegate = BoundedJsonCodec(
@@ -442,19 +367,14 @@ internal object GravesNetworkWire {
             type = GraveServerSnapshot::class.java,
             rootContract = JsonObjectContract(
                 allowedFields = setOf("serverId", "publishedAtMillis", "sequence", "graves"),
-                fieldContracts = mapOf(
-                    "graves" to JsonArrayContract(
-                        maxEntries = MAX_GRAVES_PER_SERVER,
-                        elementContract = graveContract,
-                    ),
-                ),
+                fieldContracts = mapOf("graves" to JsonArrayContract(maxEntries = 0)),
             ),
             bounds = JsonResourceBounds(
-                maxCharacters = 16_000_000,
-                maxDepth = 8,
-                maxContainerEntries = MAX_TOTAL_ITEMS_PER_SERVER,
-                maxTotalNodes = 200_000,
-                maxStringCharacters = MAX_ITEM_NAME_JSON_CHARS,
+                maxCharacters = MAX_SNAPSHOT_BYTES,
+                maxDepth = 3,
+                maxContainerEntries = 4,
+                maxTotalNodes = 8,
+                maxStringCharacters = 128,
             ),
             validate = ::validateSnapshot,
         ),
@@ -497,16 +417,6 @@ internal object GravesNetworkWire {
         require(isSafeServerId(snapshot.serverId)) { "Unsafe grave snapshot server id" }
         require(snapshot.publishedAtMillis >= 0L) { "Grave snapshot timestamp must not be negative" }
         require(snapshot.sequence >= 0L) { "Grave snapshot sequence must not be negative" }
-        require(snapshot.graves.size <= MAX_GRAVES_PER_SERVER) { "Grave snapshot contains too many graves" }
-        require(snapshot.graves.map(GraveNetworkView::id).distinct().size == snapshot.graves.size) {
-            "Grave snapshot contains duplicate grave ids"
-        }
-        var totalItems = 0
-        snapshot.graves.forEach { grave ->
-            validateGrave(grave, snapshot.serverId)
-            totalItems += grave.items.size
-            require(totalItems <= MAX_TOTAL_ITEMS_PER_SERVER) { "Grave snapshot contains too many item summaries" }
-        }
     }
 
     fun validateTravelMessage(message: GraveTravelMessage) {
@@ -560,46 +470,6 @@ internal object GravesNetworkWire {
             reply.quotedPrice.toBits() == request.quotedPrice.toBits() &&
             reply.createdAtMillis == request.createdAtMillis &&
             isFresh(request.createdAtMillis, nowMillis, ttlMillis)
-
-    fun toGraveView(grave: GraveNetworkView): GraveView = GraveView(
-        id = UUID.fromString(grave.id),
-        ownerId = UUID.fromString(grave.ownerId),
-        server = grave.server,
-        world = grave.world,
-        x = grave.x,
-        y = grave.y,
-        z = grave.z,
-        createdAt = grave.createdAt,
-        expiresAt = grave.expiresAt,
-        experience = grave.experience,
-        items = grave.items.map { GraveItem(it.nameJson, it.amount) },
-    )
-
-    private fun validateGrave(grave: GraveNetworkView, serverId: String) {
-        require(isUuid(grave.id) && isUuid(grave.ownerId)) { "Grave snapshot contains an invalid UUID" }
-        require(grave.server == serverId && isSafeServerId(grave.server)) {
-            "Grave snapshot entry does not belong to its server"
-        }
-        require(grave.world.length in 1..128 && grave.world.none(Char::isISOControl)) { "Grave world id is invalid" }
-        require(grave.createdAt >= 0L && grave.expiresAt >= -1L) { "Grave timestamps are invalid" }
-        require(grave.expiresAt < 0L || grave.expiresAt >= grave.createdAt) { "Grave expires before it was created" }
-        require(grave.experience >= 0) { "Grave experience must not be negative" }
-        require(grave.items.size <= MAX_ITEMS_PER_GRAVE) { "Grave contains too many item summaries" }
-        grave.items.forEach { item ->
-            require(isValidItemNameJson(item.nameJson)) {
-                "Grave item display name is invalid"
-            }
-            require(item.amount > 0) { "Grave item amount is invalid" }
-        }
-    }
-
-    fun safeItemNameJson(value: String): String =
-        value.takeIf(::isValidItemNameJson) ?: FALLBACK_ITEM_NAME_JSON
-
-    private fun isValidItemNameJson(value: String): Boolean =
-        value.length in 1..MAX_ITEM_NAME_JSON_CHARS &&
-            value.toByteArray(Charsets.UTF_8).size <= MAX_ITEM_NAME_JSON_BYTES &&
-            value.none(Char::isISOControl)
 
     private fun isUuid(value: String): Boolean =
         value.length == 36 && runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)

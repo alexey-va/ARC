@@ -12,8 +12,6 @@ import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.LegacySubCommandExecutor
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.subcommands.*
-import ru.arc.slimefunmenu.NetworkSpawnCommand
-import ru.arc.slimefunmenu.SlimefunMenuAliasCommand
 import ru.arc.travelanchors.TravelAnchorSubCommand
 
 class TabCompletionContractTest : TestBase() {
@@ -32,9 +30,6 @@ class TabCompletionContractTest : TestBase() {
             for (args in listOf(arrayOf(""), arrayOf("Other"), arrayOf("extra", ""))) {
                 assertEquals(emptyList<String>(), command.tabComplete(player, label, args), "$label ${args.toList()}")
             }
-        }
-        for (command in listOf(NetworkSpawnCommand(), SlimefunMenuAliasCommand())) {
-            assertEquals(emptyList<String>(), command.tabComplete(player, command.name, arrayOf("")))
         }
         val arc = requireNotNull(plugin.getCommand("arc"))
         for (args in listOf(emptyArray(), arrayOf("unknown", ""), arrayOf("reload", ""), arrayOf("chat", "local", ""))) {
@@ -74,15 +69,18 @@ class TabCompletionContractTest : TestBase() {
         try {
             every { FurnitureSubCommand.isAvailable() } returns true
             every { OriginPortalsSubCommand.isAvailable() } returns true
-            every { OriginPortalsSubCommand.permission } returns "arc.admin"
-            every { OriginPortalsSubCommand.tabComplete(player, any()) } returns listOf("enter")
+            assertEquals("arc.origin.portals.admin", OriginPortalsSubCommand.permission)
+            every { OriginPortalsSubCommand.tabComplete(player, any()) } returns listOf("move")
             val arc = ArcCommand()
             val command = requireNotNull(plugin.getCommand("arc"))
             assertEquals(listOf("furniture"), arc.onTabComplete(player, command, "arc", arrayOf("furn")))
             assertEquals(listOf("guide", "gallery", "recipes"), arc.onTabComplete(player, command, "arc", arrayOf("furniture", "")))
             assertEquals(emptyList<String>(), arc.onTabComplete(player, command, "arc", arrayOf("furniture", "cleanup", "")))
-            assertEquals(listOf("enter"), arc.onTabComplete(player, command, "arc", arrayOf("originportals", "e")))
-            assertEquals(emptyList<String>(), arc.onTabComplete(player, command, "arc", arrayOf("originportals", "move")))
+            assertEquals(emptyList<String>(), arc.onTabComplete(player, command, "arc", arrayOf("originp")))
+            assertEquals(emptyList<String>(), arc.onTabComplete(player, command, "arc", arrayOf("originportals", "m")))
+            player.addAttachment(plugin, "arc.origin.portals.admin", true)
+            assertEquals(listOf("originportals"), arc.onTabComplete(player, command, "arc", arrayOf("originp")))
+            assertEquals(listOf("move"), arc.onTabComplete(player, command, "arc", arrayOf("originportals", "m")))
             assertEquals(listOf("cleanup-at"), FurnitureSubCommand.tabComplete(server.consoleSender, arrayOf("")))
         } finally {
             unmockkObject(FurnitureSubCommand, OriginPortalsSubCommand)

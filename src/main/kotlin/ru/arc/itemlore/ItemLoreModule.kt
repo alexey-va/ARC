@@ -20,7 +20,6 @@ import org.bukkit.persistence.PersistentDataContainer
 import ru.arc.ARC
 import ru.arc.gui.ArcMenus
 import ru.arc.core.PluginModule
-import ru.arc.hooks.HookRegistry
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -561,7 +560,6 @@ internal class ItemLoreEditor(
             runCatching { ItemLorePolicy.sameSnapshot(session.originalBytes, current.serializeAsBytes()) }.getOrDefault(false)
 
     private fun protected(stack: ItemStack): Boolean {
-        if (HookRegistry.sfHook?.isSlimefunItem(stack) == true) return true
         if (Bukkit.getPluginManager().getPlugin("EliteMobs") != null) {
             if (runCatching { ru.arc.dungeons.dungeonService()?.isEliteItem(stack) ?: true }.getOrDefault(true)) return true
         }

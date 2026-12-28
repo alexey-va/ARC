@@ -17,7 +17,6 @@ import ru.arc.backpacks.BackpacksModule
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
-import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.ManagedCrates
 import ru.arc.ops.ItemPresets
 import ru.arc.onetime.OneTimeUseFingerprint
@@ -422,8 +421,6 @@ class RewardCatalogGuiController internal constructor(
                 when (treasure) {
                     is Treasure.Item -> RewardItemEnhancer.enrich(treasure.stack, entry.enchantments)
                         ?.let { capacityStacks(it, if (grant) treasure.amount else treasure.max) }
-                    is Treasure.Slimefun -> HookRegistry.sfHook?.getSlimefunItemStack(treasure.itemId)
-                        ?.let { capacityStacks(it, if (grant) treasure.rolledAmount else treasure.max) }
                     is Treasure.Enchant -> if (grant) List(treasure.amount) { treasure.randomBook() }
                         else List(treasure.max) { ItemStack(Material.ENCHANTED_BOOK) }
                     is Treasure.Potion -> if (grant) List(treasure.amount) { Treasure.Potion.randomPotion() }

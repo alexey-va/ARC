@@ -43,7 +43,7 @@ class IsolatedRuntimeProfileTest : FreeSpec({
         every { RedisModule.prepareOnWorker(any(), any(), any()) } returns Unit
         every { RedisModule.requireReloadCompatible(any()) } returns Unit
         every { RedisModule.preparedClient() } returns redis
-        every { RedisModule.preparedOrigin() } returns "slimefun"
+        every { RedisModule.preparedOrigin() } returns "test-node"
         every { RedisModule.discardPreparedOnWorker() } returns Unit
         every { RedisModule.init() } answers { ARC.redisManager = redis }
         every { RedisModule.reload() } answers { ARC.redisManager = redis }
@@ -151,7 +151,7 @@ open class IsolatedGlyphProfilePlugin : IsolatedProfilePlugin() {
             parentFile.mkdirs()
             writeText("glyph-protection:\n  isolated-enabled: true\n")
         }
-        File(dataFolder, "modules/redis.yml").writeText("enabled: true\nserver-name: slimefun\nmain-server: false\n")
+        File(dataFolder, "modules/redis.yml").writeText("enabled: true\nserver-name: test-node\nmain-server: false\n")
         super.onLoad()
     }
 }

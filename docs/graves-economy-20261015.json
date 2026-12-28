@@ -36,7 +36,7 @@
           "id": "grave_teleport",
           "kind": "burn",
           "source": "ARC/modules/graves.yml teleport.default-fee",
-          "basis": "GravesX native teleport had no fee in active config; ARC admitted paid successful teleport, all other paths redirected",
+          "basis": "The previous configuration had no teleport fee. ARC charges only for a successful paid visit.",
           "before": {
             "enabled": true,
             "amount_per_event": {

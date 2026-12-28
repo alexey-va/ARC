@@ -18,7 +18,7 @@ class CreativeRewardOpaqueComponentsTest : StringSpec({
     }
 
     "actual reward tags are found through nested entity compounds and item lists" {
-        listOf("arc:treasure_key", "arc:pouch_id", "money_token_mean").forEach { key ->
+        listOf("arc:treasure_key", "arc:pouch_id", "money_token_mean", "CustomFishing").forEach { key ->
             val item = nbt("id" to "minecraft:stick", "components" to nbt(
                 "minecraft:custom_data" to nbt(key to "any-value"),
             ))
@@ -38,9 +38,9 @@ class CreativeRewardOpaqueComponentsTest : StringSpec({
         }
     }
 
-    "physical reward voucher PDC keys cannot be hidden inside entity equipment" {
+    "spawn catch and physical reward voucher PDC keys cannot be hidden inside entity equipment" {
         listOf(
-            "arc:physical_reward_voucher", "arc:physical_reward_voucher_version",
+            "arcfishing:spawn", "arc:physical_reward_voucher", "arc:physical_reward_voucher_version",
             "arc:physical_reward_voucher_source", "arc:physical_reward_voucher_fingerprint",
         ).forEach { key ->
             CreativeRewardOpaqueComponents.containsProtectedData(nbt("minecraft:entity_data" to nbt(

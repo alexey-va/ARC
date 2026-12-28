@@ -25,7 +25,7 @@ class EnchantmentLootboxValidationTest : StringSpec({
             val item = ItemStack(Material.CHEST)
             isEnchantmentLootbox(item, reader) shouldBe true
             reads shouldBe 1
-            for (key in listOf(null, "", "sf", "AE")) {
+            for (key in listOf(null, "", "other", "AE")) {
                 isEnchantmentLootbox(item) { key } shouldBe false
             }
             item.amount shouldBe 1

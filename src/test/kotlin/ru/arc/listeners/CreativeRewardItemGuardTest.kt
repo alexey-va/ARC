@@ -55,7 +55,7 @@ import ru.arc.util.withCustomModelData
 
 class CreativeRewardItemGuardTest : StringSpec({
     "raw reward and pouch markers are protected by presence even without a valid value" {
-        for (tag in listOf("arc:treasure_key", "arc:pouch_id", "ae_token", "slimefun_token")) {
+        for (tag in listOf("arc:treasure_key", "arc:pouch_id", "ae_token", LegacyTreasureItems.RETIRED_BOX_TAG, "CustomFishing")) {
             val data = mockk<ReadableNBT>()
             every { data.hasTag(any()) } answers { firstArg<String>() == tag }
             CreativeRewardItemGuard.hasRewardCarrierTag(data) shouldBe true
@@ -85,6 +85,22 @@ class CreativeRewardItemGuardTest : StringSpec({
             isProtectedFixture(ItemStack(Material.IRON_INGOT).withCustomModelData(12034)) shouldBe false
             isProtectedFixture(ItemStack(Material.STONE)) shouldBe false
             isProtectedFixture(null) shouldBe false
+        }
+    }
+
+    "spawn catches are protected by marker presence while unmarked trophies and decor remain usable" {
+        withGuard { _, _, _ ->
+            val item = ItemStack(Material.COD).withCustomModelData(50019)
+            isProtectedFixture(item) shouldBe false
+            item.editMeta { meta ->
+                meta.persistentDataContainer.set(NamespacedKey("arcfishing", "species"), PersistentDataType.STRING, "carp_fish")
+            }
+            isProtectedFixture(item) shouldBe false
+            val spawn = NamespacedKey("arcfishing", "spawn")
+            item.editMeta { it.persistentDataContainer.set(spawn, PersistentDataType.BYTE, 1.toByte()) }
+            isProtectedFixture(item) shouldBe true
+            item.editMeta { it.persistentDataContainer.set(spawn, PersistentDataType.INTEGER, 1) }
+            isProtectedFixture(item) shouldBe true
         }
     }
 

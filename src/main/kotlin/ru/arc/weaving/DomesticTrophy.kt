@@ -1,5 +1,8 @@
 package ru.arc.weaving
 
+import de.tr7zw.changeme.nbtapi.NBT
+import de.tr7zw.changeme.nbtapi.NBTType
+import de.tr7zw.changeme.nbtapi.iface.ReadableNBT
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Material.*
@@ -12,7 +15,9 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Shared catch models and lengths from CustomFishing, plus the ArcFishing-only trophy. */
+// Serialized custom_data key on catches issued before ArcFishing.
+internal const val LEGACY_CATCH_TAG = "CustomFishing"
+
 private enum class Species(
     val id: String, val model: Int, val title: String, val cm: IntRange, val itemModel: NamespacedKey? = null,
 ) {
@@ -70,6 +75,7 @@ private fun catchIn(stack: ItemStack?): DomesticCatch? {
     if (meta.hasCustomName() || !meta.hasItemName()) return null
     val number = meta.customModelDataComponent.floats.singleOrNull() ?: return null
     val kind = Species.entries.find { it.model.toFloat() == number } ?: return null
+    if (PlainTextComponentSerializer.plainText().serialize(meta.itemName()) != kind.title) return null
     val data = meta.persistentDataContainer
     if (data.has(fishVersion) || data.has(fishSpecies) || data.has(fishLength)) {
         if (!data.has(fishVersion, PersistentDataType.INTEGER) || !data.has(fishSpecies, PersistentDataType.STRING) ||
@@ -78,25 +84,27 @@ private fun catchIn(stack: ItemStack?): DomesticCatch? {
             data.get(fishSpecies, PersistentDataType.STRING) != kind.id || meta.itemModel != kind.itemModel) return null
         val mm = data.get(fishLength, PersistentDataType.INTEGER) ?: return null
         if (mm !in kind.cm.first * 10..kind.cm.last * 10) return null
-        if (PlainTextComponentSerializer.plainText().serialize(meta.itemName()) != kind.title) return null
         return DomesticCatch(kind.title, kind.model, mm, kind.itemModel)
     }
 
-    // Older catches still require the optional CustomFishing provider.
-    val plugin = Bukkit.getPluginManager().getPlugin("CustomFishing")?.takeIf { it.isEnabled } ?: return null
-    return try {
-        val api = plugin.javaClass.classLoader.loadClass("net.momirealms.customfishing.api.BukkitCustomFishingPlugin")
-        val getter = api.getMethod("getItemManager")
-        val manager = getter.invoke(api.getMethod("getInstance").invoke(null)) ?: return null
-        val type = getter.returnType
-        val id = type.getMethod("getCustomFishingItemID", ItemStack::class.java).invoke(manager, stack) as? String ?: return null
-        val cm = type.getMethod("getFishSize", ItemStack::class.java).invoke(manager, stack) as? Float ?: return null
-        domesticCatch(id, number, cm)
-    } catch (_: ReflectiveOperationException) {
-        null
-    } catch (_: LinkageError) {
-        null
+    return runCatching {
+        NBT.get<DomesticCatch?>(stack) { legacyDomesticCatch(it, number) }
+    }.getOrNull()
+}
+
+internal fun legacyDomesticCatch(root: ReadableNBT, model: Float): DomesticCatch? {
+    val data = root.getCompound(LEGACY_CATCH_TAG) ?: return null
+    if (data.getType("id") != NBTType.NBTTagString) return null
+    val size = when (data.getType("size")) {
+        NBTType.NBTTagFloat -> data.getFloat("size")
+        NBTType.NBTTagDouble -> data.getDouble("size").toFloat()
+        NBTType.NBTTagInt -> data.getInteger("size").toFloat()
+        NBTType.NBTTagLong -> data.getLong("size").toFloat()
+        NBTType.NBTTagShort -> data.getShort("size").toFloat()
+        NBTType.NBTTagByte -> data.getByte("size").toFloat()
+        else -> return null
     }
+    return domesticCatch(data.getString("id"), model, size)
 }
 
 internal data class DomesticRecords(val best: Int = 0, val previous: Int = 0) {

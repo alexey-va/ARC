@@ -37,7 +37,7 @@ class PilloryNetworkTest : FreeSpec({
             packet.copy(args = listOf("cage", "User", "x".repeat(193))),
             packet.copy(args = listOf("stocks", "User") + List(66) { "a" }),
             packet.copy(playerId = "1-1-1-1-1"),
-            packet.copy(origin = "slimefun"),
+            packet.copy(origin = "test-node"),
             packet.copy(destination = "parkour"),
             packet.copy(transfer = true),
             packet.copy(available = false),

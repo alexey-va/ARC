@@ -1,15 +1,15 @@
 # ARC player graves
 
-ARC owns new player graves, complete native item bytes, XP, recovery, the menu,
-cross-server discovery and public nearby tombstones. GravesX is optional compatibility
-for old records, not the owner of new deaths. Mob graves, tokens and looting
-other players' graves are outside this implementation.
+ARC owns player graves, complete native item bytes, XP, recovery, the menu,
+cross-server discovery and public nearby tombstones. Mob graves, tokens and
+looting other players' graves are outside this implementation.
 
 `/graves` and the first main-menu button open a native list with contents,
 coordinates, the configured Russian world name, experience and expiry. Backend
 identifiers stay internal. Shared MySQL includes graves
 whose source backend is offline; a visit requires that backend online.
-The destination waits for actual HuskSync completion and ARC reconciliation.
+Redis advertises backend availability and coordinates visits. It carries no
+item lists. The destination waits for HuskSync completion and ARC reconciliation.
 
 Parkour keeps its separate inventory without HuskSync. It reads the same grave
 list, but never applies or advances a shared-inventory checkpoint. Pending
@@ -163,11 +163,6 @@ persistence, chunk tickets or background chunk loads are created. There are no
 grave bossbars, compass or tracking controls. A confirmed durable withdrawal
 plays one quiet local sound and a short particle accent for its owner.
 
-When GravesX is absent, a loaded-entity sweep and future chunk-load events remove
-only ArmorStand/TextDisplay holograms with `graveHologram` plus a valid matching
-`gravesx:grave_uuid` or `graveHologramGraveUUID:<uuid>`. Unmarked decorations and
-conflicting IDs stay. Old blocks and the GravesX database are not broadly deleted.
-
 ## Administrator-created decorative graves
 
 With `arc.graves.admin` (OP by default), look at a loaded solid support block
@@ -212,31 +207,20 @@ budget. Decorative scenes never produce client recovery barriers or loot actions
 The existing plaque backing and ordinary death-grave signatures remain intact;
 unsigned decorative inscriptions do not acquire an administrator's name.
 
-## Two-stage legacy handoff
+## Stored records
 
-1. Activate ARC with GravesX still installed. New deaths use ARC; the old adapter
-   serves existing GravesX records.
-2. Clean ARC stop captures loaded valid PLAYER inventories once (equipmentMap
-   duplicates the same items), stores IMPORTED records and atomically seals
-   their hashes in `plugins/ARC/data/native-graves-legacy-handoff.json`.
-3. Quarantine the exact GravesX root JAR through supported `mc rm`, preserve its
-   data directory, and restart with GravesX absent. Only exact sealed records
-   activate; partial activation can retry without increasing contents/revisions.
-
-Starting with GravesX present first invalidates an old seal, preventing stale
-reload snapshots from becoming imports. Do not remove GravesX after a failed
-final seal or re-enable its old database after ownership moved to ARC.
-The API exposes a loaded cache, not a complete database export. Missing-world,
-corrupt and unloaded records are not guessed/discarded; keep the database for
-separate evidence-based recovery.
+Previously activated graves keep their original ID, owner, contents, XP and
+expiry. They use the same claim and recovery path as newly created graves.
+An `IMPORTED` row is a staged copy. ARC keeps it readable for inspection and
+never grants items from it. Check ownership and the authoritative inventory
+before any manual recovery to avoid duplicate payouts.
 
 ## Evidence
 
 Focused tests cover metadata/overflow/XP, delayed durability, stale CAS, recovery
-sessions, REVIEW, menus/markers, legacy seals, exact Husk ACK and real MySQL
+sessions, REVIEW, menus/markers, staged copies, exact Husk ACK and real MySQL
 rollback. API/bytecode evidence uses Paper 1.21.11 and HuskSync 3.8.8-c3a6afd
-(runtime SHA-256 `b2e39fef7b7d00496b7a7359e272b00b2c9c8ac74610f2963ab5625837426073`);
-GravesX artifact/source identities are in [libs/README.md](../libs/README.md).
+(runtime SHA-256 `b2e39fef7b7d00496b7a7359e272b00b2c9c8ac74610f2963ab5625837426073`).
 Mocks and source-derived marker composition do not prove native player
 death/transfer or Minecraft rendering. Report delivery, activation and those
 observations separately.

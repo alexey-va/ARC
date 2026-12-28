@@ -8,7 +8,6 @@ import ru.arc.enchanting.configuredAdvancedBookLevels
 import ru.arc.enchanting.createFreshAdvancedBook
 import ru.arc.enchanting.eligibleAdvancedBookCandidates
 import ru.arc.helpcenter.HelpCenterEnchantmentsCatalog
-import ru.arc.hooks.HookRegistry
 import ru.arc.ops.ItemPresets
 import java.util.Locale
 import java.util.concurrent.ThreadLocalRandom
@@ -26,9 +25,6 @@ internal class TreasureStackFactory(
         ItemPresets.resolveStacks(preset, amount).getOrThrow()
     },
     private val aeItemResolver: (Treasure.Ae) -> List<ItemStack>? = { AeNativeItems.create(it) },
-    private val slimefunResolver: (String) -> ItemStack? = { id ->
-        HookRegistry.sfHook?.getSlimefunItemStack(id)
-    },
     private val bookCandidatesProvider: () -> Map<String, List<AdvancedBookCandidate>> = {
         val catalog = HelpCenterEnchantmentsCatalog.fromAeApi()
         eligibleAdvancedBookCandidates(
@@ -78,11 +74,6 @@ internal class TreasureStackFactory(
                 val stacks = presetResolver(treasure.preset, treasure.amount)
                 require(stacks.isNotEmpty()) { "Item preset '${treasure.preset}' resolved to no stacks" }
                 stacks.forEach { appendSplit(output, it, it.amount) }
-            }
-            is Treasure.Slimefun -> {
-                val template = slimefunResolver(treasure.itemId)
-                    ?: throw IllegalStateException("Slimefun item is unavailable: ${treasure.itemId}")
-                appendSplit(output, template, treasure.rolledAmount)
             }
             is Treasure.SubPool -> {
                 require(treasure.poolId !in visitedPools) { "Treasure sub-pool cycle: ${(visitedPools + treasure.poolId).joinToString(" -> ")}" }

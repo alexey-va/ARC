@@ -156,12 +156,12 @@ class OpsItemSpecTest :
             it("should format customData as SNBT for treasure tokens") {
                 val customData =
                     JsonObject().apply {
-                        addProperty("slimefun_token", 1)
-                        addProperty("arc:treasure_key", "sf")
+                        addProperty("legacy_counter", 1)
+                        addProperty("arc:treasure_key", "ae")
                     }
 
                 OpsItemSpec.customDataToSnbt(customData) shouldBe
-                    """{slimefun_token:1,"arc:treasure_key":"sf"}"""
+                    """{legacy_counter:1,"arc:treasure_key":"ae"}"""
             }
 
             it("should roundtrip serialize built item") {

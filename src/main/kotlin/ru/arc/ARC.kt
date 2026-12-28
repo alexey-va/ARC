@@ -10,7 +10,6 @@ import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.plugin.ServicePriority
 import ru.arc.chat.ChatModeConfig
 import ru.arc.chat.IsolatedChatGlyphModule
-import ru.arc.chat.SlimefunNetworkChatModule
 import ru.arc.itemcatalog.ArcItemMaterializerBridge
 import ru.arc.paper.api.ArcTelemetryProvider
 import ru.arc.paper.api.ArcAfkProvider
@@ -99,10 +98,6 @@ import ru.arc.onboarding.OnboardingModule
 import ru.arc.paper.chunk.PaperChunkTicketRegistry
 import ru.arc.paper.packet.PaperVisualPacketRuntime
 import ru.arc.restart.RestartModule
-import ru.arc.slimefunmenu.SlimefunMenuAliasCommand
-import ru.arc.slimefunmenu.SlimefunMenuCommand
-import ru.arc.slimefunmenu.SlimefunMenuModule
-import ru.arc.slimefunmenu.NetworkSpawnCommand
 import ru.arc.travelanchors.TravelAnchorsModule
 import ru.arc.rtp.RtpPlayerRegistry
 import ru.arc.scheduled.ScheduledCommandsModule
@@ -264,11 +259,8 @@ open class ARC : JavaPlugin() {
         private set
     internal var tablist: ru.arc.tablist.ArcTablist? = null
         private set
-    private var slimefunMenuAlias: Command? = null
-    private var networkSpawnAlias: Command? = null
     private var snapshotInventoryAlias: Command? = null
     private var previousSnapshotInventoryCommand: Command? = null
-    private var previousNetworkSpawnCommand: Command? = null
 
     var runtimeProfile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         private set
@@ -363,20 +355,14 @@ open class ARC : JavaPlugin() {
         headTextureCache = config.headCache
         materialTranslations = config.translations
         if (runtimeProfile == ArcRuntimeProfile.FULL) GuiDefaults.init(dataPath)
-        if ((runtimeProfile == ArcRuntimeProfile.FULL || runtimeProfile == ArcRuntimeProfile.SLIMEFUN) && pluginMessenger == null) {
-            pluginMessenger = PluginMessenger(fullProfile = runtimeProfile == ArcRuntimeProfile.FULL)
+        if (runtimeProfile == ArcRuntimeProfile.FULL && pluginMessenger == null) {
+            pluginMessenger = PluginMessenger()
         }
         if (runtimeProfile == ArcRuntimeProfile.FULL) {
             ArcMenus.initialize(this, dataPath, requireNotNull(config.menus))
             ru.arc.misc.JoinMessageGuiFactory.attach(requireNotNull(config.joinMessageDialog))
-        } else if (runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
-            ArcMenus.initializeDialogRuntime(this)
-        }
-        if (runtimeProfile == ArcRuntimeProfile.FULL || runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
             sidebarService = SectionedSidebarService(this)
             server.servicesManager.register(ArcSidebarService::class.java, sidebarService, this, ServicePriority.Normal)
-        }
-        if (runtimeProfile == ArcRuntimeProfile.FULL) {
             RtpPlayerRegistry.initialize(dataPath)
         }
         registerModules()
@@ -392,8 +378,6 @@ open class ARC : JavaPlugin() {
             server.servicesManager.register(ArcAfkProvider::class.java, CmiAfkProviderBridge, this, ServicePriority.Normal)
             server.servicesManager.register(ArcTelemetryProvider::class.java, ArcTelemetryProviderBridge, this, ServicePriority.Normal)
             server.servicesManager.register(ArcItemMaterializer::class.java, ArcItemMaterializerBridge, this, ServicePriority.Normal)
-        }
-        if (runtimeProfile == ArcRuntimeProfile.FULL || runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
             baseSidebar = ArcBaseSidebar(this, sidebarService).also(ArcBaseSidebar::start)
             tablist = ru.arc.tablist.ArcTablist(this).also { it.start() }
         }
@@ -476,8 +460,6 @@ open class ARC : JavaPlugin() {
             attempt { ru.arc.helpcenter.PylonSharing.close() }
             attempt { nativeDrains += ru.arc.integrations.origin.OriginHostServices.closeAsync() }
             attempt { server.servicesManager.unregisterAll(this) }
-            attempt { unregisterSlimefunMenuAlias() }
-            attempt { unregisterNetworkSpawnAlias() }
             attempt { unregisterSnapshotInventoryAlias() }
             if (runtimeProfile == ArcRuntimeProfile.FULL) attempt { Portal.removeAll() }
             attempt { ModuleRegistry.shutdownAllChecked() }
@@ -512,7 +494,7 @@ open class ARC : JavaPlugin() {
             attempt { tablist?.close() }
             tablist = null
             if (::sidebarService.isInitialized) attempt { sidebarService.close() }
-            if (runtimeProfile == ArcRuntimeProfile.FULL || runtimeProfile == ArcRuntimeProfile.SLIMEFUN) attempt { ArcMenus.close() }
+            if (runtimeProfile == ArcRuntimeProfile.FULL) attempt { ArcMenus.close() }
             attempt { ru.arc.misc.JoinMessageGuiFactory.close() }
             if (::chunkTicketRegistry.isInitialized) attempt { chunkTicketRegistry.close() }
             attempt { pluginMessenger?.shutdown() }
@@ -625,27 +607,6 @@ open class ARC : JavaPlugin() {
             return
         }
 
-        if (runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
-            ModuleRegistry.registerAll(
-                ConfigModule,
-                OpsHttpModule,
-                RestartModule,
-                ItemInfoModule,
-                HooksModule,
-                RedisModule,
-                ChatModeModule,
-                SlimefunNetworkChatModule,
-            )
-            if (ChatModeConfig.load(dataPath).isolatedGlyphProtectionEnabled) {
-                ModuleRegistry.registerAll(IsolatedChatGlyphModule)
-                info("Runtime profile slimefun: isolated chat glyph protection enabled")
-            } else {
-                info("Runtime profile slimefun: utility, shared chat mode, and player list")
-            }
-            ModuleRegistry.registerAll(SlimefunMenuModule, HelpCenterModule)
-            return
-        }
-
         ModuleRegistry.registerAll(
             // Core infrastructure (priority 10-29)
             RedisModule,
@@ -729,23 +690,6 @@ open class ARC : JavaPlugin() {
             inactive.forEach { it.unregister(commandMap) }
             return
         }
-        if (runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
-            // Retain the utility menu and chat-mode aliases; keep FULL-only labels out.
-            val commandMap = server.commandMap
-            val preserved = setOf("arc", "menu", "skyblock", "g", "l")
-            val inactive = commandMap.knownCommands.values.filterIsInstance<PluginCommand>()
-                .filter { it.plugin === this && it.name !in preserved }.toSet()
-            val labels = commandMap.knownCommands.filterValues { it in inactive }.keys.toList()
-            labels.forEach { commandMap.knownCommands.remove(it) }
-            inactive.forEach { it.unregister(commandMap) }
-            ChatModeAliasCommand.register(this)
-            registerCommand("menu", SlimefunMenuCommand, null)
-            registerCommand("skyblock", SlimefunMenuCommand, SlimefunMenuCommand)
-            registerSlimefunMenuAlias()
-            registerNetworkSpawnAlias()
-            return
-        }
-        unregisterOwnedPluginCommand("skyblock")
         registerCommand("x", XCommand, XCommand)
         if (PilloryModule.supported(serverName)) {
             registerCommand("pillory", PilloryCommand, PilloryCommand)
@@ -783,21 +727,6 @@ open class ARC : JavaPlugin() {
         }
     }
 
-    private fun registerSlimefunMenuAlias() {
-        val commandMap = server.commandMap
-        if (commandMap.getCommand("mm") != null) {
-            warn("Could not register /mm because another command already owns that label")
-            return
-        }
-        val alias = SlimefunMenuAliasCommand()
-        if (commandMap.register("arc", alias) && commandMap.getCommand("mm") === alias) {
-            slimefunMenuAlias = alias
-        } else {
-            removeSlimefunMenuAlias(commandMap, alias)
-            warn("Could not register /mm SkyBlock menu alias")
-        }
-    }
-
     private fun registerSnapshotInventoryAlias() {
         if (!server.pluginManager.isPluginEnabled("HuskSync")) return
         val commandMap = server.commandMap
@@ -829,62 +758,6 @@ open class ARC : JavaPlugin() {
 
     private fun removeSnapshotInventoryAlias(commandMap: org.bukkit.command.CommandMap, alias: Command) {
         commandMap.knownCommands.filterValues { it === alias }.keys.toList().forEach { commandMap.knownCommands.remove(it) }
-        alias.unregister(commandMap)
-    }
-
-    private fun unregisterSlimefunMenuAlias() {
-        slimefunMenuAlias?.let { removeSlimefunMenuAlias(server.commandMap, it) }
-        slimefunMenuAlias = null
-    }
-
-    private fun registerNetworkSpawnAlias() {
-        val commandMap = server.commandMap
-        val previous = commandMap.getCommand("spawn")
-        val alias = NetworkSpawnCommand()
-        commandMap.register("arc", alias)
-        if (commandMap.getCommand("arc:spawn") !== alias) {
-            removeNetworkSpawnAlias(commandMap, alias)
-            warn("Could not register the namespaced /arc:spawn network route")
-            return
-        }
-        if (previous != null) {
-            // The island profile owns the network /spawn route. Remember the prior alias so disabling ARC
-            // restores it instead of deleting another plugin's command-map entry.
-            previousNetworkSpawnCommand = previous
-            commandMap.knownCommands["spawn"] = alias
-            warn("Replacing the existing /spawn label with the SkyBlock network route")
-        }
-        if (commandMap.getCommand("spawn") === alias) {
-            networkSpawnAlias = alias
-        } else {
-            removeNetworkSpawnAlias(commandMap, alias)
-            previousNetworkSpawnCommand = null
-            warn("Could not bind the unnamespaced /spawn network route")
-        }
-    }
-
-    private fun unregisterNetworkSpawnAlias() {
-        networkSpawnAlias?.let { alias ->
-            val commandMap = server.commandMap
-            if (commandMap.getCommand("spawn") === alias) {
-                val previous = previousNetworkSpawnCommand
-                if (previous == null) commandMap.knownCommands.remove("spawn") else commandMap.knownCommands["spawn"] = previous
-            }
-            removeNetworkSpawnAlias(commandMap, alias)
-        }
-        networkSpawnAlias = null
-        previousNetworkSpawnCommand = null
-    }
-
-    private fun removeNetworkSpawnAlias(commandMap: org.bukkit.command.CommandMap, alias: Command) {
-        val labels = commandMap.knownCommands.filterValues { it === alias }.keys.toList()
-        labels.forEach { commandMap.knownCommands.remove(it) }
-        alias.unregister(commandMap)
-    }
-
-    private fun removeSlimefunMenuAlias(commandMap: org.bukkit.command.CommandMap, alias: Command) {
-        val labels = commandMap.knownCommands.filterValues { it === alias }.keys.toList()
-        labels.forEach { commandMap.knownCommands.remove(it) }
         alias.unregister(commandMap)
     }
 
@@ -1090,7 +963,6 @@ open class ARC : JavaPlugin() {
                 "modules/lands-ui.yml",
                 "modules/help-center.yml",
                 "modules/item-info.yml",
-                "modules/slimefun-menu.yml",
                 "modules/furniture-gallery.yml",
                 "modules/pouches.yml",
                 "modules/backpacks.yml",

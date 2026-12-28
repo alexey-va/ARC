@@ -72,20 +72,16 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     private val plugin = ARC.instance
     private val server = requireNotNull(ARC.serverName) { "Graves requires the configured network server name" }
     private val tasks = LifecycleTaskScope()
-    private val native = if (plugin.server.pluginManager.isPluginEnabled("GravesX")) GravesXAccess.find(plugin.server, server) else null
     private val graveStore = plugin.submitBackground { MySqlNativeGraveRepository.open(sql) }
-    private val archive = LegacyGravesArchive(plugin.dataPath, server, native, graveStore.thenApply { it }, plugin.backgroundOwner())
-    private val restoration = archive.activateSealed()
     private val playerPersistence = if (plugin.server.pluginManager.isPluginEnabled("HuskSync")) HuskSyncGravePersistence(plugin.backgroundOwner()) else LocalGravePersistence
     private val epitaphs = GraveEpitaphs.load(plugin::getResource)
     private val owned = NativeGraves(server, settings, ::feedback, ::refreshPlayers, plugin,
         graveStore.thenApply { it },
         playerPersistence,
-        Tasks.scheduler, restoration, { event, id ->
+        Tasks.scheduler, { event, id ->
             GravePreferences.fromStored(HookRegistry.luckPermsHook?.getCachedMeta(event.entity.uniqueId, GravePreferences.META_KEY))
                 .appearance { epitaphs.choose(id, GraveDeathKind.of(event)) }
         })
-    private val legacyHolograms = LegacyGravesHolograms(plugin)
     private val redis = ARC.redisManager
     private val network = redis?.let { GravesNetwork(it, server, ::acceptTransfer, acceptAdminTransfer = ::acceptAdminTransfer) }
     private val adminRequests = GravesAdminRequests()
@@ -95,7 +91,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     private val hud: GravesHud = GravesHud(plugin, server, settings, onClear = barriers::clear, decorativeBarrier = ::decorativeBarrier)
     internal val decorative: DecorativeGraves = DecorativeGraves(plugin, settings, server,
         plugin.submitBackground { DecorativeGraveStore(plugin.dataPath) }, plugin.backgroundOwner(), epitaphs,
-        { owned.views() + localViews }, ::refreshPlayers,
+        owned::views, ::refreshPlayers,
         ::decorativeAppearance, onHit = hud::decorativeHit, onBreak = hud::decorativeBreak)
     fun inventoryLocked(id: UUID): Boolean = owned.blocked(id)
     private fun decorativeBarrier(id: UUID, block: org.bukkit.block.Block): Boolean = decorative.hasBarrier(id, block)
@@ -105,17 +101,14 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         }
 
     private var engravingsAvailable = false
-    internal val payments = GravePayments(plugin.dataPath, ::feedback)
-    private var localViews = emptyList<GraveView>()
+    private val payments = GravePayments(plugin.dataPath, ::feedback)
     private var networkRefreshPending = false
-    private var snapshotFailed = false
     private var networkFailed = false
     private var closed = false
     private var storageDrain = CompletableFuture.completedFuture<Void>(null)
     private var drain: CompletableFuture<Void>? = null
     private val transfers = mutableMapOf<UUID, Transfer>()
     private val outgoing = mutableSetOf<UUID>()
-    private var nativeListener: GravesNativeListener? = null
     private var syncListener: Listener? = null
     private var frameInteractions: GraveFrameInteractions? = null
     private var imageOwner: YamipaGraveEngravings? = null
@@ -124,7 +117,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     private val waitsForInventorySync = plugin.server.pluginManager.isPluginEnabled("HuskSync")
     private data class Transfer(val grave: UUID, val price: Double, val expires: Long, val adminVisit: Boolean = false)
 
-    private val menu = GravesMenu(settings, { if (owned.ready && !snapshotFailed) views(it) else null },
+    private val menu = GravesMenu(settings, { if (owned.ready) views(it) else null },
         ::price, ::teleport, { WorldNames.display(it, worldNames) }, { player, grave -> openContents(player, grave) })
     private val contentsMenu = GravesContentsMenu(settings, { WorldNames.display(it, worldNames) },
         ::canClaimContents, ::claimContents, ::requestContentsPage)
@@ -136,10 +129,6 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         Bukkit.getPluginManager().registerEvents(adminRequests, plugin)
         owned.start()
         decorative.start()
-        legacyHolograms.start()
-        if (native != null) nativeListener = GravesNativeListener(this).also {
-            Bukkit.getPluginManager().registerEvents(it, plugin)
-        }
         if (waitsForInventorySync) syncListener = GravesSyncListener(::afterInventorySync).also {
             Bukkit.getPluginManager().registerEvents(it, plugin)
         }
@@ -154,7 +143,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         refresh()
         tasks.runTimer(40, 40, ::refresh)
         initializeEngravings()
-        info("ARC graves initialized on {}: native=true, legacy={}, network={}", server, native != null, network != null)
+        info("ARC graves initialized on {}: native=true, network={}", server, network != null)
     }
 
     private fun initializeEngravings() {
@@ -208,27 +197,14 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
 
     fun diagnostics(): String = owned.diagnostics()
 
-    fun views(player: Player): List<GraveView> {
-        val now = System.currentTimeMillis()
-        return (owned.views().filter { it.ownerId == player.uniqueId } + localViews.filter { it.ownerId == player.uniqueId } + network?.views(player.uniqueId).orEmpty())
-            .filter { it.active(now) }.distinctBy { it.id }.sortedByDescending { it.createdAt }
-    }
+    fun views(player: Player): List<GraveView> =
+        owned.views().filter { it.ownerId == player.uniqueId }.sortedByDescending { it.createdAt }
 
     private fun refresh() {
         if (closed) return
-        try {
-            localViews = native?.snapshot(server).orEmpty().filter { it.active(System.currentTimeMillis()) }
-            if (snapshotFailed) info("Graves local snapshot recovered on {}", server)
-            snapshotFailed = false
-        } catch (failure: Throwable) {
-            if (!snapshotFailed) warn("Graves snapshot failed on {}", server, failure)
-            snapshotFailed = true
-        }
-        if (network != null && !networkRefreshPending && !snapshotFailed) {
+        if (network != null && !networkRefreshPending) {
             networkRefreshPending = true
-            // Native grave discovery is SQL-backed; Redis carries only the legacy
-            // projection and online lease, without duplicating complete native lists.
-            network.publish(localViews).thenCompose { network.refresh() }.whenCompleteSync(tasks) { _, failure ->
+            network.publishPresence().thenCompose { network.refresh() }.whenCompleteSync(tasks) { _, failure ->
                 networkRefreshPending = false
                 if (failure != null && !networkFailed) warn("Graves network refresh failed on {}", server, failure)
                 if (failure == null && networkFailed) info("Graves network refresh recovered on {}", server)
@@ -246,7 +222,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
             engravingsAvailable = images
             decorative.refreshBlocks()
         }
-        val publicGraves = (owned.views() + localViews + decorative.views()).filter { it.server == server && it.active(System.currentTimeMillis()) }.distinctBy { it.id }
+        val publicGraves = (owned.views() + decorative.views()).filter { it.server == server && it.active(System.currentTimeMillis()) }.distinctBy { it.id }
         Bukkit.getOnlinePlayers().forEach { player ->
             if (owned.playerReady(player.uniqueId)) finishTransfer(player.uniqueId)
             barriers.update(player, hud.refreshGlow(player, publicGraves))
@@ -255,11 +231,9 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
 
     private fun currentMarker(view: GraveView): Boolean {
         if (closed || view.server != server || !view.active(System.currentTimeMillis())) return false
-        val record = owned.find(view.id)
-        return if (record != null) record.ownerId == view.ownerId && record.server == view.server && record.world == view.world &&
+        val record = owned.find(view.id) ?: return false
+        return record.ownerId == view.ownerId && record.server == view.server && record.world == view.world &&
             record.x == view.x && record.y == view.y && record.z == view.z
-        else localViews.any { it.id == view.id && it.ownerId == view.ownerId && it.server == view.server && it.world == view.world &&
-            it.x == view.x && it.y == view.y && it.z == view.z && it.active(System.currentTimeMillis()) }
     }
 
     private fun openMarker(player: Player, grave: UUID) {
@@ -397,16 +371,16 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
 
     private fun visitTarget(world: World, record: NativeGraveRecord): Location? {
         val now = System.currentTimeMillis()
-        val occupied = (owned.views() + localViews + decorative.views()).asSequence()
+        val occupied = (owned.views() + decorative.views()).asSequence()
             .filter { it.server == server && it.world == world.name && it.active(now) }
             .map { it.x to it.z }.toSet()
         return GraveDestinations.visit(world, record.x, record.y, record.z, occupied)
     }
 
-    internal fun price(player: Player): Double = if (player.hasPermission(settings.freePermission)) 0.0 else settings.defaultFee
-    internal fun validLocal(player: Player, grave: UUID): Boolean = !owned.blocked(player.uniqueId) &&
-        (owned.find(grave)?.let { it.server == server && it.ownerId == player.uniqueId } == true || native?.canTeleport(player, grave) == true)
-    internal fun feedback(player: Player, key: String) {
+    private fun price(player: Player): Double = if (player.hasPermission(settings.freePermission)) 0.0 else settings.defaultFee
+    private fun validLocal(player: Player, grave: UUID): Boolean = !owned.blocked(player.uniqueId) &&
+        owned.find(grave)?.let { it.server == server && it.ownerId == player.uniqueId } == true
+    private fun feedback(player: Player, key: String) {
         if (!player.isOnline) return
         player.sendMessage(settings.text(key))
         if (key == "claimed" || key == "claimed-partial") hud.claimSucceeded(player)
@@ -436,14 +410,8 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     }
 
     private fun acceptTransfer(player: UUID, grave: UUID, quote: Double): Boolean {
-        owned.find(grave)?.let { record ->
-            if (closed || record.server != server || record.ownerId != player || owned.blocked(player) ||
-                quote !in setOf(0.0, settings.defaultFee) || transfers.containsKey(player)) return false
-            transfers[player] = Transfer(grave, quote, System.currentTimeMillis() + 30_000)
-            return true
-        }
-        val live = native?.grave(grave) ?: return false
-        if (closed || live.ownerUUID != player || live.timeAliveRemaining == 0L ||
+        val record = owned.find(grave) ?: return false
+        if (closed || record.server != server || record.ownerId != player || owned.blocked(player) ||
             quote !in setOf(0.0, settings.defaultFee) || transfers.containsKey(player)) return false
         transfers[player] = Transfer(grave, quote, System.currentTimeMillis() + 30_000)
         return true
@@ -453,11 +421,13 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         if (!validLocal(player, grave)) { feedback(player, "changed"); return }
         payments.prepare(player, grave, quote, { validLocal(player, grave) && price(player) == quote }) {
             ArcMenus.closeDialog(player)
-            owned.find(grave)?.let { record ->
-                teleportOwned(player, record, quote)
+            val record = owned.find(grave)
+            if (record == null) {
+                payments.complete(player, grave, true)
+                feedback(player, "changed")
                 return@prepare
             }
-            check(native?.teleport(player, grave) == true) { "GravesX declined the prepared teleport" }
+            teleportOwned(player, record, quote)
         }
     }
 
@@ -509,7 +479,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     fun command(event: PlayerCommandPreprocessEvent) {
         val words = event.message.trim().removePrefix("/").split(Regex("\\s+"))
         val label = words.firstOrNull()?.lowercase() ?: return
-        if (label !in setOf("graves", "grave", "gravesx", "graves:graves", "gravesx:graves", "arc:graves")) return
+        if (label !in setOf("graves", "grave", "arc:graves")) return
         if (words.size > 1 && words[1].lowercase() !in setOf("list", "menu", "gui", "admin")) return
         event.isCancelled = true
         openCommand(event.player, words.drop(1))
@@ -544,19 +514,13 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         closed = true
         adminRequests.close()
         HandlerList.unregisterAll(this)
-        nativeListener?.let(HandlerList::unregisterAll)
         syncListener?.let(HandlerList::unregisterAll)
         tasks.close()
         payments.close()
         network?.close()
-        legacyHolograms.close()
         frameInteractions?.close()
         frameInteractions = null
         barriers.close()
-        // Explicit stop/reload maintenance: these stages use SQL/file workers only,
-        // never Paper callbacks. Finish before ARC seals its background admission.
-        try { restoration.join(); archive.checkpointOnShutdown().join() }
-        catch (failure: Throwable) { warn("Legacy grave handoff failed on {}; keep the original GravesX database and plugin", server, failure) }
         val nativeStorage = owned.closeAsync()
         val decorativeStorage = decorative.closeAsync()
         storageDrain = CompletableFuture.allOf(nativeStorage, decorativeStorage)

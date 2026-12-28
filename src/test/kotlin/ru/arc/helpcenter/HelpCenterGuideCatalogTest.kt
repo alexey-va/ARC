@@ -2,7 +2,6 @@ package ru.arc.helpcenter
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
-import ru.arc.config.ArcRuntimeProfile
 import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
@@ -29,7 +28,6 @@ class HelpCenterGuideCatalogTest : StringSpec({
                         HelpCenterGuideAction.FarmingShop -> settings.text("guide-farming-shop-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.MateoOrders -> settings.text("guide-mateo-orders-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.FurnitureRecipes -> settings.text("guide-furniture-recipes-label").isNotBlank() shouldBe true
-                        HelpCenterGuideAction.IslandsMenu -> settings.text("guide-islands-menu-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.IgnoreSettings -> settings.text("ignore-label").isNotBlank() shouldBe true
                     }
                 }
@@ -175,19 +173,6 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
-    "island profile uses ordinary chat help without full server ignore controls" {
-        val root = Files.createTempDirectory("help-islands-chat")
-        try {
-            ConfigManager.clear()
-            val chat = HelpCenterConfig.load(root, ArcRuntimeProfile.SLIMEFUN).snapshot().guide("messages")
-            chat.body.contains("личного сообщения") shouldBe true
-            listOf(chat.description, chat.body, chat.keywords).any { it.contains("игнор") || it.contains("ignore") } shouldBe false
-        } finally {
-            ConfigManager.clear()
-            root.toFile().deleteRecursively()
-        }
-    }
-
     "only shipped ignore instructions migrate to the world visibility PvP rule" {
         val root = Files.createTempDirectory("help-ignore-pvp")
         try {
@@ -226,9 +211,6 @@ class HelpCenterGuideCatalogTest : StringSpec({
             saved.string("text.ignore-player-body") shouldBe fresh.text("ignore-player-body")
             saved.string("text.ignore-all-body") shouldBe fresh.text("ignore-all-body")
             saved.string("guides.messages.body") shouldBe fresh.guide("messages").body
-
-            savePrevious()
-            HelpCenterConfig.load(root, ArcRuntimeProfile.SLIMEFUN).snapshot().guide("messages") shouldBe HelpCenterGuideCatalog.basicChat
 
             val suffix = " Местная памятка."
             savePrevious(suffix)

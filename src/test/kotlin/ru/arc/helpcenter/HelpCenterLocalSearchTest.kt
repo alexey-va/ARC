@@ -41,7 +41,7 @@ class HelpCenterLocalSearchTest : StringSpec({
                 search("/op") shouldBe emptyList()
             }
 
-            val retired = Regex("банк|bank|слайм ?фан|slime ?fun|tangled ?maze", RegexOption.IGNORE_CASE)
+            val retired = Regex("банк|bank|tangled ?maze", RegexOption.IGNORE_CASE)
             (catalog + HelpCenterGuideCatalog.searchEntries(settings)).none {
                 retired.containsMatchIn("${it.id} ${it.label} ${it.description} ${it.keywords}")
             } shouldBe true
@@ -66,17 +66,17 @@ class HelpCenterLocalSearchTest : StringSpec({
 
     "joined and split configured names outrank a partial matching word" {
         val generic = HelpCenterSearchEntry(
-            "sky", "Небо Sky", "Открытое небо", "скай", HelpCenterSearchAction.OpenPage(HelpCenterPage.ROOT),
+            "auto", "Авто Auto", "Машина", "авто", HelpCenterSearchAction.OpenPage(HelpCenterPage.ROOT),
         )
-        val islands = HelpCenterSearchEntry(
-            "skyblock", "Острова", "Создать остров", "skyblock скайблок", HelpCenterSearchAction.OpenPage(HelpCenterPage.TECHNOLOGY),
+        val autosell = HelpCenterSearchEntry(
+            "autosell", "Торговля", "Продать предмет", "autosell автопродажа", HelpCenterSearchAction.OpenPage(HelpCenterPage.TECHNOLOGY),
         )
-        val catalog = listOf(generic, islands)
-        listOf("скай блок", "скайблок", "sky block", "skyblock", "хочу скай блок").forEach { query ->
-            HelpCenterPlanner.search(catalog, query, 8).first().id shouldBe "skyblock"
+        val catalog = listOf(generic, autosell)
+        listOf("авто продажа", "автопродажа", "auto sell", "autosell", "хочу авто продажа").forEach { query ->
+            HelpCenterPlanner.search(catalog, query, 8).first().id shouldBe "autosell"
         }
-        val split = islands.copy(keywords = "sky block скай блок")
-        HelpCenterPlanner.search(listOf(generic, split), "скайблок", 8).first().id shouldBe "skyblock"
+        val split = autosell.copy(keywords = "auto sell авто продажа")
+        HelpCenterPlanner.search(listOf(generic, split), "автопродажа", 8).first().id shouldBe "autosell"
     }
 
 })

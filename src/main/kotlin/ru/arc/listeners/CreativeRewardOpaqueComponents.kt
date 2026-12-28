@@ -5,6 +5,7 @@ import de.tr7zw.changeme.nbtapi.NBTType
 import de.tr7zw.changeme.nbtapi.iface.ReadableNBT
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
+import ru.arc.weaving.LEGACY_CATCH_TAG
 
 /** Closes reward items hidden in entity data that Bukkit item-container metadata does not expose. */
 internal object CreativeRewardOpaqueComponents {
@@ -13,7 +14,7 @@ internal object CreativeRewardOpaqueComponents {
     private val opaqueKeys = listOf("minecraft:entity_data", "minecraft:bucket_entity_data", "minecraft:block_entity_data")
     private val rewardKeys = setOf(
         "arc:treasure_key", "arc:pouch_id", "money_token_mean", "money_token_sigma", "money_token_minimum",
-        "ae_token", "slimefun_token",
+        "ae_token", LegacyTreasureItems.RETIRED_BOX_TAG, LEGACY_CATCH_TAG, "arcfishing:spawn",
         "arc:physical_reward_voucher", "arc:physical_reward_voucher_version",
         "arc:physical_reward_voucher_source", "arc:physical_reward_voucher_fingerprint",
     )

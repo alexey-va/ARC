@@ -20,10 +20,6 @@ class TablistSectionTest : StringSpec({
             it.enabled("TRUE") shouldBe true
             it.enabled("false") shouldBe false
         }
-        config.getStringList("slimefun.sections.profile") shouldContainExactly
-            listOf("&#FFFFFF%player% &#7C8596• &#85DFC4SkyBlock")
-        config.getStringList("slimefun.sections.balance") shouldContainExactly
-            listOf("&#F4F6FAСлаймы: &#9BD48D%rediseco_bal_short_slimes% &#FFFFFF")
         tablistEnabled { it == "tab.tablist20" } shouldBe true
         tablistEnabled { false } shouldBe false
     }
@@ -68,11 +64,10 @@ class TablistSectionTest : StringSpec({
     }
 
     "every admitted selection fits even when all reserved rows become visible" {
-        listOf("spawn", "survival", "slimefun").forEach { server ->
-            val layout = if (server == "slimefun") "slimefun.sections" else "sections"
+        listOf("spawn", "survival").forEach { server ->
             for (mask in 0 until (1 shl TablistSection.entries.size)) {
                 val sections = TablistSection.entries.filterIndexed { index, _ -> mask and (1 shl index) != 0 }
-                    .associateWith { section -> config.getStringList("$layout.${section.id}").mapNotNull { ru.arc.sidebar.resolveServerSidebarLine(it, server) } }
+                    .associateWith { section -> config.getStringList("sections.${section.id}").mapNotNull { ru.arc.sidebar.resolveServerSidebarLine(it, server) } }
                 val capacity = tablistCapacity(config.getStringList("brand"), sections, config.getInt("maximum-rows"))
                 if (capacity.fits) {
                     val frame = composeTablistSections(config.getStringList("brand"), sections, capacity.maximumRows)
@@ -100,13 +95,11 @@ class TablistSectionTest : StringSpec({
     }
 
     "skills use a Russian heading and two separate rows without a sidebar rail" {
-        listOf("sections", "slimefun.sections").forEach { layout ->
-            val rows = config.getStringList("$layout.skills")
-            rows.size shouldBe 3
-            rows.first() shouldBe "&#F6C453Навыки"
-            rows.drop(1) shouldContainExactly listOf("?&#F4F6FA%arc_sidebar_skill_1%", "?&#F4F6FA%arc_sidebar_skill_2%")
-            rows.none { "|" in it || "&l" in it } shouldBe true
-        }
+        val rows = config.getStringList("sections.skills")
+        rows.size shouldBe 3
+        rows.first() shouldBe "&#F6C453Навыки"
+        rows.drop(1) shouldContainExactly listOf("?&#F4F6FA%arc_sidebar_skill_1%", "?&#F4F6FA%arc_sidebar_skill_2%")
+        rows.none { "|" in it || "&l" in it } shouldBe true
         val sections = TablistSection.entries.filter { it.defaultEnabled }.associateWith { config.getStringList("sections.${it.id}") }
         val frame = composeTablistSections(config.getStringList("brand"), sections, config.getInt("maximum-rows"))
         (frame.header.split('\n').size + frame.footer.split('\n').size <= 22) shouldBe true

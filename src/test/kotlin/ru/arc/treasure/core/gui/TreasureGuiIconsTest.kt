@@ -57,21 +57,5 @@ class TreasureGuiIconsTest :
                         }
                 display shouldBe "Деньги"
             }
-
-            it("should show slimefun item id on fallback icon") {
-                val treasure = Treasure.Slimefun(itemId = "ELECTRIC_MOTOR", min = 1, max = 2)
-                val icon = TreasureGuiIcons.iconStack(treasure)
-
-                val lore =
-                    icon.itemMeta
-                        ?.lore()
-                        ?.map {
-                            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
-                                .plainText()
-                                .serialize(it)
-                        }
-                        ?: emptyList()
-                lore.any { it.contains("ELECTRIC_MOTOR") } shouldBe true
-            }
         }
     })

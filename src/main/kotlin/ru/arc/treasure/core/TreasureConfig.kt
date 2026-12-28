@@ -70,7 +70,7 @@ object TreasureConfig {
                     .ifEmpty { listOf("<gray>Сообщения при получении", "<gray>этой награды") }
     }
 
-    /** Labels and lore for typed treasure icons in pool lists (money, SF, command, …). */
+    /** Labels and lore for typed treasure icons in pool lists (money, command, …). */
     object GuiIcons {
         val moneyDisplay: String get() = config.string("gui.icons.money.display", "<gold>Деньги")
         val moneyAmountLore: String

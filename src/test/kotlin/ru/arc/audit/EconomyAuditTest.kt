@@ -190,7 +190,6 @@ class EconomyAuditTest : FreeSpec({
             val cases =
                 mapOf(
                     "su.nightexpress.autosellchests.task.SellTask" to EconomySource.AUTOSELL,
-                    "net.momirealms.customfishing.market.Market" to EconomySource.CUSTOM_FISHING,
                     "su.nightexpress.excellentcrates.opening.OpeningTask" to EconomySource.CRATES,
                     "com.olziedev.playerauctions.auction.Auction" to EconomySource.PLAYER_AUCTIONS,
                     "com.denizenscript.denizen.scripts.commands.core.MoneyCommand" to EconomySource.DENIZEN,

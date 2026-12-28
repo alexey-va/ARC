@@ -16,17 +16,13 @@ import ru.arc.util.customModelDataOrNull
 internal object LegacyTreasureItems {
     private const val TREASURE_KEY = "arc:treasure_key"
     private const val USE_LORE = "Нажмите ПКМ для использования"
-    private const val SF_LANTERN_NAME = "Сундук Слаймфана"
+    internal const val RETIRED_BOX_TAG = "slimefun_token"
     private val plain = PlainTextComponentSerializer.plainText()
     private val whitespace = Regex("\\s+")
     private val failures = mutableMapOf<String, Long>()
     private val shapes = listOf(
         LegacyTreasureTarget(Material.IRON_INGOT, 12033, "ae_lootbox", "ae",
             setOf("Шкатулка с чарами", "Токен элитных чар"), mapOf("ae_token" to "true")),
-        LegacyTreasureTarget(Material.IRON_INGOT, 73026, "sf_lootbox", "sf",
-            setOf("Лутбокс слаймфана"), mapOf("slimefun_token" to "1")),
-        LegacyTreasureTarget(Material.SEA_LANTERN, 10000, "sf_lootbox", "sf",
-            setOf(SF_LANTERN_NAME), mapOf("slimefun_token" to "1")),
         money(11135, "money_handful", "smallmoney", "Горсть монет", 2000, 500, 500),
         money(11136, "money_pile", "mediummoney", "Кучка монет", 6500, 2000, 3000),
         money(11137, "money_heap", "bigmoney", "Куча монет", 10000, 3000, 5000),
@@ -36,7 +32,7 @@ internal object LegacyTreasureItems {
     // The box models are also used by ordinary ItemsAdder decorations. A name can be changed
     // later, so guard the historical use hint even on a renamed box. Native tags are checked separately.
     internal fun protectedAppearance(material: Material, meta: ItemMeta): Boolean {
-        if (shapes.none { it.material == material } || !isCarrierModel(material, meta.customModelDataOrNull)) return false
+        if (!isCarrierModel(material, meta.customModelDataOrNull)) return false
         return material == Material.STICK || normalizedLore(meta) == listOf(USE_LORE)
     }
 
@@ -44,7 +40,9 @@ internal object LegacyTreasureItems {
         meta.lore().orEmpty().map { normalize(plain.serialize(it)) }.filter(String::isNotEmpty)
 
     internal fun isCarrierModel(material: Material, model: Int?): Boolean =
-        model != null && shapes.any { it.material == material && it.model == model }
+        // Old boxes must still be protected from copying, even after redemption was retired.
+        material == Material.IRON_INGOT && model == 73026 || material == Material.SEA_LANTERN && model == 10000 ||
+            model != null && shapes.any { it.material == material && it.model == model }
 
     fun replacement(original: ItemStack): ItemStack? {
         val fingerprint = fingerprint(original, emptyMap()) ?: return null
@@ -52,7 +50,7 @@ internal object LegacyTreasureItems {
         val operation = "read:${original.type}:${fingerprint.model}"
         val data = try {
             NBT.get<Map<String, String?>>(original) { nbt ->
-                readCustomData(fingerprint, nbt)
+                readCustomData(nbt)
             }
         } catch (failure: Exception) {
             failed(operation, failure)
@@ -63,13 +61,8 @@ internal object LegacyTreasureItems {
         return replacement(original, target)
     }
 
-    internal fun readCustomData(item: LegacyTreasureFingerprint, nbt: ReadableNBT): Map<String, String?> =
-        nbt.keys.filterNot { key ->
-            // BetterStructures' historical SF chest carried an empty IA compound, not an IA identity.
-            key == "itemsadder" && item.material == Material.SEA_LANTERN && item.model == 10000 &&
-                item.name == SF_LANTERN_NAME && item.lore == listOf(USE_LORE) &&
-                nbt.getType(key) == NBTType.NBTTagCompound && nbt.getCompound(key)?.keys?.isEmpty() == true
-        }.associateWith { key ->
+    private fun readCustomData(nbt: ReadableNBT): Map<String, String?> =
+        nbt.keys.associateWith { key ->
             when (nbt.getType(key)) {
                 NBTType.NBTTagString -> nbt.getString(key)
                 NBTType.NBTTagInt -> nbt.getInteger(key).toString()

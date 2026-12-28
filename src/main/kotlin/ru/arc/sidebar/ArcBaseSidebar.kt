@@ -53,7 +53,6 @@ internal class ArcBaseSidebar(
             return
         }
         val serverId = ARC.serverName.orEmpty()
-        val layout = if (serverId.equals("slimefun", ignoreCase = true)) "slimefun.sections" else "sections"
         val meta = HookRegistry.luckPermsHook?.cachedMetaLookup(player.uniqueId)
         fun enabled(section: SidebarSection) = section.enabled(meta?.invoke(section.metaKey))
         val guide = OnboardingService.guideView(player)?.takeIf { ru.arc.onboarding.StoryQuestJournal.isTracked(player, "first_home") }?.let(::onboardingGuideLines)?.takeIf(List<Component>::isNotEmpty)
@@ -62,7 +61,7 @@ internal class ArcBaseSidebar(
         val rows = composeBaseSidebarSections(
             guide = guide,
             enabled = ::enabled,
-            lines = { section -> sectionRows(player, section, layout, serverId, meta) },
+            lines = { section -> sectionRows(player, section, serverId, meta) },
             separator = Component.empty(),
             isBlank = { it == Component.empty() },
         )
@@ -78,7 +77,7 @@ internal class ArcBaseSidebar(
     }
 
     private fun sectionRows(
-        player: Player, section: SidebarSection, layout: String, serverId: String, meta: ((String) -> String?)?,
+        player: Player, section: SidebarSection, serverId: String, meta: ((String) -> String?)?,
     ): List<Component> {
         if (section == SidebarSection.ACTIVITY) service.activity(player.uniqueId)?.let { return it.rows }
         if (section == SidebarSection.RANK_PROGRESS) {
@@ -88,7 +87,7 @@ internal class ArcBaseSidebar(
         }
         val data = sidebarPlayerData(player, section, meta)
         if (section == SidebarSection.SKILLS && data.isEmpty()) return emptyList()
-        val sectionLines = config.stringList("$layout.${section.id}").mapNotNull { template ->
+        val sectionLines = config.stringList("sections.${section.id}").mapNotNull { template ->
             val serverLine = resolveServerSidebarLine(template, serverId) ?: return@mapNotNull null
             val line = resolveOptionalSidebarLine(serverLine) { placeholder ->
                 if (placeholder.startsWith("%arc_sidebar_")) data[placeholder].orEmpty() else resolvePlaceholder(player, placeholder)
@@ -168,8 +167,7 @@ internal class ArcBaseSidebar(
                 "%online_spawn%" to serverOnline("spawn").toString(),
                 "%online_survival%" to serverOnline("survival").toString(),
                 "%online_parkour%" to serverOnline("parkour").toString(),
-                "%server%" to if (serverId.equals("slimefun", ignoreCase = true)) "SkyBlock" else serverId,
-                "%slimefun_place%" to islandPlace(player.world.name),
+                "%server%" to serverId,
                 "%server_version%" to Bukkit.getMinecraftVersion(),
                 "%server_tps_5_colored%" to String.format("%.1f", tps),
                 "%server_uptime%" to formatDuration(uptime),
@@ -179,12 +177,6 @@ internal class ArcBaseSidebar(
                 "%time%" to now.format(TIME),
             )
             return replacements.entries.fold(template) { value, (token, replacement) -> value.replace(token, replacement) }
-        }
-
-        internal fun islandPlace(world: String): String = when {
-            world == "slimefun_hub" -> "Хаб SkyBlock"
-            world.startsWith("slimefun_skyblock") -> "Острова"
-            else -> "Мир ресурсов"
         }
 
         private fun formatDuration(milliseconds: Long): String {

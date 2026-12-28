@@ -88,8 +88,7 @@ class OpsTreasurePoolHandlersTest :
                                 {"id":"enchant_1","type":"enchant","amount":2,"exclude":["mending"]},
                                 {"id":"potion_1","type":"potion","amount":1},
                                 {"id":"ae_1","type":"ae","kind":"item","name":"orb","amount":1,
-                                 "args":[{"type":"random-slot"},{"type":"integer","min":10,"max":13}]},
-                                {"id":"sf_1","type":"slimefun","itemId":"CARBON","amount":{"min":1,"max":3}}
+                                 "args":[{"type":"random-slot"},{"type":"integer","min":10,"max":13}]}
                               ]
                             }
                             """.trimIndent(),
@@ -97,11 +96,10 @@ class OpsTreasurePoolHandlersTest :
                     )
 
                 pool.id shouldBe "event_rewards"
-                pool.treasures.size shouldBe 8
+                pool.treasures.size shouldBe 7
                 (pool.treasures[0] as Treasure.Item).max shouldBe 2
                 (pool.treasures[1] as Treasure.Money).max shouldBe 250.0
                 (pool.treasures[6] as Treasure.Ae).kind shouldBe AeKind.ITEM
-                (pool.treasures[7] as Treasure.Slimefun).itemId shouldBe "CARBON"
             }
 
             it("rejects legacy aliases, unknown fields, and duplicate reward ids") {
@@ -119,7 +117,7 @@ class OpsTreasurePoolHandlersTest :
                         """
                         {
                           "treasures":[
-                            {"type":"slimefun","item-id":"CARBON","amount":1}
+                            {"type":"sub-pool","sub-pool-id":"rare_rewards"}
                           ]
                         }
                         """.trimIndent(),

@@ -176,7 +176,7 @@ DELETE /ops/treasure-pools/{id}
 ```
 
 The public schema supports native `item`, `money`, `command`, `sub-pool`,
-`enchant`, `potion`, `ae`, and `slimefun` rewards. Item rewards use ItemSpec;
+`enchant`, `potion`, `ae`, and `preset` rewards. Item rewards use ItemSpec;
 never expose or accept Bukkit's serialized `stack` map. Preview builds ItemStack
 objects, computes selection probabilities and health, and rejects unknown
 fields, unsafe or duplicate IDs, missing sub-pools, and sub-pool cycles. Delete
@@ -193,8 +193,8 @@ the item itself, remove those fields and send `item:ItemSpec`. Do not turn
 `itemPreview` into an implicit write source.
 
 The treasure core has no compatibility parser for old message fields,
-`sub-pool-id`, Slimefun `itemId`/`item`, or AE `book`/`randombook` kinds.
-Canonical durable fields are `messages`, `poolId`, `item-id`, and
+`sub-pool-id`, or AE `book`/`randombook` kinds.
+Canonical durable fields are `messages`, `poolId`, and
 `kind: item|random_book`.
 
 Upsert rejects empty or all-zero-weight pools and references to transitively
@@ -214,20 +214,6 @@ It respects every component's existing read gate, isolates startup/integration
 failures, and reports `complete`, `healthy`, issue counts, unavailable
 components, unhealthy pools, and intentionally disabled kits/schedules. Do not
 turn it into a write, repair, reload, draw, or execution endpoint.
-
-## Slimefun registry catalog (canonical)
-
-```
-GET /ops/slimefun/catalog?offset=&limit=1..100
-```
-
-This authenticated, read-only page uses Slimefun's live item registry and the
-existing `itemsReadEnabled` gate (defaults are `offset=0`, `limit=100`). It
-returns stable ID-sorted items, static
-recipe inputs/output, and `RecipeDisplayItem` display recipes where available;
-dynamic machine recipes are outside this API's coverage. Stack entries retain
-both the Bukkit material and nullable Slimefun ID so vanilla ingredients remain
-distinguishable from Slimefun items.
 
 ## Product-interest report (canonical)
 
@@ -275,7 +261,7 @@ surface is intentionally compact:
   Economy ledger
   schema v2 also returns bounded `recentEvents`, `recentFailures`, attempt
   outcomes, context-field coverage, and `adminShopSales`: ranked item path,
-  material, canonical Slimefun ID when available, exact sold quantity,
+  material, optional custom item ID from historical records, exact sold quantity,
   effective unit price, seller concentration, actual attributed income,
   evidence kind, and unattributed remainder for EconomyShopGUI and
   AutoSellChests sales. The response also ranks successful transactions by a

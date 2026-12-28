@@ -509,16 +509,16 @@ class FrozenPhysicalRewardsTest : StringSpec({
         }
     }
 
-    "slimefun treasure archives the exact provider stack for later redemption" {
+    "unknown treasure providers cannot be redeemed from archived stack bytes" {
         MockBukkitTestRuntime.open().use {
-            val root = Files.createTempDirectory("arc-frozen-slimefun")
+            val root = Files.createTempDirectory("arc-frozen-retired")
             try {
                 val providerStack = ItemStack(Material.DIAMOND, 3)
                 val recipe = FrozenPhysicalRecipe(
                     type = "treasure",
                     treasure = FrozenTreasureNode(
-                        id = "slimefun-leaf",
-                        type = "slimefun",
+                        id = "retired-leaf",
+                        type = "retired",
                         weight = 1,
                         minInt = 2,
                         maxInt = 5,
@@ -527,17 +527,9 @@ class FrozenPhysicalRewardsTest : StringSpec({
                     ),
                 )
                 val archive = FrozenPhysicalRewards(root)
-                val materialization = archive.prepare("treasure:slimefun", recipe, ItemStack(Material.PAPER))!!
-                val reloaded = FrozenPhysicalRewards(root)
-                val archived = requireNotNull(reloaded.find(materialization.sourceKey))
-                val restored = ItemStack.deserializeBytes(
-                    java.util.Base64.getDecoder().decode(requireNotNull(archived.recipe.treasure).stack),
-                )
-
-                restored shouldBe providerStack
-                // A pre-stack archive cannot claim immutable Slimefun semantics.
-                reloaded.prepare(
-                    "treasure:slimefun-legacy",
+                archive.prepare("treasure:retired", recipe, ItemStack(Material.PAPER)) shouldBe null
+                archive.prepare(
+                    "treasure:missing",
                     recipe.copy(treasure = recipe.treasure!!.copy(stack = null)),
                     ItemStack(Material.PAPER),
                 ) shouldBe null

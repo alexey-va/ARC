@@ -13,7 +13,7 @@ import net.milkbowl.vault.economy.Economy
 import java.nio.file.Path
 import java.util.UUID
 
-/** A durable intent precedes native teleport. Only its successful post-event may debit once. */
+/** A durable intent precedes teleport. Only a confirmed arrival may debit once. */
 internal class GravePayments(
     root: Path,
     private val feedback: (Player, String) -> Unit,
@@ -122,7 +122,7 @@ internal class GravePayments(
         }
     }
 
-    /** The native pre-event consumes the admission; legacy/native commands cannot reuse it. */
+    /** Consume the prepared admission once before resolving the destination. */
     fun admitNative(player: Player, grave: UUID): Boolean {
         val entry = pending[player.uniqueId] ?: return false
         if (entry.intent.grave != grave || entry.phase != Phase.READY) return false
@@ -172,7 +172,7 @@ internal class GravePayments(
         }
     }
 
-    /** Called at MONITOR after every cancellation has settled; refunds only a known successful debit. */
+    /** Finish the attempt and refund only a known successful debit on cancellation. */
     fun complete(player: Player, grave: UUID, cancelled: Boolean) {
         val entry = pending[player.uniqueId]?.takeIf { it.intent.grave == grave } ?: return
         if (entry.phase == Phase.UNKNOWN || entry.phase == Phase.FINISHING) return
@@ -278,7 +278,7 @@ internal class GravePayments(
         pending.values.toList().forEach { entry ->
             when (entry.phase) {
                 Phase.PREPARING -> if (entry.durableCommitted) acknowledgeAfterClose(entry)
-                // The native post handlers are synchronous, so READY/TELEPORTING are known unpaid
+                // Charging runs on the owning thread, so READY/TELEPORTING are known unpaid
                 // here. Drain committed intents inline; Bukkit may reject new tasks during disable.
                 Phase.READY, Phase.TELEPORTING, Phase.FINISHING -> {
                     if (entry.intent.price == 0.0) pending.remove(entry.intent.player, entry)

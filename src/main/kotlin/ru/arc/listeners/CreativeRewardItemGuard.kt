@@ -8,6 +8,7 @@ import io.papermc.paper.event.player.PlayerPickItemEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.GameMode
+import org.bukkit.NamespacedKey
 import org.bukkit.block.Container
 import org.bukkit.block.TileState
 import org.bukkit.entity.ItemFrame
@@ -38,6 +39,7 @@ import org.bukkit.inventory.meta.BlockStateMeta
 import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.inventory.meta.CrossbowMeta
 import ru.arc.itemcatalog.PhysicalRewardVoucher
+import ru.arc.weaving.LEGACY_CATCH_TAG
 
 /** Creative may rearrange existing rewards, but cannot create or use them. */
 class CreativeRewardItemGuard(
@@ -203,7 +205,8 @@ class CreativeRewardItemGuard(
     companion object {
         internal const val MAX_DEPTH = 8
         internal const val MAX_ITEM_VISITS = 256
-        private val voucherKeys = listOf(
+        private val protectedKeys = listOf(
+            NamespacedKey("arcfishing", "spawn"),
             PhysicalRewardVoucher.idKey,
             PhysicalRewardVoucher.versionKey,
             PhysicalRewardVoucher.sourceKey,
@@ -220,7 +223,7 @@ class CreativeRewardItemGuard(
 
         internal fun hasRewardCarrierTag(data: ReadableNBT): Boolean =
             data.hasTag("arc:treasure_key") || data.hasTag("arc:pouch_id") ||
-                data.hasTag("ae_token") || data.hasTag("slimefun_token")
+                data.hasTag("ae_token") || data.hasTag(LegacyTreasureItems.RETIRED_BOX_TAG) || data.hasTag(LEGACY_CATCH_TAG)
 
         /** One budget covers every source root and all nested item slots; unreadable input is denied. */
         internal fun containsProtectedItems(
@@ -237,7 +240,7 @@ class CreativeRewardItemGuard(
                 if (opaqueComponents(item)) return true
                 val meta = item.itemMeta ?: return false
                 if (LegacyTreasureItems.protectedAppearance(item.type, meta)) return true
-                if (voucherKeys.any { meta.persistentDataContainer.has(it) }) return true
+                if (protectedKeys.any { meta.persistentDataContainer.has(it) }) return true
                 if (meta.hasUseRemainder() && visit(meta.useRemainder ?: return true, depth + 1)) return true
                 return when (meta) {
                     is BundleMeta -> meta.items.any { visit(it, depth + 1) }

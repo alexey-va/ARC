@@ -233,7 +233,7 @@ vouchers keep their archived shulker-box recipe.
 
 Browsing requires `arc.items.catalog.use`; the final click rechecks
 `clicks.give-permission` (`arc.items.catalog.give` by default). Every click
-produces only physical inventory items. Equipment, potions, books, Slimefun,
+produces only physical inventory items. Equipment, potions, books,
 presets and pouches retain native factories; currency, mount, package and
 opaque native item sources become unique physical vouchers. Rendering never
 mints a redeemable voucher. Right click in the main hand redeems it without an

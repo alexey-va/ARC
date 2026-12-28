@@ -83,21 +83,12 @@ class TreasureNativeLootTypesTest :
             parsed.weight shouldBe 20
         }
 
-        it("should deserialize slimefun treasure with range") {
-            val parsed =
-                Treasure.fromMap(
-                    mapOf(
-                        "type" to "slimefun",
-                        "item-id" to "STEEL_INGOT",
-                        "amount" to "5-10",
-                        "weight" to 15,
-                    ),
-                ) as Treasure.Slimefun
-
-            parsed.itemId shouldBe "STEEL_INGOT"
-            parsed.min shouldBe 5
-            parsed.max shouldBe 10
-            parsed.weight shouldBe 15
+        it("rejects a mixed pool containing an unknown reward without reweighting its valid entries") {
+            val money = mapOf("type" to "money", "amount" to 10)
+            val pool = mapOf("id" to "test", "treasures" to listOf(money))
+            TreasurePool.fromMap(pool)?.treasures?.size shouldBe 1
+            val unknown = mapOf("type" to "unavailable", "weight" to 15)
+            TreasurePool.fromMap(pool + ("treasures" to listOf(money, unknown))) shouldBe null
         }
 
         it("should reject removed native loot aliases") {
@@ -105,12 +96,6 @@ class TreasureNativeLootTypesTest :
                 mapOf(
                     "type" to "ae",
                     "kind" to "book",
-                ),
-            ) shouldBe null
-            Treasure.fromMap(
-                mapOf(
-                    "type" to "slimefun",
-                    "itemId" to "STEEL_INGOT",
                 ),
             ) shouldBe null
         }
@@ -194,23 +179,5 @@ class TreasureServiceNativeLootTest :
             verify {
                 Bukkit.dispatchCommand(console, "advancedenchantments:advancedenchantments giveitem Steve mystery 1")
             }
-        }
-
-        it("rejects a retired reward without dispatching a console command") {
-            mockkStatic(Bukkit::class)
-            val mockServer = mockk<org.bukkit.Server>(relaxed = true)
-            val console = mockk<ConsoleCommandSender>(relaxed = true)
-            every { Bukkit.getServer() } returns mockServer
-            every { mockServer.consoleSender } returns console
-            every { Bukkit.dispatchCommand(any(), any()) } returns true
-
-            val player = mockk<Player>(relaxed = true)
-            every { player.name } returns "Steve"
-
-            val service = TreasureService(poolProvider = { null }, economyProvider = { null })
-            val treasure = Treasure.Slimefun(itemId = "STEEL_INGOT", min = 3, max = 3)
-
-            service.give(treasure, player).shouldBeInstanceOf<GiveResult.Failure>()
-            verify(exactly = 0) { Bukkit.dispatchCommand(any(), any()) }
         }
     })

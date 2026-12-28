@@ -69,7 +69,7 @@ class LauncherPrivateMessageChannelTest : FreeSpec({
 
     "confines delivery to Classic, the current live carrier, and the primary thread" {
         PaperFixture().use { paper ->
-            paper.backend = "slimefun"
+            paper.backend = "test-node"
             paper.receive(1)
             paper.backend = "parkour"
             every { paper.player.uniqueId } returns SENDER

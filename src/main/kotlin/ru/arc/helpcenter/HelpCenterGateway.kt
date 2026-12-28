@@ -12,7 +12,6 @@ import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.adapt.AdaptSkills
-import ru.arc.config.ArcRuntimeProfile
 import ru.arc.chat.ChatModeService
 import ru.arc.core.modules.EconomyModule
 import ru.arc.hooks.HookRegistry
@@ -20,7 +19,6 @@ import ru.arc.hooks.CachedPlayerWarps
 import ru.arc.hooks.HomePlacementPolicy
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.lands.currentLands
-import ru.arc.slimefunmenu.SlimefunMenuModule
 import ru.arc.util.TextUtil
 import ru.arc.util.displayNamePlain
 import ru.arc.xserver.playerlist.PlayerManager
@@ -70,10 +68,6 @@ interface HelpCenterGateway {
     fun canOpenFurnitureRecipes(): Boolean
 
     fun openFurnitureRecipes(player: Player, back: () -> Unit)
-
-    fun canOpenIslandsMenu(): Boolean = false
-
-    fun openIslandsMenu(player: Player): Boolean = false
 }
 
 internal val HelpCenterGateway.canPlaceHome: Boolean
@@ -286,20 +280,11 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
 
     override fun openFurnitureRecipes(player: Player, back: () -> Unit) = ItemsCatalogModule.openFurnitureRecipes(player, back)
 
-    override fun canOpenIslandsMenu(): Boolean =
-        ARC.instance.isEnabled && ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN
-
     override fun openBackpack(player: Player): Boolean = ru.arc.backpacks.BackpacksModule.openManagement(player)
 
     override fun openSkillsDialog(player: Player): Boolean {
         if (!AdaptSkills.isAvailable()) return false
         AdaptSkills.open(player)
-        return true
-    }
-
-    override fun openIslandsMenu(player: Player): Boolean {
-        if (!player.isOnline || !canOpenIslandsMenu()) return false
-        SlimefunMenuModule.open(player)
         return true
     }
 

@@ -1,7 +1,6 @@
 package ru.arc.helpcenter
 
 import net.kyori.adventure.key.Key
-import ru.arc.config.ArcRuntimeProfile
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import java.nio.file.Path
@@ -119,14 +118,14 @@ class HelpCenterConfig(private val config: Config) {
             "quest-display" to "rank quest-display",
         )
 
-        fun load(dataPath: Path, profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL): HelpCenterConfig {
+        fun load(dataPath: Path): HelpCenterConfig {
             val source = ConfigManager.ofModule(dataPath, RESOURCE)
             source.mergeMissingFromBundled("modules/$RESOURCE")
-            refreshGuideDefaults(source, profile)
+            refreshGuideDefaults(source)
             return HelpCenterConfig(source)
         }
 
-        private fun refreshGuideDefaults(config: Config, profile: ArcRuntimeProfile) {
+        private fun refreshGuideDefaults(config: Config) {
             val defaults = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
             var changed = false
             fun replaceDefault(path: String, replacement: String, vararg previous: String) {
@@ -152,14 +151,9 @@ class HelpCenterConfig(private val config: Config) {
             replaceDefault("guides.particles.keywords", wardrobe.keywords,
                 "частицы эффекты партиклы pp playerparticles косметика отключить")
             val messages = HelpCenterGuideCatalog.byId.getValue("messages").defaults
-            // Islands use the same HelpCenter resource without the full CMI hooks.
-            fun chatDefault(field: String, full: String, basic: String, vararg previous: String) {
-                if (profile == ArcRuntimeProfile.FULL) replaceDefault("guides.messages.$field", full, basic, *previous)
-                else replaceDefault("guides.messages.$field", basic, full, *previous)
-            }
             val basicChat = HelpCenterGuideCatalog.basicChat
-            chatDefault("description", messages.description, basicChat.description)
-            chatDefault("body", messages.body, basicChat.body,
+            replaceDefault("guides.messages.description", messages.description, basicChat.description)
+            replaceDefault("guides.messages.body", messages.body, basicChat.body,
                 """
                 В <color:#f4bd6a>локальном чате</color> вы пишете игрокам рядом, в <color:#f4bd6a>глобальном</color> — всей сети.
                 Канал можно сменить в настройках.
@@ -173,7 +167,7 @@ class HelpCenterConfig(private val config: Config) {
                 <color:#85dfc4>/ignorelist</color> покажет, чьи сообщения вы скрыли.
                 """.trimIndent(),
             )
-            chatDefault("keywords", messages.keywords, basicChat.keywords)
+            replaceDefault("guides.messages.keywords", messages.keywords, basicChat.keywords)
             val fishing = HelpCenterGuideCatalog.byId.getValue("fishing").defaults
             replaceDefault("guides.fishing.description", fishing.description, "Возьмите обычную удочку. Оставьте место для улова.")
             replaceDefault("guides.fishing.body", fishing.body,
@@ -480,7 +474,6 @@ class HelpCenterConfig(private val config: Config) {
             "guide-mateo-orders-label" to "<#f4d87a>Заказы Матео ›",
             "guide-mateo-orders-tooltip" to "<#e8dfd2>Проверьте цены и лимиты. Продать товар можно у Матео в баре на спавне.",
             "guide-furniture-recipes-label" to "<#85dfc4>Рецепты мебели ›",
-            "guide-islands-menu-label" to "<#85dfc4>Меню острова ›",
             "action-open-label" to "<italic:false><#ffffff>Открыть ›",
             "settings-toggle-off" to "<italic:false><#ffffff><label>: выключено",
             "settings-toggle-on" to "<italic:false><#9bd48d><label>: включено",
@@ -766,11 +759,11 @@ class HelpCenterConfig(private val config: Config) {
             "settings-scoreboard-visible-label" to "Показывать панель",
             "settings-scoreboard-visible-tooltip" to "<#e8dfd2>Показывать основную панель справа.<newline>Выбор секций сохраняется и при отключённой панели.<newline>Панели активных занятий управляются отдельно.",
             "settings-scoreboard-rank-label" to "Ранг и профиль",
-            "settings-scoreboard-rank-tooltip" to "<#e8dfd2>Ваш текущий ранг и переход к его прогрессу.<newline>На островах — имя игрока.",
+            "settings-scoreboard-rank-tooltip" to "<#e8dfd2>Ваш текущий ранг и переход к его прогрессу.",
             "settings-scoreboard-balance-label" to "Баланс",
             "settings-scoreboard-balance-tooltip" to "<#e8dfd2>Монеты и премиум-валюта.",
             "settings-scoreboard-location-label" to "Место",
-            "settings-scoreboard-location-tooltip" to "<#e8dfd2>Мир и земля на Выживании.<newline>На островах — ваше местоположение и навигация.",
+            "settings-scoreboard-location-tooltip" to "<#e8dfd2>Мир и земля на Выживании.",
             "settings-scoreboard-quests-label" to "Квесты",
             "settings-scoreboard-quests-tooltip" to "<#e8dfd2>Текущие задания и их прогресс.<newline>Если заданий нет, секция скрывается.<newline>Отключение также скрывает итог наград.",
             "settings-scoreboard-footer-label" to "Онлайн и пинг",

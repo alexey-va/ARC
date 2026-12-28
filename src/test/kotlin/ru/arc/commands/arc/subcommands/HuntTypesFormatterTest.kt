@@ -27,14 +27,14 @@ class HuntTypesFormatterTest :
                                     1.0,
                                 )
                                 add(
-                                    ChestType(ChestVariant.VANILLA, "sf"),
+                                    ChestType(ChestVariant.VANILLA, "other"),
                                     1.0,
                                 )
                             },
                     )
 
                 HuntTypesFormatter.chestModels(config, mapOf("easter" to "pumpkin_1")) shouldBe "easter, vanilla"
-                HuntTypesFormatter.treasurePools(config) shouldBe "easter, sf"
+                HuntTypesFormatter.treasurePools(config) shouldBe "easter, other"
             }
 
             it("applies named overrides while retaining weighted preset settings") {

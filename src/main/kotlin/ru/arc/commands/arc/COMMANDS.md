@@ -188,7 +188,8 @@ HuskHomes, земли Lands и кеш счетов Vault и tokens на этом
 
 Обычные заказы принимают ванильные предметы без дополнительных данных.
 У Матео «Урожай с грядок» принимает плоды CustomCrops, а «Улов со спавна»
-принимает рыбу из мини-игры CustomFishing. Названия недостаточно для сдачи.
+принимает подлинный улов со спавна, в том числе выданный раньше.
+Трофеи с Выживания и декоративные копии для сдачи не подходят.
 Перед удалением предметов, выплатой и возвратом intent долговечно
 фиксируется в journal, quantity/budget резервируются вместе, а RedisEconomy
 balance сверяется в точных minor units. Неоднозначный результат не повторяется
@@ -364,9 +365,6 @@ treasure-hunt-types:
 /arc treasures epic addsubpool legendary -weight:1
 ```
 
-Если предмет из руки или сундука распознан Slimefun, ARC сохраняет в YAML
-канонический `type: slimefun` и `item-id`, а не сырой ItemStack/NBT.
-
 ### Флаги
 
 | Флаг          | Описание                           | Пример        |
@@ -395,7 +393,7 @@ treasure-hunt-types:
 
 ```bash
 /arc pouch list
-/arc pouch Steve slimefun_starter
+/arc pouch Steve supplies
 /arc pouch Steve royal 3
 ```
 
@@ -405,16 +403,15 @@ ItemSpec (`material`, `display`, `lore`, `customModelData`, `glowing`, enchants 
 
 ```yaml
 pouches:
-  engineer:
+  supplies:
     item:
-      material: BLAST_FURNACE
-      display: '<aqua><bold>Мешочек инженера'
-      lore: ['<yellow>ПКМ — открыть']
+      material: BUNDLE
+      display: '<gold><bold>Мешочек припасов'
       glowing: true
     rewards:
-      - { pool: sf_components, rolls: 3-5 }
-      - { pool: sf_energy, rolls: 2 }
-      - { pool: sf_advanced, rolls: 1, chance: 12% }
+      - { pool: vanilla_food, rolls: 3-5 }
+      - { pool: vanilla_exploration, rolls: 1 }
+      - { pool: smallmoney, rolls: 1, chance: 35% }
 ```
 
 У каждого мешочка должен быть хотя бы один гарантированный источник (`chance`

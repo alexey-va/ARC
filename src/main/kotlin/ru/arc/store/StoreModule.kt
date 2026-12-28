@@ -302,7 +302,6 @@ class StoreData(
             listOf(
                 ItemMatcher.ofRegex(".*shulker.*"),
                 ItemMatcher.ofRegex(".*dragon.*"),
-                ItemMatcher.sfItem(true),
                 ItemMatcher.of(Material.BARRIER),
                 ItemMatcher.of(Material.COMMAND_BLOCK),
                 ItemMatcher.of(Material.COMMAND_BLOCK_MINECART),

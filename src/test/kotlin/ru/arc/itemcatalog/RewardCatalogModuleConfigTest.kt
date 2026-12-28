@@ -347,8 +347,8 @@ class RewardCatalogModuleConfigTest : StringSpec({
                         icon: PAPER
                       native:
                         description: []
-                        requires: [Slimefun]
-                        treasure: {pool: sf, id: item}
+                        requires: [AdvancedEnchantments]
+                        treasure: {pool: ae, id: item}
                       preset:
                         name: '<white>Пресет'
                         description: []
@@ -375,7 +375,7 @@ class RewardCatalogModuleConfigTest : StringSpec({
             category.icon shouldBe CatalogIconStyle("CHEST", 11)
             category.entries.single { it.id == "command" }.icon shouldBe CatalogIconStyle("PAPER")
             category.entries.single { it.id == "native" }.name shouldBe null
-            category.entries.single { it.id == "native" }.requires shouldBe listOf("Slimefun")
+            category.entries.single { it.id == "native" }.requires shouldBe listOf("AdvancedEnchantments")
             category.entries.single { it.id == "preset" }.requires shouldBe emptyList()
             category.entries.single { it.id == "preset" }.source shouldBe RewardCatalogSource.Preset("reward_preset")
             category.entries.single { it.id == "preset" }.previewItemsAdder shouldBe "iageneric:coin"

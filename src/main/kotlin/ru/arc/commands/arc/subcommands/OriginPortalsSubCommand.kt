@@ -9,9 +9,10 @@ import ru.arc.util.TextUtil
 object OriginPortalsSubCommand : SubCommand {
     override val configKey = "originportals"
     override val defaultName = "originportals"
-    override val defaultPermission: String? = null
-    override val defaultDescription = "Перейти на острова или настроить порталы Origin"
-    override val defaultUsage = "/arc originportals <enter islands|move <survival|mining|vanilla|gallery_exit|islands|furniture_entry>>"
+    override val defaultPermission = "arc.origin.portals.admin"
+    override val permission: String get() = super.permission ?: defaultPermission
+    override val defaultDescription = "Настроить порталы Origin"
+    override val defaultUsage = "/arc originportals move <survival|mining|vanilla|gallery_exit|furniture_entry|adventure_guild|casino|farm|mine|lumbermill>"
     override val defaultPlayerOnly = true
 
     override fun isAvailable(): Boolean = originService() != null
@@ -27,7 +28,4 @@ object OriginPortalsSubCommand : SubCommand {
 
     override fun tabComplete(sender: CommandSender, args: Array<String>): List<String>? =
         originService()?.tabComplete(CommandId.ORIGIN_PORTALS, sender, args)
-
-    fun isPublicAction(args: Array<String>): Boolean =
-        originService()?.isPublicAction(CommandId.ORIGIN_PORTALS, args) == true
 }

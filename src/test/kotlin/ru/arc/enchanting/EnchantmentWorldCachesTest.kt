@@ -168,7 +168,7 @@ class EnchantmentWorldCachesTest : StringSpec({
         MockBukkitTestRuntime.open().use {
             for (case in listOf("empty", "air", "amount", "overflow", "not-ae", "wrong-key", "reader-failure", "unavailable")) {
                 CacheFixture().use { f ->
-                    if (case == "wrong-key") f.readTreasureKey = { "sf" }
+                    if (case == "wrong-key") f.readTreasureKey = { "other" }
                     if (case == "reader-failure") f.readTreasureKey = { error("Custom data unavailable") }
                     f.resolve = {
                         when (case) {

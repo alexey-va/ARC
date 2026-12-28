@@ -27,7 +27,6 @@ softdepend:
   - HuskSync
   - ProtectionStones
   - Denizen
-  - SuperiorSkyblock2
   - EconomyShopGUI-Premium
   - AutoSellChests
   - zAuctionHouse
@@ -35,7 +34,6 @@ softdepend:
   - AdvancedEnchantments
   - ItemsAdder
   - CosmeticsCore
-  - GravesX
   - ProtocolLib
   - ProtocolSupport
   - ViaVersion
@@ -109,10 +107,6 @@ commands:
   menu:
     description: Open the player navigation menu
     usage: /menu
-  skyblock:
-    description: Открыть меню островов SkyBlock
-    usage: /skyblock [hub|spawn|top]
-    aliases: [sb, islandmenu]
   arc-reward-issue:
     description: Materialize one exact physical ARC case reward
     usage: /arc-reward-issue <player> <case> <entry>

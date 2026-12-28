@@ -17,7 +17,6 @@ internal sealed interface HelpCenterGuideAction {
     data object FarmingShop : HelpCenterGuideAction
     data object MateoOrders : HelpCenterGuideAction
     data object FurnitureRecipes : HelpCenterGuideAction
-    data object IslandsMenu : HelpCenterGuideAction
     data object IgnoreSettings : HelpCenterGuideAction
 }
 
@@ -587,7 +586,7 @@ internal object HelpCenterGuideCatalog {
                 "Рыбалка",
                 "Атлас рыбака — места ловли, наживки и личные рекорды.",
                 "<color:#f4bd6a>Сейчас атлас недоступен.</color> Попробуйте открыть его на спавне или на Выживании.",
-                "рыбалка рыболовство рыболов рыба рыбу ловить поймать как ловить рыбу удочка поклёвка клюёт поплавок бегунок зелёная зона мини-игра улов со спавна куда продать рыбу сдать улов карп щука осётр рыба-луна customfishing атлас рыбака fish arcfishing рыбалка на выживании обычная рыбалка наживка тесто камыши тростник хрюканье рыба-свинья подсечка натяжение погоня витрина рыболова",
+                "рыбалка рыболовство рыболов рыба рыбу ловить поймать как ловить рыбу удочка поклёвка клюёт поплавок бегунок зелёная зона мини-игра улов со спавна куда продать рыбу сдать улов карп щука осётр рыба-луна атлас рыбака fish arcfishing рыбалка на выживании обычная рыбалка наживка тесто камыши тростник хрюканье рыба-свинья подсечка натяжение погоня витрина рыболова",
             ),
             listOf(HelpCenterGuideAction.FishingAtlas, HelpCenterGuideAction.Command("spawn")),
         ),
@@ -644,16 +643,6 @@ internal object HelpCenterGuideCatalog {
             ),
             listOf(HelpCenterGuideAction.Command("giveaways")),
             setOf("giveaways"),
-        ),
-        HelpCenterGuideTopic(
-            "skyblock", HelpCenterCategory.TECHNOLOGY,
-            HelpCenterGuideText(
-                "Острова",
-                "Создать остров и управлять его развитием.",
-                "Введите /skyblock. В меню можно создать остров или открыть управление своим островом.\n\nЗдесь же можно пригласить участников, настроить доступ для гостей и вернуться домой.",
-                "skyblock sky block скайблок скай блок остров острова island sb",
-            ),
-            listOf(HelpCenterGuideAction.IslandsMenu, HelpCenterGuideAction.Command("spawn")),
         ),
         HelpCenterGuideTopic(
             "furniture", HelpCenterCategory.TECHNOLOGY,

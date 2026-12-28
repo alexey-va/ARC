@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class GravePaymentsTest : FunSpec({
-    test("post success charges once and a later post cancellation refunds once") {
+    test("successful arrival charges once and a later cancellation refunds once") {
         Fixture().use { fixture ->
             fixture.start()
             fixture.prepareAndAdmit()
@@ -70,13 +70,12 @@ class GravePaymentsTest : FunSpec({
         }
     }
 
-    test("a canceled native pre-event with no post callback times out without a debit") {
+    test("a prepared teleport whose admission is never consumed times out without a debit") {
         Fixture().use { fixture ->
             fixture.start()
             fixture.payments.prepare(fixture.player, fixture.grave, PRICE, { true }) { fixture.starts++ }
             fixture.pump()
             fixture.starts shouldBe 1
-            // Another listener canceled the pre-event, so our ignore-cancelled admission was not consumed.
 
             fixture.scheduler.advanceMs(120_000)
             fixture.pump()
@@ -87,7 +86,7 @@ class GravePaymentsTest : FunSpec({
         }
     }
 
-    test("a native teleport accepted at pre but missing its post callback times out without a debit") {
+    test("a teleport with no arrival callback times out without a debit") {
         Fixture().use { fixture ->
             fixture.start()
             fixture.prepareAndAdmit()
@@ -101,7 +100,7 @@ class GravePaymentsTest : FunSpec({
         }
     }
 
-    test("a free quote invalidated after native pre is not charged or accepted") {
+    test("a free quote invalidated after admission is not charged or accepted") {
         Fixture().use { fixture ->
             fixture.start()
             var currentPrice = 0.0

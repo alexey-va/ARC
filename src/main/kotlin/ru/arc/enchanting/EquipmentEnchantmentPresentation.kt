@@ -30,6 +30,7 @@ internal object EquipmentEnchantmentPresentation {
     private val middleGapKey = NamespacedKey("arc", "middle_gap")
     private val statisticsHeadingKey = NamespacedKey("arc", "statistics_heading")
     private val commonStyle = NamespacedKey("lzblocks", "tooltip/common")
+    // Stored PDC namespaces still own the lore of equipment already issued to players.
     private val externalOwners = setOf("elitemobs", "magmacore", "itemsadder", "slimefun")
     private const val ICON_TRANSLATION = "ruscrafting.item_lore.icon"
     private const val ENCHANTMENT_ICON_TRANSLATION = "ruscrafting.item_lore.enchantment_icon"

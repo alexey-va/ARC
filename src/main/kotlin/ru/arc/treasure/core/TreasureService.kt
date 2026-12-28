@@ -66,7 +66,6 @@ class TreasureService(
                 is Treasure.Potion -> givePotion(treasure, player)
                 is Treasure.Ae -> giveAe(treasure, player)
                 is Treasure.Preset -> givePreset(treasure, player)
-                is Treasure.Slimefun -> GiveResult.Failure("Эта награда больше не выдаётся")
             }
 
         sendMessages(treasure, player, null, config, result)
@@ -101,7 +100,6 @@ class TreasureService(
                 is Treasure.Potion -> givePotion(treasure, player)
                 is Treasure.Ae -> giveAe(treasure, player)
                 is Treasure.Preset -> givePreset(treasure, player)
-                is Treasure.Slimefun -> GiveResult.Failure("Эта награда больше не выдаётся")
             }
 
         sendMessages(treasure, player, pool.takeIf { config.sendPoolMessages }, config, result)

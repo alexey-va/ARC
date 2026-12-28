@@ -33,7 +33,7 @@ class PilloryCommandTest : FreeSpec({
         descriptor.commands.getValue("pillory")["permission"] shouldBe PilloryCommand.PERMISSION
         descriptor.permissions.single { it.name == PilloryCommand.PERMISSION }.default shouldBe PermissionDefault.OP
         listOf("spawn", "survival", "parkour").all(PilloryModule::supported) shouldBe true
-        listOf(null, "dev", "slimefun", "Spawn").any(PilloryModule::supported) shouldBe false
+        listOf(null, "dev", "test-node", "Spawn").any(PilloryModule::supported) shouldBe false
     }
 
     "exact visible local names are canonicalized, hidden players stay indistinguishable from offline players" {

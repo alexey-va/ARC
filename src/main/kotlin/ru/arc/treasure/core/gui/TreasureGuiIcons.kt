@@ -64,10 +64,6 @@ object TreasureGuiIcons {
             is Treasure.Preset -> {
                 presetIconStack(treasure)
             }
-
-            is Treasure.Slimefun -> {
-                retiredIconStack(treasure)
-            }
         }
 
     /**
@@ -161,12 +157,6 @@ object TreasureGuiIcons {
             ?.clone()?.apply { amount = 1 }
             ?: itemStack(Material.CHEST) { display("<gray>Набор: <white>${treasure.preset}") }
 
-    private fun retiredIconStack(treasure: Treasure.Slimefun): ItemStack =
-        itemStack(Material.BARRIER) {
-            display("<gray>Награда снята")
-            lore(listOf("<gray>ID: <white>${treasure.itemId}"))
-        }
-
     private fun hasCustomDisplayName(stack: ItemStack): Boolean {
         val name = stack.itemMeta?.displayName() ?: return false
         return PlainTextComponentSerializer.plainText().serialize(name).isNotBlank()
@@ -240,10 +230,6 @@ object TreasureGuiIcons {
             is Treasure.Preset -> {
                 appendLore("<gray>Набор: <white>${treasure.preset}")
                 appendLore("<gray>Количество: <white>${treasure.amount}")
-                appendLore("<gray>Вес: <white>${treasure.weight}")
-            }
-
-            is Treasure.Slimefun -> {
                 appendLore("<gray>Вес: <white>${treasure.weight}")
             }
         }

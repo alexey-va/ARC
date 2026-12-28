@@ -354,36 +354,6 @@ sealed class Treasure {
         fun withAmount(amount: Int): Preset = copy(amount = amount)
     }
 
-    /**
-     * Legacy item retained for reading existing pools. No new grants.
-     */
-    data class Slimefun(
-        val itemId: String,
-        val min: Int = 1,
-        val max: Int = 1,
-        override val weight: Int = 1,
-        override val messages: List<TreasureMessage> = emptyList(),
-        override val id: String = UUID.randomUUID().toString(),
-    ) : Treasure() {
-        override val type: String = "slimefun"
-        override val displayName: String get() = "SF: $itemId (${formatRange(min, max)})"
-        override val displayMaterial: Material get() = Material.IRON_INGOT
-
-        val rolledAmount: Int get() = if (min == max) min else ThreadLocalRandom.current().nextInt(min, max + 1)
-
-        override fun toMap(): Map<String, Any?> =
-            treasureMap {
-                put("item-id", itemId)
-                put("amount", formatRange(min, max))
-            }
-
-        override fun newId(): Slimefun = copy(id = UUID.randomUUID().toString())
-
-        override fun withMessages(messages: List<TreasureMessage>): Slimefun = copy(messages = messages)
-
-        override fun withWeight(weight: Int): Slimefun = copy(weight = weight)
-    }
-
     // ==================== Serialization Helpers ====================
 
     /**
@@ -512,12 +482,6 @@ sealed class Treasure {
                     val amount = (map["amount"] as? Number)?.toInt() ?: 1
                     if (amount !in 1..MAX_PRESET_AMOUNT) return null
                     Preset(preset, amount, weight, messages, id)
-                }
-
-                "slimefun" -> {
-                    val itemId = map["item-id"] as? String ?: return null
-                    val (min, max) = parseAmountInt(map["amount"])
-                    Slimefun(itemId, min, max, weight, messages, id)
                 }
 
                 else -> {

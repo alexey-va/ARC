@@ -35,7 +35,7 @@ class HelpCenterHubPlannerTest {
         ).first()
 
         assertEquals("contracts-hand", lookup("APPLE", "customcrops:tomato_silver_star"))
-        assertEquals("contracts-hand", lookup("COD", "customfishing:pike_fish"))
+        assertEquals("resource-contracts", lookup("COD", "decor:pike_fish"))
         assertEquals("contracts-hand", lookup("COD", null))
         assertEquals("resource-contracts", lookup("PAPER", "customcrops:tomato_seeds"))
         assertEquals("resource-contracts", lookup("APPLE", "other:tomato"))

@@ -187,10 +187,8 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         val subArgs = args.drop(1).toTypedArray()
         val publicFurnitureAction =
             subCommand === FurnitureSubCommand && FurnitureSubCommand.isPublicAction(subArgs)
-        val publicOriginPortalAction =
-            subCommand === OriginPortalsSubCommand && OriginPortalsSubCommand.isPublicAction(subArgs)
         // Guide/gallery/recipes are public. The workbench and cleanup require administrative access.
-        if (!publicFurnitureAction && !publicOriginPortalAction && !sender.hasSubcommandAccess(subCommand)) {
+        if (!publicFurnitureAction && !sender.hasSubcommandAccess(subCommand)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true
         }
@@ -267,7 +265,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
 
     private fun canComplete(sender: CommandSender, subCommand: SubCommand): Boolean =
         sender.hasSubcommandAccess(subCommand) ||
-            (sender.player != null && (subCommand === FurnitureSubCommand || subCommand === OriginPortalsSubCommand))
+            (sender.player != null && subCommand === FurnitureSubCommand)
 
     companion object {
         private val fullInstance by lazy { ArcCommand(ArcRuntimeProfile.FULL) }
@@ -276,7 +274,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         /** One command dispatcher per startup composition. */
         val INSTANCE: ArcCommand
             get() = when (ARC.plugin?.runtimeProfile) {
-                ArcRuntimeProfile.ISOLATED, ArcRuntimeProfile.SLIMEFUN -> isolatedInstance
+                ArcRuntimeProfile.ISOLATED -> isolatedInstance
                 else -> fullInstance
             }
     }

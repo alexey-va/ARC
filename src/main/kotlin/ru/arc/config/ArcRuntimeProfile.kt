@@ -5,8 +5,7 @@ import java.nio.file.Path
 /** Bootstrap composition; changes take effect only after a server restart. */
 enum class ArcRuntimeProfile {
     FULL,
-    ISOLATED,
-    SLIMEFUN;
+    ISOLATED;
 
     companion object {
         fun load(dataPath: Path): ArcRuntimeProfile =
@@ -14,6 +13,6 @@ enum class ArcRuntimeProfile {
 
         fun parse(value: String): ArcRuntimeProfile =
             entries.firstOrNull { it.name.equals(value.trim(), ignoreCase = true) }
-                ?: throw IllegalArgumentException("Unknown ARC runtime profile '$value'; expected full, isolated or slimefun")
+                ?: throw IllegalArgumentException("Unknown ARC runtime profile '$value'; expected full or isolated")
     }
 }

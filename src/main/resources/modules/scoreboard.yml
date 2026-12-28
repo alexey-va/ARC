@@ -1,6 +1,6 @@
 # ARC owns the native Paper sidebar; activity providers may temporarily replace it.
 enabled: true
-enabled-servers: [spawn, survival, slimefun]
+enabled-servers: [spawn, survival]
 minimum-client-protocol: 774
 title: '&#B22222&lRus&f&lCrafting'
 
@@ -42,31 +42,3 @@ sections:
     - '?&6| &f%arc_sidebar_skill_2%'
   footer:
     - '&7Онлайн: &a%online% &7• &fПинг: &e%player_ping% мс'
-
-# SkyBlock uses the same section preferences with its own currency and island data.
-slimefun:
-  sections:
-    rank:
-      - '&6| &f%player%'
-    balance:
-      - '&6| &fСлаймы: &a%rediseco_bal_formatted_shorthand_slimes%'
-    location:
-      - '&6Остров'
-      - '&6| &f%superior_island_name%'
-      - '&6| &fУровень: &e%superior_island_level_format%'
-      - '&6| &f%slimefun_place%'
-      - '&6| &fМеню: &e/skyblock'
-    coordinates:
-      - '&6| &fXYZ: &e%player_x% %player_y% %player_z% &7• &f%player_direction%'
-    activity:
-      - '?&6Занятие: &f%arc_sidebar_activity_name%'
-      - '?&6| &fСундуки: &e%arc_sidebar_activity_progress%'
-    profession:
-      - '?&6Работы: &f%arc_sidebar_profession_1%'
-      - '?&6| &f%arc_sidebar_profession_2%'
-    skills:
-      - '&6Навыки'
-      - '?&6| &f%arc_sidebar_skill_1%'
-      - '?&6| &f%arc_sidebar_skill_2%'
-    footer:
-      - '&fВ режиме: &a%serveronline% &f• Пинг: &e%player_ping% мс'

@@ -97,7 +97,7 @@ class GardenVarietyTest : FreeSpec({
             "customcrops:quality_2", "customcrops:yield_increase_3", "customcrops:soil_retain_1").forEach {
             GardenListener.protectsHand(it) shouldBe true
         }
-        listOf(null, "minecraft:wheat_seeds", "customcrops:tomato", "customfishing:stick").forEach {
+        listOf(null, "minecraft:wheat_seeds", "customcrops:tomato", "other:stick").forEach {
             GardenListener.protectsHand(it) shouldBe false
         }
     }

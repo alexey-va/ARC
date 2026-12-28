@@ -7,7 +7,6 @@ import ru.arc.ARC
 import ru.arc.adapt.AdaptHook
 import ru.arc.adapt.AdaptSkills
 import ru.arc.config.ArcRedisConfig
-import ru.arc.config.ArcRuntimeProfile
 import ru.arc.chat.ChatModeConfig
 import ru.arc.chat.ItemsAdderChatGuard
 import ru.arc.chat.ChatGlyphProtection
@@ -26,7 +25,6 @@ import ru.arc.hooks.economyshop.loadFurnitureGalleryTargets
 import ru.arc.hooks.lands.LandsHook
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.hooks.packetevents.PacketEventsHook
-import ru.arc.hooks.slimefun.SFHook
 import ru.arc.hooks.viaversion.ViaVersionHook
 import ru.arc.hooks.worldguard.WGHook
 import ru.arc.hooks.yamipa.YamipaHook
@@ -97,9 +95,6 @@ class HookRegistry(
 
         @JvmField var wgHook: WGHook? = null
 
-        @JvmField var sfHook: SFHook? = null
-
-
         @JvmField var yamipaHook: YamipaHook? = null
 
         @JvmField var luckPermsHook: LuckPermsHook? = null
@@ -123,8 +118,6 @@ class HookRegistry(
 
         @JvmField var packetEventsHook: PacketEventsHook? = null
 
-        @JvmField var aeHook: AEHook? = null
-
         @JvmField var myWorldsHook: MyWorldsHook? = null
 
         @JvmField var partiesHook: PartiesHook? = null
@@ -145,7 +138,6 @@ class HookRegistry(
             citizensHook = null
             viaVersionHook = null
             wgHook = null
-            sfHook = null
             yamipaHook = null
             luckPermsHook = null
             auctionHook = null
@@ -157,7 +149,6 @@ class HookRegistry(
             auraSkillsHook = null
             playerWarpsHook = null
             packetEventsHook = null
-            aeHook = null
             myWorldsHook = null
             partiesHook = null
             shopPurchaseService = null
@@ -168,10 +159,6 @@ class HookRegistry(
     fun setupHooks() {
         check(!isClosed) { "HookRegistry is closed" }
         papiHook?.clearPlaceholderCache()
-        if (ARC.instance.runtimeProfile == ArcRuntimeProfile.SLIMEFUN) {
-            registerInterfaceHooks()
-            return
-        }
         registerVanillaEvents()
         registerHooks()
     }
@@ -343,7 +330,7 @@ class HookRegistry(
         return listener
     }
 
-    private fun registerInterfaceHooks() {
+    private fun registerHooks() {
         register("PlaceholderAPI", true) {
             val hook = PAPIHook()
             check(hook.register()) { "PlaceholderAPI rejected ARC expansion registration" }
@@ -351,15 +338,8 @@ class HookRegistry(
         }
         register("LuckPerms", true) { luckPermsHook = LuckPermsHook() }
         register("AuraSkills", true) { auraSkillsHook = AuraSkillsHook() }
-    }
-
-    private fun registerHooks() {
-        registerInterfaceHooks()
         register("WorldGuard", true) {
             wgHook = registerListener(WGHook())
-        }
-        register("AdvancedEnchantments", true) {
-            aeHook = registerListener(AEHook())
         }
         register("HuskHomes", true) {
             huskHomesHook = registerListener(HuskHomesHook())

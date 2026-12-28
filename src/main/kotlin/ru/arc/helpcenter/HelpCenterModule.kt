@@ -35,7 +35,7 @@ object HelpCenterModule : PluginModule {
             else CompletableFuture.allOf(hatDrain, closing)
     }
 
-    override fun init() = start(HelpCenterConfig.load(ARC.instance.dataPath, ARC.instance.runtimeProfile).snapshot())
+    override fun init() = start(HelpCenterConfig.load(ARC.instance.dataPath).snapshot())
 
     override fun reload() = init()
 

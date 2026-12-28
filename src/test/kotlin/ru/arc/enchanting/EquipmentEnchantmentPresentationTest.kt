@@ -35,6 +35,22 @@ class EquipmentEnchantmentPresentationTest {
     private val aeKey = NamespacedKey("advancedenchantments", "ae_enchantment-lightweight")
 
     @Test
+    fun `equipment from retired owners keeps its lore without a provider`() {
+        MockBukkitTestRuntime.open().use {
+            val item = ItemStack(Material.DIAMOND_SWORD).apply {
+                addUnsafeEnchantment(Enchantment.SHARPNESS, 2)
+                editMeta { meta ->
+                    meta.lore(listOf(Component.text("Старое описание")))
+                    meta.persistentDataContainer.set(NamespacedKey("slimefun", "item"), PersistentDataType.STRING, "legacy")
+                }
+            }
+            val original = item.clone()
+            assertSame(item, EquipmentEnchantmentPresentation.ordinary(item))
+            assertEquals(original, item)
+        }
+    }
+
+    @Test
     fun `Doran repair preserves one copy of the vanilla pickaxe and sword rows and one icon per AE counter`() {
         MockBukkitTestRuntime.open().use {
             val mini = MiniMessage.miniMessage()

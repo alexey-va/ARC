@@ -54,7 +54,6 @@ internal class NativeGraves(
     private val opened: CompletableFuture<NativeGraveRepository>,
     private val persistence: NativeGravePlayerPersistence,
     scheduler: TaskScheduler,
-    private val restoration: CompletableFuture<Unit> = CompletableFuture.completedFuture(Unit),
     private val appearanceForDeath: (PlayerDeathEvent, UUID) -> GraveAppearanceChoice? = { _, _ -> null },
 ) : Listener, AutoCloseable {
     private val tasks = LifecycleTaskScope(scheduler)
@@ -88,7 +87,7 @@ internal class NativeGraves(
 
     fun start() {
         Bukkit.getPluginManager().registerEvents(this, plugin)
-        opened.thenCombine(restoration) { value, _ -> value }.whenCompleteSync(tasks) { value, failure ->
+        opened.whenCompleteSync(tasks) { value, failure ->
             if (failure != null) { report("open", null, failure); return@whenCompleteSync }
             repository = value
             refresh()
@@ -107,7 +106,7 @@ internal class NativeGraves(
             record.items.map { raw ->
                 val item = NativeGraveItems.decode(raw)
                 val name = item.itemMeta?.displayName() ?: Component.translatable(item.type.translationKey())
-                GraveItem(GravesNetworkWire.safeItemNameJson(GsonComponentSerializer.gson().serialize(safeName(name))), item.amount)
+                GraveItem.summary(GsonComponentSerializer.gson().serialize(safeName(name)), item.amount)
             }, ownerName = record.ownerName, appearance = record.appearance) }.toList().also { projectionDirty = false }
         return projection.filter { it.active(System.currentTimeMillis()) }
     }
@@ -166,8 +165,6 @@ internal class NativeGraves(
             return
         }
         if (event.keepInventory || player.gameMode !in setOf(GameMode.SURVIVAL, GameMode.ADVENTURE)) return
-        // GravesX's exact-version death handlers run at MONITOR. Keeping inventory here
-        // suppresses its new graves, while the optional adapter can still serve old ones.
         if (!ready || player.uniqueId !in synced) {
             preserveDeath(event)
             feedback(player, "storage-preserved")
@@ -416,7 +413,7 @@ internal class NativeGraves(
         if (blocked(event.player.uniqueId) && label !in setOf("/graves", "/arc:graves", "/menu", "/help")) { event.isCancelled = true; feedback(event.player, "items-pending") }
     }
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true) fun teleport(event: PlayerTeleportEvent) { if (blocked(event.player.uniqueId)) event.isCancelled = true }
-    fun closeAsync(beforeStoreClose: CompletableFuture<*> = CompletableFuture.completedFuture(Unit)): CompletableFuture<Void> {
+    fun closeAsync(): CompletableFuture<Void> {
         drain?.let { return it }
         closed = true
         ready = false
@@ -425,7 +422,7 @@ internal class NativeGraves(
         tasks.close()
         persistence.close()
         // Accepted SQL work owns its original repository until its actual completion.
-        val accepted = CompletableFuture.allOf(*completions.toTypedArray(), restoration, beforeStoreClose)
+        val accepted = CompletableFuture.allOf(*completions.toTypedArray())
         return opened.handle { value, _ -> value }.thenCombine(accepted.handle { _, _ -> Unit }) { value, _ -> value }
             .thenCompose { value -> value?.closeAsync()?.thenApply<Void> { null } ?: CompletableFuture.completedFuture(null) }
             .also { drain = it }

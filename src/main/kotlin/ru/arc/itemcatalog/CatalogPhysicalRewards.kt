@@ -121,7 +121,6 @@ internal class CatalogPhysicalRewards(
         is RewardCatalogSource.Treasure -> when (val value = treasure(source)) {
             is Treasure.Ae -> !AeNativeItems.supports(value)
             is Treasure.Item,
-            is Treasure.Slimefun,
             is Treasure.Enchant,
             is Treasure.Potion,
             is Treasure.Preset,
@@ -840,19 +839,6 @@ internal class CatalogPhysicalRewards(
                         }
                     },
                 )
-                is Treasure.Slimefun -> {
-                    val stack = HookRegistry.sfHook?.getSlimefunItemStack(value.itemId)?.clone()
-                        ?.takeUnless(::containsOneTimeIdentity) ?: return@runCatching null
-                    FrozenTreasureNode(
-                        id = value.id,
-                        type = "slimefun",
-                        weight = value.weight,
-                        minInt = value.min,
-                        maxInt = value.max,
-                        stack = Base64.getEncoder().encodeToString(stack.serializeAsBytes()),
-                        itemId = value.itemId,
-                    )
-                }
                 is Treasure.Preset -> {
                     val stacks = ItemPresets.resolveStacks(value.preset, value.amount).getOrNull()
                         ?: return@runCatching null
@@ -1049,8 +1035,6 @@ internal class CatalogPhysicalRewards(
         "command" -> commandProviderReady(requireNotNull(node.commands).single())
         "sub-pool" -> node.children.orEmpty().filter { it.weight > 0 }.all(::frozenTreasureProvidersReady)
         "ae" -> Bukkit.getPluginManager().isPluginEnabled("AdvancedEnchantments")
-        "slimefun" -> Bukkit.getPluginManager().isPluginEnabled("Slimefun")
-            && HookRegistry.sfHook != null && decodeStack(requireNotNull(node.stack)) != null
         else -> false
     }
 
@@ -1090,10 +1074,6 @@ internal class CatalogPhysicalRewards(
             val stack = decodeStack(requireNotNull(node.stack)) ?: return null
             val maxStack = stack.maxStackSize.coerceAtLeast(1)
             ((requireNotNull(node.maxInt).toLong() + maxStack - 1) / maxStack).toInt()
-        }
-        "slimefun" -> {
-            val stack = decodeStack(requireNotNull(node.stack)) ?: return null
-            (requireNotNull(node.maxInt) + stack.maxStackSize - 1) / stack.maxStackSize
         }
         "enchant", "potion" -> requireNotNull(node.maxInt)
         "ae" -> frozenAe(node)?.let { requiredSlots(it, visitedPools) }
@@ -1164,11 +1144,6 @@ internal class CatalogPhysicalRewards(
         }
         "item" -> {
             val stack = decodeStack(requireNotNull(node.stack)) ?: return PhysicalRewardOutcome.Rejected(UNAVAILABLE)
-            giveStacks(player, split(stack, randomInt(requireNotNull(node.minInt), requireNotNull(node.maxInt))))
-        }
-        "slimefun" -> {
-            val stack = decodeStack(requireNotNull(node.stack))
-                ?: return PhysicalRewardOutcome.Rejected(UNAVAILABLE)
             giveStacks(player, split(stack, randomInt(requireNotNull(node.minInt), requireNotNull(node.maxInt))))
         }
         "enchant" -> {
@@ -1396,7 +1371,6 @@ internal class CatalogPhysicalRewards(
         is Treasure.Item -> giveStacks(player, split(value.stack, value.amount))
         is Treasure.Preset -> ItemPresets.resolveStacks(value.preset, value.amount).getOrNull()
             ?.let { giveStacks(player, it) } ?: rejected()
-        is Treasure.Slimefun -> HookRegistry.sfHook?.getSlimefunItemStack(value.itemId)?.let { giveStacks(player, split(it, value.rolledAmount)) } ?: rejected()
         is Treasure.Enchant -> giveStacks(player, List(value.amount) { value.randomBook() })
         is Treasure.Potion -> giveStacks(player, List(value.amount) { Treasure.Potion.randomPotion() })
     }
@@ -1471,7 +1445,6 @@ internal class CatalogPhysicalRewards(
         is Treasure.Preset -> ItemPresets.resolveStacks(value.preset, value.amount).getOrNull()
             ?.sumOf { (it.amount + it.maxStackSize - 1) / it.maxStackSize }
             ?: return null
-        is Treasure.Slimefun -> HookRegistry.sfHook?.getSlimefunItemStack(value.itemId)?.let { (value.max + it.maxStackSize - 1) / it.maxStackSize }
         is Treasure.Enchant -> value.max
         is Treasure.Potion -> value.max
         }

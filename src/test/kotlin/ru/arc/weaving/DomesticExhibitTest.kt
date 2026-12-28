@@ -1,5 +1,7 @@
 package ru.arc.weaving
 
+import de.tr7zw.changeme.nbtapi.NBTType
+import de.tr7zw.changeme.nbtapi.iface.ReadableNBT
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
@@ -67,7 +69,7 @@ class DomesticExhibitTest : FunSpec({
         }
     }
 
-    test("the actual CustomFishing species, model and length must all agree") {
+    test("the historical species, model and length must all agree") {
         val carp = checkNotNull(domesticCatch("carp_fish", 50019f, 64.3f))
         carp.title shouldBe "Карп"
         carp.length shouldBe "64,3 см"
@@ -80,7 +82,26 @@ class DomesticExhibitTest : FunSpec({
         domesticCatch("skoren", 50170f, 50f) shouldBe null
     }
 
-    test("the fishing cabinet displays validated ArcFishing catches without CustomFishing or private item data") {
+    test("the cabinet reads historical binary catch metadata and rejects missing or invalid values") {
+        val root = mockk<ReadableNBT>()
+        val fish = mockk<ReadableNBT>()
+        every { root.getCompound("CustomFishing") } returns null
+        legacyDomesticCatch(root, 50019f) shouldBe null
+        every { root.getCompound("CustomFishing") } returns fish
+        every { fish.getType("id") } returns NBTType.NBTTagString
+        every { fish.getString("id") } returns "carp_fish"
+        every { fish.getType("size") } returns NBTType.NBTTagDouble
+        every { fish.getDouble("size") } returns 64.3
+        legacyDomesticCatch(root, 50019f)?.millimetres shouldBe 643
+        legacyDomesticCatch(root, 50001f) shouldBe null
+        every { fish.getType("size") } returns NBTType.NBTTagFloat
+        every { fish.getFloat("size") } returns Float.NaN
+        legacyDomesticCatch(root, 50019f) shouldBe null
+        every { fish.getType("size") } returns NBTType.NBTTagString
+        legacyDomesticCatch(root, 50019f) shouldBe null
+    }
+
+    test("the fishing cabinet displays validated ArcFishing catches without private item data") {
         MockBukkitTestRuntime.open().use { paper ->
             val inventory = paper.server.createInventory(null, 27)
             val context = mockk<ExhibitContext>()

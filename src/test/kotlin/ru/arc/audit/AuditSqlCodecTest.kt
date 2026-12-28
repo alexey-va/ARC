@@ -89,6 +89,9 @@ class AuditSqlCodecTest : StringSpec({
         val event = AuditSqlCodec.decode(row)
 
         event.transaction.normalizedSource shouldBe EconomySource.LEGACY
+        val retired = AuditSqlCodec.decode(row.copy(source = "retired_market"))
+        retired.transaction.normalizedSource shouldBe EconomySource.LEGACY
+        retired.transaction.amount shouldBe -2.0
         event.transaction.normalizedFlow shouldBe EconomyFlow.UNKNOWN
         event.transaction.context shouldBe null
         event.transaction.amount shouldBe -2.0
@@ -110,11 +113,11 @@ class AuditSqlCodecTest : StringSpec({
         val explicit =
             AuditEvent(
                 "Worker",
-                jobs.transaction.copy(source = EconomySource.CUSTOM_FISHING, eventId = "explicit-source"),
+                jobs.transaction.copy(source = EconomySource.CRATES, eventId = "explicit-source"),
             )
 
         AuditSqlCodec.encode(jobs).source shouldBe "jobs"
-        AuditSqlCodec.encode(explicit).source shouldBe "custom_fishing"
+        AuditSqlCodec.encode(explicit).source shouldBe "crates"
     }
 
     "codec rejects non finite money before JDBC" {

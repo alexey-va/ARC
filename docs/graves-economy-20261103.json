@@ -1,7 +1,7 @@
 {
   "date": "2026-11-03",
   "change": "Native ARC player graves; no new cash rewards or currency conversion",
-  "baseline": "Live Survival graves.yml SHA-256 d799ad7b260ef12a8cbbf4e615363d67e356419e45ca27f4a876cac008597c5e; GravesX defaults inspected",
+  "baseline": "Live Survival graves.yml SHA-256 d799ad7b260ef12a8cbbf4e615363d67e356419e45ca27f4a876cac008597c5e",
   "vault": {
     "unit": "major coins",
     "successful_teleport_before": 100,
@@ -45,7 +45,7 @@
     "new_reward_quantity": 0,
     "retention_seconds_before_after": 10800,
     "maximum_graves_per_player_per_backend_before_after": 18,
-    "failure": "Keep actual items/XP when placement/storage/capacity cannot admit safely. GravesX already enables placement.failure-keep-inventory; exact old XP/capacity fallback is not established.",
+    "failure": "Keep actual items/XP when placement/storage/capacity cannot admit safely. The previous configuration kept inventory on placement failure. The former XP and capacity fallback is unknown.",
     "scope_change": "Owner-only native graves. Legacy Survival open-other/protection theft behavior and mob graves are not ported.",
     "indirect_effect": "More reliable recovery can reduce destroyed/lost/resold items; no player-rate measurement or fabricated Vault conversion is claimed."
   },

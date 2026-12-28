@@ -185,9 +185,9 @@ commands:
   originportals:
     name: originportals
     aliases: [origin-portals]
-    permission: ""
+    permission: arc.origin.portals.admin
     player-only: true
-    usage: /arc originportals <enter islands|move <survival|mining|vanilla|gallery_exit|islands>>
+    usage: /arc originportals move <survival|mining|vanilla|gallery_exit|furniture_entry|adventure_guild|casino|farm|mine|lumbermill>
   grave:
     name: grave
     aliases: []

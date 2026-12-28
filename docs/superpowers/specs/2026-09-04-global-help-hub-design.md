@@ -34,7 +34,7 @@ covered without coupling tests to Paper dialogs.
 ## Catalog pages
 
 `Активности` contains events, duels, BattlePass, giveaways, dungeons and shared
-worksites. `Технологии` contains Slimefun, custom items, enchantments, building
+worksites. `Технологии` contains custom items, enchantments, building
 tools and mounts. `Настройки` contains explicit chat, land-border and trail
 controls; ambiguous toggle-only labels are forbidden. Existing trade and
 progress pages remain focused.

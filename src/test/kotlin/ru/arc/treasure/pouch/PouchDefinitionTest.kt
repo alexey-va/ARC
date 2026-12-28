@@ -26,26 +26,26 @@ class PouchDefinitionTest :
             it("parses multiple pools, ranges, percentages and presentation") {
                 val definition =
                     PouchDefinitionParser.parse(
-                        "SF-Master",
+                        "Event-Master",
                         mapOf(
                             "description" to "Test",
                             "item" to mapOf("material" to "NETHER_STAR", "display" to "<gold>Master"),
                             "rewards" to
                                 listOf(
-                                    mapOf("pool" to "sf_components", "rolls" to "3-5"),
-                                    mapOf("pool" to "sf_jackpot", "rolls" to 1, "chance" to "5%"),
+                                    mapOf("pool" to "event_components", "rolls" to "3-5"),
+                                    mapOf("pool" to "event_jackpot", "rolls" to 1, "chance" to "5%"),
                                 ),
                             "open" to mapOf("sound" to "entity.player.levelup", "pitch" to 1.2),
                         ),
                     )
 
-                definition.id shouldBe "sf_master"
+                definition.id shouldBe "event_master"
                 definition.rewards shouldHaveSize 2
                 definition.rewards.first().rolls shouldBe PouchRolls(3, 5)
                 definition.rewards.last().chance.shouldBeExactly(0.05)
                 definition.open.sound shouldBe "entity.player.levelup"
                 definition.itemSpec(3).get("amount").asInt shouldBe 3
-                definition.itemSpec().getAsJsonObject("customData").get("arc:pouch_id").asString shouldBe "sf_master"
+                definition.itemSpec().getAsJsonObject("customData").get("arc:pouch_id").asString shouldBe "event_master"
             }
 
             it("requires a guaranteed reward source") {
@@ -106,7 +106,7 @@ class PouchDefinitionTest :
         describe("bundled pouch catalog") {
             it("loads the complete catalog and builds a pouch ItemSpec") {
                 Pouches.all().size shouldBe 6
-                Pouches.createStack("Slimefun-Starter", 3).isFailure shouldBe true
+                Pouches.createStack("Missing-Starter", 3).isFailure shouldBe true
                 val stack = Pouches.createStack("builder", 3).getOrThrow()
 
                 stack.amount shouldBe 3

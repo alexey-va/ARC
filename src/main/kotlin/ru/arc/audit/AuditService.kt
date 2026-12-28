@@ -384,8 +384,6 @@ class AuditService private constructor(
                 rapidAmount = config.rapidIncomeAmount,
                 rapidTransactions = config.rapidIncomeTransactions,
                 largeTransactionAmount = config.largeTransactionAmount,
-                slimefunBuyOnlyPolicyEnabled = config.slimefunBuyOnlyPolicyEnabled,
-                slimefunBuyOnlyPolicyActivatedAt = config.slimefunBuyOnlyPolicyActivatedAt,
                 shopMaterials = shopMaterials,
                 concentrationGroups = concentrationGroups,
             )
@@ -412,8 +410,6 @@ class AuditService private constructor(
             rapidAmount = config.rapidIncomeAmount,
             rapidTransactions = config.rapidIncomeTransactions,
             largeTransactionAmount = config.largeTransactionAmount,
-            slimefunBuyOnlyPolicyEnabled = config.slimefunBuyOnlyPolicyEnabled,
-            slimefunBuyOnlyPolicyActivatedAt = config.slimefunBuyOnlyPolicyActivatedAt,
             shopMaterials = shopMaterials,
             concentrationGroups = concentrationGroups,
         )

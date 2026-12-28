@@ -114,7 +114,7 @@ container access checks and player admission cap still apply. A cold personal
 record stays hidden until its read completes; confirmed missing records may
 project a BetterStructures template only while `use-bs-loot` is enabled. A
 preview never generates random chest loot, saves data, or advances reset state.
-Unopened empty templates and exhausted records stay empty. ItemsAdder, Slimefun,
+Unopened empty templates and exhausted records stay empty. ItemsAdder,
 EliteMobs treasure chests, QuickShop shops, AutoSellChests and crate anchors
 remain excluded: their raw inventories need not be the inventories a player
 would see. ArcExcellentCrates supplies the typed
