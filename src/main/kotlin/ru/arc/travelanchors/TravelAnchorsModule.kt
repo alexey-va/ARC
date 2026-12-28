@@ -3,10 +3,12 @@ package ru.arc.travelanchors
 import com.destroystokyo.paper.event.player.PlayerJumpEvent
 import com.jeff_media.customblockdata.CustomBlockData
 import dev.lone.itemsadder.api.CustomStack
+import io.papermc.paper.event.player.PlayerPickBlockEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.FluidCollisionMode
@@ -17,6 +19,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.SoundCategory
+import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Display
@@ -34,12 +37,14 @@ import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.block.BlockPistonRetractEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.EntityExplodeEvent
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemHeldEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.EntitiesLoadEvent
+import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
@@ -87,6 +92,8 @@ import ru.arc.util.ItemStackDslBuilder
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
 import ru.arc.util.TextUtil
+import ru.arc.ui.ControlIcons
+import ru.arc.util.WorldNames
 import ru.arc.util.itemStack
 import ru.arc.originGateClosingScale
 import java.nio.file.Path
@@ -627,17 +634,32 @@ internal data class TravelAnchorDisplayShell(
     val originZ: Float get() = -depth / 2f
 }
 
-internal fun travelAnchorDisplayShell(logicalScale: Float, logicalDepth: Float): TravelAnchorDisplayShell =
-    TravelAnchorDisplayShell(
-        width = logicalScale + TRAVEL_ANCHOR_DISPLAY_SHELL_EPSILON,
-        height = logicalScale + TRAVEL_ANCHOR_DISPLAY_SHELL_EPSILON,
-        depth = logicalDepth + TRAVEL_ANCHOR_DISPLAY_SHELL_EPSILON,
-    )
+internal fun travelAnchorDisplayShell(
+    logicalScale: Float, logicalDepth: Float, projectionRatio: Float = 1f,
+): TravelAnchorDisplayShell {
+    val epsilon = TRAVEL_ANCHOR_DISPLAY_SHELL_EPSILON * projectionRatio
+    return TravelAnchorDisplayShell(logicalScale + epsilon, logicalScale + epsilon, logicalDepth + epsilon)
+}
 
 private data class TravelAnchorDisplayKey(
     val group: TravelAnchorPosition,
     val member: TravelAnchorPosition,
 )
+
+// Assign slots before testing the view cone. Turning, walking and changing altitude
+// must never move a destination out from under the crosshair.
+internal fun travelAnchorDimensionMarker(
+    eye: Location, environment: World.Environment, index: Int, count: Int, distance: Double,
+): Location {
+    val elevation = Math.toRadians(when (environment) {
+        World.Environment.NETHER -> -50.0
+        World.Environment.THE_END -> 50.0
+        else -> 24.0
+    })
+    val yaw = Math.toRadians((index - (count - 1) / 2.0) * min(24.0, 360.0 / count))
+    val horizontal = cos(elevation) * distance
+    return eye.clone().add(-sin(yaw) * horizontal, sin(elevation) * distance, cos(yaw) * horizontal)
+}
 
 private data class TravelAnchorRenderCandidate(
     val key: TravelAnchorPosition,
@@ -650,6 +672,7 @@ private data class TravelAnchorRenderCandidate(
     val displayDistance: Double,
     val displayScale: Float,
     val occluded: Boolean,
+    val remoteWorld: String? = null,
 )
 
 private data class TravelAnchorTeleportPortalSettings(
@@ -702,6 +725,7 @@ private class TravelAnchorPacketPortalHandle(
 
 private data class TravelAnchorSettings(
     val worlds: Set<String>,
+    val worldNames: Map<String, String>,
     val range: Double,
     val maximumTargets: Int,
     val visibleDot: Double,
@@ -754,9 +778,18 @@ private data class TravelAnchorSettings(
         return text
     }
 
-    fun targetMessage(key: String, name: String, distance: String): Component =
-        TextUtil.mm(source.string("messages.$key", "").replace("%distance%", distance), true)
-            .replaceText { it.matchLiteral("%name%").replacement(Component.text(name)) }
+    fun targetMessage(key: String, name: String, target: TravelAnchorRenderCandidate): Component {
+        val world = target.remoteWorld
+        val message = if (world == null) {
+            val distance = sqrt(target.distanceSquared).roundToInt().toString()
+            ControlIcons.render(TextUtil.mm(source.string("messages.$key", "").replace("%distance%", distance), true))
+        } else {
+            val alias = WorldNames.configured(world, worldNames)?.let { TextUtil.legacy(it) } ?: Component.text(world)
+            ControlIcons.render(TextUtil.mm(source.string("messages.$key-world", ""), true))
+                .replaceText { it.matchLiteral("%world%").replacement(alias) }
+        }
+        return message.replaceText { it.matchLiteral("%name%").replacement(Component.text(name)) }
+    }
 
     fun markerLabel(name: String, foreignOwner: String?): Component {
         val title = Component.text(name).color(TextColor.color(0xFFD166))
@@ -768,7 +801,7 @@ private data class TravelAnchorSettings(
             .decoration(TextDecoration.ITALIC, false)
     }
 
-    val dialogs = TravelAnchorDialogs(source)
+    val dialogs = TravelAnchorDialogs(source, worldNames)
 
     fun defaultAnchorName(): String = source.string("naming.default-name", "Путевой якорь")
 
@@ -784,7 +817,10 @@ private data class TravelAnchorSettings(
     }
 }
 
-internal class TravelAnchorDialogs(private val source: Config) {
+internal class TravelAnchorDialogs(
+    private val source: Config,
+    private val worldNames: Map<String, String> = emptyMap(),
+) {
     private fun text(key: String, vararg replacements: Pair<String, String>): Component {
         var text = TextUtil.mm(source.string("naming.dialog.$key", ""), true)
         replacements.forEach { (placeholder, value) ->
@@ -945,7 +981,7 @@ internal class TravelAnchorDialogs(private val source: Config) {
         screen.copy(body = listOf(PaperDialogBody(text("saving"))), inputs = emptyList(), buttons = emptyList())
 
     fun network(
-        owner: String,
+        owner: String?,
         entries: List<TravelAnchorNetworkEntry>,
         page: Int,
         fromSettings: Boolean,
@@ -957,15 +993,17 @@ internal class TravelAnchorDialogs(private val source: Config) {
         val pageEntries = entries.drop(currentPage * NETWORK_PAGE_SIZE).take(NETWORK_PAGE_SIZE)
         val screen = PaperDialogScreen(
             id = "travel-anchors.network",
-            title = text("network-title"),
+            title = text(if (owner == null) "destination-title" else "network-title"),
             body = listOf(panel(text(
-                if (entries.isEmpty()) "network-empty" else "network-body",
-                "%owner%" to owner, "%count%" to entries.size.toString(),
+                (if (owner == null) "destination" else "network") + (if (entries.isEmpty()) "-empty" else "-body"),
+                "%owner%" to owner.orEmpty(), "%count%" to entries.size.toString(),
                 "%page%" to (currentPage + 1).toString(), "%pages%" to pageCount.toString(),
             ), 436)),
             buttons = pageEntries.mapIndexed { index, entry ->
                 val name = entry.name.ifBlank { source.string("naming.default-name", "Путевой якорь") }
-                val long = text("network-target", "%world%" to entry.world, "%name%" to name)
+                val world = if (owner == null) WorldNames.configured(entry.world, worldNames) else null
+                val caption = world?.let { PlainTextComponentSerializer.plainText().serialize(TextUtil.legacy(it)) }
+                val long = text("network-target", "%world%" to (caption ?: entry.world), "%name%" to name)
                 val label = if ((DialogTextLayout.naturalWidth(long) ?: Int.MAX_VALUE) <= 236) long
                     else Component.text(name, TextColor.color(0xffffff)).decoration(TextDecoration.ITALIC, false)
                 val tip = text("network-tooltip", "%server%" to entry.server, "%world%" to entry.world,
@@ -1015,6 +1053,7 @@ private object TravelAnchorConfig {
         val displayTuning = source.travelAnchorDisplayTuning()
         return TravelAnchorSettings(
             worlds = source.stringList("worlds").toSet(),
+            worldNames = ConfigManager.of(dataPath, "modules/misc.yml").map("world-names"),
             range = source.real("targeting.range", 1024.0).coerceIn(8.0, 4096.0),
             maximumTargets = source.integer("targeting.maximum-targets", 24).coerceIn(1, 64),
             visibleDot = cos(Math.toRadians(visibleAngle)),
@@ -1125,9 +1164,9 @@ object TravelAnchorsModule : PluginModule, Listener {
     private val portalDisabledOwners = mutableSetOf<String>()
     private val networkSnapshots = mutableMapOf<String, TravelAnchorNetworkSnapshot>()
     private val pendingAccessGrants = mutableSetOf<Pair<String, String>>()
-    private val selectedTargets = mutableMapOf<UUID, TravelAnchorPosition>()
+    private var anchorGroups: List<List<TravelAnchorPosition>>? = null
     private val cooldowns = mutableMapOf<UUID, Long>()
-    private val pendingTeleports = mutableSetOf<UUID>()
+    private val pendingTeleports = mutableMapOf<UUID, Any>()
 
     val isEnabled: Boolean get() = settings != null
 
@@ -1142,7 +1181,10 @@ object TravelAnchorsModule : PluginModule, Listener {
         }
         Bukkit.getPluginManager().registerEvents(this, ARC.instance)
         removeOrphanDisplays()
-        Bukkit.getWorlds().filter { next.allowsWorld(it.name) }.forEach(::loadAnchorIndex)
+        Bukkit.getWorlds().filter { next.allowsWorld(it.name) }.forEach { world ->
+            loadAnchorIndex(world)
+            if (world.persistentDataContainer.has(ANCHOR_INDEX_KEY, PersistentDataType.INTEGER_ARRAY)) loadSharedAccess(world)
+        }
         Bukkit.getWorlds().flatMap { it.loadedChunks.toList() }.forEach(::loadAnchors)
         ARC.redisManager?.let { redis ->
             val localServer = ARC.serverName?.takeIf(String::isNotBlank) ?: run {
@@ -1200,7 +1242,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         portalDisabledOwners.clear()
         networkSnapshots.clear()
         pendingAccessGrants.clear()
-        selectedTargets.clear()
+        anchorGroups = null
         anchors.clear()
         cooldowns.clear()
         pendingTeleports.clear()
@@ -1287,6 +1329,39 @@ object TravelAnchorsModule : PluginModule, Listener {
         persistAnchorShared(event.blockPlaced.world.uid)
         publishNetworkSnapshot()
         event.player.sendActionBar(settings?.message("placed") ?: Component.empty())
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onPick(event: PlayerPickBlockEvent) {
+        val player = event.player
+        if (player.gameMode == GameMode.SPECTATOR || !isAnchor(event.block)) return
+        val current = settings ?: return
+        val inventory = player.inventory
+        val contents = inventory.storageContents
+        val selected = inventory.heldItemSlot
+        fun usable(item: ItemStack?) = item.hasMarker(ANCHOR_ITEM_KEY) && itemOwnerAllows(item, player)
+        val source = if (usable(contents[selected])) selected else (0..35).firstOrNull { usable(contents[it]) }
+        val target = when {
+            source != null && source in 0..8 -> source
+            event.sourceSlot !in 0..8 && event.targetSlot in 0..8 -> event.targetSlot
+            else -> (0..8).firstOrNull { contents[it]?.isEmpty != false } ?: selected
+        }
+        // Paper performs the normal swap, keeping stack size and all item metadata.
+        if (source != null) {
+            event.sourceSlot = source
+            event.targetSlot = target
+            return
+        }
+        event.isCancelled = true
+        if (player.gameMode != GameMode.CREATIVE || !isFeatureAvailable(player)) return
+        val displaced = contents[target]
+        if (displaced != null && !displaced.isEmpty) {
+            val free = (0..35).firstOrNull { contents[it]?.isEmpty != false } ?: return
+            inventory.setItem(free, displaced)
+        }
+        // Picking a public or foreign block never clones its ownership or network privileges.
+        inventory.setItem(target, current.anchorItem(player.name))
+        inventory.heldItemSlot = target
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -1376,9 +1451,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             return
         }
         val source = anchorBelow(player)
-        val target = selectedTargets[player.uniqueId]
-            ?.takeIf { it != source && it.worldId == player.world.uid }
-            ?: selectTarget(player, source)
+        val target = selectTarget(player, source)
         if (target == null) {
             player.sendActionBar(settings?.message("no-target") ?: Component.empty())
             return
@@ -1392,13 +1465,14 @@ object TravelAnchorsModule : PluginModule, Listener {
         val player = event.player
         if (!isFeatureAvailable(player)) return
         val source = anchorBelowOrDeny(player) ?: return
-        val aimed = selectedTargets[player.uniqueId]
-            ?.takeIf { it != source && it.worldId == player.world.uid }
-            ?: selectTarget(player, source)
+        val aimed = selectTarget(player, source)
         val elevatorTarget = findVerticalTarget(player, source, upward = false)
         val target = travelAnchorSneakTarget(aimed, elevatorTarget)
         if (target == null) {
-            denyBlockedVerticalTarget(player, source, upward = false)
+            if (!denyBlockedVerticalTarget(player, source, upward = false)) {
+                ArcMenus.beginDialogFlow(player)
+                openDestinations(player, source)
+            }
             return
         }
         teleport(player, target.target, target.enforceCooldown)
@@ -1415,6 +1489,22 @@ object TravelAnchorsModule : PluginModule, Listener {
             return
         }
         teleport(player, target, enforceCooldown = false)
+    }
+
+    @EventHandler
+    fun onChangedWorld(event: PlayerChangedWorldEvent) {
+        pendingTeleports.remove(event.player.uniqueId)
+        clearDisplays(event.player.uniqueId)
+    }
+
+    @EventHandler
+    fun onWorldLoad(event: WorldLoadEvent) {
+        val world = event.world
+        if (settings?.allowsWorld(world.name) != true) return
+        loadAnchorIndex(world)
+        if (world.persistentDataContainer.has(ANCHOR_ACCESS_KEY, PersistentDataType.STRING)) {
+            persistSharedAccess(listOf(world))
+        }
     }
 
     @EventHandler
@@ -1478,33 +1568,25 @@ object TravelAnchorsModule : PluginModule, Listener {
             return
         }
         val renderCandidates = visibleCandidates(player, source)
-        val selected = chooseTravelAnchorTarget(
-            renderCandidates.map { candidate ->
-                AimCandidate(candidate, candidate.distanceSquared, candidate.dot, candidate.minimumSelectionDot)
-            },
-            current.range * current.range,
-            current.selectionDot,
-        )?.target
+        val selected = current.chooseTarget(renderCandidates)
         render(player, renderCandidates, selected)
         if (selected != null) {
-            selectedTargets[player.uniqueId] = selected.destination
-            val distance = sqrt(selected.distanceSquared).roundToInt().toString()
             val message = travelAnchorTargetMessage(source != null, staffHeld) ?: return
             val targetName = anchorNames[selected.destination] ?: current.defaultAnchorName()
-            player.sendActionBar(current.targetMessage(message, targetName, distance))
-        } else {
-            selectedTargets.remove(player.uniqueId)
-            clearLabel(player)
+            player.sendActionBar(current.targetMessage(message, targetName, selected))
         }
     }
+
+    private fun groups(): List<List<TravelAnchorPosition>> =
+        anchorGroups ?: clusterTravelAnchorPositions(anchors).also { anchorGroups = it }
 
     private fun visibleCandidates(player: Player, source: TravelAnchorPosition?): List<TravelAnchorRenderCandidate> {
         val current = settings ?: return emptyList()
         val eye = player.eyeLocation
         val direction = eye.direction.normalize()
-        val groups = clusterTravelAnchorPositions(anchors.filter { it.worldId == player.world.uid })
-        return groups.asSequence()
-            .filterNot { travelAnchorGroupContainsSource(it, source) }
+        val groups = groups()
+        val local = groups.asSequence()
+            .filter { it.first().worldId == player.world.uid && !travelAnchorGroupContainsSource(it, source) }
             .mapNotNull { positions ->
                 val members = travelAnchorDisplayMembers(
                     positions.filter { canAccess(player, it) },
@@ -1568,21 +1650,56 @@ object TravelAnchorsModule : PluginModule, Listener {
                     occluded = occludedDisplayDistance != null,
                 )
             }
-            .sortedBy(TravelAnchorRenderCandidate::distanceSquared)
-            .take(current.maximumTargets)
-            .toList()
+
+        // One icon per accessible remote group, with no chunk lookups or distances
+        // between unrelated coordinate systems. Keep its real position for teleport.
+        val remote = groups.asSequence()
+            .filter { it.first().worldId != player.world.uid }
+            .mapNotNull { group -> group.firstOrNull { canAccess(player, it) } }
+            .mapNotNull { position ->
+                val world = Bukkit.getWorld(position.worldId) ?: return@mapNotNull null
+                if (!current.allowsWorld(world.name)) return@mapNotNull null
+                position to world
+            }
+            .groupBy { (_, world) ->
+                when (world.environment) {
+                    World.Environment.NETHER, World.Environment.THE_END -> world.environment
+                    else -> World.Environment.NORMAL
+                }
+            }
+            .flatMap { (environment, row) ->
+                row.mapIndexedNotNull { index, (position, world) ->
+                    val distance = min(16.0, current.range)
+                    val marker = travelAnchorDimensionMarker(eye, environment, index, row.size, distance)
+                    val dot = direction.dot(marker.toVector().subtract(eye.toVector()).normalize())
+                    if (dot < current.visibleDot) return@mapIndexedNotNull null
+                    val scale = travelAnchorScale(dot, current.visibleDot, current.minimumScale, current.maximumScale,
+                        current.proxyDistance, current.scaleStartDistance, current.fullScaleDistance)
+                    val size = travelAnchorOccludedProxyScale(scale, current.proxyDistance, distance)
+                    TravelAnchorRenderCandidate(
+                        key = position, destination = position, members = listOf(position), center = marker,
+                        distanceSquared = distance * distance, dot = dot,
+                        minimumSelectionDot = travelAnchorExpandedSelectionDot(current.selectionDot, distance, size),
+                        displayDistance = distance, displayScale = size, occluded = true, remoteWorld = world.name,
+                    )
+                }
+            }
+        val candidates = (local + remote.asSequence()).toList()
+        if (candidates.size <= current.maximumTargets) return candidates
+        return candidates.sortedWith(compareByDescending<TravelAnchorRenderCandidate> { it.dot }
+            .thenBy { it.distanceSquared }).take(current.maximumTargets)
     }
 
     private fun selectTarget(player: Player, source: TravelAnchorPosition?): TravelAnchorPosition? {
         val current = settings ?: return null
-        return chooseTravelAnchorTarget(
-            visibleCandidates(player, source).map { candidate ->
-                AimCandidate(candidate, candidate.distanceSquared, candidate.dot, candidate.minimumSelectionDot)
-            },
-            current.range * current.range,
-            current.selectionDot,
-        )?.target?.destination
+        return current.chooseTarget(visibleCandidates(player, source))?.destination
     }
+
+    private fun TravelAnchorSettings.chooseTarget(candidates: List<TravelAnchorRenderCandidate>) =
+        chooseTravelAnchorTarget(
+            candidates.map { AimCandidate(it, it.distanceSquared, it.dot, it.minimumSelectionDot) },
+            range * range, selectionDot,
+        )?.target
 
     private fun render(
         player: Player,
@@ -1600,23 +1717,27 @@ object TravelAnchorsModule : PluginModule, Listener {
                 it.remove()
             }
         }
-        var selectedLocation: Location? = null
-        var selectedScale = 1f
+        val eye = player.eyeLocation
         candidates.forEach { candidate ->
-            val actualDistance = Math.sqrt(candidate.distanceSquared)
-            val location = displayLocation(player, candidate)
-            val scale = candidate.displayScale
+            val actualDistance = sqrt(candidate.distanceSquared)
+            // A Nether marker usually lies behind the floor. Pull the whole icon
+            // forward along its ray, without moving the aim point or enlarging it.
+            val distance = if (candidate.remoteWorld != null) {
+                // Leave room for the corners of a camera-facing block at an oblique wall.
+                occludedDisplayDistance(eye, candidate.center, emptyList())?.times(0.92) ?: candidate.displayDistance
+            } else candidate.displayDistance
+            val ratio = distance / candidate.displayDistance
+            val location = travelAnchorDisplayCenter(eye, candidate.center, distance)
+            val scale = candidate.displayScale * ratio.toFloat()
             val shape = travelAnchorDisplayShape(actualDistance, current.proxyDistance, scale, candidate.occluded)
             candidate.members.forEach { member ->
                 val key = TravelAnchorDisplayKey(candidate.key, member)
-                val offset = travelAnchorDisplayOffset(
-                    member,
-                    candidate.center.x,
-                    candidate.center.y,
-                    candidate.center.z,
-                    scale,
-                )
-                val memberLocation = location.clone().add(offset.x, offset.y, offset.z)
+                val memberLocation = if (candidate.remoteWorld != null) location else {
+                    val offset = travelAnchorDisplayOffset(
+                        member, candidate.center.x, candidate.center.y, candidate.center.z, scale,
+                    )
+                    location.clone().add(offset.x, offset.y, offset.z)
+                }
                 val display = playerDisplays[key]?.takeIf { it.isValid } ?: spawnDisplay(player, memberLocation).also {
                     playerDisplays[key] = it
                 }
@@ -1624,7 +1745,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                 if (display.block.material != material) display.block = material.createBlockData()
                 display.teleport(memberLocation)
                 display.billboard = if (shape.cameraFacing) Display.Billboard.CENTER else Display.Billboard.FIXED
-                val shell = travelAnchorDisplayShell(scale, shape.depth)
+                val shell = travelAnchorDisplayShell(scale, shape.depth * ratio.toFloat(), ratio.toFloat())
                 display.transformation = Transformation(
                     Vector3f(shell.originX, shell.originY, shell.originZ),
                     AxisAngle4f(),
@@ -1634,19 +1755,11 @@ object TravelAnchorsModule : PluginModule, Listener {
                 display.glowColorOverride = if (candidate == selected) SELECTED_COLOR else VISIBLE_COLOR
             }
             if (candidate == selected) {
-                selectedLocation = location
-                selectedScale = scale
+                renderLabel(player, selected.destination, location, scale, candidate.displayDistance, ratio)
             }
         }
-        if (selected != null && selectedLocation != null) {
-            renderLabel(player, selected.destination, checkNotNull(selectedLocation), selectedScale)
-        } else clearLabel(player)
+        if (selected == null) clearLabel(player)
         if (playerDisplays.isEmpty()) displays.remove(player.uniqueId)
-    }
-
-    private fun displayLocation(player: Player, candidate: TravelAnchorRenderCandidate): Location {
-        val eye = player.eyeLocation
-        return travelAnchorDisplayCenter(eye, candidate.center, candidate.displayDistance)
     }
 
     private fun occludedDisplayDistance(
@@ -1684,9 +1797,11 @@ object TravelAnchorsModule : PluginModule, Listener {
         return display
     }
 
-    private fun renderLabel(player: Player, position: TravelAnchorPosition, marker: Location, scale: Float) {
+    private fun renderLabel(
+        player: Player, position: TravelAnchorPosition, marker: Location, scale: Float, distance: Double, ratio: Double,
+    ) {
         val current = checkNotNull(settings)
-        val location = marker.clone().add(0.0, scale / 2.0 + 0.55, 0.0)
+        val location = marker.clone().add(0.0, scale / 2.0 + 0.55 * ratio, 0.0)
         val label = labels[player.uniqueId]?.takeIf { it.isValid } ?: checkNotNull(packetDisplays)
             .spawnText(location, Component.empty()).also {
             it.isVisibleByDefault = false
@@ -1703,7 +1818,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             labels[player.uniqueId] = it
         }
         label.teleport(location)
-        val labelScale = travelAnchorLabelScale(marker.distance(player.eyeLocation), current.labelMinimumScale, current.labelMaximumScale)
+        val labelScale = travelAnchorLabelScale(distance, current.labelMinimumScale, current.labelMaximumScale) * ratio.toFloat()
         label.transformation = packetDisplayTransformation(labelScale, labelScale, labelScale)
         val owner = anchorOwners[position]
             ?.takeUnless { identityAllows(it, player) }
@@ -1873,6 +1988,35 @@ object TravelAnchorsModule : PluginModule, Listener {
         ArcMenus.openDialog(player, screen)
     }
 
+    private fun openDestinations(player: Player, source: TravelAnchorPosition, page: Int = 0) {
+        val current = settings ?: return
+        val entries = groups().asSequence()
+            .filterNot { travelAnchorGroupContainsSource(it, source) }
+            .mapNotNull { group -> group.firstOrNull { canAccess(player, it) } }
+            .mapNotNull { position ->
+                val world = Bukkit.getWorld(position.worldId) ?: return@mapNotNull null
+                if (!current.allowsWorld(world.name)) return@mapNotNull null
+                TravelAnchorNetworkEntry(
+                    ARC.serverName.orEmpty(), world.name, position.x, position.y, position.z,
+                    anchorOwners[position].orEmpty(), anchorNames[position] ?: current.defaultAnchorName(),
+                    shared = position in sharedAnchors,
+                )
+            }
+            .sortedWith(compareBy(TravelAnchorNetworkEntry::world, TravelAnchorNetworkEntry::name))
+            .toList()
+        fun atSource() = isFeatureAvailable(player) && anchorBelow(player) == source
+        ArcMenus.openDialog(player, current.dialogs.network(
+            null, entries, page, fromSettings = false,
+            navigate = { if (atSource()) openDestinations(player, source, it) else ArcMenus.closeDialog(player) },
+            teleport = { entry ->
+                val world = Bukkit.getWorld(entry.world)
+                val target = world?.let { TravelAnchorPosition(it.uid, entry.x, entry.y, entry.z) }
+                if (atSource() && target != null && target in anchors) teleport(player, target)
+                else player.sendActionBar(current.message("unavailable"))
+            },
+        ))
+    }
+
     private fun openNetworkDialog(player: Player, owner: String, returnTo: TravelAnchorPosition?, page: Int = 0) {
         val current = settings ?: return
         val screen = current.dialogs.network(
@@ -2008,12 +2152,13 @@ object TravelAnchorsModule : PluginModule, Listener {
             return
         }
         if (!world.isChunkLoaded(position.chunkX, position.chunkZ)) {
-            pendingTeleports += player.uniqueId
+            val request = Any()
+            pendingTeleports[player.uniqueId] = request
             world.getChunkAtAsync(position.chunkX, position.chunkZ, false).whenComplete { chunk, failure ->
                 if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
                 Bukkit.getScheduler().runTask(ARC.instance, Runnable {
-                    pendingTeleports.remove(player.uniqueId)
-                    if (!player.isOnline || !ARC.instance.isEnabled) return@Runnable
+                    if (!pendingTeleports.remove(player.uniqueId, request)) return@Runnable
+                    if (!player.isOnline || !ARC.instance.isEnabled || settings !== current || !isFeatureAvailable(player)) return@Runnable
                     if (failure != null || chunk == null) {
                         warn(
                             "TRAVEL_ANCHORS phase=TELEPORT reason=chunk-load-failed player={} world={} chunk={},{}",
@@ -2283,10 +2428,11 @@ object TravelAnchorsModule : PluginModule, Listener {
                 candidates.firstOrNull { it.y == targetY }
             }
 
-    private fun denyBlockedVerticalTarget(player: Player, source: TravelAnchorPosition, upward: Boolean) {
-        val blocked = findVerticalTarget(source, upward) ?: return
-        if (canAccess(player, blocked)) return
+    private fun denyBlockedVerticalTarget(player: Player, source: TravelAnchorPosition, upward: Boolean): Boolean {
+        val blocked = findVerticalTarget(source, upward) ?: return false
+        if (canAccess(player, blocked)) return false
         sendDenial(player, "no-permission", "%owner%" to displayName(anchorOwners[blocked] ?: "не указан"))
+        return true
     }
 
     private fun grantPublicAccessAtFeet(player: Player) {
@@ -2397,7 +2543,19 @@ object TravelAnchorsModule : PluginModule, Listener {
         }
     }
 
-    private fun loadAnchorIndex(world: org.bukkit.World) {
+    // Only bootstrap the shared access list at startup. A world being reloaded
+    // can still contain grants that were revoked while it was offline.
+    private fun loadSharedAccess(world: World) {
+        decodeTravelAnchorAccess(
+            world.persistentDataContainer.get(ANCHOR_ACCESS_KEY, PersistentDataType.STRING).orEmpty(),
+        ).forEach { entry ->
+            val owner = normalizeOwnerIdentity(entry.owner)
+            accessForMutable(owner).addAll(entry.players.map(::normalizeOwnerIdentity).map(String::lowercase))
+        }
+    }
+
+    private fun loadAnchorIndex(world: World) {
+        anchorGroups = null
         val coordinates = world.persistentDataContainer
             .get(ANCHOR_INDEX_KEY, PersistentDataType.INTEGER_ARRAY)
             ?: return
@@ -2435,12 +2593,6 @@ object TravelAnchorsModule : PluginModule, Listener {
                 materialsChanged = true
             }
         }
-        decodeTravelAnchorAccess(
-            world.persistentDataContainer.get(ANCHOR_ACCESS_KEY, PersistentDataType.STRING).orEmpty(),
-        ).forEach { entry ->
-            val owner = normalizeOwnerIdentity(entry.owner)
-            accessForMutable(owner).addAll(entry.players.map(::normalizeOwnerIdentity).map(String::lowercase))
-        }
         val publicCoordinates = world.persistentDataContainer
             .get(ANCHOR_PUBLICS_KEY, PersistentDataType.INTEGER_ARRAY)
             ?: IntArray(0)
@@ -2473,6 +2625,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun persistAnchorIndex(worldId: UUID) {
+        anchorGroups = null
         val world = Bukkit.getWorld(worldId) ?: return
         val positions = anchors.filter { it.worldId == worldId }
         val coordinates = IntArray(positions.size * 3)
@@ -2537,11 +2690,11 @@ object TravelAnchorsModule : PluginModule, Listener {
         else world.persistentDataContainer.set(ANCHOR_SHAREDS_KEY, PersistentDataType.INTEGER_ARRAY, coordinates)
     }
 
-    private fun persistSharedAccess() {
+    private fun persistSharedAccess(worlds: List<World> = Bukkit.getWorlds()) {
         val encoded = encodeTravelAnchorAccess(sharedAccess.map { (owner, players) ->
             TravelAnchorAccessEntry(owner, players)
         })
-        Bukkit.getWorlds().filter { settings?.allowsWorld(it.name) == true }.forEach { world ->
+        worlds.filter { settings?.allowsWorld(it.name) == true }.forEach { world ->
             if (encoded.isEmpty()) world.persistentDataContainer.remove(ANCHOR_ACCESS_KEY)
             else world.persistentDataContainer.set(ANCHOR_ACCESS_KEY, PersistentDataType.STRING, encoded)
         }
@@ -2643,7 +2796,6 @@ object TravelAnchorsModule : PluginModule, Listener {
                 .forEach { key -> playerDisplays.remove(key)?.remove() }
         }
         displays.entries.removeIf { it.value.isEmpty() }
-        selectedTargets.entries.removeIf { it.value == position }
         persistAnchorIndex(position.worldId)
         persistAnchorNames(position.worldId)
         persistAnchorOwners(position.worldId)
@@ -2656,7 +2808,6 @@ object TravelAnchorsModule : PluginModule, Listener {
     private fun clearDisplays(playerId: UUID) {
         displays.remove(playerId)?.values?.forEach { if (it.isValid) it.remove() }
         clearLabel(playerId)
-        selectedTargets.remove(playerId)
     }
 
     private fun clearDisplays(player: Player) {
@@ -2665,7 +2816,6 @@ object TravelAnchorsModule : PluginModule, Listener {
             if (it.isValid) it.remove()
         }
         clearLabel(player)
-        selectedTargets.remove(player.uniqueId)
     }
 
     private fun removeOrphanDisplays() {
