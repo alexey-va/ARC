@@ -81,7 +81,7 @@ internal class BoardCard(private val player: Player, private val id: UUID, priva
                 else -> "Объявление"
             }),
             body = body, buttons = buttons,
-        ), reopen = { show() })
+        ).withBoardHeading(), reopen = { show() })
     }
 
     private fun vote(entry: BoardEntryData, vote: Int, caption: String): PaperDialogButton {
@@ -155,7 +155,7 @@ internal class BoardCard(private val player: Player, private val id: UUID, priva
         }
         ArcMenus.openDialog(player, PaperDialogScreen(
             id = "board.keep", title = heading("Оставить на доске?"), body = listOf(panel(subject)), buttons = listOf(keep),
-        ), reopen = { confirmKeep(entry) })
+        ).withBoardHeading(), reopen = { confirmKeep(entry) })
     }
 
     private fun confirm(entry: BoardEntryData, remove: Boolean) {
@@ -175,7 +175,7 @@ internal class BoardCard(private val player: Player, private val id: UUID, priva
         ArcMenus.openDialog(player, PaperDialogScreen(
             id = if (remove) "board.remove" else "board.report", title = heading(heading),
             body = listOf(panel(subject)), buttons = listOf(button),
-        ), reopen = { confirm(entry, remove) })
+        ).withBoardHeading(), reopen = { confirm(entry, remove) })
     }
 
     private fun rate(entry: BoardEntryData, value: Int) {

@@ -57,29 +57,53 @@ class BoardGuiTest : FunSpec({
     test("live list, own entries, type filters, stale cards and long labels share one visit") {
         board {
             BoardGuiFactory.open(player)
-            ids() shouldBe listOf("create", "mine", "filter", "agreements", "orders")
+            screen.columns shouldBe 2
+            PlainTextComponentSerializer.plainText().serialize(screen.externalTitle) shouldBe "Объявления игроков"
+            ids() shouldBe listOf("create", "mine", "agreements", "orders", "filter", "fill_actions")
+            screen.buttons.all { it.width == GRID_WIDTH } shouldBe true
+            screen.buttons.last().isDecoration shouldBe true
+            text("orders") shouldContain "Заказы"
+            text("orders").contains("NPC") shouldBe false
+            text("create") shouldContain "5000💰"
+            tip("create") shouldContain "3 д."
             export("empty")
             val examples = examples()
             entries += examples.take(4)
             entries[1] = entries[1].copy(playerName = "Tihon", title = "Продам кирку с починкой")
             BoardGuiFactory.open(player)
             export("showcase")
-            ids().filter { it.startsWith("entry_") }.all { '…' !in text(it) } shouldBe true
+            ids().take(4) shouldBe (0..3).map { "entry_$it" }
+            entries.forEachIndexed { index, ad ->
+                val id = "entry_$index"
+                text(id) shouldContain ad.title
+                tip(id) shouldContain ad.title
+                tip(id) shouldContain ad.playerName
+            }
+            entries[1] = entries[1].copy(title = "木材".repeat(12))
+            BoardGuiFactory.open(player)
+            text("entry_1") shouldContain "木材"
+            text("entry_1") shouldContain "…"
+            tip("entry_1") shouldContain entries[1].title
             entries[1] = examples[1]
             entries += examples.last()
             BoardGuiFactory.openForPlayer(player)
             export("board")
             text("entry_0") shouldContain "Куплю 4 стака дуба"
-            text("entry_1") shouldContain "WWW"
+            text("entry_1") shouldContain "Продам"
+            tip("entry_1") shouldContain "W".repeat(16)
             text("entry_1") shouldContain "…"
+            ids().takeLast(2) shouldBe listOf("filter", "next")
             val old = click("next")
             export("last")
             ids().last() shouldBe "previous"
+            screen.buttons[1].isDecoration shouldBe true
             ids().count { it.startsWith("entry_") } shouldBe 1
             dispatch(old)
             click("previous")
             click("filter")
             export("filters")
+            screen.columns shouldBe 2
+            screen.buttons.last().isDecoration shouldBe true
             click("buy")
             ids().count { it.startsWith("entry_") } shouldBe 1
             click("entry_0")
@@ -101,7 +125,7 @@ class BoardGuiTest : FunSpec({
             canPublish = false
             BoardGuiFactory.open(player)
             export("locked")
-            ids() shouldBe listOf("unlock", "mine", "filter", "agreements", "orders")
+            ids() shouldBe listOf("unlock", "mine", "agreements", "orders", "filter", "fill_actions")
             body() shouldContain "Барон"
             every { player.hasPermission("arcranks.use") } returns true
             every { player.performCommand("rank dialog") } returns true
@@ -161,7 +185,7 @@ class BoardGuiTest : FunSpec({
                     export("compose")
                     click("preview")
                     export("preview")
-                    body() shouldContain "/arc board"
+                    body() shouldContain "/board"
                     text("publish") shouldContain "5000💰"
                     click("exit")
                     screen.inputs.map { it.initial } shouldBe listOf(title, details)
@@ -214,7 +238,7 @@ class BoardGuiTest : FunSpec({
             click("info")
             click("preview", "Ш".repeat(40), "Щ".repeat(200))
             export("max")
-            body() shouldContain "/arc board"
+            body() shouldContain "/board"
             body().substringBefore("На доске") shouldContain "…"
             body().substringAfter("На доске").count { it == 'Ш' } shouldBe 40
             body().substringAfter("На доске").count { it == 'Щ' } shouldBe 200
@@ -342,7 +366,9 @@ class BoardGuiTest : FunSpec({
             body() shouldContain "Открытых жалоб · 2"
             BoardGuiFactory.open(player)
             click("filter")
-            text("reports") shouldContain "Жалобы · 2"
+            text("reports") shouldContain "Жалобы"
+            text("reports") shouldContain "2 ›"
+            ids().last() shouldBe "reports"
             export("reports-filter")
             click("reports")
             export("reports")
@@ -438,18 +464,63 @@ class BoardGuiTest : FunSpec({
         }
     }
 
+    test("large publication quotes remain visible and optional controls cannot strand a page turn") {
+        board {
+            val cost = 1_234_567_890_123L
+            every { BoardActions.quote(player, null) } returns BoardQuote(cost, 259200, true, "Барон")
+            every { contracts.isAvailable } returns false
+            entries += examples()
+            BoardGuiFactory.open(player)
+            body() shouldContain PlainTextComponentSerializer.plainText().serialize(coins(cost))
+            ids().contains("orders") shouldBe false
+            ids().takeLast(3) shouldBe listOf("fill_actions", "filter", "next")
+            export("large-quote")
+            click("next")
+            ids().takeLast(2) shouldBe listOf("filter", "previous")
+            click("filter")
+            click("sell")
+            ids().count { it.startsWith("entry_") } shouldBe 2
+        }
+    }
+
+    test("order pages finish the grid including all orders and the available page turns") {
+        board {
+            val names = listOf("Камень для тракта", "Дубовые доски", "Морковь", "Медные слитки", "Сено", "Железо", "Кирпичи")
+            for (count in listOf(2, 8, 15, 16)) {
+                val cards = List(count) { i -> order(1_000L, "order_$i", names[i % names.size], 250L + i * 95L) }
+                every { ContractBoardCards.current() } returns cards
+                BoardGuiFactory.open(player)
+                click("orders")
+                val last = (count - 1) / 7
+                for (page in 0..last) {
+                    if (page > 0) click("next")
+                    (screen.buttons.size % 2) shouldBe 0
+                    ids().count { it.startsWith("order_") } shouldBe minOf(7, count - page * 7)
+                    ids().contains("previous") shouldBe (page > 0)
+                    ids().contains("next") shouldBe (page < last)
+                    if (page == 0 && last > 0) ids().takeLast(3) shouldBe listOf("fill_actions", "all_orders", "next")
+                    if (page > 0 && page < last) ids().takeLast(3) shouldBe listOf("all_orders", "previous", "next")
+                    export("orders-$count-$page")
+                }
+                if (last > 0) click("previous")
+                click("all_orders")
+            }
+            verify(exactly = 4) { contracts.openList(player, "all") }
+        }
+    }
+
     test("an NPC order discloses its base and premium, and only opens the advertised trading window") {
         board {
-            fun order(start: Long) = ContractBoardCard.Order(ArcContractsService.ContractView(
-                "road_stone", "Камень для тракта", "minecraft:cobblestone", "server_envelope", "open",
-                start, start + 3600000, 250L, 50000L, 12500L, 1250L, 200L, 50L, 5L, 145L, 3,
-                "guild_orders", 200L, 1, 250L,
-            ), true, "Староста Григорий")
             var active = order(1_000L)
             every { ContractBoardCards.current() } answers { listOf(active) }
             BoardGuiFactory.open(player)
             click("orders")
             export("orders")
+            screen.columns shouldBe 2
+            PlainTextComponentSerializer.plainText().serialize(screen.externalTitle) shouldBe "Заказы"
+            ids() shouldBe listOf("order_0", "all_orders")
+            text("order_0") shouldContain "2,5💰 ›"
+            text("all_orders").contains("NPC") shouldBe false
             val tip = screen.buttons.first().tooltip
             val content = PlainTextComponentSerializer.plainText().serialize(tip)
             content shouldContain "Староста Григорий"
@@ -464,6 +535,13 @@ class BoardGuiTest : FunSpec({
         }
     }
 })
+
+private fun order(start: Long, id: String = "road_stone", name: String = "Камень для тракта", price: Long = 250L) =
+    ContractBoardCard.Order(ArcContractsService.ContractView(
+        id, name, "minecraft:cobblestone", "server_envelope", "open",
+        start, start + 3600000, price, 50000L, 12500L, 1250L, 200L, 50L, 5L, 145L, 3,
+        "guild_orders", 200L, 1, price,
+    ), true, "Староста Григорий")
 
 internal open class BoardMenuTestPlugin : ARC() {
     override fun onLoad() { ARC.plugin = this }
@@ -560,6 +638,7 @@ private class BoardVisit(val player: Player) {
 
     fun ids() = screen.buttons.map { it.id.value }
     fun text(id: String) = plain(screen.buttons.single { it.id.value == id }.label)
+    fun tip(id: String) = plain(screen.buttons.single { it.id.value == id }.tooltip)
     fun body() = screen.body.joinToString("\n") { plain(it.text) }
     private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
 
@@ -588,8 +667,20 @@ private class BoardVisit(val player: Player) {
     fun export(state: String) {
         val serializer = GsonComponentSerializer.gson()
         fun tree(value: Component) = serializer.serializeToTree(value)
+        if (screen.columns == 2) {
+            (screen.buttons.size % 2) shouldBe 0
+            screen.buttons.forEachIndexed { index, button ->
+                button.width shouldBe GRID_WIDTH
+                if (button.isDecoration) {
+                    (index % 2) shouldBe 1
+                    button.tooltip shouldBe Component.empty()
+                    if (state == "plain") button.label shouldBe Component.empty()
+                    else plain(button.label) shouldContain Character.toString(0xF5015)
+                }
+            }
+        }
         val buttons = screen.buttons.map { b ->
-            if (state != "plain" && !b.id.value.startsWith("entry_") && !b.id.value.startsWith("order_") &&
+            if (state != "plain" && !b.isDecoration && !b.id.value.startsWith("entry_") && !b.id.value.startsWith("order_") &&
                 b.id.value !in setOf("previous", "next")) {
                 b.label.iterable(ComponentIteratorType.DEPTH_FIRST).count { it.font()?.asString() == "arc:dialog_button_icons" } shouldBe 1
             }

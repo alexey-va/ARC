@@ -8,6 +8,7 @@ import ru.arc.board.agreements.AgreementLimits.MAX_PAYMENT
 import ru.arc.board.agreements.AgreementLimits.MAX_TERMS
 import ru.arc.board.agreements.agreementText as text
 import ru.arc.board.boardText
+import ru.arc.board.guis.finishBoardRow
 import ru.arc.network.NetworkPlayerName
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
@@ -70,24 +71,29 @@ internal fun AgreementDialogLayout.recipient(
     draft: AgreementDraft, names: List<String>, requestedPage: Int, notice: Component?,
     select: (Player, AgreementDraft) -> Unit, turn: (Player, AgreementDraft, Int) -> Unit,
 ): PaperDialogScreen {
-    val size = 8
+    // At 320×240 three rows fit below the hint and input. Reserve two cells when paging.
+    val size = if (names.size <= 5) 5 else 3
     val last = (names.size - 1).coerceAtLeast(0) / size
     val page = requestedPage.coerceIn(0, last)
+    val visible = names.drop(page * size).take(size)
+    val pageButtons = listOf(page > 0, page < last).count { it }
     fun typed(actor: PaperDialogClickContext) = draft.copy(
         contractor = actor.text(contractorInput).orEmpty().trim(), contractorId = null,
     )
     val choices = buildList {
-        add(button("by_name", text("Выбрать по нику ›", EDIT), 0xF9066,
-            if (names.isEmpty()) 190 else HALF_WIDTH) { select(it.player, typed(it)) })
-        names.drop(page * size).take(size).forEachIndexed { index, name ->
+        add(button("by_name", text("Выбрать по нику ›", EDIT), 0xF9066, if (names.isEmpty()) 190 else HALF_WIDTH,
+            hint = text("В списке — видимые игроки этого сервера.\nПо нику можно выбрать автора и с другого сервера.")) {
+            select(it.player, typed(it))
+        })
+        if (names.isNotEmpty() && (1 + visible.size + pageButtons) % 2 != 0) finishBoardRow(theme, "recipient")
+        visible.forEachIndexed { index, name ->
             add(PaperDialogButton(PaperDialogActionId.of("player_$index"), text(name, WHITE), width = HALF_WIDTH) {
                 select(it.player, draft.copy(contractor = name, contractorId = null))
             })
         }
     }
-    val hint = text("В списке — видимые игроки этого сервера.").appendNewline()
-        .append(text("По точному нику можно выбрать автора активного объявления, даже если он на другом сервере или вне игры."))
-    val help = if (notice == null) panel(hint) else panel(notice, hint)
+    val hint = text("По ").append(text("точному нику", EDIT)).append(text(" можно выбрать автора\nактивного объявления даже вне игры."))
+    val help = panel(notice ?: hint)
     val pane = screen("recipient", "Выберите исполнителя", listOf(help), choices,
         if (names.isEmpty()) 1 else 2).copy(inputs = listOf(
         PaperDialogTextInput(contractorInput, text("Ник исполнителя"), draft.contractor.take(nameLength), 270, nameLength),

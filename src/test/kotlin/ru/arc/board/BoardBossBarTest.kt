@@ -19,15 +19,16 @@ import java.util.UUID
 class BoardBossBarTest : StringSpec({
     "escaped player titles keep literal tags and placeholders all the way through XMessage" {
         val viewer = mockk<Player>()
-        for (title in listOf("<red>привет", "%player_name%", "<click:run_command:'/op x'>", "100% &cдом")) {
-            val text = boardHeadline("Anna", title)
+        for (title in listOf("  /arc board", "<red>привет", "%player_name%", "<click:run_command:'/op x'>", "100% &cдом")) {
+            val text = boardHeadline("Anna", title, route = BOARD_WIRE_ROUTE)
             val message = boardMessage(text, BarColor.PURPLE, 10, "arc.chat.notify")
             message.type shouldBe XMessage.Type.BOSS_BAR
             checkNotNull(message.serializedMessage).contains('%') shouldBe false
+            message.serializedMessage!!.contains("  /arc board") shouldBe true
             message.conditions?.size shouldBe 2
             val received = message.component(viewer)
             val plain = PlainTextComponentSerializer.plainText().serialize(received)
-            plain shouldBe "Anna  ·  $title  /arc board"
+            plain shouldBe "Anna  ·  $title  /board"
             fun safe(component: Component): Boolean = component.clickEvent() == null &&
                 component.hoverEvent() == null && component.children().all(::safe)
             safe(received) shouldBe true
@@ -38,7 +39,7 @@ class BoardBossBarTest : StringSpec({
         val headline = boardHeadline("W".repeat(16), "Ш".repeat(40))
         val label = PlainTextComponentSerializer.plainText().serialize(headline)
         label.contains("…") shouldBe true
-        label.endsWith("  /arc board") shouldBe true
+        label.endsWith("  /board") shouldBe true
         (checkNotNull(DialogTextLayout.naturalWidth(headline)) <= 296) shouldBe true
     }
 

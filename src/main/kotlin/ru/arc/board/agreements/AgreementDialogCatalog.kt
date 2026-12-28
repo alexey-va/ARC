@@ -4,6 +4,8 @@ import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
 import ru.arc.board.agreements.AgreementDialogLayout.Companion.ROW_WIDTH
 import ru.arc.board.agreements.agreementText as text
+import ru.arc.board.guis.finishBoardRow
+import ru.arc.board.guis.gridLink
 import ru.arc.paper.menu.PaperDialogScreen
 import java.util.UUID
 
@@ -56,15 +58,19 @@ internal fun AgreementDialogLayout.home(
             text("При споре их увидит судья."))
     }
     return screen("home", "Мои договоры", listOf(summary), buildList {
-        add(button("create", text("Создать договор ›", EDIT), 0xF9062) { create(it.player) })
         for (folder in AgreementFolder.entries) {
-            if (folder == AgreementFolder.DISPUTES && !staff) continue
+            if (folder == AgreementFolder.DISPUTES) continue
             val count = folders[folder] ?: 0
-            val caption = if (folder == AgreementFolder.DISPUTES) text("${folder.title} ›", WHITE)
-            else text(folder.title, KINDS).append(text("   $count ›", if (count > 0) WHITE else LIGHT))
-            add(button(folder.name.lowercase(), caption, folder.icon) { choose(it.player, folder) })
+            add(gridLink(theme, folder.name.lowercase(), text(folder.title, KINDS), folder.icon,
+                text(count.toString(), if (count > 0) WHITE else LIGHT)) { choose(it.player, folder) })
         }
-    })
+        add(gridLink(theme, "create", text("Создать договор", EDIT), 0xF9062) { create(it.player) })
+        if (staff) {
+            val disputes = AgreementFolder.DISPUTES
+            add(gridLink(theme, "disputes", text(disputes.title, WHITE), disputes.icon) { choose(it.player, disputes) })
+        }
+        finishBoardRow(theme, "actions")
+    }, columns = 2)
 }
 
 internal fun AgreementDialogLayout.catalog(

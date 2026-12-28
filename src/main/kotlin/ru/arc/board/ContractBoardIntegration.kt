@@ -35,9 +35,11 @@ internal sealed interface ContractBoardCard {
             get() = materialFor(view.itemKey)
 
         val canPrepareSubmission: Boolean
+            get() = submissionsEnabled && funded
+
+        val funded: Boolean
             get() =
-                submissionsEnabled &&
-                    view.status == "open" &&
+                view.status == "open" &&
                     view.remainingQuantity >= view.minSubmissionQuantity &&
                     remainingBudgetMinor >= view.minimumSubmissionPayoutMinor
 
@@ -45,7 +47,7 @@ internal sealed interface ContractBoardCard {
             get() = contractPriceGrowth(view.basePayoutMinorPerUnit, view.payoutMinorPerUnit)
 
         val announcement: Component
-            get() = boardHeadline(advertiser, "${money(view.payoutMinorPerUnit)}💰 $priceGrowth · ${view.displayName}")
+            get() = boardHeadline(advertiser, "${money(view.payoutMinorPerUnit)}💰 $priceGrowth · ${view.displayName}", route = BOARD_WIRE_ROUTE)
 
         val remainingBudgetMinor: Long
             get() = (view.budgetMinor - view.spentMinor - view.reservedMinor).coerceAtLeast(0L)
@@ -105,9 +107,10 @@ internal sealed interface ContractBoardCard {
 
 internal object ContractBoardCards {
     fun current(): List<ContractBoardCard> = runCatching {
-        val snapshot = contractsService()?.boardSnapshot() ?: return@runCatching emptyList()
+        val snapshot = contractsService()?.boardSnapshot()?.takeIf { it.enabled } ?: return@runCatching emptyList()
         build(
             views = snapshot.contracts,
+            leader = snapshot.leader,
             mode = snapshot.mode,
             submissionsEnabled = snapshot.submissionsEnabled,
             weeklyBudgetMinor = snapshot.weeklyBudgetMinor,
@@ -128,17 +131,19 @@ internal object ContractBoardCards {
         minimumPremiumPercent: Int = 10,
         remainingWeeklyBudgetMinor: Long = Long.MAX_VALUE,
         advertiser: (String) -> String = ::contractAdvertiserName,
+        leader: Boolean = true,
     ): List<ContractBoardCard> {
         if (mode == ContractsMode.DISABLED) return emptyList()
-        if (mode == ContractsMode.OBSERVE) return listOf(ContractBoardCard.Empty(mode, weeklyBudgetMinor))
-        if (!submissionsEnabled) return emptyList()
+        // Followers read the same weekly plan from Redis. Only the leader accepts items.
+        if (mode == ContractsMode.OBSERVE && leader) return listOf(ContractBoardCard.Empty(mode, weeklyBudgetMinor))
+        val localSubmissions = leader && submissionsEnabled
+        if (mode == ContractsMode.ENFORCE && !localSubmissions) return emptyList()
 
         val orders =
             views
                 .asSequence()
-                .filter { it.status == "open" }
-                .map { ContractBoardCard.Order(it, submissionsEnabled, advertiser(it.group)) }
-                .filter { it.canPrepareSubmission && it.view.minimumSubmissionPayoutMinor <= remainingWeeklyBudgetMinor }
+                .map { ContractBoardCard.Order(it, localSubmissions, advertiser(it.group)) }
+                .filter { it.funded && it.view.minimumSubmissionPayoutMinor <= remainingWeeklyBudgetMinor }
                 .filter { hasContractPremium(it.view, minimumPremiumPercent) }
                 .sortedWith(compareBy({ it.view.windowEndsAt }, { it.view.id }))
                 .toList()
@@ -162,7 +167,8 @@ internal class ContractBoardAnnouncementRotation {
     private val lastShown = mutableMapOf<Key, Long>()
     private var previousWasContract = false
 
-    fun next(orders: List<ContractBoardCard.Order>, playerAvailable: Boolean, now: Long): ContractBoardCard.Order? {
+    fun next(cards: List<ContractBoardCard.Order>, playerAvailable: Boolean, now: Long): ContractBoardCard.Order? {
+        val orders = cards.filter { it.canPrepareSubmission }
         val keys = orders.mapTo(mutableSetOf()) { Key(it.view.id, it.view.windowStartsAt) }
         lastShown.keys.retainAll(keys)
         if (orders.isEmpty() || (playerAvailable && previousWasContract)) {

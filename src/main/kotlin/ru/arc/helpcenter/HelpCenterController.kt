@@ -13,6 +13,7 @@ import ru.arc.backpacks.BackpackPlacement
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.board.BoardActions
 import ru.arc.board.BoardQuote
+import ru.arc.board.boardPublicationPermissions
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.graves.GravesModule
@@ -1579,11 +1580,11 @@ internal class HelpCenterController(
             CommandDefinition("parkour", HelpCenterCategory.ACTIVITIES, "pa joinall", HelpCenterFeature.PARKOUR,
                 "parkour.basic.joinall", opensInventory = true),
             CommandDefinition("teams", HelpCenterCategory.SOCIAL, "clans", HelpCenterFeature.TEAMS, "arcjustteams.use"),
-            CommandDefinition("board", HelpCenterCategory.TRADE, "arc board", HelpCenterFeature.BOARD, "arc.board"),
-            CommandDefinition("board-deals", HelpCenterCategory.TRADE, "arc board deals", HelpCenterFeature.BOARD, "arc.board"),
-            CommandDefinition("board-mine", HelpCenterCategory.TRADE, "arc board mine", HelpCenterFeature.BOARD, "arc.board"),
-            CommandDefinition("board-new", HelpCenterCategory.TRADE, "arc board new", HelpCenterFeature.BOARD, "arc.board",
-                anyPermissions = setOf("arc.board.publish")),
+            CommandDefinition("board", HelpCenterCategory.TRADE, "board", HelpCenterFeature.BOARD, "arc.board"),
+            CommandDefinition("board-deals", HelpCenterCategory.TRADE, "board deals", HelpCenterFeature.BOARD, "arc.board"),
+            CommandDefinition("board-mine", HelpCenterCategory.TRADE, "board mine", HelpCenterFeature.BOARD, "arc.board"),
+            CommandDefinition("board-new", HelpCenterCategory.TRADE, "board new", HelpCenterFeature.BOARD, "arc.board",
+                anyPermissions = boardPublicationPermissions),
             CommandDefinition("resource-contracts", HelpCenterCategory.TRADE, "arc contracts", HelpCenterFeature.CONTRACTS),
             CommandDefinition("contracts-hand", HelpCenterCategory.TRADE, "arc contracts hand", HelpCenterFeature.CONTRACTS),
             CommandDefinition("shops", HelpCenterCategory.TRADE, "shops", opensInventory = true),

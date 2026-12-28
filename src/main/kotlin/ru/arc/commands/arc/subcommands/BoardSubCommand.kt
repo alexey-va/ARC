@@ -17,7 +17,7 @@ object BoardSubCommand : SubCommand {
     override val defaultName = "board"
     override val defaultPermission = "arc.board"
     override val defaultDescription = "Объявления игроков и договоры"
-    override val defaultUsage = "/arc board [new|mine|deals|offer [ник]]"
+    override val defaultUsage = "/board [new|mine|deals|offer [ник]]"
     override val defaultPlayerOnly = true
 
     override fun execute(sender: CommandSender, args: Array<String>): Boolean {

@@ -133,7 +133,7 @@ internal class BoardRuntime(redis: RedisOperations, scheduler: TaskScheduler) : 
                 player.sendMessage(Component.text("Договоры  ", NamedTextColor.GOLD)
                     .append(Component.text(reminder.message + " ", NamedTextColor.WHITE))
                     .append(Component.text("[Открыть]", NamedTextColor.AQUA))
-                    .clickEvent(ClickEvent.runCommand("/arc board deals")))
+                    .clickEvent(ClickEvent.runCommand("/board deals")))
             }
         }
     }

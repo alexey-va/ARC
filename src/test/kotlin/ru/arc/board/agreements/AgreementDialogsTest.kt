@@ -16,9 +16,12 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.board.BoardReceipt
 import ru.arc.board.ReceiptState
+import ru.arc.board.guis.GRID_WIDTH
 import ru.arc.board.money.BoardTransfer
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogHeading
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
@@ -81,6 +84,44 @@ class AgreementDialogsTest : FreeSpec({
         shouldThrow<IllegalArgumentException> { card(offer, staff) }
     }
 
+    "two columns keep counts before the same chevron and leave disputes to staff" {
+        val actor = mockk<Player>()
+        val ctx = mockk<PaperDialogClickContext> { every { player } returns actor }
+        val chosen = mutableListOf<String>()
+        val records = listOf(offer, settled) + List(12) { active.copy(id = UUID.randomUUID()) }
+        fun home(layout: AgreementDialogLayout, staff: Boolean) = layout.home(contractor.id, records, staff,
+            { _, folder -> chosen += folder.name.lowercase() }, { chosen += "create" })
+        val screen = home(ui, false)
+        val actions = listOf("incoming", "active", "claims", "archive", "create")
+        screen.columns shouldBe 2
+        string(screen.externalTitle) shouldBe "Мои договоры"
+        string(screen.title).startsWith(string(DialogTextLayout.spacing.padding(30))) shouldBe true
+        screen.title.iterable(ComponentIteratorType.DEPTH_FIRST).any { it.font() == DialogHeading.H2.font } shouldBe true
+        string(screen.buttons.last().label) shouldContain Character.toString(0xF5015)
+        string(screen.buttons.last().label) shouldContain "☽"
+        screen.buttons.last().tooltip shouldBe Component.empty()
+        ids(screen) shouldBe actions + "fill_actions"
+        screen.buttons.map { it.width }.distinct() shouldBe listOf(GRID_WIDTH)
+        screen.buttons.take(4).zip(listOf(1, 12, 1, 0)).forEach { (button, count) ->
+            val caption = button.label.children().single { string(it).endsWith("$count ›") }
+            DialogTextLayout.naturalWidth(caption) shouldBe GRID_WIDTH - 12 - DialogDecoration.BUTTON_TEXT_X
+        }
+        screen.buttons.forEach { it.onClick.handle(ctx) }
+        chosen shouldBe actions
+        val judge = home(ui, true)
+        ids(judge) shouldBe actions + "disputes"
+        judge.buttons.last().onClick.handle(ctx)
+        chosen.last() shouldBe "disputes"
+        val fallback = home(plain, false)
+        ids(fallback) shouldBe ids(screen)
+        fallback.buttons.last().label shouldBe Component.empty()
+        fallback.title shouldBe fallback.externalTitle
+        string(fallback.buttons[1].label) shouldBe "Активные 12 ›"
+        string(fallback.buttons[3].label) shouldBe "Архив 0 ›"
+        exportAgreementScreen("ag-counts", screen)
+        exportAgreementScreen("ag-staff", judge)
+    }
+
     "full and short pages have only reachable controls" {
         val records = List(7) { active.copy(id = UUID.randomUUID()) }
         ids(catalog(records, AgreementFolder.ACTIVE, customer.id)) shouldBe (0..5).map { "entry_$it" } + "next"
@@ -108,13 +149,42 @@ class AgreementDialogsTest : FreeSpec({
         body(retry) shouldContain "целую сумму"
         val names = ui.recipient(invalid.copy(contractorId = contractor.id), listOf("Orchid"), 0, null,
             { _, chosen -> captured = chosen }, { _, _, _ -> })
-        body(names) shouldContain "видимые игроки этого сервера"
+        string(names.buttons.first().tooltip) shouldContain "видимые игроки этого сервера"
+        string(names.buttons.first().tooltip) shouldContain "с другого сервера"
+        body(names) shouldContain "точному нику"
         body(names) shouldContain "активного объявления"
         body(names) shouldContain "вне игры"
         names.buttons.first().onClick.handle(ctx)
         captured shouldBe invalid.copy(contractor = "Lira")
         names.buttons.last().onClick.handle(ctx)
         captured shouldBe invalid.copy(contractor = "Orchid")
+    }
+
+    "contractor paging keeps the typed name and lets every player be chosen from three complete rows" {
+        val actor = mockk<Player>()
+        val ctx = mockk<PaperDialogClickContext>()
+        every { ctx.player } returns actor
+        every { ctx.text(PaperDialogInputId.of("contractor")) } returns "Lira"
+        for (total in 1..12) {
+            val names = List(total) { "Player$it" }
+            val chosen = mutableListOf<String>()
+            var page = 0
+            do {
+                val screen = ui.recipient(draft, names, page, null, { _, value -> chosen += value.contractor },
+                    { _, value, target ->
+                        value.contractor shouldBe "Lira"
+                        target shouldBe page + 1
+                        page = target
+                    })
+                screen.columns shouldBe 2
+                (screen.buttons.size in setOf(2, 4, 6)) shouldBe true
+                screen.buttons.filter { it.id.value.startsWith("player_") }.forEach { it.onClick.handle(ctx) }
+                if (total == 7) exportAgreementScreen("ag-names-$page", screen)
+                val next = screen.buttons.singleOrNull { it.id.value == "next" }
+                next?.onClick?.handle(ctx)
+            } while (next != null)
+            chosen shouldBe names
+        }
     }
 
     "validation accepts exact limits and rejects malformed signatures without guessing a monetary value" {
@@ -209,7 +279,7 @@ class AgreementDialogsTest : FreeSpec({
         string(incoming.body.last().text) shouldContain string(agreementDate(offer.expiresAt))
         check.buttons.single().onClick.handle(ctx)
         actions.last() shouldBe "apply"
-        ids(incoming) shouldBe listOf("parchment", "sign", "decline")
+        ids(incoming) shouldBe listOf("parchment", "sign", "decline", "fill_signing")
         body(incoming) shouldContain "С вас ничего не спишут."
         ids(card(offer, customer.id)) shouldBe listOf("withdraw")
     }
@@ -295,8 +365,9 @@ class AgreementDialogsTest : FreeSpec({
         val card = card(sample, contractor.id, plain)
         body(card) shouldContain "<red>буквальный текст"
         body(card) shouldContain "4 500💰"
-        ids(card) shouldBe listOf("parchment", "sign", "decline")
-        card.buttons.forEach { string(it.label).contains("›") shouldBe true }
+        ids(card) shouldBe listOf("parchment", "sign", "decline", "fill_signing")
+        card.buttons.dropLast(1).forEach { string(it.label).contains("›") shouldBe true }
+        card.buttons.last().label shouldBe Component.empty()
     }
 
     "export representative native screen components and check every authored icon" {
@@ -326,7 +397,10 @@ class AgreementDialogsTest : FreeSpec({
 
 /** Sanitized fixture for the offline client. Core supplies the actual history footer at runtime. */
 private fun exportAgreementScreen(name: String, screen: PaperDialogScreen) {
-    for (button in screen.buttons.filterNot { it.id.value.startsWith("entry_") || it.id.value.startsWith("player_") }) {
+    for (button in screen.buttons.filterNot {
+        it.id.value.startsWith("entry_") || it.id.value.startsWith("player_") || it.id.value.startsWith("fill_") ||
+            it.id.value == "previous" || it.id.value == "next"
+    }) {
         val n = button.label.iterable(ComponentIteratorType.DEPTH_FIRST).count { it.font()?.asString() == "arc:dialog_button_icons" }
         check(n == 1) { "$name / ${button.id.value} has $n icons" }
     }

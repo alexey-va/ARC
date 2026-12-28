@@ -62,7 +62,22 @@ internal class ParchmentPlacement private constructor(
 
     fun unchanged() = shelf == null || shelf.supports.all { (block, state) -> block.blockData == state }
 
-    fun closeEnough(eye: Location) = eye.toVector().distanceSquared(center) <= REACH * REACH
+    fun distanceSquared(eye: Location) = eye.toVector().distanceSquared(center)
+    fun closeEnough(eye: Location) = distanceSquared(eye) <= REACH * REACH
+
+    /** A read-only invitation opens anywhere on the paper or its raised rollers, from the front only. */
+    fun invitationHit(eye: Location, reach: Double): Vector? {
+        fun local(v: Vector) = Vector(v.dot(right), -v.dot(up), v.dot(normal))
+        val start = local(eye.toVector().subtract(center))
+        if (start.z <= clearance || !reach.isFinite() || reach <= 0.0) return null
+        start.multiply(1.0 / pixel)
+        val ray = local(eye.direction)
+        // A ray parallel to a box and exactly on its edge can produce a non-finite Bukkit hit.
+        val distance = invitationBounds.asSequence().mapNotNull {
+            it.rayTrace(start, ray, reach / pixel)?.hitPosition?.distance(start)?.takeIf(Double::isFinite)
+        }.minOrNull() ?: return null
+        return eye.toVector().add(eye.direction.multiply(distance * pixel))
+    }
 
     fun samples() = DisplayGeometry.rectangleSamples(center.clone().add(normal.clone().multiply(.002)),
         right, up, halfWidth, if (upright) halfDepth - .002 else halfDepth)
@@ -130,6 +145,7 @@ internal class ParchmentPlacement private constructor(
                 else -> error("Unsupported roller part ${part.key}")
             }
         }
+        private val invitationBounds = rollerBounds + BoundingBox(-128.0, -96.0, 0.0, 128.0, 96.0, 1.8)
 
         /** Only the selected collision face can anchor a page. Adjacent level faces may extend the table. */
         fun fit(top: BoundingBox, yaw: Float, boxes: List<BoundingBox>): ParchmentPlacement? {
@@ -239,16 +255,18 @@ internal class SigningTable {
         return page.takeIf { it.closeEnough(eye) && visible(player, it) }
     }
 
-    fun valid(player: Player, page: ParchmentPlacement): Boolean {
+    fun valid(player: Player, page: ParchmentPlacement) = supported(player, page) && visible(player, page)
+
+    fun supported(player: Player, page: ParchmentPlacement): Boolean {
         val at = page.foot()
         val radius = if (page.pixel * ContractParchment.WIDTH > 2.0) 2 else 1
         val boxes = nearby(player, at.blockX, at.blockY, at.blockZ, radius, page.upright) ?: return false
-        return page.unchanged() && page.supported(boxes) && visible(player, page)
+        return page.unchanged() && page.supported(boxes)
     }
 
     fun sees(player: Player, target: Vector) = space.rayClear(player, player.eyeLocation.toVector(), target)
 
-    private fun visible(player: Player, page: ParchmentPlacement) =
+    fun visible(player: Player, page: ParchmentPlacement) =
         space.visible(player, player.eyeLocation.toVector(), page.samples(), 0.0)
 
     private fun nearby(player: Player, x: Int, y: Int, z: Int, radius: Int, upright: Boolean): List<BoundingBox>? {

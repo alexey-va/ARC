@@ -114,6 +114,13 @@ internal class ContractParchment(private val sheet: SigningSheet) {
         }
     }
 
+    /** The contractor inspects this copy. Neither the quill nor a signing gesture is active yet. */
+    fun invitation() = listOf(
+        ParchmentPart.Text("notice", 0.0, 39.0, "Нажмите на договор, чтобы открыть условия", WINE, .88),
+        ParchmentPart.Text("label", signX, SIGN_Y, "Открыть", BLUE, 1.06, italic = true),
+        ParchmentPart.Strip("target", signX, 70.0, TARGET_DEPTH, SIGN_W, 1.6, BLUE),
+    )
+
     /** The first signature remains visible for the second party. Only a confirmed result adds new ink or wax. */
     fun controls(phase: SigningPhase, ticks: Int = 0): List<ParchmentPart> = buildList {
         val notice = when {
@@ -187,7 +194,8 @@ internal class ContractParchment(private val sheet: SigningSheet) {
     }
 
     companion object {
-        const val PLACE = "ПКМ по верху стола или полки  ·  Shift — в меню"
+        const val PLACE = "ПКМ по земле, столу или полке  ·  Shift — в меню"
+        const val LIFETIME_TICKS = 3 * 60 * 20
         const val COIN = "💰"
         const val SIGN_W = 84.0
         const val SIGN_H = 17.0

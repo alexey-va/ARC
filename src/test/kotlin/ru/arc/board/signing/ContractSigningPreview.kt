@@ -10,6 +10,7 @@ import ru.arc.paper.scene.ScenePart
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 
 /** Snapshot the same layout and animation ticks that the packet scene consumes. */
 object ContractSigningPreview {
@@ -35,6 +36,8 @@ object ContractSigningPreview {
         capture("second", second, SigningPhase.SUCCESS, 26)
         capture("signedLong", fullName, SigningPhase.SUCCESS, 26)
         capture("review", second, SigningPhase.READ)
+        views["invitation"] = second.body + second.invitation()
+        hints["invitation"] = ""
         capture("aim", second, SigningPhase.AIM)
         capture("align", second, SigningPhase.ALIGN)
         capture("failed", first, SigningPhase.FAILURE)
@@ -67,6 +70,7 @@ object ContractSigningPreview {
             "square" to fixture(square.first(), square), "shelf" to fixture(shelf, listOf(shelf,
             BoundingBox(0.0, 0.0, .5, 1.0, 2.0, 1.0))), "lower" to fixture(lower, listOf(lower)))
         Files.writeString(Path.of(args.first()), Gson().toJson(mapOf("tables" to tables, "hints" to hints,
+            "announcement" to offerAnnouncement(UUID(0, 1)),
             "aimX" to ContractParchment.signatureX(false), "aimY" to ContractParchment.SIGN_Y, "aimZ" to ContractParchment.TARGET_DEPTH,
             "quill" to ContractParchment.QUILL_SIZE, "views" to views)))
         if (args.size >= 2) {
@@ -76,8 +80,10 @@ object ContractSigningPreview {
             } else requireNotNull(ParchmentPlacement.fit(table.first(), 0f, table))
             MockBukkitTestRuntime.open().use { paper ->
                 val at = page.anchor(paper.server.addSimpleWorld("SigningPreview"))
-                val layout = ParchmentLayout(at, page.pixel.toFloat())
-                val displays = views.mapValues { (_, parts) -> parts.map { snapshot(layout.part(it)) } }
+                val displays = views.mapValues { (name, parts) ->
+                    val layout = ParchmentLayout(at, page.pixel.toFloat(), invitation = name == "invitation")
+                    parts.map { snapshot(layout.part(it)) }
+                }
                 val camera = if (page.upright) mapOf("eye" to listOf(10.5, 102.62, .15),
                     "target" to listOf(at.x, at.y, at.z - page.pixel), "fov" to 70)
                 else mapOf("eye" to listOf(.5, 2.12, -.37),
@@ -101,6 +107,7 @@ object ContractSigningPreview {
         put("scale", transform.scale.values())
         put("right", transform.rightRotation.values())
         put("billboard", part.style.billboard.name.lowercase())
+        if (part.style.glowing) put("glow", requireNotNull(part.style.glowColor).asRGB())
         put("interpolation", part.style.interpolationDuration)
         val light = requireNotNull(part.style.brightness)
         put("brightness", (light.blockLight shl 4) or (light.skyLight shl 20))

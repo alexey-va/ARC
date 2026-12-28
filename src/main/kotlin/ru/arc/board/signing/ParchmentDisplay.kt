@@ -31,16 +31,19 @@ internal class ParchmentDisplay(
     player: Player,
     private val page: ContractParchment,
     val placement: ParchmentPlacement,
+    invitation: Boolean = false,
 ) : AutoCloseable {
     private val scene = PacketDisplayScene<String>(displays)
     private val audience = SceneAudience.Private(player.uniqueId)
     val anchor = placement.anchor(player.world)
-    private val layout = ParchmentLayout(anchor, placement.pixel.toFloat())
+    private val layout = ParchmentLayout(anchor, placement.pixel.toFloat(), invitation)
     private val staticParts = page.body.map(layout::part)
     private var lastPhase: SigningPhase? = null
     private var lastTick = -1
 
     fun valid() = scene.isValid() && scene.entityId("target") != null
+
+    fun showInvitation() = scene.apply(SceneFrame(staticParts + page.invitation().map(layout::part), audience))
 
     fun render(phase: SigningPhase, ticks: Int = 0) {
         if (lastPhase == phase && lastTick == ticks) return
@@ -54,8 +57,11 @@ internal class ParchmentDisplay(
 }
 
 /** Build the same poses and styled components for the private scene and the client preview. */
-internal class ParchmentLayout(private val at: Location, private val pixel: Float) {
-    private val light = SceneDisplayStyle(brightness = Display.Brightness(15, 15), viewRange = 0.1f)
+internal class ParchmentLayout(private val at: Location, private val pixel: Float, invitation: Boolean = false) {
+    private val light = SceneDisplayStyle(brightness = Display.Brightness(15, 15),
+        viewRange = if (invitation) INVITATION_RANGE / 64f else 0.1f)
+    // The backing and both rolls form one continuous outline. The printed terms never glow.
+    private val edge = if (invitation) light.copy(glowing = true, glowColor = Color.fromRGB(0xFFD66E)) else light
     private val transparent = SceneTextStyle(lineWidth = 1024, background = Color.fromARGB(0))
 
     fun part(part: ParchmentPart): ScenePart<String> {
@@ -67,7 +73,7 @@ internal class ParchmentLayout(private val at: Location, private val pixel: Floa
         return when (part) {
             is ParchmentPart.Roller -> {
                 val size = Vector3f(part.w.toFloat(), part.h.toFloat(), part.d.toFloat()).mul(pixel)
-                ScenePart.Block(part.key, pose(size, Vector3f(size).mul(-.5f)), light, Material.valueOf(part.material).createBlockData())
+                ScenePart.Block(part.key, pose(size, Vector3f(size).mul(-.5f)), edge, Material.valueOf(part.material).createBlockData())
             }
             is ParchmentPart.Strip -> {
                 // In the native renderer a single space has a 5 by 10 background offset by half a pixel.
@@ -97,6 +103,10 @@ internal class ParchmentLayout(private val at: Location, private val pixel: Floa
                     spin = Quaternionf().rotateZ(part.radians).mul(Quaternionf(0f, 1f, 0f, 0f))),
                 light.copy(interpolationDuration = 1), ItemStack(Material.FEATHER), ItemDisplay.ItemDisplayTransform.GUI)
         }
+    }
+
+    companion object {
+        const val INVITATION_RANGE = 12
     }
 }
 

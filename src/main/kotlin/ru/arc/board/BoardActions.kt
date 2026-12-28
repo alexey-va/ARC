@@ -10,13 +10,16 @@ import ru.arc.economy.toProviderMinorOrNull
 import ru.arc.util.Logging
 import java.util.concurrent.TimeUnit
 
+// LuckPerms administrators inherit the default group, not the paid rank ladder.
+internal val boardPublicationPermissions = setOf("arc.board.publish", "arc.admin", "group.admin")
+
 /** The button and the last pre-debit check use the same permission and price rules. */
 internal object BoardActions {
     fun quote(player: Player, entry: BoardEntryData? = null): BoardQuote {
         val raw = if (entry == null) BoardConfig.publishCost else BoardConfig.editCost
         val cost = raw.toProviderMinorOrNull()?.takeIf { it > 0 } ?: 0L
         val allowed = cost > 0 && player.hasPermission("arc.board") && if (entry == null)
-            player.hasPermission("arc.board.publish") else entry.canEdit(player) && !entry.isExpired()
+            boardPublicationPermissions.any(player::hasPermission) else entry.canEdit(player) && !entry.isExpired()
         return BoardQuote(cost, BoardConfig.secondsLifetime, allowed, BoardConfig.unlockRank, entry?.snapshot())
     }
 

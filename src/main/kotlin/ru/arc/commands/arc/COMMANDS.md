@@ -736,8 +736,8 @@ ARC отправляет запрос в ProxyARC для перехода на �
 
 | Команда               | Право                  | Описание                       |
 |-----------------------|------------------------|--------------------------------|
-| `/arc board`          | `arc.board`            | Объявления игроков и заказы NPC |
-| `/arc board new`      | `arc.board.publish`    | Выбор шаблона и публикация с подтверждением цены |
+| `/board`, `/arc board` | `arc.board` | Объявления, заказы и договоры. Оба варианта принимают все подкоманды ниже. |
+| `/board new` | `arc.board` и любое из `arc.board.publish`, `arc.admin`, `group.admin` | Выбор шаблона и публикация с подтверждением цены |
 | `/arc board mine`     | `arc.board`            | Свои объявления |
 | `/arc board deals`    | `arc.board`            | Договоры, подписи, расчёты и история |
 | `/arc board offer [ник]` | `arc.board`         | Предложить договор |
@@ -1051,7 +1051,7 @@ lp group admin permission set arc.x true
 | Право                     | Команда                                                               | Уровень   |
 |---------------------------|-----------------------------------------------------------------------|-----------|
 | -                         | `/arc help`                                                           | Все       |
-| `arc.board`               | `/arc board`                                                          | Игрок     |
+| `arc.board`               | `/board`, `/arc board`                                                          | Игрок     |
 | `arc.balance.top`              | `/arc baltop`                                                         | Игрок     |
 | `arc.join.message.gui`    | `/arc joinmessage`, `/arc quitmessage`                                | Игрок     |
 | `arc.store`               | `/arc store`                                                          | Игрок     |

@@ -5,6 +5,7 @@ import org.bukkit.entity.Player
 import ru.arc.board.agreements.AgreementAction.*
 import ru.arc.board.agreements.AgreementDialogLayout.Companion.ACTION_WIDTH
 import ru.arc.board.agreements.AgreementDialogLayout.Companion.HALF_WIDTH
+import ru.arc.board.guis.finishBoardRow
 import ru.arc.board.agreements.AgreementLimits.MAX_TERMS
 import ru.arc.board.agreements.agreementText as text
 import ru.arc.paper.menu.PaperDialogBody
@@ -155,6 +156,7 @@ internal fun AgreementDialogLayout.card(
         if (a.transferPending || (!preview && !a.closed && actions.isEmpty())) {
             add(button("reload", text("Обновить", WHITE), 0xF9072) { refresh(it.player) })
         }
+        if (signing) finishBoardRow(theme, "signing")
     }
     val heading = when {
         signing -> "Проверка договора"

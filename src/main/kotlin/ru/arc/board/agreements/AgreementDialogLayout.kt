@@ -4,6 +4,8 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import ru.arc.board.guis.GRID_WIDTH
+import ru.arc.board.guis.withBoardHeading
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
@@ -42,19 +44,16 @@ private val stamp = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm 'МСК'").wit
 internal fun agreementDate(millis: Long): Component = agreementText(stamp.format(Instant.ofEpochMilli(millis)), TIME)
 
 /** ARC's decoration setting also controls our headings, panels and pack-only spacing. */
-internal class AgreementDialogLayout(private val theme: DialogDecoration?) {
+internal class AgreementDialogLayout(val theme: DialogDecoration?) {
     fun screen(
         key: String, heading: String, body: List<PaperDialogBody> = emptyList(),
         buttons: List<PaperDialogButton> = emptyList(), columns: Int = 1,
     ): PaperDialogScreen {
         val title = agreementText(heading, GOLD)
-        val width = DialogTextLayout.naturalWidth(title)
-        val decorated = if (theme != null && width != null && width in 1..128)
-            theme.headingBody(title, width + 152, DialogDecoration.HeadingStyle.DIAMOND).text else title
         return PaperDialogScreen(
-            id = "board.agreement.$key", title = decorated, externalTitle = title,
+            id = "board.agreement.$key", title = title,
             body = body, buttons = buttons, columns = columns,
-        )
+        ).withBoardHeading(theme)
     }
 
     fun panel(vararg lines: Component): PaperDialogBody {
@@ -124,6 +123,6 @@ internal class AgreementDialogLayout(private val theme: DialogDecoration?) {
         const val WIDTH = 300
         const val ROW_WIDTH = 288
         const val ACTION_WIDTH = 206
-        const val HALF_WIDTH = 144
+        const val HALF_WIDTH = GRID_WIDTH
     }
 }

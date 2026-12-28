@@ -33,13 +33,13 @@ private fun fitted(text: String, width: Int): String {
     return text.take(low).trimEnd() + suffix
 }
 
-internal fun boardHeadline(author: String, title: String, commandOnNewLine: Boolean = false): Component {
+internal fun boardHeadline(author: String, title: String, commandOnNewLine: Boolean = false, route: String = "/board"): Component {
     // The minimum vanilla GUI is 320 px wide. Keep the route visible even for wide Cyrillic titles.
-    val room = 296 - lineWidth("  ·    /arc board")
+    val room = 296 - lineWidth("  ·    $route")
     val byline = fitted(author, (room - lineWidth(title)).coerceAtLeast(72))
     val headline = fitted(title, room - lineWidth(byline))
     return Component.text(byline, TextColor.color(0xF5C771))
         .append(Component.text("  ·  ", TextColor.color(0xAFA899)))
         .append(Component.text(headline, TextColor.color(0xFFF3DC)))
-        .append(Component.text((if (commandOnNewLine) "\n" else "  ") + "/arc board", TextColor.color(0x93E3C5)))
+        .append(Component.text((if (commandOnNewLine) "\n" else "  ") + route, TextColor.color(0x93E3C5)))
 }

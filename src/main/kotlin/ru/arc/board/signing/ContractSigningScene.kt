@@ -44,7 +44,7 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         val onUnavailable: () -> Unit,
         val onCancel: () -> Unit,
         val onFinish: (Boolean) -> Unit,
-        val confirm: () -> CompletionStage<Boolean>,
+        val confirm: (ParchmentPlacement) -> CompletionStage<Boolean>,
     ) {
         val token = Any()
         val world = player.world
@@ -64,6 +64,9 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
     private val packets = lazy { PaperPacketDisplays(plugin, "board-signing") }
     private val tasks = LifecycleTaskScope()
     private val sessions = mutableMapOf<UUID, Session>()
+    val invitations = ContractInvitations(plugin, tasks, table, packets) { player ->
+        player.uniqueId !in sessions && eligible(player)
+    }
     private var ticker: ScheduledTask? = null
     private var closed = false
 
@@ -82,12 +85,13 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         onCancel: () -> Unit = {},
         onFinish: (Boolean) -> Unit = {},
         onUnavailable: () -> Unit = onCancel,
-        confirm: () -> CompletionStage<Boolean>,
+        confirm: (ParchmentPlacement) -> CompletionStage<Boolean>,
     ): Boolean {
         if (closed) return false
         cancel(player.uniqueId)
         return try {
             if (!eligible(player)) return false
+            invitations.hide(player.uniqueId)
             val session = Session(player, sheet, onUnavailable, onCancel, onFinish, confirm)
             sessions[player.uniqueId] = session
             hint(session, ContractParchment.PLACE)
@@ -102,8 +106,9 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun use(event: PlayerInteractEvent) {
-        val session = sessions[event.player.uniqueId] ?: return
-        if (!event.action.isRightClick || event.eventName == "VolmLibProtectionProbe") return
+        if (event.eventName == "VolmLibProtectionProbe") return
+        val session = sessions[event.player.uniqueId] ?: return invitations.use(event)
+        if (!event.action.isRightClick) return
         val allowed = event.useInteractedBlock() != Event.Result.DENY && event.useItemInHand() != Event.Result.DENY
         // Both hands can generate separate events for a single physical click, even after the page appears.
         event.setUseInteractedBlock(Event.Result.DENY)
@@ -188,13 +193,14 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         val display = session.display
         val age = ++session.elapsed
         if (display == null) {
-            if (age >= PLACE_TICKS) return leave(session, unavailable = true)
+            if (age >= ContractParchment.LIFETIME_TICKS) return leave(session, unavailable = true)
             if (input.isSneak && !session.wasSneaking) return leave(session)
             session.wasSneaking = input.isSneak
             if (age - session.lastHintAt >= 35) hint(session, ContractParchment.PLACE)
             return
         }
-        if (session.result == null && age >= TIMEOUT_TICKS) return leave(session, unavailable = true)
+        val timeout = if (session.gesture.phase == SigningPhase.PENDING) PENDING_TICKS else ContractParchment.LIFETIME_TICKS
+        if (session.result == null && age >= timeout) return leave(session, unavailable = true)
         val eye = player.eyeLocation
         val placement = display.placement
         if (!placement.closeEnough(eye)) return leave(session)
@@ -241,16 +247,16 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         }
         display.render(gesture.phase, gesture.ticks)
         hint(session, gesture.phase.aimHint(blockedByRoller, input.isSneak))
-        if (ready) submit(session)
+        if (ready) submit(session, placement)
     }
 
-    private fun submit(session: Session) {
+    private fun submit(session: Session, placement: ParchmentPlacement) {
         session.elapsed = 0
         val id = session.player.uniqueId
         val view = session.token
         val epoch = tasks.token()
         try {
-            session.confirm().whenCompleteSync(tasks, epoch) { accepted, failure ->
+            session.confirm(placement).whenCompleteSync(tasks, epoch) { accepted, failure ->
                 val current = sessions[id]?.takeIf { it.token === view } ?: return@whenCompleteSync
                 if (failure != null) report("completion", failure)
                 current.result = failure == null && accepted == true
@@ -275,9 +281,14 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         }
     }
 
-    @EventHandler fun quit(event: PlayerQuitEvent) = cancel(event.player.uniqueId)
-    @EventHandler fun world(event: PlayerChangedWorldEvent) = cancel(event.player.uniqueId)
-    @EventHandler fun death(event: PlayerDeathEvent) = cancel(event.entity.uniqueId)
+    private fun depart(id: UUID) {
+        cancel(id)
+        invitations.remove(id)
+    }
+
+    @EventHandler fun quit(event: PlayerQuitEvent) = depart(event.player.uniqueId)
+    @EventHandler fun world(event: PlayerChangedWorldEvent) = depart(event.player.uniqueId)
+    @EventHandler fun death(event: PlayerDeathEvent) = depart(event.entity.uniqueId)
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun teleport(event: PlayerTeleportEvent) = cancel(event.player.uniqueId)
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -289,6 +300,7 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         if (closed) return
         closed = true
         HandlerList.unregisterAll(this)
+        invitations.close()
         tasks.close()
         sessions.keys.toList().forEach(::cancel)
         if (packets.isInitialized()) packets.value.closeAsync().whenComplete { _, failure ->
@@ -306,9 +318,8 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
     }
 
     private companion object {
-        const val PLACE_TICKS = 900
         const val SETTLE_TICKS = 8
-        const val TIMEOUT_TICKS = 1200
+        const val PENDING_TICKS = 1200
         const val RESULT_TICKS = 44
     }
 }

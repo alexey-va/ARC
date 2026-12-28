@@ -23,6 +23,7 @@ import ru.arc.commands.MainMenuCommand
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.LegacySubCommandExecutor
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
+import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.commands.arc.subcommands.BuySubCommand
 import ru.arc.commands.arc.subcommands.EliteLootSubCommand
 import ru.arc.commands.arc.subcommands.GiveBoostSubCommand
@@ -721,6 +722,7 @@ open class ARC : JavaPlugin() {
                 "eliteloot" to EliteLootSubCommand,
                 "buy" to BuySubCommand,
                 "backpack" to BackpackSubCommand,
+                "board" to BoardSubCommand,
             )
 
         for ((name, subCommand) in legacyCommands) {

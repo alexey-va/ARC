@@ -370,7 +370,9 @@ class ContractSigningTest : StringSpec({
                     cancelled shouldBe 1
                     click(EquipmentSlot.HAND).useInteractedBlock() shouldBe Event.Result.ALLOW
                     open() shouldBe true
-                    repeat(901) { clock.tick() }
+                    clock.tick(3599)
+                    unavailable shouldBe 0
+                    clock.tick()
                     unavailable shouldBe 1
                     cancelled shouldBe 1
                     open() shouldBe true

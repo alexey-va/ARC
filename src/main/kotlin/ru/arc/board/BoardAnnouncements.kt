@@ -3,6 +3,7 @@ package ru.arc.board
 import kotlinx.coroutines.future.await
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
 import org.bukkit.boss.BarColor
@@ -19,7 +20,14 @@ import java.util.UUID
 private val boardColors = MiniMessage.builder().tags(StandardTags.color()).build()
 // Older backends run PlaceholderAPI before deserialization. Keep their entire wire payload free of '%'.
 private const val WIRE_PERCENT = "％\u2060"
-internal fun boardBarComponent(raw: String): Component = boardColors.deserialize(raw.replace(WIRE_PERCENT, "%"))
+// Keep the full command on the wire while backends can run different versions.
+internal const val BOARD_WIRE_ROUTE = "/arc board"
+internal fun boardBarComponent(raw: String): Component {
+    val text = boardColors.deserialize(raw.replace(WIRE_PERCENT, "%"))
+    val route = text.children().lastOrNull() as? TextComponent ?: return text
+    if (route.content() != "  $BOARD_WIRE_ROUTE") return text
+    return text.children(text.children().dropLast(1) + route.content("  /board"))
+}
 
 internal fun boardMessage(text: Component, color: BarColor, seconds: Int, permission: String) = XMessage(
     type = XMessage.Type.BOSS_BAR,
@@ -44,7 +52,7 @@ internal class BoardAnnouncements(private val tasks: LifecycleTaskScope) : AutoC
         }.await()
         if (order == null && (entry == null || !notices.markShown(entry, now))) return
         tasks.callSync(token) {
-            val text = order?.announcement ?: boardHeadline(checkNotNull(entry).playerName, entry.title)
+            val text = order?.announcement ?: boardHeadline(checkNotNull(entry).playerName, entry.title, route = BOARD_WIRE_ROUTE)
             val color = if (order != null) BarColor.YELLOW else checkNotNull(entry).color
             AnnounceManager.announce(boardMessage(text, color, BoardConfig.secondsOnScreen, BoardConfig.receivePermission))
         }.await()

@@ -6,7 +6,9 @@ import ru.arc.ARC
 import ru.arc.board.BoardManager
 import ru.arc.board.agreements.AgreementResult.*
 import ru.arc.board.boardText
+import ru.arc.board.signing.ParchmentPlacement
 import ru.arc.board.signing.SigningSheet
+import ru.arc.board.signing.offerAnnouncement
 import ru.arc.gui.ArcMenus
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.cmi.effective
@@ -95,9 +97,9 @@ internal object AgreementActions {
             onCancel = { done(AgreementOutcome(CANCELLED)) },
             onUnavailable = { done(unavailable) },
             onFinish = { done(result) },
-        ) {
+        ) { placement ->
             val submitted = CompletableFuture<Boolean>()
-            signInMenu(player, agreement) { outcome ->
+            submit(player, agreement, placement) { outcome ->
                 result = outcome
                 submitted.complete(outcome.result == SUCCESS)
             }
@@ -110,14 +112,28 @@ internal object AgreementActions {
         (revision == 0L && phase == AgreementPhase.FUNDING && actor == customer.id) ||
             (actor == contractor.id && AgreementAction.SIGN in actions(actor))
 
-    fun signInMenu(player: Player, agreement: Agreement, done: (AgreementOutcome) -> Unit) {
+    fun signInMenu(player: Player, agreement: Agreement, done: (AgreementOutcome) -> Unit) =
+        submit(player, agreement, null, done)
+
+    private fun submit(player: Player, agreement: Agreement, placement: ParchmentPlacement?, done: (AgreementOutcome) -> Unit) {
         val runtime = BoardManager.runtime ?: return done(unavailable)
         val actor = player.uniqueId
         if (!agreement.maySign(actor)) return done(AgreementOutcome(DENIED))
         if (agreement.phase == AgreementPhase.OFFER) return perform(player, agreement, AgreementAction.SIGN, "", done)
         fun valid() = runtime.current(player) && recipient(player, agreement.contractor.name) == agreement.contractor
         if (!valid()) return done(AgreementOutcome(PLAYER_NOT_FOUND))
-        runtime.request(player, busy, unavailable, done, afterCommit = notifyAfter(actor)) {
+        val world = player.world
+        val notify = notifyAfter(actor)
+        runtime.request(player, busy, unavailable, done, afterCommit = { outcome ->
+            notify(outcome)
+            if (placement != null && outcome.result == SUCCESS && outcome.agreement != null) {
+                try {
+                    runtime.signing.value.invitations.offer(outcome.agreement, world, placement)
+                } catch (failure: Exception) {
+                    Logging.warn("Agreement invitation unavailable cause={}", failure.javaClass.simpleName)
+                }
+            }
+        }) {
             agreements.fund(agreement, actor, ::valid)
         }
     }
@@ -157,13 +173,16 @@ internal object AgreementActions {
         }
     }
 
-    /** The notification is just a private link. Never send terms, disputes or verdicts to the broadcast channel. */
+    /** Never send terms, disputes or verdicts to the broadcast channel. */
     private fun notifyAfter(actor: UUID): (AgreementOutcome) -> Unit = { outcome ->
         val a = outcome.agreement
         if (outcome.result == SUCCESS && a != null) {
+            if (a.phase != AgreementPhase.OFFER) {
+                BoardManager.runtime?.signing?.takeIf { it.isInitialized() }?.value?.invitations?.remove(a.contractor.id, a.id)
+            }
             val message = when {
                 a.judgedPayment != null -> "Судья вынес решение по договору."
-                a.phase == AgreementPhase.OFFER -> "Вам предложили договор."
+                a.phase == AgreementPhase.OFFER -> null
                 a.phase == AgreementPhase.ACTIVE -> "Договор подписан. Срок начался."
                 a.phase == AgreementPhase.SUBMITTED -> "Работа сдана. Проверьте результат."
                 a.phase == AgreementPhase.DISPUTED -> "Открыт спор. Сумма заморожена до решения судьи."
@@ -172,9 +191,11 @@ internal object AgreementActions {
             }
             for (id in listOf(a.customer.id, a.contractor.id)) {
                 if (id == actor) continue
+                if (a.phase == AgreementPhase.OFFER && (id != a.contractor.id || !a.visibleTo(id, false))) continue
                 try {
-                    AnnounceManager.sendMessageGlobally(id,
-                        "<gold>Договоры <dark_gray>· <white>$message <click:run_command:'/arc board deal ${a.id}'><aqua>[Открыть]</aqua></click>")
+                    val notice = if (message == null) offerAnnouncement(a.id) else
+                        "<gold>Договоры <dark_gray>· <white>$message <click:run_command:'/arc board deal ${a.id}'><aqua>[Открыть]</aqua></click>"
+                    AnnounceManager.sendMessageGlobally(id, notice)
                 } catch (failure: Exception) {
                     Logging.warn("Agreement notification failed agreement={} cause={}", a.id, failure.javaClass.simpleName)
                 }

@@ -38,7 +38,7 @@ internal class BoardEditor(
             val selected = option.type == draft?.type
             val name = if (option == BoardTemplate.INFO && draft == null) "Свой текст" else option.category
             val text = if (selected) "✔ $name" else "$name ›"
-            action(option.name.lowercase(), label(text, if (selected) GREEN else option.color), option.icon, HALF,
+            action(option.name.lowercase(), label(text, if (selected) GREEN else option.color), option.icon, GRID_WIDTH,
                 tip = label(option.example)) {
                 val type = option.type
                 val next = if (draft == null) {
@@ -63,7 +63,7 @@ internal class BoardEditor(
             } else label("Категория определяет, где игроки найдут объявление."))),
             buttons = buttons, columns = 2,
         )
-        ArcMenus.openDialog(player, screen, reopen = { templates(draft) })
+        ArcMenus.openDialog(player, screen.withBoardHeading(), reopen = { templates(draft) })
     }
 
     fun edit() {
@@ -99,23 +99,24 @@ internal class BoardEditor(
             ),
         )
         // Core restores the actual submitted values when returning from a picker or preview.
-        ArcMenus.openDialog(player, screen)
+        ArcMenus.openDialog(player, screen.withBoardHeading())
     }
 
     private fun input(id: PaperDialogInputId, name: String, value: String, max: Int): PaperDialogTextInput =
         PaperDialogTextInput(id, label(name), value.take(1024), WIDTH, max.coerceAtLeast(value.length).coerceAtMost(1024))
 
     private fun colors(draft: BoardDraft) {
-        val buttons = BarColor.entries.map { color ->
+        val buttons = BarColor.entries.mapTo(mutableListOf()) { color ->
             val selected = color == draft.color
             action("color_${color.name.lowercase()}",
-                if (selected) label("✔ ${color.nameRu()}", GREEN) else color.caption(), BoardIcon.STYLE, HALF) {
+                if (selected) label("✔ ${color.nameRu()}", GREEN) else color.caption(), BoardIcon.STYLE, GRID_WIDTH) {
                 form(draft.copy(color = color))
             }
         }
+        buttons.finishBoardRow(ArcMenus.dialogDecoration, "colors")
         ArcMenus.openDialog(player, PaperDialogScreen(
             id = "board.color", title = heading("Цвет полоски"), buttons = buttons, columns = 2,
-        ))
+        ).withBoardHeading())
     }
 
     private fun validate(draft: BoardDraft, quote: BoardQuote) {
@@ -151,7 +152,7 @@ internal class BoardEditor(
                 action("edit_text", label("Изменить текст ›", VIOLET), BoardIcon.BOOK, 212) { form(draft) },
             ),
         )
-        ArcMenus.openDialog(player, screen)
+        ArcMenus.openDialog(player, screen.withBoardHeading())
     }
 
     private fun submit(draft: BoardDraft, quote: BoardQuote) {
@@ -188,7 +189,7 @@ internal class BoardEditor(
         ArcMenus.openDialog(player, PaperDialogScreen(
             id = if (editing) "board.form" else "board.templates", title = heading("Публикация"),
             body = listOf(panel(message)), buttons = actions,
-        ))
+        ).withBoardHeading())
     }
 
     private fun terms(quote: BoardQuote): Component =

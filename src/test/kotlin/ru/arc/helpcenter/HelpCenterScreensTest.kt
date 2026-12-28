@@ -46,6 +46,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.ARC
 import ru.arc.board.BoardManager
 import ru.arc.board.BoardQuote
+import ru.arc.board.boardPublicationPermissions
 import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.config.BoardConfig
 import ru.arc.adapt.AdaptDialog
@@ -239,7 +240,7 @@ class HelpCenterScreensTest {
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
             permissions = { permissions },
             rtpWorlds = { rtpWorlds },
-            boardQuote = { publication.copy(allowed = it.hasPermission("arc.board.publish")) },
+            boardQuote = { publication.copy(allowed = boardPublicationPermissions.any(it::hasPermission)) },
             ignoreSettings = { ignores },
             worldNames = mapOf("vanilla" to "&7Ванильный мир", "world" to "&7Обычный мир", "custom_*" to "&eЦветущий лес"),
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
@@ -2910,7 +2911,7 @@ class HelpCenterScreensTest {
         every { player.isOnline } returns true
         every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
         every { gateway.loadProfile(player, any()) } returns profile
-        every { gateway.execute(player, "arc board") } answers { BoardSubCommand.execute(player, emptyArray()) }
+        every { gateway.execute(player, "board") } answers { BoardSubCommand.execute(player, emptyArray()) }
         val connection = mockk<PlayerGameConnection>()
         every { connection.player } returns player
         val field = ArcMenus.javaClass.getDeclaredField("dialogRuntime").apply { isAccessible = true }
@@ -2982,7 +2983,7 @@ class HelpCenterScreensTest {
         board.none { it.closeDialogBeforeAction } shouldBe true
         screen.buttons.none { "contracts" in it.id.value } shouldBe true
         click("command_board_deals")
-        executed shouldBe listOf("arc board deals")
+        executed shouldBe listOf("board deals")
 
         fun search(query: String) {
             controller.search(player, query)
@@ -2995,7 +2996,12 @@ class HelpCenterScreensTest {
         body() shouldContain "5000💰 на 3 д."
         screen.buttons.none { it.id.value == "command_board_new" } shouldBe true
         click("command_board_mine")
-        executed.last() shouldBe "arc board mine"
+        executed.last() shouldBe "board mine"
+        access.setPermission("group.admin", true)
+        search("доска объявлений")
+        click("result_guide_board")
+        screen.buttons.any { it.id.value == "command_board_new" } shouldBe true
+        access.unsetPermission("group.admin")
         access.setPermission("arc.board.publish", true)
         publication = BoardQuote(12_345, 5_400, true, "Князь")
         search("доска объявлений")
@@ -3003,7 +3009,7 @@ class HelpCenterScreensTest {
         body() shouldContain "«Князь»"
         body() shouldContain "123,45💰 на 1 ч. 30 мин."
         click("command_board_new")
-        executed.last() shouldBe "arc board new"
+        executed.last() shouldBe "board new"
         search("board")
         click("result_guide_board")
         access.setPermission("arc.board.publish", false)
@@ -3035,7 +3041,7 @@ class HelpCenterScreensTest {
         screen.buttons.none { it.id.value.startsWith("command_board") } shouldBe true
         search("договор")
         screen.buttons.none { it.id.value.startsWith("result_guide_board") } shouldBe true
-        executed shouldBe listOf("arc board deals", "arc board mine", "arc board new")
+        executed shouldBe listOf("board deals", "board mine", "board new")
         open(HelpCenterPage.SETTINGS)
         click("settings_social")
         val tip = plain(screen.buttons.single { it.id.value == "legacy_notifications" }.tooltip)

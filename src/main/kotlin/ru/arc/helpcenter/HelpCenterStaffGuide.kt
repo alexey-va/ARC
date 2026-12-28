@@ -5,6 +5,7 @@ import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.backpacks.BackpacksModule
 import ru.arc.board.BoardManager
+import ru.arc.board.boardPublicationPermissions
 import ru.arc.board.agreements.AgreementActions
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.AdminSubCommand
@@ -46,7 +47,8 @@ internal data class HelpCenterStaffGuide(
                 FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
                 GRAVES_ADMIN_PERMISSION -> allowed(line.permission) && GravesModule.isAvailable()
                 BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
-                "arc.board.publish", "arc.board.rate.own" -> allowed(line.permission) && canOpenBoard(player)
+                "arc.board.publish" -> boardPublicationPermissions.any(::allowed) && canOpenBoard(player)
+                "arc.board.rate.own" -> allowed(line.permission) && canOpenBoard(player)
                 "arcdrawers.admin" -> allowed(line.permission) && Bukkit.getPluginCommand("arcdrawers")?.let { command ->
                     command.plugin.name == "ArcDrawers" && command.plugin.isEnabled &&
                         command.executor !== command.plugin && command.testPermissionSilent(player)
@@ -206,8 +208,8 @@ internal data class HelpCenterStaffGuide(
                     StaffSection("Испытательный полигон", listOf(
                         StaffLine("arcevents.qa", "/events qa status", "Посмотреть состояние событий. Для проверки арен — /events qa arenas."),
                         StaffLine("arcevents.start", "/events start", "Запустить событие. Это настоящий запуск для игроков."),
-                        StaffLine("arc.board.publish", "/arc board new", "Создать объявление. Подтверждение публикации спишет монеты."),
-                        StaffLine("arc.board.rate.own", "/arc board mine", "Можно проверить оценку на своём объявлении."),
+                        StaffLine("arc.board.publish", "/board new", "Создать объявление. Подтверждение публикации спишет монеты."),
+                        StaffLine("arc.board.rate.own", "/board mine", "Можно проверить оценку на своём объявлении."),
                         StaffLine("arcgiveaways.start", "/giveaway start 1", "Сразу разыграешь один предмет из руки. Без числа уйдёт вся стопка."),
                         StaffLine("trails.roads.use", "/trails build list", "Посмотреть дороги. Ход работы — /trails build status."),
                         StaffLine("arc.product.path", "/arc path explorer", "Выбрать путь исследователя. Другие пути — engineer и settler."),

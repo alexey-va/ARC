@@ -10,6 +10,8 @@ import ru.arc.contracts.api.ArcContractsService.ContractMode as ContractsMode
 import org.bukkit.plugin.ServicePriority
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import ru.arc.config.BoardConfig
 import ru.arc.contracts.api.ArcContractsService.ContractView as ResourceContractView
 import ru.arc.util.TextUtil
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -32,6 +34,32 @@ class ContractBoardIntegrationTest : StringSpec({
 
         cards.filterIsInstance<ContractBoardCard.Order>().map { it.view.id } shouldContainExactly
             listOf("open")
+    }
+
+    "Survival previews funded Spawn orders without local submission or a second announcement" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            val api = mockk<ArcContractsService>()
+            val order = view()
+            val snapshot = ArcContractsService.ContractBoardSnapshot(
+                ContractsMode.OBSERVE, true, false, false, 25_000_000L, 15_000_000L,
+                listOf(order, view(id = "expired", status = "expired"), view(id = "empty", remaining = 0L)),
+            )
+            every { api.boardSnapshot() } returns snapshot
+            runtime.server.servicesManager.register(ArcContractsService::class.java, api,
+                runtime.createSimplePlugin("ArcContracts"), ServicePriority.Normal)
+            mockkObject(BoardConfig) {
+                every { BoardConfig.contractMinimumPremiumPercent } returns 10
+                every { BoardConfig.contractAdvertiser(any()) } returns "Григорий"
+                val card = ContractBoardCards.current().filterIsInstance<ContractBoardCard.Order>().single()
+                card.view shouldBe order
+                card.canPrepareSubmission shouldBe false
+                ContractBoardAnnouncementRotation().next(listOf(card), false, 100L) shouldBe null
+                every { api.boardSnapshot() } returns ArcContractsService.ContractBoardSnapshot(
+                    ContractsMode.OBSERVE, true, false, false, 25_000_000L, 200L, listOf(order),
+                )
+                ContractBoardCards.current() shouldBe emptyList()
+            }
+        }
     }
 
     "shows one honest calibration card when no resource orders exist" {

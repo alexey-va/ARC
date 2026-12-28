@@ -1,6 +1,8 @@
 package ru.arc.board.guis
 
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.entity.Player
@@ -12,6 +14,7 @@ import ru.arc.contracts.api.ArcContractPresentation
 import ru.arc.gui.ArcMenus
 import ru.arc.menu.MenuPageState
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
@@ -22,7 +25,8 @@ import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 
 internal const val WIDTH = 286
-internal const val HALF = 142
+// The pack's night strip fills a 143px cell. A pair with the native gutter is 288px.
+internal const val GRID_WIDTH = 143
 internal const val PROSE = 0xe8dfd2
 internal const val WHITE = 0xffffff
 internal const val GOLD = 0xf4d87a
@@ -68,12 +72,12 @@ internal fun boardAccess(player: Player, requireAdmin: Boolean = false): Boolean
     ArcMenus.openDialog(player, PaperDialogScreen(
         id = "board.unavailable", title = heading("Объявления игроков"), body = listOf(panel(label(denial, RED))),
         buttons = emptyList(),
-    ))
+    ).withBoardHeading())
     return false
 }
 
 internal fun rankButton(player: Player) =
-    action("unlock", label("Как повысить ранг ›", VIOLET), BoardIcon.RANK, 186) {
+    gridLink(ArcMenus.dialogDecoration, "unlock", label("Как повысить ранг", VIOLET), BoardIcon.RANK.point) {
         if (!player.hasPermission("arcranks.use") || !player.performCommand("rank dialog")) {
             BoardPage().show(player, label("Меню рангов сейчас недоступно.", RED))
         }
@@ -88,11 +92,18 @@ internal fun panel(content: Component, width: Int = 300): PaperDialogBody =
     if (ArcMenus.dialogDecoration == null) PaperDialogBody(content, width)
     else DialogTables.filledBody(listOf(listOf(content)), null, width, listOf(1), DialogTables.PanelSkin.NAVY)
 
-internal fun heading(title: String): Component {
-    val text = label(title, GOLD)
-    val width = DialogTextLayout.naturalWidth(text) ?: return text
-    return if (width > 126) text else ArcMenus.dialogDecoration
-        ?.headingBody(text, width + 146, DialogDecoration.HeadingStyle.DIAMOND)?.text ?: text
+internal fun heading(title: String): Component = label(title, GOLD)
+
+/** Minecraft centers the title together with a 10px gap and a 20px warning button on its right. */
+internal fun PaperDialogScreen.withBoardHeading(theme: DialogDecoration? = ArcMenus.dialogDecoration): PaperDialogScreen {
+    if (theme == null) return this
+    val text = sequenceOf(DialogHeading.H2, DialogHeading.H3).map { it.apply(title) }
+        .firstOrNull { (DialogTextLayout.naturalWidth(it) ?: Int.MAX_VALUE) <= 240 } ?: title
+    val width = DialogTextLayout.naturalWidth(text) ?: return this
+    if (width !in 1..240) return this
+    val centered = if (width <= 128) theme.headingBody(text, minOf(width + 152, 248),
+        DialogDecoration.HeadingStyle.DIAMOND).text else text
+    return copy(title = DialogTextLayout.spacing.padding(30).append(centered))
 }
 
 internal fun action(
@@ -107,8 +118,59 @@ internal fun action(
     return PaperDialogButton(PaperDialogActionId.of(id), marked ?: caption, tip, width, onClick = onClick)
 }
 
+/** Match the icon inset on both menus and finish every value at the same pixel before the chevron. */
+internal fun gridLink(
+    theme: DialogDecoration?, id: String, title: Component, icon: Int,
+    value: Component? = null, tip: Component = Component.empty(), onClick: PaperDialogClickHandler,
+): PaperDialogButton {
+    val arrow = Component.text("›").color(title.color())
+    val end = value?.append(Component.space())?.append(arrow) ?: arrow
+    val leftWidth = DialogTextLayout.naturalWidth(title)
+    val rightWidth = DialogTextLayout.naturalWidth(end)
+    val gap = if (theme != null && leftWidth != null && rightWidth != null)
+        GRID_WIDTH - 12 - DialogDecoration.BUTTON_TEXT_X - leftWidth - rightWidth else 0
+    val plain = title.append(Component.space()).append(end)
+    val caption = if (gap >= 4) title.append(Component.space()).append(DialogTextLayout.spacing.padding(gap - 4)).append(end) else plain
+    val face = theme?.iconButtonLabel(caption, GRID_WIDTH, icon) ?: plain
+    return PaperDialogButton(PaperDialogActionId.of(id), face, tip, GRID_WIDTH, onClick = onClick)
+}
+
+internal fun MutableList<PaperDialogButton>.finishBoardRow(theme: DialogDecoration?, section: String) {
+    if (size % 2 == 0) return
+    // Same 141×18 inscription and night motif as ArcRanks' QuestJournalLayout.filler.
+    val ornament = theme?.buttonLabel(GRID_WIDTH) {
+        val strip = label(Character.toString(0xF5015), WHITE).font(Key.key("arc:skills"))
+        // Cover the native hover outline on this non-action, including the bottom 6px.
+        val base = label(Character.toString(0xF2003), 0).font(Key.key("arc:pylon"))
+        at(-2, base, 87)
+        at(GRID_WIDTH - 2 - 86, base, 87)
+        val frame = strip.color(TextColor.color(0))
+        at(0, frame, 142)
+        // The inscription sits one pixel high on 26.3. Extend its bottom edge inside the frame.
+        at(-2, frame.shadowColor(ShadowColor.shadowColor(0xFFFFFFFF.toInt())), 142)
+        at(-1, strip, 142)
+        val star = label("⋆", 0xA49ACD)
+        val dot = label("·", 0x786EA4)
+        at(35, dot, 2)
+        at(49, star, 4)
+        at(65, label("☽", 0xE2CC93), 9)
+        at(86, star, 4)
+        at(102, dot, 2)
+    }?.shadowColor(ShadowColor.none()) ?: Component.empty()
+    add(PaperDialogButton.decoration(PaperDialogActionId.of("fill_$section"), ornament, GRID_WIDTH))
+}
+
+/** Pair a lone page turn with the last service button. Core keeps both page turns at the end. */
+internal fun MutableList<PaperDialogButton>.boardFooter(page: MenuPageState, button: PaperDialogButton) {
+    val singleTurn = page.hasPrevious != page.hasNext
+    if (singleTurn) finishBoardRow(ArcMenus.dialogDecoration, "actions")
+    add(button)
+    if (!singleTurn) finishBoardRow(ArcMenus.dialogDecoration, "actions")
+}
+
 internal fun PaperDialogScreen.paged(page: MenuPageState, show: (Int) -> Unit): PaperDialogScreen {
-    fun nav(id: String, target: Int) = PaperDialogButton(PaperDialogActionId.of(id), Component.empty(), width = 186) {
+    val width = if (columns == 2) GRID_WIDTH else 186
+    fun nav(id: String, target: Int) = PaperDialogButton(PaperDialogActionId.of(id), Component.empty(), width = width) {
         show(target)
     }
     return PaperDialogNavigation.bottom(
@@ -143,7 +205,7 @@ internal fun pending(
     complete: (BoardResult) -> Unit,
 ) {
     var active = true
-    val wait = PaperDialogScreen(id = screenId, title = heading(message), buttons = emptyList())
+    val wait = PaperDialogScreen(id = screenId, title = heading(message), buttons = emptyList()).withBoardHeading()
     ArcMenus.openDialog(player, wait, onDismiss = { active = false })
     val isCurrent = ArcMenus.dialogGuard(player)
     val current = { active && isCurrent() }
