@@ -2,6 +2,7 @@ package ru.arc.board.signing
 
 import com.google.gson.Gson
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
+import org.bukkit.block.BlockFace
 import org.bukkit.util.BoundingBox
 import org.joml.Quaternionf
 import org.joml.Vector3f
@@ -68,13 +69,18 @@ object ContractSigningPreview {
         Files.writeString(Path.of(args.first()), Gson().toJson(mapOf("tables" to tables, "hints" to hints,
             "aimX" to ContractParchment.signatureX(false), "aimY" to ContractParchment.SIGN_Y, "aimZ" to ContractParchment.TARGET_DEPTH,
             "quill" to ContractParchment.QUILL_SIZE, "views" to views)))
-        if (args.size == 2) {
-            val page = requireNotNull(ParchmentPlacement.fit(table.first(), 0f, table))
+        if (args.size >= 2) {
+            val page = if (args.getOrNull(2) == "shelf") {
+                val boxes = oakShelf()
+                requireNotNull(ParchmentPlacement.fitShelf(boxes.first(), BlockFace.NORTH, boxes))
+            } else requireNotNull(ParchmentPlacement.fit(table.first(), 0f, table))
             MockBukkitTestRuntime.open().use { paper ->
                 val at = page.anchor(paper.server.addSimpleWorld("SigningPreview"))
                 val layout = ParchmentLayout(at, page.pixel.toFloat())
                 val displays = views.mapValues { (_, parts) -> parts.map { snapshot(layout.part(it)) } }
-                val camera = mapOf("eye" to listOf(.5, 2.12, -.37),
+                val camera = if (page.upright) mapOf("eye" to listOf(10.5, 102.62, .15),
+                    "target" to listOf(at.x, at.y, at.z - page.pixel), "fov" to 70)
+                else mapOf("eye" to listOf(.5, 2.12, -.37),
                     "target" to listOf(at.x, at.y + page.pixel, at.z - 25.0 * page.pixel), "fov" to 70)
                 Files.writeString(Path.of(args[1]), Gson().toJson(mapOf("views" to displays, "camera" to camera)))
             }
@@ -119,3 +125,11 @@ object ContractSigningPreview {
         }
     }
 }
+
+/** Paper 26.3, oak_shelf[facing=north] at (10,101,0). The top spans two adjacent collision boxes. */
+internal fun oakShelf() = listOf(
+    BoundingBox(10.0, 101.75, .6875, 11.0, 102.0, .8125),
+    BoundingBox(10.0, 101.25, .8125, 11.0, 102.0, 1.0),
+    BoundingBox(10.0, 102.0, 1.0, 11.0, 103.0, 2.0),
+    BoundingBox(10.0, 103.0, 1.0, 11.0, 104.0, 2.0),
+)

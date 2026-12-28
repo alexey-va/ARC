@@ -2,6 +2,8 @@ package ru.arc.board.signing
 
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.TranslatableComponent
@@ -9,7 +11,11 @@ import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Input
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.BlockData
+import org.bukkit.block.data.type.Shelf
 import org.bukkit.event.Event
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
@@ -156,6 +162,130 @@ class ContractSigningTest : StringSpec({
             SigningPhase.ALIGN.aimHint(true, true) shouldBe "Отпустите Shift и подойдите ближе"
             SigningPhase.READ.aimHint(true, false) shouldBe "Подойдите ближе к столу"
             for (phase in SigningPhase.entries) phase.aimHint(false, true) shouldBe phase.instruction
+        }
+    }
+
+    "an oak shelf supports a wall charter on all four sides with a matching aim plane for both signers" {
+        for ((turn, face) in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST).withIndex()) {
+            fun rotate(point: Vector): Vector {
+                var result = point
+                repeat(turn) { result = Vector(11.0 - result.z, result.y, result.x - 10.0) }
+                return result
+            }
+            val boxes = oakShelf().map { BoundingBox.of(rotate(it.min), rotate(it.max)) }
+            val point = rotate(Vector(10.5, 102.0, .750822))
+            val top = boxes.single { it.contains(point.clone().subtract(Vector(0.0, .001, 0.0))) }
+            val page = requireNotNull(ParchmentPlacement.fitShelf(top, face, boxes))
+            val at = page.anchor(null)
+            val pixel = .94 / ContractParchment.WIDTH
+            page.pixel shouldBe pixel
+            at.pitch shouldBe 0f
+            (at.direction.distance(face.direction) < 1e-6) shouldBe true
+            val center = rotate(Vector(10.5, 102.0 + ContractParchment.DEPTH * pixel / 2, 1.0))
+            (at.toVector().distance(center) < 1e-6) shouldBe true
+            val roll = ContractParchment.rollers.getValue(1).single { it.key == "roll1" } as ParchmentPart.Roller
+            (abs(at.y - (roll.y + roll.h / 2) * pixel - top.maxY) < 1e-6) shouldBe true
+            for (sample in page.samples()) {
+                (abs(sample.subtract(center).dot(face.direction) - .002) < 1e-6) shouldBe true
+            }
+            for (customer in listOf(true, false)) {
+                val target = rotate(Vector(10.5 - ContractParchment.signatureX(customer) * pixel,
+                    at.y - ContractParchment.SIGN_Y * pixel, 1 - ContractParchment.TARGET_DEPTH * pixel))
+                fun eye(height: Double, z: Double = .15): Location {
+                    val pos = rotate(Vector(10.5, height, z))
+                    return Location(null, pos.x, pos.y, pos.z).setDirection(target.clone().subtract(pos))
+                }
+                val standing = eye(102.62)
+                val crouched = eye(102.27)
+                val hit = requireNotNull(page.aim(crouched, customer))
+                hit.blockedByRoller shouldBe false
+                (hit.point.distance(target) < .00001) shouldBe true
+                page.aim(crouched, !customer) shouldBe null
+                page.aim(standing.clone().subtract(0.0, .35, 0.0), customer) shouldBe null
+                page.aim(eye(102.62, 1.5), customer) shouldBe null
+                page.aim(eye(102.62, -3.0), customer) shouldBe null
+                val gesture = SigningGesture(true)
+                fun sees(eye: Location) = page.aim(eye, customer)?.blockedByRoller == false
+                repeat(30) { gesture.sample(sees(standing), true) shouldBe false }
+                repeat(3) { gesture.sample(sees(standing), false) shouldBe false }
+                repeat(4) { gesture.sample(false, true) shouldBe false }
+                repeat(19) { gesture.sample(sees(crouched), true) shouldBe false }
+                gesture.sample(sees(crouched), true) shouldBe true
+                page.anchor(null) shouldBe at
+            }
+        }
+    }
+
+    "a wall charter requires the complete sill and uninterrupted backing without foreign obstacles" {
+        val boxes = oakShelf()
+        val top = boxes.first()
+        fun fit(scene: List<BoundingBox>) = ParchmentPlacement.fitShelf(top, BlockFace.NORTH, scene)
+        ParchmentPlacement.fit(top, 0f, boxes) shouldBe null
+        val page = requireNotNull(fit(boxes))
+        val wall = boxes[2]
+        val gap = listOf(BoundingBox(10.0, 102.0, 1.0, 10.48, 103.0, 2.0),
+            BoundingBox(10.52, 102.0, 1.0, 11.0, 103.0, 2.0))
+        val obstruction = BoundingBox(10.48, 102.1, .95, 10.52, 102.6, 1.0)
+        for (invalid in listOf(boxes.take(2), boxes.drop(2), boxes - boxes[1], boxes - wall + gap,
+                boxes - wall + wall.clone().shift(0.0, 0.0, .01), boxes + obstruction)) {
+            page.supported(invalid) shouldBe false
+            fit(invalid) shouldBe null
+        }
+        page.supported(boxes) shouldBe true
+        fit(boxes)?.anchor(null) shouldBe page.anchor(null)
+        ParchmentPlacement.fitShelf(top, BlockFace.SOUTH, boxes) shouldBe null
+        ParchmentPlacement.fitShelf(top, BlockFace.UP, boxes) shouldBe null
+    }
+
+    "replacing either support with an identical shape invalidates the displayed shelf charter" {
+        val boxes = oakShelf()
+        val shelf = mockk<Shelf> { every { facing } returns BlockFace.NORTH }
+        val wall = mockk<BlockData>()
+        val foot = mockk<Block> { every { blockData } returns shelf }
+        val back = mockk<Block> {
+            every { blockData } returns wall
+            every { isEmpty } returns false
+            every { collisionShape.boundingBoxes } returns listOf(boxes[2])
+        }
+        val air = mockk<Block> {
+            every { blockData } returns mockk<BlockData>()
+            every { isEmpty } returns true
+        }
+        val world = mockk<World> {
+            every { maxHeight } returns 320
+            every { getBlockAt(any<Location>()) } answers {
+                val at = firstArg<Location>()
+                when {
+                    at.blockX != 10 -> air
+                    at.blockY == 101 && at.blockZ == 0 -> foot
+                    at.blockY == 102 && at.blockZ == 1 -> back
+                    else -> air
+                }
+            }
+        }
+        val page = requireNotNull(ParchmentPlacement.fitShelf(boxes.first(), BlockFace.NORTH, boxes, world))
+        page.unchanged() shouldBe true
+        every { foot.blockData } returns mockk<Shelf>()
+        page.unchanged() shouldBe false
+        every { foot.blockData } returns shelf
+        every { back.blockData } returns mockk<BlockData>()
+        page.unchanged() shouldBe false
+        every { back.isEmpty } returns true
+        ParchmentPlacement.fitShelf(boxes.first(), BlockFace.NORTH, boxes, world) shouldBe null
+    }
+
+    "a wall charter grows over adjacent shelves but never spans a missing shelf or wall row" {
+        for ((count, width) in listOf(1 to .94, 2 to 1.88, 3 to 2.50)) {
+            val row = (0 until count).map { x -> oakShelf().map { it.clone().shift(x.toDouble(), 0.0, 0.0) } }
+            val boxes = row.flatten()
+            for (selected in row) {
+                val page = requireNotNull(ParchmentPlacement.fitShelf(selected[1], BlockFace.NORTH, boxes))
+                page.pixel shouldBe width / ContractParchment.WIDTH
+                page.anchor(null).x shouldBe 10.0 + count / 2.0
+                page.supported(boxes - row[count / 2][1]) shouldBe false
+                page.supported(boxes - row[count / 2][2]) shouldBe false
+                if (count > 1) page.supported(boxes - row[count / 2][3]) shouldBe false
+            }
         }
     }
 

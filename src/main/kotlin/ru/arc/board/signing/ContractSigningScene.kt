@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.GameMode
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.type.Shelf
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -122,7 +123,8 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
             if (!current(session)) return cancel(player.uniqueId)
             val placement = table.find(player, block)
             if (placement == null) {
-                hint(session, "Нужна ровная поверхность рядом  ·  Shift — в меню")
+                val advice = if (block.blockData is Shelf) "Нужна полка у сплошной стены" else "Нужна ровная поверхность рядом"
+                hint(session, "$advice  ·  Shift — в меню")
                 return
             }
             val display = ParchmentDisplay(packets.value, player, ContractParchment(session.sheet), placement)
