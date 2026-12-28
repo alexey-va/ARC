@@ -22,6 +22,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSe
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerShowDialog
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerWindowItems
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -32,6 +33,8 @@ import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.Plugin
+import ru.arc.ARC
+import ru.arc.hooks.zauction.pylonAuctionTitle
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 import java.util.UUID
@@ -40,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Each add-on embeds its own copy of the Paper menu library. Decorate their final presentation here.
- * Only Bukkit events inspect inventories. The network side knows a virtual window's id and top size,
+ * Only Bukkit events inspect inventories. The network side knows a virtual window's id, size and flags,
  * never a Player or a mutable Inventory. No chat, cursor, player inventory or incoming item is edited.
  */
 internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract(PacketListenerPriority.HIGH), Listener, AutoCloseable {
@@ -59,11 +62,12 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
         val top = event.view.topInventory
         windows.remove(viewer)
         if (top.type !in virtualTypes || top.location != null || top.size !in 1..54) return
-        val holder = top.getHolder(false)
-        if (holder == null || !menuHolder(holder.javaClass)) return
+        val holder = menuHolder(top.getHolder(false)?.javaClass ?: return) ?: return
         val title = plain.serialize(event.view.title())
         if (privateInventory.containsMatchIn(title)) return
-        windows[viewer] = MenuWindow(top.size)
+        // Survival's Rebar handles its own translation. Resolve plugin state on the Bukkit thread.
+        val translatePylon = holder == ZMENU && ARC.serverName == "spawn" && !plugin.server.pluginManager.isPluginEnabled("Rebar")
+        windows[viewer] = MenuWindow(top.size, translatePylon = translatePylon)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -92,7 +96,7 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
             when (type) {
                 PacketType.Play.Server.OPEN_WINDOW -> {
                     val id = WrapperPlayServerOpenWindow(event).containerId
-                    windows.replace(viewer, window, MenuWindow(window.top, id))
+                    windows.replace(viewer, window, MenuWindow(window.top, id, window.translatePylon))
                 }
                 PacketType.Play.Server.WINDOW_ITEMS -> {
                     val packet = WrapperPlayServerWindowItems(event)
@@ -100,7 +104,7 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
                     if (!window.accepts(packet.windowId, 0) || items.size != window.top + 36) return
                     var copy: MutableList<ItemStack>? = null
                     for (slot in 0 until window.top) {
-                        val item = iconItem(items[slot]) ?: continue
+                        val item = iconItem(items[slot], window.translatePylon) ?: continue
                         if (copy == null) copy = items.toMutableList()
                         copy[slot] = item
                     }
@@ -110,7 +114,7 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
                 PacketType.Play.Server.SET_SLOT -> {
                     val packet = WrapperPlayServerSetSlot(event)
                     if (!window.accepts(packet.windowId, packet.slot)) return
-                    packet.item = iconItem(packet.item) ?: return
+                    packet.item = iconItem(packet.item, window.translatePylon) ?: return
                     edited = true
                 }
             }
@@ -129,7 +133,7 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
         windows.clear()
     }
 
-    internal class MenuWindow(val top: Int, val id: Int = 0) {
+    internal class MenuWindow(val top: Int, val id: Int = 0, val translatePylon: Boolean = false) {
         fun accepts(window: Int, slot: Int) = id > 0 && id == window && slot in 0 until top
     }
 
@@ -139,16 +143,17 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
         private val privateInventory = Regex("(?iU)объявлени|снимок|сохранённые инвентари|инвентарь игрока|личное хранилище")
 
         // Holders are validated on Bukkit's thread. IF is shaded under different prefixes by each add-on.
+        private const val ZMENU = "fr.maxlego08.menu.api.engine.InventoryEngine"
         private val holders = setOf(
             "ru.arc.mounts.MountMenuHolder", "ru.arc.mounts.MountPackingMenu",
             "ru.ruscrafting.ranks.gui.ArcRanksInventoryHolder",
             "ru.ruscrafting.farms.paper.mine.expedition.MineFurnishingEditor\$Menu",
-            "fr.maxlego08.menu.api.engine.InventoryEngine",
+            ZMENU,
         )
 
-        internal fun menuHolder(type: Class<*>): Boolean =
-            type.name.endsWith(".inventoryframework.gui.type.ChestGui") || type.name in holders ||
-                type.interfaces.any(::menuHolder) || type.superclass?.let(::menuHolder) == true
+        private fun menuHolder(type: Class<*>): String? =
+            if (type.name.endsWith(".inventoryframework.gui.type.ChestGui") || type.name in holders) type.name
+            else type.interfaces.firstNotNullOfOrNull(::menuHolder) ?: type.superclass?.let(::menuHolder)
 
         // Project button/hint grammar. A bare key name, an unrelated quotation or a command is not a hint.
         private val cue = Regex(
@@ -161,20 +166,39 @@ internal class MenuControls(private val plugin: Plugin) : PacketListenerAbstract
             return ControlIcons.render(line)
         }
 
-        /** Only the generated action row is eligible. Descriptive names and the item itself are immutable. */
-        internal fun iconItem(original: ItemStack): ItemStack? {
+        private fun pylonName(original: ItemStack): Component? {
+            val name = original.getComponent(ComponentTypes.ITEM_NAME).orElse(null) as? TranslatableComponent ?: return null
+            if (!name.key().startsWith("pylon.item.")) return null
+            val id = original.getComponent(ComponentTypes.CUSTOM_DATA).orElse(null)
+                ?.getCompoundTagOrNull("PublicBukkitValues")?.getStringTagValueOrNull("rebar:rebar_item_key")
+            return pylonName(id, name, original.hasComponent(ComponentTypes.CUSTOM_NAME))
+        }
+
+        /** Only an unrendered registry name is eligible. Preserve player names and authored fallbacks. */
+        internal fun pylonName(id: String?, name: Component?, renamed: Boolean): Component? {
+            if (renamed || id == null || name != Component.translatable("pylon.item.${id.substringAfter(':')}.name")) return null
+            return Component.text(pylonAuctionTitle(id) ?: return null)
+        }
+
+        /** Apply both changes to a single outgoing copy. Never replace the inventory item. */
+        internal fun iconItem(original: ItemStack, translatePylon: Boolean): ItemStack? {
             if (original.isEmpty || !original.hasComponentPatches()) return null
-            val lore = original.getComponent(ComponentTypes.LORE).orElse(null) ?: return null
-            val lines = lore.lines
-            if (lines.size !in 1..128) return null
+            val lines = original.getComponent(ComponentTypes.LORE).orElse(null)?.lines.orEmpty()
+            if (lines.size > 128) return null
+            val name = if (translatePylon) pylonName(original) else null
+            if (lines.isEmpty() && name == null) return null
             // A snapshot preview can deliberately contain the exact words of a control in the original lore.
             val next = lines.map {
                 val text = plain.serialize(it)
                 if (text.startsWith("Исходн")) return null
                 hint(it, text)
             }
-            if (next == lines) return null
-            return original.copy().also { it.setComponent(ComponentTypes.LORE, ItemLore(next)) }
+            val changeLore = next != lines
+            if (!changeLore && name == null) return null
+            return original.copy().also {
+                if (changeLore) it.setComponent(ComponentTypes.LORE, ItemLore(next))
+                if (name != null) it.setComponent(ComponentTypes.ITEM_NAME, name)
+            }
         }
 
         /** ARC can select by the original screen id, before it is replaced by a per-visit action nonce. */

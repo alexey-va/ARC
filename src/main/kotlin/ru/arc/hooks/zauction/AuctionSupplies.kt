@@ -11,17 +11,23 @@ internal enum class SupplyGroup(val perPage: Int) {
     SUPPLIES(3), WORKSHOP(2), FARM(1), LIGHT(1), BUILDING(3), DECOR(1),
 }
 
-internal data class MarketStock(val listings: Int, val occupied: Set<Material>) {
-    fun accepts(lot: SupplyLot) = listings < STOCK_TARGET && lot.type !in occupied
+internal data class MarketStock(
+    val listings: Int,
+    val occupied: Set<Material>,
+    val specialties: Set<Specialty> = emptySet(),
+) {
+    fun accepts(lot: SupplyLot) = listings < STOCK_TARGET &&
+        (lot.offer?.let { it.kind !in specialties } ?: (lot.type !in occupied))
 }
 
-/** Plain supplies only. Prices are in whole Vault coins per stack. */
+/** Prices are in whole Vault coins per stack. */
 internal data class SupplyLot(
     val type: Material,
     val count: Int,
     val coins: Int,
     val group: SupplyGroup,
     val featured: Boolean,
+    val offer: SpecialOffer? = null,
 )
 
 internal object AuctionSupplies {

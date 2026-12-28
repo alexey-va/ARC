@@ -12,6 +12,7 @@ object AuctionConfig {
     val refreshRate: Long get() = config.long("refresh-rate", 20L * 60)
 
     internal fun seller() = ru.arc.hooks.zauction.AuctionSeller.read(config, ARC.serverName, ArcRedisConfig.get().mainServer)
+    internal fun exchanges() = ru.arc.hooks.zauction.StockExchange.read(config.stringList("auto-listing.exchange"))
 
     fun load() {
         // Ensure the file exists with defaults by touching the config.

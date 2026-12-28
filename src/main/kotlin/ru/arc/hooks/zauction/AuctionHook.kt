@@ -73,7 +73,8 @@ internal class AuctionHook : AutoCloseable {
             AuctionConfig.seller()?.let { seller ->
                 val provider = checkNotNull(auctionPlugin)
                 val redis = checkNotNull(ARC.redisManager)
-                rotation = AuctionRotation(redis, ZSupplyMarket(provider, seller, tasks)).also { it.start() }
+                rotation = AuctionRotation(redis, ZSupplyMarket(provider, seller, tasks), exchanges = AuctionConfig.exchanges())
+                    .also { it.start() }
                 info("Auction rotation started on spawn")
             }
         } catch (failure: Exception) {
@@ -139,7 +140,7 @@ internal class AuctionHook : AutoCloseable {
                 ?.trim()
                 ?.takeIf(String::isNotBlank)
         if (display.isNullOrBlank()) {
-            display = stack?.let { HookRegistry.translatorHook?.translate(it) }
+            display = stack?.let { auctionItemName(it) ?: HookRegistry.translatorHook?.translate(it) }
         }
         if (display.isNullOrBlank()) {
             display = item.itemDisplay?.takeIf(String::isNotBlank)
@@ -339,6 +340,7 @@ internal class AuctionHook : AutoCloseable {
                 ?.let(plain::serialize)
                 ?.trim()
                 ?.takeIf(String::isNotBlank)
+                ?: auctionItemName(stack)
                 ?: HookRegistry.translatorHook?.translate(stack)?.trim()?.takeIf(String::isNotBlank)
                 ?: item.itemDisplay?.trim()?.takeIf(String::isNotBlank)
                 ?: item.translationKey.trim().takeIf(String::isNotBlank)
@@ -351,6 +353,14 @@ internal class AuctionHook : AutoCloseable {
             sellerName = item.sellerName.trim().ifBlank { "неизвестен" }.take(32),
             price = price.take(64),
         )
+    }
+
+    private fun auctionItemName(stack: ItemStack): String? {
+        val name = stack.itemMeta?.itemName() ?: return null
+        if (name is net.kyori.adventure.text.TranslatableComponent && name.key().startsWith("pylon.item.")) {
+            return SpecialOffer.identify(stack)?.takeIf { it.kind == Specialty.PYLON }?.title
+        }
+        return PlainTextComponentSerializer.plainText().serialize(name).trim().takeIf(String::isNotBlank)
     }
 
     private fun resolveApi() {

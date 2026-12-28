@@ -85,6 +85,20 @@ class MenuControlsTest : StringSpec({
         MenuControls.MenuWindow(54).accepts(0, 1) shouldBe false
     }
 
+    "Pylon previews require an exact registry key, an approved id and an untouched name" {
+        val key = Component.translatable("pylon.item.iron_sheet.name")
+        val id = "pylon:iron_sheet"
+        MenuControls.pylonName(id, key, false) shouldBe Component.text("Железный лист")
+        MenuControls.pylonName(id, key, true) shouldBe null
+        MenuControls.pylonName(null, key, false) shouldBe null
+        MenuControls.pylonName("pylon:copper_sheet", key, false) shouldBe null
+        MenuControls.pylonName("other:iron_sheet", key, false) shouldBe null
+        MenuControls.pylonName("pylon:unknown", Component.translatable("pylon.item.unknown.name"), false) shouldBe null
+        for (name in listOf(null, Component.text("Железный лист"), key.fallback("Iron Sheet"), key.append(Component.text("!")))) {
+            MenuControls.pylonName(id, name, false) shouldBe null
+        }
+    }
+
     "keyboard, middle click and combined actions keep their fallback in standalone and nested layouts" {
         mapOf("ПКМ замораживает воду" to listOf("rmb"), "RMB a body to inspect it" to listOf("rmb"),
             "Двойной Shift запускает прыжок" to listOf("shift"), "ЛКМ — первая точка" to listOf("lmb"), "ПКМ по основанию" to listOf("rmb"),

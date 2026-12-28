@@ -1,0 +1,60 @@
+# Unmodified Bukkit factory samples from Purpur 26.3 build 2662.
+# Verified against Pylon 0.45.2 / Rebar 0.47.1 and Pylon 0.46.0 / Rebar 0.48.0.
+iron_sheet:
+  ==: org.bukkit.inventory.ItemStack
+  DataVersion: 5023
+  id: minecraft:paper
+  count: 1
+  components:
+    minecraft:lore: '[{fallback:"",translate:"pylon.item.iron_sheet.lore"}]'
+    minecraft:custom_model_data: '{strings:["pylon:iron_sheet"]}'
+    minecraft:custom_data: '{PublicBukkitValues:{"rebar:rebar_item_key":"pylon:iron_sheet"}}'
+    minecraft:item_name: '{translate:"pylon.item.iron_sheet.name"}'
+  schema_version: 1
+copper_sheet:
+  ==: org.bukkit.inventory.ItemStack
+  DataVersion: 5023
+  id: minecraft:paper
+  count: 1
+  components:
+    minecraft:lore: '[{fallback:"",translate:"pylon.item.copper_sheet.lore"}]'
+    minecraft:custom_model_data: '{strings:["pylon:copper_sheet"]}'
+    minecraft:custom_data: '{PublicBukkitValues:{"rebar:rebar_item_key":"pylon:copper_sheet"}}'
+    minecraft:item_name: '{translate:"pylon.item.copper_sheet.name"}'
+  schema_version: 1
+fiber:
+  ==: org.bukkit.inventory.ItemStack
+  DataVersion: 5023
+  id: minecraft:clay_ball
+  count: 1
+  components:
+    minecraft:item_model: '"minecraft:bamboo_mosaic"'
+    minecraft:lore: '[{fallback:"",translate:"pylon.item.fiber.lore"}]'
+    minecraft:custom_model_data: '{strings:["pylon:fiber"]}'
+    minecraft:custom_data: '{PublicBukkitValues:{"rebar:rebar_item_key":"pylon:fiber"}}'
+    minecraft:item_name: '{translate:"pylon.item.fiber.name"}'
+  schema_version: 1
+coal_dust:
+  ==: org.bukkit.inventory.ItemStack
+  DataVersion: 5023
+  id: minecraft:clay_ball
+  count: 1
+  components:
+    minecraft:item_model: '"minecraft:gunpowder"'
+    minecraft:lore: '[{fallback:"",translate:"pylon.item.coal_dust.lore"}]'
+    minecraft:custom_model_data: '{strings:["pylon:coal_dust"]}'
+    minecraft:custom_data: '{PublicBukkitValues:{"rebar:rebar_item_key":"pylon:coal_dust"}}'
+    minecraft:item_name: '{translate:"pylon.item.coal_dust.name"}'
+  schema_version: 1
+copper_dust:
+  ==: org.bukkit.inventory.ItemStack
+  DataVersion: 5023
+  id: minecraft:clay_ball
+  count: 1
+  components:
+    minecraft:item_model: '"minecraft:glowstone_dust"'
+    minecraft:lore: '[{fallback:"",translate:"pylon.item.copper_dust.lore"}]'
+    minecraft:custom_model_data: '{strings:["pylon:copper_dust"]}'
+    minecraft:custom_data: '{PublicBukkitValues:{"rebar:rebar_item_key":"pylon:copper_dust"}}'
+    minecraft:item_name: '{translate:"pylon.item.copper_dust.name"}'
+  schema_version: 1

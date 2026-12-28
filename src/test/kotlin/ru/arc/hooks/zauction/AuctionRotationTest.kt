@@ -36,6 +36,7 @@ class AuctionRotationTest : StringSpec({
                 return Config.loadWithBundledDefaults(root, "modules/auction.yml")
             }
             val config = load(id.toString())
+            StockExchange.read(config.stringList("auto-listing.exchange")) shouldBe emptyList()
             AuctionSeller.read(config, "spawn", true) shouldBe AuctionSeller(id, "TestSeller")
             AuctionSeller.read(config, "survival", true) shouldBe null
             AuctionSeller.read(config, "spawn", false) shouldBe null
@@ -121,6 +122,89 @@ class AuctionRotationTest : StringSpec({
             shouldThrow<CompletionException> { readStoredLot(::read).join() }
             reads shouldBe 2
         }
+    }
+
+    "native replacement requires the original return receipt and never adds a third page" {
+        val request = StockExchange.read(listOf("85 1798451293 FLOWER_POT LIBRARY_CABINET")).single()
+        val f = RotationFixture()
+        f.external = MarketStock(48, setOf(request.original.type))
+        f.specials = true
+        f.exchanges = listOf(request)
+        f.record("v2:${f.now + HOUR}:0:STONE_BRICKS")
+        f.start()
+        f.step()
+        f.retired shouldBe listOf(request)
+        f.listings.size shouldBe 0
+        f.external = MarketStock(47, emptySet())
+        f.now += 6_000
+        f.step(6_000)
+        f.listings.size shouldBe 0
+        f.receipt = true
+        f.now += 6_000
+        f.step(6_000)
+        f.listings.single() shouldBe (request.offer.lot() to f.now + 48 * HOUR)
+        f.restart()
+        f.now += 60_000
+        f.step()
+        f.retired.size shouldBe 1
+        f.listings.size shouldBe 1
+        f.stop()
+    }
+
+    "a refused, unavailable, duplicated or unconfirmed exchange cannot create an item" {
+        val line = "99 1798451375 IRON_SWORD GOLD_FIVE_SEVEN"
+        shouldThrow<IllegalArgumentException> { StockExchange.read(listOf(line, line)) }
+        val request = StockExchange.read(listOf(line)).single()
+        for (case in listOf("occupied", "other seller", "invalid stack", "reservation", "unknown", "buyer")) {
+            val f = RotationFixture()
+            f.specials = case != "invalid stack"
+            f.refuse = case == "reservation"
+            f.exchanges = listOf(request)
+            f.external = MarketStock(48, emptySet(), if (case == "occupied") setOf(Specialty.GUN) else emptySet())
+            f.verified = CompletableFuture.completedFuture(case != "other seller")
+            f.start()
+            f.step()
+            if (case == "buyer") f.receipt = true // a different offer filled the reserved slot
+            f.now += 65_000
+            f.step(3_000)
+            f.listings.size shouldBe 0
+            if (case !in listOf("unknown", "buyer")) f.retired.size shouldBe 0
+            f.stop()
+        }
+    }
+
+    "all six specialty clocks survive a restart and sales cannot farm rare items" {
+        val f = RotationFixture()
+        f.specials = true
+        f.record("v2:${f.now}:0:BREAD")
+        f.start()
+        val kinds = mutableSetOf<Specialty>()
+        repeat(6) {
+            f.step()
+            val lot = f.listings.single().first
+            kinds.add(checkNotNull(lot.offer).kind) shouldBe true
+            f.listings.clear()
+            f.now = f.due()
+            f.restart()
+        }
+        kinds shouldBe Specialty.entries.toSet()
+        f.step()
+        f.listings.single().first.offer shouldBe null
+        f.now += 24 * HOUR
+        f.step(3_000)
+        (f.listings.last().first.offer != null) shouldBe true
+        f.stop()
+    }
+
+    "the same base material can carry different native identities and never becomes a plain fallback" {
+        SpecialOffer.entries.size shouldBe 24
+        SpecialOffer.entries.map { it.key }.toSet().size shouldBe 24
+        val stock = MarketStock(47, setOf(Material.BARREL), setOf(Specialty.DRAWER))
+        stock.accepts(SpecialOffer.DRAWER_4.lot()) shouldBe false
+        stock.accepts(SpecialOffer.LIBRARY_CABINET.lot()) shouldBe true
+        shouldThrow<IllegalArgumentException> { SpecialOffer.LIBRARY_CABINET.lot().stack() }
+        pylonAuctionTitle("pylon:iron_sheet") shouldBe "Железный лист"
+        pylonAuctionTitle("other:iron_sheet") shouldBe null
     }
 
     "legacy timer is migrated once and the existing potato plus 47 new lots fill two mixed pages" {
@@ -290,7 +374,18 @@ private class RotationFixture : SupplyMarket {
             }
     }
 
-    fun newRotation() = AuctionRotation(transport, this, { now }, Random(22), LifecycleTaskScope(scheduler))
+    var specials = false
+    var receipt = false
+    var refuse = false
+    var exchanges = emptyList<StockExchange>()
+    val retired = mutableListOf<StockExchange>()
+    override fun retire(exchange: StockExchange): Boolean {
+        if (refuse) return false
+        retired += exchange
+        return true
+    }
+    override fun returned(exchange: StockExchange) = receipt && exchange in retired
+    fun newRotation() = AuctionRotation(transport, this, { now }, Random(22), LifecycleTaskScope(scheduler), exchanges)
     fun start() { rotation = newRotation().also { it.start() } }
     fun stop() = rotation.close()
     fun restart() { stop(); start() }
@@ -302,10 +397,11 @@ private class RotationFixture : SupplyMarket {
     }
 
     override fun verifySeller(): CompletableFuture<Boolean> = verified
-    override fun isAllowed(lot: SupplyLot) = allowed
+    override fun isAllowed(lot: SupplyLot) = allowed && (specials || lot.offer == null)
     override fun snapshot() = MarketStock(
         external.listings + listings.size,
         external.occupied + listings.map { it.first.type },
+        external.specialties + listings.mapNotNull { it.first.offer?.kind },
     )
     override fun list(lot: SupplyLot, expiresAt: Long): CompletableFuture<Int> {
         listings += lot to expiresAt

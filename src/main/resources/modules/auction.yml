@@ -20,3 +20,5 @@ auto-listing:
   enabled: false
   seller-name: ""
   seller-uuid: ""
+  # Без явно заданных квитанций освобождать место за счёт действующих лотов нельзя.
+  exchange: []

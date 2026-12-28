@@ -727,14 +727,18 @@ private data class TravelAnchorSettings(
     fun allowsWorld(name: String): Boolean = worlds.isEmpty() || name in worlds
 
     fun anchorItem(ownerName: String): ItemStack =
-        itemStack(anchorMaterial) {
-            configuredItem("anchor", anchorModelData, ownerName)
-        }.withMarker(ANCHOR_ITEM_KEY).withOwner(ownerName)
+        anchorStack(ownerName).withOwner(ownerName)
+
+    fun tradeAnchorPair(): ItemStack? =
+        anchorStack("тот, кто установит").takeIf { it.maxStackSize >= 2 }?.apply { amount = 2 }
 
     fun sharedAnchorItem(): ItemStack =
+        anchorStack(source.string("items.anchor.shared-owner", "Общий")).withMarker(SHARED_ANCHOR_ITEM_KEY)
+
+    private fun anchorStack(ownerLabel: String): ItemStack =
         itemStack(anchorMaterial) {
-            configuredItem("anchor", anchorModelData, source.string("items.anchor.shared-owner", "Общий"))
-        }.withMarker(ANCHOR_ITEM_KEY).withMarker(SHARED_ANCHOR_ITEM_KEY)
+            configuredItem("anchor", anchorModelData, ownerLabel)
+        }.withMarker(ANCHOR_ITEM_KEY)
 
     fun staffItem(ownerName: String): ItemStack =
         itemStack(staffMaterial) {
@@ -1214,6 +1218,8 @@ object TravelAnchorsModule : PluginModule, Listener {
         return boundItems(amount) { current.anchorItem(ownerName) }
     }
 
+    internal fun createTradeAnchorPair(): ItemStack? = settings?.tradeAnchorPair()
+
     fun giveSharedAnchors(player: Player, amount: Int): Int {
         val current = settings ?: return 0
         return giveBoundItems(player, amount, current::sharedAnchorItem)
@@ -1254,19 +1260,14 @@ object TravelAnchorsModule : PluginModule, Listener {
         if (denial != null) {
             event.isCancelled = true
             sendDenial(event.player, denial, "%owner%" to displayName(event.itemInHand.owner() ?: "не указан"))
-            return
-        }
-        if (!shared && !event.itemInHand.owner().equals(event.player.name, ignoreCase = true)) {
-            event.itemInHand.withOwner(event.player.name)
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onPlace(event: BlockPlaceEvent) {
-        if (!event.itemInHand.hasMarker(ANCHOR_ITEM_KEY)) return
+        if (!event.canBuild() || !event.itemInHand.hasMarker(ANCHOR_ITEM_KEY)) return
         val blockData = CustomBlockData(event.blockPlaced, ARC.instance)
         val shared = event.itemInHand.hasMarker(SHARED_ANCHOR_ITEM_KEY)
-        val owner = event.itemInHand.owner() ?: event.player.name
         blockData.set(ANCHOR_BLOCK_KEY, PersistentDataType.BYTE, 1.toByte())
         val position = TravelAnchorPosition.of(event.blockPlaced)
         if (shared) {
@@ -1275,6 +1276,9 @@ object TravelAnchorsModule : PluginModule, Listener {
             sharedAnchors += position
             anchorOwners.remove(position)
         } else {
+            // Only the placed block acquires an owner. Any anchors still in hand remain transferable.
+            val playerName = event.player.name
+            val owner = event.itemInHand.owner()?.takeIf { it.equals(playerName, ignoreCase = true) } ?: playerName
             blockData.set(ANCHOR_OWNER_KEY, PersistentDataType.STRING, owner)
             anchorOwners[position] = owner
         }
