@@ -217,15 +217,10 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val inset = if (sprite == null) 6 else 20
         if (advance > room - inset) return button
         val skin = when {
-            id == "previous" || id == "next" || id == "skin_wardrobe" -> NAVIGATION
-            id == "skin_nickname" || id == "skins" -> SKY
-            id == "skin_upload" -> ACTIVE
-            sprite?.contents() is PlayerHeadObjectContents -> when (id) {
-                "skin_0", "skin_1", "skin_2" -> STEEL
-                "skin_3", "skin_4", "skin_5" -> PLUM
-                "skin_6", "skin_7", "skin_8" -> FOREST
-                else -> TEAL
-            }
+            sprite?.contents() is PlayerHeadObjectContents -> STEEL
+            id == "skin_nickname" || id == "skin_upload" || id == "skin_reset" || id == "skin_wardrobe" -> TEAL
+            id == "previous" || id == "next" -> NAVIGATION
+            id == "skins" -> SKY
             label.color()?.value() == RED -> REMOVE
             label.color()?.value() == GREEN -> ACTIVE
             else -> PLUM
@@ -264,7 +259,6 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         private const val TITLE = 0xF9088
         private const val SKY = 0xF9008
         private const val STEEL = 0xF904C
-        private const val FOREST = 0xF9030
         private const val TEAL = 0xF902C
         private const val SLATE = 0xF9040
         private const val PLUM = 0xF901C

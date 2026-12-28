@@ -79,10 +79,9 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
                 return PlainTextComponentSerializer.plainText().serialize(label).codePoints().toArray()
                     .first { it in 0xF9000..0xF904F }
             }
-            (0..11).map { frame("skin_$it") }.chunked(3).map { it.distinct().single() } shouldBe
-                listOf(0xF904C, 0xF901C, 0xF9030, 0xF902C)
+            (0..11).map { frame("skin_$it") }.distinct() shouldBe listOf(0xF904C)
             listOf("skin_nickname", "skin_upload", "skin_reset").map(::frame) shouldBe
-                listOf(0xF9008, 0xF9038, 0xF9044)
+                List(3) { 0xF902C }
             wardrobePresets.forEachIndexed { index, preset ->
                 val label = f.screen.buttons.single { it.id.value == "skin_$index" }.label
                 val head = label.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<ObjectComponent>().single()
@@ -119,6 +118,9 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.screen.id shouldBe "help.cosmetics.skins.direct"
             f.export("skins-direct")
             f.checkSkinIcon("skin_wardrobe")
+            val wardrobe = f.screen.buttons.single { it.id.value == "skin_wardrobe" }
+            PlainTextComponentSerializer.plainText().serialize(wardrobe.label).codePoints()
+                .anyMatch { it == 0xF902C } shouldBe true
             f.click("skin_nickname")
             f.screen.inputs.single().maxLength shouldBe 16
             f.checkSkinIcon("skin_apply")
