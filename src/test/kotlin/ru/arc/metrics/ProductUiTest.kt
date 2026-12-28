@@ -249,12 +249,64 @@ class ProductUiTest : StringSpec({
         verifyCounts(ProductInterestStore.open(path, config, now))
     }
 
+    "only accepted clicks allocate overflow rows and mixed coverage cannot fabricate a click rate" {
+        val path = Files.createTempDirectory("ui-priority-").resolve("state.json")
+        val store = ProductInterestStore.open(path, config, now)
+        repeat(128) { store.applyUi(event("one", ProductUiKind.IMPRESSION, "button$it")) }
+        val home = event("one", ProductUiKind.CLICK, "home", feature = "homes")
+        store.applyUi(home.copy(kind = ProductUiKind.IMPRESSION, feature = null))
+        store.applyUi(home.copy(kind = ProductUiKind.ATTEMPT, feature = null)) shouldBe false
+        store.applyUi(home.copy(kind = ProductUiKind.BLOCKED, feature = null)) shouldBe false
+        store.applyUi(home) shouldBe true
+        store.applyUi(event("two", ProductUiKind.IMPRESSION, "home"))
+        store.flush(now, force = true)
+        val restored = ProductInterestStore.open(path, config, now + 1)
+        restored.applyUi(home.copy(source = "survival", occurredAt = now + 2)) shouldBe true
+        val row = rows(restored, now + 3).single { it["button"] == "home" }
+        val counts = row["events"] as Map<*, *>
+        counts["click"] shouldBe 2L
+        counts["impression"] shouldBe 1L
+        counts["attempt"] shouldBe null
+        counts["blocked"] shouldBe null
+        row["uniqueClickRate"] shouldBe null
+        fun homeRates(at: Long) = restored.snapshot(at, "network").filter {
+            it.name == "arc_product_ui_unique_action_ratio" && it.tags["button"] == "home" && it.tags["window"] == "1d"
+        }
+        homeRates(now + 3).size shouldBe 0
+        val ui = restored.report(now + 3, 1, 100)["ui"] as Map<*, *>
+        ui["observedRows"] shouldBe 129
+        ui["clickCoverage"] shouldBe mapOf("since" to now, "accepted" to 2L, "withoutDetail" to 0L)
+        restored.applyUi(home.copy(kind = ProductUiKind.IMPRESSION, occurredAt = now + 4))
+        rows(restored, now + 5).single { it["button"] == "home" }["uniqueClickRate"] shouldBe 0.5
+        homeRates(now + 5).single().value shouldBe 0.5
+        homeRates(now + 5).single().tags["event"] shouldBe "click"
+    }
+
+    "export observed zero and zMenu physical attempts only when the viewer set supports the rate" {
+        val store = ProductInterestStore.open(Files.createTempDirectory("ui-ratio-").resolve("state.json"), config, now)
+        store.applyUi(event("one", ProductUiKind.IMPRESSION, "home"))
+        store.applyUi(event("one", ProductUiKind.CLICK, "unseen"))
+        val view = event("one", ProductUiKind.IMPRESSION, "help", surface = "zmenu:main")
+        store.applyUi(view)
+        store.applyUi(view.copy(kind = ProductUiKind.ATTEMPT))
+        store.applyUi(view.copy(kind = ProductUiKind.ATTEMPT))
+        store.applyUi(view.copy(player = ProductPseudonym.of("two")))
+        val ratios = store.snapshot(now, "network").filter {
+            it.name == "arc_product_ui_unique_action_ratio" && it.tags["window"] == "1d"
+        }
+        ratios.size shouldBe 2
+        ratios.single { it.tags["button"] == "home" && it.tags["event"] == "click" }.value shouldBe 0.0
+        ratios.single { it.tags["button"] == "help" && it.tags["event"] == "attempt" }.value shouldBe 0.5
+    }
+
     "full button detail keeps mechanic observations and replaces the previous accepted click" {
         val path = Files.createTempDirectory("ui-overflow-").resolve("state.json")
         val store = ProductInterestStore.open(path, config, now)
         val rtp = event("one", ProductUiKind.CLICK, "rtp", feature = "rtp")
         store.applyUi(rtp)
         repeat(127) { store.applyUi(event("one", ProductUiKind.IMPRESSION, "button$it")) }
+        // Fill the reserve with delayed clicks from before this counter's start time.
+        repeat(160) { store.applyUi(event("one", ProductUiKind.CLICK, "older$it", now - 1)) }
         val homes = event("one", ProductUiKind.IMPRESSION, "homes", now + 1, "arc:travel", "homes")
         store.applyUi(homes) shouldBe true
         store.applyUi(homes.copy(kind = ProductUiKind.BLOCKED)) shouldBe false
@@ -281,7 +333,8 @@ class ProductUiTest : StringSpec({
         restored.flush(now + 10, force = true)
         val json = Gson().fromJson(Files.readString(path), com.google.gson.JsonObject::class.java)
         val day = json.getAsJsonArray("players")[0].asJsonObject.getAsJsonArray("days")[0].asJsonObject
-        day.getAsJsonArray("ui").size() shouldBe 128
+        day.getAsJsonArray("ui").size() shouldBe 288
+        day.getAsJsonArray("ui").last().asJsonObject["button"].asString shouldBe "older159"
         day.getAsJsonObject("engagementFirst")["homes|seen"].asLong shouldBe now + 1
         day.getAsJsonObject("engagementFirst")["homes|selected"].asLong shouldBe now + 3
         day.getAsJsonObject("engagementLast")["homes|selected"].asLong shouldBe now + 6
@@ -292,6 +345,24 @@ class ProductUiTest : StringSpec({
         val metrics = restored.snapshot(now + 10, "network")
         metrics.single { it.name == "arc_product_ui_accepted_clicks" }.value shouldBe 6.0
         metrics.single { it.name == "arc_product_ui_clicks_without_detail" }.value shouldBe 3.0
+    }
+
+    "a snapshot cannot use extra slots for impressions or replace a first valid button row" {
+        val path = Files.createTempDirectory("ui-restored-limit-").resolve("state.json")
+        val store = ProductInterestStore.open(path, config, now)
+        repeat(128) { store.applyUi(event("one", ProductUiKind.IMPRESSION, "button$it")) }
+        store.flush(now, force = true)
+        val json = Gson().fromJson(Files.readString(path), com.google.gson.JsonObject::class.java)
+        val day = json.getAsJsonArray("players")[0].asJsonObject.getAsJsonArray("days")[0].asJsonObject
+        val detail = day.getAsJsonArray("ui")
+        detail.add(detail[0].deepCopy().apply { asJsonObject.addProperty("button", "unseen") })
+        detail.add(detail[0].deepCopy().apply { asJsonObject.getAsJsonObject("counts").addProperty("click", 42) })
+        Files.writeString(path, json.toString())
+        val restored = ProductInterestStore.open(path, config, now + 1)
+        val ui = restored.report(now + 1, 1, 100)["ui"] as Map<*, *>
+        ui["observedRows"] shouldBe 128
+        val first = rows(restored, now + 1).single { it["button"] == "button0" }
+        (first["events"] as Map<*, *>)["click"] shouldBe null
     }
 
     "old UI drops do not become missing clicks and the new counter boundary survives a restart" {

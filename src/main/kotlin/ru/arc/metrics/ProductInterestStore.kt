@@ -355,7 +355,10 @@ class ProductInterestStore private constructor(
         record.lastSeenAt = maxOf(record.lastSeenAt, signal.occurredAt)
         val day = record.day(dayKey(signal.occurredAt))
         val key = "${signal.surface}|${signal.revision}|${signal.button}"
-        val hasDetail = key in day.ui || day.ui.size < MAX_DAILY_UI_ROWS
+        // Keep the original impressions for conversion denominators. Only an accepted action
+        // may allocate a new row after the general budget has filled.
+        val hasDetail = key in day.ui || day.ui.size < MAX_DAILY_UI_ROWS ||
+            (signal.kind == ProductUiKind.CLICK && day.ui.size < MAX_DAILY_UI_WITH_CLICKS)
         if (hasDetail) {
             val row = day.ui.getOrPut(key) { ProductUiRow(signal.surface, signal.revision, signal.button, signal.feature) }
             row.add(signal.kind.name.lowercase())
@@ -403,7 +406,14 @@ class ProductInterestStore private constructor(
 
     private data class UiAggregate(val surface: String, val revision: String, val button: String,
         var feature: String? = null, val events: MutableMap<String, Long> = linkedMapOf(),
-        val players: MutableMap<String, MutableSet<String>> = linkedMapOf(), var durationMillis: Long = 0)
+        val players: MutableMap<String, MutableSet<String>> = linkedMapOf(), var durationMillis: Long = 0) {
+        fun rate(event: String): Double? {
+            val impressions = players["impression"] ?: return null
+            val actors = players[event].orEmpty()
+            if (impressions.isEmpty() || !impressions.containsAll(actors)) return null
+            return actors.size.toDouble() / impressions.size
+        }
+    }
 
     private fun uiAggregates(records: List<Pair<PlayerRecord, List<DailyRecord>>>): List<UiAggregate> {
         val rows = linkedMapOf<String, UiAggregate>()
@@ -437,9 +447,9 @@ class ProductInterestStore private constructor(
                 "feature" to row.feature, "resultAttributionSupported" to (ProductOutcome.entries.any { it.uiFeature()?.label == row.feature && row.feature != null } && !row.surface.startsWith("zmenu:")),
                 "acceptedClicksSupported" to !row.surface.startsWith("zmenu:"),
                 "events" to row.events, "uniquePlayers" to row.players.mapValues { it.value.size },
-                "uniqueAttemptRate" to (row.players["impression"]?.size?.takeIf { it > 0 }?.let { (row.players["attempt"]?.size ?: 0).toDouble() / it }),
+                "uniqueAttemptRate" to row.rate("attempt"),
                 "meanVisitSeconds" to (row.events["close"]?.takeIf { it > 0 }?.let { row.durationMillis / 1000.0 / it }),
-                "uniqueClickRate" to (row.players["impression"]?.size?.takeIf { it > 0 }?.let { (row.players["click"]?.size ?: 0).toDouble() / it }),
+                "uniqueClickRate" to row.rate("click"),
             ) },
         )
     }
@@ -524,11 +534,19 @@ class ProductInterestStore private constructor(
             }
             val uiRows = uiAggregates(records)
             uiRows.take(200).forEach { row ->
+                // Counts alone cannot tell Grafana whether every actor had a recorded impression.
+                val action = if (row.surface.startsWith("zmenu:")) "attempt" else "click"
                 ProductUiRow.EVENTS.forEach { event ->
                     val labels = arrayOf("window" to window, "surface" to row.surface, "revision" to row.revision,
                         "button" to row.button, "event" to event)
                     points += point("arc_product_ui_events", "Observed UI events in the rolling window", row.events[event] ?: 0, scope, *labels)
                     points += point("arc_product_ui_players", "Unique UI participants in the rolling window", row.players[event]?.size ?: 0, scope, *labels)
+                    if (event == action && row.button != "_menu") {
+                        row.rate(action)?.let { rate ->
+                            points += point("arc_product_ui_unique_action_ratio",
+                                "Share of unique viewers who acted, omitted for unmatched participants", rate, scope, *labels)
+                        }
+                    }
                 }
             }
             points += point("arc_product_ui_metric_rows", "UI rows exposed in Prometheus (bounded at 200)", uiRows.size.coerceAtMost(200), scope, "window" to window)
@@ -1269,6 +1287,7 @@ class ProductInterestStore private constructor(
         private const val OVERFLOW_SOURCE = "overflow"
         private const val MAX_PARSED_DATES = 128
         private const val MAX_DAILY_UI_ROWS = 128
+        private const val MAX_DAILY_UI_WITH_CLICKS = MAX_DAILY_UI_ROWS + 160
         private val WINDOWS = listOf(1, 7, 28)
 
         fun open(
@@ -1445,7 +1464,7 @@ class ProductInterestStore private constructor(
                 date = date,
                 engagementFirst = restoreEngagement(day.engagementFirst, date, zoneId),
                 engagementLast = restoreEngagement(day.engagementLast, date, zoneId),
-                ui = day.ui.orEmpty().filter { runCatching { it.valid() }.getOrDefault(false) }.take(MAX_DAILY_UI_ROWS).associateBy { it.key }.toMutableMap(),
+                ui = restoreUi(day.ui.orEmpty()),
                 sessions = day.sessions,
                 sessionSeconds = day.sessionSeconds,
                 activeSeconds = day.activeSeconds,
@@ -1478,6 +1497,18 @@ class ProductInterestStore private constructor(
                     }.getOrDefault(false)
                 }.mapValues { it.value.copy() }.toMutableMap(),
             )
+        }
+
+        private fun restoreUi(rows: List<ProductUiRow>): MutableMap<String, ProductUiRow> {
+            // Persistence keeps insertion order. Do not let a malformed snapshot spend the
+            // click reserve on additional impressions or overwrite a valid row with a duplicate.
+            val restored = linkedMapOf<String, ProductUiRow>()
+            rows.asSequence().take(MAX_DAILY_UI_WITH_CLICKS).forEach { row ->
+                if (runCatching { row.valid() }.getOrDefault(false) &&
+                    (restored.size < MAX_DAILY_UI_ROWS || row.counts.getOrDefault("click", 0L) > 0)
+                ) restored.putIfAbsent(row.key, row)
+            }
+            return restored
         }
 
         private fun restoreEngagement(values: Map<String, Long>?, date: String, zone: java.time.ZoneId): MutableMap<String, Long> =
