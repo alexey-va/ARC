@@ -87,7 +87,9 @@ Both settings support reload.
 An optional `night-sky.festival` section names one exact `world`, an
 `interval-ticks` of 400–72000 (default 640) and an ordered `shapes` list
 of sky processions. In that world, automatic night selection uses each
-player's visible clock. The programme takes one available particle slot
+player's visible clock. An optional `festival.time-start` (0–23999) lets
+only that world start at dusk. If omitted it inherits `night-sky.time-start`.
+The shared end time still applies. The programme takes one available particle slot
 and rotates through the list instead of rolling the usual rare chance.
 A new figure favours an existing cell in front of the viewer, then keeps
 its world anchor. Only a submitted, visible pose advances the programme.

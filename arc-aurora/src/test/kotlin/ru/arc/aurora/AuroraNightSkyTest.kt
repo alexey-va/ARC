@@ -56,7 +56,16 @@ class AuroraNightSkyTest : FreeSpec({
         source.set("night-sky.festival.shapes", listOf("SANTA_SLEIGH", "CHRISTMAS_TREE"))
         AuroraConfig.parse(source).nightSky.festival shouldBe AuroraFestival(
             "rc_origin_spawn", 640, listOf(AuroraShape.SANTA_SLEIGH, AuroraShape.CHRISTMAS_TREE))
+        source.set("night-sky.festival.time-start", 12000)
+        val dusk = AuroraConfig.parse(source).nightSky.copy(enabled = true)
+        dusk.matches("rc_origin_spawn", World.Environment.NORMAL, 11999) shouldBe false
+        dusk.matches("rc_origin_spawn", World.Environment.NORMAL, 12000) shouldBe true
+        dusk.matches("rc_origin_spawn", World.Environment.NORMAL, 23001) shouldBe false
+        dusk.matches("rc_origin_spawn", World.Environment.NETHER, 12000) shouldBe false
+        dusk.matches("other", World.Environment.NORMAL, 12000) shouldBe false
+        dusk.matches("other", World.Environment.NORMAL, 13000) shouldBe true
         for ((key, value) in listOf("world" to "*", "interval-ticks" to 0, "shapes" to listOf("LINE"),
+            "time-start" to -1, "time-start" to 24000,
             "shapes" to emptyList<String>(), "shapes" to null)) {
             val copy = YamlConfiguration().apply { loadFromString(source.saveToString()) }
             copy.set("night-sky.festival.$key", value)

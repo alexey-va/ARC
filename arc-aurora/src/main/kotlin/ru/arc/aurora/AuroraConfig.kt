@@ -326,7 +326,8 @@ object AuroraConfig {
                             ?: festival.fail("shapes[$index]", "expected a sky procession, got '$name'")
                     }.distinct().immutable()
                     festival.check("shapes", shapes.isNotEmpty(), "expected at least one sky procession")
-                    AuroraFestival(world, festival.int("interval-ticks", 640, 400..72000), shapes)
+                    val start = if ("time-start" in festival.keys) festival.int("time-start", null, 0..23999) else null
+                    AuroraFestival(world, festival.int("interval-ticks", 640, 400..72000), shapes, start)
                 },
                 timeStart = night.int("time-start", 13000, 0..23999),
                 timeEnd = night.int("time-end", 23000, 0..23999),

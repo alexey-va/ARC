@@ -4,7 +4,12 @@ import org.bukkit.World
 import java.util.SplittableRandom
 
 /** A single world may follow its own per-player evening and rotate a short programme. */
-data class AuroraFestival(val world: String, val intervalTicks: Int, val shapes: List<AuroraShape>)
+data class AuroraFestival(
+    val world: String,
+    val intervalTicks: Int,
+    val shapes: List<AuroraShape>,
+    val timeStart: Int? = null,
+)
 
 /** Automatic preset selection never changes the world's clock. */
 data class AuroraNightSkySettings(
@@ -31,7 +36,8 @@ data class AuroraNightSkySettings(
     fun matches(worldName: String, environment: World.Environment, time: Long): Boolean {
         if (!enabled || environment !in environments || !worldPatterns.matches(worldName)) return false
         val dayTime = Math.floorMod(time, 24000L).toInt()
-        return if (timeStart <= timeEnd) dayTime in timeStart..timeEnd
-            else dayTime >= timeStart || dayTime <= timeEnd
+        val start = festival?.takeIf { it.world == worldName }?.timeStart ?: timeStart
+        return if (start <= timeEnd) dayTime in start..timeEnd
+            else dayTime >= start || dayTime <= timeEnd
     }
 }

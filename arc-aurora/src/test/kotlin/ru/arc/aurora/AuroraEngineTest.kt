@@ -1836,14 +1836,16 @@ class AuroraEngineTest : FreeSpec({
         val shapes = listOf(AuroraShape.SANTA_SLEIGH, AuroraShape.CHRISTMAS_TREE)
         val field = skySettings(points = 96, shape = AuroraShape.LINE, packets = 18)
         val settings = bundled.copy(
-            nightSky = bundled.nightSky.copy(enabled = true, preset = "night", festival = AuroraFestival("ambient", 640, shapes)),
+            nightSky = bundled.nightSky.copy(
+                enabled = true, preset = "night", festival = AuroraFestival("ambient", 640, shapes, timeStart = 12000),
+            ),
             eventPresets = bundled.eventPresets + ("night" to field.profiles),
             skyPacketsPerViewer = 18, nativeBudgetMicros = Int.MAX_VALUE,
             skyField = field.skyField.copy(maxScenes = 5, maxPerProfile = 5),
         )
         withEngine(settings, highSky = true) { fixture ->
             fixture.player.world.time = 6000L
-            fixture.player.setPlayerTime(13000L, false)
+            fixture.player.setPlayerTime(12000L, false)
             val first = linkedMapOf<AuroraShape, Int>()
             var tick = 0
             var sent = 0
