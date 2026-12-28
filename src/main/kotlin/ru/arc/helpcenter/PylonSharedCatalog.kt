@@ -67,6 +67,14 @@ internal class PylonSharedCatalog(descriptions: Properties) {
         remote = true, initialized = progress != null,
     )
 
+    /** A recognised previous catalogue permits browsing, never a balance or a purchase. */
+    fun spawnSnapshot(raw: String?): PylonSnapshot? {
+        if (raw == null) return snapshot(null)
+        val current = decode(raw)
+        if (current == null && superseded(raw) == null) return null
+        return snapshot(current)
+    }
+
     fun encode(progress: PylonProgress) =
         listOf("1", edition, progress.points, progress.learned.joinToString(","), progress.pending.joinToString(",")).joinToString("|")
 

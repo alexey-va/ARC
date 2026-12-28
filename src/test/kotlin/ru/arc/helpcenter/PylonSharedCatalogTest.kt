@@ -102,6 +102,22 @@ class PylonSharedCatalogTest {
     }
 
     @Test
+    fun `Spawn can browse a new catalogue while only Survival can refresh older progress`() {
+        val paid = PylonProgress(3, setOf(baking.id), setOf(baking.id))
+        val current = catalog.encode(paid)
+        val older = current.replaceRange(2, 66, "b".repeat(64)).replace(baking.id, "pylon:retired")
+        val preview = checkNotNull(catalog.spawnSnapshot(older))
+        preview shouldBe catalog.spawnSnapshot(null)
+        preview.needsProfile shouldBe true
+        preview.researches.any { it.learned } shouldBe false
+        searchPylon(preview, PylonFilter.ALL, "Sulfur Powder").single().item?.id shouldBe "pylon:sulfur_powder"
+        catalog.decode(older) shouldBe null
+        catalog.spawnSnapshot(current) shouldBe catalog.snapshot(paid)
+        catalog.spawnSnapshot(older.replace("pylon:retired", "invalid")) shouldBe null
+        catalog.spawnSnapshot(older.replaceFirst("1|", "2|")) shouldBe null
+    }
+
+    @Test
     fun `only the authority can rebase a previous edition without replaying old prices`() {
         val pending = PylonProgress(3, setOf(baking.id), setOf(baking.id))
         val live = catalog.encode(pending)
@@ -130,6 +146,7 @@ class PylonSharedCatalogTest {
             value.replace("|5|", "|x|"), value.dropLast(1) + "pylon:not_real|",
             value.dropLast(1) + "pylon:baking,pylon:baking|", value.replaceRange(2, 5, "xyz"))) {
             catalog.decode(bad) shouldBe null
+            catalog.spawnSnapshot(bad) shouldBe null
         }
     }
 }

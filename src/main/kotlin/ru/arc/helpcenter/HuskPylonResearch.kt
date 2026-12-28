@@ -66,16 +66,15 @@ internal class HuskPylonResearch(
         // HuskSync releases its lock *after* the completion event, even for a new user.
         ready.remove(player.uniqueId)
         val raw = api.getUser(player).customDataStore[KEY]?.let(serializer::serialize)
-        val previous = raw?.let(catalog::decode)
-        val retired = if (raw != null && previous == null && raw != BLOCKED) {
-            if (spawn) return
-            catalog.superseded(raw) ?: return
-        } else null
         if (spawn) {
             if (raw != BLOCKED) ready[player.uniqueId] = player
             return
         }
         if (native == null) return
+        val previous = raw?.let(catalog::decode)
+        val retired = if (raw != null && previous == null && raw != BLOCKED) {
+            catalog.superseded(raw) ?: return
+        } else null
         if (retired != null && retired.pending.isNotEmpty()) {
             player.sendMessage("Pylon · Каталог изменился. Проверьте незавершённые покупки и актуальные цены.")
         }
@@ -154,9 +153,7 @@ internal class HuskPylonResearch(
     override fun snapshot(player: Player): PylonSnapshot? {
         if (!available(player) || !allowed(player)) return null
         if (!spawn) return native?.snapshot(player)
-        val record = api.getUser(player).customDataStore[KEY] ?: return catalog.snapshot(null)
-        val progress = catalog.decode(serializer.serialize(record)) ?: return null
-        return catalog.snapshot(progress)
+        return catalog.spawnSnapshot(api.getUser(player).customDataStore[KEY]?.let(serializer::serialize))
     }
 
     override fun learn(player: Player, id: String, expectedCost: Long): PylonLearnResult {
