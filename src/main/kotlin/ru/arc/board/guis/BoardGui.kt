@@ -109,7 +109,8 @@ internal data class BoardPage(
             } else if (quote.costMinor > 0) {
                 add(rankButton(player))
             }
-            add(gridLink(theme, "mine", label(if (mine) "Все объявления" else "Мои объявления", VIOLET), BoardIcon.PLAYER.point) {
+            val listIcon = if (mine) BoardIcon.BOOK else BoardIcon.NOTICE
+            add(gridLink(theme, "mine", label(if (mine) "Все объявления" else "Мои объявления", VIOLET), listIcon.point) {
                 BoardPage(mine = !mine).show(player)
             })
             add(gridLink(theme, "agreements", label("Мои договоры", SECTION), BoardIcon.CONTRACT.point) {

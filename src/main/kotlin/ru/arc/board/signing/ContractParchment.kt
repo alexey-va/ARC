@@ -19,11 +19,11 @@ internal data class SigningSheet(
 )
 
 internal enum class SigningPhase(val instruction: String) {
-    READ("Наведите на «Подписать»  ·  Пробел — в меню"),
+    READ("Наведите на «Подписать»  ·  F — в меню"),
     AIM("Держите Shift 1 секунду и не отводите прицел"),
     ALIGN("Держите Shift и наведите на подпись"),
     HOLD("Держите Shift  ·  Не отводите прицел"),
-    RELEASE("Отпустите Shift  ·  Пробел — в меню"),
+    RELEASE("Отпустите Shift  ·  F — в меню"),
     PENDING("Проверяем договор…"),
     SUCCESS("Договор заключён"),
     FAILURE("Подпись не подтверждена");
@@ -194,7 +194,7 @@ internal class ContractParchment(private val sheet: SigningSheet) {
     }
 
     companion object {
-        const val PLACE = "ПКМ по земле, столу или полке  ·  Shift — в меню"
+        const val PLACE = "ПКМ по земле, столу или полке  ·  F — в меню"
         const val LIFETIME_TICKS = 3 * 60 * 20
         const val COIN = "💰"
         const val SIGN_W = 84.0

@@ -35,6 +35,8 @@ object BoardManager {
         private set
 
     @JvmStatic fun isAvailable() = runtime != null
+    internal fun isSigning(playerId: UUID) =
+        runtime?.signing?.takeIf { it.isInitialized() }?.value?.isActive(playerId) == true
     @JvmStatic fun entries(): List<BoardEntryData> = runtime?.notices?.entries().orEmpty()
     @JvmStatic fun getEntry(uuid: UUID): BoardEntryData? = runtime?.notices?.get(uuid)
 

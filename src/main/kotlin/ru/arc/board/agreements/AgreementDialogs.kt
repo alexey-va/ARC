@@ -164,8 +164,8 @@ internal object AgreementDialogs {
             if (outcome.result == SUCCESS || !player.isOnline || ArcMenus.hasCurrentDialog(player)) return@sign
             ArcMenus.beginDialogFlow(player)
             if (outcome.result == UNAVAILABLE || outcome.result == CANCELLED) {
-                val hint = if (outcome.result == CANCELLED) failure(CANCELLED)
-                else text("Не удалось положить договор. Выберите другое место или подпишите в меню.", WARN)
+                val hint = if (outcome.result == CANCELLED) text("Вы вернулись к условиям без подписи.", WARN)
+                else text("Подписание прервано. Положите договор снова или подпишите в меню.", WARN)
                 if (draft == null) detail(player, a.id, hint) else card(player, a, draft, hint)
             } else after(player, a, draft, outcome)
         }

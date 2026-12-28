@@ -38,7 +38,7 @@ internal enum class BoardIcon(val point: Int) {
     APPROVE(0xf9060), ADD(0xf9062), SAVE(0xf9065), FIND(0xf9066), STAR(0xf9068),
     DELETE(0xf9071), PLAYER(0x10a000), RANK(0x10a001),
     MESSAGE(0x10a006), PEOPLE(0x10a012), MARKET(0x10a013), CONTRACT(0x10a018),
-    STYLE(0x10a01b), BOOK(0x10a01c), BID(0xe51b),
+    STYLE(0x10a01b), BOOK(0x10a01c), NOTICE(0x10a023), BID(0xe51b),
 }
 
 internal fun label(value: String, color: Int = PROSE): Component =

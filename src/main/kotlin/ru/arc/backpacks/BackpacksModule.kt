@@ -41,6 +41,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.RecipeChoice
 import org.bukkit.inventory.ShapedRecipe
 import ru.arc.ARC
+import ru.arc.board.BoardManager
 import ru.arc.config.ArcRedisConfig
 import ru.arc.config.ConfigManager
 import ru.arc.core.LifecycleTaskScope
@@ -627,6 +628,8 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onHandUse(event: PlayerInteractEvent) {
         val player = event.player
+        // Air swings arrive pre-cancelled, so ignoreCancelled cannot arbitrate with the signing scene.
+        if (BoardManager.isSigning(player.uniqueId)) return
         if (event.hand != EquipmentSlot.HAND || !canUse(player)) return
         if (event.action == Action.LEFT_CLICK_AIR) {
             if (event.acceptsWornBackpackOpen(dropTicks[player.uniqueId]) && slots.get(player)?.worn != null) {

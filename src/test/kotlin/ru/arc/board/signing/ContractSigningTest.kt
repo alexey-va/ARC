@@ -4,10 +4,12 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.GameMode
 import org.bukkit.Input
 import org.bukkit.Location
 import org.bukkit.Material
@@ -19,12 +21,18 @@ import org.bukkit.block.data.type.Shelf
 import org.bukkit.event.Event
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.ItemStack
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
+import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketItemDisplay
+import ru.arc.paper.display.PacketTextDisplay
+import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.ui.ControlIcons
@@ -328,19 +336,21 @@ class ContractSigningTest : StringSpec({
         ParchmentPlacement.fit(table[1], 0f, table + closed) shouldBe null
     }
 
-    "table selection consumes both hands, respects a denied chest and retires on cancel, timeout or replacement" {
+    "table selection survives crouching, jumping and attacks until an explicit return or timeout" {
         MockBukkitTestRuntime.open().use { paper ->
             val clock = TestTaskScheduler()
             Tasks.withScheduler(clock) {
                 var sneak = false
+                var jump = false
+                var sprint = false
                 val input = object : Input {
                     override fun isSneak() = sneak
                     override fun isForward() = false
                     override fun isBackward() = false
                     override fun isLeft() = false
                     override fun isRight() = false
-                    override fun isJump() = false
-                    override fun isSprint() = false
+                    override fun isJump() = jump
+                    override fun isSprint() = sprint
                 }
                 val player = object : PlayerMock(paper.server, "Signatory") {
                     override fun getCurrentInput() = input
@@ -352,6 +362,9 @@ class ContractSigningTest : StringSpec({
                     PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, block, BlockFace.UP, hand).apply {
                         if (deny) setUseInteractedBlock(Event.Result.DENY)
                     })
+                fun hit() = paper.callEvent(
+                    PlayerInteractEvent(player, Action.LEFT_CLICK_BLOCK, null, block, BlockFace.UP, EquipmentSlot.HAND))
+                fun swap() = paper.callEvent(PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty()))
                 var cancelled = 0
                 var unavailable = 0
                 ContractSigningScene(paper.createSimplePlugin("SigningTest")).use { scene ->
@@ -364,10 +377,32 @@ class ContractSigningTest : StringSpec({
                         event.useInteractedBlock() shouldBe Event.Result.DENY
                         event.useItemInHand() shouldBe Event.Result.DENY
                     }
-                    block.type shouldBe Material.CHEST
-                    sneak = true
+                    for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                        player.gameMode = mode
+                        sneak = true
+                        clock.tick()
+                        swap().isCancelled shouldBe false
+                        sneak = false
+                        jump = true
+                        clock.tick()
+                        swap().isCancelled shouldBe false
+                        jump = false
+                        sprint = true
+                        clock.tick()
+                        swap().isCancelled shouldBe false
+                        sprint = false
+                        clock.tick()
+                        hit().useInteractedBlock() shouldBe Event.Result.DENY
+                        click(EquipmentSlot.HAND, true).useItemInHand() shouldBe Event.Result.DENY
+                        block.type shouldBe Material.CHEST
+                        cancelled shouldBe 0
+                        unavailable shouldBe 0
+                    }
+                    swap().isCancelled shouldBe true
                     clock.tick()
                     cancelled shouldBe 1
+                    swap().isCancelled shouldBe false
+                    hit().useInteractedBlock() shouldBe Event.Result.ALLOW
                     click(EquipmentSlot.HAND).useInteractedBlock() shouldBe Event.Result.ALLOW
                     open() shouldBe true
                     clock.tick(3599)
@@ -378,6 +413,71 @@ class ContractSigningTest : StringSpec({
                     open() shouldBe true
                 }
                 click(EquipmentSlot.HAND).useInteractedBlock() shouldBe Event.Result.ALLOW
+                hit().useInteractedBlock() shouldBe Event.Result.ALLOW
+                swap().isCancelled shouldBe false
+            }
+        }
+    }
+
+    "a placed page survives a jump and a hit and can be placed again after losing its support" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val clock = TestTaskScheduler()
+            Tasks.withScheduler(clock) {
+                var jump = false
+                val input = mockk<Input>(relaxed = true) { every { isJump } answers { jump } }
+                val player = object : PlayerMock(paper.server, "Reader") {
+                    override fun getCurrentInput() = input
+                }
+                paper.server.addPlayer(player)
+                val block = player.world.getBlockAt(4, 79, 4).apply { type = Material.STONE }
+                player.teleport(Location(player.world, 4.5, 80.0, 4.5, 0f, 90f))
+                val top = BoundingBox(4.0, 79.0, 4.0, 5.0, 80.0, 5.0)
+                val page = requireNotNull(ParchmentPlacement.fit(top, 0f, listOf(top)))
+                var supported = true
+                val table = mockk<SigningTable> {
+                    every { find(player, block) } returns page
+                    every { supported(player, page) } answers { supported }
+                    every { sees(player, any()) } returns true
+                    every { valid(player, page) } answers { supported }
+                }
+                val displays = mockk<PaperPacketDisplays>(relaxed = true)
+                val edge = mockk<PacketBlockDisplay>(relaxed = true) { every { isValid } returns true }
+                val words = mockk<PacketTextDisplay>(relaxed = true) { every { isValid } returns true }
+                val quill = mockk<PacketItemDisplay>(relaxed = true) { every { isValid } returns true }
+                every { displays.spawnBlock(any(), any()) } returns edge
+                every { displays.spawnText(any(), any()) } returns words
+                every { displays.spawnItem(any(), any()) } returns quill
+                val plugin = paper.createSimplePlugin("SigningTableTest")
+                fun click(action: Action) = paper.callEvent(
+                    PlayerInteractEvent(player, action, null, block, BlockFace.UP, EquipmentSlot.HAND))
+                var cancelled = 0
+                var unavailable = 0
+                ContractSigningScene(plugin, table, lazyOf(displays)).use { scene ->
+                    scene.open(player, signingSample, onCancel = { cancelled++ }, onUnavailable = { unavailable++ }) {
+                        error("Moving or hitting the page must never sign")
+                    } shouldBe true
+                    click(Action.RIGHT_CLICK_BLOCK)
+                    clock.tick(10)
+                    verify { words.showTo(player.uniqueId) }
+                    jump = true
+                    clock.tick()
+                    jump = false
+                    click(Action.LEFT_CLICK_BLOCK).useInteractedBlock() shouldBe Event.Result.DENY
+                    clock.tick(5)
+                    verify(exactly = 0) { edge.remove() }
+                    supported = false
+                    clock.tick(5)
+                    verify { edge.remove() }
+                    supported = true
+                    click(Action.RIGHT_CLICK_BLOCK)
+                    clock.tick(5)
+                    verify(exactly = 2) { table.find(player, block) }
+                    cancelled shouldBe 0
+                    unavailable shouldBe 0
+                    paper.callEvent(PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty())).isCancelled shouldBe true
+                    clock.tick()
+                    cancelled shouldBe 1
+                }
             }
         }
     }

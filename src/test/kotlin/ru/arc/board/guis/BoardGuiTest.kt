@@ -72,6 +72,8 @@ class BoardGuiTest : FunSpec({
             entries[1] = entries[1].copy(playerName = "Tihon", title = "Продам кирку с починкой")
             BoardGuiFactory.open(player)
             export("showcase")
+            text("mine") shouldContain "Мои объявления"
+            text("mine") shouldContain Character.toString(0x10A023)
             ids().take(4) shouldBe (0..3).map { "entry_$it" }
             entries.forEachIndexed { index, ad ->
                 val id = "entry_$index"
@@ -113,6 +115,8 @@ class BoardGuiTest : FunSpec({
             ids().count { it.startsWith("entry_") } shouldBe 1
             click("mine")
             export("mine")
+            text("mine") shouldContain "Все объявления"
+            text("mine") shouldContain Character.toString(BoardIcon.BOOK.point)
             click("entry_0")
             export("owner")
             ids() shouldBe listOf("edit", "remove")
@@ -141,6 +145,7 @@ class BoardGuiTest : FunSpec({
             ArcMenus.configureDialogDecoration("")
             BoardGuiFactory.open(player)
             text("unlock") shouldBe "Как повысить ранг ›"
+            text("mine") shouldBe "Мои объявления ›"
             export("plain")
             every { BoardActions.quote(player, null) } returns BoardQuote(0L, 259200, false, "Барон")
             BoardGuiFactory.open(player)
