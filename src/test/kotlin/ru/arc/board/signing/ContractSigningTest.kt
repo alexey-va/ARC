@@ -76,7 +76,7 @@ class ContractSigningTest : StringSpec({
                     .add(right.clone().multiply((x + ContractParchment.signatureX(customer)) * page.pixel)).setY(at.y + ContractParchment.TARGET_DEPTH * page.pixel)
                 return Location(null, pos.x, pos.y, pos.z).setDirection(target.subtract(pos))
             }
-            fun aim(eye: Location) = page.aim(eye, customer)
+            fun aim(eye: Location) = page.aim(eye, customer)?.takeUnless { it.blockedByRoller }
             at.pitch shouldBe -90f
             val standing = ray(1.62, 0.0)
             (aim(standing) != null) shouldBe true
@@ -114,10 +114,48 @@ class ContractSigningTest : StringSpec({
                     val target = at.toVector().add(Vector(-ContractParchment.signatureX(customer),
                         ContractParchment.TARGET_DEPTH, -ContractParchment.SIGN_Y).multiply(page.pixel))
                     eye.direction = target.subtract(eye.toVector())
-                    (page.aim(eye, customer) != null) shouldBe true
+                    page.aim(eye, customer)?.blockedByRoller shouldBe false
                     page.aim(eye, !customer) shouldBe null
                 }
             }
+        }
+    }
+
+    "crouching 0.75 from a 3 by 2 desk clears the crown, but a real obstruction never signs" {
+        val table = (0..2).flatMap { x -> (0..1).map { z ->
+            BoundingBox(x.toDouble(), 101.5, z.toDouble(), x + 1.0, 102.0, z + 1.0)
+        } }
+        val page = requireNotNull(ParchmentPlacement.fit(table.first(), 0f, table))
+        for (customer in listOf(true, false)) {
+            val target = Vector(if (customer) 2.01937 else .98063, 102.01232, .45423)
+            fun eye(height: Double, distance: Double = .75) = Location(null, 1.5, height, -distance).apply {
+                direction = target.clone().subtract(toVector())
+            }
+            val standing = eye(102.62)
+            val crouched = eye(102.27)
+            page.aim(standing, customer)?.blockedByRoller shouldBe false
+            page.aim(standing.clone().subtract(0.0, .35, 0.0), customer) shouldBe null
+            page.aim(crouched, !customer) shouldBe null
+            val hit = requireNotNull(page.aim(crouched, customer))
+            hit.blockedByRoller shouldBe false
+            (hit.point.distance(target) < .0001) shouldBe true
+            val gesture = SigningGesture(false)
+            repeat(3) { gesture.sample(true, false) shouldBe false }
+            repeat(4) { gesture.sample(false, true) shouldBe false }
+            repeat(19) { gesture.sample(!hit.blockedByRoller, true) shouldBe false }
+            gesture.sample(!hit.blockedByRoller, true) shouldBe true
+
+            val hidden = requireNotNull(page.aim(eye(102.27, .90), customer))
+            hidden.blockedByRoller shouldBe true
+            val obstructed = SigningGesture(false)
+            repeat(3) { obstructed.sample(true, false) shouldBe false }
+            repeat(45) { obstructed.sample(!hidden.blockedByRoller, true) shouldBe false }
+            obstructed.phase shouldBe SigningPhase.RELEASE
+            page.aim(eye(102.15), customer)?.blockedByRoller shouldBe true
+            page.aim(eye(102.27, .90), !customer) shouldBe null
+            SigningPhase.ALIGN.aimHint(true, true) shouldBe "Отпустите Shift и подойдите ближе"
+            SigningPhase.READ.aimHint(true, false) shouldBe "Подойдите ближе к столу"
+            for (phase in SigningPhase.entries) phase.aimHint(false, true) shouldBe phase.instruction
         }
     }
 

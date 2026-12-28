@@ -44,21 +44,21 @@ internal class ParchmentPlacement private constructor(
     fun samples() = DisplayGeometry.rectangleSamples(center.clone().add(Vector(0.0, .002, 0.0)),
         right, up, halfWidth, halfDepth)
 
-    /** Intersect the actual button face, including its thickness. The eye moves on crouch, the page never does. */
-    fun aim(eye: Location, customer: Boolean): Vector? {
+    class Hit(val point: Vector, val blockedByRoller: Boolean)
+
+    /** A miss or the other player's field is distinct from a line hidden by the page's own roller. */
+    fun aim(eye: Location, customer: Boolean): Hit? {
         if (eye.y <= bounds.maxY) return null
         fun local(v: Vector) = ActionPanelPoint(v.dot(right), v.dot(up), v.y)
         val origin = local(eye.toVector().subtract(center))
-        val ray = ActionPanelGeometry.nearestHit(origin, local(eye.direction), fields, REACH, null) ?: return null
+        val direction = local(eye.direction)
+        val ray = ActionPanelGeometry.nearestHit(origin, direction, fields, REACH, null) ?: return null
         if (ray.key != customer) return null
-        // At grazing angles a roller can hide the writing line even when no world block occludes it.
-        val lip = (halfDepth - ContractParchment.ROLL_DEPTH * pixel) * kotlin.math.sign(origin.y)
-        if (abs(origin.y) > abs(lip)) {
-            val t = (lip - ray.point.y) / (origin.y - ray.point.y)
-            val height = ray.point.z + t * (origin.z - ray.point.z)
-            if (height <= ContractParchment.HEIGHT * pixel && abs(ray.point.x + t * (origin.x - ray.point.x)) <= halfWidth) return null
-        }
-        return eye.toVector().add(eye.direction.multiply(ray.distance))
+        // Convert to the same pixel coordinates as the displays (+Y down). Trace only up to the field.
+        val start = Vector(origin.x / pixel, -origin.y / pixel, origin.z / pixel)
+        val path = Vector(direction.x, -direction.y, direction.z)
+        val blocked = rollerBounds.any { it.rayTrace(start, path, ray.distance / pixel) != null }
+        return Hit(eye.toVector().add(eye.direction.multiply(ray.distance)), blocked)
     }
 
     /** Test the whole footprint, including seams between blocks. Corners alone miss a gap in the middle. */
@@ -81,6 +81,14 @@ internal class ParchmentPlacement private constructor(
         const val REACH = 3.0
         private const val EPS = 1e-6
         private const val MARGIN = .02
+        private val rollerBounds = ContractParchment.rollers.values.flatten().map { part ->
+            val at = Vector(part.x, part.y, part.z)
+            when (part) {
+                is ParchmentPart.Roller -> BoundingBox.of(at, part.w / 2, part.h / 2, part.d / 2)
+                is ParchmentPart.Strip -> BoundingBox.of(at, part.w / 2, part.h / 2, 0.0)
+                else -> error("Unsupported roller part ${part.key}")
+            }
+        }
 
         /** Only the selected collision face can anchor a page. Adjacent level faces may extend the table. */
         fun fit(top: BoundingBox, yaw: Float, boxes: List<BoundingBox>): ParchmentPlacement? {

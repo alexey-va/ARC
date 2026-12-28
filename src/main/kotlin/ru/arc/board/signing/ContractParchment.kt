@@ -28,6 +28,12 @@ internal enum class SigningPhase(val instruction: String) {
     SUCCESS("Договор заключён"),
     FAILURE("Подпись не подтверждена");
 
+    fun aimHint(blockedByRoller: Boolean, crouching: Boolean) = when {
+        !blockedByRoller -> instruction
+        crouching -> "Отпустите Shift и подойдите ближе"
+        else -> "Подойдите ближе к столу"
+    }
+
     fun instruction(second: Boolean) = if (this == SUCCESS && !second) "Предложение отправлено" else instruction
 }
 
@@ -72,19 +78,7 @@ internal class ContractParchment(private val sheet: SigningSheet) {
         for (side in listOf(-1, 1)) {
             add(ParchmentPart.Strip("margin$side", 119.5 * side, 0.0, .5, 1.5, 175.0, 0xAA743D))
             add(ParchmentPart.Strip("fillet$side", 0.0, 87.0 * side, .55, 240.0, 1.0, 0xAA743D))
-            fun roller(key: String, width: Double, depth: Double, rise: Double, material: String) {
-                add(ParchmentPart.Roller(key + side, side * 99.0, rise / 2, width, depth, rise, material))
-            }
-            // Narrow, raised layers give the roll a stepped, rounded section while the ends remain solid.
-            roller("rod", WIDTH, 4.0, 3.0, "STRIPPED_DARK_OAK_LOG")
-            roller("tip", 280.0, 6.0, 3.6, "GOLD_BLOCK")
-            roller("grip", 276.0, 8.0, 4.2, "DARK_OAK_PLANKS")
-            roller("band", 264.0, 9.0, 4.6, "GOLD_BLOCK")
-            roller("roll", 257.0, ROLL_DEPTH, 5.0, "STRIPPED_BIRCH_LOG")
-            roller("fold", 256.5, 10.0, 6.8, "STRIPPED_BIRCH_LOG")
-            roller("crown", 256.0, 6.0, 8.0, "STRIPPED_BIRCH_LOG")
-            add(ParchmentPart.Strip("lip$side", 0.0, side * 92.5, .95, 254.0, 2.0, 0xBE874D))
-            add(ParchmentPart.Strip("glint$side", 0.0, side * 99.0 - 1.0, HEIGHT, 255.0, 1.5, 0xFFE7A2))
+            addAll(rollers.getValue(side))
         }
         add(ParchmentPart.Artwork("charter", 0.0, .8, 0xF5400, 256.0, 192.0, 48))
         add(ParchmentPart.Text("title", 0.0, -73.5, "Договор", WINE, .94))
@@ -217,6 +211,25 @@ internal class ContractParchment(private val sheet: SigningSheet) {
         private const val BLUE = 0x1B3B63
         private const val WINE = 0x792332
         private const val FIELD_X = 59.0
+
+        // The scene and its sight test use the very same stepped profile and raised glint.
+        val rollers = listOf(-1, 1).associateWith { side ->
+            buildList<ParchmentPart> {
+                fun roller(key: String, width: Double, depth: Double, rise: Double, material: String) {
+                    add(ParchmentPart.Roller(key + side, side * 99.0, rise / 2, width, depth, rise, material))
+                }
+                // Narrow, raised layers give the roll a stepped, rounded section while the ends remain solid.
+                roller("rod", WIDTH, 4.0, 3.0, "STRIPPED_DARK_OAK_LOG")
+                roller("tip", 280.0, 6.0, 3.6, "GOLD_BLOCK")
+                roller("grip", 276.0, 8.0, 4.2, "DARK_OAK_PLANKS")
+                roller("band", 264.0, 9.0, 4.6, "GOLD_BLOCK")
+                roller("roll", 257.0, ROLL_DEPTH, 5.0, "STRIPPED_BIRCH_LOG")
+                roller("fold", 256.5, 10.0, 6.8, "STRIPPED_BIRCH_LOG")
+                roller("crown", 256.0, 6.0, 8.0, "STRIPPED_BIRCH_LOG")
+                add(ParchmentPart.Strip("lip$side", 0.0, side * 92.5, .95, 254.0, 2.0, 0xBE874D))
+                add(ParchmentPart.Strip("glint$side", 0.0, side * 99.0 - 1.0, HEIGHT, 255.0, 1.5, 0xFFE7A2))
+            }
+        }
 
         fun signatureX(customer: Boolean) = if (customer) -FIELD_X else FIELD_X
         private fun signatureSize(name: String) = min(1.2, 76.0 / width(name))

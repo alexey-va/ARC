@@ -228,16 +228,17 @@ internal class ContractSigningScene(private val plugin: Plugin) : Listener, Auto
         session.position = position
         if (!display.valid()) return leave(session, unavailable = true)
         val hit = placement.aim(eye, session.sheet.signerIsCustomer)
-        val aimed = hit != null && age >= SETTLE_TICKS && table.sees(player, hit)
+        val inSight = hit != null && age >= SETTLE_TICKS && table.sees(player, hit.point)
+        val blockedByRoller = inSight && hit.blockedByRoller
         val gesture = session.gesture
-        val ready = gesture.sample(aimed, input.isSneak, still)
+        val ready = gesture.sample(inSight && !blockedByRoller, input.isSneak, still)
         if (ready && !table.valid(player, placement)) {
             cancel(id)
             session.onUnavailable()
             return
         }
         display.render(gesture.phase, gesture.ticks)
-        hint(session, gesture.phase.instruction)
+        hint(session, gesture.phase.aimHint(blockedByRoller, input.isSneak))
         if (ready) submit(session)
     }
 
