@@ -17,6 +17,33 @@ import ru.arc.xserver.XMessage
 import java.util.UUID
 
 class BoardBossBarTest : StringSpec({
+    "each stored colour has a separate frame fitted to the visible text" {
+        val theme = ru.arc.paper.menu.DialogDecoration(net.kyori.adventure.key.Key.key("arc:dialog_ui"), 0xF9F00, 0xF9F10)
+        BoardStyle.entries.map { it.key }.toSet() shouldBe BarColor.entries.toSet()
+        BoardStyle.entries.map { it.row }.toSet().size shouldBe 7
+        for (style in BoardStyle.entries) {
+            for (title in listOf("Ищу", "Куплю 10 стаков дуба", "Ш".repeat(40))) {
+                val line = boardHeadline("Test", title, style = style)
+                val width = checkNotNull(DialogTextLayout.naturalWidth(line))
+                (width + 28 <= 296) shouldBe true
+                style.frame(line, null) shouldBe line
+                val frame = style.frame(line, theme)
+                val codes = PlainTextComponentSerializer.plainText().serialize(frame).codePoints().toArray()
+                val base = 0xf9300 + style.row * 3
+                codes.count { it == base } shouldBe 1
+                codes.count { it == base + 1 } shouldBe (width + 13) / 14
+                codes.count { it == base + 2 } shouldBe 1
+                val shifts = codes.sumOf { c -> when (c) {
+                    in 0xF9F00..0xF9F0F -> 1 shl (c - 0xF9F00)
+                    in 0xF9F10..0xF9F1F -> -(1 shl (c - 0xF9F10))
+                    in base..base + 2 -> 15
+                    else -> 0
+                } }
+                shifts shouldBe 28
+            }
+        }
+    }
+
     "escaped player titles keep literal tags and placeholders all the way through XMessage" {
         val viewer = mockk<Player>()
         for (title in listOf("  /arc board", "<red>привет", "%player_name%", "<click:run_command:'/op x'>", "100% &cдом")) {
@@ -58,7 +85,7 @@ class BoardBossBarTest : StringSpec({
         fun show() = announcements.show(viewer, Component.text("Куплю дуб"), XMessage.BossBarData("board", BarColor.BLUE, 10))
         try {
             show()
-            shown.single().color() shouldBe BossBar.Color.BLUE
+            shown.single().color() shouldBe BossBar.Color.WHITE
             shown.single().progress() shouldBe 1f
             scheduler.timerCount() shouldBe 1
             scheduler.tick(100)

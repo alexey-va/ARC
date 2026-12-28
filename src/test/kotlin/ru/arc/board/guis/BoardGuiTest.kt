@@ -561,6 +561,7 @@ private fun board(block: BoardVisit.() -> Unit) {
         mockkObject(BoardManager, BoardActions, ContractBoardCards, MenuEscapeBehavior, AgreementDialogs, BoardConfig)
         try {
             every { player.isOnline } returns true
+            every { player.resourcePackStatus } returns org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED
             every { player.hasPermission(any<String>()) } answers {
                 when (firstArg<String>()) {
                     "arc.board" -> visit.hasAccess
@@ -680,7 +681,10 @@ private class BoardVisit(val player: Player) {
             }
         }
         val buttons = screen.buttons.map { b ->
-            if (state != "plain" && !b.isDecoration && !b.id.value.startsWith("entry_") && !b.id.value.startsWith("order_") &&
+            if (state == "colors" && !b.isDecoration) {
+                val parts = b.label.iterable(ComponentIteratorType.DEPTH_FIRST)
+                (parts.count { it.font()?.asString() == "arc:board" } >= 3) shouldBe true
+            } else if (state != "plain" && !b.isDecoration && !b.id.value.startsWith("entry_") && !b.id.value.startsWith("order_") &&
                 b.id.value !in setOf("previous", "next")) {
                 b.label.iterable(ComponentIteratorType.DEPTH_FIRST).count { it.font()?.asString() == "arc:dialog_button_icons" } shouldBe 1
             }
