@@ -109,6 +109,14 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "both recurring quest guides lead to the journal while trade keeps its own contracts" {
+        val guides = HelpCenterGuideCatalog.byId
+        for (id in listOf("daily-quests", "rank-contracts")) {
+            guides.getValue(id).actions.first() shouldBe HelpCenterGuideAction.Command("quests")
+        }
+        guides.getValue("resource-contracts").actions.first() shouldBe HelpCenterGuideAction.Command("resource-contracts")
+    }
+
     "every current command and guide link belongs to an authored player topic" {
         val topics = HelpCenterGuideCatalog.topics
         topics.map { it.id }.toSet().size shouldBe topics.size
