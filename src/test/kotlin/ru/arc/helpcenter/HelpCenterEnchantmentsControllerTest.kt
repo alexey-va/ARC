@@ -289,7 +289,13 @@ class HelpCenterEnchantmentsControllerTest {
         val expected = listOf("ae_lootbox", "ae_lootbox_enchanted", "ae_lootbox_master", "enchant_supply", "enchant_boss_supply")
         assertEquals("help.enchantments.boxes", screen.id)
         assertEquals(expected.map { "item_$it" }, screen.buttons.map { it.id.value })
-        assertEquals(2, screen.columns)
+        // The longest box label is 152 px, wider than half of a 300 px guide.
+        assertEquals(1, screen.columns)
+        screen.buttons.forEach { button ->
+            assertEquals(290, button.width)
+            val labelWidth = requireNotNull(ru.arc.paper.menu.DialogTextLayout.naturalWidth(button.label))
+            assertTrue(labelWidth <= button.width - 8)
+        }
         expected.forEach { topic ->
             click("item_$topic")
             assertEquals("help.enchantments.topic.$topic", screen.id)

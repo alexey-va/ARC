@@ -6,6 +6,88 @@ import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
 class HelpCenterGuideCatalogTest : StringSpec({
+    "1.4.700 stock paragraphs update independently of local fields and survive a second load" {
+        val root = Files.createTempDirectory("arc-help-stock-copy")
+        try {
+            ConfigManager.clear()
+            val config = ConfigManager.ofModule(root, "help-center.yml")
+            config.setString("guides.homes.title", "Мои точки")
+            config.setString("guides.homes.body", """
+                Встаньте на месте базы и создайте дом в разделе «Телепортация». В имени от 1 до 16 символов. Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.
+
+                В карточке дома можно вернуться к нему, перенести точку или удалить её. Чтобы перенести дом в приват, встаньте на участке и нажмите «Перенести сюда».
+            """.trimIndent())
+            config.setString("guides.backpack.body", """
+                <color:#f4bd6a>На верстаке</color>
+                Положите <color:#f4bd6a>сундук</color> в центр, <color:#f4bd6a>нить</color> над ним, в остальные ячейки — по куску <color:#f4bd6a>кожи</color>.
+                <color:#85dfc4>/arc backpack</color> — надеть или расширить рюкзак, бесплатно сменить внешний вид.
+
+                <color:#f4bd6a>Как открыть</color>
+                <color:#85dfc4>ПКМ в воздухе</color> — меню рюкзака в руке.
+                <color:#85dfc4>Shift + ПКМ в воздухе</color> — открыть вещи в рюкзаке в руке.
+                <color:#85dfc4>Shift + ЛКМ в воздухе</color> — открыть вещи в надетом рюкзаке пустой рукой.
+                Выбор сочетания — «Настройки» → «Управление».
+
+                <color:#f4bd6a>На земле</color>
+                <color:#85dfc4>Shift + ПКМ по верху блока</color> — поставить рюкзак. Пустой рукой — надетый.
+                <color:#85dfc4>Shift + ПКМ по рюкзаку</color> — забрать в инвентарь.
+                <color:#85dfc4>ПКМ</color> — открыть вещи. <color:#85dfc4>ЛКМ</color> — настройки, «Чармы» и «Улучшения».
+                Мир и координаты — в <color:#85dfc4>/arc backpack</color>.
+
+                <color:#f4bd6a>Чармы и модули</color>
+                <color:#85dfc4>/arc backpack → «Настройки» → «Чармы» или «Улучшения»</color>.
+                Ставьте и снимайте чармы и модули в верхнем ряду. Рецепты — в книге.
+                3 разных чарма и 4 разных модуля работают, только пока рюкзак надет.
+
+                <color:#f4bd6a>Автосбор</color> переносит добычу по фильтру после разрешённого подбора.
+                Нет места даже в стопках инвентаря — добыча останется на земле.
+                Что не вошло в рюкзак, останется в инвентаре.
+
+                <color:#f4bd6a>Уплотнитель</color> делает блоки из ресурсов. <color:#f4bd6a>Строитель</color> пополняет стопку в руке.
+                <color:#f4bd6a>Разгрузчик</color> — <color:#85dfc4>Shift + ПКМ в открытом сундуке</color>. Переносит такие же вещи.
+            """.trimIndent())
+            config.setString("guides.backpack.description", "Расширьте рюкзак у мастера.")
+            config.setString("guides.messages.body", """
+                В <color:#f4bd6a>локальном чате</color> вы пишете игрокам рядом, в <color:#f4bd6a>глобальном</color> — всей сети.
+                Канал можно сменить в настройках.
+                Чтобы написать лично, выберите собеседника в разделе «Игроки».
+
+                Откройте <color:#f4bd6a>Настройки → Общение → Игнор</color> и выберите игрока.
+                Отдельно можно скрыть его сообщения, ник в TAB и самого игрока в мире.
+                Игрок по-прежнему видит вас.
+                Если один из вас скрыл другого в мире, <color:#f4bd6a>PvP выключено в обе стороны.</color>
+                Скрытие чата и ника в TAB на PvP не влияет.
+
+                <color:#85dfc4>/ignore Ник</color> скроет всё сразу. Повторите команду, чтобы снять игнор.
+                <color:#85dfc4>/ignore all</color> скроет всех игроков и отключит PvP со всеми.
+                <color:#85dfc4>/ignorelist</color> покажет, чьи сообщения вы скрыли.
+            """.trimIndent())
+            config.setString("guides.messages.description", "Как выбрать канал, написать лично и добавить игрока в игнор.")
+            config.saveStrict()
+            val enchants = ConfigManager.ofModule(root, "enchantments-guide.yml")
+            enchants.setString("ui.special-body", "<#e8dfd2>Назначение, применение и действующие источники каждого предмета. Страница <page>/<pages>.")
+            enchants.setString("ui.overview", "Особые чары на нашем сервере.")
+            enchants.saveStrict()
+
+            repeat(2) {
+                ConfigManager.clear()
+                val settings = HelpCenterConfig.load(root).snapshot()
+                settings.guide("homes").title shouldBe "Мои точки"
+                settings.guide("homes").body shouldBe HelpCenterGuideCatalog.byId.getValue("homes").defaults.body
+                settings.guide("backpack").description shouldBe "Расширьте рюкзак у мастера."
+                settings.guide("backpack").body shouldBe HelpCenterGuideCatalog.byId.getValue("backpack").defaults.body
+                settings.guide("backpack-modules") shouldBe HelpCenterGuideCatalog.byId.getValue("backpack-modules").defaults
+                settings.guide("messages") shouldBe HelpCenterGuideCatalog.byId.getValue("messages").defaults
+                val guide = HelpCenterEnchantmentsGuideConfig.load(root).snapshot()
+                guide.text("ui.overview") shouldBe "Особые чары на нашем сервере."
+                guide.text("ui.special-body").substringAfter('>') shouldBe "Выберите предмет. Страница <page>/<pages>."
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "every current command and guide link belongs to an authored player topic" {
         val topics = HelpCenterGuideCatalog.topics
         topics.map { it.id }.toSet().size shouldBe topics.size

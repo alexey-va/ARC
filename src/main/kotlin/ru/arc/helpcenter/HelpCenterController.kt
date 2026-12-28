@@ -7,7 +7,6 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
-import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.backpacks.BackpackPlacement
@@ -76,7 +75,6 @@ internal class HelpCenterController(
     private val present: (Player, PaperDialogScreen) -> Unit = showDialog
     private val ignores = HelpCenterIgnoreSettings(settings, gateway, navigation, present, ignoreSettings)
     private val miniMessage = MiniMessage.miniMessage()
-    private val guideBodyFormat = MiniMessage.builder().tags(StandardTags.color()).build()
     private val plainText = PlainTextComponentSerializer.plainText()
     private val tasks = LifecycleTaskScope()
     @Volatile private var active = true
@@ -367,19 +365,22 @@ internal class HelpCenterController(
         markNavigation(player) { openRole(player, group, returnTo) }
         fun line(value: String, rgb: Int) = Component.text(value, TextColor.color(rgb)).decoration(TextDecoration.ITALIC, false)
         val body = buildList {
-            add(presentation.panel(line(role.intro, 0xfff0d8), 468, DialogTables.PanelSkin.PLUM))
+            add(presentation.guidePanel(line(role.intro, 0xfff0d8), DialogTables.PanelSkin.PLUM))
             for (section in role.sections) {
                 val content = Component.text().append(line(section.title, 0x86dcf1).decorate(TextDecoration.BOLD))
                     .appendNewline()
+                section.note?.let { content.appendNewline().append(line(it, 0xe8dfd2)) }
                 for (row in section.lines) {
                     content.appendNewline().append(line(row.example, 0xf4d87a)).append(line("  " + row.hint, 0xe8dfd2))
                 }
-                add(presentation.panel(content.build().decoration(TextDecoration.ITALIC, false), 468))
+                add(presentation.guidePanel(content.build().decoration(TextDecoration.ITALIC, false)))
             }
         }
+        val title = line(role.label, 0xc4a7e7)
         present(player, PaperDialogScreen(
             id = "help.role.$group",
-            title = line(role.label, 0xc4a7e7),
+            title = presentation.guideTitle(title),
+            externalTitle = title,
             body = body,
             buttons = emptyList(),
             exitButton = backButton("back", player, { returnTo() }),
@@ -414,7 +415,7 @@ internal class HelpCenterController(
             guide("crops", HelpCenterPage.CROPS)
             guide("fishing", HelpCenterPage.FISHING)
             add(button("guide_pylon", text("highlights-pylon-label"),
-                Component.text("/arc help пилон", TextColor.color(0xe6fff3))) {
+                Component.text("/arc help ${HelpCenterPage.PYLON.aliases.first()}", TextColor.color(0xe6fff3))) {
                 pylon.open(player, reopen)
             })
         }
@@ -464,10 +465,10 @@ internal class HelpCenterController(
 
     private fun openRules(player: Player) {
         markNavigation(player) { openRules(player) }
-        present(player, PaperDialogScreen(
+        present(player, presentation.guideScreen(
             id = "help.rules",
             title = text("rules-title"),
-            body = listOf(presentation.panel(text("rules-body"), 468)),
+            body = listOf(text("rules-body")),
             buttons = emptyList(),
         ))
     }
@@ -577,19 +578,18 @@ internal class HelpCenterController(
         markNavigation(player) { openGuide(player, returnTo) }
         present(
             player,
-            PaperDialogScreen(
+            presentation.guideScreen(
                 id = "help.guide",
                 title = text("guide-title"),
-                body = listOf(presentation.panel(text("guide-body"), 468)),
+                body = listOf(text("guide-body")),
                 buttons = listOf(
                     contextButton("kit", text("kit-label"), commandTooltip("kit")) { executeCatalog(player, "kit", it) }.closing(),
                     contextButton("jobs", text("jobs-label"), commandTooltip("jobs")) { executeCatalog(player, "jobs", it) },
                     button("home", text("travel-label"), text("travel-tooltip")) { openTravel(player) },
                     button("privat", text("privat-label"), text("privat-tooltip")) { open(player, HelpCenterPage.PRIVAT) },
                     button("rules", text("rules-label"), text("rules-tooltip")) { openRules(player) },
-                ).map { it.copy(width = 230) },
+                ),
                 exitButton = backButton("back", player, action = { returnTo() }),
-                columns = 2,
             ),
         )
     }
@@ -620,21 +620,20 @@ internal class HelpCenterController(
     private fun openSearchCatalog(player: Player) {
         val guides = HelpCenterGuideCatalog.topics
         markNavigation(player) { openSearchCatalog(player) }
-        present(player, PaperDialogScreen(
-                id = "help.catalog",
-                title = text("search-catalog-title"),
-                body = listOf(presentation.panel(text("guide-catalog-body", "count" to guides.size.toString()), 468)),
-                buttons = listOf(highlightsButton(player) { openSearchCatalog(player) }.copy(width = 230)) +
-                    HelpCenterCategory.entries.map { category ->
-                        val topics = guides.filter { it.category == category }
-                        button("category_${category.configId}", text("category-${category.configId}-label"),
-                            text("guide-category-tooltip", "topics" to topics.joinToString("\n") { settings.guide(it.id).title })) {
-                            openGuideCategory(player, category)
-                        }.copy(width = 230)
-                    },
-                exitButton = backButton("back", player, ::openCommands),
-                columns = 2,
-            ))
+        present(player, presentation.guideScreen(
+            id = "help.catalog",
+            title = text("search-catalog-title"),
+            body = listOf(text("guide-catalog-body", "count" to guides.size.toString())),
+            buttons = listOf(highlightsButton(player) { openSearchCatalog(player) }) +
+                HelpCenterCategory.entries.map { category ->
+                    val topics = guides.filter { it.category == category }
+                    button("category_${category.configId}", text("category-${category.configId}-label"),
+                        text("guide-category-tooltip", "topics" to topics.joinToString("\n") { settings.guide(it.id).title })) {
+                        openGuideCategory(player, category)
+                    }
+                },
+            exitButton = backButton("back", player, ::openCommands),
+        ))
     }
 
     private fun openGuideCategory(player: Player, category: HelpCenterCategory, requestedPage: Int = 0) {
@@ -642,20 +641,19 @@ internal class HelpCenterController(
         val pages = maxOf(1, (topics.size + GUIDE_PAGE_SIZE - 1) / GUIDE_PAGE_SIZE)
         val page = requestedPage.coerceIn(0, pages - 1)
         markNavigation(player) { openGuideCategory(player, category, page) }
-        present(player, PaperDialogScreen(
+        present(player, presentation.guideScreen(
             id = "help.guides.${category.configId}",
             title = text("category-${category.configId}-title"),
-            body = listOf(presentation.panel(text("guide-category-body", "count" to topics.size.toString(),
-                "page" to (page + 1).toString(), "pages" to pages.toString()), 468)),
+            body = listOf(text("guide-category-body", "count" to topics.size.toString(),
+                "page" to (page + 1).toString(), "pages" to pages.toString())),
             buttons = buildList {
                 topics.drop(page * GUIDE_PAGE_SIZE).take(GUIDE_PAGE_SIZE).forEach { topic ->
                     add(guideButton(player, topic.id) { openGuideCategory(player, category, page) })
                 }
                 if (page > 0) add(button("guide_previous", text("guide-previous-label")) { openGuideCategory(player, category, page - 1) })
                 if (page + 1 < pages) add(button("guide_next", text("guide-next-label")) { openGuideCategory(player, category, page + 1) })
-            }.map { it.copy(width = 230) },
+            },
             exitButton = backButton("back", player, ::openSearchCatalog),
-            columns = 2,
         ))
     }
 
@@ -775,19 +773,14 @@ internal class HelpCenterController(
                 }
             }
         }
-        present(player, PaperDialogScreen(
+        // Announcement links start a fresh flow. Core owns the Close footer in this case.
+        val actions = if (returnTo == null) buttons + highlightsButton(player, reopen) else buttons
+        present(player, presentation.guideScreen(
             id = "help.guide.$id",
             title = text("guide-topic-title", "title" to guide.title),
-            body = listOf(presentation.panel(miniMessage.deserialize(
-                settings.text("guide-topic-body"),
-                Placeholder.unparsed("description", guide.description),
-                Placeholder.component("body", guideBodyFormat.deserialize(guide.body)),
-            ).decoration(TextDecoration.ITALIC, false), 468)),
-            // Announcement links start a fresh flow. Core owns the Close footer in this case.
-            buttons = (if (returnTo == null) buttons + highlightsButton(player, reopen) else buttons)
-                .map { it.copy(width = 230) },
+            body = listOf(presentation.articleText(guide, settings.text("guide-topic-body"))),
+            buttons = actions,
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
-            columns = 2,
         ))
     }
 
@@ -1404,10 +1397,10 @@ internal class HelpCenterController(
         markNavigation(player) { openBuilder(player) }
         present(
             player,
-            PaperDialogScreen(
+            presentation.guideScreen(
                 id = "help.builder",
                 title = text("builder-title"),
-                body = listOf(PaperDialogBody(text("builder-body"), width = 500)),
+                body = listOf(text("builder-body")),
                 buttons = listOf(
                     button("builder_projects", text("builder-projects-label"), text("builder-projects-tooltip")) {
                         execute(player, "builder projects")
@@ -1420,7 +1413,6 @@ internal class HelpCenterController(
                     }.closing(),
                 ),
                 exitButton = backButton("back", player, action = { openCategory(it, HelpCenterCategory.TECHNOLOGY, true) }),
-                columns = 2,
             ),
         )
     }

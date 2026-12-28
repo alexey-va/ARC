@@ -18,6 +18,32 @@ class HelpCenterPresentationTest : FreeSpec({
     fun presentation(font: String) = HelpCenterPresentation(HelpCenterSettings(
         true, 12, 8, 3, emptyMap(), emptyMap(), emptyMap(), emptyMap(), font,
     ))
+    "guide typography sizes only headings that fit and preserves ordinary text, actions and opt out" {
+        val art = presentation("arc:dialog_ui")
+        val title = Component.text("Рюкзак")
+        art.guideTitle(title).font() shouldBe Key.key("arc:h2")
+        val long = Component.text("Справка ".repeat(9))
+        art.guideTitle(long) shouldBe long
+        val medium = (12..40).map { Component.text("Ж".repeat(it)) }.first {
+            (DialogTextLayout.naturalWidth(it.font(Key.key("arc:h2"))) ?: 0) > 250 &&
+                (DialogTextLayout.naturalWidth(it.font(Key.key("arc:h3"))) ?: 251) <= 250
+        }
+        art.guideTitle(medium).font() shouldBe Key.key("arc:h3")
+        val gold = net.kyori.adventure.text.format.TextColor.color(0xf4bd6a)
+        val body = Component.text("Сначала ").append(Component.text("сундук", gold))
+            .appendNewline().append(Component.text("На земле", gold)).appendNewline()
+            .append(Component.text("Открыть настройки"))
+        val styled = art.guidePanel(body).text
+        val headings = styled.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+            .filter { it.font()?.asString() == "arc:h3" }
+        headings.joinToString("") { (it as? TextComponent)?.content().orEmpty() } shouldBe "На земле"
+        val tooWide = Component.text("Ж".repeat(90), gold).appendNewline().append(Component.text("Текст"))
+        art.guidePanel(tooWide).text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+            .none { it.font()?.asString() == "arc:h3" } shouldBe true
+        presentation("").guideTitle(title) shouldBe title
+        presentation("").guidePanel(body).text shouldBe body
+        presentation("custom:dialog").guideTitle(title) shouldBe title
+    }
     "substantive prose uses a complete filled panel and preserves the portable opt out" {
         val text = Component.text("Опишите задачу своими словами.\nКак защитить дом?")
         val decorated = presentation("arc:dialog_ui").panel(text, 468)

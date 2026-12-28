@@ -17,6 +17,46 @@ import java.nio.file.Files
 import java.util.UUID
 
 class HelpCenterConfigTest : StringSpec({
+    "feature names migrate together and leave a server's own titles intact" {
+        val root = Files.createTempDirectory("arc-help-feature-names")
+        try {
+            val file = Files.createDirectories(root.resolve("modules")).resolve("help-center.yml")
+            for (custom in listOf(false, true)) {
+                fun source(value: String) = if (custom) "Название сервера" else value
+                Files.writeString(file, """
+                    text:
+                      highlights-drawers-label: '${source("<#f4d87a>Шкафы для хранения ›")}'
+                      highlights-furniture-label: '${source("<color:#ffb277>Мебель и ткани ›")}'
+                      highlights-pylon-label: '${source("<color:#85dfc4>Исследования Pylon ›")}'
+                      highlights-tooltip: '${source("<color:#e8dfd2>Путевые якоря, рюкзаки и шкафы.<newline>Зачарования, маунты и рабочие смены.<newline>Мебель, огород, рыбалка и Pylon.")}'
+                    guides:
+                      furniture:
+                        title: '${source("Мебель и ткани")}'
+                      drawers:
+                        title: '${source("Шкафы для хранения")}'
+                    intents:
+                      pylon:
+                        label: '${source("Исследования Pylon")}'
+                      highlights:
+                        description: '${source("Путевые якоря, рюкзаки, шкафы, зачарования, маунты, рабочие смены, мебель, огород, рыбалка и Pylon.")}'
+                """.trimIndent())
+                repeat(2) {
+                    ConfigManager.clear()
+                    val view = HelpCenterConfig.load(root).snapshot()
+                    for ((id, title) in mapOf("drawers" to "Шкафы", "furniture" to "Мебель", "pylon" to "Завод")) {
+                        view.text("highlights-$id-label").substringAfter('>') shouldBe source("$title ›")
+                        (if (id == "pylon") view.intent(id).label else view.guide(id).title) shouldBe source(title)
+                    }
+                    view.text("highlights-tooltip").endsWith(source("рыбалка и завод.")) shouldBe true
+                    view.intent("highlights").description.endsWith(source("рыбалка и завод.")) shouldBe true
+                }
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "existing menus gain Pylon without replacing a server's own highlights" {
         val root = Files.createTempDirectory("arc-help-center-pylon")
         try {
@@ -40,15 +80,15 @@ class HelpCenterConfigTest : StringSpec({
                 repeat(2) {
                     ConfigManager.clear()
                     val settings = HelpCenterConfig.load(root).snapshot()
-                    settings.text("highlights-pylon-label").contains("Исследования Pylon") shouldBe true
+                    settings.text("highlights-pylon-label").contains("Завод") shouldBe true
                     settings.intent("pylon").keywords.contains("пилон") shouldBe true
                     if (custom) {
                         settings.text("highlights-tooltip") shouldBe tooltip
                         settings.intent("highlights").description shouldBe description
                         settings.intent("pylon").description shouldBe pylon
                     } else {
-                        settings.text("highlights-tooltip").contains("Pylon") shouldBe true
-                        settings.intent("highlights").description.contains("Pylon") shouldBe true
+                        settings.text("highlights-tooltip").contains("завод") shouldBe true
+                        settings.intent("highlights").description.contains("завод") shouldBe true
                         settings.intent("pylon").description shouldBe HelpCenterConfig.INTENTS.getValue("pylon").description
                     }
                 }

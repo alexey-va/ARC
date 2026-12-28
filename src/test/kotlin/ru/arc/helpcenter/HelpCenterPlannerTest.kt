@@ -108,6 +108,22 @@ class HelpCenterPlannerTest : StringSpec({
         HelpCenterPlanner.search(intents, "я застрял", 5).first().id shouldBe "recovery"
     }
 
+    "both names of each renamed feature resolve locally when its label is customized" {
+        val names = mapOf(
+            "guide-furniture" to listOf("Мебель", "Мебель и ткани"),
+            "guide-drawers" to listOf("Шкафы", "Шкафы для хранения"),
+            "pylon" to listOf("Завод", "Исследования   Pylon"),
+        )
+        val catalog = names.keys.map { id ->
+            HelpCenterSearchEntry(id, "Свой текст", "", "", HelpCenterSearchAction.OpenPage(HelpCenterPage.ROOT))
+        }
+        for ((id, labels) in names) for (label in labels) {
+            HelpCenterPlanner.exactMatches(catalog, label, 5).map { it.id } shouldBe listOf(id)
+            HelpCenterPlanner.search(catalog, label, 5).first().id shouldBe id
+            HelpCenterPlanner.exactMatches(catalog.filterNot { it.id == id }, label, 5).isEmpty() shouldBe true
+        }
+    }
+
     "returns a stable bounded catalog for an empty query" {
         HelpCenterPlanner.search(entries, "   ", 2).map { it.id } shouldContainExactly listOf("privat", "land_delete")
     }

@@ -5,10 +5,17 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.minimessage.MiniMessage
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
+import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.text.TextAlignment
 import ru.arc.text.TextLayoutResult
 
@@ -96,17 +103,22 @@ internal class HelpCenterPresentation(fontKey: String) {
     private fun alignedLines(text: Component, width: Int, alignment: TextAlignment): List<Component>? {
         if (width < 1) return null
         val result = DialogTextLayout.layout(text, alignment, width + 8) as? TextLayoutResult.Aligned ?: return null
-        val rows = mutableListOf(Component.text())
-        fun split(node: Component, inherited: Style) {
+        return textRows(result.component)?.map { Component.empty().children(it) }
+    }
+
+    /** Preserve inherited styles at line breaks. Leave non-text components to the native renderer. */
+    private fun textRows(text: Component): List<List<TextComponent>>? {
+        val rows = mutableListOf(mutableListOf<TextComponent>())
+        fun split(node: Component, inherited: Style): Boolean {
+            if (node !is TextComponent) return false
             val style = node.style().merge(inherited, Style.Merge.Strategy.IF_ABSENT_ON_TARGET)
-            (node as TextComponent).content().split('\n').forEachIndexed { index, part ->
-                if (index > 0) rows += Component.text()
-                if (part.isNotEmpty()) rows.last().append(Component.text(part).style(style))
+            node.content().split('\n').forEachIndexed { index, part ->
+                if (index > 0) rows.add(mutableListOf())
+                if (part.isNotEmpty()) rows.last().add(Component.text(part).style(style))
             }
-            node.children().forEach { split(it, style) }
+            return node.children().all { split(it, style) }
         }
-        split(result.component, Style.empty())
-        return rows.map { it.build() }
+        return if (split(text, Style.empty())) rows else null
     }
 
     private fun lines(rows: List<Component>) = Component.empty().children(rows.flatMapIndexed { index, row ->
@@ -131,6 +143,84 @@ internal class HelpCenterPresentation(fontKey: String) {
         else DialogTables.filledBody(listOf(listOf(text)), null, width, listOf(1), skin)
 
     fun callout(text: Component, width: Int): PaperDialogBody = panel(text, width)
+
+    /** Apply the same width and type hierarchy in the directory, individual articles and chapter views. */
+    fun guideScreen(
+        id: String,
+        title: Component,
+        body: List<Component>,
+        buttons: List<PaperDialogButton>,
+        exitButton: PaperDialogButton? = null,
+        skin: DialogTables.PanelSkin = DialogTables.PanelSkin.NAVY,
+    ): PaperDialogScreen {
+        // Leave four pixels on each side so Minecraft never scrolls an ordinary label on hover.
+        val paired = buttons.size >= 2 && buttons.all {
+            (DialogTextLayout.naturalWidth(it.label) ?: Int.MAX_VALUE) <= COLUMN_WIDTH - 8
+        }
+        return PaperDialogScreen(
+            id = id,
+            title = guideTitle(title),
+            externalTitle = title,
+            body = body.map { guidePanel(it, skin) },
+            buttons = buttons.map { it.copy(width = if (paired) COLUMN_WIDTH else GUIDE_WIDTH - 10) },
+            exitButton = exitButton,
+            columns = if (paired) 2 else 1,
+        )
+    }
+
+    private val useHeadings = fontKey == "arc:dialog_ui"
+
+    fun guidePanel(text: Component, skin: DialogTables.PanelSkin = DialogTables.PanelSkin.NAVY) =
+        panel(withSectionHeadings(text), GUIDE_WIDTH, skin)
+
+    fun guideTitle(title: Component): Component {
+        if (!useHeadings) return title
+        // At minimum GUI width the client still needs space for its warning button.
+        for (face in listOf(DialogHeading.H2, DialogHeading.H3)) {
+            val label = face.apply(title)
+            if ((DialogTextLayout.naturalWidth(label) ?: continue) in 1..250) return label
+        }
+        return title
+    }
+
+    fun articleText(guide: HelpCenterGuideText, template: String): Component =
+        MiniMessage.miniMessage().deserialize(template,
+            Placeholder.unparsed("description", guide.description),
+            Placeholder.component("body", guideFormat.deserialize(guide.body)),
+        ).decoration(TextDecoration.ITALIC, false)
+
+    // Work on authored lines before wrapping. Inline ingredients, control names and amounts keep their size.
+    private fun withSectionHeadings(text: Component): Component {
+        if (!useHeadings) return text
+        val rows = textRows(text) ?: return text
+        val result = mutableListOf<Component>()
+        var changed = false
+        for ((index, row) in rows.withIndex()) {
+            val content = Component.empty().children(row)
+            val heading = row.isNotEmpty() && index < rows.lastIndex && row.all {
+                it.font() == null && (it.color()?.value() == 0xf4bd6a || it.hasDecoration(TextDecoration.BOLD))
+            } && row.any { it.content().any(Char::isLetter) }
+            val label = if (heading) DialogHeading.H3.apply(content.children(
+                row.map { it.decoration(TextDecoration.BOLD, false) }
+            )) else null
+            if (label == null || (DialogTextLayout.naturalWidth(label) ?: Int.MAX_VALUE) !in 1..(GUIDE_WIDTH - 42)) {
+                result += content
+                continue
+            }
+            // A 12 px face needs clearance on both sides of Minecraft's 9 px text line.
+            if (index > 0 && rows[index - 1].isNotEmpty()) result += Component.empty()
+            result += label
+            if (rows[index + 1].isNotEmpty()) result += Component.empty()
+            changed = true
+        }
+        return if (changed) lines(result) else text
+    }
+
+    private companion object {
+        const val GUIDE_WIDTH = 300
+        const val COLUMN_WIDTH = (GUIDE_WIDTH - 2) / 2
+        val guideFormat = MiniMessage.builder().tags(StandardTags.color()).build()
+    }
 
     /** Marks only the diagnostic facts supplied by the planner; no inferred player progress. */
     fun checklist(entries: List<Pair<Boolean, Component>>, width: Int): Component {

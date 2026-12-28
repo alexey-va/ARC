@@ -20,6 +20,7 @@ import io.papermc.paper.connection.PlayerGameConnection
 import io.papermc.paper.dialog.DialogResponseView
 import net.kyori.adventure.key.Key
 import ru.arc.gui.ArcMenus
+import ru.arc.ui.MenuControls
 import ru.arc.gui.MenuShortcutAction
 import ru.arc.gui.MenuShortcutGesture
 import net.kyori.adventure.text.minimessage.MiniMessage
@@ -278,6 +279,134 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `every guide opens at minimum GUI width and returns to the same catalog page`() {
+        every { gateway.canOpenFishingAtlas(player) } returns false
+        every { gateway.canOpenGardenBook(player) } returns true
+        val gson = GsonComponentSerializer.gson()
+        fun component(value: Component) = JsonParser.parseString(gson.serialize(value))
+        fun hasHeading(value: Component) =
+            value.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST).any { it.font()?.asString() in setOf("arc:h2", "arc:h3") }
+        val models = linkedMapOf<String, Any>()
+        val routes = linkedMapOf<String, List<String>>()
+        val lists = linkedMapOf<String, Any>()
+        fun capture(key: String, art: Boolean, into: MutableMap<String, Any> = models) {
+            hasHeading(screen.externalTitle) shouldBe false
+            hasHeading(screen.title) shouldBe art
+            screen.body.forEach { block ->
+                if (!art) hasHeading(block.text) shouldBe false
+                block.width shouldBe 300
+            }
+            screen.buttons.chunked(screen.columns).forEach { row ->
+                (row.sumOf { it.width } + 2 * (row.size - 1) <= 300) shouldBe true
+            }
+            if (art && (key in HelpCenterGuideCatalog.byId || key.removePrefix("dungeon-") in HelpCenterDungeonsController.TOPICS)) {
+                // At 640 × 360 the native header and footer reserve 33 px each. The panel
+                // has two inset lines, then a 10 px gap and 20 px buttons with a 2 px gutter.
+                val panelHeight = (plain(screen.body.single().text).lines().size + 2) * 9 - 1
+                val rows = screen.buttons.chunked(screen.columns).size
+                val actionsHeight = if (rows == 0) 0 else 8 + rows * 22
+                assertTrue(panelHeight + actionsHeight <= 294,
+                    "$key exceeds the guide viewport ($panelHeight + $actionsHeight)")
+            }
+            val actionIds = screen.buttons.map { it.id.value }
+            if (art) routes[key] = actionIds else actionIds shouldBe routes[key]
+            val view = if (art) MenuControls.decorate(screen) else screen
+            if (art) {
+                // Rendered controls keep a readable fallback in the translation. A literal
+                // key name here means that a line was too full for its button glyph.
+                val literalText = view.body.flatMap { block ->
+                    block.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                        .filterIsInstance<net.kyori.adventure.text.TextComponent>()
+                }.joinToString("") { it.content() }
+                assertTrue(!Regex("""(?iu)(?<!\p{L})(?:Shift|ЛКМ|ПКМ)(?!\p{L})""").containsMatchIn(literalText),
+                    "$key contains a key name without a button glyph")
+            }
+            into[if (art) key else "$key-plain"] = mapOf(
+                "title" to component(view.title), "columns" to view.columns,
+                "body" to view.body.map { mapOf("text" to component(it.text), "width" to it.width) },
+                "buttons" to view.buttons.map { mapOf("id" to it.id.value, "text" to component(it.label), "width" to it.width) },
+                "exit" to view.exitButton?.let { mapOf("text" to component(it.label), "width" to it.width) },
+            )
+        }
+        for (art in listOf(true, false)) {
+            controller.close()
+            controller = newController(paper.createSimplePlugin("Articles$art"), if (art) "arc:dialog_ui" else "", ai = false)
+            val visited = mutableSetOf<String>()
+            for (category in HelpCenterCategory.entries) {
+                open(HelpCenterPage.FEATURES)
+                capture("catalog", art, lists)
+                click("category_${category.configId}")
+                var page = 0
+                do {
+                    capture("index-${category.configId}-${++page}", art, lists)
+                    val buttons = screen.buttons.map { it.id.value }
+                    for (id in buttons.filter { it.startsWith("guide_") && it !in setOf("guide_previous", "guide_next") }) {
+                        click(id)
+                        val key = screen.id.removePrefix("help.guide.")
+                        withClue("$key / $id / art=$art") {
+                            screen.id shouldBe "help.guide.$key"
+                            visited.add(key) shouldBe true
+                            capture(key, art)
+                            click("back")
+                            screen.id shouldBe "help.guides.${category.configId}"
+                            screen.buttons.map { it.id.value } shouldBe buttons
+                        }
+                    }
+                    val more = "guide_next" in buttons
+                    if (more) click("guide_next")
+                } while (more)
+            }
+            visited shouldBe HelpCenterGuideCatalog.byId.keys
+
+            open(HelpCenterPage.GUIDE)
+            capture("getting-started", art)
+            open(HelpCenterPage.RULES)
+            capture("server-rules", art)
+            open(HelpCenterPage.DUNGEONS_GUIDE)
+            capture("dungeon-index", art, lists)
+            for (topic in HelpCenterDungeonsController.TOPICS) {
+                click("dungeons_guide_$topic")
+                screen.body.size shouldBe 1
+                hasHeading(screen.body.single().text) shouldBe art
+                capture("dungeon-$topic", art)
+                click("back")
+                screen.id shouldBe "help.dungeons.guide"
+            }
+            open(HelpCenterPage.ENCHANTMENTS)
+            capture("enchantments-unavailable", art, lists)
+            click("special")
+            capture("special-items-1", art, lists)
+            click("next")
+            capture("special-items-2", art, lists)
+            click("back")
+            screen.id shouldBe "help.enchantments"
+            click("acquisition")
+            capture("acquisition", art, lists)
+            click("boxes")
+            capture("boxes", art, lists)
+            click("back")
+            screen.id shouldBe "help.enchantments.acquisition"
+            val handbook = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot()
+            for (topic in HelpCenterEnchantmentGuideTopic.entries) {
+                val label = MiniMessage.miniMessage().deserialize(handbook.text(topic.labelKey))
+                controller.search(player, plain(label))
+                paper.performTicks(2)
+                click("result_ae_${topic.id}")
+                screen.id shouldBe "help.enchantments.topic.${topic.id}"
+                hasHeading(screen.body.single().text) shouldBe art
+                capture("ae-${topic.id.replace('_', '-')}", art)
+                click("back")
+                screen.id shouldBe "help.search"
+            }
+        }
+        val output = Path.of("build/reports/help-center-decoration/articles.json")
+        Files.createDirectories(output.parent)
+        val json = GsonBuilder().disableHtmlEscaping().create()
+        Files.writeString(output, json.toJson(models))
+        Files.writeString(output.resolveSibling("guide-lists.json"), json.toJson(lists))
+    }
+
+    @Test
     fun `decorated actual screens retain actions and export native preview content`() {
         controller.close()
         val plugin = paper.createSimplePlugin("DecoratedHelpScreens")
@@ -330,7 +459,7 @@ class HelpCenterScreensTest {
         )
         screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
             listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
-                "/arc help огород", "/arc help рыбалка", "/arc help пилон")
+                "/arc help огород", "/arc help рыбалка", "/arc help завод")
         val art = screen.body.single()
         (art.width - 8 >= 129) shouldBe true
         plain(art.text) shouldBe "\n\n" + String(Character.toChars(0x10A020))
@@ -359,11 +488,12 @@ class HelpCenterScreensTest {
                 screen.id shouldBe "help.guide.drawer-disks"
                 click("back")
             }
-            if (topic == "furniture") {
+            if (topic in setOf("anchors", "backpack", "drawers", "furniture", "crops")) {
                 val article = body()
                 article.codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
-                // The two panel edges and 26 text rows leave both recipe and spawn actions visible at 640×360.
-                assertTrue(article.lines().size <= 28, "Furniture guide requires scrolling at 640×360")
+                val rows = screen.buttons.chunked(screen.columns).size
+                assertTrue(9 * article.lines().size + 17 + 8 + rows * 22 <= 294,
+                    "$topic requires scrolling at 640×360")
             }
             click("back")
             screen.id shouldBe "help.highlights"
@@ -409,6 +539,14 @@ class HelpCenterScreensTest {
                 click(role.id)
                 screens[role.id] = screen
                 screen.id shouldBe "help.role.${role.group}"
+                screen.title.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                    .any { it.font()?.asString() == "arc:h2" } shouldBe true
+                screen.externalTitle.font() shouldBe null
+                screen.body.all { it.width == 300 } shouldBe true
+                screen.body.drop(1).forEach { section ->
+                    section.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                        .any { it.font()?.asString() == "arc:h3" } shouldBe true
+                }
             }
         }
         player.removeAttachment(grants)
@@ -928,6 +1066,7 @@ class HelpCenterScreensTest {
 
     @Test
     fun `dungeons entry opens a hub and guide chapters before any EliteMobs command`() {
+        val settings = HelpCenterConfig.load(directory).snapshot()
         open(HelpCenterPage.ACTIVITIES)
         click("command_dungeons")
         assertEquals("help.dungeons", screen.id)
@@ -938,8 +1077,11 @@ class HelpCenterScreensTest {
         for (topic in HelpCenterDungeonsController.TOPICS) {
             click("dungeons_guide_$topic")
             assertEquals("help.dungeons.guide.$topic", screen.id)
-            assertEquals(3, screen.body.size)
-            assertTrue(screen.body.all { plain(it.text).isNotBlank() })
+            assertEquals(1, screen.body.size)
+            for (section in listOf("intro", "mechanics", "commands")) {
+                val heading = settings.text("dungeons-guide-$topic-$section").substringBefore("<newline>").substringAfter('>')
+                assertTrue(body().contains(heading), "$topic / $section / $heading")
+            }
             click("back")
             assertEquals("help.dungeons.guide", screen.id)
         }
@@ -1946,7 +2088,7 @@ class HelpCenterScreensTest {
     fun `Pylon is a native highlight and a searchable guide even without the optional plugins`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("PylonRoutes"), ai = false)
-        for (alias in listOf("пилон", "PYLON", "исследования", "rebar")) {
+        for (alias in listOf("завод", "пилон", "PYLON", "исследования", "rebar", "Исследования Pylon")) {
             open(requireNotNull(HelpCenterPage.from(alias)))
             screen.id shouldBe "help.pylon"
             screen.exitButton shouldBe null
@@ -1961,7 +2103,7 @@ class HelpCenterScreensTest {
         screen.id shouldBe "help.highlights"
         click("back")
         screen.id shouldBe "help.root"
-        for (term in listOf("пилон", "лупа", "Pylon", "loupe")) {
+        for (term in listOf("Завод", "Исследования Pylon", "пилон", "лупа", "Pylon", "loupe")) {
             controller.search(player, term)
             paper.performTicks(2)
             click("result_pylon")
@@ -1979,11 +2121,20 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         click("highlights")
         click("guide_crops")
-        screen.buttons.map { it.id.value } shouldBe listOf("guide_farming_shop", "guide_page_rtp", "guide_mateo_orders")
+        screen.buttons.map { it.id.value } shouldBe listOf(
+            "guide_farming_shop", "guide_page_rtp", "guide_mateo_orders", "guide_crop_breeding",
+        )
         assertFalse(body().contains("/огород") || body().contains("/garden"))
-        listOf("семена томата", "лейк", "Клубника, голубика и вишня", "Садовой книге", "ПКМ пустой рукой",
-            "удалит растение", "ПКМ кисточкой", "ПКМ секатором", "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
+        listOf("семена томата", "лейк", "ПКМ пустой рукой", "удалит растение",
+            "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
             .forEach { body() shouldContain it }
+        click("guide_crop_breeding")
+        screen.id shouldBe "help.guide.crop-breeding"
+        listOf("Клубника, голубика и вишня", "Садовой книге", "ПКМ кисточкой", "ПКМ секатором", "на аукционе")
+            .forEach { body() shouldContain it }
+        screen.buttons shouldBe emptyList()
+        click("back")
+        screen.id shouldBe "help.guide.crops"
         click("guide_page_rtp")
         click("rtp_biomes")
         click("back")
@@ -2007,7 +2158,13 @@ class HelpCenterScreensTest {
             open(HelpCenterPage.FEATURES)
             click("category_activities")
             click("guide_crops")
-            screen.buttons.map { it.id.value } shouldBe listOf("guide_garden_book", "guide_farming_shop", "command_spawn", "guide_mateo_orders")
+            screen.buttons.map { it.id.value } shouldBe listOf(
+                "guide_garden_book", "guide_farming_shop", "command_spawn", "guide_mateo_orders", "guide_crop_breeding",
+            )
+            click("guide_crop_breeding")
+            screen.buttons.map { it.id.value } shouldBe listOf("guide_garden_book")
+            click("back")
+            screen.id shouldBe "help.guide.crops"
             click("back")
             click("guide_fishing")
             screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
@@ -2173,11 +2330,13 @@ class HelpCenterScreensTest {
             "атлас рыбака" to "fishing", "рыба-свинья" to "fishing",
             "огород" to "crops", "семена томата" to "crops", "лейка" to "crops", "урожай с грядок" to "crops",
             "садоводство" to "crops", "садовая книга" to "crops", "клубника" to "crops", "голубика" to "crops",
-            "вишня" to "crops", "кисточка для опыления" to "crops", "секатор" to "crops")) {
+            "вишня" to "crops", "кисточка для опыления" to "crop-breeding", "секатор" to "crop-breeding",
+            "как вывести сорт" to "crop-breeding", "сеть и воронки" to "drawer-network")) {
             controller.search(player, query)
             paper.performTicks(2)
-            screen.buttons.first().id.value shouldBe "result_guide_$topic"
-            click("result_guide_$topic")
+            val result = "result_guide_${topic.replace('-', '_')}"
+            screen.buttons.first().id.value shouldBe result
+            click(result)
             screen.id shouldBe "help.guide.$topic"
             click("back")
             screen.inputs.single().initial shouldBe query
@@ -2199,7 +2358,7 @@ class HelpCenterScreensTest {
         screen.buttons.any { it.id.value == "guide_mateo_orders" } shouldBe false
         every { gateway.canOpenFarmingShop(player) } returns false
         click("guide_farming_shop")
-        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn")
+        screen.buttons.map { it.id.value } shouldBe listOf("command_spawn", "guide_crop_breeding")
         click("back")
         screen.id shouldBe "help.guide.resource-contracts"
         executed.isEmpty() shouldBe true
@@ -2216,45 +2375,42 @@ class HelpCenterScreensTest {
         screen.body shouldBe emptyList()
         click("guide_furniture")
         assertEquals("help.guide.furniture", screen.id)
-        val article = body()
-        listOf(
-            "На сборочном верстаке 220 чертежей", "Осмотр, отзывы и доска идей",
-            "ПКМ по Макару в мастерской на спавне", "Ставьте, где можно строить",
-            "Сплошной пол 3×2", "3 блока воздуха", "ПКМ сверху по центру ближнего ряда",
-            "ПКМ по основанию → книга", "Наведите на изделие",
-            "ЛКМ — начать", "ЛКМ или ПКМ по золотой метке", "Shift + ПКМ — отмена",
-            "Бегунок в скобках → зажим", "Клик по мебели → в руку", "Сырьё за 1 предмет", "Креатив без затрат",
-            "Мебельное дело — 10 уровней", "Прогресс — на активной вкладке книги",
-            "За отрез, щит или петлю +1 опыта, за мебель +2", "Отмена и бонусы — 0",
-            "Бонус к материалам · Ур. 2 +10%, 3 +15%, 10 +50%", "Доли копятся отдельно",
-            "Вкладка «Дом» · Ур. 2 — Чайный комод, 5 — Шкаф травника, 6 — Архивариум",
-            "Ур. 7 — Книжный шкаф с витражом", "Ур. 8 — Патефон и астрономические часы",
-            "Ур. 9 — Шкаф-реликварий и концертный орган", "Ур. 10 — Трон регента",
-            "Ставьте на пол", "Трон и часы — 3×1×4. Книжный шкаф и орган — 5×1×4",
-            "ПКМ по основанию — личный ящик на 27 слотов", "У трона ящик спереди",
-            "ПКМ пустой рукой по императору — сесть", "Shift — встать",
-            "Shift + ПКМ пустой рукой по основанию", "Шкаф — читать первую подписанную книгу из ящика",
-            "Часы — время мира", "Орган — мелодия", "Патефон — первая пластинка из ящика",
-            "Ещё раз — стоп", "Для переноса заберите вещи и сломайте основание",
-            "Ткань · ПКМ по станку → цвет → «Начать ткачество»", "Смена — ЛКМ в рецепте",
-            "24 нити и 2 красителя в цвет", "Для аметистовой — 2 осколка аметиста",
-            "Щит — 16 дубовых досок, 2 палки", "Петля — 4 железных и 2 медных слитка",
-            "Настольный — нить со штырьков на вал", "Ткацкий — челнок, затем планка",
-            "Широкий — педали по очереди и шнур", "Жаккардовый — перфокарта и колесо",
-            "Столярный — зажмите доску, ведите рубанок", "Винтовой пресс — крутите маховик",
-        ).forEach { assertTrue(article.contains(it), it) }
-        assertFalse(article.contains('<'))
-        assertFalse(article.contains("с красителем или осколком в руке"))
+        fun includes(vararg parts: String) {
+            val article = body()
+            assertFalse(article.contains('<'))
+            parts.forEach { assertTrue(article.contains(it), it) }
+        }
+        includes("На сборочном верстаке 220 чертежей", "ПКМ по Макару", "где можно строить",
+            "сплошной пол 3×2", "три блока воздуха", "ПКМ сверху по центру ближнего ряда",
+            "ПКМ по основанию откроет книгу", "Наведите на изделие", "нажмите ЛКМ",
+            "ЛКМ или ПКМ по золотой метке", "бегунок между скобками", "затяните зажим",
+            "Shift + ПКМ — отменить сборку", "чтобы забрать", "Бамбук в дубовом кашпо", "5 дубовых досок",
+            "На одно изделие", "В творческом режиме сырьё не нужно")
+        assertFalse(body().contains("с красителем или осколком в руке"))
+        fun chapter(id: String, vararg parts: String) {
+            val parent = screen.id
+            click("guide_furniture_$id")
+            assertEquals("help.guide.furniture-$id", screen.id)
+            includes(*parts)
+            click("back")
+            assertEquals(parent, screen.id)
+        }
+        chapter("levels", "10 уровней", "1 очко опыта", "за мебель — 2", "Отмена и бонусные изделия",
+            "+10%", "+15%", "+50%", "Доли копятся отдельно", "Прогресс виден на активной вкладке",
+            "Чайный комод", "Шкаф травника", "Архивариум", "Книжный шкаф с витражом",
+            "Патефон и астрономические часы", "Шкаф-реликварий и концертный орган", "Трон регента")
+        chapter("home", "3×1×4", "5×1×4", "личный ящик на 27 мест", "У трона ящик спереди",
+            "ПКМ пустой рукой по императору", "Shift — встать", "Shift + ПКМ пустой рукой по основанию",
+            "первую подписанную книгу", "время мира", "мелодию", "первую пластинку", "остановит музыку", "сломайте основание")
+        chapter("parts", "ПКМ по станку", "Начать ткачество", "ЛКМ в рецепте",
+            "24 нити", "2 красителя", "2 осколка аметиста", "16 дубовых досок", "2 палки",
+            "4 железных", "2 медных слитка", "Настольный", "нить со штырьков на вал", "челнок", "планка",
+            "педали по очереди", "шнур", "перфокарта и колесо", "ведите рубанок", "маховик")
         click("guide_furniture_workshop")
         assertEquals("help.guide.furniture-workshop", screen.id)
-        assertTrue(body().contains("Shift + ПКМ — личный ящик"))
-        assertTrue(body().contains("ПКМ по шести золотым меткам"))
-        assertTrue(body().contains("Гильдия работ"))
-        assertTrue(body().contains("Осмотр и отзывы"))
-        assertTrue(body().contains("затяните зажим справа"))
-        assertTrue(body().contains("Shift вернёт к отзывам"))
-        assertTrue(body().contains("Доска идей"))
-        assertFalse(body().contains('<'))
+        includes("Shift + ПКМ — личный ящик", "Осмотр и отзывы", "Shift вернёт к отзывам", "доска идей")
+        chapter("studio", "ПКМ по шести золотым меткам", "Гильдии работ", "8 комков глины")
+        chapter("play", "бильярд", "Слева откроется тайный проход", "5×2", "океанариум")
         click("back")
         assertEquals("help.guide.furniture", screen.id)
         assertEquals("Рецепты мебели ›", plain(screen.buttons.first().label))
@@ -2265,7 +2421,7 @@ class HelpCenterScreensTest {
         click("back")
         assertEquals("help.highlights", screen.id)
 
-        val queries = listOf("мебель", "рецепты мебели", "ткацкий станок", "настольный станок",
+        val queries = listOf("мебель", "мебель и ткани", "рецепты мебели", "ткацкий станок", "настольный станок",
             "широкий станок", "жаккардовый станок", "столярный станок", "винтовой пресс", "мебельный щит",
             "мебельная петля", "ткань", "как поставить станок", "сборочный верстак", "сборка мебели",
             "собрать мебель", "как сделать мебель", "мебельное дело", "чертежи мебели",
@@ -2275,7 +2431,8 @@ class HelpCenterScreensTest {
         for (query in queries) {
             controller.search(player, query)
             paper.performTicks(2)
-            assertEquals("result_guide_furniture", screen.buttons.first().id.value, query)
+            val expected = if (query == "мебельное дело") "result_guide_furniture_levels" else "result_guide_furniture"
+            assertEquals(expected, screen.buttons.first().id.value, query)
         }
         click("result_guide_furniture")
         click("guide_furniture_recipes")
@@ -2294,8 +2451,13 @@ class HelpCenterScreensTest {
         controller.close()
         controller = newController(paper.createSimplePlugin("BackpackGuideSearch"), ai = false)
         every { gateway.features() } returns setOf(HelpCenterFeature.BACKPACKS)
-        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак", "чармы",
-            "автосбор рюкзака", "уплотнитель", "разгрузчик")) {
+        fun checkModules() {
+            assertEquals("help.guide.backpack-modules", screen.id)
+            listOf("«Настройки»", "Чармы", "Улучшения", "3 разных чарма", "4 разных модуля", "/arc backpack",
+                "пока рюкзак надет", "Автосбор", "Уплотнитель", "Строитель", "Разгрузчик", "останется на земле")
+                .forEach { assertTrue(body().contains(it), it) }
+        }
+        for (query in listOf("рюкзак", "как скрафтить рюкзак", "как открыть рюкзак")) {
             controller.search(player, query)
             paper.performTicks(2)
             assertEquals("help.search", screen.id)
@@ -2303,21 +2465,33 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ", "Shift + ПКМ по верху блока — поставить рюкзак", "Shift + ПКМ по рюкзаку — забрать в инвентарь", "ЛКМ — настройки", "Мир и координаты",
-                "сменить внешний вид", "Выбор сочетания", "«Настройки» → «Управление»", "108 ячеек",
-                "Чармы", "Улучшения", "3 разных чарма", "4 разных модуля", "/arc backpack").forEach {
-                assertTrue(body().contains(it), it)
-            }
-            assertTrue(body().contains("Shift + ЛКМ в воздухе — открыть вещи"))
+            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ по верху блока — поставить рюкзак",
+                "Shift + ПКМ по рюкзаку — забрать в инвентарь", "ЛКМ — настройки", "Мир и координаты",
+                "сменить внешний вид", "«Настройки» → «Управление»", "108 ячеек", "После 54", "/arc backpack",
+                "Shift + ЛКМ пустой рукой — надетый рюкзак", "Пустой рукой поставите надетый")
+                .forEach { assertTrue(body().contains(it), it) }
             assertFalse(body().contains("меню снаряжения"))
             val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(parts.any { it.color()?.value() == 0x85dfc4 && plain(it).startsWith("Shift + ПКМ") })
             assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "кожи" })
-            assertEquals(listOf("command_backpack"), screen.buttons.map { it.id.value })
-            assertTrue(executed.isEmpty())
+            assertEquals(listOf("command_backpack", "guide_backpack_modules"), screen.buttons.map { it.id.value })
+            click("guide_backpack_modules")
+            checkModules()
+            click("back")
+            assertEquals("help.guide.backpack", screen.id)
             click("back")
             assertEquals(query, screen.inputs.single().initial)
         }
+        for (query in listOf("чармы", "автосбор рюкзака", "уплотнитель", "разгрузчик")) {
+            controller.search(player, query)
+            paper.performTicks(2)
+            assertEquals("result_guide_backpack_modules", screen.buttons.first().id.value, query)
+            click("result_guide_backpack_modules")
+            checkModules()
+            click("back")
+            assertEquals(query, screen.inputs.single().initial)
+        }
+        assertTrue(executed.isEmpty())
     }
 
     @Test
@@ -2329,12 +2503,12 @@ class HelpCenterScreensTest {
         val accents = mapOf(
             "drawers" to ("ПКМ" to 0x85dfc4),
             "drawer-recipes" to ("кусочек железа" to 0xf4bd6a),
-            "drawer-controller" to ("12 шагов" to 0xf4bd6a),
+            "drawer-controller" to ("45 видов" to 0xf4bd6a),
             "drawer-disks" to ("64 стопки" to 0xf4bd6a),
             "drawer-upgrades" to ("Уничтожает излишки" to 0xff6b61),
         )
         for ((query, topic) in listOf(
-            "шкаф" to "drawers", "бочка" to "drawers", "ящик" to "drawers",
+            "Шкафы" to "drawers", "шкафы для хранения" to "drawers", "шкаф" to "drawers", "бочка" to "drawers", "ящик" to "drawers",
             "крафт" to "drawer-recipes", "как скрафтить бочку" to "drawer-recipes",
             "контроллер" to "drawer-controller", "общий склад" to "drawer-controller",
             "дисковая стойка" to "drawer-disks", "диск хранения" to "drawer-disks",
@@ -2353,8 +2527,6 @@ class HelpCenterScreensTest {
                 assertTrue(body().contains("ПКМ по фасаду контроллера откроет общий склад"))
             }
             if (topic == "drawer-controller") {
-                assertTrue(body().contains("только вы видите контур"))
-                assertTrue(body().contains("на лицевой панели контроллера"))
                 assertTrue(body().contains("ПКМ по фасаду печи — открыть склад"))
                 assertTrue(body().contains("Shift + ПКМ — положить стопку из руки"))
                 assertTrue(body().contains("ЛКМ по значку берёт стопку на курсор"))
@@ -2367,6 +2539,18 @@ class HelpCenterScreensTest {
                 assertTrue(body().contains("из 27 ячеек только по образцам"))
                 assertTrue(body().contains("Сложить похожее"))
                 assertFalse(body().contains("Двойной ПКМ"))
+                click("guide_drawer_network")
+                assertEquals("help.guide.drawer-network", screen.id)
+                listOf("Только вы увидите контур", "На лицевой панели видно, сколько ячеек занято", "12 шагов", "Для выгрузки")
+                    .forEach { body() shouldContain it }
+                val spans = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                assertTrue(spans.any { it.color()?.value() == 0xf4bd6a && plain(it).contains("12 шагов") })
+                click("guide_drawer_recipes")
+                assertEquals("help.guide.drawer-recipes", screen.id)
+                click("back")
+                assertEquals("help.guide.drawer-network", screen.id)
+                click("back")
+                assertEquals("help.guide.drawer-controller", screen.id)
             }
             if (topic == "drawer-disks") {
                 for (detail in listOf(
@@ -2819,7 +3003,7 @@ class HelpCenterScreensTest {
         assertTrue("home-delete" in catalog && "guide-homes" in catalog && "guide-public-homes" in catalog)
         assertTrue(plain(screen.buttons.single { it.id.value == "result_guide_homes" }.tooltip).contains("со спавна"))
         click("result_guide_homes")
-        assertTrue(body().contains("выживание"))
+        assertTrue(body().contains("«Выживание»"))
         assertFalse(body().contains("Перенести сюда"))
         click("guide_page_travel")
         assertEquals("help.travel", screen.id)
@@ -3849,8 +4033,8 @@ class HelpCenterScreensTest {
             "Торговля", "Активности", "Данжи", "Работы", "Ранги", "Квесты", "Навыки",
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("highlights")
-        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы для хранения ›",
-            "Зачарования ›", "Маунты ›", "Рабочие смены ›", "Мебель и ткани ›", "Огород ›", "Рыбалка ›", "Исследования Pylon ›"),
+        assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы ›",
+            "Зачарования ›", "Маунты ›", "Рабочие смены ›", "Мебель ›", "Огород ›", "Рыбалка ›", "Завод ›"),
             screen.buttons.map { plain(it.label) })
         click("back")
         click("search")

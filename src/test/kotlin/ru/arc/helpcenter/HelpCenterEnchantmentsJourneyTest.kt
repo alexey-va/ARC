@@ -87,7 +87,7 @@ class HelpCenterEnchantmentsJourneyTest {
         assertEquals(2, screen.columns)
         assertTrue(body().contains("AE"))
         assertTrue(body().contains("Успех и риск разрушения указаны на книге"))
-        assertTrue(body().contains("белый свиток защищает предмет при неудаче"))
+        assertTrue(body().contains("Белый свиток защищает предмет при неудаче"))
 
         click("recycle")
         click("alchemy")
@@ -272,6 +272,7 @@ class HelpCenterEnchantmentsJourneyTest {
         assertFalse(screen.buttons.any { it.id.value == "next" })
 
         controller.open(player) {}
+        screens["ae-overview"] = screen
         click("acquisition")
         screens["ae-acquisition"] = screen
         assertTrue(body().contains("Ищите лут в данжах."), body())
@@ -291,10 +292,16 @@ class HelpCenterEnchantmentsJourneyTest {
         assertTrue(body().contains("Ищите тайники на поверхности."), body())
         for (id in listOf("ae-acquisition", "ae-discovery-summary")) {
             val view = screens.getValue(id)
-            val lines = plain(view.body.single().text).lines().filter { line -> line.any(Char::isLetter) }
-            assertEquals(3, lines.size, lines.toString())
-            assertTrue(lines[1].contains("Копайте руду или собирайте урожай"))
-            assertTrue(lines[2].contains("Убивайте монстров. Мобы из спавнеров не считаются."))
+            val panel = view.body.single()
+            assertEquals(300, panel.width)
+            val paragraphs = plain(panel.text).replace(Regex("\\p{Co}"), "").trim().split(Regex("\\n\\s*\\n"))
+            assertEquals(3, paragraphs.size, paragraphs.toString())
+            val lines = paragraphs.flatMap { it.lines() }.map { it.trim() }
+            assertEquals(5, lines.size, lines.toString())
+            assertEquals("Копайте руду или собирайте урожай.", lines[1])
+            assertEquals("Рядом может появиться шкатулка.", lines[2])
+            assertEquals("Убивайте монстров.", lines[3])
+            assertEquals("Мобы из спавнеров не считаются.", lines[4])
             assertFalse(lines.any { "%" in it || "чанк" in it || "попыт" in it })
             assertFalse(view.buttons.any { it.id.value in setOf("next", "previous") })
         }

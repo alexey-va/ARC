@@ -16,12 +16,12 @@ enum class HelpCenterPage(vararg val aliases: String) {
     GUIDE("guide", "гайд", "start", "начало"),
     FEATURES("features", "справочник", "возможности"),
     HIGHLIGHTS("highlights", "особенности", "особенности сервера", "фишки"),
-    PYLON("пилон", "pylon", "исследования", "rebar"),
+    PYLON("завод", "пилон", "pylon", "исследования", "rebar", "исследования pylon"),
     ANCHORS("якоря", "anchors", "путевые якоря", "путевые камни"),
     BACKPACKS("рюкзаки", "backpacks"),
     WARDROBE("гардероб", "косметика", "образы", "wardrobe", "cosmetics"),
-    DRAWERS("шкафы", "drawers"),
-    FURNITURE("мебель", "furniture", "ткацкий станок"),
+    DRAWERS("шкафы", "drawers", "шкафы для хранения"),
+    FURNITURE("мебель", "furniture", "ткацкий станок", "мебель и ткани"),
     CROPS("огород", "грядки", "земледелие", "фермерство", "урожай", "crops"),
     FISHING("рыбалка", "рыба", "улов", "рыболовство", "fishing"),
     SKILLS("навыки", "способности", "skills"),
@@ -325,23 +325,31 @@ object HelpCenterPlanner {
         val needle = normalize(query).removePrefix("/")
         if (needle.isBlank()) return emptyList()
         return entries.mapNotNull { entry ->
-            exactScore(entry.command?.let(::normalize)?.removePrefix("/"), normalize(entry.label), needle)
+            exactScore(entry.id, entry.command?.let(::normalize)?.removePrefix("/"), normalize(entry.label), needle)
                 ?.let { entry to it }
         }.sortedWith(compareBy<Pair<HelpCenterSearchEntry, Int>> { it.second }.thenBy { it.first.id })
             .take(limit)
             .map { it.first }
     }
 
-    private fun exactScore(command: String?, label: String, needle: String): Int? = when (needle) {
+    // Both names of a renamed menu button should open its page even with a custom label or AI search.
+    private val featureNames = mapOf(
+        "guide-drawers" to setOf("шкафы", "шкафы для хранения"),
+        "guide-furniture" to setOf("мебель", "мебель и ткани"),
+        "pylon" to setOf("завод", "исследования pylon"),
+    )
+
+    private fun exactScore(id: String, command: String?, label: String, needle: String): Int? = when (needle) {
         command -> 0
         label -> 1
+        in featureNames[id].orEmpty() -> 1
         else -> null
     }
 
     private fun directScore(entry: HelpCenterSearchEntry, needle: String, compactNeedle: String): Int {
         val command = entry.command?.let(::normalize)?.removePrefix("/")
         val label = normalize(entry.label)
-        exactScore(command, label, needle)?.let { return it }
+        exactScore(entry.id, command, label, needle)?.let { return it }
         if (command?.startsWith(needle) == true) return 2
         if (label.contains(needle)) return 3
         val description = normalize(entry.description)

@@ -21,6 +21,7 @@ internal data class StaffSection(
     val lines: List<StaffLine>,
     val server: String? = null,
     val world: String? = null,
+    val note: String? = null,
 )
 
 internal data class HelpCenterStaffGuide(
@@ -58,7 +59,7 @@ internal data class HelpCenterStaffGuide(
     fun searchEntry() = HelpCenterSearchEntry(
         id = id, label = label, description = intro,
         keywords = "$group роль команды " + sections.joinToString(" ") { section ->
-            section.title + " " + section.lines.joinToString(" ") { it.example + " " + it.hint }
+            section.title + " " + section.note.orEmpty() + " " + section.lines.joinToString(" ") { it.example + " " + it.hint }
         },
         action = HelpCenterSearchAction.OpenRole(group),
     )
@@ -105,7 +106,7 @@ internal data class HelpCenterStaffGuide(
             StaffLine(PilloryCommand.PERMISSION, "При выходе", "Место освобождается. Остаток срока ждёт возвращения."),
             StaffLine(PilloryCommand.PERMISSION, "При переводе", "Срок и пятна сохраняются."),
         ))
-        private val history = StaffSection("Сначала разберись, что случилось", listOf(
+        private val history = StaffSection("Что произошло", listOf(
             StaffLine("litebans.history", "/history Ник", "Посмотреть историю наказаний игрока."),
             StaffLine("litebans.warnings", "/warnings Ник", "Проверить предупреждения."),
             StaffLine("litebans.checkban", "/checkban Ник", "Узнать, действует ли бан и когда он истечёт."),
@@ -210,7 +211,7 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("lands.bypass.block_place", "В чужих приватах", "Можно строить. Сначала договорись с хозяином."),
                     ), "spawn"),
                     workshop, projects,
-                    StaffSection("WorldEdit · на спавне через /farms → Лесопилка", listOf(
+                    StaffSection("WorldEdit на спавне", listOf(
                         StaffLine("worldedit.wand", "//wand", "Выбери два угла топориком, ЛКМ и ПКМ."),
                         StaffLine("worldedit.region.set", "//set stone", "Заполнить выделение камнем."),
                         StaffLine("worldedit.region.replace", "//replace stone moss_block", "Заменить камень мхом."),
@@ -218,7 +219,7 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("worldedit.clipboard.paste", "//paste", "Вставить копию на новом месте."),
                         StaffLine("worldedit.history.undo.self", "//undo", "Отменить свою последнюю правку."),
                         StaffLine("worldedit.history.redo.self", "//redo", "Вернуть отменённую правку."),
-                    ), "spawn", "rc_atelier_cedar_sawmill"),
+                    ), "spawn", "rc_atelier_cedar_sawmill", note = "Открой /farms и выбери «Лесопилка»."),
                 )),
         )
     }

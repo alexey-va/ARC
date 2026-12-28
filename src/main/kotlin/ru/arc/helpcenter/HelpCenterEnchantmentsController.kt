@@ -79,13 +79,13 @@ internal class HelpCenterEnchantmentsController(
         }
         show(
             player,
-            PaperDialogScreen(
+            presentation.guideScreen(
                 id = "help.enchantments",
                 title = text(if (snapshot.available) "ui.title" else "ui.unavailable-title"),
-                body = listOf(PaperDialogBody(text(overview), 468)),
+                body = listOf(text(overview)),
+                skin = DialogTables.PanelSkin.PLUM,
                 buttons = buttons,
                 exitButton = back(returnTo),
-                columns = 2,
             ),
         )
     }
@@ -267,11 +267,11 @@ internal class HelpCenterEnchantmentsController(
         val pages = ((topics.size + SPECIAL_PAGE_SIZE - 1) / SPECIAL_PAGE_SIZE).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
         navigation.visit(player) { openSpecialItems(player, snapshot, returnTo, page) }
-        show(player, PaperDialogScreen(
+        show(player, presentation.guideScreen(
             id = "help.enchantments.special",
             title = text("ui.special-title"),
-            body = listOf(PaperDialogBody(text("ui.special-body",
-                "page" to (page + 1).toString(), "pages" to pages.toString()), 468)),
+            body = listOf(text("ui.special-body",
+                "page" to (page + 1).toString(), "pages" to pages.toString())),
             buttons = buildList {
                 topics.drop(page * SPECIAL_PAGE_SIZE).take(SPECIAL_PAGE_SIZE).forEach { topic ->
                     add(topicButton(player, topic) { openSpecialItems(player, snapshot, returnTo, page) })
@@ -284,21 +284,19 @@ internal class HelpCenterEnchantmentsController(
                 })
             },
             exitButton = back { openOverview(player, returnTo, snapshot) },
-            columns = 2,
         ))
     }
 
     private fun openBoxes(player: Player, returnTo: () -> Unit) {
         navigation.visit(player) { openBoxes(player, returnTo) }
-        show(player, PaperDialogScreen(
+        show(player, presentation.guideScreen(
             id = "help.enchantments.boxes",
             title = text("ui.boxes-title"),
-            body = listOf(PaperDialogBody(text("ui.boxes-body"), 468)),
+            body = listOf(text("ui.boxes-body")),
             buttons = HelpCenterEnchantmentGuideTopic.entries.filter { it.container }.map { topic ->
                 topicButton(player, topic) { openBoxes(player, returnTo) }
             },
             exitButton = back(returnTo),
-            columns = 2,
         ))
     }
 
@@ -311,10 +309,11 @@ internal class HelpCenterEnchantmentsController(
             HelpCenterEnchantmentGuideTopic.MYSTERY_DUST -> listOf(HelpCenterEnchantmentGuideTopic.SECRET_DUST)
             else -> emptyList()
         }
-        show(player, PaperDialogScreen(
+        show(player, presentation.guideScreen(
             id = "help.enchantments.topic.${topic.id}",
             title = text(topic.labelKey),
-            body = listOf(presentation.panel(text(topic.bodyKey), 468, DialogTables.PanelSkin.PLUM)),
+            body = listOf(text(topic.bodyKey)),
+            skin = DialogTables.PanelSkin.PLUM,
             buttons = listOf(button("sources",
                 if (topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) "ui.acquisition-label" else "ui.sources-label",
                 if (topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) "ui.box-sources-tooltip" else "ui.sources-tooltip",
@@ -322,7 +321,6 @@ internal class HelpCenterEnchantmentsController(
                 openSources(player, topic, { openTopic(player, topic, returnTo) })
             }) + related.map { target -> topicButton(player, target) { openTopic(player, topic, returnTo) } },
             exitButton = back(returnTo),
-            columns = 2,
         ))
     }
 
@@ -337,11 +335,13 @@ internal class HelpCenterEnchantmentsController(
         val title = text(topic?.labelKey ?: "ui.acquisition-title")
         if (topic == null || topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) {
             val first = text(if (topic == null) "ui.acquisition-summary" else "ui.source-world-cache")
-            val summary = first.append(Component.newline()).append(text("ui.acquisition-activities"))
-            show(player, PaperDialogScreen(
+            val summary = first.append(Component.newline()).append(Component.newline())
+                .append(text("ui.acquisition-activities"))
+            show(player, presentation.guideScreen(
                 id = screenId,
                 title = title,
-                body = listOf(presentation.panel(summary, 468)),
+                body = listOf(summary),
+                skin = DialogTables.PanelSkin.PLUM,
                 buttons = if (topic != null) emptyList() else listOf(
                     button("boxes", "ui.boxes-label", "ui.boxes-tooltip") {
                         openBoxes(player) { openSources(player, null, returnTo) }

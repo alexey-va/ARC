@@ -1,11 +1,11 @@
 package ru.arc.helpcenter
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import org.bukkit.entity.Player
 import ru.arc.paper.menu.PaperDialogActionId
-import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 
@@ -18,44 +18,44 @@ internal class HelpCenterDungeonsController(
     private val execute: (Player, String) -> Boolean,
 ) {
     private val miniMessage = MiniMessage.miniMessage()
+    private val presentation = HelpCenterPresentation(settings)
 
     fun open(player: Player, returnTo: () -> Unit) {
         navigation.visit(player) { open(player, returnTo) }
-        show(player, PaperDialogScreen(
+        show(player, presentation.guideScreen(
             id = "help.dungeons", title = text("dungeons-title"),
-            body = listOf(PaperDialogBody(text("dungeons-body"), 468)),
+            body = listOf(text("dungeons-body")),
             buttons = listOf(
                 portals(player),
                 button("dungeons_guide", "dungeons-guide-label", "dungeons-guide-tooltip") { openGuide(player) { open(player, returnTo) } },
                 eliteMenu(player),
             ),
-            exitButton = back(returnTo), columns = 2,
+            exitButton = back(returnTo),
         ))
     }
 
     internal fun openGuide(player: Player, returnTo: () -> Unit) {
         navigation.visit(player) { openGuide(player, returnTo) }
-        show(player, PaperDialogScreen(
+        show(player, presentation.guideScreen(
             id = "help.dungeons.guide", title = text("dungeons-guide-title"),
-            body = listOf(PaperDialogBody(text("dungeons-guide-body"), 468)),
+            body = listOf(text("dungeons-guide-body")),
             buttons = TOPICS.map { topic ->
                 button("dungeons_guide_$topic", "dungeons-guide-$topic-label", "dungeons-guide-$topic-tooltip") {
                     openTopic(player, topic, returnTo)
                 }
             },
-            exitButton = back(returnTo), columns = 2,
+            exitButton = back(returnTo),
         ))
     }
 
     private fun openTopic(player: Player, topic: String, returnTo: () -> Unit) {
         navigation.visit(player) { openTopic(player, topic, returnTo) }
-        show(player, PaperDialogScreen(
+        val sections = listOf("intro", "mechanics", "commands").map { text("dungeons-guide-$topic-$it") }
+        show(player, presentation.guideScreen(
             id = "help.dungeons.guide.$topic", title = text("dungeons-guide-$topic-label"),
-            body = listOf("intro", "mechanics", "commands").map {
-                PaperDialogBody(text("dungeons-guide-$topic-$it"), 468)
-            },
+            body = listOf(Component.join(JoinConfiguration.separator(Component.text("\n\n")), sections)),
             buttons = listOf(portals(player), eliteMenu(player)),
-            exitButton = back { openGuide(player, returnTo) }, columns = 2,
+            exitButton = back { openGuide(player, returnTo) },
         ))
     }
 
