@@ -84,6 +84,17 @@ events, previews and showcases keep their normal selection. The loader fills mis
 settings from the bundle. Set `rare-shapes: []` to disable these appearances.
 Both settings support reload.
 
+An optional `night-sky.festival` section names one exact `world`, an
+`interval-ticks` of 400–72000 (default 640) and an ordered `shapes` list
+of sky processions. In that world, automatic night selection uses each
+player's visible clock. The programme takes one available particle slot
+and rotates through the list instead of rolling the usual rare chance.
+A new figure favours an existing cell in front of the viewer, then keeps
+its world anchor. Only a submitted, visible pose advances the programme.
+The next figure waits for a vacant slot, normal visibility checks and the
+same model and packet budgets. Personal opt-out, previews and events retain
+priority. Remove the section to restore world time and ordinary rare rolls.
+
 `SKY_LANTERNS` uses 1–6 stable item identities (`sky-points`, default profile: 6).
 `sky-model` configures `material`, optional `custom-model-data`, `scale` and
 `pivot-x`, `pivot-y`, `pivot-z`. The pivot is in the item's `NONE` context after
@@ -137,6 +148,8 @@ Type a prefix and press Tab to browse the effects in that family. Existing comma
 | `DISPLAY_NIGHT_MAIL` | A snowy owl dives after a dropped envelope and rejoins the flock. |
 | `DISPLAY_STAR_FISHER` | An angler casts from a little wooden boat and reels in a star. |
 | `DISPLAY_MOON_MOTHS` | Patterned wings flutter in the moonlight and shed golden pollen. |
+| `DISPLAY_SANTA_SLEIGH` | Santa waves from a golden-runner sleigh as two reindeer gallop through the stars. |
+| `DISPLAY_CHRISTMAS_TREE` | A star lights four rows of bulbs on a snow-covered fir before settling at the top. |
 | `DISPLAY_CLOUD_FOX` | A fox dives into a cloud and comes out carrying berries. |
 | `DISPLAY_FEATHER_GLIDER` | A winged diamond opens its feathers, banks and dives. |
 | `DISPLAY_FROG_RAIN` | Frogs fall all around the player. Turn around to see the full shower. |

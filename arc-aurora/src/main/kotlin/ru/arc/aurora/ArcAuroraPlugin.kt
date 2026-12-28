@@ -273,6 +273,8 @@ open class ArcAuroraPlugin : JavaPlugin(), Listener {
                 return when (shape) {
                     null -> reply(player, "showcase-on")
                     AuroraShape.FROG_RAIN -> reply(player, "showcase-frog-rain-on")
+                    AuroraShape.SANTA_SLEIGH -> reply(player, "showcase-santa-sleigh-on")
+                    AuroraShape.CHRISTMAS_TREE -> reply(player, "showcase-christmas-tree-on")
                     else -> reply(player, "showcase-effect-on", mapOf("effect" to shape.showcaseId))
                 }
             }

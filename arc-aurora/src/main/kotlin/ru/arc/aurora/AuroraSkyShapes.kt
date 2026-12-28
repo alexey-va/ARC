@@ -148,6 +148,7 @@ object AuroraSkyShapes {
             AuroraShape.STAR_SEEDS, AuroraShape.SKY_HARBOR, AuroraShape.FESTIVAL_DRAGON,
             AuroraShape.ORBITAL_STATION, AuroraShape.GREAT_TURTLE, AuroraShape.LAMPLIGHTER,
             AuroraShape.NIGHT_MAIL, AuroraShape.STAR_FISHER, AuroraShape.MOON_MOTHS,
+            AuroraShape.SANTA_SLEIGH, AuroraShape.CHRISTMAS_TREE,
             AuroraShape.DEATH_STAR,
             AuroraShape.IMPERIAL_STAR_DESTROYER ->
                 error("Celestial animations are sampled as keyframes")

@@ -3,7 +3,10 @@ package ru.arc.aurora
 import org.bukkit.World
 import java.util.SplittableRandom
 
-/** Automatic preset selection uses world time; it never changes the world's clock. */
+/** A single world may follow its own per-player evening and rotate a short programme. */
+data class AuroraFestival(val world: String, val intervalTicks: Int, val shapes: List<AuroraShape>)
+
+/** Automatic preset selection never changes the world's clock. */
 data class AuroraNightSkySettings(
     val enabled: Boolean = false,
     val preset: String = "treasure-hunt",
@@ -13,6 +16,7 @@ data class AuroraNightSkySettings(
     val environments: List<World.Environment> = listOf(World.Environment.NORMAL),
     val rareShapes: List<AuroraShape> = emptyList(),
     val rareOneIn: Int = 96,
+    val festival: AuroraFestival? = null,
 ) {
     private val worldPatterns = AuroraNameFilter(worlds)
 

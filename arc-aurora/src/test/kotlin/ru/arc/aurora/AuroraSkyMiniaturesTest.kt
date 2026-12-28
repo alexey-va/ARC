@@ -183,6 +183,68 @@ class AuroraSkyMiniaturesTest : FreeSpec({
         berries.visible shouldBe true
     }
 
+    "two reindeer gallop clear of the runners and the traces follow both collars" {
+        val shape = AuroraShape.SANTA_SLEIGH
+        val rest = storyPose(shape, 0.0)
+        val hooves = rest.indices.filter { rest[it].material == Material.POLISHED_BLACKSTONE }
+        val traces = rest.indices.filter { rest[it].material == Material.GOLD_BLOCK && rest[it].scale.y == 0.023f }
+        val collars = rest.indices.filter { rest[it].material == Material.RED_WOOL && rest[it].center.x > 0.0 }
+        hooves.size shouldBe 8
+        traces.size shouldBe 6
+        collars.size shouldBe 2
+        fun end(part: AuroraMiniaturePart, sign: Float) =
+            part.rotation.transform(Vector3f(sign * part.scale.x / 2f, 0f, 0f)).add(part.center.vector())
+        val gait = (0 until shape.storyDurationTicks).map { age ->
+            val parts = storyPose(shape, age.toDouble() / (shape.storyDurationTicks - 1))
+            val nose = parts.first { it.material == Material.OCHRE_FROGLIGHT }
+            // Both the hem of the runner and the rear hoof have width.
+            (hooves.minOf { parts[it].center.x } - nose.center.x > 0.111) shouldBe true
+            for ((a, b) in traces.zipWithNext()) {
+                (end(parts[a], 1f).distance(end(parts[b], -1f)) < 0.009f) shouldBe true
+            }
+            collars.forEachIndexed { deer, collar ->
+                val tip = end(parts[traces[3 * deer + 2]], 1f)
+                val ring = parts[collar].center
+                (abs(tip.x - ring.x) < 0.005 && abs(tip.y - ring.y) < 0.005) shouldBe true
+            }
+            hooves.mapIndexed { i, hoof -> parts[hoof].center.x - parts[collars[i / 4]].center.x }
+        }
+        hooves.indices.forEach { i ->
+            (gait.maxOf { it[i] } - gait.minOf { it[i] } > 0.30) shouldBe true
+        }
+    }
+
+    "the guiding star touches each new light on its way up the tree and stays on the crown" {
+        val shape = AuroraShape.CHRISTMAS_TREE
+        fun lights(t: Double) = storyPose(shape, t).filter { it.material == Material.OCHRE_FROGLIGHT }
+        val start = lights(0.0)
+        val star = start.indexOfFirst { it.visible }
+        start.count { it.visible } shouldBe 1
+        (start[star].center.y > 0.85) shouldBe true
+        val ignitions = mutableListOf<Int>()
+        for (age in 0 until shape.storyDurationTicks) {
+            val frame = lights(age.toDouble() / (shape.storyDurationTicks - 1))
+            val guide = frame[star]
+            guide.visible shouldBe true
+            for ((i, lamp) in frame.withIndex()) {
+                if (i == star || i in ignitions || lamp.scale.x < 0.01f) continue
+                (guide.center.vector().distance(lamp.center.vector()) < 0.12f) shouldBe true
+                ignitions += i
+            }
+        }
+        ignitions shouldBe start.indices.filter { it != star }
+        ignitions.size shouldBe 22
+        val crown = lights(0.8)
+        crown.all { it.visible } shouldBe true
+        (crown[star].center.y > 0.85) shouldBe true
+        lights(1.0).count { it.visible } shouldBe 1
+    }
+
+    "both festive scenes fit four visits at the default sky packet cap" {
+        for (shape in listOf(AuroraShape.SANTA_SLEIGH, AuroraShape.CHRISTMAS_TREE)) {
+            (AuroraSkyMiniatures.partCount(shape) <= 4 * 36) shouldBe true
+        }
+    }
 
 })
 
@@ -204,6 +266,8 @@ internal val skyProcessions = listOf(
     AuroraShape.NIGHT_MAIL,
     AuroraShape.STAR_FISHER,
     AuroraShape.MOON_MOTHS,
+    AuroraShape.SANTA_SLEIGH,
+    AuroraShape.CHRISTMAS_TREE,
 )
 
 internal val storyShapes = skyProcessions + listOf(

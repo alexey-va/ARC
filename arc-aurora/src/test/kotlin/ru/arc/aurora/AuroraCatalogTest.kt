@@ -147,6 +147,8 @@ class AuroraCatalogTest : FreeSpec({
                 (available.map { it.showcaseId } + "stop").sorted()
             fixture.complete(admin, "showcase", "tRaCk_F") shouldBe listOf("TRACK_FLOCK", "TRACK_FLYBY")
             fixture.complete(admin, "showcase", "display_cl") shouldBe listOf("DISPLAY_CLOUD_FOX")
+            fixture.complete(admin, "showcase", "display_san") shouldBe listOf("DISPLAY_SANTA_SLEIGH")
+            fixture.complete(admin, "showcase", "display_chr") shouldBe listOf("DISPLAY_CHRISTMAS_TREE")
             fixture.complete(admin, "showcase", "lovecraft_") shouldBe listOf(
                 "LOVECRAFT_AZATHOTH", "LOVECRAFT_BLINKING_EYE", "LOVECRAFT_CTHULHU", "LOVECRAFT_DAGON",
                 "LOVECRAFT_ENDLESS_TENTACLES", "LOVECRAFT_HASTUR", "LOVECRAFT_NYARLATHOTEP",
@@ -165,8 +167,12 @@ class AuroraCatalogTest : FreeSpec({
 
             for (shape in available) {
                 fixture.command(admin, "showcase ${shape.showcaseId.lowercase(Locale.ROOT)}")
-                val rain = shape == AuroraShape.FROG_RAIN
-                admin.message() shouldBe if (rain) "showcase-frog-rain-on" else "showcase-effect-on:${shape.showcaseId}"
+                admin.message() shouldBe when (shape) {
+                    AuroraShape.FROG_RAIN -> "showcase-frog-rain-on"
+                    AuroraShape.SANTA_SLEIGH -> "showcase-santa-sleigh-on"
+                    AuroraShape.CHRISTMAS_TREE -> "showcase-christmas-tree-on"
+                    else -> "showcase-effect-on:${shape.showcaseId}"
+                }
                 val showcase = checkNotNull(plugin.showcase(admin))
                 showcase.profiles.map { it.shape } shouldBe List(AuroraShowcase.copyCount(shape)) { shape }
                 showcase.expiresAt shouldBe 3_600L

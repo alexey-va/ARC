@@ -49,6 +49,21 @@ class AuroraNightSkyTest : FreeSpec({
         shouldThrow<AuroraConfigException> { AuroraConfig.parse(source) }.path shouldBe "night-sky.preset"
     }
 
+    "a festival requires one exact world, an interval and sky processions" {
+        val source = nightConfig()
+        AuroraConfig.parse(source).nightSky.festival shouldBe null
+        source.set("night-sky.festival.world", "rc_origin_spawn")
+        source.set("night-sky.festival.shapes", listOf("SANTA_SLEIGH", "CHRISTMAS_TREE"))
+        AuroraConfig.parse(source).nightSky.festival shouldBe AuroraFestival(
+            "rc_origin_spawn", 640, listOf(AuroraShape.SANTA_SLEIGH, AuroraShape.CHRISTMAS_TREE))
+        for ((key, value) in listOf("world" to "*", "interval-ticks" to 0, "shapes" to listOf("LINE"),
+            "shapes" to emptyList<String>(), "shapes" to null)) {
+            val copy = YamlConfiguration().apply { loadFromString(source.saveToString()) }
+            copy.set("night-sky.festival.$key", value)
+            shouldThrow<AuroraConfigException> { AuroraConfig.parse(copy) }.path.substringBefore('[') shouldBe "night-sky.festival.$key"
+        }
+    }
+
     "older configs keep the original field and invalid rare selections fail on reload" {
         val source = nightConfig()
         AuroraConfig.parse(source).nightSky.rareShape(42) shouldBe null

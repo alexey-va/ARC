@@ -54,15 +54,15 @@ internal class AuroraEngine(
     val showcaseShapes: Set<AuroraShape> get() = showcaseEffects.keys
 
     // Keep the display definitions separate from both the ordinary field and explicit event presets.
-    private val rareNight = settings.nightSky.rareShapes.associateWith { shape ->
+    private val rareNight = (settings.nightSky.rareShapes + settings.nightSky.festival?.shapes.orEmpty()).distinct().associateWith { shape ->
         showcaseEffects.getValue(shape).copy(shapeSize = 7.5, verticalMin = 28.0, verticalMax = 44.0,
             sceneDurationTicks = shape.storyDurationTicks, updateTicks = 3, spawnDelayTicks = 0)
     }
     private fun isRare(profile: AuroraProfile) = rareNight[profile.shape] === profile
 
     private enum class Source { ORDINARY, NIGHTLY, EVENT, SHOWCASE }
-    private data class Selection(val source: Source, val profiles: List<AuroraProfile>) {
-        fun sameAs(other: Selection): Boolean = source == other.source &&
+    private data class Selection(val source: Source, val profiles: List<AuroraProfile>, val festival: AuroraFestival? = null) {
+        fun sameAs(other: Selection): Boolean = source == other.source && festival === other.festival &&
             if (source == Source.ORDINARY) profiles.size == other.profiles.size &&
                 profiles.indices.all { profiles[it] === other.profiles[it] }
             else profiles === other.profiles
@@ -86,6 +86,8 @@ internal class AuroraEngine(
         var fieldRevision = Long.MIN_VALUE
         var fieldProfiles: List<AuroraProfile>? = null
         var fieldAdmissionAfter = 0L
+        var festivalIndex = 0
+        var nextFestivalAt = 0L
     }
     private class TerrainColumn(val support: AuroraSurface, val clearance: Double) {
         var verifiedAt = Long.MIN_VALUE
@@ -133,6 +135,7 @@ internal class AuroraEngine(
         var particleVisit = 0L
         var hidden = false
         @Volatile var startsAt = Long.MAX_VALUE // Main publishes birth after the full envelope passes.
+        @Volatile var firstPoseAt = Long.MAX_VALUE // Never advance the programme for a rejected or invisible cell.
         var checkedColumns = 0
         var nextAt = born
         var refreshCursor = 0
@@ -440,10 +443,12 @@ internal class AuroraEngine(
         val preview = previewProfiles(viewer.id)
         if (viewer.previewDrain?.profiles !== preview) viewer.previewDrain = null
         val event = preview ?: eventProfiles(world.uid)
+        val festival = settings.nightSky.festival?.takeIf { it.world == world.name }
         val selected = when {
             event != null -> Selection(Source.EVENT, event)
-            settings.nightSky.enabled && settings.nightSky.matches(world.name, world.environment, world.time) ->
-                Selection(Source.NIGHTLY, settings.eventPresets.getValue(settings.nightSky.preset))
+            settings.nightSky.enabled && settings.nightSky.matches(world.name, world.environment,
+                if (festival == null) world.time else player.playerTime) ->
+                Selection(Source.NIGHTLY, settings.eventPresets.getValue(settings.nightSky.preset), festival)
             else -> {
                 val at = player.location
                 val profiles = if (player.hasPermission(settings.permission) && personallyEnabled(player) &&
@@ -525,6 +530,8 @@ internal class AuroraEngine(
                 old.indices.all { old[it] === input.profiles[it] } } != true) {
             input.viewer.skyScenes.clear(); input.viewer.rejectedCells.clear(); input.viewer.retiredCells.clear()
             input.viewer.fieldAdmissionAfter = 0L
+            input.viewer.festivalIndex = 0
+            input.viewer.nextFestivalAt = 0L
             input.viewer.fieldWorld = input.world; input.viewer.fieldRevision = input.revision
             input.viewer.fieldProfiles = input.profiles
         }
@@ -896,6 +903,8 @@ internal class AuroraEngine(
         val displays = displaysFor(sky.input)
         scene.renderedModels = displays.updateStory(checkNotNull(scene.view), player, profile, anchor,
             parts, first, end, scene.storyInterpolation, delay)
+        if (scene.firstPoseAt == Long.MAX_VALUE && scene.renderedModels && end == profile.points &&
+            parts.any { it.transform.scale.lengthSquared() > 0f }) scene.firstPoseAt = age
         scene.animationCursor = end % profile.points
         scene.storyPose = if (end < profile.points) parts else null
         scene.nextAt = age + if (end < profile.points) 1 else cadence
@@ -1096,6 +1105,7 @@ internal class AuroraEngine(
 
     private fun planSky(input: Input, profiles: List<AuroraProfile>): List<SkyScene> {
         val field = settings.skyField
+        val festival = input.selection.festival
         // Keep the closest eligible figures at their authored detail, including across replans.
         val sceneLimit = if (input.selection.source == Source.NIGHTLY) maxOf(1, field.maxScenes / 2) else field.maxScenes
         val candidates = AuroraWorldField.candidates(input.world, profiles, input.x, input.z, input.age, field,
@@ -1114,6 +1124,10 @@ internal class AuroraEngine(
                 (scene.startsAt == Long.MAX_VALUE || input.age - scene.startsAt < scene.profile.sceneDurationTicks)
             if (keep && active.size < sceneLimit) active += scene
             else {
+                if (festival != null && isRare(scene.profile) && scene.firstPoseAt != Long.MAX_VALUE) {
+                    input.viewer.festivalIndex = (input.viewer.festivalIndex + 1) % festival.shapes.size
+                    input.viewer.nextFestivalAt = scene.firstPoseAt + festival.intervalTicks
+                }
                 rejected[cell] = scene.epoch // Never restart an expired/cancelled path in the same epoch.
                 if (scene.culled.get()) {
                     retired[cell] = maxOf(input.age + field.cullCooldownTicks,
@@ -1127,8 +1141,17 @@ internal class AuroraEngine(
             retired.clear() // The viewer-wide gate now preserves every unexpired tail protection.
         }
         if (input.previewDrain != null) return active
-        // Preserve admitted scenes across cell/epoch boundaries; fill vacancies without nearest-slot churn.
-        for (candidate in candidates) {
+        // Only choose a new anchor at admission. Turning the camera never moves an existing scene.
+        val due = festival != null && input.age >= input.viewer.nextFestivalAt && active.none { isRare(it.profile) }
+        val ordered = if (due && active.size < sceneLimit) {
+            val yaw = Math.toRadians(input.yaw.toDouble())
+            val targetX = input.x - 50.0 * sin(yaw)
+            val targetZ = input.z + 50.0 * cos(yaw)
+            candidates.sortedBy {
+                if (it.profile.shape.isModel) Double.MAX_VALUE else hypot(it.x - targetX, it.z - targetZ)
+            }
+        } else candidates
+        for (candidate in ordered) {
             if (input.age < input.viewer.fieldAdmissionAfter || active.size >= sceneLimit) break
             if (scenes.containsKey(candidate.cell) || retired.containsKey(candidate.cell) || rejected[candidate.cell] == candidate.epoch) continue
             if (candidate.profile.shape.isModel && active.count { it.profile.shape.isModel } >= field.maxLanternScenes) continue
@@ -1144,7 +1167,12 @@ internal class AuroraEngine(
             val rare = if (input.selection.source == Source.NIGHTLY && !candidate.profile.shape.isModel &&
                 rareNight.isNotEmpty() && active.none { isRare(it.profile) } &&
                 active.count { it.profile.shape.isModel } < field.maxLanternScenes) {
-                settings.nightSky.rareShape(candidate.seed)?.let { rareNight.getValue(it) }
+                val shape = when {
+                    festival == null -> settings.nightSky.rareShape(candidate.seed)
+                    due -> festival.shapes[input.viewer.festivalIndex]
+                    else -> null
+                }
+                shape?.let { rareNight.getValue(it) }
             } else null
             val selected = if (rare == null) candidate else candidate.copy(profile = rare)
             createSkyScene(input, selected).also { scenes[candidate.cell] = it; active += it }

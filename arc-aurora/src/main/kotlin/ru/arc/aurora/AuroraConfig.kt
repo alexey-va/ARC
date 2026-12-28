@@ -103,6 +103,8 @@ enum class AuroraShape(
     NIGHT_MAIL(AuroraNightMail, 360, loopsAtFullSize = true),
     STAR_FISHER(AuroraStarFisher, 440, loopsAtFullSize = true),
     MOON_MOTHS(AuroraMoonMoths, 320, loopsAtFullSize = true),
+    SANTA_SLEIGH(AuroraSantaSleigh, 360, loopsAtFullSize = true),
+    CHRISTMAS_TREE(AuroraChristmasTree, 320, loopsAtFullSize = true),
     VOID_CATHEDRAL(AuroraVoidCathedral, 240),
     SOLAR_CORSAIR(AuroraSolarCorsair, 240),
     ORK_KROOZER(AuroraOrkKroozer, 220),
@@ -166,7 +168,8 @@ enum class AuroraShape(
     internal val isProcession: Boolean get() = when (this) {
         SKY_KOI, NIGHT_EXPRESS, PAPER_CRANES, STAR_WHALES, HOT_AIR_BALLOONS,
         SKY_JELLIES, FESTIVAL_KITES, FLYING_UMBRELLAS, STAR_SEEDS, SKY_HARBOR, FESTIVAL_DRAGON,
-        ORBITAL_STATION, GREAT_TURTLE, LAMPLIGHTER, NIGHT_MAIL, STAR_FISHER, MOON_MOTHS -> true
+        ORBITAL_STATION, GREAT_TURTLE, LAMPLIGHTER, NIGHT_MAIL, STAR_FISHER, MOON_MOTHS,
+        SANTA_SLEIGH, CHRISTMAS_TREE -> true
         else -> false
     }
 
@@ -315,6 +318,16 @@ object AuroraConfig {
                         ?: night.fail("rare-shapes[$index]", "expected a sky procession, got '$name'")
                 }.distinct().immutable(),
                 rareOneIn = night.int("rare-one-in", 96, 1..1000000),
+                festival = night.section("festival")?.let { festival ->
+                    val world = festival.string("world", "").trim()
+                    festival.check("world", world.isNotEmpty() && '*' !in world && '?' !in world, "expected one exact world")
+                    val shapes = festival.strings("shapes", emptyList()).mapIndexed { index, name ->
+                        AuroraShape.active.firstOrNull { it.isProcession && it.matchesName(name) }
+                            ?: festival.fail("shapes[$index]", "expected a sky procession, got '$name'")
+                    }.distinct().immutable()
+                    festival.check("shapes", shapes.isNotEmpty(), "expected at least one sky procession")
+                    AuroraFestival(world, festival.int("interval-ticks", 640, 400..72000), shapes)
+                },
                 timeStart = night.int("time-start", 13000, 0..23999),
                 timeEnd = night.int("time-end", 23000, 0..23999),
                 worlds = night.strings("worlds", listOf("*")).immutable(),

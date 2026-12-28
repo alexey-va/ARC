@@ -1829,6 +1829,50 @@ class AuroraEngineTest : FreeSpec({
         }
     }
 
+    "a frozen personal evening rotates one festival figure within the ordinary night budget" {
+        val bundled = AuroraConfig.parse(YamlConfiguration().apply {
+            loadFromString(checkNotNull(javaClass.classLoader.getResourceAsStream("config.yml")).bufferedReader().use { it.readText() })
+        })
+        val shapes = listOf(AuroraShape.SANTA_SLEIGH, AuroraShape.CHRISTMAS_TREE)
+        val field = skySettings(points = 96, shape = AuroraShape.LINE, packets = 18)
+        val settings = bundled.copy(
+            nightSky = bundled.nightSky.copy(enabled = true, preset = "night", festival = AuroraFestival("ambient", 640, shapes)),
+            eventPresets = bundled.eventPresets + ("night" to field.profiles),
+            skyPacketsPerViewer = 18, nativeBudgetMicros = Int.MAX_VALUE,
+            skyField = field.skyField.copy(maxScenes = 5, maxPerProfile = 5),
+        )
+        withEngine(settings, highSky = true) { fixture ->
+            fixture.player.world.time = 6000L
+            fixture.player.setPlayerTime(13000L, false)
+            val first = linkedMapOf<AuroraShape, Int>()
+            var tick = 0
+            var sent = 0
+            every { fixture.lanterns.updateStory(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+                first.putIfAbsent(arg<AuroraProfile>(2).shape, tick)
+                sent += arg<Int>(6) - arg<Int>(5)
+                true
+            }
+            repeat(980) {
+                tick++
+                val before = fixture.emissions.size
+                sent = 0
+                fixture.advance(1)
+                (sent + fixture.emissions.size - before <= settings.skyPacketsPerViewer) shouldBe true
+                if (tick % 40 == 0) (fixture.sceneRows(0).size <= 2) shouldBe true
+            }
+            first.keys.toList() shouldBe shapes
+            (first.getValue(shapes[1]) - first.getValue(shapes[0]) >= 600) shouldBe true
+            fixture.player.world.time shouldBe 6000L
+            fixture.player.resetPlayerTime()
+            fixture.advance(20)
+            fixture.sceneRows(0) shouldBe emptyList()
+            fixture.player.setPlayerTime(13000L, false)
+            fixture.engine.setPersonallyEnabled(fixture.player, false)
+            fixture.advance(25)
+            fixture.sceneRows(0) shouldBe emptyList()
+        }
+    }
+
     "nearby viewers share world cell geometry despite different yaw and altitude" {
         val settings = skySettings(points = 12, shape = AuroraShape.LINE, packets = 2).copy(viewersPerTick = 2)
         withEngine(settings) { fixture ->
