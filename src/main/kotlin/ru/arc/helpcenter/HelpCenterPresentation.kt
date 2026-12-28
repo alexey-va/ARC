@@ -18,6 +18,7 @@ import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.text.TextAlignment
 import ru.arc.text.TextLayoutResult
+import ru.arc.ui.ControlIcons
 
 /** Native HelpCenter text compositions; utility buttons are styled at the shared ARC dialog boundary. */
 internal class HelpCenterPresentation(fontKey: String) {
@@ -171,7 +172,7 @@ internal class HelpCenterPresentation(fontKey: String) {
     private val useHeadings = fontKey == "arc:dialog_ui"
 
     fun guidePanel(text: Component, skin: DialogTables.PanelSkin = DialogTables.PanelSkin.NAVY) =
-        panel(withSectionHeadings(text), GUIDE_WIDTH, skin)
+        panel(formatGuide(text), GUIDE_WIDTH, skin)
 
     fun guideTitle(title: Component): Component {
         if (!useHeadings) return title
@@ -189,26 +190,51 @@ internal class HelpCenterPresentation(fontKey: String) {
             Placeholder.component("body", guideFormat.deserialize(guide.body)),
         ).decoration(TextDecoration.ITALIC, false)
 
-    // Work on authored lines before wrapping. Inline ingredients, control names and amounts keep their size.
-    private fun withSectionHeadings(text: Component): Component {
+    // Work on authored lines before wrapping. Only a separate, accented binding followed by a dash
+    // is a table label. Inline controls, ingredients and ordinary sentences keep their own spacing.
+    private fun formatGuide(text: Component): Component {
         if (!useHeadings) return text
         val rows = textRows(text) ?: return text
+        val controls = rows.map { row ->
+            val label = row.firstOrNull() ?: return@map null
+            if (label.font() != null || label.hasDecoration(TextDecoration.BOLD) || label.color()?.value() != 0x85dfc4 ||
+                row.getOrNull(1)?.content()?.startsWith(" — ") != true) return@map null
+            ControlIcons.bindingWidth(label.content())
+        }
+        val column = controls.filterNotNull().takeIf { it.size >= 2 }?.maxOrNull()?.plus(4)
         val result = mutableListOf<Component>()
         var changed = false
         for ((index, row) in rows.withIndex()) {
             val content = Component.empty().children(row)
+            if (column != null && controls[index] != null) {
+                // ControlIcons spends only this cell's padding when the text becomes keycaps.
+                val width = DialogTextLayout.naturalWidth(row.first())
+                val total = DialogTextLayout.naturalWidth(content)
+                if (width != null && width < column && total != null && total + column - width <= GUIDE_CONTENT_WIDTH) {
+                    result += Component.empty().append(row.first()).append(DialogTextLayout.spacing.padding(column - width))
+                        .append(Component.empty().children(row.drop(1)))
+                    changed = true
+                    continue
+                }
+            }
             val heading = row.isNotEmpty() && index < rows.lastIndex && row.all {
                 it.font() == null && (it.color()?.value() == 0xf4bd6a || it.hasDecoration(TextDecoration.BOLD))
             } && row.any { it.content().any(Char::isLetter) }
             val label = if (heading) DialogHeading.H3.apply(content.children(
                 row.map { it.decoration(TextDecoration.BOLD, false) }
             )) else null
-            if (label == null || (DialogTextLayout.naturalWidth(label) ?: Int.MAX_VALUE) !in 1..(GUIDE_WIDTH - 42)) {
+            if (label == null || (DialogTextLayout.naturalWidth(label) ?: Int.MAX_VALUE) !in 1..GUIDE_CONTENT_WIDTH) {
                 result += content
                 continue
             }
-            // A 12 px face needs clearance on both sides of Minecraft's 9 px text line.
-            if (index > 0 && rows[index - 1].isNotEmpty()) result += Component.empty()
+            // Two blank lines above a section, one below. Count authored breaks, including the
+            // one after the introduction, and never add space before the first line of a panel.
+            val missing = when {
+                index > 0 && rows[index - 1].isNotEmpty() -> 2
+                index > 1 && rows[index - 2].isNotEmpty() -> 1
+                else -> 0
+            }
+            repeat(missing) { result += Component.empty() }
             result += label
             if (rows[index + 1].isNotEmpty()) result += Component.empty()
             changed = true
@@ -218,6 +244,7 @@ internal class HelpCenterPresentation(fontKey: String) {
 
     private companion object {
         const val GUIDE_WIDTH = 300
+        const val GUIDE_CONTENT_WIDTH = GUIDE_WIDTH - 42
         const val COLUMN_WIDTH = (GUIDE_WIDTH - 2) / 2
         val guideFormat = MiniMessage.builder().tags(StandardTags.color()).build()
     }

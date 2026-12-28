@@ -88,6 +88,27 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
+    "1.4.704 upgrades stock guide copy without overwriting an adjacent custom field" {
+        val root = Files.createTempDirectory("arc-help-drawers-copy")
+        try {
+            ConfigManager.clear()
+            val config = ConfigManager.ofModule(root, "help-center.yml")
+            config.setString("guides.drawers.description", "Одно отделение — один вид предметов.")
+            config.setString("guides.drawers.body", "Склад находится на втором этаже.")
+            config.saveStrict()
+
+            repeat(2) {
+                ConfigManager.clear()
+                val guide = HelpCenterConfig.load(root).snapshot().guide("drawers")
+                guide.description shouldBe HelpCenterGuideCatalog.byId.getValue("drawers").defaults.description
+                guide.body shouldBe "Склад находится на втором этаже."
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "every current command and guide link belongs to an authored player topic" {
         val topics = HelpCenterGuideCatalog.topics
         topics.map { it.id }.toSet().size shouldBe topics.size
@@ -334,7 +355,7 @@ class HelpCenterGuideCatalogTest : StringSpec({
             val settings = HelpCenterConfig.load(root).snapshot()
             settings.guide("messages") shouldBe HelpCenterGuideCatalog.byId.getValue("messages").defaults
             settings.guide("backpack") shouldBe defaults.copy(title = "Походное снаряжение")
-            Files.readString(file).contains("по куску") shouldBe true
+            Files.readString(file).contains("остальное —") shouldBe true
 
             val source = ConfigManager.ofModule(root, "help-center.yml")
             source.setString("guides.messages.body", "Местная памятка о чате.")

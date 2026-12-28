@@ -156,7 +156,7 @@ internal data class HelpCenterStaffGuide(
                             "Открыть книгу верстака без запуска сборки."),
                         StaffLine("arc.items.catalog.give", "/arc items → Мебель → Авторская мебель",
                             "Нажми на предмет, чтобы получить комплект. В креативе можно нажать ПКМ по чертежу на сборочном верстаке."),
-                        StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arc backpack give", "Получить пустой рюкзак на 9 ячеек."),
+                        StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/backpack give", "Получить пустой рюкзак на 9 ячеек."),
                         StaffLine("arc.test", "/arc bladetest", "Взять себе все пять мечей с приёмами. Освободи 5 ячеек."),
                         StaffLine("arc.test", "/arc bladetest dragon", "Один меч себе. Стили — rift, phoenix, lotus, wolf, dragon."),
                         StaffLine("arc.test", "/arc bladetest wolf 60 Ник", "Меч 60-го уровня игроку онлайн. all — весь набор."),

@@ -6,9 +6,9 @@ import java.util.Properties
 
 /** Match individual bundled fields, so a custom title never prevents an untouched article from upgrading. */
 internal object HelpCenterCopyUpgrade {
-    private val previous = Properties().apply {
-        val source = HelpCenterCopyUpgrade::class.java.getResourceAsStream("/helpcenter/guide-defaults-1.4.700.properties")
-        requireNotNull(source).use { load(it) }
+    private val previous = listOf("1.4.700", "1.4.704").map { version ->
+        val source = HelpCenterCopyUpgrade::class.java.getResourceAsStream("/helpcenter/guide-defaults-$version.properties")
+        Properties().apply { requireNotNull(source).use { load(it) } }
     }
     private val expandedColor = Regex("<color:(#[0-9a-fA-F]{6})>")
 
@@ -27,12 +27,13 @@ internal object HelpCenterCopyUpgrade {
         val digest = MessageDigest.getInstance("SHA-256")
         var changed = false
         for ((key, replacement) in defaults) {
-            val old = previous.getProperty(key) ?: continue
+            if (previous.none { it.containsKey(key) }) continue
             val saved = config.string(key, replacement)
             if (saved == replacement) continue
             // The server expands MiniMessage hex tags on save. All other characters must match exactly.
             val value = saved.replace(expandedColor, "<$1>")
-            if (digest.digest(value.toByteArray()).toHexString() != old) continue
+            val hash = digest.digest(value.toByteArray()).toHexString()
+            if (previous.none { it.getProperty(key) == hash }) continue
             config.setString(key, replacement)
             changed = true
         }

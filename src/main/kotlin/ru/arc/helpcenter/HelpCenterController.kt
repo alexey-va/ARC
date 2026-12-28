@@ -1782,7 +1782,7 @@ internal class HelpCenterController(
         private val DEFINITIONS = listOf(
             CommandDefinition("menu", HelpCenterCategory.START, "menu"),
             CommandDefinition("kit", HelpCenterCategory.START, "kit start"),
-            CommandDefinition("backpack", HelpCenterCategory.START, "arc backpack", HelpCenterFeature.BACKPACKS),
+            CommandDefinition("backpack", HelpCenterCategory.START, "backpack", HelpCenterFeature.BACKPACKS),
             CommandDefinition("rules", HelpCenterCategory.START, "rules"),
             CommandDefinition("warps", HelpCenterCategory.TRAVEL, "warps", HelpCenterFeature.PLAYER_WARPS, "pw.warp"),
             CommandDefinition("spawn", HelpCenterCategory.TRAVEL, "spawn"),

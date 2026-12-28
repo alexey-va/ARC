@@ -253,7 +253,7 @@ commands:
     aliases: [рюкзак]
     player-only: true
     description: Открыть снаряжение рюкзака
-    usage: /arc backpack [open]
+    usage: /backpack [open]
   giveboost:
     name: giveboost
     aliases: [ ]

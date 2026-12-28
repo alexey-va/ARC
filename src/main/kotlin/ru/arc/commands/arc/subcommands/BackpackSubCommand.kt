@@ -14,7 +14,7 @@ object BackpackSubCommand : SubCommand {
 
     override val configKey = "backpack"
     override val defaultDescription = "Открыть снаряжение рюкзака"
-    override val defaultUsage = "/arc backpack [open]"
+    override val defaultUsage = "/backpack [open]"
     override val defaultPlayerOnly = true
 
     override fun isAvailable(): Boolean = BackpacksModule.isAvailable()
@@ -24,7 +24,7 @@ object BackpackSubCommand : SubCommand {
         if (args.firstOrNull().equals("give", ignoreCase = true)) {
             when {
                 !player.hasPermission(GIVE_PERMISSION) -> player.sendMessage(CommandConfig.noPermission())
-                args.size != 1 -> player.sendMessage(CommandConfig.usage("/arc backpack give"))
+                args.size != 1 -> player.sendMessage(CommandConfig.usage("/backpack give"))
                 else -> give(player)
             }
             return true

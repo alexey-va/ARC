@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -13,6 +14,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
+import ru.arc.ui.ControlIcons
 
 class HelpCenterPresentationTest : FreeSpec({
     fun presentation(font: String) = HelpCenterPresentation(HelpCenterSettings(
@@ -44,6 +46,57 @@ class HelpCenterPresentationTest : FreeSpec({
         presentation("").guidePanel(body).text shouldBe body
         presentation("custom:dialog").guideTitle(title) shouldBe title
     }
+    "section titles stay closer to their own text and count existing line breaks" {
+        val art = presentation("arc:dialog_ui")
+        val heading = Component.text("На земле", net.kyori.adventure.text.format.TextColor.color(0xf4bd6a))
+        val privateGlyphs = Regex("""[\x{E000}-\x{F8FF}\x{F0000}-\x{10FFFF}]""")
+        for (breaks in 1..3) {
+            val text = Component.text("Клавиши" + "\n".repeat(breaks)).append(heading)
+                .append(Component.text("\nОткройте рюкзак"))
+            val shown = PlainTextComponentSerializer.plainText().serialize(art.guidePanel(text).text)
+            shown.replace(privateGlyphs, "").trim() shouldBe "Клавиши\n\n\nНа земле\n\nОткройте рюкзак"
+            presentation("").guidePanel(text).text shouldBe text
+        }
+        val first = heading.append(Component.text("\nПервая строка"))
+        val shown = PlainTextComponentSerializer.plainText().serialize(art.guidePanel(first).text)
+        shown.replace(privateGlyphs, "").trimEnd() shouldBe "\nНа земле\n\nПервая строка"
+    }
+
+    "the backpack has one column for keycaps and one dash position across air and ground controls" {
+        val art = presentation("arc:dialog_ui")
+        val guide = HelpCenterGuideCatalog.byId.getValue("backpack").defaults
+        val article = art.articleText(guide, "<description><newline><newline><body>")
+        val panel = ControlIcons.body(art.guidePanel(article).text)
+        fun visible(node: Component): String = when (node) {
+            is TextComponent -> node.content()
+            is TranslatableComponent -> (node.arguments().single().value() as TextComponent).content()
+            else -> error("Unexpected guide component")
+        } + node.children().joinToString("") { visible(it) }
+        val keys = Regex("[\uE53B-\uE53D]")
+        val bindings = visible(panel).lines().filter { keys.containsMatchIn(it) }
+        bindings.size shouldBe 7
+        val left = mutableSetOf<Int>()
+        val dashes = mutableSetOf<Int>()
+        // The default text metrics do not include the pack's translated keycaps.
+        // Measure the actual serialized prefix, including the supplementary spacing glyphs.
+        fun advance(prefix: String) = prefix.codePoints().map { point ->
+            when (point) {
+                0xE53B, 0xE53C -> 25
+                0xE53D -> 23
+                in 0xF0F01..0xF0F0A -> 1 shl (point - 0xF0F01)
+                else -> DialogTextLayout.glyphWidth(point.toChar())
+            }
+        }.sum()
+        for (line in bindings) {
+            line.count { it == '—' } shouldBe 1
+            left += advance(line.take(requireNotNull(keys.find(line)).range.first))
+            dashes += advance(line.substringBefore('—'))
+        }
+        left.size shouldBe 1
+        dashes.size shouldBe 1
+        (dashes.single() - left.single() >= requireNotNull(ControlIcons.bindingWidth("Shift + ПКМ")) + 4) shouldBe true
+    }
+
     "substantive prose uses a complete filled panel and preserves the portable opt out" {
         val text = Component.text("Опишите задачу своими словами.\nКак защитить дом?")
         val decorated = presentation("arc:dialog_ui").panel(text, 468)

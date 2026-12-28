@@ -89,11 +89,11 @@ class BackpackSubCommandTest {
             val inventory = player.inventory
             mockkObject(BackpacksModule, CommandConfig) {
                 every { BackpacksModule.activeItems } returns BackpackItems { null }
-                every { CommandConfig.usage("/arc backpack give") } returns Component.text("Usage")
+                every { CommandConfig.usage("/backpack give") } returns Component.text("Usage")
                 command.execute(player, arrayOf("give"))
                 every { BackpacksModule.activeItems } returns BackpackItems { ItemStack(Material.PAPER) }
                 command.execute(player, arrayOf("give", "Someone"))
-                verify(exactly = 1) { CommandConfig.usage("/arc backpack give") }
+                verify(exactly = 1) { CommandConfig.usage("/backpack give") }
                 inventory.storageContents.filterNotNull() shouldBe emptyList()
                 for (slot in inventory.storageContents.indices) inventory.setItem(slot, ItemStack(Material.STONE, 64))
                 val before = inventory.contents.toList()

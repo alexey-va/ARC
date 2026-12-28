@@ -68,7 +68,12 @@ internal object ControlIcons {
     )
     private val afterKey = Regex("""(?iU)^[»"\]]?\h*(?:[—–·:→-]|[,/+]+\h*(?:лкм|пкм|скм|shift|ctrl|[qfe])\b)""")
 
-    private data class Hit(val start: Int, val end: Int, val control: Control)
+    private data class Hit(val start: Int, val end: Int, val control: Control) {
+        fun extraWidth(text: String, bold: Boolean): Int? {
+            val words = Component.text(text.substring(start, end)).decoration(TextDecoration.BOLD, bold)
+            return control.advance - (DialogTextLayout.naturalWidth(words) ?: return null)
+        }
+    }
 
     private fun hits(text: String) = sequence {
         val match = controls.matcher(text)
@@ -110,6 +115,16 @@ internal object ControlIcons {
     fun hasControl(text: String) = hits(text).any()
     fun render(text: String) = render(Component.text(text))
 
+    /** Reserve the larger of the plain binding and the translated keycaps before laying out a panel. */
+    fun bindingWidth(text: String): Int? {
+        val keys = hits(text).iterator()
+        if (!keys.hasNext()) return null
+        val width = DialogTextLayout.naturalWidth(Component.text(text)) ?: return null
+        var extra = 0
+        for (key in keys) extra += key.extraWidth(text, false) ?: return null
+        return width + extra.coerceAtLeast(0)
+    }
+
     /** Already laid-out ArcCore tables have exact-width cells. Spend only a cell's own trailing
      * whitespace on the wider keycaps. Never move a divider, touch background glyphs or wrap a row. */
     fun body(component: Component): Component = render(component, framed = true)
@@ -143,9 +158,7 @@ internal object ControlIcons {
                 val eligible = hits.filter { hit ->
                     val (end, bold) = spans.floorEntry(hit.start)?.value ?: return@filter false
                     if (end < hit.end || '\n' in text.substring(hit.end, edge)) return@filter false
-                    val original = Component.text(text.substring(hit.start, hit.end)).decoration(TextDecoration.BOLD, bold)
-                    val advance = DialogTextLayout.naturalWidth(original) ?: return@filter false
-                    width += advance - hit.control.advance
+                    width -= hit.extraWidth(text, bold) ?: return@filter false
                     true
                 }
                 if (width !in 0..1023) return@flatMap emptyList()

@@ -19,6 +19,11 @@ class LegacySubCommandExecutor(
         label: String,
         args: Array<String>,
     ): Boolean {
+        if (!subCommand.isAvailable()) {
+            sender.sendMessage(CommandConfig.arcUnknownCommand(label))
+            return true
+        }
+
         if (!sender.hasSubcommandAccess(subCommand)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true

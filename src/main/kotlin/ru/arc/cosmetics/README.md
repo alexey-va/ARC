@@ -26,7 +26,7 @@ state. Confirming one provider cannot guarantee an atomic cross-provider write.
 
 `arc-wardrobe-visibility` controls the viewer's own and other players' worn
 packs, including the rope and passenger views. The default hides the owner's
-own model. Both /arc backpack → Settings and Wardrobe → Visibility write the
+own model. Both /backpack → Settings and Wardrobe → Visibility write the
 same verified pair: own, both, others or shown. Existing explicit values still
 work. Large wings suppress the back mount. The inventory, hotkeys and placed
 models stay available. Retired cosmetic backpacks can only be removed. Their

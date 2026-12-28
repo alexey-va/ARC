@@ -1420,7 +1420,7 @@ class HelpCenterScreensTest {
             every { BackpacksModule.isAvailable() } returns true
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body() shouldContain "/arc backpack give"
+            body() shouldContain "/backpack give"
             click("back")
             click("search")
             click("search", "backpack give")
@@ -1429,12 +1429,12 @@ class HelpCenterScreensTest {
             click("back")
             grant.setPermission("arc.backpack.give", false)
             click("result_role_admin")
-            body().contains("/arc backpack give") shouldBe false
+            body().contains("/backpack give") shouldBe false
             grant.setPermission("arc.backpack.give", true)
             every { BackpacksModule.isAvailable() } returns false
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body().contains("/arc backpack give") shouldBe false
+            body().contains("/backpack give") shouldBe false
             executed shouldBe emptyList()
         }
     }
@@ -2051,7 +2051,7 @@ class HelpCenterScreensTest {
                 "backpack" -> assertFalse(screen.buttons.any { it.id.value == "command_backpack" })
                 "furniture" -> assertFalse(screen.buttons.any { it.id.value == "guide_furniture_recipes" })
                 "drawers" -> {
-                    assertTrue(body().contains("обычные бочки"))
+                    assertTrue(body().contains("1, 2 или 4 бочки"))
                     click("guide_drawer_recipes")
                     assertTrue(body().contains("32 стопки"))
                     assertFalse(body().contains("10 рецептов"))
@@ -2125,7 +2125,7 @@ class HelpCenterScreensTest {
             "guide_farming_shop", "guide_page_rtp", "guide_mateo_orders", "guide_crop_breeding",
         )
         assertFalse(body().contains("/огород") || body().contains("/garden"))
-        listOf("семена томата", "лейк", "ПКМ пустой рукой", "удалит растение",
+        listOf("семена томата", "лейк", "ПКМ — пустой рукой сорвать плод", "ЛКМ — удалить",
             "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
             .forEach { body() shouldContain it }
         click("guide_crop_breeding")
@@ -2344,7 +2344,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.FEATURES)
         click("category_trade")
         click("guide_resource_contracts")
-        body() shouldContain "Проверьте цену и лимит"
+        body() shouldContain "Цена и лимит верны?"
         body() shouldContain "Урожай с грядок"
         body() shouldContain "Свежие яблоки"
         body() shouldContain "Улов со спавна"
@@ -2380,12 +2380,12 @@ class HelpCenterScreensTest {
             assertFalse(article.contains('<'))
             parts.forEach { assertTrue(article.contains(it), it) }
         }
-        includes("На сборочном верстаке 220 чертежей", "ПКМ по Макару", "где можно строить",
+        includes("220 чертежей", "ПКМ по Макару", "где можно строить",
             "сплошной пол 3×2", "три блока воздуха", "ПКМ сверху по центру ближнего ряда",
-            "ПКМ по основанию откроет книгу", "Наведите на изделие", "нажмите ЛКМ",
+            "ПКМ — открыть книгу на основании", "«Сад» → «Бамбук в дубовом кашпо» → ЛКМ",
             "ЛКМ или ПКМ по золотой метке", "бегунок между скобками", "затяните зажим",
             "Shift + ПКМ — отменить сборку", "чтобы забрать", "Бамбук в дубовом кашпо", "5 дубовых досок",
-            "На одно изделие", "В творческом режиме сырьё не нужно")
+            "Купите сборочный верстак", "В творческом режиме без сырья")
         assertFalse(body().contains("с красителем или осколком в руке"))
         fun chapter(id: String, vararg parts: String) {
             val parent = screen.id
@@ -2400,9 +2400,9 @@ class HelpCenterScreensTest {
             "Чайный комод", "Шкаф травника", "Архивариум", "Книжный шкаф с витражом",
             "Патефон и астрономические часы", "Шкаф-реликварий и концертный орган", "Трон регента")
         chapter("home", "3×1×4", "5×1×4", "личный ящик на 27 мест", "У трона ящик спереди",
-            "ПКМ пустой рукой по императору", "Shift — встать", "Shift + ПКМ пустой рукой по основанию",
+            "Пустой рукой", "ПКМ — по императору, чтобы сесть", "Shift — встать", "Shift + ПКМ — нажать на основание",
             "первую подписанную книгу", "время мира", "мелодию", "первую пластинку", "остановит музыку", "сломайте основание")
-        chapter("parts", "ПКМ по станку", "Начать ткачество", "ЛКМ в рецепте",
+        chapter("parts", "ПКМ — станок", "Начать ткачество", "ЛКМ — сменить станок в рецепте",
             "24 нити", "2 красителя", "2 осколка аметиста", "16 дубовых досок", "2 палки",
             "4 железных", "2 медных слитка", "Настольный", "нить со штырьков на вал", "челнок", "планка",
             "педали по очереди", "шнур", "перфокарта и колесо", "ведите рубанок", "маховик")
@@ -2410,7 +2410,7 @@ class HelpCenterScreensTest {
         assertEquals("help.guide.furniture-workshop", screen.id)
         includes("Shift + ПКМ — личный ящик", "Осмотр и отзывы", "Shift вернёт к отзывам", "доска идей")
         chapter("studio", "ПКМ по шести золотым меткам", "Гильдии работ", "8 комков глины")
-        chapter("play", "бильярд", "Слева откроется тайный проход", "5×2", "океанариум")
+        chapter("play", "бильярд", "Слева тайный проход", "5×2", "океанариум")
         click("back")
         assertEquals("help.guide.furniture", screen.id)
         assertEquals("Рецепты мебели ›", plain(screen.buttons.first().label))
@@ -2453,7 +2453,7 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns setOf(HelpCenterFeature.BACKPACKS)
         fun checkModules() {
             assertEquals("help.guide.backpack-modules", screen.id)
-            listOf("«Настройки»", "Чармы", "Улучшения", "3 разных чарма", "4 разных модуля", "/arc backpack",
+            listOf("«Настройки»", "Чармы", "Улучшения", "3 разных чарма", "4 разных модуля", "/backpack",
                 "пока рюкзак надет", "Автосбор", "Уплотнитель", "Строитель", "Разгрузчик", "останется на земле")
                 .forEach { assertTrue(body().contains(it), it) }
         }
@@ -2465,15 +2465,16 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("сундук в центр", "по куску кожи", "Shift + ПКМ по верху блока — поставить рюкзак",
-                "Shift + ПКМ по рюкзаку — забрать в инвентарь", "ЛКМ — настройки", "Мир и координаты",
-                "сменить внешний вид", "«Настройки» → «Управление»", "108 ячеек", "После 54", "/arc backpack",
-                "Shift + ЛКМ пустой рукой — надетый рюкзак", "Пустой рукой поставите надетый")
+            listOf("Сундук в центр", "нить над ним", "остальное — кожа", "Shift + ПКМ — поставить на блок сверху",
+                "Shift + ПКМ — забрать рюкзак с земли", "ЛКМ — открыть настройки", "мир и координаты",
+                "бесплатно сменить облик", "«Настройках» → «Управление»", "108 ячеек", "После 54", "/backpack",
+                "Shift + ЛКМ — пустой рукой открыть надетый", "Пустой рукой поставите надетый рюкзак")
                 .forEach { assertTrue(body().contains(it), it) }
             assertFalse(body().contains("меню снаряжения"))
+            assertFalse(body().contains("/arc backpack"))
             val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(parts.any { it.color()?.value() == 0x85dfc4 && plain(it).startsWith("Shift + ПКМ") })
-            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "кожи" })
+            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "кожа" })
             assertEquals(listOf("command_backpack", "guide_backpack_modules"), screen.buttons.map { it.id.value })
             click("guide_backpack_modules")
             checkModules()
@@ -2522,20 +2523,21 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$topic", screen.id)
             assertFalse(body().contains("<color:"), topic)
             if (topic == "drawers") {
-                assertTrue(body().contains("ломает бочку с любой грани"))
-                assertTrue(body().contains("Двойной ПКМ — все такие предметы"))
-                assertTrue(body().contains("ПКМ по фасаду контроллера откроет общий склад"))
+                assertTrue(body().contains("В креативе жмите с любой грани"))
+                assertTrue(body().contains("ПКМ ×2 — положить все такие вещи"))
+                assertTrue(body().contains("ПКМ — по фасаду открыть склад"))
+                assertTrue(body().contains("ЛКМ — взять предмет.\nShift + ЛКМ — взять стопку."))
             }
             if (topic == "drawer-controller") {
-                assertTrue(body().contains("ПКМ по фасаду печи — открыть склад"))
+                assertTrue(body().contains("ПКМ — открыть склад с фасада печи"))
                 assertTrue(body().contains("Shift + ПКМ — положить стопку из руки"))
-                assertTrue(body().contains("ЛКМ по значку берёт стопку на курсор"))
-                assertTrue(body().contains("ПКМ — половину (из 5 возьмёте 3)"))
-                assertTrue(body().contains("ЛКМ положит всё, ПКМ — один предмет"))
-                assertTrue(body().contains("Shift + ЛКМ или Shift + ПКМ"))
-                assertTrue(body().contains("перетащить в пустые ячейки сверху"))
-                assertTrue(body().contains("Пока склад открыт, значки остаются на своих местах"))
-                assertTrue(body().contains("При повторном открытии значки идут подряд по убыванию запаса"))
+                assertTrue(body().contains("ЛКМ — взять стопку на курсор"))
+                assertTrue(body().contains("ПКМ — взять половину (из 5 берёте 3)"))
+                assertTrue(body().contains("ЛКМ — выложить всё с курсора.\nПКМ — выложить один предмет."))
+                assertTrue(body().contains("Shift + ЛКМ — перенести стопку.\nShift + ПКМ — перенести стопку."))
+                assertTrue(body().contains("перетащите в пустые ячейки сверху"))
+                assertTrue(body().contains("Порядок меняется при открытии"))
+                assertTrue(body().contains("от большего запаса к меньшему"))
                 assertTrue(body().contains("из 27 ячеек только по образцам"))
                 assertTrue(body().contains("Сложить похожее"))
                 assertFalse(body().contains("Двойной ПКМ"))
