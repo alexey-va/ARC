@@ -91,6 +91,7 @@ enum class HelpCenterFeature(val pluginName: String?) {
     TRAILS("Trails"),
     LANDS("Lands"),
     VOTES("ArcVotes"),
+    BOARD(null),
     CONTRACTS("ArcContracts"),
     WARDROBE_EFFECTS(null),
     HUSK_HOMES("HuskHomes"),
@@ -331,6 +332,8 @@ object HelpCenterPlanner {
 
     // Both names of a renamed menu button should open its page even with a custom label or AI search.
     private val featureNames = mapOf(
+        "guide-board" to setOf("объявления", "доска объявлений", "мои объявления", "board", "arc board", "arc board new", "arc board mine"),
+        "guide-board-deals" to setOf("договор", "договоры", "личные договоры", "частные договоры", "arc board deals", "arc board offer"),
         "guide-drawers" to setOf("шкафы", "шкафы для хранения"),
         "guide-furniture" to setOf("мебель", "мебель и ткани"),
         "pylon" to setOf("завод", "исследования pylon"),

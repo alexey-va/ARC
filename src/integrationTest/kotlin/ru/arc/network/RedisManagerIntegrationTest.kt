@@ -2,6 +2,9 @@
 package ru.arc.network
 
 import com.google.gson.Gson
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -14,6 +17,14 @@ import org.testcontainers.junit.jupiter.Container
 import org.testcontainers.junit.jupiter.Testcontainers
 import org.testcontainers.utility.DockerImageName
 import ru.arc.ARC
+import ru.arc.board.agreements.Agreement
+import ru.arc.board.agreements.AgreementAction
+import ru.arc.board.agreements.AgreementBook
+import ru.arc.board.agreements.AgreementResult
+import ru.arc.board.agreements.Party
+import ru.arc.board.money.BoardWallet
+import ru.arc.board.money.TransferEvidence
+import ru.arc.board.money.TransferStatus
 import ru.arc.hooks.cmi.IgnoreMirror
 import ru.arc.hooks.cmi.IgnoreOptions
 import ru.arc.redis.ChannelListener
@@ -21,6 +32,7 @@ import ru.arc.redis.RedisManager
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -129,6 +141,49 @@ class RedisManagerIntegrationTest {
     @AfterEach
     fun teardown() {
         redisManager.close()
+    }
+
+    @Test
+    fun `two independent Redis clients commit one agreement and pay its reserve only once`() {
+        val peer = RedisManager(redisContainer.host, redisContainer.getMappedPort(6379), null, null)
+        try {
+            runBlocking {
+                val transfers = CopyOnWriteArrayList<Long>()
+                val wallet = BoardWallet { _, amount, _, _, valid, save ->
+                    save(20_000.0).thenApply { saved ->
+                        check(saved && valid())
+                        transfers.add(amount)
+                        TransferEvidence(TransferStatus.CONFIRMED)
+                    }
+                }
+                val spawn = AgreementBook(redisManager, wallet)
+                val survival = AgreementBook(peer, wallet)
+                val customer = Party(UUID.randomUUID(), "Buyer")
+                val contractor = Party(UUID.randomUUID(), "Builder")
+                val draft = Agreement(UUID.randomUUID(), 0, customer, contractor, "Построить мост", 4500, 300, 3,
+                    System.currentTimeMillis())
+                val offers = listOf(spawn, survival).map { book ->
+                    async { book.fund(draft, customer.id) { true } }
+                }.awaitAll()
+                val offered = checkNotNull(offers.single { it.result == AgreementResult.SUCCESS }.agreement)
+                suspend fun act(book: AgreementBook, a: Agreement, party: Party, action: AgreementAction) =
+                    book.act(a, party.id, false, action, "") { true }
+                val signed = checkNotNull(act(survival, offered, contractor, AgreementAction.SIGN).agreement)
+                val submitted = checkNotNull(act(spawn, signed, contractor, AgreementAction.SUBMIT).agreement)
+                val approved = checkNotNull(act(survival, submitted, customer, AgreementAction.APPROVE).agreement)
+                val claims = listOf(spawn, survival).map { book ->
+                    async { act(book, approved, contractor, AgreementAction.CLAIM) }
+                }.awaitAll()
+                assertEquals(1, claims.count { it.result == AgreementResult.SUCCESS })
+                assertEquals(listOf(-450_000L, 450_000L), transfers.toList())
+                val receipt = checkNotNull(spawn.detail(draft.id, customer.id, false))
+                assertTrue(receipt.completed)
+                assertEquals(receipt, survival.detail(draft.id, contractor.id, false))
+                assertNull(survival.detail(draft.id, UUID.randomUUID(), false))
+            }
+        } finally {
+            peer.close()
+        }
     }
 
     @Test

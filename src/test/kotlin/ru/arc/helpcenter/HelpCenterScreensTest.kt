@@ -11,6 +11,7 @@ import org.bukkit.plugin.Plugin
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.verify
 import ru.arc.cosmetics.ParticlePresetChange
@@ -43,6 +44,10 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import ru.arc.ARC
+import ru.arc.board.BoardManager
+import ru.arc.board.BoardQuote
+import ru.arc.commands.arc.subcommands.BoardSubCommand
+import ru.arc.config.BoardConfig
 import ru.arc.adapt.AdaptDialog
 import ru.arc.adapt.AdaptSkillView
 import ru.arc.adapt.AdaptView
@@ -123,6 +128,7 @@ class HelpCenterScreensTest {
     private var gravesOpenCalls = 0
     private var landsOpenCalls = 0
     private var dungeonOpenCalls = 0
+    private var publication = BoardQuote(500_000L, 259_200, false, "Барон")
     private var gravesOpenResult = true
     private val executed = mutableListOf<String>()
     private var searchCompletion: (String, Int, String, String) -> CompletableFuture<String?> = { _, _, _, _ -> CompletableFuture.completedFuture(null) }
@@ -233,6 +239,7 @@ class HelpCenterScreensTest {
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
             permissions = { permissions },
             rtpWorlds = { rtpWorlds },
+            boardQuote = { publication.copy(allowed = it.hasPermission("arc.board.publish")) },
             ignoreSettings = { ignores },
             worldNames = mapOf("vanilla" to "&7Ванильный мир", "world" to "&7Обычный мир", "custom_*" to "&eЦветущий лес"),
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
@@ -289,6 +296,7 @@ class HelpCenterScreensTest {
 
     @Test
     fun `every guide opens at minimum GUI width and returns to the same catalog page`() {
+        player.addAttachment(paper.createSimplePlugin("BoardArticles"), "arc.board", true)
         every { gateway.canOpenFishingAtlas(player) } returns false
         every { gateway.canOpenGardenBook(player) } returns true
         val gson = GsonComponentSerializer.gson()
@@ -424,6 +432,7 @@ class HelpCenterScreensTest {
         every { legacy.entries(player) } returns closeSettings
         player.addAttachment(plugin, "arcjustteams.use", true)
         player.addAttachment(plugin, "arc.mounts.use", true)
+        val board = player.addAttachment(plugin, "arc.board", true)
         gravesCount = 2
         val ordinaryProfile = gateway.loadProfile(player, 12).join().copy(
             balance = "67.7M", tokens = "3", homes = HelpCenterHomes(emptyList(), 1, 3), lands = 4, claimedChunks = 124,
@@ -539,22 +548,25 @@ class HelpCenterScreensTest {
         every { staff.hasPermissionAt(player, any(), any(), any()) } returns true
         val grants = player.addAttachment(plugin)
         grants.setPermission("arcgiveaways.use", true)
-        withPilloryCommand {
-            for (role in HelpCenterStaffGuide.all) {
-                every { staff.activeGroups(player) } returns setOf(role.group)
-                role.sections.flatMap { it.lines }.forEach { grants.setPermission(it.permission, true) }
-                open(HelpCenterPage.ROOT)
-                if (role.group == "builder") screens["root-staff"] = screen
-                click(role.id)
-                screens[role.id] = screen
-                screen.id shouldBe "help.role.${role.group}"
-                screen.title.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
-                    .any { it.font()?.asString() == "arc:h2" } shouldBe true
-                screen.externalTitle.font() shouldBe null
-                screen.body.all { it.width == 300 } shouldBe true
-                screen.body.drop(1).forEach { section ->
-                    section.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
-                        .any { it.font()?.asString() == "arc:h3" } shouldBe true
+        mockkStatic(BoardManager::class) {
+            every { BoardManager.isAvailable() } returns true
+            withPilloryCommand {
+                for (role in HelpCenterStaffGuide.all) {
+                    every { staff.activeGroups(player) } returns setOf(role.group)
+                    role.sections.flatMap { it.lines }.forEach { grants.setPermission(it.permission, true) }
+                    open(HelpCenterPage.ROOT)
+                    if (role.group == "builder") screens["root-staff"] = screen
+                    click(role.id)
+                    screens[role.id] = screen
+                    screen.id shouldBe "help.role.${role.group}"
+                    screen.title.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                        .any { it.font()?.asString() == "arc:h2" } shouldBe true
+                    screen.externalTitle.font() shouldBe null
+                    screen.body.all { it.width == 300 } shouldBe true
+                    screen.body.drop(1).forEach { section ->
+                        section.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                            .any { it.font()?.asString() == "arc:h3" } shouldBe true
+                    }
                 }
             }
         }
@@ -766,6 +778,16 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.FEATURES)
         click("category_trade")
         screens["guides-trade"] = screen
+        click("guide_board")
+        screens["guide-board"] = screen
+        click("back")
+        board.setPermission("arc.board.publish", true)
+        click("guide_board")
+        screens["guide-board-author"] = screen
+        click("back")
+        click("guide_board_deals")
+        screens["guide-board-deals"] = screen
+        click("back")
         click("guide_resource_contracts")
         screens["guide-resource-contracts"] = screen
         click("back")
@@ -1327,6 +1349,58 @@ class HelpCenterScreensTest {
         click("search", "debug")
         screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
         executed shouldBe emptyList()
+    }
+
+    @Test
+    fun `board arbitration help is read only and requires a current admin role and access in search too`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("BoardStaffGuide")
+        controller = newController(plugin, ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        val groups = mutableSetOf("admin")
+        every { hook.activeGroups(player) } returns groups
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        val access = player.addAttachment(plugin, "arc.admin", true)
+        access.setPermission("arc.board", true)
+        mockkStatic(BoardManager::class) {
+            every { BoardManager.isAvailable() } returns true
+            val realGateway = BukkitHelpCenterGateway()
+            (HelpCenterFeature.BOARD in realGateway.features()) shouldBe true
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arc board disputes"
+            body() shouldContain "Свой спор решать нельзя"
+            screen.buttons shouldBe emptyList()
+            click("back")
+            click("search")
+            click("search", "/arc board disputes")
+            click("result_role_admin")
+            body() shouldContain "Разделить сумму"
+            body() shouldContain "Укажи причину"
+            body() shouldContain "Деньги заморожены"
+            click("back")
+            access.setPermission("arc.admin", false)
+            click("result_role_admin")
+            body().contains("disputes") shouldBe false
+            click("back")
+            fun hidden() {
+                click("search", "disputes")
+                screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            }
+            hidden()
+            access.setPermission("arc.admin", true)
+            access.setPermission("arc.board", false)
+            hidden()
+            access.setPermission("arc.board", true)
+            groups.clear()
+            hidden()
+            groups += "admin"
+            every { BoardManager.isAvailable() } returns false
+            (HelpCenterFeature.BOARD in realGateway.features()) shouldBe false
+            hidden()
+            executed shouldBe emptyList()
+        }
     }
 
     @Test
@@ -2823,6 +2897,151 @@ class HelpCenterScreensTest {
             screen.buttons.map { it.id.value },
         )
         assertTrue(screen.buttons.map { it.label.color() }.distinct().size >= 4)
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Native history and one-use action keys.
+    fun `board command keeps real trade and help ancestors through repeated visits`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("BoardHistory")
+        val profile = gateway.loadProfile(player, 3)
+        player = spyk<Player>(player)
+        player.addAttachment(plugin, "arc.board", true)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        every { gateway.loadProfile(player, any()) } returns profile
+        every { gateway.execute(player, "arc board") } answers { BoardSubCommand.execute(player, emptyArray()) }
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        val field = ArcMenus.javaClass.getDeclaredField("dialogRuntime").apply { isAccessible = true }
+        val previous = field.get(ArcMenus)
+        lateinit var actionKey: (PaperDialogActionId) -> String
+        try {
+            PaperDialogRuntime(plugin) { _, shown, session ->
+                screen = shown
+                actionKey = { session.key(it) }
+            }.use { dialogs ->
+                field.set(ArcMenus, dialogs)
+                controller = newController(plugin, ai = false, runtime = dialogs)
+                fun press(id: String? = null) {
+                    val button = if (id == null) requireNotNull(screen.exitButton) else screen.buttons.single { it.id.value == id }
+                    button.closeDialogBeforeAction shouldBe false
+                    val key = Key.key(actionKey(button.id))
+                    dialogs.onCustomClick(mockk {
+                        every { commonConnection } returns connection
+                        every { identifier } returns key
+                        every { dialogResponseView } returns null
+                    })
+                    paper.performTicks(2)
+                }
+                mockkStatic(BoardManager::class) {
+                    every { BoardManager.isAvailable() } returns true
+                    every { BoardManager.entries() } returns emptyList()
+                    mockkObject(BoardConfig) {
+                        every { BoardConfig.publishCost } returns 5000.0
+                        every { BoardConfig.secondsLifetime } returns 259_200
+                        every { BoardConfig.unlockRank } returns "Барон"
+                        open(HelpCenterPage.ROOT)
+                        press("root_trade")
+                        repeat(3) {
+                            press("command_board")
+                            screen.id shouldBe "board.list"
+                            press()
+                            screen.id shouldBe "help.category.trade"
+                        }
+                        press()
+                        screen.id shouldBe "help.root"
+                        controller.search(player, "объявления")
+                        paper.performTicks(2)
+                        press("result_guide_board")
+                        press("command_board")
+                        screen.id shouldBe "board.list"
+                        press()
+                        screen.id shouldBe "help.guide.board"
+                        press()
+                        screen.id shouldBe "help.search"
+                        screen.inputs.single().initial shouldBe "объявления"
+                        dialogCloses shouldBe 0
+                    }
+                }
+            }
+        } finally {
+            field.set(ArcMenus, previous)
+        }
+    }
+
+    @Test
+    fun `board lookup and private agreements work without publish rank or NPC orders and recheck stale clicks`() {
+        val access = player.addAttachment(paper.createSimplePlugin("BoardAccess"), "arc.board", true)
+        every { gateway.features() } returns setOf(HelpCenterFeature.BOARD)
+        open(HelpCenterPage.ROOT)
+        plain(screen.buttons.single { it.id.value == "root_trade" }.tooltip) shouldContain "Объявления игроков"
+        click("root_trade")
+        val board = screen.buttons.filter { it.id.value.startsWith("command_board") }
+        board.map { it.id.value } shouldBe listOf("command_board", "command_board_deals")
+        board.none { it.closeDialogBeforeAction } shouldBe true
+        screen.buttons.none { "contracts" in it.id.value } shouldBe true
+        click("command_board_deals")
+        executed shouldBe listOf("arc board deals")
+
+        fun search(query: String) {
+            controller.search(player, query)
+            paper.performTicks(2)
+        }
+        search("объявления")
+        screen.buttons.first().id.value shouldBe "result_guide_board"
+        click("result_guide_board")
+        body() shouldContain "«Барон»"
+        body() shouldContain "5000💰 на 3 д."
+        screen.buttons.none { it.id.value == "command_board_new" } shouldBe true
+        click("command_board_mine")
+        executed.last() shouldBe "arc board mine"
+        access.setPermission("arc.board.publish", true)
+        publication = BoardQuote(12_345, 5_400, true, "Князь")
+        search("доска объявлений")
+        click("result_guide_board")
+        body() shouldContain "«Князь»"
+        body() shouldContain "123,45💰 на 1 ч. 30 мин."
+        click("command_board_new")
+        executed.last() shouldBe "arc board new"
+        search("board")
+        click("result_guide_board")
+        access.setPermission("arc.board.publish", false)
+        click("command_board_new")
+        screen.buttons.none { it.id.value == "command_board_new" } shouldBe true
+        screen.buttons.any { it.id.value == "command_board_deals" } shouldBe true
+
+        search("пергамент")
+        screen.buttons.first().id.value shouldBe "result_guide_board_deals"
+        search("договоры")
+        screen.buttons.first().id.value shouldBe "result_guide_board_deals"
+        click("result_guide_board_deals")
+        body() shouldContain "на стол или полку"
+        body() shouldContain "подписать в меню"
+        body() shouldContain "неустойка уменьшает оплату"
+        body() shouldContain "В кошелёк"
+        access.setPermission("arc.board", false)
+        click("command_board_deals")
+        screen.id shouldBe "help.search"
+        screen.buttons.none { it.id.value.startsWith("result_guide_board") } shouldBe true
+        open(HelpCenterPage.FEATURES)
+        click("category_trade")
+        screen.buttons.none { it.id.value.startsWith("guide_board") } shouldBe true
+        access.setPermission("arc.board", true)
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        every { gateway.features() } returns emptySet()
+        click("command_board")
+        screen.buttons.none { it.id.value.startsWith("command_board") } shouldBe true
+        search("договор")
+        screen.buttons.none { it.id.value.startsWith("result_guide_board") } shouldBe true
+        executed shouldBe listOf("arc board deals", "arc board mine", "arc board new")
+        open(HelpCenterPage.SETTINGS)
+        click("settings_social")
+        val tip = plain(screen.buttons.single { it.id.value == "legacy_notifications" }.tooltip)
+        tip shouldContain "в чате"
+        tip shouldContain "вверху экрана"
+        tip shouldContain "боссбар"
     }
 
     @Test

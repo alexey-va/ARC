@@ -14,7 +14,7 @@ import ru.arc.config.sound
  * then applied back (lazy config fill → editable buttons without hand-writing YAML).
  *
  * ```kotlin
- * val config = BoardConfig.config()  // or jobs Config, gui Config, …
+ * val config = Config(dataRoot, "modules/example.yml")
  * itemStack(Material.STICK) {
  *     display("<gold>Баланс")
  *     lore(listOf("<gray>Баланс: <balance>"))

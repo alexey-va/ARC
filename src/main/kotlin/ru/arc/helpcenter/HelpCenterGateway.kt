@@ -14,6 +14,7 @@ import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.adapt.AdaptSkills
+import ru.arc.board.BoardManager
 import ru.arc.chat.ChatModeService
 import ru.arc.core.modules.EconomyModule
 import ru.arc.hooks.HookRegistry
@@ -309,6 +310,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
         .filterTo(linkedSetOf()) { feature ->
             (feature.pluginName == null || Bukkit.getPluginManager().isPluginEnabled(feature.pluginName)) &&
                 when (feature) {
+                    HelpCenterFeature.BOARD -> BoardManager.isAvailable()
                     HelpCenterFeature.WARDROBE_EFFECTS -> ru.arc.cosmetics.WardrobeParticlesGateway.ready("arc_angler")
                     HelpCenterFeature.CONTRACTS -> ru.arc.commands.arc.subcommands.ContractsSubCommand.isAvailable()
                     HelpCenterFeature.PARKOUR -> ru.arc.parkour.ArcParkourModule.isAvailable()

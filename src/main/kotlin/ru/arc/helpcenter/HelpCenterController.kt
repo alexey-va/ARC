@@ -11,6 +11,8 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.backpacks.BackpackPlacement
 import ru.arc.backpacks.BackpacksModule
+import ru.arc.board.BoardActions
+import ru.arc.board.BoardQuote
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.graves.GravesModule
@@ -70,6 +72,7 @@ internal class HelpCenterController(
     private val particlesGateway: ru.arc.cosmetics.WardrobeParticlesGateway? = null,
     private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
     private val rtpWorlds: () -> RtpWorldBinding = ::currentRtpWorlds,
+    private val boardQuote: (Player) -> BoardQuote = { BoardActions.quote(it) },
     ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
     private val worldNames: Map<String, String> = emptyMap(),
 ) {
@@ -100,8 +103,8 @@ internal class HelpCenterController(
     }
     private val catalogById = catalog.associateBy { it.id }
     private val searchCatalog: List<HelpCenterSearchEntry> = buildList {
-        // These domains have one canonical guide entry, including when their provider is absent.
-        catalog.filterNot { it.id in setOf("enchants", "backpack", "skills") }.forEach { command ->
+        // A searchable article already leads to these actions.
+        catalog.filterNot { it.requiredFeature == HelpCenterFeature.BOARD || it.id in setOf("enchants", "backpack", "skills") }.forEach { command ->
             add(
                 HelpCenterSearchEntry(
                     id = command.id,
@@ -324,7 +327,8 @@ internal class HelpCenterController(
                     available["teams"]?.let { teams ->
                         add(contextButton("teams", text("teams-label"), commandTooltip(teams.id)) { executeCatalog(player, teams.id, it) })
                     }
-                    add(rootCategoryButton(player, HelpCenterCategory.TRADE))
+                    add(rootCategoryButton(player, HelpCenterCategory.TRADE,
+                        if ("board" in available) "category-trade-board-tooltip" else "category-trade-tooltip"))
                     add(rootCategoryButton(player, HelpCenterCategory.ACTIVITIES))
                     if ("dungeons" in available) {
                         add(button("dungeons", text("main-dungeons-label"), text("dungeons-menu-tooltip")) { openDungeonMenu(player) })
@@ -627,8 +631,13 @@ internal class HelpCenterController(
         )
     }
 
+    private fun availableGuides(player: Player): List<HelpCenterGuideTopic> {
+        val commands = availableCatalog(player).mapTo(hashSetOf()) { it.id }
+        return HelpCenterGuideCatalog.topics.filter { it.requiredCommand == null || it.requiredCommand in commands }
+    }
+
     private fun openSearchCatalog(player: Player) {
-        val guides = HelpCenterGuideCatalog.topics
+        val guides = availableGuides(player)
         markNavigation(player) { openSearchCatalog(player) }
         present(player, presentation.guideScreen(
             id = "help.catalog",
@@ -647,7 +656,7 @@ internal class HelpCenterController(
     }
 
     private fun openGuideCategory(player: Player, category: HelpCenterCategory, requestedPage: Int = 0) {
-        val topics = HelpCenterGuideCatalog.topics.filter { it.category == category }
+        val topics = availableGuides(player).filter { it.category == category }
         val pages = maxOf(1, (topics.size + GUIDE_PAGE_SIZE - 1) / GUIDE_PAGE_SIZE)
         val page = requestedPage.coerceIn(0, pages - 1)
         markNavigation(player) { openGuideCategory(player, category, page) }
@@ -714,16 +723,23 @@ internal class HelpCenterController(
 
     private fun showFeatureGuide(player: Player, id: String, returnTo: (() -> Unit)?) {
         val topic = HelpCenterGuideCatalog.byId[id] ?: return
+        val available = availableCatalog(player).associateBy { it.id }
+        if (topic.requiredCommand != null && topic.requiredCommand !in available) {
+            player.sendMessage(text("action-unavailable"))
+            returnTo?.invoke()
+            return
+        }
         val guide = guideText(player, id)
         val reopen = { showFeatureGuide(player, id, returnTo) }
         markNavigation(player, reopen)
-        val available = availableCatalog(player).associateBy { it.id }
+        val quote = if (id == "board") boardQuote(player) else null
         val features = gateway.features()
         val here = if (id == "crops" || id == "fishing") gateway.context(player) else null
         val buttons = topic.actions.mapNotNull { action ->
             when (action) {
                 is HelpCenterGuideAction.Command -> available[action.id]?.takeUnless {
-                    action.id == "spawn" && here?.server == "spawn" && here.world == "rc_origin_spawn"
+                    action.id == "spawn" && here?.server == "spawn" && here.world == "rc_origin_spawn" ||
+                        action.id == "board-new" && quote?.allowed != true
                 }?.let { commandButton(player, it) }
                 is HelpCenterGuideAction.Topic -> guideButton(player, action.id, reopen)
                 HelpCenterGuideAction.IgnoreSettings -> ignores.listButton(player, reopen)
@@ -789,7 +805,7 @@ internal class HelpCenterController(
         present(player, presentation.guideScreen(
             id = "help.guide.$id",
             title = text("guide-topic-title", "title" to guide.title),
-            body = listOf(presentation.articleText(guide, settings.text("guide-topic-body"))),
+            body = listOf(presentation.articleText(guide, settings.text("guide-topic-body"), quote)),
             buttons = actions,
             exitButton = returnTo?.let { previous -> backButton("back", player, action = { previous() }) },
         ))
@@ -1010,7 +1026,7 @@ internal class HelpCenterController(
             body = body,
             inputs = listOf(searchInput(query)),
             buttons = entries.map { searchResultButton(player, it) { showSearchResults(player, query, result) } }
-                .map { it.copy(width = 230) } + searchControls(player),
+                .map { presentation.sizeAction(it, 230) } + searchControls(player),
             exitButton = backButton("back", player, ::openCommands),
             columns = 2,
         ))
@@ -1019,6 +1035,7 @@ internal class HelpCenterController(
     private fun openCategory(player: Player, category: HelpCenterCategory, returnToRoot: Boolean = false) {
         markNavigation(player) { openCategory(player, category, returnToRoot) }
         val hidden = when (category) {
+            HelpCenterCategory.TRADE -> setOf("board-new", "board-mine")
             HelpCenterCategory.PROGRESS -> setOf("rankup")
             HelpCenterCategory.TECHNOLOGY -> setOf("items")
             else -> emptySet()
@@ -1026,7 +1043,11 @@ internal class HelpCenterController(
         val entries = availableCatalog(player).filter { it.category == category && it.id !in hidden }
         val showFarmGuide = category == HelpCenterCategory.ACTIVITIES && entries.none { it.id == "farms" }
         val bodyKey = when (category) {
-            HelpCenterCategory.TRADE -> if (entries.any { it.id == "resource-contracts" }) "category-trade-body" else "category-body"
+            HelpCenterCategory.TRADE -> when {
+                entries.any { it.id == "board" } -> "category-trade-board-body"
+                entries.any { it.id == "resource-contracts" } -> "category-trade-body"
+                else -> "category-body"
+            }
             HelpCenterCategory.ACTIVITIES, HelpCenterCategory.PROGRESS, HelpCenterCategory.TECHNOLOGY ->
                 "category-${category.configId}-body"
             else -> "category-body"
@@ -1052,7 +1073,7 @@ internal class HelpCenterController(
                     addAll(entries.map { commandButton(player, it) })
                     if (showFarmGuide) add(guideButton(player, "farms") { openCategory(player, category, returnToRoot) })
                 }.ifEmpty { listOf(button("empty_search", text("commands-label")) { openCommands(player) }) }
-                    .map { it.copy(width = 230) },
+                    .map { presentation.sizeAction(it, 230) },
                 exitButton = backButton("back", player, if (returnToRoot) ::openRoot else ::openSearchCatalog),
                 columns = 2,
             ),
@@ -1275,11 +1296,13 @@ internal class HelpCenterController(
             openCategory(player, category)
         }
 
-    private fun rootCategoryButton(player: Player, category: HelpCenterCategory): PaperDialogButton =
+    private fun rootCategoryButton(
+        player: Player, category: HelpCenterCategory, tooltip: String = "category-${category.configId}-tooltip",
+    ): PaperDialogButton =
         button(
             "root_${category.configId}",
             text("category-${category.configId}-label"),
-            text("category-${category.configId}-tooltip"),
+            text(tooltip),
         ) {
             openCategory(player, category, returnToRoot = true)
         }
@@ -1363,7 +1386,9 @@ internal class HelpCenterController(
         if (command == null) {
             context.reportOutcome("rejected", "catalog_unavailable", target)
             player.sendMessage(text("action-unavailable"))
-            if (id == "backpack" || id == "skills") navigation.returnTarget(player)?.invoke()
+            if (id == "backpack" || id == "skills" || catalogById[id]?.requiredFeature == HelpCenterFeature.BOARD) {
+                navigation.returnTarget(player)?.invoke()
+            }
             return
         }
         if (id == "rules") {
@@ -1437,7 +1462,9 @@ internal class HelpCenterController(
         val availableIds = availableCatalog(player).mapTo(hashSetOf()) { it.id }
         val canPlace = gateway.canPlaceHome
         return searchCatalog.mapNotNull { entry ->
+            val topic = (entry.action as? HelpCenterSearchAction.OpenGuide)?.guideId?.let(HelpCenterGuideCatalog.byId::get)
             when {
+                topic?.requiredCommand != null && topic.requiredCommand !in availableIds -> null
                 entry.command != null && entry.id !in availableIds -> null
                 entry.action == HelpCenterSearchAction.CreateHome && !homes.canSetHome(player) -> null
                 !canPlace && entry.id == "home-move" -> null
@@ -1497,7 +1524,8 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles")
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles",
+            "board", "board-deals", "board-mine", "board-new")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val WARPS_PAGE_SIZE = 10
@@ -1551,6 +1579,11 @@ internal class HelpCenterController(
             CommandDefinition("parkour", HelpCenterCategory.ACTIVITIES, "pa joinall", HelpCenterFeature.PARKOUR,
                 "parkour.basic.joinall", opensInventory = true),
             CommandDefinition("teams", HelpCenterCategory.SOCIAL, "clans", HelpCenterFeature.TEAMS, "arcjustteams.use"),
+            CommandDefinition("board", HelpCenterCategory.TRADE, "arc board", HelpCenterFeature.BOARD, "arc.board"),
+            CommandDefinition("board-deals", HelpCenterCategory.TRADE, "arc board deals", HelpCenterFeature.BOARD, "arc.board"),
+            CommandDefinition("board-mine", HelpCenterCategory.TRADE, "arc board mine", HelpCenterFeature.BOARD, "arc.board"),
+            CommandDefinition("board-new", HelpCenterCategory.TRADE, "arc board new", HelpCenterFeature.BOARD, "arc.board",
+                anyPermissions = setOf("arc.board.publish")),
             CommandDefinition("resource-contracts", HelpCenterCategory.TRADE, "arc contracts", HelpCenterFeature.CONTRACTS),
             CommandDefinition("contracts-hand", HelpCenterCategory.TRADE, "arc contracts hand", HelpCenterFeature.CONTRACTS),
             CommandDefinition("shops", HelpCenterCategory.TRADE, "shops", opensInventory = true),

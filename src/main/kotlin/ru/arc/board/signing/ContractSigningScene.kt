@@ -1,0 +1,311 @@
+package ru.arc.board.signing
+
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.GameMode
+import org.bukkit.block.BlockFace
+import org.bukkit.entity.Player
+import org.bukkit.event.Event
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.HandlerList
+import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
+import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.inventory.InventoryOpenEvent
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerCommandPreprocessEvent
+import org.bukkit.event.player.PlayerInteractAtEntityEvent
+import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.plugin.Plugin
+import ru.arc.core.LifecycleTaskScope
+import ru.arc.core.ScheduledTask
+import ru.arc.core.whenCompleteSync
+import ru.arc.gui.ArcMenus
+import ru.arc.paper.api.ArcAfkProvider
+import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.ui.ControlIcons
+import java.util.UUID
+import java.util.concurrent.CompletionStage
+
+/**
+ * Main-thread owner of private, transient signing views. Only [open]'s confirm callback may
+ * change the agreement. Removing a page never retries or attempts to undo a submitted operation.
+ */
+internal class ContractSigningScene(private val plugin: Plugin) : Listener, AutoCloseable {
+    private class Session(
+        val player: Player,
+        val sheet: SigningSheet,
+        val onUnavailable: () -> Unit,
+        val onCancel: () -> Unit,
+        val onFinish: (Boolean) -> Unit,
+        val confirm: () -> CompletionStage<Boolean>,
+    ) {
+        val token = Any()
+        val world = player.world
+        var position = player.location
+        var display: ParchmentDisplay? = null
+        var gesture = SigningGesture(player.currentInput.isSneak)
+        var wasSneaking = player.currentInput.isSneak
+        var wasJumping = player.currentInput.isJump
+        var lastHint: String? = null
+        var lastHintAt = 0
+        var elapsed = 0
+        var result: Boolean? = null
+        var resultTicks = 0
+    }
+
+    private val table = SigningTable()
+    private val packets = lazy { PaperPacketDisplays(plugin, "board-signing") }
+    private val tasks = LifecycleTaskScope()
+    private val sessions = mutableMapOf<UUID, Session>()
+    private var ticker: ScheduledTask? = null
+    private var closed = false
+
+    init {
+        plugin.server.pluginManager.registerEvents(this, plugin)
+    }
+
+    /**
+     * The caller has closed the dialog. False leaves no live input. Choosing a table never submits.
+     * Returning to the menu invokes onCancel. External dismissal silently invalidates all callbacks.
+     * The future may complete on any thread; onFinish runs on Main after the visible result.
+     */
+    fun open(
+        player: Player,
+        sheet: SigningSheet,
+        onCancel: () -> Unit = {},
+        onFinish: (Boolean) -> Unit = {},
+        onUnavailable: () -> Unit = onCancel,
+        confirm: () -> CompletionStage<Boolean>,
+    ): Boolean {
+        if (closed) return false
+        cancel(player.uniqueId)
+        return try {
+            if (!eligible(player)) return false
+            val session = Session(player, sheet, onUnavailable, onCancel, onFinish, confirm)
+            sessions[player.uniqueId] = session
+            hint(session, ContractParchment.PLACE)
+            if (ticker == null) ticker = checkNotNull(tasks.runTimer(1, 1, ::tick))
+            true
+        } catch (failure: Exception) {
+            cancel(player.uniqueId)
+            report("open", failure)
+            false
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun use(event: PlayerInteractEvent) {
+        val session = sessions[event.player.uniqueId] ?: return
+        if (!event.action.isRightClick || event.eventName == "VolmLibProtectionProbe") return
+        val allowed = event.useInteractedBlock() != Event.Result.DENY && event.useItemInHand() != Event.Result.DENY
+        // Both hands can generate separate events for a single physical click, even after the page appears.
+        event.setUseInteractedBlock(Event.Result.DENY)
+        event.setUseItemInHand(Event.Result.DENY)
+        if (event.hand != EquipmentSlot.HAND || session.display != null) return
+        val block = event.clickedBlock
+        if (event.action != Action.RIGHT_CLICK_BLOCK || event.blockFace != BlockFace.UP || block == null) {
+            hint(session, ContractParchment.PLACE)
+            return
+        }
+        if (!allowed) {
+            hint(session, "Здесь нельзя. Выберите другое место  ·  Shift — в меню")
+            return
+        }
+        val player = session.player
+        try {
+            if (!current(session)) return cancel(player.uniqueId)
+            val placement = table.find(player, block)
+            if (placement == null) {
+                hint(session, "Нужна ровная поверхность рядом  ·  Shift — в меню")
+                return
+            }
+            val display = ParchmentDisplay(packets.value, player, ContractParchment(session.sheet), placement)
+            session.display = display
+            session.gesture = SigningGesture(player.currentInput.isSneak)
+            session.elapsed = 0
+            session.position = player.location
+            session.wasJumping = player.currentInput.isJump
+            display.render(session.gesture.phase)
+            hint(session, session.gesture.phase.instruction)
+            player.playSound(display.anchor, "item.book.page_turn", .4f, .9f)
+        } catch (failure: Exception) {
+            report("place", failure)
+            leave(session, unavailable = true)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun entity(event: PlayerInteractEntityEvent) {
+        if (event.player.uniqueId in sessions) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun entityAt(event: PlayerInteractAtEntityEvent) = entity(event)
+
+    private fun current(session: Session) = eligible(session.player) && session.world == session.player.world &&
+        !ArcMenus.hasCurrentDialog(session.player)
+
+    private fun hint(session: Session, message: String) {
+        if (session.lastHint == message && session.elapsed - session.lastHintAt in 0..24) return
+        session.lastHint = message
+        session.lastHintAt = session.elapsed
+        session.player.sendActionBar(ControlIcons.render(Component.text(message, NamedTextColor.YELLOW)))
+    }
+
+    private fun leave(session: Session, unavailable: Boolean = false) {
+        if (sessions[session.player.uniqueId] !== session) return
+        cancel(session.player.uniqueId)
+        if (session.gesture.phase == SigningPhase.PENDING) return
+        if (unavailable) session.onUnavailable() else session.onCancel()
+    }
+
+    private fun tick() {
+        for (session in sessions.values.toList()) {
+            val id = session.player.uniqueId
+            if (sessions[id] !== session) continue
+            try {
+                update(session)
+            } catch (failure: Exception) {
+                report("update", failure)
+                leave(session, unavailable = true)
+            }
+        }
+    }
+
+    private fun update(session: Session) {
+        val player = session.player
+        val id = player.uniqueId
+        if (!current(session)) return cancel(id)
+        val input = player.currentInput
+        val display = session.display
+        val age = ++session.elapsed
+        if (display == null) {
+            if (age >= PLACE_TICKS) return leave(session, unavailable = true)
+            if (input.isSneak && !session.wasSneaking) return leave(session)
+            session.wasSneaking = input.isSneak
+            if (age - session.lastHintAt >= 35) hint(session, ContractParchment.PLACE)
+            return
+        }
+        if (session.result == null && age >= TIMEOUT_TICKS) return leave(session, unavailable = true)
+        val eye = player.eyeLocation
+        val placement = display.placement
+        if (!placement.closeEnough(eye)) return leave(session)
+        if (age % 5 == 0 && !table.valid(player, placement)) return leave(session, unavailable = true)
+        val at = display.anchor
+        val accepted = session.result
+        if (accepted != null) {
+            val phase = if (accepted) SigningPhase.SUCCESS else SigningPhase.FAILURE
+            val resultAge = session.resultTicks++
+            hint(session, phase.instruction(session.sheet.otherSigned))
+            display.render(phase, if (accepted) resultAge.coerceAtMost(ContractParchment.STAMP_TICK + 2) else 0)
+            if (accepted && resultAge == 0) player.playSound(at, "item.book.page_turn", .4f, 1.15f)
+            if (accepted && session.sheet.otherSigned && resultAge == ContractParchment.STAMP_TICK) {
+                player.playSound(at, "block.smithing_table.use", .35f, .8f)
+            }
+            if (resultAge >= RESULT_TICKS) {
+                cancel(id)
+                session.onFinish(accepted)
+            }
+            return
+        }
+        if (session.gesture.phase == SigningPhase.PENDING) {
+            hint(session, SigningPhase.PENDING.instruction)
+            display.render(SigningPhase.PENDING)
+            return
+        }
+
+        if (input.isJump && !session.wasJumping) return leave(session)
+        session.wasJumping = input.isJump
+        val position = player.location
+        val still = !input.isForward && !input.isBackward && !input.isLeft && !input.isRight && !input.isJump &&
+            position.distanceSquared(session.position) < 1e-5
+        session.position = position
+        if (!display.valid()) return leave(session, unavailable = true)
+        val hit = placement.aim(eye, session.sheet.signerIsCustomer)
+        val aimed = hit != null && age >= SETTLE_TICKS && table.sees(player, hit)
+        val gesture = session.gesture
+        val ready = gesture.sample(aimed, input.isSneak, still)
+        if (ready && !table.valid(player, placement)) {
+            cancel(id)
+            session.onUnavailable()
+            return
+        }
+        display.render(gesture.phase, gesture.ticks)
+        hint(session, gesture.phase.instruction)
+        if (ready) submit(session)
+    }
+
+    private fun submit(session: Session) {
+        session.elapsed = 0
+        val id = session.player.uniqueId
+        val view = session.token
+        val epoch = tasks.token()
+        try {
+            session.confirm().whenCompleteSync(tasks, epoch) { accepted, failure ->
+                val current = sessions[id]?.takeIf { it.token === view } ?: return@whenCompleteSync
+                if (failure != null) report("completion", failure)
+                current.result = failure == null && accepted == true
+            }
+        } catch (failure: Exception) {
+            report("submit", failure)
+            session.result = false
+        }
+    }
+
+    fun cancel(playerId: UUID) {
+        val session = sessions.remove(playerId) ?: return
+        if (sessions.isEmpty()) {
+            ticker?.cancel()
+            ticker = null
+        }
+        try {
+            session.display?.close()
+            if (session.player.isOnline) session.player.sendActionBar(Component.empty())
+        } catch (failure: Exception) {
+            report("cleanup", failure)
+        }
+    }
+
+    @EventHandler fun quit(event: PlayerQuitEvent) = cancel(event.player.uniqueId)
+    @EventHandler fun world(event: PlayerChangedWorldEvent) = cancel(event.player.uniqueId)
+    @EventHandler fun death(event: PlayerDeathEvent) = cancel(event.entity.uniqueId)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun teleport(event: PlayerTeleportEvent) = cancel(event.player.uniqueId)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun inventory(event: InventoryOpenEvent) = cancel(event.player.uniqueId)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun command(event: PlayerCommandPreprocessEvent) = cancel(event.player.uniqueId)
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        HandlerList.unregisterAll(this)
+        tasks.close()
+        sessions.keys.toList().forEach(::cancel)
+        if (packets.isInitialized()) packets.value.closeAsync().whenComplete { _, failure ->
+            if (failure != null) report("drain", failure)
+        }
+    }
+
+    private fun eligible(player: Player) = player.isOnline && !player.isDead && !player.isSleeping &&
+        !player.isInsideVehicle && player.gameMode != GameMode.SPECTATOR &&
+        // PaperPacketDisplays pauses new spawns and updates for this same AFK provider.
+        plugin.server.servicesManager.load(ArcAfkProvider::class.java)?.isAfk(player.uniqueId) != true
+
+    private fun report(action: String, failure: Throwable) {
+        plugin.logger.warning("Board signing $action failed: ${failure.javaClass.simpleName}")
+    }
+
+    private companion object {
+        const val PLACE_TICKS = 900
+        const val SETTLE_TICKS = 8
+        const val TIMEOUT_TICKS = 1200
+        const val RESULT_TICKS = 44
+    }
+}

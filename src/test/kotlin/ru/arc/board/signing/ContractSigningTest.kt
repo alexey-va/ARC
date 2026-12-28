@@ -1,0 +1,311 @@
+package ru.arc.board.signing
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.TranslatableComponent
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Input
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.block.BlockFace
+import org.bukkit.event.Event
+import org.bukkit.event.block.Action
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.util.BoundingBox
+import org.bukkit.util.Vector
+import org.mockbukkit.mockbukkit.entity.PlayerMock
+import ru.arc.core.Tasks
+import ru.arc.core.TestTaskScheduler
+import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.ui.ControlIcons
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+private val signingSample = SigningSheet(
+    "GrocerMC_1234567", "Marina_Zakharova",
+    "Построить каменный мост через реку у мельницы. Поставить два фонаря на каждом берегу, " +
+        "сделать настил из тёмного дуба и перила из дуба и ели.",
+    "1 000 000", "999 999", "30 дней с подписания", true,
+)
+
+class ContractSigningTest : StringSpec({
+    "pre-held keys, walking, lost aim and release require a fresh deliberate hold" {
+        for (held in listOf(true, false)) {
+            val gesture = SigningGesture(held)
+            repeat(40) { gesture.sample(true, true) shouldBe false }
+            gesture.phase shouldBe SigningPhase.RELEASE
+            repeat(5) { gesture.sample(true, false) shouldBe false }
+            gesture.sample(true, true, still = false) shouldBe false
+            repeat(40) { gesture.sample(true, true) shouldBe false }
+            repeat(5) { gesture.sample(true, false) shouldBe false }
+            repeat(12) { gesture.sample(false, true) shouldBe false }
+            gesture.phase shouldBe SigningPhase.ALIGN
+            repeat(19) { gesture.sample(true, true) shouldBe false }
+            gesture.sample(false, true) shouldBe false
+            repeat(40) { gesture.sample(true, true) shouldBe false }
+            repeat(5) { gesture.sample(true, false) shouldBe false }
+            repeat(12) { gesture.sample(true, true) shouldBe false }
+            gesture.sample(true, false) shouldBe false
+            gesture.ticks shouldBe 0
+            repeat(5) { gesture.sample(true, false) shouldBe false }
+            repeat(5) { gesture.sample(false, true) shouldBe false }
+            repeat(19) { gesture.sample(true, true) shouldBe false }
+            gesture.sample(true, true) shouldBe true
+            gesture.phase shouldBe SigningPhase.PENDING
+            repeat(50) { gesture.sample(true, it % 2 == 0) shouldBe false }
+        }
+    }
+
+    "a signature stays fixed through steps, turns and crouching on every cardinal table edge" {
+        val table = BoundingBox(0.0, .5, 0.0, 1.0, 1.0, 1.0)
+        for (yaw in listOf(-102f, 20f, 92f, 210f)) for (customer in listOf(true, false)) {
+            val page = requireNotNull(ParchmentPlacement.fit(table, yaw, listOf(table)))
+            val at = page.anchor(null)
+            val angle = Math.toRadians(at.yaw.toDouble() - 180)
+            val near = Vector(sin(angle), 0.0, -cos(angle))
+            val right = Vector(-cos(angle), 0.0, -sin(angle))
+            val center = at.toVector()
+            fun ray(height: Double, offset: Double, y: Double = 0.0, x: Double = 0.0): Location {
+                val pos = center.clone().add(near.clone().multiply(.88)).add(right.clone().multiply(offset)).setY(height)
+                val target = center.clone().add(near.clone().multiply((ContractParchment.SIGN_Y + y) * page.pixel))
+                    .add(right.clone().multiply((x + ContractParchment.signatureX(customer)) * page.pixel)).setY(at.y + ContractParchment.TARGET_DEPTH * page.pixel)
+                return Location(null, pos.x, pos.y, pos.z).setDirection(target.subtract(pos))
+            }
+            fun aim(eye: Location) = page.aim(eye, customer)
+            at.pitch shouldBe -90f
+            val standing = ray(1.62, 0.0)
+            (aim(standing) != null) shouldBe true
+            page.aim(standing, !customer) shouldBe null
+            aim(standing.clone().subtract(0.0, .35, 0.0)) shouldBe null
+            aim(standing.clone().apply { this.yaw += 180f }) shouldBe null
+            for (height in listOf(1.27, 1.62, 2.12)) for (offset in listOf(-.24, 0.0, .26)) {
+                (aim(ray(height, offset)) != null) shouldBe true
+                for (sign in listOf(-1, 1)) {
+                    (aim(ray(height, offset, sign * 8.4)) != null) shouldBe true
+                    aim(ray(height, offset, sign * 8.6)) shouldBe null
+                    aim(ray(height, offset, x = sign * 42.1)) shouldBe null
+                }
+                page.anchor(null) shouldBe at
+            }
+            page.closeEnough(standing.clone().add(4.0, 0.0, 0.0)) shouldBe false
+            aim(ray(.95, 0.0)) shouldBe null
+            aim(ray(1.05, 0.0)) shouldBe null
+        }
+    }
+
+    "even the outside board finds the widest supported desk, and both fields remain reachable after stepping or crouching" {
+        for ((width, depth, expected) in listOf(Triple(2, 1, 1.26), Triple(2, 2, 1.88), Triple(3, 2, 2.5))) {
+            val table = (0 until width).flatMap { x -> (0 until depth).map { z ->
+                BoundingBox(x.toDouble(), .5, z.toDouble(), x + 1.0, 1.0, z + 1.0)
+            } }
+            for (top in table) {
+                val page = requireNotNull(ParchmentPlacement.fit(top, 0f, table))
+                (abs(page.pixel * ContractParchment.WIDTH - expected) < 1e-6) shouldBe true
+                val at = page.anchor(null)
+                at.x shouldBe width / 2.0
+                at.z shouldBe depth / 2.0
+                for (height in listOf(1.62, 1.27)) for (step in listOf(0.0, .22)) for (customer in listOf(true, false)) {
+                    val eye = Location(null, at.x + step, height, -.30 - step)
+                    val target = at.toVector().add(Vector(-ContractParchment.signatureX(customer),
+                        ContractParchment.TARGET_DEPTH, -ContractParchment.SIGN_Y).multiply(page.pixel))
+                    eye.direction = target.subtract(eye.toVector())
+                    (page.aim(eye, customer) != null) shouldBe true
+                    page.aim(eye, !customer) shouldBe null
+                }
+            }
+        }
+    }
+
+    "the backing, rollers and GUI feather touch their measured planes on slabs and a shallow shelf" {
+        val wall = BoundingBox(0.0, 0.0, .5, 1.0, 2.0, 1.0)
+        val shelf = BoundingBox(0.0, .5, 0.0, 1.0, 1.0, .5)
+        for (top in listOf(shelf, BoundingBox(0.0, .5, 0.0, 1.0, 1.0, 1.0),
+                BoundingBox(0.0, 0.0, 0.0, 1.0, .5, 1.0))) {
+            val boxes = if (top == shelf) listOf(top, wall) else listOf(top)
+            val placement = requireNotNull(ParchmentPlacement.fit(top, 0f, boxes))
+            val at = placement.anchor(null)
+            at.y shouldBe top.maxY
+            (at.z + placement.pixel * ContractParchment.DEPTH / 2 <= top.maxZ - .02) shouldBe true
+            val page = ContractParchment(signingSample)
+            for (part in page.body.filterIsInstance<ParchmentPart.Roller>()) {
+                (abs((part.z - part.d / 2) * placement.pixel) < 1e-4) shouldBe true
+            }
+            for (phase in listOf(SigningPhase.READ, SigningPhase.SUCCESS)) {
+                val quill = page.controls(phase, 4).filterIsInstance<ParchmentPart.Quill>().single()
+                val surface = if (phase == SigningPhase.READ) ContractParchment.TARGET_DEPTH else 1.8
+                (abs((quill.z - ContractParchment.QUILL_SIZE / 32 - surface) * placement.pixel) < 1e-4) shouldBe true
+            }
+        }
+    }
+
+    "a seam is supported, a missing top, a gap, a lid or an overhang invalidates the whole sheet" {
+        val table = (-1..1).map { BoundingBox(it.toDouble(), .5, 0.0, it + 1.0, 1.0, 1.0) }
+        val page = requireNotNull(ParchmentPlacement.fit(table[1], 0f, table))
+        page.supported(table) shouldBe true
+        page.supported(table.drop(1)) shouldBe false
+        page.supported(table - table[1]) shouldBe false
+        page.supported(emptyList()) shouldBe false
+        val overhang = BoundingBox(.3, 1.01, .3, .7, 1.4, .7)
+        page.supported(table + overhang) shouldBe false
+        ParchmentPlacement.fit(table[1], 0f, table + overhang) shouldBe null
+        ParchmentPlacement.fit(table[1], 0f, emptyList()) shouldBe null
+        val thin = BoundingBox(.42, 0.0, 0.0, .58, 1.0, 1.0)
+        ParchmentPlacement.fit(thin, 0f, listOf(thin)) shouldBe null
+        val closed = BoundingBox(0.0, 1.0, 0.0, 1.0, 1.3, 1.0)
+        ParchmentPlacement.fit(table[1], 0f, table + closed) shouldBe null
+    }
+
+    "table selection consumes both hands, respects a denied chest and retires on cancel, timeout or replacement" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val clock = TestTaskScheduler()
+            Tasks.withScheduler(clock) {
+                var sneak = false
+                val input = object : Input {
+                    override fun isSneak() = sneak
+                    override fun isForward() = false
+                    override fun isBackward() = false
+                    override fun isLeft() = false
+                    override fun isRight() = false
+                    override fun isJump() = false
+                    override fun isSprint() = false
+                }
+                val player = object : PlayerMock(paper.server, "Signatory") {
+                    override fun getCurrentInput() = input
+                    override fun isChunkSent(chunkKey: Long) = false
+                }
+                paper.server.addPlayer(player)
+                val block = player.world.getBlockAt(4, 80, 4).apply { type = Material.CHEST }
+                fun click(hand: EquipmentSlot, deny: Boolean = false) = paper.callEvent(
+                    PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, block, BlockFace.UP, hand).apply {
+                        if (deny) setUseInteractedBlock(Event.Result.DENY)
+                    })
+                var cancelled = 0
+                var unavailable = 0
+                ContractSigningScene(paper.createSimplePlugin("SigningTest")).use { scene ->
+                    fun open() = scene.open(player, signingSample, onCancel = { cancelled++ },
+                        onUnavailable = { unavailable++ }) { error("Clicking a table must not submit a contract") }
+                    open() shouldBe true
+                    open() shouldBe true
+                    for (event in listOf(click(EquipmentSlot.HAND, true), click(EquipmentSlot.OFF_HAND),
+                        click(EquipmentSlot.HAND))) {
+                        event.useInteractedBlock() shouldBe Event.Result.DENY
+                        event.useItemInHand() shouldBe Event.Result.DENY
+                    }
+                    block.type shouldBe Material.CHEST
+                    sneak = true
+                    clock.tick()
+                    cancelled shouldBe 1
+                    click(EquipmentSlot.HAND).useInteractedBlock() shouldBe Event.Result.ALLOW
+                    open() shouldBe true
+                    repeat(901) { clock.tick() }
+                    unavailable shouldBe 1
+                    cancelled shouldBe 1
+                    open() shouldBe true
+                }
+                click(EquipmentSlot.HAND).useInteractedBlock() shouldBe Event.Result.ALLOW
+            }
+        }
+    }
+
+    "normal, wide and unbroken 140-character terms are readable in full, with literal markup" {
+        signingSample.terms.length shouldBe 140
+        for (raw in listOf(signingSample.terms, "Ш".repeat(140), "ю".repeat(140), "<red>Shift</red> и 💰")) {
+            val page = ContractParchment(signingSample.copy(terms = raw))
+            val lines = page.body.filterIsInstance<ParchmentPart.Text>().filter { it.key.startsWith("terms") }
+            lines.joinToString("") { (it.component() as TextComponent).content() }.replace(" ", "") shouldBe raw.replace(" ", "")
+            lines.forEach { line ->
+                val width = requireNotNull(DialogTextLayout.naturalWidth(Component.text(line.value))) * line.size
+                (width <= 211.0 && line.y - 5 * line.size >= -62 && line.y + 5 * line.size <= -10) shouldBe true
+            }
+        }
+    }
+
+    "the actual hint contains a translated Shift key and monetary glyphs stay white" {
+        val page = ContractParchment(signingSample)
+        val label = ControlIcons.render(SigningPhase.AIM.instruction)
+        fun keys(c: Component): List<String> = listOfNotNull((c as? TranslatableComponent)?.key()) + c.children().flatMap(::keys)
+        keys(label) shouldBe listOf("arc.ui.control.shift")
+        val paper = page.body.filterIsInstance<ParchmentPart.Artwork>().single().component()
+        paper.key() shouldBe "arc.ui.board.charter"
+        paper.fallback() shouldBe "%s"
+        paper.arguments().first().value() shouldBe Component.empty()
+        for (amount in page.body.filterIsInstance<ParchmentPart.Text>().filter { it.key == "payment" || it.key == "penalty" }) {
+            val coin = amount.component().children().single() as TextComponent
+            coin.content() shouldBe "💰"
+            coin.color() shouldBe NamedTextColor.WHITE
+        }
+        val zero = ContractParchment(signingSample.copy(penalty = "0"))
+        zero.body.filterIsInstance<ParchmentPart.Text>().single { it.key == "penalty" }.value shouldBe "Нет"
+    }
+
+    "the native bitmap bearings keep both pieces centred through the stamp impact" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val at = Location(paper.server.addSimpleWorld("Charter"), .5, 1.0, 1.0, 180f, -90f)
+            val pixel = 2.5 / ContractParchment.WIDTH
+            val layout = ParchmentLayout(at, pixel.toFloat())
+            val page = ContractParchment(signingSample.copy(signerIsCustomer = false, otherSigned = true))
+            for (tick in 15..19) {
+                val parts = page.body + page.controls(SigningPhase.SUCCESS, tick)
+                val sprites = parts.filterIsInstance<ParchmentPart.Artwork>()
+                sprites.map { it.key } shouldBe listOf("charter", "wax")
+                for (sprite in sprites) {
+                    val pose = layout.part(sprite).pose.transformation()
+                    // 26.3 bitmap advance uses the rightmost painted column. The seal has two clear columns.
+                    val advance = if (sprite.key == "charter") 65 else 20
+                    val left = pose.translation.x + (1 - advance / 2.0) * pose.scale.x * .025
+                    val centerY = pose.translation.y + 6.0 * pose.scale.y * .025
+                    (abs(left + sprite.w * pixel / 2) < 1e-6) shouldBe true
+                    (abs(centerY + sprite.y * pixel) < 1e-6) shouldBe true
+                    (sprite.y + sprite.h / 2 < ContractParchment.DEPTH / 2) shouldBe true
+                }
+            }
+        }
+    }
+
+    "the nib travels inside the latest printed glyph for short, mixed-width and long names" {
+        for (name in listOf("Mira", "GrocerMC", "iWi", "Marina_Zakharova", "i".repeat(16))) {
+            val page = ContractParchment(signingSample.copy(customer = name))
+            var previous = Double.NEGATIVE_INFINITY
+            for (tick in 1..ContractParchment.INK_TICKS) {
+                val parts = page.controls(SigningPhase.SUCCESS, tick)
+                val ink = parts.filterIsInstance<ParchmentPart.Text>().single { it.key == "signature" }
+                val pen = parts.filterIsInstance<ParchmentPart.Quill>().single()
+                val nib = pen.x - ContractParchment.NIB_OFFSET * (cos(pen.radians) - sin(pen.radians))
+                val width = requireNotNull(DialogTextLayout.naturalWidth(Component.text(ink.value))) * ink.size
+                val last = DialogTextLayout.glyphWidth(ink.value.last()) * ink.size
+                val end = ink.x + width / 2
+                (nib in (end - last - 1e-6)..(end - ink.size)) shouldBe true
+                (nib >= previous) shouldBe true
+                name.startsWith(ink.value) shouldBe true
+                if (tick == ContractParchment.INK_TICKS) ink.value shouldBe name
+                previous = nib
+            }
+        }
+    }
+
+    "wax lands only after a successful second signature, with stable unique keys and a bounded scene" {
+        for (second in listOf(false, true)) {
+            val page = ContractParchment(signingSample.copy(signerIsCustomer = !second, otherSigned = second))
+            for (phase in SigningPhase.entries) for (tick in 0..20) {
+                val parts = page.body + page.controls(phase, tick)
+                val keys = parts.map { it.key }
+                (keys.size <= 60) shouldBe true
+                keys.toSet().size shouldBe keys.size
+                val success = phase == SigningPhase.SUCCESS
+                keys.contains("sealLeft") shouldBe (success && second && tick > ContractParchment.INK_TICKS)
+                keys.contains("wax") shouldBe (success && second && tick > ContractParchment.INK_TICKS)
+                keys.contains("customerInk") shouldBe second
+                if (!success) keys.contains("signature") shouldBe false
+                if (success && tick >= ContractParchment.INK_TICKS) {
+                    val signature = parts.filterIsInstance<ParchmentPart.Text>().single { it.key == "signature" }
+                    signature.value shouldBe if (second) signingSample.contractor else signingSample.customer
+                }
+            }
+        }
+    }
+})

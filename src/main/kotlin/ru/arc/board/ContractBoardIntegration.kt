@@ -45,9 +45,7 @@ internal sealed interface ContractBoardCard {
             get() = contractPriceGrowth(view.basePayoutMinorPerUnit, view.payoutMinorPerUnit)
 
         val announcement: Component
-            get() = Component.text("[$advertiser] ${view.displayName}: ${money(view.payoutMinorPerUnit)}")
-                .append(TextUtil.mm("<white>💰</white>"))
-                .append(Component.text(" ($priceGrowth) · Заказы на доске объявлений"))
+            get() = boardHeadline(advertiser, "${money(view.payoutMinorPerUnit)}💰 $priceGrowth · ${view.displayName}")
 
         val remainingBudgetMinor: Long
             get() = (view.budgetMinor - view.spentMinor - view.reservedMinor).coerceAtLeast(0L)

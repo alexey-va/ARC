@@ -8,7 +8,12 @@ import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
+import ru.arc.board.BoardQuote
+import ru.arc.board.guis.BoardIcon
+import ru.arc.board.guis.coins
+import ru.arc.board.guis.duration
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTables
@@ -196,10 +201,22 @@ internal class HelpCenterPresentation(fontKey: String) {
             title = guideTitle(title),
             externalTitle = title,
             body = body.map { guidePanel(it, skin) },
-            buttons = buttons.map { it.copy(width = if (paired) COLUMN_WIDTH else GUIDE_WIDTH - 10) },
+            buttons = buttons.map { sizeAction(it, if (paired) COLUMN_WIDTH else GUIDE_WIDTH - 10) },
             exitButton = exitButton,
             columns = if (paired) 2 else 1,
         )
+    }
+
+    fun sizeAction(button: PaperDialogButton, width: Int): PaperDialogButton {
+        val icon = when (button.id.value) {
+            "command_board", "guide_board", "result_guide_board" -> BoardIcon.MESSAGE
+            "command_board_deals", "guide_board_deals", "result_guide_board_deals" -> BoardIcon.CONTRACT
+            "command_board_mine" -> BoardIcon.PLAYER
+            "command_board_new" -> BoardIcon.ADD
+            else -> null
+        }
+        val label = icon?.let { decoration?.iconButtonLabel(button.label, width, it.point) } ?: button.label
+        return button.copy(width = width, label = label)
     }
 
     private val useHeadings = fontKey == "arc:dialog_ui"
@@ -217,11 +234,17 @@ internal class HelpCenterPresentation(fontKey: String) {
         return title
     }
 
-    fun articleText(guide: HelpCenterGuideText, template: String): Component =
-        MiniMessage.miniMessage().deserialize(template,
+    fun articleText(guide: HelpCenterGuideText, template: String, board: BoardQuote? = null): Component {
+        val terms = if (board == null) TagResolver.empty() else TagResolver.resolver(
+            Placeholder.component("price", coins(board.costMinor)),
+            Placeholder.unparsed("lifetime", duration(board.lifetimeSeconds.toLong())),
+            Placeholder.unparsed("rank", board.unlockRank),
+        )
+        return MiniMessage.miniMessage().deserialize(template,
             Placeholder.unparsed("description", guide.description),
-            Placeholder.component("body", guideFormat.deserialize(guide.body)),
+            Placeholder.component("body", guideFormat.deserialize(guide.body, terms)),
         ).decoration(TextDecoration.ITALIC, false)
+    }
 
     // Work on authored lines before wrapping. Only a separate, accented binding followed by a dash
     // is a table label. Inline controls, ingredients and ordinary sentences keep their own spacing.

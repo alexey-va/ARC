@@ -356,7 +356,7 @@ object LocationPoolModule : PluginModule {
 }
 
 /**
- * Board (scoreboard) configuration.
+ * Community advertisements and private agreements.
  */
 object BoardModule : PluginModule {
     override val name = "Board"

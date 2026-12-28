@@ -31,16 +31,47 @@ test('direct contract submission is unavailable; the board opens the real contra
     await balance(player, 0, signal);
     assert.equal(count(player, 'stone'), 4, 'disabled command consumed contract resources');
 
-    player.chat('/arc board');
-    const board = await player.gui({ title: /Доска объявлений/i });
-    const card = board.locator(item => item.getDisplayName().includes('E2E stone order'));
-    await card.click();
-    const detail = await native.wait();
+    const board = await native.command('/arc board');
+    assert.match(plain(board.title), /Объявления игроков/i);
+    await native.click(/Заказы NPC/i);
+    const detail = await native.click(/E2E stone order/i);
     assert.ok(plain(detail.title).includes('E2E stone order'), 'Board card did not open the selected contract');
     assert.ok(native.action(/Недоступно.*Сдать ресурсы/i), 'Board navigation must not mint an NPC submission grant');
     await player.deOp();
   } finally { native.close(); }
 });
+
+test('ordinary players can draft a private agreement and inspect its price before either signature',
+  async ({ player, createPlayer, signal }) => {
+    const other = await createPlayer();
+    const native = observeNativeDialog(player, signal);
+    try {
+      await player.deOp();
+      await other.deOp();
+      await balance(player, 0, signal);
+      await native.command('/arc board');
+      assert.ok(native.action(/Мои договоры/i));
+      await native.click(/Мои договоры/i);
+      await waitUntil(() => Boolean(native.action(/Создать договор/i)), {
+        signal, message: 'The agreement inbox did not replace its loading visit',
+      });
+      assert.equal(native.action(/Разбор споров/i), undefined);
+      await native.click(/Создать договор/i);
+      await native.click(/Выбрать по нику/i, undefined, { contractor: other.username });
+      const inputs = { terms: 'Построить каменный мост', payment: '4500', penalty: '4500', days: 3 };
+      await native.click(/К проверке/i, undefined, inputs);
+      assert.ok(native.action(/К проверке/i), 'a penalty equal to the price must keep the draft editable');
+      assert.equal(native.action(/Подписать пером/i), undefined);
+      await native.click(/К проверке/i, undefined, { ...inputs, penalty: '300' });
+      await waitUntil(() => Boolean(native.action(/Подписать пером/i)), {
+        signal, message: 'Validated terms did not open the signing choices',
+      });
+      await native.click(/Подписать в меню/i);
+      assert.ok(native.action(/Подписать и внести/i), 'the menu must request an explicit second click');
+      await balance(player, 0, signal);
+      await balance(other, 0, signal);
+    } finally { native.close(); }
+  });
 
 // Two fresh server clock packets at least 20 ticks apart cover the periodic
 // desk refresh as well as the immediate hand-change path.

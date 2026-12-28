@@ -7,6 +7,9 @@ import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
 import org.bukkit.command.BlockCommandSender
 import org.bukkit.command.CommandSender
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
 import ru.arc.ARC
 import ru.arc.TestBase
+import ru.arc.board.BoardManager
 import ru.arc.commands.arc.subcommands.DebugSubCommand
 import ru.arc.contracts.api.ArcContractsService
 import ru.arc.enchanting.advancedLoreStatus
@@ -103,7 +107,37 @@ class DebugSubCommandTest : TestBase() {
         assertTrue(command.execute(console, "arc", arrayOf("admin")))
         val serverLines = generateSequence { console.nextMessage() }.toList()
         assertTrue(serverLines.any { "/arc audit" in it })
-        assertFalse(serverLines.any { "schedules" in it || "invlist" in it })
+        assertFalse(serverLines.any { "schedules" in it || "invlist" in it || "board disputes" in it })
+    }
+
+    @Test
+    fun `admin opens disputes directly only while arbitration is available`() {
+        val admin = server.addPlayer("Judge")
+        val grants = admin.addAttachment(plugin, "arc.admin", true)
+        grants.setPermission("arc.board", true)
+        val command = requireNotNull(plugin.getCommand("arc"))
+        fun boardLink(caption: String = "Разобрать споры"): List<Component> {
+            assertTrue(command.execute(admin, "arc", arrayOf("admin")))
+            return generateSequence { admin.nextComponentMessage() }.filter {
+                caption in PlainTextComponentSerializer.plainText().serialize(it)
+            }.toList()
+        }
+
+        mockkStatic(BoardManager::class) {
+            every { BoardManager.isAvailable() } returns true
+            assertEquals(ClickEvent.runCommand("/arc board disputes"), boardLink().single().clickEvent())
+            grants.setPermission("arc.board.admin", false)
+            assertTrue(boardLink("Разобрать жалобы").isEmpty())
+            grants.setPermission("arc.board.admin", true)
+            assertEquals(ClickEvent.runCommand("/arc board reports"), boardLink("Разобрать жалобы").single().clickEvent())
+            grants.setPermission("arc.board", false)
+            assertTrue(boardLink().isEmpty())
+            assertTrue(boardLink("Разобрать жалобы").isEmpty())
+            grants.setPermission("arc.board", true)
+            every { BoardManager.isAvailable() } returns false
+            assertTrue(boardLink().isEmpty())
+            assertTrue(boardLink("Разобрать жалобы").isEmpty())
+        }
     }
 
     @Test

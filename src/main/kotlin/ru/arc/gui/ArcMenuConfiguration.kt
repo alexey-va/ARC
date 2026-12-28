@@ -43,9 +43,6 @@ object ArcMenuSchema {
     val TREASURE_POOLS = MenuId.of("treasure-pools")
     val TREASURE_POOL = MenuId.of("treasure-pool")
     val TREASURE_EDIT = MenuId.of("treasure-edit")
-    val BOARD = MenuId.of("board")
-    val BOARD_RATE = MenuId.of("board-rate")
-    val BOARD_EDIT = MenuId.of("board-edit")
     val STORE = (2..6).associateWith { MenuId.of("store-$it") }
 
     val WITNESSES = MenuRegionId.of("witnesses")
@@ -65,7 +62,6 @@ object ArcMenuSchema {
     val BOOST_SHOP_ENTRIES = MenuRegionId.of("offers")
     val TREASURE_POOL_ENTRIES = MenuRegionId.of("pools")
     val TREASURE_ENTRIES = MenuRegionId.of("treasures")
-    val BOARD_ENTRIES = MenuRegionId.of("board-entries")
     val STORE_ITEMS = MenuRegionId.of("store-items")
 
     private fun elements(vararg ids: String) = ids.mapTo(linkedSetOf(), MenuElementId::of)
@@ -158,15 +154,6 @@ object ArcMenuSchema {
         TREASURE_EDIT to MenuContract(
             requiredElements = elements("weight", "messages", "delete", "back"),
             optionalElements = elements("amount"),
-        ),
-        BOARD to MenuContract(
-            requiredElements = elements("back", "previous", "next", "publish"),
-            requiredRegions = setOf(BOARD_ENTRIES),
-        ),
-        BOARD_RATE to MenuContract(requiredElements = elements("up", "down", "report", "back")),
-        BOARD_EDIT to MenuContract(
-            requiredElements = elements("title", "description", "color", "icon", "type", "back", "publish"),
-            optionalElements = elements("delete"),
         ),
         *STORE.values.map { menu ->
             menu to MenuContract(
@@ -338,20 +325,6 @@ object ArcMenuSchema {
         ),
         "treasure-edit-delete" to PaperMenuTextContract(),
         "treasure-back" to PaperMenuTextContract(),
-        "board-contract" to PaperMenuTextContract(values = setOf("name", "author", "status", "item", "accepted", "reserved", "target", "progress", "remaining", "payout", "base", "growth", "budget", "ends", "action")),
-        "board-contract-empty" to PaperMenuTextContract(values = setOf("state", "budget")),
-        "board-previous" to PaperMenuTextContract(),
-        "board-next" to PaperMenuTextContract(),
-        "board-publish" to PaperMenuTextContract(values = setOf("cost")),
-        "board-back" to PaperMenuTextContract(),
-        "board-rate-action" to PaperMenuTextContract(values = setOf("name"), flags = setOf("applied")),
-        "board-rate-back" to PaperMenuTextContract(),
-        "board-edit-field" to PaperMenuTextContract(values = setOf("name", "value", "action"), repeats = mapOf("details" to setOf("line"))),
-        "board-edit-color" to PaperMenuTextContract(values = setOf("color")),
-        "board-edit-type" to PaperMenuTextContract(values = setOf("type")),
-        "board-edit-icon" to PaperMenuTextContract(),
-        "board-edit-submit" to PaperMenuTextContract(values = setOf("action", "cost")),
-        "board-edit-delete" to PaperMenuTextContract(flags = setOf("confirm")),
     )
 
     private fun verdictContract() = PaperMenuTextContract(
@@ -402,12 +375,10 @@ object ArcMenuConfiguration {
         "boost-shop-offer",
         "treasure-pool-entry",
         "treasure-entry",
-        "board-contract",
-        "board-contract-empty",
-        "board-edit-field",
     )
 
-    private val childTemplatePrefixes = setOf(
+    private val ignoredTemplatePrefixes = setOf(
+        "board-", // Retired chest menus in older installations.
         "elite-loot-",
         "lost-loot-",
         "em-shop-",
@@ -550,7 +521,7 @@ object ArcMenuConfiguration {
             .forEach { config.removeKey("$LAYOUT_ROOT.$it") }
 
         config.keys(TEMPLATE_ROOT)
-            .filter { template -> childTemplatePrefixes.any { prefix -> template.startsWith(prefix) } }
+            .filter { template -> ignoredTemplatePrefixes.any { prefix -> template.startsWith(prefix) } }
             .forEach { config.removeKey("$TEMPLATE_ROOT.$it") }
         return config
     }

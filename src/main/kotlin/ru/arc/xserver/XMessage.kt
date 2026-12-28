@@ -7,6 +7,8 @@ import net.kyori.adventure.title.Title
 import org.bukkit.Material
 import org.bukkit.boss.BarColor
 import org.bukkit.entity.Player
+import ru.arc.board.BoardManager
+import ru.arc.board.boardBarComponent
 import ru.arc.hooks.HookRegistry
 import ru.arc.util.Logging.debug
 import ru.arc.util.TextUtil
@@ -84,8 +86,12 @@ class XMessage(
     }
 
     private fun deliverBossBar(player: Player) {
-        val cmi = HookRegistry.cmiHook ?: run { warn("CMILIB is required for BOSS_BAR xMessage"); return }
         val bbd = bossBarData ?: run { warn("BossBarData is required for BOSS_BAR xMessage"); return }
+        if (isBoardBar()) {
+            if (!serializedMessage.isNullOrBlank()) BoardManager.runtime?.showBar(player, component(player), bbd)
+            return
+        }
+        val cmi = HookRegistry.cmiHook ?: run { warn("CMILIB is required for BOSS_BAR xMessage"); return }
         val reason = skipReason(player)
         if (reason != null) {
             debug("XMessage BOSS_BAR skip player={} reason={} {}", player.name, reason, logSummary())
@@ -135,11 +141,15 @@ class XMessage(
 
     fun resolvedMessage(player: Player): String = resolvedMessage(player, serializedMessage)
 
+    private fun isBoardBar() =
+        type == Type.BOSS_BAR && bossBarData?.name == "board" && serializationType == SerializationType.MINI_MESSAGE
+
     private fun resolvedMessage(
         player: Player,
         rawMessage: String?,
     ): String {
         var message = rawMessage ?: return ""
+        if (isBoardBar()) return message
         HookRegistry.papiHook?.parse(message, player)?.let { parsed -> message = parsed }
         return message
     }
@@ -162,6 +172,7 @@ class XMessage(
         rawMessage: String?,
     ): Component {
         val message = resolvedMessage(player, rawMessage)
+        if (isBoardBar()) return boardBarComponent(message)
         return when (serializationType) {
             SerializationType.MINI_MESSAGE -> TextUtil.mm(message)
             SerializationType.LEGACY -> TextUtil.legacy(message)

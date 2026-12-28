@@ -32,6 +32,7 @@ import ru.arc.paper.menu.PaperCloudStorageSession
 import ru.arc.ui.MenuControls
 import ru.arc.ui.ShulkerPreviews
 import java.nio.file.Path
+import java.util.WeakHashMap
 
 /**
  * ARC's single configured-menu runtime.
@@ -45,6 +46,7 @@ object ArcMenus {
     private lateinit var dataRoot: Path
     private var runtime: PaperMenuRuntime? = null
     private var dialogRuntime: PaperDialogRuntime? = null
+    private val pendingDialogs = WeakHashMap<Player, Any>()
     private var shortcuts: MenuShortcutController? = null
     private var controls: MenuControls? = null
     private var shulkers: ShulkerPreviews? = null
@@ -107,7 +109,17 @@ object ArcMenus {
 
     internal fun ownsCurrentDialog(player: Player) = dialogRuntime?.ownsCurrentVisit(player) == true
 
-    fun closeDialog(player: Player) { dialogRuntime?.close(player) }
+    /** A later ARC visit can replace this dialog without dismissing it until Back leaves the whole flow. */
+    internal fun dialogGuard(player: Player): () -> Boolean {
+        val visit = Any()
+        pendingDialogs[player] = visit
+        return { pendingDialogs[player] === visit && player.isOnline && ownsCurrentDialog(player) }
+    }
+
+    fun closeDialog(player: Player) {
+        pendingDialogs.remove(player)
+        dialogRuntime?.close(player)
+    }
 
     internal fun openReservedDialog(player: Player, root: PaperDialogRoot, screen: PaperDialogScreen) =
         openDialog(player, screen, null, null, {}, false, root)
@@ -141,8 +153,12 @@ object ArcMenus {
         } else screen
         val escapeGoesBack = MenuEscapeBehavior.footerGoesBack(current, preferBackFooter || MenuEscapeBehavior.goesBack(player))
         val prepared = MenuControls.decorate(prepareDialog(current, escapeGoesBack, close))
-        if (root == null) runtime.openInFlow(player, prepared, reopen, onDismiss, !escapeGoesBack)
-        else runtime.openReservedRoot(player, root, prepared, reopen, onDismiss, !escapeGoesBack)
+        if (root == null) {
+            pendingDialogs.remove(player)
+            runtime.openInFlow(player, prepared, reopen, onDismiss, !escapeGoesBack)
+        } else if (runtime.openReservedRoot(player, root, prepared, reopen, onDismiss, !escapeGoesBack)) {
+            pendingDialogs.remove(player)
+        }
     }
 
     internal fun prepareDialog(screen: PaperDialogScreen, escapeGoesBack: Boolean, closeButton: ru.arc.paper.menu.PaperDialogButton): PaperDialogScreen =
@@ -226,6 +242,7 @@ object ArcMenus {
     )
 
     fun close() {
+        pendingDialogs.clear()
         configureDialogDecoration("")
         shulkers?.close()
         shulkers = null
@@ -240,6 +257,7 @@ object ArcMenus {
     }
 
     internal fun resetForTests() {
+        pendingDialogs.clear()
         configureDialogDecoration("")
         shulkers?.close()
         shulkers = null

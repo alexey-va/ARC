@@ -18,6 +18,7 @@ import ru.arc.audit.EconomyPendingContextTracker
 import ru.arc.audit.EconomyRecordKind
 import ru.arc.audit.EconomySource
 import ru.arc.audit.EconomyTransferCorrelationTracker
+import ru.arc.board.money.BoardTransfer
 import ru.arc.hooks.economyshop.EconomyShopAuditMapper
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
@@ -70,6 +71,8 @@ class RedisEcoListener : Listener {
         // It has zero net value and no old balance, so exact command deltas are captured by CommandListener instead.
         val baseReason = transaction.reason.orEmpty().lineSequence().firstOrNull().orEmpty()
         if (baseReason.equals("Reset balance", ignoreCase = true)) return
+        // The board submits its own audit entry once the matching Redis balance is observed.
+        if (transaction.currencyName == "vault" && BoardTransfer.fromReason(baseReason) != null) return
 
         val offlinePlayer = Bukkit.getOfflinePlayer(accountId.uuid)
         val playerName = offlinePlayer.name ?: HookRegistry.redisEcoHook?.getCachedName(accountId.uuid)

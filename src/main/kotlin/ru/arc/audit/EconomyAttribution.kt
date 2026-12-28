@@ -1,5 +1,6 @@
 package ru.arc.audit
 
+import ru.arc.board.money.BoardTransfer
 import java.util.Locale
 
 /** Bounded source labels used by persistence, Prometheus and ops reports. */
@@ -23,6 +24,8 @@ enum class EconomySource(val label: String, val type: Type) {
     GAMBLING("gambling", Type.GAMBLING),
     PUBLIC_PROJECTS("public_projects", Type.ARC),
     RESOURCE_CONTRACTS("resource_contracts", Type.ARC),
+    BOARD_ADS("board_ads", Type.ARC),
+    PLAYER_CONTRACTS("player_contracts", Type.ARC),
     FARMS("farms", Type.ARC),
     DUNGEON_ENTRY("dungeon_entry", Type.ARC),
     MOUNTS("mounts", Type.ARC),
@@ -76,6 +79,10 @@ enum class EconomyAction(val label: String) {
     VOTE_REWARD("vote_reward"),
     FARM_REWARD("farm_reward"),
     CONTRACT_REWARD("contract_reward"),
+    BOARD_AD_CHARGE("board_ad_charge"),
+    PLAYER_CONTRACT_RESERVE("player_contract_reserve"),
+    PLAYER_CONTRACT_PAYOUT("player_contract_payout"),
+    PLAYER_CONTRACT_REFUND("player_contract_refund"),
     ELITEMOBS_REWARD("elitemobs_reward"),
     LAND_CHARGE("land_charge"),
     LAND_CREDIT("land_credit"),
@@ -167,6 +174,20 @@ object EconomyActionClassifier {
             EconomySource.FARMS -> if (amount > 0.0) EconomyAction.FARM_REWARD else EconomyAction.SOURCE_DEBIT
             EconomySource.RESOURCE_CONTRACTS ->
                 if (amount > 0.0) EconomyAction.CONTRACT_REWARD else EconomyAction.SOURCE_DEBIT
+            EconomySource.BOARD_ADS ->
+                if (amount < 0.0) EconomyAction.BOARD_AD_CHARGE else EconomyAction.SOURCE_CREDIT
+            EconomySource.PLAYER_CONTRACTS -> {
+                val transfer = BoardTransfer.fromReason(action)
+                when {
+                    amount < 0.0 && (transfer == BoardTransfer.RESERVE || action == EconomyAction.PLAYER_CONTRACT_RESERVE.label) ->
+                        EconomyAction.PLAYER_CONTRACT_RESERVE
+                    amount > 0.0 && (transfer == BoardTransfer.PAYOUT || action == EconomyAction.PLAYER_CONTRACT_PAYOUT.label) ->
+                        EconomyAction.PLAYER_CONTRACT_PAYOUT
+                    amount > 0.0 && (transfer == BoardTransfer.REFUND || action == EconomyAction.PLAYER_CONTRACT_REFUND.label) ->
+                        EconomyAction.PLAYER_CONTRACT_REFUND
+                    else -> if (amount > 0.0) EconomyAction.TRANSFER_IN else EconomyAction.TRANSFER_OUT
+                }
+            }
             EconomySource.ELITEMOBS -> if (amount > 0.0) EconomyAction.ELITEMOBS_REWARD else EconomyAction.SOURCE_DEBIT
             EconomySource.LANDS -> if (amount > 0.0) EconomyAction.LAND_CREDIT else EconomyAction.LAND_CHARGE
             EconomySource.ADVANCED_ENCHANTMENTS ->
@@ -228,8 +249,19 @@ object EconomyAttributionResolver {
             ?.substringAfter(':')
             ?.trim()
             .orEmpty()
-        val source = source(reason, origin)
-        val flow = flow(reason, source, amount, origin)
+        val boardTransfer = BoardTransfer.fromReason(reason)
+        val source = when (boardTransfer) {
+            BoardTransfer.AD -> EconomySource.BOARD_ADS
+            BoardTransfer.RESERVE, BoardTransfer.PAYOUT, BoardTransfer.REFUND -> EconomySource.PLAYER_CONTRACTS
+            null -> source(reason, origin)
+        }
+        val flow = when {
+            boardTransfer == null -> flow(reason, source, amount, origin)
+            currency != "vault" || !amount.isFinite() || amount == 0.0 || boardTransfer.withdraw != (amount < 0.0) ->
+                EconomyFlow.UNKNOWN
+            boardTransfer == BoardTransfer.AD -> EconomyFlow.BURN
+            else -> EconomyFlow.TRANSFER
+        }
         val metadata =
             AuditMetadata(
                 source = source,

@@ -7,6 +7,8 @@ import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.backpacks.BackpacksModule
+import ru.arc.board.BoardManager
+import ru.arc.board.agreements.AgreementActions
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.hasSubcommandAccess
@@ -29,6 +31,7 @@ internal object AdminSubCommand : SubCommand {
             return true
         }
         if (args.isNotEmpty()) {
+            if (sender.isLocalConsole() && args.first().equals("board-payment", ignoreCase = true)) return ru.arc.board.BoardReconciliation.resolve(sender, args.drop(1))
             sendUsage(sender)
             return true
         }
@@ -57,6 +60,16 @@ internal object AdminSubCommand : SubCommand {
             if (sender is Player) {
                 hint(SchedulesSubCommand, "расписание команд")
                 if (BackpacksModule.isAvailable()) hint(BackpackSubCommand, "рюкзак и чармы")
+                if (BoardManager.isAvailable() && sender.hasPermission("arc.board")) {
+                    fun boardLink(path: String, caption: String) {
+                        val command = "/arc board $path"
+                        sender.sendMessage(Component.text(command, NamedTextColor.WHITE)
+                            .clickEvent(ClickEvent.runCommand(command))
+                            .append(Component.text(" — $caption", NamedTextColor.GRAY)))
+                    }
+                    if (AgreementActions.canArbitrate(sender)) boardLink("disputes", "Разобрать споры")
+                    if (sender.hasPermission("arc.board.admin")) boardLink("reports", "Разобрать жалобы")
+                }
             } else hint(AuditSubCommand, "история операций", " <игрок>")
         }
         hint(ReloadSubCommand, "перечитать настройки ARC")

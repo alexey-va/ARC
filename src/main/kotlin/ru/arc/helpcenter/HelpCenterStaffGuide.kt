@@ -4,6 +4,8 @@ import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.backpacks.BackpacksModule
+import ru.arc.board.BoardManager
+import ru.arc.board.agreements.AgreementActions
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.AdminSubCommand
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
@@ -34,6 +36,9 @@ internal data class HelpCenterStaffGuide(
 
     fun visibleSections(player: Player, permissions: LuckPermsHook): List<StaffSection> = sections.mapNotNull { section ->
         if (section == pillory) return@mapNotNull section.takeIf { canUsePillory(player) }
+        if (section == boardDisputes) return@mapNotNull section.takeIf {
+            BoardManager.isAvailable() && AgreementActions.canArbitrate(player)
+        }
         val lines = section.lines.filter { line ->
             fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
@@ -41,6 +46,7 @@ internal data class HelpCenterStaffGuide(
                 FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
                 GRAVES_ADMIN_PERMISSION -> allowed(line.permission) && GravesModule.isAvailable()
                 BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
+                "arc.board.publish", "arc.board.rate.own" -> allowed(line.permission) && canOpenBoard(player)
                 "arcdrawers.admin" -> allowed(line.permission) && Bukkit.getPluginCommand("arcdrawers")?.let { command ->
                     command.plugin.name == "ArcDrawers" && command.plugin.isEnabled &&
                         command.executor !== command.plugin && command.testPermissionSilent(player)
@@ -66,6 +72,15 @@ internal data class HelpCenterStaffGuide(
     )
 
     companion object {
+        private fun canOpenBoard(player: Player) = player.hasPermission("arc.board") && BoardManager.isAvailable()
+
+        private val boardDisputes = StaffSection("Споры по договорам", listOf(
+            StaffLine(AdminSubCommand.permission, "/arc board disputes", "Открыть «Разбор споров». Свой спор решать нельзя."),
+            StaffLine(AdminSubCommand.permission, "Деньги заморожены", "Сверь условия договора, срок сдачи и доводы сторон."),
+            StaffLine(AdminSubCommand.permission, "Решение судьи", "Выбери «Всё исполнителю», «Всё заказчику» или «Разделить сумму»."),
+            StaffLine(AdminSubCommand.permission, "Укажи причину", "Решение и обе суммы останутся в истории договора."),
+        ))
+
         private val penalties = StaffSection("Если разговор не помог", listOf(
             StaffLine("litebans.warn", "/warn Ник причина", "Выдать предупреждение."),
             StaffLine("litebans.kick", "/kick Ник причина", "Отключить игрока. Он сможет зайти снова."),
@@ -168,6 +183,7 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),
                         StaffLine("cmi.keepexp", "Опыт", "Тоже остаётся с тобой."),
                     )),
+                    boardDisputes,
                     StaffSection("На Выживании", listOf(
                         StaffLine("elitemobs.*", "/em", "Открыть меню EliteMobs."),
                         StaffLine("rtp.info", "/rtp:rtp info", "Проверить работу случайного телепорта."),
@@ -190,8 +206,8 @@ internal data class HelpCenterStaffGuide(
                     StaffSection("Испытательный полигон", listOf(
                         StaffLine("arcevents.qa", "/events qa status", "Посмотреть состояние событий. Для проверки арен — /events qa arenas."),
                         StaffLine("arcevents.start", "/events start", "Запустить событие. Это настоящий запуск для игроков."),
-                        StaffLine("arc.board.publish", "/arc board", "Проверь, как объявление выглядит после публикации."),
-                        StaffLine("arc.board.rate.own", "Свои объявления", "Можно проверить оценку на собственной записи."),
+                        StaffLine("arc.board.publish", "/arc board new", "Создать объявление. Подтверждение публикации спишет монеты."),
+                        StaffLine("arc.board.rate.own", "/arc board mine", "Можно проверить оценку на своём объявлении."),
                         StaffLine("arcgiveaways.start", "/giveaway start 1", "Сразу разыграешь один предмет из руки. Без числа уйдёт вся стопка."),
                         StaffLine("trails.roads.use", "/trails build list", "Посмотреть дороги. Ход работы — /trails build status."),
                         StaffLine("arc.product.path", "/arc path explorer", "Выбрать путь исследователя. Другие пути — engineer и settler."),

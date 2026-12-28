@@ -736,7 +736,13 @@ ARC отправляет запрос в ProxyARC для перехода на �
 
 | Команда               | Право                  | Описание                       |
 |-----------------------|------------------------|--------------------------------|
-| `/arc board`          | `arc.board`            | Настройки скорборда            |
+| `/arc board`          | `arc.board`            | Объявления игроков и заказы NPC |
+| `/arc board new`      | `arc.board.publish`    | Выбор шаблона и публикация с подтверждением цены |
+| `/arc board mine`     | `arc.board`            | Свои объявления |
+| `/arc board deals`    | `arc.board`            | Договоры, подписи, расчёты и история |
+| `/arc board offer [ник]` | `arc.board`         | Предложить договор |
+| `/arc board disputes` | `arc.board` и `arc.admin` | Решение чужих споров |
+| `/arc board reports`  | `arc.board` и `arc.board.admin` | Разбор жалоб на объявления |
 | `/arc baltop`         | `arc.balance.top`           | Таблица лидеров по балансу     |
 | `/arc joinmessage`    | `arc.join.message.gui` | Настроить сообщение при входе  |
 | `/arc quitmessage`    | `arc.join.message.gui` | Настроить сообщение при выходе |
@@ -954,7 +960,7 @@ commands:
 
 | Право                  | Описание                      |
 |------------------------|-------------------------------|
-| `arc.board`            | Настройки скорборда           |
+| `arc.board`            | Доска объявлений и договоры  |
 | `arc.balance.top`           | Таблица лидеров               |
 | `arc.join.message.gui` | Настройка join/quit сообщений |
 | `arc.store`            | Открытие магазина             |

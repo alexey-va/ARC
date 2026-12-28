@@ -133,6 +133,10 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            val previousAnnouncements = "<#e6fff3>Системные объявления RusCrafting в чате.<newline><#e8dfd2>Отключите их, если хотите меньше<newline>информационных сообщений от сервера.<newline>Это отдельная настройка от режима чата.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить."
+            replaceDefault("text.legacy-settings-notifications-tooltip", DEFAULT_TEXT.getValue("legacy-settings-notifications-tooltip"),
+                previousAnnouncements, previousAnnouncements.replace("<#", "<color:#"),
+                "<color:#e8dfd2>Переключить системные объявления RusCrafting.")
             replaceDefault("text.main-cosmetics-label", DEFAULT_TEXT.getValue("main-cosmetics-label"),
                 "<#f3a2c9>Косметика", "<color:#f3a2c9>Косметика")
             replaceDefault("text.cosmetics-title", DEFAULT_TEXT.getValue("cosmetics-title"),
@@ -1259,6 +1263,8 @@ class HelpCenterConfig(private val config: Config) {
             "category-activities-tooltip" to "<#e6fff3>События, дуэли, данжи и фермы.",
             "category-technology-tooltip" to "<#e6fff3>Зачарования, инструменты строителя и маунты.",
             "category-settings-tooltip" to "<#e6fff3>Личные настройки игры и интерфейса.<newline><#e8dfd2>Чат, тропинки, полёт, порталы и управление.<newline>В названии кнопки — текущий режим,<newline>в подсказке — его назначение.",
+            "category-trade-board-tooltip" to "<#e6fff3>Объявления игроков, договоры, магазины и аукцион.",
+            "category-trade-board-body" to "<#f4d87a>Объявления игроков <#e8dfd2>помогут найти покупателя или исполнителя.<newline><#c4abff>Мои договоры <#e8dfd2>— условия работы, приёмка и оплата.<newline>Перед сделкой проверьте срок и итоговую сумму.",
             "category-trade-tooltip" to "<#e6fff3>Заказы на ресурсы, магазины и аукцион.",
             "category-progress-tooltip" to "<#e6fff3>Ранг, работы, задания и навыки.",
             "category-social-tooltip" to "<#e6fff3>Голосование и выбор режима чата.",
@@ -1307,7 +1313,7 @@ class HelpCenterConfig(private val config: Config) {
             "legacy-settings-portal-for-other" to "<#d7b486>Мои порталы для гостей: <state>",
             "legacy-settings-portal-tooltip" to "<#e8dfd2>Разрешить телепортацию через порталы игроков.",
             "legacy-settings-notifications" to "<italic:false><#e5ba73>Объявления сервера: <state>",
-            "legacy-settings-notifications-tooltip" to "<#e6fff3>Системные объявления RusCrafting в чате.<newline><#e8dfd2>Отключите их, если хотите меньше<newline>информационных сообщений от сервера.<newline>Это отдельная настройка от режима чата.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить.",
+            "legacy-settings-notifications-tooltip" to "<#e6fff3>Объявления сервера в чате и сообщения<newline>с доски вверху экрана (боссбар).<newline><#e8dfd2>Отключаются вместе.",
             "legacy-settings-flight" to "<#d7b486>Полёт и подзарядка ›",
             "legacy-settings-flight-tooltip" to "<#e6fff3>Полёт с расходуемым запасом заряда.<newline><#e8dfd2>Заряд тратится при перемещении и зависании.<newline>Его можно пополнять за опыт или игровые деньги.<newline><newline><#d7b486>Нажмите, чтобы узнать правила расхода,<newline>выбрать автопополнение и управлять полётом.",
             "legacy-settings-shift-edit" to "<#d7b486>Правка табличек: <state>",
@@ -1549,6 +1555,10 @@ class HelpCenterConfig(private val config: Config) {
         )
 
         internal val COMMANDS = linkedMapOf(
+            "board" to HelpCenterCommandText("Объявления игроков", "Найти предложения и услуги на доске", "объявления игроков доска услуги arc board"),
+            "board-deals" to HelpCenterCommandText("Мои договоры", "Договориться о работе, проверить результат или забрать монеты", "мои договоры игроки работа оплата спор arc board deals"),
+            "board-mine" to HelpCenterCommandText("Мои объявления", "Открыть свои объявления на доске", "мои объявления arc board mine"),
+            "board-new" to HelpCenterCommandText("Создать объявление", "Выбрать шаблон и проверить цену перед публикацией", "создать объявление опубликовать arc board new"),
             "resource-contracts" to HelpCenterCommandText("Книга заказов", "Посмотреть, какие ресурсы нужны жителям и куда их принести", "ресурсные контракты закупки заказы сдать ресурсы заработать заработок деньги продать быстрая продажа sell автопродажа autosell"),
             "contracts-hand" to HelpCenterCommandText("Заказы по предмету", "Проверить заказы на предмет в основной руке", "предмет в руке заказы по предмету сдать продать ресурс рука hand"),
             "parkour" to HelpCenterCommandText("Паркур", "Выбрать трассу и начать прохождение", "прыжки трассы карты parkour pa pkr"),

@@ -26,6 +26,7 @@ internal data class HelpCenterGuideTopic(
     val defaults: HelpCenterGuideText,
     val actions: List<HelpCenterGuideAction>,
     val coveredCommands: Set<String> = emptySet(),
+    val requiredCommand: String? = null,
 )
 
 internal object HelpCenterGuideCatalog {
@@ -412,6 +413,58 @@ internal object HelpCenterGuideCatalog {
                 "подработка подработки подзаработать смена сеня конюшня эдгар кузня матео реми бар официант npc работа у жителей ресторан мебель завод эван чертёж палата чар ирис чары зачарование перо переписчик чернильница гильдия работ крис посылки комплектовщик",
             ),
             listOf(HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.Topic("jobs")),
+        ),
+        HelpCenterGuideTopic(
+            "board", HelpCenterCategory.TRADE,
+            HelpCenterGuideText(
+                "Объявления игроков",
+                "Найдите покупателя или исполнителя на доске.",
+                """
+                <color:#f4bd6a>Как разместить объявление</color>
+                Публикация с ранга <color:#c4abff>«<rank>»</color> — <price> на <lifetime>
+                Выберите шаблон и напишите текст.
+                Монеты спишутся после подтверждения.
+
+                <color:#f4bd6a>Где найти своё объявление</color>
+                Откройте <color:#85dfc4>«Мои объявления»</color> на доске.
+                Для заказа работы откройте «Мои договоры».
+                """.trimIndent(),
+                "доска объявлений объявление объявления игроки купить продать услуги ищу разместить опубликовать публикация мои объявления arc board new mine",
+            ),
+            listOf(
+                HelpCenterGuideAction.Command("board"), HelpCenterGuideAction.Command("board-mine"),
+                HelpCenterGuideAction.Command("board-new"), HelpCenterGuideAction.Command("board-deals"),
+            ),
+            setOf("board", "board-mine", "board-new"), requiredCommand = "board",
+        ),
+        HelpCenterGuideTopic(
+            "board-deals", HelpCenterCategory.TRADE,
+            HelpCenterGuideText(
+                "Мои договоры",
+                "Договор с игроком доступен с любого ранга.",
+                """
+                <color:#f4bd6a>Как договориться</color>
+                Нажмите «Создать договор».
+                Укажите работу, срок, оплату и неустойку.
+                Для подписи пером положите пергамент
+                на стол или полку. Можно подписать в меню.
+                Подпись заказчика резервирует монеты.
+                Срок идёт с подписи исполнителя.
+
+                <color:#f4bd6a>Как сдать работу</color>
+                Исполнитель нажимает <color:#85dfc4>«Сдать работу»</color>.
+                При опоздании неустойка уменьшает оплату.
+                Заказчик принимает работу или открывает спор.
+                При споре монеты заморожены. Судья может
+                разделить их или отдать одной стороне.
+
+                <color:#f4bd6a>Как забрать монеты</color>
+                <color:#85dfc4>«К получению»</color> → договор → <color:#9bd48d>«В кошелёк»</color>.
+                """.trimIndent(),
+                "договор договоры личные частные игрок заказчик исполнитель работа создать подписать подпись перо пером пергамент срок оплата неустойка опоздание сдать приёмка спор резерв забрать монеты кошелёк arc board deals",
+            ),
+            listOf(HelpCenterGuideAction.Command("board-deals"), HelpCenterGuideAction.Command("board")),
+            setOf("board-deals"), requiredCommand = "board-deals",
         ),
         HelpCenterGuideTopic(
             "resource-contracts", HelpCenterCategory.TRADE,

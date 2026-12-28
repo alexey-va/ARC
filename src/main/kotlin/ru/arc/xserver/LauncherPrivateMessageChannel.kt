@@ -94,7 +94,7 @@ internal class LauncherPrivateMessageChannel(
     }
 }
 
-private object CmiLauncherPrivateMessagePolicy {
+internal object CmiLauncherPrivateMessagePolicy {
     fun permits(provider: Plugin, recipientId: UUID, senderId: UUID): Boolean {
         val cmi = provider as? CMI ?: return false
         if (!cmi.isFullyLoaded) return false

@@ -1,0 +1,173 @@
+package ru.arc.board.guis
+
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
+import org.bukkit.entity.Player
+import ru.arc.board.BoardEntryType
+import ru.arc.board.BoardManager
+import ru.arc.board.BoardQuote
+import ru.arc.board.BoardResult
+import ru.arc.contracts.api.ArcContractPresentation
+import ru.arc.gui.ArcMenus
+import ru.arc.menu.MenuPageState
+import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogTables
+import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.paper.menu.PaperDialogActionId
+import ru.arc.paper.menu.PaperDialogBody
+import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogClickHandler
+import ru.arc.paper.menu.PaperDialogNavigation
+import ru.arc.paper.menu.PaperDialogScreen
+
+internal const val WIDTH = 286
+internal const val HALF = 142
+internal const val PROSE = 0xe8dfd2
+internal const val WHITE = 0xffffff
+internal const val GOLD = 0xf4d87a
+internal const val VIOLET = 0xc4a7e7
+internal const val SECTION = 0xe5ba73
+internal const val GREEN = 0x9bd48d
+internal const val RED = 0xff6b61
+
+/** Points measured in the installed arc:dialog_button_icons, not the larger action atlas. */
+internal enum class BoardIcon(val point: Int) {
+    APPROVE(0xf9060), ADD(0xf9062), SAVE(0xf9065), FIND(0xf9066), STAR(0xf9068),
+    DELETE(0xf9071), PLAYER(0x10a000), RANK(0x10a001),
+    MESSAGE(0x10a006), PEOPLE(0x10a012), MARKET(0x10a013), CONTRACT(0x10a018),
+    STYLE(0x10a01b), BOOK(0x10a01c), BID(0xe51b),
+}
+
+internal fun label(value: String, color: Int = PROSE): Component =
+    Component.text(value, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)
+
+internal fun coins(minor: Long): Component =
+    label(ArcContractPresentation.formatMoney(minor).replace('.', ','), GOLD).append(label("💰", WHITE))
+
+internal fun duration(seconds: Long): String {
+    val total = seconds.coerceAtLeast(0)
+    val days = total / 86400
+    val hours = (total / 3600) % 24
+    val minutes = (total / 60) % 60
+    return when {
+        days > 0 -> "$days д." + if (hours > 0) " $hours ч." else ""
+        hours > 0 -> "$hours ч." + if (minutes > 0) " $minutes мин." else ""
+        minutes > 0 -> "$minutes мин."
+        else -> "$total с."
+    }
+}
+
+internal fun boardAccess(player: Player, requireAdmin: Boolean = false): Boolean {
+    val denial = when {
+        !player.hasPermission("arc.board") -> "У вас нет доступа к доске объявлений."
+        requireAdmin && !player.hasPermission("arc.board.admin") -> "У вас нет доступа к разбору жалоб."
+        !BoardManager.isAvailable() -> "Доска объявлений временно недоступна."
+        else -> return true
+    }
+    ArcMenus.openDialog(player, PaperDialogScreen(
+        id = "board.unavailable", title = heading("Объявления игроков"), body = listOf(panel(label(denial, RED))),
+        buttons = emptyList(),
+    ))
+    return false
+}
+
+internal fun rankButton(player: Player) =
+    action("unlock", label("Как повысить ранг ›", VIOLET), BoardIcon.RANK, 186) {
+        if (!player.hasPermission("arcranks.use") || !player.performCommand("rank dialog")) {
+            BoardPage().show(player, label("Меню рангов сейчас недоступно.", RED))
+        }
+    }
+
+internal fun BoardQuote.publicationGate(): Component =
+    if (costMinor <= 0) label("Публикация временно недоступна.", RED)
+    else label("Публикация с ранга ").append(label(unlockRank, VIOLET))
+        .append(label(" · ")).append(coins(costMinor)).append(label(" на ${duration(lifetimeSeconds.toLong())}"))
+
+internal fun panel(content: Component, width: Int = 300): PaperDialogBody =
+    if (ArcMenus.dialogDecoration == null) PaperDialogBody(content, width)
+    else DialogTables.filledBody(listOf(listOf(content)), null, width, listOf(1), DialogTables.PanelSkin.NAVY)
+
+internal fun heading(title: String): Component {
+    val text = label(title, GOLD)
+    val width = DialogTextLayout.naturalWidth(text) ?: return text
+    return if (width > 126) text else ArcMenus.dialogDecoration
+        ?.headingBody(text, width + 146, DialogDecoration.HeadingStyle.DIAMOND)?.text ?: text
+}
+
+internal fun action(
+    id: String,
+    caption: Component,
+    icon: BoardIcon,
+    width: Int = WIDTH,
+    tip: Component = Component.empty(),
+    onClick: PaperDialogClickHandler,
+): PaperDialogButton {
+    val marked = ArcMenus.dialogDecoration?.iconButtonLabel(caption, width, icon.point)
+    return PaperDialogButton(PaperDialogActionId.of(id), marked ?: caption, tip, width, onClick = onClick)
+}
+
+internal fun PaperDialogScreen.paged(page: MenuPageState, show: (Int) -> Unit): PaperDialogScreen {
+    fun nav(id: String, target: Int) = PaperDialogButton(PaperDialogActionId.of(id), Component.empty(), width = 186) {
+        show(target)
+    }
+    return PaperDialogNavigation.bottom(
+        this,
+        if (page.hasPrevious) PaperDialogNavigation.previous(nav("previous", page.pageIndex - 1), label("Предыдущая страница")) else null,
+        if (page.hasNext) PaperDialogNavigation.next(nav("next", page.pageIndex + 1), label("Следующая страница")) else null,
+    )
+}
+
+internal fun MenuPageState.suffix() = if (pageCount > 1) " · $displayPage / $pageCount" else ""
+
+internal fun BoardResult.feedback(): Component = label(when (this) {
+    BoardResult.SUCCESS -> error("Successful board actions supply their own receipt")
+    BoardResult.STALE -> "Объявление или условия изменились. Проверьте их ещё раз."
+    BoardResult.DENIED -> "Это действие вам больше недоступно."
+    BoardResult.INVALID -> "Проверьте длину текста и уберите служебные символы."
+    BoardResult.MODERATION_REJECTED -> "Модерация отклонила текст. Измените формулировку."
+    BoardResult.UNAVAILABLE -> "Сейчас доска недоступна. Попробуйте позже."
+    BoardResult.INSUFFICIENT_FUNDS -> "Недостаточно монет. Пополните баланс и попробуйте снова."
+    BoardResult.BUSY -> "Дождитесь завершения предыдущей операции."
+    BoardResult.REVIEW -> "Платёж проверяется. Не повторяйте оплату."
+    BoardResult.ALREADY_APPLIED -> "Вы уже отправили этот отзыв."
+    BoardResult.UNCHANGED -> "Изменений нет. Оплата не нужна."
+}, if (this == BoardResult.UNCHANGED || this == BoardResult.ALREADY_APPLIED) PROSE else RED)
+
+/** One inactive waiting visit per operation. Dismissing its footer invalidates a late completion. */
+internal fun pending(
+    player: Player,
+    screenId: String,
+    message: String,
+    start: (current: () -> Boolean, done: (BoardResult) -> Unit) -> Unit,
+    complete: (BoardResult) -> Unit,
+) {
+    var active = true
+    val wait = PaperDialogScreen(id = screenId, title = heading(message), buttons = emptyList())
+    ArcMenus.openDialog(player, wait, onDismiss = { active = false })
+    val isCurrent = ArcMenus.dialogGuard(player)
+    val current = { active && isCurrent() }
+    start(current) { result ->
+        if (current()) {
+            active = false
+            complete(result)
+        }
+    }
+}
+
+internal enum class BoardTemplate(
+    val type: BoardEntryType,
+    val category: String,
+    val prefix: String,
+    val example: String,
+    val hint: String,
+    val color: Int,
+    val icon: BoardIcon,
+) {
+    BUY(BoardEntryType.BUY, "Куплю", "Куплю ", "Куплю 4 стака дуба", "Укажите цену и место встречи.", 0x85dfc4, BoardIcon.BID),
+    SELL(BoardEntryType.SELL, "Продам", "Продам ", "Продам зачарованную кирку", "Укажите количество, цену и место встречи.", GOLD, BoardIcon.MARKET),
+    LOOKING(BoardEntryType.LOOKING_FOR, "Ищу", "Ищу ", "Ищу строителя для маяка", "Укажите задачу, срок и награду.", 0xf3a2c9, BoardIcon.PEOPLE),
+    INFO(BoardEntryType.INFO, "Другое", "", "Открыта ферма опыта", "Расскажите, как вас найти.", 0x86dcf1, BoardIcon.MESSAGE),
+}
+
+internal val BoardEntryType.template get() = BoardTemplate.entries.first { it.type == this }

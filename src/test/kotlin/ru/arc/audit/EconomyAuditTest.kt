@@ -8,7 +8,9 @@ import io.kotest.matchers.shouldBe
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.micrometer.prometheusmetrics.PrometheusConfig
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import ru.arc.board.money.BoardTransfer
 import ru.arc.core.TestTimeProvider
+import java.util.UUID
 
 class EconomyAuditTest : FreeSpec({
     "attribution" - {
@@ -171,6 +173,45 @@ class EconomyAuditTest : FreeSpec({
             purchase.metadata.flow shouldBe EconomyFlow.BURN
             refund.metadata.source shouldBe EconomySource.MOUNTS
             refund.metadata.flow shouldBe EconomyFlow.INTERNAL
+        }
+
+        "classifies only the ad charge as a burn among board operations" {
+            val id = UUID.fromString("57f33e4f-17c6-4a91-85e1-29366ca1d13c")
+            val registry = SimpleMeterRegistry()
+            val monitor = EconomyAuditMonitor(TestAuditConfig(), { registry })
+            val expectedActions = mapOf(
+                BoardTransfer.AD to EconomyAction.BOARD_AD_CHARGE,
+                BoardTransfer.RESERVE to EconomyAction.PLAYER_CONTRACT_RESERVE,
+                BoardTransfer.PAYOUT to EconomyAction.PLAYER_CONTRACT_PAYOUT,
+                BoardTransfer.REFUND to EconomyAction.PLAYER_CONTRACT_REFUND,
+            )
+            expectedActions.forEach { (kind, action) ->
+                val reason = kind.reason(id)
+                val amount = if (kind.withdraw) -50.0 else 50.0
+                val result = EconomyAttributionResolver.resolve("$reason\nCall:ru.arc.board.money.RedisBoardWallet", amount, "vault", "spawn")
+                val source = if (kind == BoardTransfer.AD) EconomySource.BOARD_ADS else EconomySource.PLAYER_CONTRACTS
+                result.metadata.source shouldBe source
+                result.metadata.flow shouldBe if (kind == BoardTransfer.AD) EconomyFlow.BURN else EconomyFlow.TRANSFER
+                val classified = EconomyActionClassifier.classify(source, amount, result.reason)
+                classified shouldBe action
+                val context = EconomyLedgerContext(action = classified.label)
+                val transaction = Transaction(
+                    type = result.type,
+                    amount = amount,
+                    comment = result.reason,
+                    source = source,
+                    context = context,
+                )
+                transaction.normalizedAction shouldBe action
+                monitor.observe("BoardAuthor", amount, result.metadata, result.reason, context)
+                registry.get("arc_economy_action_transactions_total")
+                    .tags("source", source.label, "action", action.label)
+                    .counter().count() shouldBeExactly 1.0
+                EconomyAttributionResolver.resolve(reason, -amount, "vault", "spawn").metadata.flow shouldBe EconomyFlow.UNKNOWN
+                EconomyAttributionResolver.resolve(reason, amount, "tokens", "spawn").metadata.flow shouldBe EconomyFlow.UNKNOWN
+            }
+            EconomyAttributionResolver.resolve("arc-board:ad:invalid", -50.0, "vault", "spawn")
+                .metadata.source shouldBe EconomySource.UNKNOWN
         }
 
         "classifies Vault movement to the internal stock wallet as a transfer" {

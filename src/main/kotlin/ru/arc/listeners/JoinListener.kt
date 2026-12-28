@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerKickEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import ru.arc.ARC
 import ru.arc.audit.AuditManager
+import ru.arc.board.BoardManager
 import ru.arc.chat.ChatModeService
 import ru.arc.config.ConfigManager
 import ru.arc.core.delayed
@@ -57,6 +58,7 @@ class JoinListener : Listener, AutoCloseable {
         traceHealthAfterJoin(event.player)
         ARC.pluginMessenger?.sendBackendRtpReady(event.player)
         ChatModeService.track(event.player.uniqueId)
+        BoardManager.runtime?.joined(event.player.uniqueId)
         JobsModule.trackPlayer(event.player.uniqueId)
         SyncManager.playerJoin(event.player.uniqueId)
         fullHeal(event.player)
@@ -100,6 +102,7 @@ class JoinListener : Listener, AutoCloseable {
         healthTraceSessions.remove(event.player.uniqueId)
         RtpRespawnTracker.cancel(event.player.name)
         ChatModeService.untrack(event.player.uniqueId)
+        BoardManager.runtime?.left(event.player.uniqueId)
         JobsModule.untrackPlayer(event.player.uniqueId)
         SyncManager.playerQuit(event.player.uniqueId)
         AuditManager.leave(event.player)

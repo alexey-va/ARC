@@ -826,7 +826,7 @@ open class ARC : JavaPlugin() {
                 ignores.closeOnWorker()
             }
             preparedCleanup.push(ru.arc.board.BoardManager::discardPreparedOnWorker)
-            ru.arc.board.BoardManager.prepareOnWorker(redis)
+            ru.arc.board.BoardManager.prepareOnWorker(redis, scheduler)
             preparedCleanup.push(ru.arc.store.StoreManager::discardPreparedOnWorker)
             ru.arc.store.StoreManager.prepareOnWorker(redis)
             preparedCleanup.push(ru.arc.misc.JoinMessagesManager::discardPreparedOnWorker)
@@ -982,7 +982,6 @@ open class ARC : JavaPlugin() {
                 "config/commands.yml",
                 "guis/defaults.yml",
                 "guis/menus.yml",
-                "guis/board.yml",
                 "guis/investigations.yml",
                 "guis/parkour.yml",
                 "guis/scheduled-commands.yml",

@@ -1,0 +1,88 @@
+package ru.arc.board
+
+import kotlinx.coroutines.future.await
+import net.kyori.adventure.bossbar.BossBar
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.minimessage.MiniMessage
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
+import org.bukkit.boss.BarColor
+import org.bukkit.entity.Player
+import ru.arc.config.BoardConfig
+import ru.arc.core.LifecycleTaskScope
+import ru.arc.core.ScheduledTask
+import ru.arc.xaction.XCondition
+import ru.arc.xserver.XMessage
+import ru.arc.xserver.announcements.AnnounceManager
+import java.util.UUID
+
+/** Player text rides in the existing XMessage envelope as an escaped literal. No PAPI, custom tags or commands. */
+private val boardColors = MiniMessage.builder().tags(StandardTags.color()).build()
+// Older backends run PlaceholderAPI before deserialization. Keep their entire wire payload free of '%'.
+private const val WIRE_PERCENT = "％\u2060"
+internal fun boardBarComponent(raw: String): Component = boardColors.deserialize(raw.replace(WIRE_PERCENT, "%"))
+
+internal fun boardMessage(text: Component, color: BarColor, seconds: Int, permission: String) = XMessage(
+    type = XMessage.Type.BOSS_BAR,
+    serializedMessage = MiniMessage.miniMessage().serialize(text).replace("%", WIRE_PERCENT),
+    serializationType = XMessage.SerializationType.MINI_MESSAGE,
+    bossBarData = XMessage.BossBarData(name = "board", color = color, seconds = seconds),
+    conditions = listOf(XCondition.ofPermission("arc.board"), XCondition.ofPermission(permission)),
+)
+
+internal class BoardAnnouncements(private val tasks: LifecycleTaskScope) : AutoCloseable {
+    private val rotation = ContractBoardAnnouncementRotation()
+    private val token = tasks.token()
+    private data class Visible(val player: Player, val bar: BossBar, val duration: Int, var left: Int)
+    private val visible = mutableMapOf<UUID, Visible>()
+    private var ticker: ScheduledTask? = null
+
+    suspend fun announce(notices: BoardNotices) {
+        val entry = notices.nextForRotation()
+        val now = System.currentTimeMillis()
+        val order = tasks.callSync(token) {
+            rotation.next(ContractBoardCards.current().filterIsInstance<ContractBoardCard.Order>(), entry != null, now)
+        }.await()
+        if (order == null && (entry == null || !notices.markShown(entry, now))) return
+        tasks.callSync(token) {
+            val text = order?.announcement ?: boardHeadline(checkNotNull(entry).playerName, entry.title)
+            val color = if (order != null) BarColor.YELLOW else checkNotNull(entry).color
+            AnnounceManager.announce(boardMessage(text, color, BoardConfig.secondsOnScreen, BoardConfig.receivePermission))
+        }.await()
+    }
+
+    /** One timer per backend, alive only for the seconds that someone can see a bar. */
+    fun show(player: Player, text: Component, data: XMessage.BossBarData) {
+        if (!player.isOnline || !tasks.isCurrent(token)) return
+        visible.remove(player.uniqueId)?.let { it.player.hideBossBar(it.bar) }
+        val color = BossBar.Color.entries.firstOrNull { it.name == data.color?.name } ?: BossBar.Color.YELLOW
+        val bar = BossBar.bossBar(text, 1f, color, BossBar.Overlay.PROGRESS)
+        val ticks = data.seconds.coerceIn(1, 60) * 20
+        visible[player.uniqueId] = Visible(player, bar, ticks, ticks)
+        player.showBossBar(bar)
+        if (ticker == null) ticker = tasks.runTimer(token, STEP, STEP, ::tick)
+    }
+
+    private fun tick() {
+        visible.values.removeIf { view ->
+            view.left -= STEP.toInt()
+            val done = !view.player.isOnline || view.left <= 0
+            if (done) view.player.hideBossBar(view.bar)
+            else view.bar.progress(view.left.toFloat() / view.duration)
+            done
+        }
+        if (visible.isEmpty()) {
+            ticker?.cancel()
+            ticker = null
+        }
+    }
+
+    override fun close() {
+        ticker?.cancel()
+        ticker = null
+        visible.values.forEach { it.player.hideBossBar(it.bar) }
+        visible.clear()
+        rotation.clear()
+    }
+
+    private companion object { const val STEP = 2L }
+}

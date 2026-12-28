@@ -58,6 +58,8 @@ class ArcMenuConfigurationTest : StringSpec({
 
         configuration.catalog.layouts.keys shouldContainExactly ArcMenuSchema.contracts.keys
         configuration.catalog.layouts.keys.any { it.value.startsWith("contracts-") } shouldBe false
+        configuration.catalog.layouts.keys.any { it.value.startsWith("board") } shouldBe false
+        configuration.templates.keys.any { it.startsWith("board-") } shouldBe false
         configuration.catalog.require(ArcMenuSchema.INVESTIGATION_HUB).slot("start").index shouldBe 13
         configuration.catalog.require(ArcMenuSchema.INVESTIGATION_CASE).region("witnesses")
             .map { it.index } shouldContainExactly listOf(18, 20, 22, 24, 26)
@@ -111,6 +113,8 @@ class ArcMenuConfigurationTest : StringSpec({
         val beforeLoad = Files.readString(target)
         val legacy = Config(root, ArcMenuConfiguration.RESOURCE)
         legacy.exists("menus.templates.contract-desk-order") shouldBe true
+        legacy.exists("menus.layouts.board") shouldBe true
+        legacy.exists("menus.templates.board-contract-empty") shouldBe true
         legacy.exists("menus.templates.contracts-order") shouldBe true
         legacy.exists("menus.templates.elite-loot-previous") shouldBe true
         legacy.exists("menus.layouts.mount-list") shouldBe true
@@ -131,7 +135,8 @@ class ArcMenuConfigurationTest : StringSpec({
         loaded.templates.containsKey("contracts-order") shouldBe false
         loaded.templates.containsKey("elite-loot-previous") shouldBe false
         loaded.templates.containsKey("em-shop-item") shouldBe false
-        loaded.templates.keys.containsAll(setOf("board-contract-empty", "operator-custom")) shouldBe true
+        loaded.templates.containsKey("operator-custom") shouldBe true
+        loaded.templates.keys.any { it.startsWith("board-") } shouldBe false
         for (menu in listOf(ArcMenuSchema.PYLON_CATALOG, ArcMenuSchema.PYLON_RESEARCH)) {
             val layout = loaded.catalog.require(menu)
             layout.rows shouldBe 6

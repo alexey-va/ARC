@@ -23,9 +23,9 @@ internal object DebugSubCommand : SubCommand {
     override val permission: String? = null // Local console identity is mandatory, including on aliases.
     override val playerOnly = false
     override val defaultDescription = "Состояние ARC и зависимостей в локальной консоли"
-    override val defaultUsage get() = "/arc $name [modules|storage|items|world]"
+    override val defaultUsage get() = "/arc $name [modules|storage|items|world|board]"
 
-    private val sections = listOf("modules", "storage", "items", "world")
+    private val sections = listOf("modules", "storage", "items", "world", "board")
 
     override fun tabComplete(sender: CommandSender, args: Array<String>): List<String> =
         if (sender.isLocalConsole() && args.size == 1) sections else emptyList()
@@ -36,6 +36,7 @@ internal object DebugSubCommand : SubCommand {
             return true
         }
         val section = args.firstOrNull()?.lowercase()
+        if (section == "board") return ru.arc.board.BoardReconciliation.inspect(sender, args.drop(1))
         if (args.size > 1 || section != null && section !in sections) {
             sendUsage(sender)
             return true
