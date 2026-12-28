@@ -13,21 +13,31 @@ import org.joml.Vector3f
 import kotlin.math.abs
 
 class BackpackDisplaySizingTest : FunSpec({
-    test("the hologram shows one action per line, with pickup on sneak use and no icons inside names") {
+    test("each viewer gets a single evenly spaced hologram with their own actions and a literal name") {
         val json = net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson()
-        val name = json.serialize(BackpackDisplays.groundOwner("Shift"))
+        val label = BackpackDisplays.groundOwner("Shift")
+        val name = json.serialize(label)
         name.contains("Shift") shouldBe true
         name.contains("arc.ui.control.") shouldBe false
-        val collect = json.serialize(BackpackDisplays.PICKUP_HINT)
+        val admin = json.serialize(BackpackDisplays.adminHint(label)).split("\\n")
+        admin.size shouldBe 2
+        admin.last().contains("Shift") shouldBe true
+        val collect = admin.first()
+        collect.contains("забрать") shouldBe true
         collect.contains("arc.ui.control.shift") shouldBe true
         collect.contains("arc.ui.control.rmb") shouldBe true
         collect.contains("arc.ui.control.lmb") shouldBe false
-        val lines = json.serialize(BackpackDisplays.GROUND_HINT).split("\\n")
-        lines.size shouldBe 2
+        val lines = json.serialize(BackpackDisplays.ownerHint(label)).split("\\n")
+        lines.size shouldBe 4
         lines[0].contains("arc.ui.control.rmb") shouldBe true
         lines[0].contains("открыть") shouldBe true
         lines[1].contains("arc.ui.control.lmb") shouldBe true
         lines[1].contains("настройки") shouldBe true
+        lines[2].contains("arc.ui.control.shift") shouldBe true
+        lines[2].contains("arc.ui.control.rmb") shouldBe true
+        lines[2].contains("надеть") shouldBe true
+        lines[3].contains("Shift") shouldBe true
+        lines[3].contains("arc.ui.control.") shouldBe false
     }
 
     test("the four original packs stay close without pushing straps through the other side") {

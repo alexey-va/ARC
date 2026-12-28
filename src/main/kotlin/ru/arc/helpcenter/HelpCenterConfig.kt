@@ -273,6 +273,7 @@ class HelpCenterConfig(private val config: Config) {
                 "Надеть рюкзак и открыть его содержимое.", "В рюкзаке 9 ячеек. С улучшениями их станет 18 или 27.",
             )
             replaceDefault("guides.backpack.body", defaults.body,
+                defaults.body.replace("надеть рюкзак с земли", "забрать рюкзак с земли"),
                 """
                 <color:#f4bd6a>На верстаке</color>
                 Положите <color:#f4bd6a>сундук</color> в центр, <color:#f4bd6a>нить</color> над ним, а в остальные ячейки — по куску <color:#f4bd6a>кожи</color>.

@@ -142,12 +142,11 @@ internal class BackpackDisplays(
         }
         var display: PacketItemDisplay? = null
         val hints = mutableListOf<PacketTextDisplay>()
-        fun hint(text: Component, offset: Double, everyone: Boolean = false): PacketTextDisplay {
-            val position = surface.clone().add(0.0, kind.groundHintY + offset, 0.0)
+        val position = surface.clone().add(0.0, kind.groundHintY, 0.0)
+        fun hint(text: Component, everyone: Boolean = false): PacketTextDisplay {
             return displays.spawnText(position, text).apply {
                 hints.add(this)
                 isVisibleByDefault = everyone
-                if (!everyone) showTo(owner)
                 viewRange = 6f / 64f
                 billboard = Display.Billboard.CENTER
                 brightness = Display.Brightness(15, 15)
@@ -159,10 +158,11 @@ internal class BackpackDisplays(
         return try {
             display = displays.spawnItem(at, model)
             display.transformation = fit.transform(Vector3f(), facing, size)
-            hint(groundOwner(owner.name), 0.0, everyone = true)
-            val pickup = hint(PICKUP_HINT, 0.17)
-            hint(GROUND_HINT, 0.34)
-            Placed(support, surface, kind, facing, hitbox, display, hints, pickup).apply {
+            val label = groundOwner(owner.name)
+            val publicLabel = hint(label, everyone = true).apply { hideFrom(owner) }
+            hint(ownerHint(label)).showTo(owner)
+            val pickup = hint(adminHint(label))
+            Placed(support, surface, kind, facing, hitbox, display, hints, publicLabel, pickup).apply {
                 updateCollectors(owner.uniqueId, Bukkit.getOnlinePlayers().filter { it.canCollectOtherBackpacks() }.map { it.uniqueId }.toSet())
             }
         } catch (failure: Exception) {
@@ -187,13 +187,20 @@ internal class BackpackDisplays(
         val hitbox: Interaction,
         private val display: PacketItemDisplay,
         private val hints: List<PacketTextDisplay>,
+        private val publicLabel: PacketTextDisplay,
         private val pickup: PacketTextDisplay,
     ) {
         private var collectors = emptySet<UUID>()
 
         fun updateCollectors(owner: UUID, admins: Set<UUID>) {
-            for (id in collectors) if (id != owner && id !in admins) pickup.hideFrom(id)
-            for (id in admins) if (id != owner) pickup.showTo(id)
+            for (id in collectors) if (id != owner && id !in admins) {
+                pickup.hideFrom(id)
+                publicLabel.showTo(id)
+            }
+            for (id in admins) if (id != owner && id !in collectors) {
+                publicLabel.hideFrom(id)
+                pickup.showTo(id)
+            }
             collectors = admins
         }
 
@@ -414,8 +421,13 @@ internal class BackpackDisplays(
         private const val BASE_HITBOX = 0.96f
         internal fun groundOwner(name: String) = Component.text("Рюкзак · ", NamedTextColor.WHITE)
             .append(Component.text(name, TextColor.color(0xf4bd6a)))
-        internal val PICKUP_HINT = ControlIcons.render(Component.text("Shift + ПКМ — забрать", NamedTextColor.WHITE))
-        internal val GROUND_HINT = ControlIcons.render(Component.text("ПКМ — открыть\nЛКМ — настройки", NamedTextColor.WHITE))
+        private val OWNER_ACTIONS = ControlIcons.render(Component.text(
+            "ПКМ — открыть\nЛКМ — настройки\nShift + ПКМ — надеть", NamedTextColor.WHITE,
+        ))
+        private val ADMIN_ACTION = ControlIcons.render(Component.text("Shift + ПКМ — забрать", NamedTextColor.WHITE))
+
+        internal fun ownerHint(label: Component) = OWNER_ACTIONS.appendNewline().append(label)
+        internal fun adminHint(label: Component) = ADMIN_ACTION.appendNewline().append(label)
 
         fun groundSurface(support: Block, kind: BackpackKind): Location? {
             if (!support.getRelative(BlockFace.UP).isEmpty) return null

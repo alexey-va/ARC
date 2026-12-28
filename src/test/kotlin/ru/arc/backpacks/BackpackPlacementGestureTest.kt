@@ -81,16 +81,20 @@ class BackpackPlacementGestureTest : FunSpec({
         }
     }
 
-    test("only sneak use picks up a placed pack and staff cannot open or configure another player's pack") {
+    test("only sneak use equips a placed pack and staff cannot open or configure another player's pack") {
         MockBukkitTestRuntime.open().use { paper ->
             val owner = paper.addPlayer("Owner")
             val guest = paper.addPlayer("Guest")
             val id = owner.uniqueId
-            owner.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.OPEN
-            owner.placedBackpackAction(id, rightClick = false) shouldBe PlacedBackpackAction.SETTINGS
-            owner.isSneaking = true
-            owner.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.PICK_UP
-            owner.placedBackpackAction(id, rightClick = false) shouldBe PlacedBackpackAction.SETTINGS
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                owner.gameMode = mode
+                owner.isSneaking = false
+                owner.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.OPEN
+                owner.placedBackpackAction(id, rightClick = false) shouldBe PlacedBackpackAction.SETTINGS
+                owner.isSneaking = true
+                owner.placedBackpackAction(id, rightClick = true) shouldBe PlacedBackpackAction.WEAR
+                owner.placedBackpackAction(id, rightClick = false) shouldBe PlacedBackpackAction.SETTINGS
+            }
 
             guest.isSneaking = true
             guest.placedBackpackAction(id, rightClick = true) shouldBe null

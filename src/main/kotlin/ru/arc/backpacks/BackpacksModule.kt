@@ -684,7 +684,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
                 ArcMenus.beginDialogFlow(player)
                 openPlacedSettings(player, anchor)
             }
-            PlacedBackpackAction.PICK_UP -> reclaimPlaced(player, anchor, wear = false)
+            PlacedBackpackAction.WEAR -> reclaimPlaced(player, anchor, wear = true)
             PlacedBackpackAction.ADMIN_PICK_UP -> collectOtherBackpack(player, owner, anchor)
             null -> notice(player, "Этот рюкзак принадлежит другому игроку.")
         }
@@ -906,13 +906,13 @@ internal fun PlayerInteractEvent.acceptsBackpackPlacement(fromWorn: Boolean): Bo
         // An empty-hand event may already deny item use. Its block-use result still gates placement.
         (if (fromWorn) item?.isEmpty != false else useItemInHand() != Event.Result.DENY)
 
-internal enum class PlacedBackpackAction { OPEN, SETTINGS, PICK_UP, ADMIN_PICK_UP }
+internal enum class PlacedBackpackAction { OPEN, SETTINGS, WEAR, ADMIN_PICK_UP }
 
 internal fun Player.placedBackpackAction(owner: UUID, rightClick: Boolean): PlacedBackpackAction? {
-    val pickup = rightClick && isSneaking
+    val sneakUse = rightClick && isSneaking
     return when {
-        uniqueId != owner -> if (pickup && canCollectOtherBackpacks()) PlacedBackpackAction.ADMIN_PICK_UP else null
-        pickup -> PlacedBackpackAction.PICK_UP
+        uniqueId != owner -> if (sneakUse && canCollectOtherBackpacks()) PlacedBackpackAction.ADMIN_PICK_UP else null
+        sneakUse -> PlacedBackpackAction.WEAR
         rightClick -> PlacedBackpackAction.OPEN
         else -> PlacedBackpackAction.SETTINGS
     }
