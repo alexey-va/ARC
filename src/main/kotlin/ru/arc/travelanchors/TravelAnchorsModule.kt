@@ -57,6 +57,7 @@ import ru.arc.OriginGateOpeningCurve
 import ru.arc.PortalOriginGateHandle
 import ru.arc.PortalOriginGateSettings
 import ru.arc.PortalVisualStyle
+import ru.arc.board.BoardManager
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.tabComplete
 import ru.arc.commands.arc.tabCompletePlayers
@@ -1395,6 +1396,7 @@ object TravelAnchorsModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
+        if (BoardManager.isSigning(event.player.uniqueId)) return
         if (event.hand != EquipmentSlot.HAND) return
         val clickedAnchor = event.clickedBlock?.takeIf(::isAnchor)
         if (clickedAnchor != null) {

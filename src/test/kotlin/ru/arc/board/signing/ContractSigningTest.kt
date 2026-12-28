@@ -20,6 +20,7 @@ import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.Shelf
 import org.bukkit.event.Event
 import org.bukkit.event.block.Action
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.EquipmentSlot
@@ -36,6 +37,7 @@ import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.ui.ControlIcons
+import java.util.concurrent.CompletableFuture
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -47,34 +49,71 @@ private val signingSample = SigningSheet(
     "1 000 000", "999 999", "30 дней с подписания", true,
 )
 
-class ContractSigningTest : StringSpec({
-    "pre-held keys, walking, lost aim and release require a fresh deliberate hold" {
-        for (held in listOf(true, false)) {
-            val gesture = SigningGesture(held)
-            repeat(40) { gesture.sample(true, true) shouldBe false }
-            gesture.phase shouldBe SigningPhase.RELEASE
-            repeat(5) { gesture.sample(true, false) shouldBe false }
-            gesture.sample(true, true, still = false) shouldBe false
-            repeat(40) { gesture.sample(true, true) shouldBe false }
-            repeat(5) { gesture.sample(true, false) shouldBe false }
-            repeat(12) { gesture.sample(false, true) shouldBe false }
-            gesture.phase shouldBe SigningPhase.ALIGN
-            repeat(19) { gesture.sample(true, true) shouldBe false }
-            gesture.sample(false, true) shouldBe false
-            repeat(40) { gesture.sample(true, true) shouldBe false }
-            repeat(5) { gesture.sample(true, false) shouldBe false }
-            repeat(12) { gesture.sample(true, true) shouldBe false }
-            gesture.sample(true, false) shouldBe false
-            gesture.ticks shouldBe 0
-            repeat(5) { gesture.sample(true, false) shouldBe false }
-            repeat(5) { gesture.sample(false, true) shouldBe false }
-            repeat(19) { gesture.sample(true, true) shouldBe false }
-            gesture.sample(true, true) shouldBe true
-            gesture.phase shouldBe SigningPhase.PENDING
-            repeat(50) { gesture.sample(true, it % 2 == 0) shouldBe false }
+private class SigningFixture(val paper: MockBukkitTestRuntime) {
+    val clock = TestTaskScheduler()
+    var jump = false
+    var sneak = false
+    var stepBack = 0.0
+    var supported = true
+    var clear = true
+    private var target: Vector? = null
+    private val input = mockk<Input>(relaxed = true) {
+        every { isJump } answers { jump }
+        every { isSneak } answers { sneak }
+    }
+    val player = object : PlayerMock(paper.server, "Reader") {
+        override fun getCurrentInput() = input
+        override fun getEyeLocation() = super.getEyeLocation().add(0.0, 0.0, stepBack).apply {
+            target?.let { direction = it.clone().subtract(toVector()) }
+        }
+    }
+    val block = player.world.getBlockAt(4, 79, 4).apply { type = Material.STONE }
+    private val top = BoundingBox(4.0, 79.0, 4.0, 5.0, 80.0, 5.0)
+    val page = requireNotNull(ParchmentPlacement.fit(top, 0f, listOf(top)))
+    val table = mockk<SigningTable> {
+        every { find(player, block) } returns page
+        every { supported(player, page) } answers { this@SigningFixture.supported }
+        every { sees(player, any()) } answers { clear }
+        every { valid(player, page) } answers { this@SigningFixture.supported && clear }
+    }
+    private val displays = mockk<PaperPacketDisplays>(relaxed = true)
+    val edge = mockk<PacketBlockDisplay>(relaxed = true) { every { isValid } returns true }
+    val words = mockk<PacketTextDisplay>(relaxed = true) { every { isValid } returns true }
+    private val quill = mockk<PacketItemDisplay>(relaxed = true) { every { isValid } returns true }
+
+    init {
+        paper.server.addPlayer(player)
+        player.teleport(Location(player.world, 4.5, 80.0, 4.5, 0f, 90f))
+        every { displays.spawnBlock(any(), any()) } returns edge
+        every { displays.spawnText(any(), any()) } returns words
+        every { displays.spawnItem(any(), any()) } returns quill
+    }
+
+    val scene by lazy { ContractSigningScene(paper.createSimplePlugin("SigningTableTest"), table, lazyOf(displays)) }
+
+    fun aim(customer: Boolean?) {
+        target = customer?.let {
+            page.anchor(null).toVector().add(Vector(-ContractParchment.signatureX(it),
+                ContractParchment.TARGET_DEPTH, -ContractParchment.SIGN_Y).multiply(page.pixel))
         }
     }
 
+    fun click(action: Action, hand: EquipmentSlot = EquipmentSlot.HAND, denied: Boolean = false): PlayerInteractEvent {
+        val surface = if (action == Action.LEFT_CLICK_AIR || action == Action.RIGHT_CLICK_AIR) null else block
+        return paper.callEvent(PlayerInteractEvent(player, action, null, surface, BlockFace.UP, hand).apply {
+            if (denied) setUseInteractedBlock(Event.Result.DENY)
+        })
+    }
+}
+
+private fun withSigningScene(test: SigningFixture.() -> Unit) {
+    MockBukkitTestRuntime.open().use { paper ->
+        val fixture = SigningFixture(paper)
+        Tasks.withScheduler(fixture.clock) { fixture.scene.use { fixture.test() } }
+    }
+}
+
+class ContractSigningTest : StringSpec({
     "a signature stays fixed through steps, turns and crouching on every cardinal table edge" {
         val table = BoundingBox(0.0, .5, 0.0, 1.0, 1.0, 1.0)
         for (yaw in listOf(-102f, 20f, 92f, 210f)) for (customer in listOf(true, false)) {
@@ -153,23 +192,12 @@ class ContractSigningTest : StringSpec({
             val hit = requireNotNull(page.aim(crouched, customer))
             hit.blockedByRoller shouldBe false
             (hit.point.distance(target) < .0001) shouldBe true
-            val gesture = SigningGesture(false)
-            repeat(3) { gesture.sample(true, false) shouldBe false }
-            repeat(4) { gesture.sample(false, true) shouldBe false }
-            repeat(19) { gesture.sample(!hit.blockedByRoller, true) shouldBe false }
-            gesture.sample(!hit.blockedByRoller, true) shouldBe true
-
             val hidden = requireNotNull(page.aim(eye(102.27, .90), customer))
             hidden.blockedByRoller shouldBe true
-            val obstructed = SigningGesture(false)
-            repeat(3) { obstructed.sample(true, false) shouldBe false }
-            repeat(45) { obstructed.sample(!hidden.blockedByRoller, true) shouldBe false }
-            obstructed.phase shouldBe SigningPhase.RELEASE
             page.aim(eye(102.15), customer)?.blockedByRoller shouldBe true
             page.aim(eye(102.27, .90), !customer) shouldBe null
-            SigningPhase.ALIGN.aimHint(true, true) shouldBe "Отпустите Shift и подойдите ближе"
-            SigningPhase.READ.aimHint(true, false) shouldBe "Подойдите ближе к столу"
-            for (phase in SigningPhase.entries) phase.aimHint(false, true) shouldBe phase.instruction
+            SigningPhase.READ.aimHint(true) shouldBe "Подойдите ближе к столу"
+            for (phase in SigningPhase.entries) phase.aimHint(false) shouldBe phase.instruction
         }
     }
 
@@ -212,13 +240,7 @@ class ContractSigningTest : StringSpec({
                 page.aim(standing.clone().subtract(0.0, .35, 0.0), customer) shouldBe null
                 page.aim(eye(102.62, 1.5), customer) shouldBe null
                 page.aim(eye(102.62, -3.0), customer) shouldBe null
-                val gesture = SigningGesture(true)
-                fun sees(eye: Location) = page.aim(eye, customer)?.blockedByRoller == false
-                repeat(30) { gesture.sample(sees(standing), true) shouldBe false }
-                repeat(3) { gesture.sample(sees(standing), false) shouldBe false }
-                repeat(4) { gesture.sample(false, true) shouldBe false }
-                repeat(19) { gesture.sample(sees(crouched), true) shouldBe false }
-                gesture.sample(sees(crouched), true) shouldBe true
+                page.aim(standing, customer)?.blockedByRoller shouldBe false
                 page.anchor(null) shouldBe at
             }
         }
@@ -419,77 +441,180 @@ class ContractSigningTest : StringSpec({
         }
     }
 
-    "a page survives jumps, swings and a short retreat, with another placement after losing support or walking away" {
-        MockBukkitTestRuntime.open().use { paper ->
-            val clock = TestTaskScheduler()
-            Tasks.withScheduler(clock) {
-                var jump = false
-                var stepBack = 0.0
-                val input = mockk<Input>(relaxed = true) { every { isJump } answers { jump } }
-                val player = object : PlayerMock(paper.server, "Reader") {
-                    override fun getCurrentInput() = input
-                    override fun getEyeLocation() = super.getEyeLocation().add(0.0, 0.0, stepBack)
-                }
-                paper.server.addPlayer(player)
-                val block = player.world.getBlockAt(4, 79, 4).apply { type = Material.STONE }
-                player.teleport(Location(player.world, 4.5, 80.0, 4.5, 0f, 90f))
-                val top = BoundingBox(4.0, 79.0, 4.0, 5.0, 80.0, 5.0)
-                val page = requireNotNull(ParchmentPlacement.fit(top, 0f, listOf(top)))
-                var supported = true
-                val table = mockk<SigningTable> {
-                    every { find(player, block) } returns page
-                    every { supported(player, page) } answers { supported }
-                    every { sees(player, any()) } returns true
-                    every { valid(player, page) } answers { supported }
-                }
-                val displays = mockk<PaperPacketDisplays>(relaxed = true)
-                val edge = mockk<PacketBlockDisplay>(relaxed = true) { every { isValid } returns true }
-                val words = mockk<PacketTextDisplay>(relaxed = true) { every { isValid } returns true }
-                val quill = mockk<PacketItemDisplay>(relaxed = true) { every { isValid } returns true }
-                every { displays.spawnBlock(any(), any()) } returns edge
-                every { displays.spawnText(any(), any()) } returns words
-                every { displays.spawnItem(any(), any()) } returns quill
-                val plugin = paper.createSimplePlugin("SigningTableTest")
-                fun click(action: Action) = paper.callEvent(
-                    PlayerInteractEvent(player, action, null, block, BlockFace.UP, EquipmentSlot.HAND))
-                var cancelled = 0
-                var unavailable = 0
-                ContractSigningScene(plugin, table, lazyOf(displays)).use { scene ->
-                    scene.open(player, signingSample, onCancel = { cancelled++ }, onUnavailable = { unavailable++ }) {
-                        error("Moving or hitting the page must never sign")
+    "one fresh main-hand click signs only the player's own line, once per page even while awaiting confirmation" {
+        withSigningScene {
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                player.gameMode = mode
+                for (customer in listOf(true, false)) for (action in listOf(Action.LEFT_CLICK_BLOCK, Action.RIGHT_CLICK_BLOCK)) {
+                    val reply = CompletableFuture<Boolean>()
+                    val submitted = mutableListOf<ParchmentPlacement>()
+                    val finished = mutableListOf<Boolean>()
+                    aim(customer)
+                    val sheet = signingSample.copy(signerIsCustomer = customer, otherSigned = !customer)
+                    scene.open(player, sheet, onFinish = { finished += it }) { placed ->
+                        submitted += placed
+                        reply
                     } shouldBe true
                     click(Action.RIGHT_CLICK_BLOCK)
-                    clock.tick(10)
-                    verify { words.showTo(player.uniqueId) }
-                    jump = true
-                    clock.tick()
-                    jump = false
-                    click(Action.LEFT_CLICK_BLOCK).useInteractedBlock() shouldBe Event.Result.DENY
-                    stepBack = 4.0
-                    clock.tick(10)
-                    stepBack = 0.0
-                    clock.tick(5)
-                    verify(exactly = 0) { edge.remove() }
-                    supported = false
-                    clock.tick(5)
-                    verify { edge.remove() }
-                    supported = true
+                    clock.tick(8)
+                    submitted.size shouldBe 0
+                    val event = click(action)
+                    event.useInteractedBlock() shouldBe Event.Result.DENY
+                    event.useItemInHand() shouldBe Event.Result.DENY
+                    submitted shouldBe listOf(page)
+                    click(Action.LEFT_CLICK_BLOCK)
                     click(Action.RIGHT_CLICK_BLOCK)
-                    clock.tick(5)
-                    verify(exactly = 2) { table.find(player, block) }
-                    stepBack = 7.0
-                    clock.tick()
-                    stepBack = 0.0
+                    clock.tick(10)
+                    click(action)
+                    submitted.size shouldBe 1
+                    reply.complete(true)
+                    clock.tick(3)
+                    click(Action.LEFT_CLICK_BLOCK)
                     click(Action.RIGHT_CLICK_BLOCK)
-                    clock.tick(5)
-                    verify(exactly = 3) { table.find(player, block) }
-                    cancelled shouldBe 0
-                    unavailable shouldBe 0
-                    paper.callEvent(PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty())).isCancelled shouldBe true
-                    clock.tick()
-                    cancelled shouldBe 1
+                    clock.tick(48)
+                    submitted.size shouldBe 1
+                    finished shouldBe listOf(true)
+                    block.type shouldBe Material.STONE
                 }
             }
+        }
+    }
+
+    "placement spam and Shift alone never sign, and a fresh click must pass the live field and sight checks" {
+        withSigningScene {
+            for (action in listOf(Action.LEFT_CLICK_BLOCK, Action.RIGHT_CLICK_BLOCK)) {
+                var submitted = 0
+                aim(true)
+                scene.open(player, signingSample) { submitted++; CompletableFuture.completedFuture(true) } shouldBe true
+                click(Action.RIGHT_CLICK_BLOCK)
+                clock.tick(2)
+                click(action)
+                repeat(6) {
+                    clock.tick(4)
+                    click(Action.RIGHT_CLICK_BLOCK)
+                }
+                sneak = true
+                clock.tick(35)
+                sneak = false
+                clock.tick(8)
+                click(action, EquipmentSlot.OFF_HAND).useItemInHand() shouldBe Event.Result.DENY
+                clock.tick(8)
+                click(action, denied = true)
+                clock.tick(8)
+                // Turn between ticks: cached highlighting must not authorize the other field.
+                aim(false)
+                click(action)
+                aim(null)
+                clock.tick(8)
+                click(action)
+                aim(true)
+                clock.tick(8)
+                clear = false
+                click(action)
+                clear = true
+                clock.tick(8)
+                submitted shouldBe 0
+                click(action)
+                submitted shouldBe 1
+            }
+        }
+    }
+
+    "the swing generated by Q cannot sign on the drop tick or the following tick" {
+        withSigningScene {
+            var submitted = 0
+            aim(true)
+            scene.open(player, signingSample) { submitted++; CompletableFuture.completedFuture(true) } shouldBe true
+            click(Action.RIGHT_CLICK_BLOCK)
+            clock.tick(8)
+            player.ticksLived = 100
+            paper.callEvent(PlayerDropItemEvent(player, mockk()))
+            click(Action.LEFT_CLICK_AIR)
+            submitted shouldBe 0
+            player.ticksLived = 101
+            clock.tick()
+            click(Action.LEFT_CLICK_AIR)
+            submitted shouldBe 0
+            player.ticksLived = 102
+            clock.tick()
+            click(Action.LEFT_CLICK_AIR)
+            submitted shouldBe 1
+        }
+    }
+
+    "an explicit item veto prevents either air click from authorizing a signature" {
+        withSigningScene {
+            for (action in listOf(Action.LEFT_CLICK_AIR, Action.RIGHT_CLICK_AIR)) {
+                var submitted = 0
+                aim(true)
+                scene.open(player, signingSample) { submitted++; CompletableFuture.completedFuture(true) } shouldBe true
+                click(Action.RIGHT_CLICK_BLOCK)
+                clock.tick(8)
+                paper.callEvent(PlayerInteractEvent(player, action, null, null, BlockFace.UP, EquipmentSlot.HAND).apply {
+                    setUseItemInHand(Event.Result.DENY)
+                })
+                submitted shouldBe 0
+                clock.tick(8)
+                click(action)
+                submitted shouldBe 1
+            }
+        }
+    }
+
+    "either mouse button can sign over air when the visible paper is in the way" {
+        withSigningScene {
+            for (action in listOf(Action.LEFT_CLICK_AIR, Action.RIGHT_CLICK_AIR)) {
+                var submitted = 0
+                aim(false)
+                scene.open(player, signingSample.copy(signerIsCustomer = false, otherSigned = true)) {
+                    submitted++
+                    CompletableFuture.completedFuture(true)
+                } shouldBe true
+                click(Action.RIGHT_CLICK_BLOCK)
+                clock.tick(8)
+                click(action, denied = true)
+                submitted shouldBe 1
+            }
+        }
+    }
+
+    "a page survives jumps, missed swings and a short retreat, with another placement after losing support or walking away" {
+        withSigningScene {
+            var cancelled = 0
+            var unavailable = 0
+            scene.open(player, signingSample, onCancel = { cancelled++ }, onUnavailable = { unavailable++ }) {
+                error("Moving or missing the signature must never sign")
+            } shouldBe true
+            click(Action.RIGHT_CLICK_BLOCK)
+            clock.tick(10)
+            verify { words.showTo(player.uniqueId) }
+            jump = true
+            clock.tick()
+            jump = false
+            click(Action.LEFT_CLICK_BLOCK).useInteractedBlock() shouldBe Event.Result.DENY
+            stepBack = 4.0
+            clock.tick(10)
+            stepBack = 0.0
+            clock.tick(5)
+            verify(exactly = 0) { edge.remove() }
+            supported = false
+            clock.tick(5)
+            verify { edge.remove() }
+            supported = true
+            click(Action.RIGHT_CLICK_BLOCK)
+            clock.tick(5)
+            verify(exactly = 2) { table.find(player, block) }
+            stepBack = 7.0
+            clock.tick()
+            stepBack = 0.0
+            click(Action.RIGHT_CLICK_BLOCK)
+            clock.tick(5)
+            verify(exactly = 3) { table.find(player, block) }
+            cancelled shouldBe 0
+            unavailable shouldBe 0
+            paper.callEvent(PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty())).isCancelled shouldBe true
+            clock.tick()
+            cancelled shouldBe 1
         }
     }
 
@@ -506,11 +631,11 @@ class ContractSigningTest : StringSpec({
         }
     }
 
-    "the actual hint contains a translated Shift key and monetary glyphs stay white" {
+    "the signature hint shows both mouse buttons and the menu key, with white monetary glyphs" {
         val page = ContractParchment(signingSample)
         val label = ControlIcons.render(SigningPhase.AIM.instruction)
         fun keys(c: Component): List<String> = listOfNotNull((c as? TranslatableComponent)?.key()) + c.children().flatMap(::keys)
-        keys(label) shouldBe listOf("arc.ui.control.shift")
+        keys(label) shouldBe listOf("arc.ui.control.lmb", "arc.ui.control.rmb", "arc.ui.control.f")
         val paper = page.body.filterIsInstance<ParchmentPart.Artwork>().single().component()
         paper.key() shouldBe "arc.ui.board.charter"
         paper.fallback() shouldBe "%s"

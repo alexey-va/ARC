@@ -3,6 +3,7 @@ package ru.arc.board.signing
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.GameMode
+import org.bukkit.Location
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.type.Shelf
 import org.bukkit.entity.Player
@@ -16,6 +17,7 @@ import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
+import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
@@ -53,9 +55,10 @@ internal class ContractSigningScene(
     ) {
         val token = Any()
         val world = player.world
-        var position = player.location
         var display: ParchmentDisplay? = null
-        var gesture = SigningGesture(player.currentInput.isSneak)
+        var lastRightClick = 0
+        var lastDropTick: Int? = null
+        var submitted = false
         var lastHint: String? = null
         var lastHintAt = 0
         var elapsed = 0
@@ -112,18 +115,34 @@ internal class ContractSigningScene(
         if (event.eventName == "VolmLibProtectionProbe") return
         val session = sessions[event.player.uniqueId] ?: return invitations.use(event)
         if (!event.action.isRightClick && !event.action.isLeftClick) return
-        val allowed = event.useInteractedBlock() != Event.Result.DENY && event.useItemInHand() != Event.Result.DENY
-        // Both hands can generate separate events for a single physical click, even after the page appears.
+        // Vanilla can deny the block on air clicks. An explicit item veto still applies.
+        val allowed = event.useItemInHand() != Event.Result.DENY &&
+            (event.clickedBlock == null || event.useInteractedBlock() != Event.Result.DENY)
+        // Consume both hands. The packet-only sheet has no hitbox to protect its support in Creative.
         event.setUseInteractedBlock(Event.Result.DENY)
         event.setUseItemInHand(Event.Result.DENY)
-        // A packet-only sheet has no hitbox. In Creative a swing would break its support instantly.
-        if (event.action.isLeftClick) {
-            if (session.display != null && session.gesture.phase != SigningPhase.PENDING) {
-                session.gesture = SigningGesture(session.player.currentInput.isSneak)
+        if (event.hand != EquipmentSlot.HAND || session.submitted) return
+        val display = session.display
+        if (display != null) {
+            // Q can produce an extra empty-hand swing when dropping the last item.
+            if (event.action == Action.LEFT_CLICK_AIR &&
+                session.lastDropTick?.let { event.player.ticksLived - it in 0..1 } == true) return
+            // A held use key repeats every four ticks, including after placing the sheet.
+            if (event.action.isRightClick) {
+                val gap = session.elapsed - session.lastRightClick
+                session.lastRightClick = session.elapsed
+                if (gap < RIGHT_CLICK_GAP) return
+            }
+            if (!allowed) return
+            try {
+                signAtCursor(session, display)
+            } catch (failure: Exception) {
+                report("click", failure)
+                leave(session, unavailable = true)
             }
             return
         }
-        if (event.hand != EquipmentSlot.HAND || session.display != null) return
+        if (!event.action.isRightClick) return
         val block = event.clickedBlock
         if (event.action != Action.RIGHT_CLICK_BLOCK || event.blockFace != BlockFace.UP || block == null) {
             hint(session, ContractParchment.PLACE)
@@ -144,16 +163,20 @@ internal class ContractSigningScene(
             }
             val display = ParchmentDisplay(packets.value, player, ContractParchment(session.sheet), placement)
             session.display = display
-            session.gesture = SigningGesture(player.currentInput.isSneak)
             session.elapsed = 0
-            session.position = player.location
-            display.render(session.gesture.phase)
-            hint(session, session.gesture.phase.instruction)
+            session.lastRightClick = 0
+            display.render(SigningPhase.READ)
+            hint(session, SigningPhase.READ.instruction)
             player.playSound(display.anchor, "item.book.page_turn", .4f, .9f)
         } catch (failure: Exception) {
             report("place", failure)
             leave(session, unavailable = true)
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun drop(event: PlayerDropItemEvent) {
+        sessions[event.player.uniqueId]?.lastDropTick = event.player.ticksLived
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -162,7 +185,7 @@ internal class ContractSigningScene(
         val input = event.player.currentInput
         if (event.player.isSneaking || input.isSneak || input.isJump || input.isSprint) return
         event.isCancelled = true
-        if (session.gesture.phase != SigningPhase.PENDING && current(session)) leave(session)
+        if (!session.submitted && current(session)) leave(session)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -186,14 +209,13 @@ internal class ContractSigningScene(
     private fun leave(session: Session, unavailable: Boolean = false) {
         if (sessions[session.player.uniqueId] !== session) return
         cancel(session.player.uniqueId)
-        if (session.gesture.phase == SigningPhase.PENDING) return
+        if (session.submitted) return
         if (unavailable) session.onUnavailable() else session.onCancel()
     }
 
     private fun chooseAgain(session: Session, reason: String) {
         session.display?.close()
         session.display = null
-        session.gesture = SigningGesture(session.player.currentInput.isSneak)
         session.elapsed = 0
         hint(session, "$reason  ·  ПКМ — положить снова")
     }
@@ -215,7 +237,6 @@ internal class ContractSigningScene(
         val player = session.player
         val id = player.uniqueId
         if (!current(session)) return cancel(id)
-        val input = player.currentInput
         val display = session.display
         val age = ++session.elapsed
         if (display == null) {
@@ -223,7 +244,7 @@ internal class ContractSigningScene(
             if (age - session.lastHintAt >= 35) hint(session, ContractParchment.PLACE)
             return
         }
-        val timeout = if (session.gesture.phase == SigningPhase.PENDING) PENDING_TICKS else ContractParchment.LIFETIME_TICKS
+        val timeout = if (session.submitted) PENDING_TICKS else ContractParchment.LIFETIME_TICKS
         if (session.result == null && age >= timeout) return leave(session, unavailable = true)
         val eye = player.eyeLocation
         val placement = display.placement
@@ -244,7 +265,7 @@ internal class ContractSigningScene(
             }
             return
         }
-        if (session.gesture.phase == SigningPhase.PENDING) {
+        if (session.submitted) {
             hint(session, SigningPhase.PENDING.instruction)
             display.render(SigningPhase.PENDING)
             return
@@ -253,26 +274,34 @@ internal class ContractSigningScene(
         // Reading range is wider than signing range. Never retire an in-flight signature on movement.
         if (placement.distanceSquared(eye) > READ_RANGE * READ_RANGE) return chooseAgain(session, "Вы отошли от договора")
         if (age % 5 == 0 && !table.supported(player, placement)) return chooseAgain(session, "Место больше не подходит")
-        val position = player.location
-        val still = !input.isForward && !input.isBackward && !input.isLeft && !input.isRight && !input.isJump &&
-            position.distanceSquared(session.position) < 1e-5
-        session.position = position
         if (!display.valid()) return chooseAgain(session, "Лист не виден")
         if (!placement.closeEnough(eye)) {
-            session.gesture.sample(false, input.isSneak, false)
-            display.render(session.gesture.phase)
+            display.render(SigningPhase.READ)
             hint(session, "Подойдите к договору  ·  F — в меню")
             return
         }
-        val hit = placement.aim(eye, session.sheet.signerIsCustomer)
-        val inSight = hit != null && age >= SETTLE_TICKS && table.sees(player, hit.point)
-        val blockedByRoller = inSight && hit.blockedByRoller
-        val gesture = session.gesture
-        val ready = gesture.sample(inSight && !blockedByRoller, input.isSneak, still)
-        if (ready && !table.valid(player, placement)) return chooseAgain(session, "Место больше не подходит")
-        display.render(gesture.phase, gesture.ticks)
-        hint(session, gesture.phase.aimHint(blockedByRoller, input.isSneak))
-        if (ready) submit(session, placement)
+        val hit = signatureHit(session, placement, eye)
+        val phase = if (hit != null && !hit.blockedByRoller) SigningPhase.AIM else SigningPhase.READ
+        display.render(phase)
+        hint(session, phase.aimHint(hit?.blockedByRoller == true))
+    }
+
+    private fun signatureHit(session: Session, placement: ParchmentPlacement, eye: Location): ParchmentPlacement.Hit? {
+        if (session.elapsed < SETTLE_TICKS) return null
+        return placement.aim(eye, session.sheet.signerIsCustomer)?.takeIf { table.sees(session.player, it.point) }
+    }
+
+    /** Recheck the live ray instead of trusting the highlight from the previous tick. */
+    private fun signAtCursor(session: Session, display: ParchmentDisplay) {
+        if (!current(session) || !display.valid()) return
+        val placement = display.placement
+        val eye = session.player.eyeLocation
+        if (!placement.closeEnough(eye)) return
+        val hit = signatureHit(session, placement, eye) ?: return
+        if (hit.blockedByRoller) return
+        if (!table.valid(session.player, placement)) return chooseAgain(session, "Место больше не подходит")
+        session.submitted = true
+        submit(session, placement)
     }
 
     private fun submit(session: Session, placement: ParchmentPlacement) {
@@ -345,6 +374,8 @@ internal class ContractSigningScene(
     private companion object {
         const val READ_RANGE = 6.0
         const val SETTLE_TICKS = 8
+        // Holding use after placement repeats right clicks every four ticks.
+        const val RIGHT_CLICK_GAP = 6
         const val PENDING_TICKS = 1200
         const val RESULT_TICKS = 44
     }

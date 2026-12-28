@@ -46,6 +46,7 @@ import org.bukkit.util.Transformation
 import org.bukkit.util.Vector
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.board.BoardManager
 import ru.arc.core.ScheduledTask
 import ru.arc.core.TaskScheduler
 import ru.arc.paper.display.PacketBlockDisplay
@@ -244,6 +245,7 @@ internal class TreasureHuntGrapple(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
+        if (BoardManager.isSigning(event.player.uniqueId)) return
         if (event.hand != EquipmentSlot.HAND || !isTagged(event.item)) return
         event.setUseItemInHand(Event.Result.DENY)
         if (event.action != org.bukkit.event.block.Action.RIGHT_CLICK_AIR &&

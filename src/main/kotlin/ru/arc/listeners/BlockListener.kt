@@ -18,6 +18,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.ARC
+import ru.arc.board.BoardManager
 import ru.arc.bschests.PersonalLootModule
 import ru.arc.common.locationpools.LocationPoolManager
 import ru.arc.config.ConfigManager
@@ -52,6 +53,7 @@ class BlockListener : Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onBlockInteract(event: PlayerInteractEvent) {
+        if (BoardManager.isSigning(event.player.uniqueId)) return
         processTreasureHunt(event)
         processBees(event)
         processTreasureItemUse(event)

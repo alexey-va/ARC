@@ -39,11 +39,8 @@ object ContractSigningPreview {
         views["invitation"] = second.body + second.invitation()
         hints["invitation"] = ""
         capture("aim", second, SigningPhase.AIM)
-        capture("align", second, SigningPhase.ALIGN)
         capture("failed", first, SigningPhase.FAILURE)
-        capture("release", first, SigningPhase.RELEASE)
         capture("pending", second, SigningPhase.PENDING)
-        for (t in 1 until ContractParchment.HOLD_TICKS) capture("hold$t", second, SigningPhase.HOLD, t)
         for (t in 0..21) capture("ink$t", second, SigningPhase.SUCCESS, t)
         for (t in 1..ContractParchment.INK_TICKS) {
             capture("customer$t", first, SigningPhase.SUCCESS, t)

@@ -28,6 +28,7 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.inventory.EquipmentSlot
+import ru.arc.board.BoardManager
 import ru.arc.lands.bypassesClaimLimits
 import ru.arc.lands.claimedChunkCount
 import ru.arc.onboarding.ClaimBlockIdentity
@@ -149,6 +150,7 @@ internal class ClaimBlockTool(
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun interact(event: PlayerInteractEvent) {
+        if (BoardManager.isSigning(event.player.uniqueId)) return
         if (event.action != Action.PHYSICAL && interceptMenu(event.player, event.hand)) {
             event.isCancelled = true
             return

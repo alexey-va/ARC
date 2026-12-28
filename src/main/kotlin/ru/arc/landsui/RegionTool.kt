@@ -10,6 +10,7 @@ import me.angeschossen.lands.api.player.Selection
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
+import ru.arc.board.BoardManager
 import ru.arc.ui.ControlIcons
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import org.bukkit.Bukkit
@@ -269,6 +270,7 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun interact(event: PlayerInteractEvent) {
+        if (BoardManager.isSigning(event.player.uniqueId)) return
         val player = event.player
         if (event.action == Action.PHYSICAL || !RegionToolItem.matches(player.inventory.itemInMainHand)) return
         event.isCancelled = true

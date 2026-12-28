@@ -20,19 +20,12 @@ internal data class SigningSheet(
 
 internal enum class SigningPhase(val instruction: String) {
     READ("Наведите на «Подписать»  ·  F — в меню"),
-    AIM("Держите Shift 1 секунду и не отводите прицел"),
-    ALIGN("Держите Shift и наведите на подпись"),
-    HOLD("Держите Shift  ·  Не отводите прицел"),
-    RELEASE("Отпустите Shift  ·  F — в меню"),
+    AIM("ЛКМ или ПКМ — подписать  ·  F — в меню"),
     PENDING("Проверяем договор…"),
     SUCCESS("Договор заключён"),
     FAILURE("Подпись не подтверждена");
 
-    fun aimHint(blockedByRoller: Boolean, crouching: Boolean) = when {
-        !blockedByRoller -> instruction
-        crouching -> "Отпустите Shift и подойдите ближе"
-        else -> "Подойдите ближе к столу"
-    }
+    fun aimHint(blockedByRoller: Boolean) = if (blockedByRoller) "Подойдите ближе к столу" else instruction
 
     fun instruction(second: Boolean) = if (this == SUCCESS && !second) "Предложение отправлено" else instruction
 }
@@ -149,7 +142,7 @@ internal class ContractParchment(private val sheet: SigningSheet) {
                 addSeal(ticks)
             }
         } else {
-            val active = phase == SigningPhase.AIM || phase == SigningPhase.ALIGN || phase == SigningPhase.HOLD
+            val active = phase == SigningPhase.AIM
             val label = when (phase) {
                 SigningPhase.PENDING -> "Проверка…"
                 SigningPhase.FAILURE -> "Без подписи"
@@ -160,10 +153,6 @@ internal class ContractParchment(private val sheet: SigningSheet) {
             val ready = phase != SigningPhase.PENDING && phase != SigningPhase.FAILURE
             add(ParchmentPart.Text("label", signX + if (ready) 7.0 else 0.0, SIGN_Y, label, color, 1.06, italic = true))
             if (ready) add(ParchmentPart.Quill(signX - 32.5, SIGN_Y - 1, TARGET_DEPTH))
-            if (phase == SigningPhase.HOLD && ticks > 0) {
-                val w = SIGN_W * ticks / HOLD_TICKS
-                add(ParchmentPart.Strip("progress", signX + (w - SIGN_W) / 2, 70.0, 1.65, w, 2.0, 0xE2A12F))
-            }
         }
     }
 
@@ -201,7 +190,6 @@ internal class ContractParchment(private val sheet: SigningSheet) {
         const val SIGN_H = 17.0
         const val SIGN_Y = 62.0
         const val TARGET_DEPTH = 1.4
-        const val HOLD_TICKS = 20
         const val INK_TICKS = 14
         const val STAMP_TICK = INK_TICKS + 3
         const val WIDTH = 284.0

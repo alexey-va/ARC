@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
+import ru.arc.board.BoardManager
 import ru.arc.gui.ArcMenuSchema
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.menu.PaperMenuEntry
@@ -59,6 +60,7 @@ class CollectionSealController(
         // the physical seal must still consume that event and open its menu.
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
         fun onPlayerInteract(event: PlayerInteractEvent) {
+            if (BoardManager.isSigning(event.player.uniqueId)) return
             if (!active.get() || event.hand != org.bukkit.inventory.EquipmentSlot.HAND) return
             if (event.action !in RIGHT_CLICK_ACTIONS) return
             val categoryId = CollectionSealIdentity.categoryId(event.item ?: event.player.inventory.itemInMainHand) ?: return

@@ -17,6 +17,7 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
+import ru.arc.board.BoardManager
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.Tasks
 import ru.arc.core.whenCompleteSync
@@ -70,6 +71,7 @@ class PhysicalRewardController internal constructor(
     private val listener = object : Listener {
         @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
         fun onPlayerInteract(event: PlayerInteractEvent) {
+            if (BoardManager.isSigning(event.player.uniqueId)) return
             if (!active.get() || event.hand != EquipmentSlot.HAND || event.action !in RIGHT_CLICK_ACTIONS) return
             val player = event.player
             val identity = PhysicalRewardVoucher.identity(player.inventory.itemInMainHand) ?: return

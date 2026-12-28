@@ -20,6 +20,7 @@ import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.EventExecutor
 import ru.arc.ARC
+import ru.arc.board.BoardManager
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import ru.arc.gui.ItemBuilder
@@ -141,6 +142,7 @@ object InvestigationCaseFile : Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onUse(event: PlayerInteractEvent) {
+        if (BoardManager.isSigning(event.player.uniqueId)) return
         if (event.hand != EquipmentSlot.HAND || event.action !in RIGHT_CLICK_ACTIONS) return
         handleCaseFileUse(event.player, event.item, cancel = { event.isCancelled = true })
     }
