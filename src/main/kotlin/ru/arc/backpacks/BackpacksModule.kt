@@ -679,7 +679,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     }
 
     private fun interactPlaced(player: Player, owner: UUID, target: Entity, rightClick: Boolean) {
-        if (!canUse(player)) return
+        if (BoardManager.isSigning(player.uniqueId) || !canUse(player)) return
         val anchor = placed[owner]?.takeIf { it.hitbox === target } ?: return
         when (player.placedBackpackAction(owner, rightClick)) {
             PlacedBackpackAction.OPEN -> openPlacedContents(player, anchor)
