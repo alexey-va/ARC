@@ -45,6 +45,7 @@ internal data class HelpCenterStaffGuide(
                     command.plugin.name == "ArcDrawers" && command.plugin.isEnabled &&
                         command.executor !== command.plugin && command.testPermissionSilent(player)
                 } == true
+                "huskhomes.command.homelist.other" -> canManageHomes(player)
                 "arcbuild.crown" -> allowed("arcbuild.use") || allowed(line.permission)
                 "arcgiveaways.start" -> allowed("arcgiveaways.use") && allowed(line.permission)
                 else -> allowed(line.permission) && (line !in modes || allowed("cmi.command.gm"))
@@ -160,6 +161,8 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("arc.test", "/arc bladetest", "Взять себе все пять мечей с приёмами. Освободи 5 ячеек."),
                         StaffLine("arc.test", "/arc bladetest dragon", "Один меч себе. Стили — rift, phoenix, lotus, wolf, dragon."),
                         StaffLine("arc.test", "/arc bladetest wolf 60 Ник", "Меч 60-го уровня игроку онлайн. all — весь набор."),
+                        StaffLine("huskhomes.command.homelist.other", "Дома и телепорты → Дома игроков",
+                            "Найди игрока по нику. В карточке дома можно телепортироваться, изменить доступ, перенести или удалить точку."),
                         StaffLine("justteams.admin", "/team admin", "Управление кланами, их домами и точками телепортации."),
                         StaffLine("arcbuild.admin.reload", "/builder reload", "Перечитать настройки строительных инструментов."),
                         StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),
@@ -177,7 +180,7 @@ internal data class HelpCenterStaffGuide(
             HelpCenterStaffGuide("helper", "Я Хелпер",
                 "Когда в чате в пятый раз спрашивают «а как домой?», ты знаешь короткую дорогу.",
                 listOf(StaffSection("Подскажи игроку", listOf(
-                    StaffLine("arc.command.hide.bypass", "/menu → Поиск", "Введи «дом». А можно сразу подсказать путь — Меню → Телепортация → свой дом → Телепортироваться."),
+                    StaffLine("arc.command.hide.bypass", "/menu → Поиск", "Меню → Дома и телепорты → Мои дома → выбери дом → Телепортироваться."),
                     StaffLine("arc.command.hide.bypass", "/arc help", "Покажи, где искать подсказки. Если нужен мут или бан, позови модератора."),
                     StaffLine("arc.join-message.repeat", "Когда заходишь снова", "Игроки видят твоё приветствие и при повторном входе."),
                 )))),

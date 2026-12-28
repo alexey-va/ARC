@@ -167,30 +167,32 @@ class HelpCenterPlannerTest : StringSpec({
     }
 
     "builds only bounded player commands" {
-        HelpCenterCommands.home("base_2") shouldBe "home base_2"
-        HelpCenterCommands.createHome("Дом-2") shouldBe "sethome Дом-2"
-        listOf("База", "ё", "Ёж_A-9", "а".repeat(16)).forEach { name ->
-            HelpCenterCommands.createHome(name) shouldBe "sethome $name"
-            HelpCenterCommands.relocateHome(name) shouldBe "edithome $name relocate"
+        val id = java.util.UUID.randomUUID()
+        HelpCenterCommands.home(id) shouldBe "huskhomes:home $id"
+        HelpCenterCommands.deleteHome(id) shouldBe "huskhomes:delhome $id"
+        HelpCenterCommands.relocateHome(id) shouldBe "huskhomes:edithome $id relocate"
+        HelpCenterCommands.setHomePublic(id, true) shouldBe "huskhomes:edithome $id privacy public"
+        HelpCenterCommands.setHomePublic(id, false) shouldBe "huskhomes:edithome $id privacy private"
+        listOf("Дом-2", "База", "ё", "Ёж_A-9", "а".repeat(16)).forEach { name ->
+            HelpCenterCommands.createHome(name) shouldBe "huskhomes:sethome $name"
+            HelpCenterCommands.renameHome(id, name) shouldBe "huskhomes:edithome $id rename $name"
         }
-        listOf("", "a".repeat(17), "Б аза", "家", "١", "А.", "дом\n").forEach { name ->
+        listOf("", "a".repeat(17), "Б аза", "家", "١", "А.", "дом\n", "other.home", "/op").forEach { name ->
             runCatching { HelpCenterCommands.createHome(name) }.isFailure shouldBe true
+            runCatching { HelpCenterCommands.renameHome(id, name) }.isFailure shouldBe true
         }
-        HelpCenterCommands.deleteHome("Дом-2") shouldBe "delhome Дом-2"
-        HelpCenterCommands.relocateHome("Дом-2") shouldBe "edithome Дом-2 relocate"
-        HelpCenterCommands.setHomePublic("Дом-2", true) shouldBe "huskhomes:edithome Дом-2 privacy public"
-        HelpCenterCommands.setHomePublic("Дом-2", false) shouldBe "huskhomes:edithome Дом-2 privacy private"
-        listOf("other.home", "bad argument", "home\nprivacy public", "/op").forEach { unsafeName ->
-            runCatching { HelpCenterCommands.setHomePublic(unsafeName, true) }.isFailure shouldBe true
+        listOf(" ", "a".repeat(257), "Текст\n/op", "дом\t").forEach { unsafe ->
+            runCatching { HelpCenterCommands.describeHome(id, unsafe) }.isFailure shouldBe true
         }
-
-        runCatching { HelpCenterCommands.home("bad argument") }.isFailure shouldBe true
-        runCatching { HelpCenterCommands.deleteHome("/op") }.isFailure shouldBe true
+        HelpCenterCommands.describeHome(id, "Дом у реки") shouldBe "huskhomes:edithome $id description Дом у реки"
         runCatching { HelpCenterCommands.execute("tell Alex hello") }.isFailure shouldBe true
     }
 
     "resolves public help pages without exposing internal command help" {
         HelpCenterPage.from("rtp") shouldBe HelpCenterPage.RTP
+        HelpCenterPage.from("homes") shouldBe HelpCenterPage.HOMES
+        HelpCenterPage.from("дома") shouldBe HelpCenterPage.HOMES
+        HelpCenterPage.from("phomes") shouldBe HelpCenterPage.PUBLIC_HOMES
         HelpCenterPage.from("travel") shouldBe HelpCenterPage.TRAVEL
         HelpCenterPage.from("перемещения") shouldBe HelpCenterPage.TRAVEL
         HelpCenterPage.from("телепортация") shouldBe HelpCenterPage.TRAVEL

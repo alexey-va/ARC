@@ -9,7 +9,7 @@ import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.hooks.CachedPlayerWarps
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import kotlin.math.floor
+import java.util.UUID
 
 /** Reads owner-verified point snapshots while leaving persistence and actions to each provider. */
 internal class HomeMarkerGateway {
@@ -59,6 +59,7 @@ internal class HomeMarkerGateway {
                             y = home.y,
                             z = home.z,
                             isPublic = home.isPublic,
+                            description = home.meta.description.trim().ifEmpty { null },
                         )
                     }
                     .toList()
@@ -102,13 +103,17 @@ internal class HomeMarkerGateway {
         return HelpCenterModule.openHomeSettings(
             player,
             HelpCenterHome(
+                id = UUID.fromString(marker.id),
+                ownerId = marker.ownerId,
+                owner = player.name,
                 name = marker.name,
                 server = server,
                 world = marker.world,
-                x = floor(marker.x).toInt(),
-                y = floor(marker.y).toInt(),
-                z = floor(marker.z).toInt(),
+                x = marker.x,
+                y = marker.y,
+                z = marker.z,
                 isPublic = marker.isPublic,
+                description = marker.description,
             ),
         )
     }

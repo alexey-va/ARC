@@ -28,7 +28,9 @@ enum class HelpCenterPage(vararg val aliases: String) {
     DUNGEONS_GUIDE("dungeons-guide", "dungeon-guide", "данжи-гайд"),
     COMMANDS("commands", "команды"),
     RTP("rtp"),
-    TRAVEL("travel", "перемещения", "телепортация", "телепорт", "homes", "дома"),
+    TRAVEL("travel", "перемещения", "телепортация", "телепорт"),
+    HOMES("homes", "дома", "мои дома"),
+    PUBLIC_HOMES("phomes", "public-homes", "публичные дома"),
     WARPS("warps", "варпы"),
     PRIVAT("privat", "приват", "lands", "земли"),
     ACTIVITIES("activities", "активности", "играть"),
@@ -162,15 +164,22 @@ data class HelpCenterSearchEntry(
     val command: String? = null,
 )
 
+/** An immutable snapshot. Names are display data, never mutation targets. */
 data class HelpCenterHome(
+    val id: UUID,
+    val ownerId: UUID,
+    val owner: String,
     val name: String,
     val server: String,
     val world: String,
-    val x: Int,
-    val y: Int,
-    val z: Int,
-    val isPublic: Boolean = false,
-)
+    val x: Double,
+    val y: Double,
+    val z: Double,
+    val isPublic: Boolean,
+    val description: String? = null,
+) {
+    val coordinates: String get() = listOf(x, y, z).joinToString(", ") { kotlin.math.floor(it).toInt().toString() }
+}
 
 data class HelpCenterHomes(
     val homes: List<HelpCenterHome>,
@@ -178,18 +187,6 @@ data class HelpCenterHomes(
     val maxSlots: Int,
     val usedWarps: Long? = null,
     val maxWarps: Long? = null,
-)
-
-data class HelpCenterPublicHome(
-    val identifier: String,
-    val name: String,
-    val owner: String,
-    val server: String,
-    val world: String,
-    val x: Int,
-    val y: Int,
-    val z: Int,
-    val description: String?,
 )
 
 data class HelpCenterWarp(
@@ -536,23 +533,34 @@ internal object HelpCenterLexicon {
 object HelpCenterCommands {
     internal const val FISHING_ATLAS = "arcfishing:arcfishing"
     const val HOME_NAME_LIMIT = 16
+    const val HOME_DESCRIPTION_LIMIT = 256
     private val homeName = Regex("[A-Za-zА-Яа-яЁё0-9_-]{1,$HOME_NAME_LIMIT}")
     private val executable = Regex("[a-z0-9:_-]+(?: [a-z0-9:_-]+)*")
 
-    fun home(name: String): String = "home ${safeHome(name)}"
+    fun createHome(name: String): String = "huskhomes:sethome ${safeHome(name)}"
 
-    fun createHome(name: String): String = "sethome ${safeHome(name)}"
+    // Native HuskHomes resolves UUIDs, including for renamed homes. Never feed /delhome a name like "all".
+    fun home(id: UUID): String = "huskhomes:home $id"
 
-    fun deleteHome(name: String): String = "delhome ${safeHome(name)}"
+    fun deleteHome(id: UUID): String = "huskhomes:delhome $id"
 
-    fun relocateHome(name: String): String = "edithome ${safeHome(name)} relocate"
+    fun relocateHome(id: UUID): String = "huskhomes:edithome $id relocate"
 
-    fun setHomePublic(name: String, isPublic: Boolean): String =
-        "huskhomes:edithome ${safeHome(name)} privacy ${if (isPublic) "public" else "private"}"
+    fun setHomePublic(id: UUID, isPublic: Boolean): String =
+        "huskhomes:edithome $id privacy ${if (isPublic) "public" else "private"}"
 
-    fun publicHome(identifier: String): String {
-        require(PUBLIC_HOME_ID.matches(identifier)) { "Unsafe public home identifier" }
-        return "huskhomes:phome $identifier"
+    fun renameHome(id: UUID, name: String): String = "huskhomes:edithome $id rename ${safeHome(name)}"
+
+    fun describeHome(id: UUID, description: String): String {
+        require(description.isNotBlank() && description.length <= HOME_DESCRIPTION_LIMIT && description.none(Character::isISOControl))
+        return "huskhomes:edithome $id description ${description.trim()}".trimEnd()
+    }
+
+    fun publicHome(home: HelpCenterHome): String {
+        require(home.isPublic)
+        val owner = safePlayer(home.owner)
+        // The Floodgate prefix is also the network's owner/home delimiter. /phome cannot parse a leading dot.
+        return if (owner.startsWith('.')) home(home.id) else "huskhomes:phome $owner.${home.id}"
     }
 
     fun teleportRequest(playerName: String): String = "tpa ${safePlayer(playerName)}"
@@ -589,7 +597,6 @@ object HelpCenterCommands {
     private fun safePlayer(name: String): String = NetworkPlayerName.of(name).value
 
     private val WHITESPACE = Regex("\\s+")
-    private val PUBLIC_HOME_ID = Regex("[\\p{L}\\p{N}_.:-]{1,96}")
     private val AMOUNT = Regex("[0-9]{1,12}(?:\\.[0-9]{1,2})?")
     private val MAX_PAYMENT = BigDecimal("999999999999.99")
 }

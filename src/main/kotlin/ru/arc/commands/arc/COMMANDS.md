@@ -124,7 +124,9 @@ HuskHomes, земли Lands и кеш счетов Vault и tokens на этом
 ```bash
 /arc help              # список всех команд
 /arc help rtp          # открыть нативный выбор мира для обычного RTP
-/arc help travel       # телепортации, дома и варпы
+/arc help travel       # дома, миры, варпы и возврат
+/arc help homes        # свои дома, создание и управление доступом
+/arc help phomes       # поиск публичных домов и посещение
 /arc help hunt         # подробная справка по hunt
 /arc help treasures    # подробная справка по treasures
 ```

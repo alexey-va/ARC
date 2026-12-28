@@ -56,6 +56,39 @@ internal class HelpCenterPresentation(fontKey: String) {
         else DialogTables.factsBody(facts.map { (label, value) -> label.append(Component.text(":")) to value },
             DialogTables.FactsLayout.ROWS, DialogTables.PanelSpec(skin, width, 1, true))
 
+    /** Same name column on every row. The fallback stays readable with custom fonts and very long names. */
+    fun homeRow(name: Component, tag: Component, width: Int, fallback: Component): Component {
+        val theme = decoration ?: return fallback
+        val left = DialogTextLayout.naturalWidth(name) ?: return fallback
+        val right = DialogTextLayout.naturalWidth(tag) ?: return fallback
+        val gap = width - 4 - DialogDecoration.BUTTON_TEXT_X - 12 - left - right
+        if (gap < 6) return fallback
+        val content = Component.empty().append(name).append(DialogTextLayout.spacing.padding(gap)).append(tag)
+        return theme.iconButtonLabel(content, width, 0x10A002) ?: fallback
+    }
+
+    /** Status occupies the icon slot. A long player name must never move its starting column. */
+    fun homeOwnerRow(name: String, status: Component, count: Component, width: Int, fallback: Component): Component {
+        if (decoration == null) return fallback
+        val spacing = DialogTextLayout.spacing
+        val mark = DialogTextLayout.naturalWidth(status) ?: return fallback
+        val number = DialogTextLayout.naturalWidth(count) ?: return fallback
+        val room = width - 4 - DialogDecoration.BUTTON_TEXT_X - 2 - number
+        val display = if (name.length > 17) name.take(8) + "…" + name.takeLast(4) else name
+        var length = display.length
+        var nick: Component
+        var pixels: Int
+        do {
+            nick = Component.text(if (length == display.length) display else display.take(length) + "…")
+            pixels = DialogTextLayout.naturalWidth(nick) ?: return fallback
+            length--
+        } while (pixels + 4 > room && length > 0)
+        return Component.empty()
+            .append(spacing.padding(14)).append(status)
+            .append(spacing.padding(DialogDecoration.BUTTON_TEXT_X - 14 - mark)).append(nick)
+            .append(spacing.padding(room - pixels)).append(count).append(spacing.padding(2))
+    }
+
     fun highlights(facts: List<Pair<Component, Component>>, width: Int, columns: Int): PaperDialogBody =
         if (decoration == null) PaperDialogBody(lines(facts.map(::field)), width)
         else DialogTables.factsBody(facts, DialogTables.FactsLayout.METRICS,

@@ -134,9 +134,13 @@ object ArcMenus {
             tooltip = Component.text("Закрыть", NamedTextColor.WHITE),
             width = 200, closeDialogBeforeAction = true, onClick = {},
         )
-        val escapeGoesBack = MenuEscapeBehavior.footerGoesBack(screen, preferBackFooter || MenuEscapeBehavior.goesBack(player))
         val runtime = requireNotNull(dialogRuntime) { "ARC dialog runtime is not initialized" }
-        val prepared = MenuControls.decorate(prepareDialog(screen, escapeGoesBack, close))
+        // Direct entries (a marker or /arc help homes) have no parent. Re-evaluate after asynchronous refreshes.
+        val current = if (dialogPresentation.isHomeScreen(screen) && !runtime.willReturnAfterShow(player, screen, false)) {
+            screen.copy(exitButton = close)
+        } else screen
+        val escapeGoesBack = MenuEscapeBehavior.footerGoesBack(current, preferBackFooter || MenuEscapeBehavior.goesBack(player))
+        val prepared = MenuControls.decorate(prepareDialog(current, escapeGoesBack, close))
         if (root == null) runtime.openInFlow(player, prepared, reopen, onDismiss, !escapeGoesBack)
         else runtime.openReservedRoot(player, root, prepared, reopen, onDismiss, !escapeGoesBack)
     }

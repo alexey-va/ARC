@@ -476,7 +476,7 @@ object OnboardingService : OnboardingBuildProgressService {
 
     private fun openHomes(player: Player, create: Boolean) {
         val opened = if (create) HelpCenterModule.openCreateHome(player)
-            else HelpCenterModule.open(player, HelpCenterPage.TRAVEL)
+            else HelpCenterModule.open(player, HelpCenterPage.HOMES)
         if (!opened) runtime?.menu?.open(player, "Меню домов недоступно. Попробуйте позже.")
     }
 

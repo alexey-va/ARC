@@ -166,7 +166,7 @@ internal object HelpCenterGuideCatalog {
                 "Выбрать мир для базы, ресурсов или исследования.",
                 """
                 <color:#f4bd6a>Куда отправиться</color>
-                Откройте «Телепортация» и нажмите «Выбрать мир». Для дома подойдут «Выживание» и мир новых биомов. Мир добычи обновляется.
+                Откройте «Дома и телепорты» и нажмите «Выбрать мир». Для дома подойдут «Выживание» и мир новых биомов. Мир добычи обновляется.
 
                 <color:#f4bd6a>Возврат и поиск места</color>
                 «Вернуться» ведёт на последнее место в выбранном мире, «Найти новое место» ищет случайную безопасную точку. При первом визите обе кнопки ищут новое место.
@@ -183,14 +183,14 @@ internal object HelpCenterGuideCatalog {
                 "Сохранить точку, вернуться домой или перенести дом.",
                 """
                 <color:#f4bd6a>Как сохранить дом</color>
-                Встаньте на месте базы и создайте дом в разделе «Телепортация». В имени от 1 до 16 символов. Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.
+                Встаньте на месте базы. Откройте «Мои дома» и нажмите «Создать дом здесь». В имени от 1 до 16 символов. Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.
 
                 <color:#f4bd6a>Как перенести точку</color>
                 В карточке дома можно вернуться к нему, перенести точку или удалить её. Чтобы перенести дом в приват, встаньте на участке и нажмите «Перенести сюда».
                 """.trimIndent(),
                 "дом дома хом home sethome delhome edithome сохранить точку перенести удалить вернуться",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.TRAVEL, "travel-label"), HelpCenterGuideAction.Topic("lands")),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.HOMES, "my-homes-label"), HelpCenterGuideAction.Topic("public-homes"), HelpCenterGuideAction.Topic("lands")),
         ),
         HelpCenterGuideTopic(
             "public-homes", HelpCenterCategory.TRAVEL,
@@ -199,14 +199,14 @@ internal object HelpCenterGuideCatalog {
                 "Открыть свою точку для гостей и находить чужие дома.",
                 """
                 <color:#f4bd6a>Открыть для гостей</color>
-                Выберите свой дом в меню телепортации и сделайте его публичным. После этого другие игроки смогут найти точку в списке публичных домов и телепортироваться к ней.
+                В разделе «Мои дома» выберите точку, нажмите «Сделать публичным» и подтвердите. Теперь гости смогут найти её в «Публичных домах» по названию или нику.
 
                 <color:#f4bd6a>Закрыть доступ</color>
                 Чтобы закрыть посещение через этот список, снова сделайте дом личным. Публичный дом сам по себе не даёт гостям права строить в привате.
                 """.trimIndent(),
                 "публичный дом личный открытый гости посетить public privacy",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.TRAVEL, "travel-label"), HelpCenterGuideAction.Topic("land-members")),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.PUBLIC_HOMES, "public-homes-label"), HelpCenterGuideAction.Page(HelpCenterPage.HOMES, "my-homes-label"), HelpCenterGuideAction.Topic("land-members")),
         ),
         HelpCenterGuideTopic(
             "player-warps", HelpCenterCategory.TRAVEL,
@@ -1479,7 +1479,7 @@ internal object HelpCenterGuideCatalog {
         description = "Как вернуться домой со спавна.",
         body = """
             <color:#f4bd6a>Вернуться домой</color>
-            Откройте <color:#91c4ff>«Телепортацию»</color>, выберите дом и нажмите «Телепортироваться».
+            Откройте <color:#91c4ff>«Мои дома»</color>, выберите точку и нажмите «Телепортироваться».
             Здесь же можно изменить доступ или удалить точку.
 
             <color:#f4bd6a>Создать или перенести дом</color>

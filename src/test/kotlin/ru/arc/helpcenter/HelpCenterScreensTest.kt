@@ -127,6 +127,10 @@ class HelpCenterScreensTest {
     private val executed = mutableListOf<String>()
     private var searchCompletion: (String, Int, String, String) -> CompletableFuture<String?> = { _, _, _, _ -> CompletableFuture.completedFuture(null) }
 
+    private fun ownHome(name: String = "База", public: Boolean = false) = HelpCenterHome(
+        UUID.randomUUID(), player.uniqueId, player.name, name, "survival", "vanilla", 32.0, 64.0, 48.0, public,
+    ).also { every { gateway.loadHome(it.id, any()) } returns CompletableFuture.completedFuture(it) }
+
     @BeforeEach
     fun setup() {
         paper = MockBukkitTestRuntime.open()
@@ -142,11 +146,15 @@ class HelpCenterScreensTest {
             it.setPermission("arcgiveaways.use", true)
             it.setPermission("arcvotes.use", true)
             it.setPermission("pw.warp", true)
+            listOf("home", "homelist", "phome", "phomelist", "delhome", "edithome.rename", "edithome.description",
+                "edithome.relocate").forEach { command -> it.setPermission("huskhomes.command.$command", true) }
             it.setPermission("huskhomes.command.sethome", true)
             it.setPermission("huskhomes.command.edithome", true)
             it.setPermission("huskhomes.command.edithome.privacy", true)
         }
         gateway = mockk()
+        every { gateway.hasSetHomeCommand() } returns true
+        every { gateway.acceptsHomeName(any()) } returns true
         every { gateway.serverName } returns "survival"
         every { gateway.canOpenGardenBook(player) } returns false
         every { gateway.canOpenFishingAtlas(player) } returns false
@@ -226,6 +234,7 @@ class HelpCenterScreensTest {
             permissions = { permissions },
             rtpWorlds = { rtpWorlds },
             ignoreSettings = { ignores },
+            worldNames = mapOf("vanilla" to "&7Ванильный мир", "world" to "&7Обычный мир", "custom_*" to "&eЦветущий лес"),
             activeGraveCount = { if (gravesUnavailable) error("Graves unavailable") else gravesCount },
             openGraves = { gravesOpenCalls++; gravesOpenResult },
             placedBackpack = { groundPlacement },
@@ -580,7 +589,7 @@ class HelpCenterScreensTest {
         profilePoints.containsAll(setOf(0x10A008, 0x10A009)) shouldBe true
         val profileActions = screen.buttons.map { it.id to it.width }
         click("now_homes")
-        screen.id shouldBe "help.travel"
+        screen.id shouldBe "help.homes"
         open(HelpCenterPage.NOW)
         click("now_lands")
         landsOpenCalls shouldBe 1
@@ -645,12 +654,12 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.RTP)
         click("rtp_vanilla")
         screens["rtp-mode"] = screen
-        open(HelpCenterPage.TRAVEL)
+        open(HelpCenterPage.HOMES)
         click("create_home")
         screens["home-create"] = screen
         click("create_home", "База !")
         screens["home-invalid"] = screen
-        controller.openHome(player, HelpCenterHome("База", "survival", "vanilla", 32, 64, 48, false))
+        controller.openHome(player, ownHome())
         click("relocate")
         screens["home-relocate"] = screen
         open(HelpCenterPage.SETTINGS)
@@ -993,6 +1002,7 @@ class HelpCenterScreensTest {
             val framedActions = when (view.id) {
                 "backpacks.placed" -> highlightedBackpackSettings + view.buttons.first().id.value
                 "backpacks.settings" -> highlightedBackpackSettings
+                "help.home.create" -> setOf("create_home")
                 else -> highlightedActions
             }
             for (button in view.buttons + listOfNotNull(view.exitButton)) {
@@ -2870,8 +2880,9 @@ class HelpCenterScreensTest {
 
     @Test
     fun `travel keeps only routed destinations and uses configured random teleport routes`() {
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(emptyList(), 0, 3, 1, 5))
         open(HelpCenterPage.TRAVEL)
-        assertEquals(listOf("create_home", "warps", "public_homes", "spawn", "rtp", "back_command"),
+        assertEquals(listOf("my_homes", "public_homes", "rtp", "warps", "spawn", "back_command"),
             screen.buttons.map { it.id.value })
         assertTrue(body().contains("Личные варпы"))
         click("rtp")
@@ -2972,22 +2983,24 @@ class HelpCenterScreensTest {
     fun `spawn keeps survival home travel and management without placement or local placement hints`() {
         every { gateway.serverName } returns "spawn"
         open(HelpCenterPage.TRAVEL)
-        assertEquals(listOf("warps", "public_homes", "spawn", "rtp", "back_command"), screen.buttons.map { it.id.value })
+        assertEquals(listOf("my_homes", "public_homes", "rtp", "warps", "spawn", "back_command"), screen.buttons.map { it.id.value })
         assertFalse(body().contains("Создайте первый"))
 
-        val home = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        val home = ownHome()
         every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(home), 1, 1))
         open(HelpCenterPage.TRAVEL)
+        click("my_homes")
         assertFalse(body().contains("перенесите"))
         click("home_0")
-        assertEquals(listOf("teleport", "visibility", "delete"), screen.buttons.map { it.id.value })
+        assertEquals(listOf("teleport", "visibility", "rename", "description", "delete"), screen.buttons.map { it.id.value })
         click("teleport")
         controller.openHome(player, home)
         click("visibility")
+        click("privacy_confirm")
         controller.openHome(player, home)
         click("delete")
         click("delete_confirm")
-        assertEquals(listOf("home База", "huskhomes:edithome База privacy public", "delhome База"), executed)
+        assertEquals(listOf("huskhomes:home ${home.id}", "huskhomes:edithome ${home.id} privacy public", "huskhomes:delhome ${home.id}"), executed)
     }
 
     @Test
@@ -3007,8 +3020,8 @@ class HelpCenterScreensTest {
         click("result_guide_homes")
         assertTrue(body().contains("«Выживание»"))
         assertFalse(body().contains("Перенести сюда"))
-        click("guide_page_travel")
-        assertEquals("help.travel", screen.id)
+        click("guide_page_homes")
+        assertEquals("help.homes", screen.id)
         open(HelpCenterPage.GOALS)
         click("goal_explore")
         assertFalse(body().contains("сохраните дом"))
@@ -3017,13 +3030,13 @@ class HelpCenterScreensTest {
 
     @Test
     fun `home forms recheck placement on submit and survival still allows both actions`() {
-        val home = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        val home = ownHome()
         controller.search(player, "Создать дом")
         paper.performTicks(2)
         click("result_home_create")
         every { gateway.serverName } returns "spawn"
         click("create_home", "Вторая")
-        assertEquals("help.travel", screen.id)
+        assertEquals("help.homes.notice", screen.id)
         assertFalse(screen.buttons.any { it.id.value == "create_home" })
 
         every { gateway.serverName } returns "survival"
@@ -3041,7 +3054,7 @@ class HelpCenterScreensTest {
         click("home_0")
         click("relocate")
         click("relocate_confirm")
-        assertEquals(listOf("edithome База relocate"), executed)
+        assertEquals(listOf("huskhomes:edithome ${home.id} relocate"), executed)
     }
 
     @Test
@@ -3051,43 +3064,44 @@ class HelpCenterScreensTest {
         assertEquals("help.home.create", screen.id)
         assertTrue(executed.isEmpty())
 
-        val ownHome = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        val ownHome = ownHome()
         every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(ownHome), 1, 1))
         click("create_home", "Вторая")
-        assertEquals("help.travel", screen.id)
+        assertEquals("help.homes", screen.id)
         assertFalse(screen.buttons.any { it.id.value == "create_home" })
         assertTrue(executed.isEmpty())
 
         controller.openCreateHome(player)
         paper.performTicks(2)
-        assertEquals("help.travel", screen.id)
+        assertEquals("help.homes", screen.id)
         click("home_0")
         click("relocate")
         click("relocate_confirm")
-        assertEquals(listOf("edithome База relocate"), executed)
+        assertEquals(listOf("huskhomes:edithome ${ownHome.id} relocate"), executed)
 
         every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(emptyList(), 0, 0))
         controller.openCreateHome(player)
         paper.performTicks(2)
-        assertEquals("help.travel", screen.id)
+        assertEquals("help.homes", screen.id)
         assertFalse(screen.buttons.any { it.id.value == "create_home" })
     }
 
     @Test
     fun `home creation leaves existing names alone and rechecks sethome permission before dispatch`() {
-        val ownHome = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        val ownHome = ownHome()
         every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(ownHome), 1, 3))
         controller.openCreateHome(player)
         paper.performTicks(2)
         click("create_home", "База")
-        assertEquals("help.travel", screen.id)
+        assertEquals("help.home.create", screen.id)
+        assertTrue(body().contains("уже есть"))
+        assertEquals("База", screen.inputs.single().initial)
         assertTrue(executed.isEmpty())
 
-        click("create_home")
         val permissions = player.addAttachment(paper.createSimplePlugin("SetHomePermission"))
         permissions.setPermission("huskhomes.command.sethome", false)
         click("create_home", "Новая")
-        assertEquals("help.travel", screen.id)
+        assertEquals("help.homes.notice", screen.id)
         assertFalse(screen.buttons.any { it.id.value == "create_home" })
         assertTrue(executed.isEmpty())
     }
@@ -3108,7 +3122,7 @@ class HelpCenterScreensTest {
 
     @Test
     fun `an invalid or rejected home stays editable until the actor dispatch succeeds`() {
-        open(HelpCenterPage.TRAVEL)
+        open(HelpCenterPage.HOMES)
         click("create_home")
         assertEquals(16, screen.inputs.single().maxLength)
         assertFalse(screen.buttons.single().closeDialogBeforeAction)
@@ -3121,12 +3135,12 @@ class HelpCenterScreensTest {
         click("create_home", "a".repeat(17))
         assertEquals("a".repeat(16), screen.inputs.single().initial)
         assertTrue(executed.isEmpty())
-        every { gateway.execute(player, "sethome Ёж") } returns false
+        every { gateway.execute(player, "huskhomes:sethome Ёж") } returns false
         click("create_home", "Ёж")
         assertEquals("Ёж", screen.inputs.single().initial)
         assertEquals(0, dialogCloses)
         click("create_home", "База")
-        assertEquals(listOf("sethome База"), executed)
+        assertEquals(listOf("huskhomes:sethome База"), executed)
         assertEquals(1, dialogCloses)
     }
 
@@ -3916,25 +3930,27 @@ class HelpCenterScreensTest {
     @Test
     fun `own home visibility shows the current state and dispatches the explicit opposite`() {
         for (isPublic in listOf(false, true)) {
-            val home = HelpCenterHome("Дом-2", "survival", "world", 10, 70, -20, isPublic)
+            val home = ownHome("Дом-2", isPublic)
             controller.openHome(player, home)
 
             assertEquals("help.home", screen.id)
             assertEquals(2, screen.columns)
             assertTrue(body().contains("Доступ"))
             assertTrue(body().contains(if (isPublic) "Публичный" else "Личный"))
-            assertTrue(body().contains("телепортироваться"))
-            assertEquals(listOf("teleport", "relocate", "visibility", "delete"), screen.buttons.map { it.id.value })
+            assertEquals(listOf("teleport", "visibility", "rename", "description", "relocate", "delete"), screen.buttons.map { it.id.value })
             val visibility = screen.buttons.single { it.id.value == "visibility" }
             assertEquals(if (isPublic) "Сделать личным" else "Сделать публичным", plain(visibility.label))
-            assertEquals("#9bd48d", visibility.label.color()?.asHexString()?.lowercase())
+            assertEquals(if (isPublic) "#c4abff" else "#a5e3b4", visibility.label.color()?.asHexString()?.lowercase())
             assertEquals("#e8dfd2", visibility.tooltip.color()?.asHexString()?.lowercase())
-            assertTrue(plain(visibility.tooltip).contains("публичных домов"))
-            assertTrue(visibility.closeDialogBeforeAction)
-
+            assertFalse(visibility.closeDialogBeforeAction)
+            val sent = executed.size
             click("visibility")
+            assertEquals("help.home.privacy", screen.id)
+            assertTrue(body().contains("телепортироваться"))
+            assertEquals(sent, executed.size)
+            click("privacy_confirm")
             val target = if (isPublic) "private" else "public"
-            assertEquals("huskhomes:edithome Дом-2 privacy $target", executed.last())
+            assertEquals("huskhomes:edithome ${home.id} privacy $target", executed.last())
         }
         assertEquals(2, executed.size)
         verify(exactly = 0) { gateway.loadHomes(any(), any()) }
@@ -3947,7 +3963,7 @@ class HelpCenterScreensTest {
             permissions.setPermission("huskhomes.command.edithome", canEdit)
             permissions.setPermission("huskhomes.command.edithome.privacy", canChangePrivacy)
             for (isPublic in listOf(false, true)) {
-                controller.openHome(player, HelpCenterHome("home", "survival", "world", 10, 70, -20, isPublic))
+                controller.openHome(player, ownHome("home", isPublic))
                 assertFalse(screen.buttons.any { it.id.value == "visibility" })
                 assertTrue(body().contains(if (isPublic) "Публичный" else "Личный"))
             }
@@ -3957,9 +3973,10 @@ class HelpCenterScreensTest {
 
     @Test
     fun `public homes are browsed and confirmed inside native dialogs`() {
-        every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(listOf(
-            HelpCenterPublicHome("Foll:base", "База", "Foll", "survival", "world", 10, 70, -20, "Магазин и сад"),
-        ))
+        val home = HelpCenterHome(UUID.randomUUID(), UUID.randomUUID(), "Foll", "База", "survival", "world",
+            10.0, 70.0, -20.0, true, "Магазин и сад")
+        every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(listOf(home))
+        every { gateway.loadHome(home.id, any()) } returns CompletableFuture.completedFuture(home)
         for (server in listOf("survival", "spawn")) {
             every { gateway.serverName } returns server
             open(HelpCenterPage.TRAVEL)
@@ -3971,7 +3988,289 @@ class HelpCenterScreensTest {
             assertTrue(body().contains("Магазин и сад"))
             click("teleport")
         }
-        assertEquals(List(2) { "huskhomes:phome Foll:base" }, executed)
+        assertEquals(List(2) { "huskhomes:phome Foll.${home.id}" }, executed)
+    }
+
+    @Test
+    fun `home point uses the configured local or remote world alias and keeps each coordinate triple together`() {
+        val home = ownHome().copy(x = -234.5, y = 65.0, z = 1072.0)
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(home), 1, 2))
+        open(HelpCenterPage.HOMES)
+        assertEquals("Ванильный мир  ·  -235, 65, 1072", plain(screen.buttons.first().tooltip))
+        click("home_0")
+        assertTrue(body().contains("Ванильный мир  ·  -235, 65, 1072"))
+        assertFalse(body().contains("survival") || body().contains("vanilla"))
+        click("relocate")
+        assertTrue(body().contains("Ванильный мир  ·  -235, 65, 1072"))
+        assertTrue(body().contains("Обычный мир  ·  "))
+        assertFalse(body().contains("survival") || body().contains("vanilla"))
+        controller.openHome(player, home.copy(world = "custom_348", x = -29999980.0, y = -64.0, z = 29999980.0))
+        assertTrue(body().contains("Цветущий лес"))
+        assertTrue(body().contains("-29999980, -64, 29999980"))
+        assertFalse(body().contains("custom_348"))
+    }
+
+    @Test
+    fun `server name restrictions keep the edit form available for a different name`() {
+        every { gateway.hasSetHomeCommand() } returns false
+        every { gateway.acceptsHomeName("Маяк") } returns false
+        open(HelpCenterPage.HOMES)
+        assertFalse(screen.buttons.any { it.id.value == "create_home" })
+        val home = ownHome()
+        controller.openHome(player, home)
+        click("rename")
+        click("save", "Маяк")
+        assertEquals("Маяк", screen.inputs.single().initial)
+        assertTrue(executed.isEmpty())
+        click("save", "Beacon")
+        assertEquals(listOf("huskhomes:edithome ${home.id} rename Beacon"), executed)
+    }
+
+    @Test
+    fun `a public Bedrock owner is resolved by UUID with both public and regular travel permission`() {
+        val home = otherHome(HelpCenterHomeOwner(UUID.randomUUID(), ".Guest", 1), public = true)
+        every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(listOf(home))
+        open(HelpCenterPage.PUBLIC_HOMES)
+        click("public_home_0")
+        click("teleport")
+        assertEquals(listOf("huskhomes:home ${home.id}"), executed)
+        player.addAttachment(paper.createSimplePlugin("NoHomeTravel"), "huskhomes.command.home", false)
+        open(HelpCenterPage.PUBLIC_HOMES)
+        click("public_home_0")
+        assertFalse(screen.buttons.any { it.id.value == "teleport" })
+        assertEquals(1, executed.size)
+    }
+
+    private fun grantHomeAdmin(): org.bukkit.permissions.PermissionAttachment =
+        player.addAttachment(paper.createSimplePlugin("HomeAdmin")).also { permissions ->
+            permissions.setPermission("arc.admin", true)
+            for (command in listOf("homelist", "home", "edithome", "delhome")) {
+                permissions.setPermission("huskhomes.command.$command.other", true)
+            }
+        }
+
+    private fun otherHome(owner: HelpCenterHomeOwner, name: String = "База", public: Boolean = false) =
+        HelpCenterHome(UUID.randomUUID(), owner.id, owner.name, name, "survival", "vanilla",
+            -0.5, 65.0, 900.5, public, "Дом <red>у реки").also { home ->
+            every { gateway.loadHome(home.id, any()) } returns CompletableFuture.completedFuture(home)
+        }
+
+    @Test
+    fun `ordinary players cannot browse private homes even from a stale or misrouted entry`() {
+        val owner = HelpCenterHomeOwner(UUID.randomUUID(), "Other", 1)
+        val home = otherHome(owner)
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(home), 1, 2))
+        every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(listOf(home))
+        open(HelpCenterPage.TRAVEL)
+        assertFalse(screen.buttons.any { it.id.value == "manage_homes" })
+        click("my_homes")
+        assertFalse(screen.buttons.any { it.id.value == "home_0" })
+        click("public_homes")
+        assertFalse(screen.buttons.any { it.id.value.startsWith("public_home_") })
+        controller.openHome(player, home)
+        assertEquals("help.homes.notice", screen.id)
+        assertFalse(body().contains("Other"))
+        verify(exactly = 0) { gateway.loadHomeOwners(any(), any()) }
+        verify(exactly = 0) { gateway.loadOwnerHomes(any(), any()) }
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `public search shows owner and keeps literal description but a newly private home is never visited`() {
+        val homes = (0..10).map {
+            otherHome(HelpCenterHomeOwner(UUID.randomUUID(), "Player$it", 1), public = true)
+        }
+        every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(homes)
+        open(HelpCenterPage.PUBLIC_HOMES)
+        assertEquals(4, screen.buttons.count { it.id.value.startsWith("public_home_") })
+        click("next")
+        assertTrue(plain(screen.buttons.first().label).contains("Player4"))
+        click("previous")
+        click("search")
+        click("search", "yEr10")
+        assertTrue(plain(screen.buttons.first().label).contains("Player10"))
+        click("public_home_0")
+        assertEquals(listOf("teleport"), screen.buttons.map { it.id.value })
+        assertTrue(body().contains("Дом <red>у реки"))
+        val home = homes.last()
+        every { gateway.loadHome(home.id, any()) } returns CompletableFuture.completedFuture(home.copy(isPublic = false))
+        click("teleport")
+        assertEquals("help.homes.notice", screen.id)
+        assertTrue(executed.isEmpty())
+        open(HelpCenterPage.PUBLIC_HOMES)
+        click("next")
+        click("next")
+        click("public_home_2")
+        assertEquals("help.homes.notice", screen.id)
+        assertFalse(body().contains("у реки"))
+    }
+
+    @Test
+    fun `owner pages keep all saved homes and reject a replaced or relocated point even inside a block`() {
+        val homes = (0..12).map { ownHome("Точка%02d".format(it), it == 12) }
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(homes, 13, 13))
+        open(HelpCenterPage.HOMES)
+        repeat(3) { click("next") }
+        val home = homes.last()
+        assertTrue(plain(screen.buttons.first().label).contains("Точка12"))
+        assertTrue(plain(screen.buttons.first().label).contains("Публичный"))
+        click("home_0")
+        click("delete")
+        every { gateway.loadHome(home.id, any()) } returns CompletableFuture.completedFuture(home.copy(id = UUID.randomUUID()))
+        click("delete_confirm")
+        assertEquals("help.homes.notice", screen.id)
+        controller.openHome(player, home)
+        every { gateway.loadHome(home.id, any()) } returns CompletableFuture.completedFuture(home.copy(x = home.x + 0.1))
+        click("teleport")
+        assertEquals("help.homes.notice", screen.id)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `admin can find offline owners as well as zero home players without crossing owner boundaries`() {
+        grantHomeAdmin()
+        val offline = HelpCenterHomeOwner(UUID.randomUUID(), "Sleepy", 1, activeMillis = 3_720_000)
+        val zero = HelpCenterHomeOwner(UUID.randomUUID(), "Empty", 0)
+        val others = (0..6).map { HelpCenterHomeOwner(UUID.randomUUID(), "Local$it", 1, true) }
+        val home = otherHome(offline)
+        every { gateway.loadHomeOwners(player, any()) } returns CompletableFuture.completedFuture(others + listOf(offline, zero))
+        every { gateway.loadOwnerHomes(offline, any()) } returns CompletableFuture.completedFuture(listOf(home, otherHome(zero, "Чужой")))
+        every { gateway.loadOwnerHomes(zero, any()) } returns CompletableFuture.completedFuture(emptyList())
+        open(HelpCenterPage.TRAVEL)
+        click("manage_homes")
+        assertEquals("help.homes.players", screen.id)
+        click("next")
+        assertFalse(screen.buttons.any { plain(it.label).contains("Empty") })
+        click("filter")
+        click("search", "mpTy")
+        click("player_0")
+        assertTrue(body().contains("Нет сохранённых домов"))
+        click("back")
+        assertEquals("mpTy", screen.inputs.single().initial)
+        click("clear")
+        click("search", "SLee")
+        assertTrue(plain(screen.buttons.first().tooltip).contains("1 ч 2 мин"))
+        click("player_0")
+        assertEquals(1, screen.buttons.count { it.id.value.startsWith("home_") })
+        click("home_0")
+        assertEquals("help.home.admin", screen.id)
+        assertTrue(body().contains(offline.name))
+        click("teleport")
+        assertEquals(listOf("huskhomes:home ${home.id}"), executed)
+    }
+
+    @Test
+    fun `admin manages a reserved name through the exact UUID in creative with explicit confirmations`() {
+        grantHomeAdmin()
+        player.gameMode = org.bukkit.GameMode.CREATIVE
+        val owner = HelpCenterHomeOwner(UUID.randomUUID(), "Owner", 1)
+        val home = otherHome(owner, "all")
+        every { gateway.loadHomeOwners(player, any()) } returns CompletableFuture.completedFuture(listOf(owner))
+        every { gateway.loadOwnerHomes(owner, any()) } returns CompletableFuture.completedFuture(listOf(home))
+        fun card() {
+            open(HelpCenterPage.TRAVEL)
+            click("manage_homes")
+            click("player_0")
+            click("home_0")
+        }
+        card()
+        click("rename")
+        click("save", "bad name")
+        assertEquals("help.home.rename", screen.id)
+        assertTrue(executed.isEmpty())
+        click("save", "Маяк")
+        card()
+        click("description")
+        click("save", "Новый текст")
+        card()
+        click("visibility")
+        assertTrue(body().contains("Owner"))
+        assertEquals(2, executed.size)
+        click("privacy_confirm")
+        card()
+        click("relocate")
+        assertTrue(body().contains("-1, 65, 900"))
+        assertTrue(body().contains("Куда"))
+        assertEquals(3, executed.size)
+        click("relocate_confirm")
+        card()
+        click("delete")
+        assertTrue(body().contains("Owner"))
+        assertEquals(4, executed.size)
+        click("delete_confirm")
+        assertEquals(listOf(
+            "huskhomes:edithome ${home.id} rename Маяк", "huskhomes:edithome ${home.id} description Новый текст",
+            "huskhomes:edithome ${home.id} privacy public", "huskhomes:edithome ${home.id} relocate",
+            "huskhomes:delhome ${home.id}",
+        ), executed)
+    }
+
+    @Test
+    fun `admin access and provider permissions are checked again after asynchronous reads`() {
+        val permissions = grantHomeAdmin()
+        val owner = HelpCenterHomeOwner(UUID.randomUUID(), "Owner", 1)
+        val home = otherHome(owner)
+        val pending = CompletableFuture<List<HelpCenterHomeOwner>>()
+        every { gateway.loadHomeOwners(player, any()) } returns pending
+        every { gateway.loadOwnerHomes(owner, any()) } returns CompletableFuture.completedFuture(listOf(home))
+        open(HelpCenterPage.TRAVEL)
+        click("manage_homes")
+        permissions.setPermission("arc.admin", false)
+        pending.complete(listOf(owner))
+        paper.performTicks(2)
+        assertEquals("help.homes.notice", screen.id)
+        permissions.setPermission("arc.admin", true)
+        permissions.setPermission("huskhomes.command.edithome.other", false)
+        open(HelpCenterPage.TRAVEL)
+        click("manage_homes")
+        click("player_0")
+        click("home_0")
+        assertEquals(listOf("teleport", "delete"), screen.buttons.map { it.id.value })
+        click("delete")
+        val deferred = CompletableFuture<HelpCenterHome?>()
+        every { gateway.loadHome(home.id, any()) } returns deferred
+        click("delete_confirm")
+        permissions.setPermission("huskhomes.command.delhome.other", false)
+        deferred.complete(home)
+        paper.performTicks(2)
+        assertEquals("help.homes.notice", screen.id)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `leaving or moving during pending confirmation cannot change a different location`() {
+        val home = ownHome()
+        controller.openHome(player, home)
+        click("relocate")
+        player.teleport(player.location.add(10.0, 0.0, 0.0))
+        click("relocate_confirm")
+        assertEquals("help.home.relocate", screen.id)
+        assertTrue(body().contains("сменили место"))
+        val deferred = CompletableFuture<HelpCenterHome?>()
+        every { gateway.loadHome(home.id, any()) } returns deferred
+        click("relocate_confirm")
+        open(HelpCenterPage.ROOT)
+        deferred.complete(home)
+        paper.performTicks(2)
+        assertEquals("help.root", screen.id)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `failed directory is retryable without blocking travel or leaking any targets`() {
+        grantHomeAdmin()
+        every { gateway.loadHomeOwners(player, any()) } returns CompletableFuture.failedFuture(IllegalStateException("private data"))
+        open(HelpCenterPage.TRAVEL)
+        click("manage_homes")
+        assertTrue(body().contains("Не удалось"))
+        assertFalse(body().contains("private data"))
+        every { gateway.loadHomeOwners(player, any()) } returns CompletableFuture.completedFuture(emptyList())
+        click("retry")
+        assertEquals("help.homes.players", screen.id)
+        assertTrue(body().contains("Совпадений нет"))
+        click("back")
+        assertEquals("help.travel", screen.id)
+        assertTrue(executed.isEmpty())
     }
 
     @Test
@@ -4031,7 +4330,7 @@ class HelpCenterScreensTest {
         player.addAttachment(paper.createSimplePlugin("MainLabels"), "arcjustteams.use", true)
         player.addAttachment(paper.createSimplePlugin("MountLabels"), "arc.mounts.use", true)
         open(HelpCenterPage.ROOT)
-        assertEquals(listOf("Мой профиль", "Особенности сервера ›", "Телепортация", "Приваты", "Кланы",
+        assertEquals(listOf("Мой профиль", "Особенности сервера ›", "Дома и телепорты", "Приваты", "Кланы",
             "Торговля", "Активности", "Данжи", "Работы", "Ранги", "Квесты", "Навыки",
             "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
         click("highlights")

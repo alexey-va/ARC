@@ -3,6 +3,7 @@ package ru.arc.helpcenter
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.ArcRuntimeProfile
+import ru.arc.config.ConfigManager
 import ru.arc.core.PluginModule
 import ru.arc.cosmetics.CosmeticsCoreGateway
 import ru.arc.cosmetics.CreativeHats
@@ -126,6 +127,7 @@ object HelpCenterModule : PluginModule {
         controller = HelpCenterController(
             settings = settings,
             gateway = BukkitHelpCenterGateway(),
+            worldNames = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml").map("world-names"),
             openLands = LandsUiModule::open,
             inventoryReturn = HelpCenterInventoryReturnRuntime(ARC.instance),
             inviteToLand = { player, target -> LandsUiModule.openInvite(player, target.id, target.name) },

@@ -52,8 +52,14 @@ class BukkitHelpCenterGatewayTest : StringSpec({
             val player = paper.addPlayer("HomeOwner")
             val api = mockk<HuskHomesAPI>()
             val user = mockk<OnlineUser>()
+            every { user.uuid } returns player.uniqueId
+            every { user.name } returns player.name
             val homes = listOf(false, true).map { public ->
+                val id = UUID.randomUUID()
                 mockk<Home> {
+                    every { owner } returns user
+                    every { uuid } returns id
+                    every { meta.description } returns "  У реки  "
                     every { name } returns if (public) "public-home" else "private-home"
                     every { server } returns "spawn"
                     every { world } returns World.from("world")
@@ -72,7 +78,11 @@ class BukkitHelpCenterGatewayTest : StringSpec({
 
                 val snapshots = BukkitHelpCenterGateway().loadHomes(player, 3).join().homes
                 snapshots.map { it.isPublic }.shouldContainExactly(false, true)
-                snapshots.map { it.z }.shouldContainExactly(-3, -3)
+                snapshots.map { it.z }.shouldContainExactly(-2.5, -2.5)
+                snapshots.map { it.id } shouldBe homes.map { it.uuid }
+                snapshots.first().coordinates shouldBe "1, 70, -3"
+                snapshots.first().ownerId shouldBe player.uniqueId
+                snapshots.first().description shouldBe "У реки"
             } finally {
                 unmockkStatic(HuskHomesAPI::class)
             }

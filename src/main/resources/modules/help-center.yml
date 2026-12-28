@@ -116,7 +116,7 @@ text:
   placed-backpack-tooltip: '<#e8dfd2>Сервер <#ffffff><server><newline><#e8dfd2>Мир <#ffffff><world><newline><#e8dfd2>Координаты <#ffffff><x>, <y>, <z>'
   main-now-label: '<#86dcf1>Мой профиль'
   main-teams-label: '<#f3a2c9>Кланы'
-  main-travel-label: '<#91c4ff>Телепортация'
+  main-travel-label: '<#91c4ff>Дома и телепорты'
   main-privat-label: '<#a3de92>Приваты'
   main-activities-label: '<#ffb277>Активности'
   main-dungeons-label: '<#ffb277>Данжи'
@@ -202,7 +202,6 @@ text:
   warp-tooltip: '<#e8dfd2>Владелец: <#ffffff><owner><newline><#e8dfd2>Мир: <#ffffff><world>'
   warp-title: '<#92bed8><warp>'
   warp-owner-label: '<#c4a7e7>Владелец'
-  warp-server-label: '<#86dcf1>Сервер'
   warp-world-label: '<#9bd48d>Мир'
   warp-price-label: '<#f4d87a>Стоимость'
   warp-value: '<#ffffff><value>'
@@ -648,7 +647,7 @@ text:
   goal-earn-limited-body: '<#e8dfd2>На этом сервере книга заказов недоступна.<newline><#f4bd6a>Подработки у жителей <#e8dfd2>подскажут, где взять смену на спавне.'
   goal-earn-body: '<#f4d87a>Есть ресурсы? <#e8dfd2>Возьмите предмет в руку и проверьте заказы.<newline>В карточке указано, кому сдать партию на спавне.<newline><#85dfc4>Работы <#e8dfd2>— выбор профессии. <#f4bd6a>Подработки <#e8dfd2>— смены у жителей.'
   goal-build-body: '<#e6fff3>Сначала защитите место для базы, затем выбирайте материалы и инструменты.<newline><#e8dfd2>В каталоге можно найти дополнительные предметы для строительства.'
-  goal-explore-body: '<#e6fff3>Выберите мир или готовую точку для путешествия.<newline><#e8dfd2>Перед дальней дорогой сохраните дом в разделе «Телепортация».'
+  goal-explore-body: '<#e6fff3>Выберите мир или готовую точку для путешествия.<newline><#e8dfd2>Перед дальней дорогой сохраните точку в разделе «Мои дома».'
   goal-fight-body: '<#e6fff3>Дуэли — для боя с игроком, данжи — для приключений с противниками.<newline><#e8dfd2>Условия участия и награды показаны внутри выбранной активности.'
   goal-develop-body: '<#e6fff3>Откройте ранг, чтобы увидеть условия следующего повышения.<newline><#e8dfd2>Работы, задания и навыки дают отдельные цели для развития.'
   goal-together-body: '<#e6fff3>Найдите друга в сети: можно написать, позвать к себе или пригласить в приват.<newline><#e8dfd2>События и дуэли помогут выбрать совместное занятие.'
@@ -691,8 +690,8 @@ text:
   guide-tooltip: '<#e6fff3>Первые шаги без лишних команд.'
   commands-label: "<italic:false><#f3a2c9>Поиск ›"
   commands-tooltip: '<#e6fff3>Найти действие обычной фразой.'
-  travel-label: "<italic:false><#91c4ff>Телепортация ›"
-  travel-tooltip: '<#e6fff3>Дома, миры, варпы и возврат.'
+  travel-label: '<#91c4ff>Дома и телепорты ›'
+  travel-tooltip: '<#e8dfd2>Свои и публичные дома, миры, варпы и возврат.'
   privat-label: "<italic:false><#a3de92>Приваты ›"
   privat-tooltip: '<#e6fff3>Создание, территория, участники и подробный гайд.'
   main-menu-label: '<#ffffff>Главное меню'
@@ -823,7 +822,7 @@ text:
   my-location: '<#e8dfd2>Мир: <#d7b486><world><newline><#e8dfd2>Координаты: <#e6fff3><x>, <y>, <z>'
   my-error: '<#e6fff3>Часть профиля сейчас недоступна. Быстрые разделы всё равно работают.'
   my-homes-label: '<#91c4ff>Мои дома ›'
-  my-homes-tooltip: '<#e6fff3>Сохранённые точки и перемещения.'
+  my-homes-tooltip: '<#e8dfd2>Вернуться домой, сохранить точку или открыть её для гостей.'
   my-lands-label: '<#a3de92>Мои приваты ›'
   my-lands-tooltip: '<#e6fff3>Территория, участники и настройки.'
   my-rank-label: '<#c4abff>Мой ранг ›'
@@ -1028,62 +1027,109 @@ text:
   command-tpa-ignore-label: '<#d7b486>Запросы телепорта'
   command-tooltip: "<italic:false><#e8dfd2><description>"
 
-  travel-title: '<#f4bd6a>Телепортация'
-  travel-loading: '<#e6fff3>Загружаю ваши дома…'
+  homes-title: '<#f4bd6a>Мои дома'
+  homes-saved: '<#e8dfd2>Сохранено'
+  homes-public: '<#e8dfd2>Публичных'
+  homes-count: '<#ffffff><used> <#92bed8>из <maximum>'
+  homes-none-here: '<#e8dfd2>Домов пока нет. Сохраните первую точку в Выживании.'
+  homes-none: '<#e8dfd2>Нет сохранённых домов.'
+  homes-no-match: '<#e8dfd2>Совпадений нет.'
+  homes-retry: '<#92bed8>Обновить'
+  homes-search: '<#92bed8>Найти'
+  homes-reset: '<#92bed8>Сбросить'
+  homes-next: '<#92bed8>Дальше'
+  homes-previous: '<#92bed8>Раньше'
+  homes-page: '<#92bed8><page>/<pages>'
+  homes-query: '<#e8dfd2>Название дома или ник'
+  homes-players: '<#f4bd6a>Дома игроков ›'
+  homes-players-tooltip: '<#e8dfd2>Управление домами всех игроков.<newline><#a5e3b4>Сначала онлайн<#e8dfd2>, затем по активности за 7 дней.'
+  homes-players-title: '<#f4bd6a>Дома игроков'
+  homes-player-query: '<#e8dfd2>Ник игрока   <#a5e3b4>● В сети   <#92bed8>Справа — число домов'
+  homes-players-loading: '<#e8dfd2>Загружаю игроков…'
+  homes-players-error: '<#ffad93>Не удалось загрузить список игроков.'
+  homes-all: '<#92bed8>Все игроки'
+  homes-owners: '<#92bed8>Только с домами'
+  homes-member: '<#ffffff><name>  <#92bed8>· <count>'
+  homes-activity: '<#e8dfd2>Учтено за 7 дней  <#ffffff><time>'
+  homes-activity-unknown: '<#e8dfd2>Нет данных за 7 дней'
+  homes-online: '<#a5e3b4>В сети'
+  homes-offline: '<#aeb9c4>Не в сети'
+  homes-owner-title: '<#f4bd6a>Дома · <owner>'
+  home-owner: 'Владелец'
+  home-rename: '<#92bed8>Переименовать'
+  home-description: '<#92bed8>Описание'
+  home-description-input: '<#e8dfd2>Описание дома'
+  home-save: '<#a5e3b4>Сохранить'
+  home-name-rules: '<#e8dfd2>От 1 до 16 символов. Буквы, цифры, дефис или подчёркивание.'
+  home-description-rules: '<#e8dfd2>До 256 символов. У публичного дома это увидят гости.'
+  home-invalid-description: '<#ffad93>Введите описание в одну строку, до 256 символов.'
+  home-exists: '<#ffad93>Такой дом уже есть. Выберите другое имя.'
+  home-stale: '<#ffad93>Дом изменился или больше недоступен. Обновите список.'
+  home-moved: '<#ffad93>Вы сменили место. Проверьте новую точку ещё раз.'
+  home-new-point: 'Куда'
+  home-old-point: 'Откуда'
+  home-share-title: '<#f4bd6a>Открыть «<home>»?'
+  home-hide-title: '<#f4bd6a>Закрыть «<home>»?'
+  home-checking: '<#e8dfd2>Проверяю точку…'
+  homes-find-public: '<#92bed8>Найти по названию или нику ›'
+  home-point: 'Точка'
+  home-locations: '<#92bed8><world>  <#e8dfd2>·  <#ffffff><coordinates>'
+  homes-owner-tag: '<#92bed8><owner>'
+  homes-query-title: '<#f4bd6a>Поиск дома'
+  home-location-long: '<#92bed8><world><newline><#ffffff><coordinates>'
+  home-name-rejected: '<#ffad93>Это имя здесь недоступно. Попробуйте латинские буквы и цифры.'
+  homes-member-count: '<#e8dfd2>Домов  <#92bed8><count>'
+  travel-title: '<#f4bd6a>Дома и телепорты'
+  travel-loading: '<#e8dfd2>Загружаю дома…'
   travel-body: '<#91c4ff>Дома <#e8dfd2>возвращают в ваши личные точки, <#86dcf1>варпы <#e8dfd2>ведут к местам игроков, а случайная телепортация помогает начать исследование выбранного мира.<newline><#e8dfd2>Телепортация может иметь короткую задержку — не двигайтесь до её завершения.'
-  travel-empty: '<#e6fff3>У вас пока нет домов. Создайте первый в текущей точке.'
-  travel-limit: '<#e8dfd2>Свободных слотов нет. Удалите или перенесите существующий дом.'
-  travel-error: '<#e6fff3>Дома сейчас не загрузились, но остальные способы телепортации доступны.'
-  home-label: "<#91c4ff><home> ›"
-  home-tooltip: '<#e6fff3><server> · <world><newline><#e8dfd2><x>, <y>, <z>'
-  create-home-label: "<#c4abff>Новый дом ›"
-  create-home-tooltip: '<#e6fff3>Сохранить текущую точку.'
+  travel-empty: '<#e8dfd2>Сохраните эту точку, чтобы вернуться сюда.'
+  travel-error: '<#ffad93>Не удалось загрузить дома.'
+  home-label: '<#ffffff><home>'
+  home-tooltip: '<#92bed8><world>  <#e8dfd2>·  <#ffffff><coordinates>'
+  create-home-label: '<#a5e3b4>Создать дом здесь ›'
+  create-home-tooltip: '<#e8dfd2>Сохранить текущую точку как личный дом.'
   home-create-title: '<#f4bd6a>Новый дом'
-  home-create-body: '<#e8dfd2>Дом сохранится здесь. Введите от 1 до 16 символов.<newline>Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.'
+  home-create-body: '<#e8dfd2>Дом сохранится здесь. Сначала он будет личным.'
   home-name-input: '<#e6fff3>Название дома'
-  home-create-submit: '<#2bba43>Создать'
-  home-title: '<#f4bd6a>Дом · <home>'
-  home-body: '<#e8dfd2>Сервер       <#e6fff3><server><newline><#e8dfd2>Мир         <#e6fff3><world><newline><#e8dfd2>Координаты  <#e6fff3><x>, <y>, <z>'
-  home-visibility-private: '<#ffffff>Личный'
-  home-visibility-public: '<#9bd48d>Публичный'
-  home-visibility-private-body: '<#e8dfd2>Если сделать дом публичным, другие игроки смогут найти его в списке публичных домов и телепортироваться к нему.'
-  home-visibility-public-body: '<#e8dfd2>Дом виден в списке публичных домов. Другие игроки могут телепортироваться к нему.'
-  home-public-label: '<#9bd48d>Сделать публичным'
-  home-public-tooltip: '<#e8dfd2>Добавить дом в список публичных домов и разрешить другим игрокам телепортироваться к нему.'
-  home-private-label: '<#9bd48d>Сделать личным'
-  home-private-tooltip: '<#e8dfd2>Убрать дом из списка публичных домов и отключить публичную телепортацию.'
-  home-teleport-label: '<#d7b486>Телепортироваться'
-  home-teleport-tooltip: '<#e6fff3>Переместиться в сохранённую точку.'
-  home-relocate-label: '<#d7b486>Перенести сюда'
-  home-relocate-tooltip: '<#e6fff3>Заменить точку вашим текущим положением. Потребуется подтверждение.'
-  home-delete-label: '<#ff6b61><bold>Удалить дом'
-  home-delete-tooltip: '<#e6fff3>Удалить сохранённую точку. Потребуется подтверждение.'
-  home-relocate-title: '<#f4bd6a>Перенести · <home>'
-  home-relocate-body: '<#e6fff3>Заменить сохранённую точку дома <#e6fff3><home> <#e6fff3>вашим текущим положением?'
-  home-relocate-confirm: '<#2bba43>Перенести точку'
-  home-delete-title: '<#ff6b61>Удаление · <home>'
-  home-delete-body: '<#ff6b61><bold>Это необратимое действие.<newline><#e6fff3>Дом <#e6fff3><home> <#e6fff3>будет удалён.'
-  home-delete-confirm: '<#ff6b61><bold>Удалить навсегда'
-  warps-label: "<#86dcf1>Варпы игроков ›"
-  spawn-label: "<#f4d87a>Спавн"
+  home-create-submit: '<#a5e3b4>Создать дом'
+  home-title: '<#f4bd6a><home>'
+  home-visibility-private: '<#c4abff>Личный'
+  home-visibility-public: '<#a5e3b4>Публичный'
+  home-visibility-private-body: '<#e8dfd2>Игроки увидят дом и его координаты в общем списке и смогут сюда телепортироваться.'
+  home-visibility-public-body: '<#e8dfd2>Дом исчезнет из общего списка. Гости больше не смогут телепортироваться через него.'
+  home-public-label: '<#a5e3b4>Сделать публичным'
+  home-public-tooltip: '<#e8dfd2>Показать дом в списке и разрешить визиты.'
+  home-private-label: '<#c4abff>Сделать личным'
+  home-private-tooltip: '<#e8dfd2>Убрать дом из списка и закрыть доступ для гостей.'
+  home-teleport-label: '<#ffffff>Телепортироваться'
+  home-teleport-tooltip: '<#e8dfd2>Переместиться к дому. Не двигайтесь до прибытия.'
+  home-relocate-label: '<#f4d87a>Перенести сюда'
+  home-relocate-tooltip: '<#e8dfd2>Заменить точку вашим текущим положением.'
+  home-delete-label: '<#ff8b82>Удалить дом'
+  home-delete-tooltip: '<#e8dfd2>Удалить сохранённую точку после подтверждения.'
+  home-relocate-title: '<#f4bd6a>Перенести «<home>»?'
+  home-relocate-body: '<#e8dfd2>Дом будет вести на новое место.'
+  home-relocate-confirm: '<#f4d87a>Перенести сюда'
+  home-delete-title: '<#ff8b82>Удалить «<home>»?'
+  home-delete-body: '<#e8dfd2>Точка исчезнет навсегда. Постройки останутся.'
+  home-delete-confirm: '<#ff6b61>Удалить навсегда'
+  warps-label: '<#86dcf1>Варпы игроков ›'
+  spawn-label: '<#f4d87a>На спавн'
   rtp-label: '<#92bed8>Выбрать мир ›'
   rtp-tooltip: '<#e8dfd2>Вернуться в знакомый мир или найти новое место.'
-  back-command-label: "<#c4abff>На прежнее место"
+  back-command-label: '<#c4abff>На прежнее место'
   stuck-label: '<#d7b486>Выбраться на спавн'
-  public-homes-label: "<#f3a2c9>Публичные дома ›"
-  public-homes-tooltip: '<#e6fff3>Посмотреть открытые дома игроков.'
-  public-homes-title: '<#f3a2c9>Публичные дома'
-  public-homes-loading: '<#e8dfd2>Загружаю открытые дома игроков…'
-  public-homes-body: '<#f3a2c9>Открытых точек: <#ffffff><count><#e8dfd2> · страница <page>/<pages><newline><#e8dfd2>Выберите дом, чтобы увидеть владельца, мир и координаты до телепортации.'
-  public-homes-empty: '<#e8dfd2>Сейчас нет публичных домов.'
-  public-homes-error: '<#ff8b82>Не удалось загрузить публичные дома.<newline><#e8dfd2>Остальные способы телепортации продолжают работать.'
-  public-home-label: "<#f3a2c9><home> ›"
-  public-home-tooltip: '<#e8dfd2>Владелец: <#ffffff><owner><newline><#e8dfd2>Мир: <#ffffff><world>'
-  public-home-title: '<#f3a2c9><home>'
-  public-home-description: '<#f3a2c9>Описание<newline><#e8dfd2><description>'
-  public-home-no-description: '<#e8dfd2>Владелец не добавил описание этой точки.'
-  public-home-teleport-label: '<#9bd48d>Телепортироваться'
-  public-home-teleport-tooltip: '<#e8dfd2>Начать телепортацию в этот публичный дом.'
+  public-homes-label: '<#a5e3b4>Публичные дома ›'
+  public-homes-tooltip: '<#e8dfd2>Найти дом по названию или нику и побывать в гостях.'
+  public-homes-title: '<#a5e3b4>Публичные дома'
+  public-homes-loading: '<#e8dfd2>Ищу открытые дома…'
+  public-homes-empty: '<#e8dfd2>Пока никто не открыл дом для гостей.'
+  public-homes-error: '<#ffad93>Не удалось загрузить публичные дома.'
+  public-home-label: '<#ffffff><home>  <#8aa29e>·  <#92bed8><owner>'
+  public-home-title: '<#a5e3b4><home>'
+  public-home-description: '<#e8dfd2><description>'
+  public-home-teleport-label: '<#ffffff>Телепортироваться'
+  public-home-teleport-tooltip: '<#e8dfd2>Посетить этот дом. Не двигайтесь до прибытия.'
   rtp-title: '<#92bed8>Выбор мира'
   rtp-body: '<#e8dfd2>Выберите мир, затем решите, куда отправиться.<newline><#9bd48d>Выживание <#e8dfd2>подходит для дома. В <#f4d87a>мире добычи <#e8dfd2>можно пополнить запасы, а в <#86dcf1>новых биомах <#e8dfd2>найти необычные ландшафты.'
   rtp-vanilla-label: "<#9bd48d>Выживание"
@@ -1288,7 +1334,7 @@ guides:
     description: "Выбрать мир для базы, ресурсов или исследования."
     body: |-
       <color:#f4bd6a>Куда отправиться</color>
-      Откройте «Телепортация» и нажмите «Выбрать мир». Для дома подойдут «Выживание» и мир новых биомов. Мир добычи обновляется.
+      Откройте «Дома и телепорты» и нажмите «Выбрать мир». Для дома подойдут «Выживание» и мир новых биомов. Мир добычи обновляется.
 
       <color:#f4bd6a>Возврат и поиск места</color>
       «Вернуться» ведёт на последнее место в выбранном мире, «Найти новое место» ищет случайную безопасную точку. При первом визите обе кнопки ищут новое место.
@@ -1298,7 +1344,7 @@ guides:
     description: "Сохранить точку, вернуться домой или перенести дом."
     body: |-
       <color:#f4bd6a>Как сохранить дом</color>
-      Встаньте на месте базы и создайте дом в разделе «Телепортация». В имени от 1 до 16 символов. Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.
+      Встаньте на месте базы. Откройте «Мои дома» и нажмите «Создать дом здесь». В имени от 1 до 16 символов. Подойдут русские и латинские буквы, цифры, дефис и подчёркивание.
 
       <color:#f4bd6a>Как перенести точку</color>
       В карточке дома можно вернуться к нему, перенести точку или удалить её. Чтобы перенести дом в приват, встаньте на участке и нажмите «Перенести сюда».
@@ -1308,7 +1354,7 @@ guides:
     description: "Открыть свою точку для гостей и находить чужие дома."
     body: |-
       <color:#f4bd6a>Открыть для гостей</color>
-      Выберите свой дом в меню телепортации и сделайте его публичным. После этого другие игроки смогут найти точку в списке публичных домов и телепортироваться к ней.
+      В разделе «Мои дома» выберите точку, нажмите «Сделать публичным» и подтвердите. Теперь гости смогут найти её в «Публичных домах» по названию или нику.
 
       <color:#f4bd6a>Закрыть доступ</color>
       Чтобы закрыть посещение через этот список, снова сделайте дом личным. Публичный дом сам по себе не даёт гостям права строить в привате.

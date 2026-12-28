@@ -244,6 +244,7 @@ private fun testHome(name: String, ownerId: UUID, server: String, worldName: Str
     val owner = User.of(ownerId, "owner-$name")
     return mockk<Home> {
         every { this@mockk.owner } returns owner
+        every { meta.description } returns ""
         every { uuid } returns UUID.nameUUIDFromBytes(name.toByteArray())
         every { this@mockk.name } returns name
         every { this@mockk.server } returns server

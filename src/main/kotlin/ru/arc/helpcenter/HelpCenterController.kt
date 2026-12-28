@@ -30,6 +30,7 @@ import ru.arc.paper.menu.PaperDialogTextInput
 import ru.arc.rtp.RtpWorldBinding
 import ru.arc.rtp.SURVIVAL_SELECTOR
 import ru.arc.rtp.currentRtpWorlds
+import ru.arc.util.WorldNames
 
 internal class HelpCenterController(
     private val settings: HelpCenterSettings,
@@ -70,6 +71,7 @@ internal class HelpCenterController(
     private val permissions: () -> LuckPermsHook? = { HookRegistry.luckPermsHook },
     private val rtpWorlds: () -> RtpWorldBinding = ::currentRtpWorlds,
     ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
+    private val worldNames: Map<String, String> = emptyMap(),
 ) {
     private val presentation = HelpCenterPresentation(settings)
     private val present: (Player, PaperDialogScreen) -> Unit = showDialog
@@ -77,6 +79,7 @@ internal class HelpCenterController(
     private val miniMessage = MiniMessage.miniMessage()
     private val plainText = PlainTextComponentSerializer.plainText()
     private val tasks = LifecycleTaskScope()
+    private val homes = HelpCenterHomesController(settings, gateway, navigation, tasks, present, closeDialog, ::openTravel, ::destinationWorld)
     @Volatile private var active = true
 
     private val catalog: List<HelpCenterCommand> = DEFINITIONS.map { definition ->
@@ -181,6 +184,7 @@ internal class HelpCenterController(
     fun close() {
         active = false
         navigation.close()
+        (gateway as? AutoCloseable)?.close()
         tasks.close()
         searchService.close()
         enchantments.close()
@@ -213,6 +217,8 @@ internal class HelpCenterController(
             HelpCenterPage.COMMANDS -> openCommands(player)
             HelpCenterPage.RTP -> openRtp(player)
             HelpCenterPage.TRAVEL -> openTravel(player)
+            HelpCenterPage.HOMES -> homes.openMine(player)
+            HelpCenterPage.PUBLIC_HOMES -> homes.openPublic(player)
             HelpCenterPage.WARPS -> openWarps(player)
             HelpCenterPage.PRIVAT -> {
                 markNavigation(player)
@@ -552,6 +558,10 @@ internal class HelpCenterController(
     private fun worldLabel(kind: HelpCenterWorldKind, raw: String): String =
         resolveHelpCenterWorldLabel(kind, raw, settings::text)
 
+    private fun destinationWorld(raw: String): String =
+        if (WorldNames.configured(raw, worldNames) == null) worldLabel(helpCenterWorldKind(raw), raw)
+        else plainText.serialize(WorldNames.display(raw, worldNames))
+
     private fun showMyFailure(player: Player) {
         present(
             player,
@@ -567,7 +577,7 @@ internal class HelpCenterController(
     }
 
     private fun nowButtons(player: Player): List<PaperDialogButton> = listOfNotNull(
-        button("now_homes", text("my-homes-label"), text("my-homes-tooltip")) { openTravel(player) },
+        button("now_homes", text("my-homes-label"), text("my-homes-tooltip")) { homes.openMine(player) },
         button("now_lands", text("my-lands-label"), text("my-lands-tooltip")) { open(player, HelpCenterPage.PRIVAT) },
         if (HelpCenterFeature.BACKPACKS in gateway.features()) contextButton("now_backpack", text("my-backpack-label"), commandTooltip("backpack")) {
             executeCatalog(player, "backpack", it)
@@ -585,7 +595,7 @@ internal class HelpCenterController(
                 buttons = listOf(
                     contextButton("kit", text("kit-label"), commandTooltip("kit")) { executeCatalog(player, "kit", it) }.closing(),
                     contextButton("jobs", text("jobs-label"), commandTooltip("jobs")) { executeCatalog(player, "jobs", it) },
-                    button("home", text("travel-label"), text("travel-tooltip")) { openTravel(player) },
+                    button("home", text("my-homes-label"), text("my-homes-tooltip")) { homes.openMine(player) },
                     button("privat", text("privat-label"), text("privat-tooltip")) { open(player, HelpCenterPage.PRIVAT) },
                     button("rules", text("rules-label"), text("rules-tooltip")) { openRules(player) },
                 ),
@@ -725,6 +735,7 @@ internal class HelpCenterController(
                         }
                         HelpCenterPage.PRIVAT -> HelpCenterFeature.LANDS in features
                         HelpCenterPage.WARPS -> "warps" in available
+                        HelpCenterPage.PUBLIC_HOMES -> homes.canBrowsePublic(player)
                         HelpCenterPage.DUNGEONS_GUIDE -> "dungeons" in available
                         HelpCenterPage.WARDROBE -> cosmetics?.canOpen(player) == true
                         else -> true
@@ -1048,102 +1059,49 @@ internal class HelpCenterController(
         )
     }
 
-    private fun openTravel(player: Player) = loadTravelHomes(player) { homes -> showTravel(player, homes) }
+    internal fun openCreateHome(player: Player) = homes.openMine(player, create = true)
 
-    internal fun openCreateHome(player: Player) = loadTravelHomes(player) { homes ->
-        if (canCreateHome(player, homes)) showCreateHome(player) else showTravel(player, homes)
-    }
+    fun openHome(player: Player, home: HelpCenterHome) = homes.openOwnCard(player, home)
 
-    private fun loadTravelHomes(player: Player, onLoaded: (HelpCenterHomes) -> Unit) {
+    private fun openTravel(player: Player) {
         val token = markNavigation(player) { openTravel(player) }
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel",
-                title = text("travel-title"),
-                body = listOf(PaperDialogBody(text("travel-loading"))),
-                buttons = listOf(button("root", text("root-label"), text("main-menu-tooltip")) { openRoot(player) }),
-            ),
-        )
-        gateway.loadHomes(player, settings.loadTimeoutSeconds).whenCompleteSync(tasks) { homes, failure ->
+        fun display(body: PaperDialogBody) {
+            val available = availableCatalog(player).map { it.id }.toSet()
+            val buttons = buildList {
+                add(button("my_homes", text("my-homes-label"), text("my-homes-tooltip")) { homes.openMine(player) })
+                if (homes.canBrowsePublic(player)) {
+                    add(button("public_homes", text("public-homes-label"), text("public-homes-tooltip")) { homes.openPublic(player) })
+                }
+                if ("rtp" in available) add(button("rtp", text("rtp-label"), text("rtp-tooltip")) { openRtp(player) })
+                if ("warps" in available) add(contextButton("warps", text("warps-label"), commandTooltip("warps")) {
+                    executeCatalog(player, "warps", it)
+                })
+                add(contextButton("spawn", text("spawn-label"), commandTooltip("spawn")) { executeCatalog(player, "spawn", it) }.closing())
+                add(contextButton("back_command", text("back-command-label"), commandTooltip("back")) {
+                    executeCatalog(player, "back", it)
+                }.closing())
+                homes.adminButton(player)?.let(::add)
+            }
+            present(player, PaperDialogScreen(
+                id = "help.travel", title = text("travel-title"), body = listOf(body),
+                buttons = buttons.map { it.copy(width = 148) }, columns = 2, exitButton = rootButton(player),
+            ))
+        }
+
+        display(PaperDialogBody(text("travel-loading")))
+        gateway.loadHomes(player, settings.loadTimeoutSeconds).whenCompleteSync(tasks) { snapshot, failure ->
             if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
-            if (failure == null && homes != null) onLoaded(homes) else showTravelFailure(player)
+            if (failure != null || snapshot == null) return@whenCompleteSync display(PaperDialogBody(text("travel-error")))
+            val facts = buildList {
+                add(presentation.fieldLabel(DialogDecoration.FieldIcon.HOMES, text("table-homes-label")) to
+                    text("homes-count", "used" to snapshot.usedSlots.toString(), "maximum" to snapshot.maxSlots.toString()))
+                if (snapshot.usedWarps != null && snapshot.maxWarps != null) {
+                    add(presentation.fieldLabel(DialogDecoration.FieldIcon.WORLD, text("table-warps-label")) to
+                        text("homes-count", "used" to snapshot.usedWarps.toString(), "maximum" to snapshot.maxWarps.toString()))
+                }
+            }
+            display(presentation.highlights(facts, 296, facts.size))
         }
-    }
-
-    private fun showTravel(player: Player, snapshot: HelpCenterHomes) {
-        val homes = snapshot.homes
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-            .take(settings.maxHomes)
-        val unavailable = settings.text("not-available")
-        val body = mutableListOf(
-            presentation.facts(
-                rows = listOf(listOf(
-                    text("table-homes-label") to text(
-                        "table-slots-value",
-                        "used" to snapshot.usedSlots.toString(),
-                        "maximum" to snapshot.maxSlots.toString(),
-                    ),
-                    text("table-warps-label") to text(
-                        "table-slots-value",
-                        "used" to (snapshot.usedWarps?.toString() ?: unavailable),
-                        "maximum" to (snapshot.maxWarps?.toString() ?: unavailable),
-                    ),
-                )),
-                width = 468,
-                corners = true,
-            ),
-            presentation.paragraph(text("travel-body"), 500),
-        )
-        val canPlace = gateway.canPlaceHome
-        val atLimit = snapshot.usedSlots >= snapshot.maxSlots
-        if (canPlace && homes.isEmpty()) body += PaperDialogBody(text("travel-empty"))
-        if (canPlace && atLimit) body += PaperDialogBody(text("travel-limit"))
-        presentation.separator(500)?.let(body::add)
-        val homeButtons = homes.mapIndexed { index, home ->
-            button(
-                "home_$index",
-                text("home-label", "home" to home.name),
-                text(
-                    "home-tooltip",
-                    "server" to home.server,
-                    "world" to home.world,
-                    "x" to home.x.toString(),
-                    "y" to home.y.toString(),
-                    "z" to home.z.toString(),
-                ),
-            ) { openHome(player, home) }
-        }
-        val createButton = if (canCreateHome(player, snapshot)) {
-            listOf(button("create_home", text("create-home-label"), text("create-home-tooltip")) { showCreateHome(player) })
-        } else {
-            emptyList()
-        }
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel",
-                title = text("travel-title"),
-                body = body,
-                buttons = homeButtons + createButton + travelButtons(player),
-                exitButton = rootButton(player),
-                columns = 3,
-            ),
-        )
-    }
-
-    private fun showTravelFailure(player: Player) {
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel.failure",
-                title = text("travel-title"),
-                body = listOf(PaperDialogBody(text("travel-error"))),
-                buttons = travelButtons(player),
-                exitButton = rootButton(player),
-                columns = 2,
-            ),
-        )
     }
 
     private fun openWarps(player: Player, requestedPage: Int = 0, context: PaperDialogClickContext? = null) {
@@ -1171,9 +1129,9 @@ internal class HelpCenterController(
             context?.reportOutcome("failed", "catalog_load_failed", "help.travel.warps")
             return
         }
-        val pages = maxOf(1, (warps.size + PUBLIC_HOMES_PAGE_SIZE - 1) / PUBLIC_HOMES_PAGE_SIZE)
+        val pages = maxOf(1, (warps.size + WARPS_PAGE_SIZE - 1) / WARPS_PAGE_SIZE)
         val page = requestedPage.coerceIn(0, pages - 1)
-        val visible = warps.drop(page * PUBLIC_HOMES_PAGE_SIZE).take(PUBLIC_HOMES_PAGE_SIZE)
+        val visible = warps.drop(page * WARPS_PAGE_SIZE).take(WARPS_PAGE_SIZE)
         present(player, PaperDialogScreen(
             id = "help.travel.warps",
             title = text("warps-title"),
@@ -1183,7 +1141,7 @@ internal class HelpCenterController(
             ), width = 500)),
             buttons = visible.mapIndexed { index, warp ->
                 contextButton("warp_$index", text("warp-label", "warp" to warp.name),
-                    text("warp-tooltip", "owner" to warp.owner, "world" to warp.world)) {
+                    text("warp-tooltip", "owner" to warp.owner, "world" to destinationWorld(warp.world))) {
                     openWarp(player, warp, page)
                     it.reportOutcome("succeeded", null, "warp:${warp.id}")
                 }
@@ -1202,8 +1160,7 @@ internal class HelpCenterController(
         val body = mutableListOf(
             DialogTables.body(rows = listOf(
                 text("warp-owner-label") to text("warp-value", "value" to warp.owner),
-                text("warp-server-label") to text("warp-value", "value" to warp.server),
-                text("warp-world-label") to text("warp-value", "value" to warp.world),
+                text("warp-world-label") to text("warp-value", "value" to destinationWorld(warp.world)),
                 text("warp-price-label") to text("warp-value", "value" to warp.priceLabel),
             ), frame = DialogTables.Frame.RARE, width = 320),
             PaperDialogBody(text("warp-description", "description" to (warp.description ?: settings.text("warp-no-description"))), width = 500),
@@ -1230,110 +1187,6 @@ internal class HelpCenterController(
             ),
             exitButton = contextButton("back", text("back-label")) { openWarps(player, page, it) },
         ))
-    }
-
-    private fun openPublicHomes(player: Player, page: Int = 0) {
-        val token = markNavigation(player) { openPublicHomes(player, page) }
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel.public-homes",
-                title = text("public-homes-title"),
-                body = listOf(PaperDialogBody(text("public-homes-loading"), width = 500)),
-                buttons = emptyList(),
-                exitButton = backButton("back", player, ::openTravel),
-            ),
-        )
-        gateway.loadPublicHomes(player, settings.loadTimeoutSeconds).whenCompleteSync(tasks) { homes, failure ->
-            if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
-            if (failure == null && homes != null) showPublicHomes(player, homes, page) else showPublicHomesFailure(player)
-        }
-    }
-
-    private fun showPublicHomes(player: Player, homes: List<HelpCenterPublicHome>, requestedPage: Int) {
-        val pages = maxOf(1, (homes.size + PUBLIC_HOMES_PAGE_SIZE - 1) / PUBLIC_HOMES_PAGE_SIZE)
-        val page = requestedPage.coerceIn(0, pages - 1)
-        val visible = homes.drop(page * PUBLIC_HOMES_PAGE_SIZE).take(PUBLIC_HOMES_PAGE_SIZE)
-        val buttons = visible.mapIndexed { index, home ->
-            button(
-                "public_home_$index",
-                text("public-home-label", "home" to home.name),
-                text("public-home-tooltip", "owner" to home.owner, "world" to home.world),
-            ) { openPublicHome(player, home, page) }
-        } + buildList {
-            if (page > 0) add(button("previous", text("page-previous-label")) { openPublicHomes(player, page - 1) })
-            if (page + 1 < pages) add(button("next", text("page-next-label")) { openPublicHomes(player, page + 1) })
-        }
-        val body = mutableListOf(
-            PaperDialogBody(
-                text(
-                    "public-homes-body",
-                    "count" to homes.size.toString(),
-                    "page" to (page + 1).toString(),
-                    "pages" to pages.toString(),
-                ),
-                width = 500,
-            ),
-        )
-        if (visible.isEmpty()) body += PaperDialogBody(text("public-homes-empty"), width = 500)
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel.public-homes",
-                title = text("public-homes-title"),
-                body = body,
-                buttons = buttons,
-                exitButton = backButton("back", player, ::openTravel),
-                columns = 2,
-            ),
-        )
-    }
-
-    private fun openPublicHome(player: Player, home: HelpCenterPublicHome, page: Int) {
-        markNavigation(player) { openPublicHome(player, home, page) }
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel.public-home",
-                title = text("public-home-title", "home" to home.name),
-                body = listOf(
-                    DialogTables.body(
-                        rows = listOf(
-                            text("table-owner-label") to Component.text(home.owner),
-                            text("table-server-label") to Component.text(home.server),
-                            text("table-world-label") to Component.text(home.world),
-                            text("table-coordinates-label") to Component.text("${home.x}, ${home.y}, ${home.z}"),
-                        ),
-                        frame = DialogTables.Frame.RARE,
-                        width = 320,
-                    ),
-                    PaperDialogBody(
-                        if (home.description == null) text("public-home-no-description")
-                        else text("public-home-description", "description" to home.description),
-                        width = 500,
-                    ),
-                ),
-                buttons = listOf(
-                    button("teleport", text("public-home-teleport-label"), text("public-home-teleport-tooltip")) {
-                        execute(player, HelpCenterCommands.publicHome(home.identifier))
-                    }.closing(),
-                ),
-                exitButton = backButton("back", player, action = { openPublicHomes(it, page) }),
-            ),
-        )
-    }
-
-    private fun showPublicHomesFailure(player: Player) {
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.travel.public-homes.failure",
-                title = text("public-homes-title"),
-                body = listOf(PaperDialogBody(text("public-homes-error"), width = 500)),
-                buttons = emptyList(),
-                exitButton = backButton("back", player, ::openTravel),
-            ),
-        )
     }
 
     private fun rtpKey(selector: String) = if (selector == SURVIVAL_SELECTOR) "biomes" else selector
@@ -1416,131 +1269,6 @@ internal class HelpCenterController(
             ),
         )
     }
-
-    private fun canUseSetHome(player: Player) =
-        gateway.canPlaceHome && player.hasPermission("huskhomes.command.sethome")
-
-    private fun canCreateHome(player: Player, homes: HelpCenterHomes) =
-        canUseSetHome(player) && homes.usedSlots < homes.maxSlots
-
-    private fun showCreateHome(player: Player, input: String = "", error: String? = null) {
-        if (!canUseSetHome(player)) return openTravel(player)
-        markNavigation(player)
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.home.create",
-                title = text("home-create-title"),
-                body = listOf(PaperDialogBody(text(error ?: "home-create-body"))),
-                inputs = listOf(PaperDialogTextInput(HOME_INPUT, text("home-name-input"),
-                    initial = input.take(HelpCenterCommands.HOME_NAME_LIMIT), maxLength = HelpCenterCommands.HOME_NAME_LIMIT)),
-                buttons = listOf(
-                    contextButton("create_home", text("home-create-submit")) { context ->
-                        if (!canUseSetHome(player)) return@contextButton openTravel(player)
-                        val name = context.text(HOME_INPUT).orEmpty()
-                        val command = runCatching { HelpCenterCommands.createHome(name) }.getOrNull()
-                            ?: return@contextButton showCreateHome(player, name, "invalid-home")
-                        loadTravelHomes(player) { homes ->
-                            when {
-                                !canCreateHome(player, homes) || homes.homes.any { it.name.equals(name, ignoreCase = true) } ->
-                                    showTravel(player, homes)
-                                gateway.execute(player, command) -> closeDialog(player)
-                                else -> showCreateHome(player, name, "action-failed")
-                            }
-                        }
-                    },
-                ),
-                exitButton = backButton("back", player, ::openTravel),
-            ),
-        )
-    }
-
-    fun openHome(player: Player, home: HelpCenterHome) {
-        markNavigation(player)
-        val visibility = if (home.isPublic) "public" else "private"
-        val visibilityAction = if (home.isPublic) "private" else "public"
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.home",
-                title = text("home-title", "home" to home.name),
-                body = listOf(DialogTables.body(
-                    rows = listOf(
-                        text("table-server-label") to Component.text(home.server),
-                        text("table-world-label") to Component.text(home.world),
-                        text("table-coordinates-label") to Component.text("${home.x}, ${home.y}, ${home.z}"),
-                        text("table-home-visibility-label") to text("home-visibility-$visibility"),
-                    ),
-                    headers = text("table-label-heading") to text("table-value-heading"),
-                    frame = DialogTables.Frame.EPIC,
-                ), PaperDialogBody(text("home-visibility-$visibility-body"))),
-                buttons = listOfNotNull(
-                    button("teleport", text("home-teleport-label"), text("home-teleport-tooltip")) {
-                        execute(player, HelpCenterCommands.home(home.name))
-                    }.closing(),
-                    if (gateway.canPlaceHome) {
-                        button("relocate", text("home-relocate-label"), text("home-relocate-tooltip")) { openRelocateHome(player, home) }
-                    } else null,
-                    if (player.hasPermission("huskhomes.command.edithome") &&
-                        player.hasPermission("huskhomes.command.edithome.privacy")
-                    ) {
-                        button("visibility", text("home-$visibilityAction-label"), text("home-$visibilityAction-tooltip")) {
-                            execute(player, HelpCenterCommands.setHomePublic(home.name, !home.isPublic))
-                        }.closing()
-                    } else null,
-                    button("delete", text("home-delete-label"), text("home-delete-tooltip")) { openDeleteHome(player, home) },
-                ),
-                exitButton = backButton("back", player, ::openTravel),
-                columns = 2,
-            ),
-        )
-    }
-
-    private fun openRelocateHome(player: Player, home: HelpCenterHome) {
-        if (!gateway.canPlaceHome) return openHome(player, home)
-        markNavigation(player)
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.home.relocate",
-                title = text("home-relocate-title", "home" to home.name),
-                body = listOf(PaperDialogBody(text("home-relocate-body", "home" to home.name))),
-                buttons = listOf(
-                    button("relocate_confirm", text("home-relocate-confirm"), text("home-relocate-body", "home" to home.name)) {
-                        if (gateway.canPlaceHome) execute(player, HelpCenterCommands.relocateHome(home.name))
-                        else player.sendMessage(text("action-unavailable"))
-                    }.closing(),
-                ),
-                exitButton = backButton("back", player, action = { target -> openHome(target, home) }),
-            ),
-        )
-    }
-
-    private fun openDeleteHome(player: Player, home: HelpCenterHome) {
-        markNavigation(player)
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.home.delete",
-                title = text("home-delete-title", "home" to home.name),
-                body = listOf(PaperDialogBody(text("home-delete-body", "home" to home.name))),
-                buttons = listOf(
-                    button("delete_confirm", text("home-delete-confirm"), text("home-delete-body", "home" to home.name)) {
-                        execute(player, HelpCenterCommands.deleteHome(home.name))
-                    }.closing(),
-                ),
-                exitButton = backButton("back", player, action = { target -> openHome(target, home) }),
-            ),
-        )
-    }
-
-    private fun travelButtons(player: Player): List<PaperDialogButton> = listOf(
-        contextButton("warps", text("warps-label"), commandTooltip("warps")) { executeCatalog(player, "warps", it) },
-        button("public_homes", text("public-homes-label"), text("public-homes-tooltip")) { openPublicHomes(player) },
-        contextButton("spawn", text("spawn-label"), commandTooltip("spawn")) { executeCatalog(player, "spawn", it) }.closing(),
-        button("rtp", text("rtp-label"), text("rtp-tooltip")) { openRtp(player) },
-        contextButton("back_command", text("back-command-label"), commandTooltip("back")) { executeCatalog(player, "back", it) }.closing(),
-    ).filter { it.id.value !in setOf("warps", "rtp") || availableCatalog(player).any { command -> command.id == it.id.value } }
 
     private fun categoryButton(player: Player, category: HelpCenterCategory): PaperDialogButton =
         button("category_${category.configId}", text("category-${category.configId}-label"), text("category-body")) {
@@ -1711,7 +1439,7 @@ internal class HelpCenterController(
         return searchCatalog.mapNotNull { entry ->
             when {
                 entry.command != null && entry.id !in availableIds -> null
-                entry.action == HelpCenterSearchAction.CreateHome && !canUseSetHome(player) -> null
+                entry.action == HelpCenterSearchAction.CreateHome && !homes.canSetHome(player) -> null
                 !canPlace && entry.id == "home-move" -> null
                 entry.id in setOf("guide-messages", "guide-homes", "guide-worlds", "guide-crops") -> guideText(player, entry.id.removePrefix("guide-")).let {
                     entry.copy(description = it.description, keywords = it.keywords)
@@ -1772,9 +1500,8 @@ internal class HelpCenterController(
         private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
-        private const val PUBLIC_HOMES_PAGE_SIZE = 10
+        private const val WARPS_PAGE_SIZE = 10
         private val SEARCH_INPUT = PaperDialogInputId.of("search")
-        private val HOME_INPUT = PaperDialogInputId.of("home_name")
         private val PLAYER_SEARCH_INPUT = PaperDialogInputId.of("player_search")
         private val MESSAGE_INPUT = PaperDialogInputId.of("message")
         private val AMOUNT_INPUT = PaperDialogInputId.of("amount")
@@ -1892,8 +1619,8 @@ internal class HelpCenterController(
             IntentDefinition("player-find", HelpCenterSearchAction.OpenPage(HelpCenterPage.PLAYERS)),
             IntentDefinition("recovery", HelpCenterSearchAction.OpenPage(HelpCenterPage.RECOVERY)),
             IntentDefinition("home-create", HelpCenterSearchAction.CreateHome),
-            IntentDefinition("home-move", HelpCenterSearchAction.OpenPage(HelpCenterPage.TRAVEL)),
-            IntentDefinition("home-delete", HelpCenterSearchAction.OpenPage(HelpCenterPage.TRAVEL)),
+            IntentDefinition("home-move", HelpCenterSearchAction.OpenPage(HelpCenterPage.HOMES)),
+            IntentDefinition("home-delete", HelpCenterSearchAction.OpenPage(HelpCenterPage.HOMES)),
             IntentDefinition("land-create", HelpCenterSearchAction.OpenPage(HelpCenterPage.PRIVAT)),
             IntentDefinition("land-delete", HelpCenterSearchAction.OpenPage(HelpCenterPage.PRIVAT)),
             IntentDefinition("land-invite", HelpCenterSearchAction.OpenPage(HelpCenterPage.PRIVAT)),

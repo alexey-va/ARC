@@ -26,6 +26,8 @@ import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogSessionRegistration
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.nio.file.Path
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
 
 class HelpCenterHomeEntryTest {
     @TempDir
@@ -51,7 +53,12 @@ class HelpCenterHomeEntryTest {
         assertRepeatedHomeEntry("close", changeVisibility = true)
     }
 
-    private fun assertRepeatedHomeEntry(escapePreference: String, changeVisibility: Boolean = false) {
+    @Test
+    fun `back cancels a pending privacy check and a late provider response does not run the action`() {
+        assertRepeatedHomeEntry("back", changeVisibility = true, cancelPending = true)
+    }
+
+    private fun assertRepeatedHomeEntry(escapePreference: String, changeVisibility: Boolean = false, cancelPending: Boolean = false) {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("HomeEntry")
             val player: Player = spyk(paper.addPlayer("HomeOwner"))
@@ -62,14 +69,18 @@ class HelpCenterHomeEntryTest {
             }
             var closes = 0
             var isPublic = false
+            val id = UUID.randomUUID()
+            fun currentHome() = HelpCenterHome(id, player.uniqueId, player.name, "home", "survival", "world", 10.0, 64.0, 20.0, isPublic)
+            val gateway = spyk(BukkitHelpCenterGateway())
+            every { gateway.loadHome(id, any()) } answers { CompletableFuture.completedFuture(currentHome()) }
             val commands = mutableListOf<List<String>>()
             paper.server.commandMap.register("huskhomes", object : Command("edithome") {
                 override fun execute(sender: CommandSender, label: String, args: Array<String>): Boolean {
                     assertSame(player, sender, "Home privacy must be changed as the owner, never as console")
                     assertEquals("huskhomes:edithome", label)
-                    assertEquals(commands.size + 1, closes, "The dialog must close once before provider dispatch")
+                    assertEquals(commands.size + 1, closes, "Close the consumed dialog before handing off to HuskHomes")
                     val target = if (isPublic) "private" else "public"
-                    assertEquals(listOf("home", "privacy", target), args.toList())
+                    assertEquals(listOf(id.toString(), "privacy", target), args.toList())
                     commands += args.toList()
                     isPublic = target == "public"
                     return true
@@ -91,7 +102,7 @@ class HelpCenterHomeEntryTest {
             val inventoryReturn = HelpCenterInventoryReturnRuntime(plugin)
             val controller = HelpCenterController(
                 settings = HelpCenterConfig.load(directory).snapshot(),
-                gateway = BukkitHelpCenterGateway(),
+                gateway = gateway,
                 openLands = {},
                 inventoryReturn = inventoryReturn,
                 inviteToLand = { _, _ -> },
@@ -110,17 +121,8 @@ class HelpCenterHomeEntryTest {
                     dialogField.set(ArcMenus, dialogs)
                     assertTrue(player.isOnline, "The fixture player must be online before opening a dialog")
 
-                    repeat(3) { attempt ->
-                        val home = HelpCenterHome("home", "survival", "world", 10, 64, 20, isPublic)
-                        assertTrue(HelpCenterModule.openHomeSettings(player, home))
-                        assertEquals(attempt + 1, rendered.size, "Each marker entry must render a fresh home dialog")
-                        val screen = rendered.last()
-                        assertEquals("help.home", screen.id)
-                        val action = if (changeVisibility) screen.buttons.single { it.id.value == "visibility" }
-                            else requireNotNull(screen.exitButton)
-                        val key = registration.key(action.id)
-
-                        // The native custom click consumes the real session and reaches Bukkit's command dispatcher.
+                    fun clickTwice(key: String) {
+                        // Only the first native click may consume the live registration.
                         repeat(2) {
                             dialogs.onCustomClick(mockk {
                                 every { commonConnection } returns connection
@@ -128,9 +130,41 @@ class HelpCenterHomeEntryTest {
                                 every { dialogResponseView } returns null
                             })
                         }
+                        paper.performTicks(2)
+                    }
+                    repeat(3) { attempt ->
+                        val before = rendered.size
+                        val home = currentHome()
+                        assertTrue(HelpCenterModule.openHomeSettings(player, home))
+                        assertEquals(before + 1, rendered.size, "Each marker entry must render a fresh home dialog")
+                        val screen = rendered.last()
+                        assertEquals("help.home", screen.id)
+                        assertTrue(requireNotNull(screen.exitButton).closeDialogBeforeAction, "The marker has no parent")
+                        if (!changeVisibility) {
+                            clickTwice(registration.key(requireNotNull(screen.exitButton).id))
+                        } else {
+                            clickTwice(registration.key(screen.buttons.single { it.id.value == "visibility" }.id))
+                            assertEquals("help.home.privacy", rendered.last().id)
+                            assertEquals(if (cancelPending) 0 else attempt, commands.size)
+                            val pending = CompletableFuture<HelpCenterHome?>()
+                            if (cancelPending) every { gateway.loadHome(id, any()) } returns pending
+                            clickTwice(registration.key(rendered.last().buttons.single { it.id.value == "privacy_confirm" }.id))
+                            if (cancelPending) {
+                                assertTrue(rendered.last().buttons.isEmpty())
+                                every { gateway.loadHome(id, any()) } answers { CompletableFuture.completedFuture(currentHome()) }
+                                clickTwice(registration.key(requireNotNull(rendered.last().exitButton).id))
+                                assertEquals("help.home", rendered.last().id)
+                                val restored = rendered.last()
+                                pending.complete(home)
+                                paper.performTicks(2)
+                                assertSame(restored, rendered.last())
+                                assertEquals(attempt, closes)
+                                clickTwice(registration.key(requireNotNull(restored.exitButton).id))
+                            }
+                        }
                         assertEquals(attempt + 1, closes, "A stale repeated click must not close or execute twice")
-                        assertEquals(attempt + 1, rendered.size, "A direct home entry has no parent dialog to restore")
-                        assertEquals(if (changeVisibility) attempt + 1 else 0, commands.size)
+                        if (!cancelPending) assertEquals(before + (if (changeVisibility) 2 else 1), rendered.size)
+                        assertEquals(if (changeVisibility && !cancelPending) attempt + 1 else 0, commands.size)
                     }
                 }
             } finally {

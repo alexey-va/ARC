@@ -6,6 +6,8 @@ import com.olziedev.playerwarps.api.events.warp.PlayerWarpTeleportEvent
 import dev.lone.itemsadder.api.CustomStack
 import me.angeschossen.lands.api.LandsIntegration
 import net.william278.huskhomes.BukkitHuskHomes
+import net.william278.huskhomes.position.Home
+import net.william278.huskhomes.user.User
 import net.william278.huskhomes.teleport.TeleportRequest
 import net.william278.huskhomes.api.HuskHomesAPI
 import org.bukkit.Bukkit
@@ -22,6 +24,7 @@ import ru.arc.lands.currentLands
 import ru.arc.util.TextUtil
 import ru.arc.util.displayNamePlain
 import ru.arc.xserver.playerlist.PlayerManager
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.math.floor
@@ -31,7 +34,17 @@ interface HelpCenterGateway {
 
     fun loadHomes(player: Player, timeoutSeconds: Long): CompletableFuture<HelpCenterHomes>
 
-    fun loadPublicHomes(player: Player, timeoutSeconds: Long): CompletableFuture<List<HelpCenterPublicHome>>
+    fun loadPublicHomes(player: Player, timeoutSeconds: Long): CompletableFuture<List<HelpCenterHome>>
+
+    fun loadHome(id: UUID, timeoutSeconds: Long): CompletableFuture<HelpCenterHome?>
+
+    fun loadHomeOwners(player: Player, timeoutSeconds: Long): CompletableFuture<List<HelpCenterHomeOwner>>
+
+    fun loadOwnerHomes(owner: HelpCenterHomeOwner, timeoutSeconds: Long): CompletableFuture<List<HelpCenterHome>>
+
+    fun hasSetHomeCommand(): Boolean
+
+    fun acceptsHomeName(name: String): Boolean
 
     fun loadWarps(player: Player): List<HelpCenterWarp>
 
@@ -73,7 +86,18 @@ interface HelpCenterGateway {
 internal val HelpCenterGateway.canPlaceHome: Boolean
     get() = HomePlacementPolicy.canPlace(serverName)
 
-class BukkitHelpCenterGateway : HelpCenterGateway {
+class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
+    private val homeDirectory = HelpCenterHomeDirectory()
+
+    override fun close() = homeDirectory.close()
+
+    override fun hasSetHomeCommand() = Bukkit.getCommandMap().getCommand("huskhomes:sethome") != null
+
+    override fun acceptsHomeName(name: String): Boolean {
+        val plugin = Bukkit.getPluginManager().getPlugin("HuskHomes") as? BukkitHuskHomes ?: return false
+        return runCatching { plugin.validateName(name) }.isSuccess
+    }
+
     private val playerWarps = CachedPlayerWarps()
     override val serverName: String? get() = ARC.serverName
 
@@ -126,6 +150,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         return runCatching {
             val api = HuskHomesAPI.getInstance()
             val user = api.adaptUser(player)
+            val ownerId = player.uniqueId
             val maxSlots = api.getMaxHomeSlots(user).coerceAtLeast(0)
             val warpSlots = runCatching {
                 if (!Bukkit.getPluginManager().isPluginEnabled("PlayerWarps")) return@runCatching null
@@ -138,17 +163,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
             api.getUserHomes(user)
                 .orTimeout(timeoutSeconds, TimeUnit.SECONDS)
                 .thenApply { homes ->
-                    val snapshots = homes.map { home ->
-                        HelpCenterHome(
-                            name = home.name,
-                            server = home.server,
-                            world = home.world.name,
-                            x = floor(home.x).toInt(),
-                            y = floor(home.y).toInt(),
-                            z = floor(home.z).toInt(),
-                            isPublic = home.isPublic,
-                        )
-                    }
+                    val snapshots = homes.filter { it.owner.uuid == ownerId }.map { it.snapshot() }
                     HelpCenterHomes(
                         snapshots,
                         snapshots.size,
@@ -160,34 +175,36 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         }.getOrElse(CompletableFuture<HelpCenterHomes>::failedFuture)
     }
 
-    override fun loadPublicHomes(player: Player, timeoutSeconds: Long): CompletableFuture<List<HelpCenterPublicHome>> {
-        if (!Bukkit.getPluginManager().isPluginEnabled("HuskHomes")) {
-            return CompletableFuture.failedFuture(IllegalStateException("HuskHomes is unavailable"))
+    override fun loadPublicHomes(player: Player, timeoutSeconds: Long) = withHomes(timeoutSeconds) { api ->
+        api.publicHomes.thenApply { homes ->
+            homes.filter { it.isPublic }.map { it.snapshot() }
+                .sortedWith(compareBy<HelpCenterHome, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.owner }.thenBy { it.id })
         }
-        return runCatching {
-            HuskHomesAPI.getInstance().publicHomes
-                .orTimeout(timeoutSeconds, TimeUnit.SECONDS)
-                .thenApply { homes ->
-                    homes.asSequence()
-                        .filter { it.isPublic }
-                        .map { home ->
-                            HelpCenterPublicHome(
-                                identifier = home.safeIdentifier,
-                                name = home.name,
-                                owner = home.owner.name,
-                                server = home.server,
-                                world = home.world.name,
-                                x = floor(home.x).toInt(),
-                                y = floor(home.y).toInt(),
-                                z = floor(home.z).toInt(),
-                                description = home.meta.description.trim().takeIf(String::isNotEmpty),
-                            )
-                        }
-                        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-                        .toList()
-                }
-        }.getOrElse(CompletableFuture<List<HelpCenterPublicHome>>::failedFuture)
     }
+
+    override fun loadHome(id: UUID, timeoutSeconds: Long) = withHomes(timeoutSeconds) { api ->
+        api.getHome(id).thenApply { it.orElse(null)?.snapshot() }
+    }
+
+    override fun loadHomeOwners(player: Player, timeoutSeconds: Long) = homeDirectory.load(player, timeoutSeconds)
+
+    override fun loadOwnerHomes(owner: HelpCenterHomeOwner, timeoutSeconds: Long) = withHomes(timeoutSeconds) { api ->
+        api.getUserHomes(User.of(owner.id, owner.name)).thenApply { homes ->
+            homes.filter { it.owner.uuid == owner.id }.map { it.snapshot() }
+        }
+    }
+
+    private fun <T> withHomes(timeoutSeconds: Long, load: (HuskHomesAPI) -> CompletableFuture<T>): CompletableFuture<T> =
+        runCatching {
+            check(Bukkit.getPluginManager().isPluginEnabled("HuskHomes")) { "HuskHomes is unavailable" }
+            load(HuskHomesAPI.getInstance()).orTimeout(timeoutSeconds, TimeUnit.SECONDS)
+        }.getOrElse { CompletableFuture.failedFuture(it) }
+
+    private fun Home.snapshot() = HelpCenterHome(
+        uuid, owner.uuid, owner.name, name, server, world.name, x, y, z, isPublic,
+        meta.description.trim().ifEmpty { null },
+    )
 
     override fun loadProfile(player: Player, timeoutSeconds: Long): CompletableFuture<HelpCenterProfile> {
         val location = player.location
@@ -223,7 +240,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
             onlinePlayers = onlinePlayers().size,
             tokens = runCatching { currencyBalance(player, "tokens") }.getOrNull(),
             claimedChunks = landsSnapshot?.sumOf { it.chunksAmount },
-            worldKind = worldKind(location.world.name),
+            worldKind = helpCenterWorldKind(location.world.name),
         )
         return loadHomes(player, timeoutSeconds).handle { homes, _ -> base.copy(homes = homes) }
     }
@@ -345,7 +362,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
         return HelpCenterContext(
             server = serverName?.takeIf(String::isNotBlank) ?: "—",
             world = location.world.name,
-            worldKind = worldKind(location.world.name),
+            worldKind = helpCenterWorldKind(location.world.name),
             x = floor(location.x).toInt(),
             y = floor(location.y).toInt(),
             z = floor(location.z).toInt(),
@@ -376,14 +393,14 @@ class BukkitHelpCenterGateway : HelpCenterGateway {
             particlesEnabled = ru.arc.cosmetics.WardrobeParticlesGateway.shownTo(player.uniqueId),
         )
     }
+}
 
-    private fun worldKind(worldName: String): HelpCenterWorldKind {
-        val normalized = worldName.lowercase()
-        return when {
-            normalized.contains("mining") || normalized.contains("resource") -> HelpCenterWorldKind.MINING
-            normalized.contains("biome") || normalized.contains("iris") -> HelpCenterWorldKind.NEW_BIOMES
-            normalized == "world" || normalized.contains("survival") || normalized.contains("vanilla") -> HelpCenterWorldKind.VANILLA
-            else -> HelpCenterWorldKind.OTHER
-        }
+internal fun helpCenterWorldKind(worldName: String): HelpCenterWorldKind {
+    val normalized = worldName.lowercase()
+    return when {
+        normalized.contains("mining") || normalized.contains("resource") -> HelpCenterWorldKind.MINING
+        normalized.contains("biome") || normalized.contains("iris") -> HelpCenterWorldKind.NEW_BIOMES
+        normalized == "world" || normalized.contains("survival") || normalized.contains("vanilla") -> HelpCenterWorldKind.VANILLA
+        else -> HelpCenterWorldKind.OTHER
     }
 }

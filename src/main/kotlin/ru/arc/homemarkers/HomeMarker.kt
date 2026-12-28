@@ -17,6 +17,7 @@ internal data class HomeMarker(
     val y: Double,
     val z: Double,
     val isPublic: Boolean = false,
+    val description: String? = null,
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank() && world.isNotBlank())

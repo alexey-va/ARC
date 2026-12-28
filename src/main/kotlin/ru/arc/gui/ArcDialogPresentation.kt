@@ -21,6 +21,8 @@ internal class ArcDialogPresentation(font: String) {
         DialogDecoration(Key.key(it), 0xF9F00, 0xF9F10)
     }
 
+    fun isHomeScreen(screen: PaperDialogScreen) = screen.id in homeScreens
+
     fun screen(screen: PaperDialogScreen, footerIsBack: Boolean): PaperDialogScreen {
         val ordered = paginationIds.fold(screen) { current, (previous, next) ->
             PaperDialogNavigation.bottom(current,
@@ -30,6 +32,7 @@ internal class ArcDialogPresentation(font: String) {
         if (decoration == null) return ordered
         val icons = when (ordered.id) {
             "help.root" -> rootIcons
+            in homeScreens -> homeIcons
             "help.highlights" -> highlightIcons
             "backpacks.equipment", "backpacks.settings", "backpacks.placed",
             "backpacks.position", "backpacks.controls" -> backpackIcons
@@ -43,11 +46,18 @@ internal class ArcDialogPresentation(font: String) {
                 when {
                     point == null -> button(item)
                     ordered.id.startsWith("backpacks.") -> backpackButton(ordered, item, point)
+                    icons === homeIcons -> homeButton(ordered, item, point)
                     else -> sectionButton(item, point)
                 }
             },
             // Core supplies a missing footer using actual history, so a root cannot acquire a false Back.
-            exitButton = ordered.exitButton?.let { if (footerIsBack) decorateButton(it, 24, back = true) else it },
+            exitButton = ordered.exitButton?.let {
+                when {
+                    footerIsBack -> decorateButton(it, 24, back = true)
+                    icons === homeIcons -> sectionButton(it, 0xF9060)
+                    else -> it
+                }
+            },
         )
     }
 
@@ -55,7 +65,8 @@ internal class ArcDialogPresentation(font: String) {
     private fun heading(screen: PaperDialogScreen, theme: DialogDecoration): Component {
         val style = when (val id = screen.id) {
             "help.category.settings", "help.commands", "help.search", "help.travel", "help.travel.rtp",
-            "help.travel.rtp.mode", "help.players" -> HeadingStyle.PLAIN
+            "help.travel.rtp.mode", "help.players", "help.homes", "help.homes.players",
+            "help.travel.public-homes", "help.home.create", "help.home.rename", "help.home.description" -> HeadingStyle.PLAIN
             "help.root", "help.highlights", "help.help", "help.catalog", "help.guide", "help.rules",
             "help.goals", "help.goal", "lands.home", "lands.guide", "onboarding.quest" -> HeadingStyle.DIAMOND
             else -> when {
@@ -72,6 +83,18 @@ internal class ArcDialogPresentation(font: String) {
         val extra = if (style == HeadingStyle.DIAMOND) 152 else 128
         if (width !in 1..(280 - extra)) return screen.title
         return theme.headingBody(screen.title, width + extra, style).text
+    }
+
+    private fun homeButton(screen: PaperDialogScreen, button: PaperDialogButton, point: Int): PaperDialogButton {
+        val base = when (button.id.value) {
+            "teleport", "save", "relocate_confirm", "privacy_confirm" -> 0xF9000
+            "create_home" -> if (screen.id == "help.home.create") 0xF9000 else null
+            "delete_confirm" -> 0xF9044
+            else -> null
+        }
+        val label = decoration?.iconButtonLabel(button.label, button.width, point, base?.let(::frame))
+            ?: return sectionButton(button, point)
+        return button.copy(label = label)
     }
 
     private fun backpackButton(screen: PaperDialogScreen, button: PaperDialogButton, point: Int): PaperDialogButton {
@@ -182,6 +205,22 @@ internal class ArcDialogPresentation(font: String) {
             Component.text("\n\n" + String(Character.toChars(0x10A020)), NamedTextColor.WHITE)
                 .font(fieldFont).decorations(undecorated).shadowColor(ShadowColor.none()),
             width = 140,
+        )
+        val homeScreens = setOf(
+            "help.travel", "help.homes", "help.homes.search", "help.homes.players", "help.homes.owner", "help.homes.notice",
+            "help.home", "help.home.admin", "help.home.create", "help.home.rename", "help.home.description",
+            "help.home.delete", "help.home.relocate", "help.home.privacy",
+            "help.travel.public-homes", "help.travel.public-home",
+        )
+        val homeIcons = mapOf(
+            "my_homes" to 0x10A002, "public_homes" to 0x10A012, "manage_homes" to 0x10A000,
+            "warps" to 0x10A01D, "rtp" to 0x10A004, "spawn" to 0x10A003, "back_command" to 0xF9072,
+            "create_home" to 0x10A002, "teleport" to 0x10A011, "relocate" to 0x10A005,
+            "visibility" to 0x10A012, "rename" to 0x10A018, "description" to 0x10A006,
+            "delete" to 0xF9071, "delete_confirm" to 0xF9071, "privacy_confirm" to 0xF9060,
+            "relocate_confirm" to 0xF9060, "save" to 0xF9060, "filter" to 0x10A000,
+            "retry" to 0xF9072, "search" to 0xF9066, "clear" to 0xF9072,
+            "previous" to 0xF9063, "next" to 0xF9064,
         )
         val rootIcons = mapOf(
             "now" to 0x10A000, "privat" to 0x10A003, "rank" to 0x10A001,

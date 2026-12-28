@@ -10,6 +10,7 @@ import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import ru.arc.helpcenter.HelpCenterPresentation
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
@@ -177,6 +178,41 @@ class ArcDialogPresentationTest : FreeSpec({
             parts.sumOf(::advance) shouldBe 162
             presentation("").screen(view, false) shouldBe view
         }
+    }
+
+    "home rows, service buttons, player names and page controls start at the same pixel" {
+        val theme = HelpCenterPresentation("arc:dialog_ui")
+        val tag = Component.text("W".repeat(16))
+        val name = Component.text("Щ".repeat(16))
+        val fallback = Component.text("plain")
+        val nick = Component.text("W".repeat(16))
+        val rows = listOf(
+            button("home_0", 296).copy(label = theme.homeRow(name, tag, 296, fallback)) to name,
+            button("player_0", 148).copy(label = theme.homeOwnerRow("W".repeat(16), Component.text("●"), Component.text("12"), 148, fallback)) to nick,
+        ) + listOf("teleport" to "Телепортироваться", "create_home" to "Создать дом здесь ›", "filter" to "Только с домами",
+            "previous" to "Раньше", "next" to "Дальше").map { (id, value) ->
+            val label = Component.text(value)
+            button(id, 148).copy(label = label) to label
+        }
+        val view = screen.copy(id = "help.homes", buttons = rows.map { it.first })
+        val shown = presentation("arc:dialog_ui").screen(view, true)
+        for ((original, label) in rows) {
+            val actual = shown.buttons.single { it.id == original.id }
+            val parts = actual.label.children()
+            val caption = parts.first { it == label || it.children().firstOrNull() == label }
+            parts.takeWhile { it !== caption }.sumOf(::advance) + 2 shouldBe 32
+            parts.sumOf(::advance) shouldBe actual.width - 4
+            actual.onClick shouldBe original.onClick
+        }
+    }
+
+    "unpacked homes keep native captions without private font spacing" {
+        val theme = HelpCenterPresentation("")
+        val fallback = Component.text("База · Личный")
+        theme.homeRow(Component.text("База"), Component.text("Личный"), 296, fallback) shouldBe fallback
+        theme.homeOwnerRow("Player", Component.text("●"), Component.text("12"), 148, fallback) shouldBe fallback
+        val view = screen.copy(id = "help.homes", buttons = listOf(button("create_home", 296), button("next", 296)))
+        presentation("").screen(view, true) shouldBe view
     }
 
     "backpack settings keep one measured pack icon per action and leave unrelated screens alone" {

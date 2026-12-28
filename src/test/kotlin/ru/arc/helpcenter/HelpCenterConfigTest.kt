@@ -184,7 +184,7 @@ class HelpCenterConfigTest : StringSpec({
             PlainTextComponentSerializer.plainText().serialize(
                 MiniMessage.miniMessage().deserialize(settings.text("settings-quest-display-label")),
             ) shouldBe "Отображение квестов ›"
-            settings.text("travel-title").contains("Телепортация") shouldBe true
+            settings.text("travel-title").contains("Дома и телепорты") shouldBe true
             settings.text("guide-body").contains("Мир строительства") shouldBe false
             settings.command("privat").label.contains("Приват") shouldBe true
             settings.command("privat").keywords.contains("посел") shouldBe true
