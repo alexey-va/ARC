@@ -79,14 +79,21 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
         parts: List<Part>, firstPart: Int, endPart: Int, interpolation: Int, delay: Int = 0): Boolean {
         if (closed) return false
         val billboard = if (profile.shape.usesBillboard) Display.Billboard.CENTER else Display.Billboard.FIXED
+        // The swept sphere covers every pose, including interpolation. Leave another half block
+        // on every face. Its center can differ from the original anchor in a fixed showcase.
+        val winter = profile.shape == AuroraShape.SANTA_SLEIGH || profile.shape == AuroraShape.CHRISTMAS_TREE
+        val radius = if (winter && anchor.world?.name == "rc_origin_spawn") (key.radius + 0.5).toFloat() else 0f
+        // Native Display bounds start at the entity's feet. Rebase only the packet coordinates.
+        val origin = if (radius == 0f) anchor else anchor.clone().apply { y = key.center.y - radius }
         return updateParts(key, player, profile.shape, parts.size, firstPart,
-            Collections.nCopies(endPart - firstPart, anchor), interpolation, fixedAnchor = true, billboardMode = billboard,
-            delay = delay, partAt = parts::get)
+            Collections.nCopies(endPart - firstPart, origin), interpolation, fixedAnchor = true, billboardMode = billboard,
+            delay = delay, cullingSize = 2f * radius, lift = (anchor.y - origin.y).toFloat(), partAt = parts::get)
     }
 
     private inline fun updateParts(key: AuroraSkyView, player: Player, model: Any, count: Int, firstPart: Int,
         centers: List<Location>, updateTicks: Int, fixedAnchor: Boolean = false,
-        billboardMode: Display.Billboard = Display.Billboard.FIXED, delay: Int = 0, partAt: (Int) -> Part): Boolean {
+        billboardMode: Display.Billboard = Display.Billboard.FIXED, delay: Int = 0,
+        cullingSize: Float = 0f, lift: Float = 0f, partAt: (Int) -> Part): Boolean {
         val viewer = player.uniqueId
         val world = player.world.uid
         if (centers.any { it.world?.uid != world }) {
@@ -111,8 +118,11 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
         for ((offset, location) in centers.withIndex()) {
             val index = firstPart + offset
             val part = partAt(index)
+            val pose = if (lift == 0f) part.transform else with(part.transform) {
+                Transformation(Vector3f(translation).add(0f, lift, 0f), leftRotation, scale, rightRotation)
+            }
             val handle = scene.handles[index]
-            val visible = part.transform.scale.lengthSquared() > 0f
+            val visible = pose.scale.lengthSquared() > 0f
             val previousPhase = scene.visiblePhase[index]
             val wasVisible = previousPhase >= 0.0
             scene.visiblePhase[index] = if (visible) part.cyclePhase else -1.0
@@ -120,7 +130,7 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
                 if (fixedAnchor) {
                     if (handle != null && wasVisible) {
                         handle.interpolationDuration = 0
-                        handle.transformation = part.transform
+                        handle.transformation = pose
                     }
                 } else {
                     handle?.remove()
@@ -145,26 +155,25 @@ class AuroraLanternDisplays internal constructor(private val displays: PaperPack
                     shadowRadius = 0f
                     shadowStrength = 0f
                     viewRange = 2f
-                    // The engine checks the full swept model envelope; avoid an origin-based client box cutting off its bottom.
-                    displayWidth = 0f
-                    displayHeight = 0f
+                    displayWidth = cullingSize
+                    displayHeight = cullingSize
                     interpolationDelay = delay
                     interpolationDuration = interpolation
                     teleportDuration = interpolation
-                    transformation = part.transform
+                    transformation = pose
                 }
             } else {
                 handle.interpolationDelay = delay
                 // A late frame can skip the entire zero-scale trip back to the start.
                 val skippedReturn = part.cyclePhase < previousPhase || (interpolation > 7 &&
                     (model == AuroraShape.NIGHT_EXPRESS || model == AuroraShape.HOT_AIR_BALLOONS) &&
-                    handle.transformation.translation.distanceSquared(part.transform.translation) > 4f * 4f)
+                    handle.transformation.translation.distanceSquared(pose.translation) > 4f * 4f)
                 handle.interpolationDuration = if (fixedAnchor && (!wasVisible || skippedReturn)) 0 else interpolation
                 if (!fixedAnchor) {
                     handle.teleportDuration = interpolation
                     handle.teleport(center)
                 }
-                handle.transformation = part.transform
+                handle.transformation = pose
             }
         }
         return scene.visiblePhase.any { it >= 0.0 }

@@ -810,6 +810,54 @@ class AuroraEngineTest : FreeSpec({
         }
     }
 
+    "only Spawn winter stories lower their packet origin and keep the same world pose across slices" {
+        withEngine { fixture ->
+            val world = fixture.player.world as EngineWorld
+            for ((name, shape, culled) in listOf(
+                Triple("ambient", AuroraShape.SANTA_SLEIGH, false),
+                Triple("rc_origin_spawn", AuroraShape.CLOUD_FOX, false),
+                Triple("rc_origin_spawn", AuroraShape.CHRISTMAS_TREE, true),
+                Triple("rc_origin_spawn", AuroraShape.SANTA_SLEIGH, true),
+            )) {
+                world.name = name
+                val anchor = Location(world, 17.25, 115.125, -13.5)
+                val centerY = if (shape == AuroraShape.CHRISTMAS_TREE) 1.0 else -1.0
+                val key = AuroraSkyView(PaperVisualAudience(48.0, 112.0, 112.0), anchor.clone().add(0.0, centerY, 0.0), 16.0)
+                val profile = skySettings(shape = shape).profiles.single()
+                val packets = mockk<PaperPacketDisplays>()
+                val origins = mutableListOf<Location>()
+                val handles = List(2) { mockk<PacketItemDisplay>(relaxed = true) }
+                every { packets.spawnItem(capture(origins), any()) } returnsMany handles
+                val displays = AuroraLanternDisplays(packets)
+                val offsets = listOf(-14.5f, 14.5f).map { it + centerY.toFloat() }
+                val parts = offsets.map { y ->
+                    AuroraLanternDisplays.Part(Material.SNOW_BLOCK, Transformation(Vector3f(1f, y, -2f),
+                        Quaternionf().rotateX(0.3f), Vector3f(1.5f), Quaternionf()))
+                }
+                displays.updateStory(key, fixture.player, profile, anchor, parts, 0, 1, 4)
+                displays.updateStory(key, fixture.player, profile, anchor, parts, 1, 2, 4)
+                displays.updateStory(key, fixture.player, profile, anchor, parts.reversed(), 0, 2, 4)
+                val shift = if (culled) (16.5 - centerY).toFloat() else 0f
+                val size = if (culled) 33f else 0f
+                anchor.y shouldBe 115.125
+                origins shouldBe List(2) { anchor.clone().subtract(0.0, shift.toDouble(), 0.0) }
+                handles.forEachIndexed { index, handle ->
+                    parts[index].transform.translation.y shouldBe offsets[index]
+                    verify(exactly = 1) { handle.displayWidth = size }
+                    verify(exactly = 1) { handle.displayHeight = size }
+                    verify(exactly = 1) { handle.viewRange = 2f }
+                    verify(exactly = 0) { handle.teleport(any()) }
+                    val poses = mutableListOf<Transformation>()
+                    verify(exactly = 2) { handle.transformation = capture(poses) }
+                    poses shouldBe listOf(index, 1 - index).map { i ->
+                        val pose = parts[i].transform
+                        Transformation(Vector3f(pose.translation).add(0f, shift, 0f), pose.leftRotation, pose.scale, pose.rightRotation)
+                    }
+                }
+            }
+        }
+    }
+
     for ((shape, start, end) in listOf(
         Triple(AuroraShape.NIGHT_EXPRESS, 56, 68),
         Triple(AuroraShape.FLYING_UMBRELLAS, 19, 43),
@@ -1847,10 +1895,12 @@ class AuroraEngineTest : FreeSpec({
             fixture.player.world.time = 6000L
             fixture.player.setPlayerTime(12000L, false)
             val first = linkedMapOf<AuroraShape, Int>()
+            val views = mutableMapOf<AuroraProfile, AuroraSkyView>()
             var tick = 0
             var sent = 0
             every { fixture.lanterns.updateStory(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
                 first.putIfAbsent(arg<AuroraProfile>(2).shape, tick)
+                views.putIfAbsent(arg(2), arg(0))
                 sent += arg<Int>(6) - arg<Int>(5)
                 true
             }
@@ -1863,6 +1913,23 @@ class AuroraEngineTest : FreeSpec({
                 if (tick % 40 == 0) (fixture.sceneRows(0).size <= 2) shouldBe true
             }
             first.keys.toList() shouldBe shapes
+            // A cube stays inside its half-diagonal through any interpolated rotation. Center
+            // and scale lerp, so the endpoint bound also covers skipped and intermediate poses.
+            for ((profile, view) in views) {
+                // Both bundled stories inherit the glider's fixed scale, independent of the cell seed.
+                profile.skyOptions.scaleMin shouldBe 1.0
+                profile.skyOptions.scaleMax shouldBe 1.0
+                val extent = (0 until profile.sceneDurationTicks).maxOf { age ->
+                    val t = age.toDouble() / (profile.sceneDurationTicks - 1)
+                    (0 until profile.points).maxOf { index ->
+                        val part = AuroraSkyMiniatures.part(profile.shape, index, t)
+                        val p = part.center
+                        if (part.scale.lengthSquared() == 0f) 0.0 else
+                            kotlin.math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) + part.scale.length() * 0.5
+                    }
+                }
+                (view.radius >= extent * profile.shapeSize) shouldBe true
+            }
             (first.getValue(shapes[1]) - first.getValue(shapes[0]) >= 600) shouldBe true
             fixture.player.world.time shouldBe 6000L
             fixture.player.resetPlayerTime()
