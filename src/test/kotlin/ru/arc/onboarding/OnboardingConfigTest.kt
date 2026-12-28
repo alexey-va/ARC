@@ -56,10 +56,10 @@ class OnboardingConfigTest : FreeSpec({
         config("worlds: [Vanilla, Mining, CustomHome]\n").apply {
             questWorldHint(" VANILLA ") shouldBe null
             questWorldHint("customhome") shouldBe null
-            plain.serialize(requireNotNull(questWorldHint(" MINING "))) shouldBe "Перейдите из Мира добычи в Мир выживания"
+            plain.serialize(requireNotNull(questWorldHint(" MINING "))) shouldBe "Вернитесь из Мира добычи в Выживание · /quests"
             for (world in listOf("survival", "spawn", "rc_origin_spawn", "lobby", "world_nether", "world_the_end", "private_instance_42")) {
                 allowsQuestWorld(world) shouldBe false
-                plain.serialize(requireNotNull(questWorldHint(world))) shouldBe "Перейдите в Мир выживания"
+                plain.serialize(requireNotNull(questWorldHint(world))) shouldBe "Вернитесь в Выживание · /quests"
             }
             validate()
         }

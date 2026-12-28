@@ -19,6 +19,14 @@ internal class OnboardingHud(
 ) : AutoCloseable {
     private val bars = mutableMapOf<UUID, Pair<Player, BossBar>>()
 
+    fun welcome(player: Player) {
+        if (!player.isOnline || player.isDead) return clear(player.uniqueId)
+        val title = Component.text("Первый дом", TextColor.color(0xF4D87A))
+            .append(Component.text(" · Проводник или ", TextColor.color(0xE8DFD2)))
+            .append(Component.text("/quests", TextColor.color(0x77EE94)))
+        showBar(player, title)
+    }
+
     fun refresh(player: Player, guide: OnboardingGuideView?) {
         if (!player.isOnline || player.isDead || guide == null || guide.remainingTicks <= 0 || guide.quest.goal == null) {
             clear(player.uniqueId)
@@ -36,6 +44,10 @@ internal class OnboardingHud(
             worldHint = worldHint,
         ) ?: return
         hologram.refresh(player, title)
+        showBar(player, title)
+    }
+
+    private fun showBar(player: Player, title: Component) {
         if (bars[player.uniqueId]?.first?.let { it !== player } == true) clear(player.uniqueId)
         val bar = bars.getOrPut(player.uniqueId) {
             val created = BossBar.bossBar(title, 1f, BossBar.Color.GREEN, BossBar.Overlay.PROGRESS)
@@ -79,7 +91,7 @@ internal fun onboardingHudTitle(
     val construction = guide.quest.construction
     if (worldHint != null && goal != OnboardingQuestGoal.TRAVEL && construction == null) return worldHint
     val (action, explanation) = when (goal) {
-        OnboardingQuestGoal.TRAVEL -> "Выберите мир" to " у Проводника"
+        OnboardingQuestGoal.TRAVEL -> "В Выживание" to " — через /quests или Проводника"
         OnboardingQuestGoal.HOME -> if (OnboardingMilestone.HOME_CREATED in guide.quest.milestones)
             "Мои дома" to " — перенесите точку в свой приват" else "/sethome" to " — сохранить точку дома"
         OnboardingQuestGoal.CLAIM -> if (hasClaimBlock)
@@ -87,8 +99,9 @@ internal fun onboardingHudTitle(
         else "/kit start" to " — получить блок привата"
         OnboardingQuestGoal.BUILD -> when {
             construction != null -> construction.heading to " — ${construction.instruction}"
+            OnboardingMilestone.BUILD_BOOK_OPENED in guide.quest.milestones -> "Начать стройку" to " — кнопка на панели книги"
             hasBuildBook -> "ПКМ книгой строительства" to " по земле"
-            else -> "/kit start" to " — получить книгу дома"
+            else -> "/kit start" to " — получить книгу стройки"
         }
     }
     return Component.text(action, TextColor.color(0x77EE94)).decoration(TextDecoration.ITALIC, false)

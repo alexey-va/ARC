@@ -11,6 +11,29 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class OnboardingStoreTest : FreeSpec({
+    "a public acceptance is atomic and cannot reset an offered, active, or stopped run" {
+        val redis = InMemoryRedis()
+        val spawn = OnboardingStore(redis, Gson())
+        val survival = OnboardingStore(redis, Gson())
+        val id = UUID.randomUUID()
+        val home = OnboardingPlace.fromChunk("survival", -2, 4)
+        val active = requireNotNull(survival.accept(id, null, home).join())
+        active.status shouldBe OnboardingStatus.ACTIVE
+        active.milestones shouldBe setOf(OnboardingMilestone.FIRST_RTP)
+        spawn.accept(id, null).join() shouldBe null
+        spawn.load(id).join() shouldBe active
+        val stopped = survival.stop(id, active.runId).join()
+        spawn.accept(id, null, home).join() shouldBe null
+        spawn.load(id).join() shouldBe stopped
+        val offered = survival.enroll(id).join()
+        spawn.accept(id, null).join() shouldBe null
+        spawn.load(id).join() shouldBe offered
+        val accepted = requireNotNull(spawn.accept(id, offered.runId).join())
+        accepted.milestones shouldBe emptySet()
+        survival.accept(id, offered.runId, home).join() shouldBe null
+        spawn.load(id).join() shouldBe accepted
+    }
+
     "missing state and offered state never progress without explicit enrollment and acceptance" {
         val redis = InMemoryRedis()
         val store = OnboardingStore(redis, Gson())
@@ -54,6 +77,8 @@ class OnboardingStoreTest : FreeSpec({
         val completed = reopened.observe(playerId, offered.runId, OnboardingMilestone.AUTOBUILD_COMPLETE, home, operationId = operationId).join()!!
         completed.status shouldBe OnboardingStatus.COMPLETED
         completed.milestones shouldBe OnboardingMilestone.entries.toSet()
+        first.accept(playerId, null).join() shouldBe null
+        first.load(playerId).join() shouldBe completed
         reopened.expireActive(playerId, offered.runId).join() shouldBe null
         OnboardingStore(redis, Gson()).load(playerId).join() shouldBe completed
     }

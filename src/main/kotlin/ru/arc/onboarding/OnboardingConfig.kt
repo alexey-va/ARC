@@ -60,8 +60,8 @@ internal class OnboardingConfig private constructor(
 
     companion object {
         internal val HUD_WORLD_TEXT = linkedMapOf(
-            "leave-mining" to "<#e8dfd2>Перейдите из Мира добычи <#77ee94>в Мир выживания",
-            "enter-survival" to "<#e8dfd2>Перейдите <#77ee94>в Мир выживания",
+            "leave-mining" to "<#e8dfd2>Вернитесь из Мира добычи в Выживание <#77ee94>· /quests",
+            "enter-survival" to "<#e8dfd2>Вернитесь в Выживание <#77ee94>· /quests",
         )
 
         internal val CLAIM_TEXT = linkedMapOf(

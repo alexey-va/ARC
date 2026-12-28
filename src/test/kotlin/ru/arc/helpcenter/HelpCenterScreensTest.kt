@@ -141,6 +141,7 @@ class HelpCenterScreensTest {
             it.setPermission("arcgiveaways.use", true)
             it.setPermission("arcvotes.use", true)
             it.setPermission("pw.warp", true)
+            it.setPermission("huskhomes.command.sethome", true)
             it.setPermission("huskhomes.command.edithome", true)
             it.setPermission("huskhomes.command.edithome.privacy", true)
         }
@@ -2855,6 +2856,68 @@ class HelpCenterScreensTest {
         click("relocate")
         click("relocate_confirm")
         assertEquals(listOf("edithome База relocate"), executed)
+    }
+
+    @Test
+    fun `direct home creation opens the form with a free slot and offers relocation when full`() {
+        controller.openCreateHome(player)
+        paper.performTicks(2)
+        assertEquals("help.home.create", screen.id)
+        assertTrue(executed.isEmpty())
+
+        val ownHome = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(ownHome), 1, 1))
+        click("create_home", "Вторая")
+        assertEquals("help.travel", screen.id)
+        assertFalse(screen.buttons.any { it.id.value == "create_home" })
+        assertTrue(executed.isEmpty())
+
+        controller.openCreateHome(player)
+        paper.performTicks(2)
+        assertEquals("help.travel", screen.id)
+        click("home_0")
+        click("relocate")
+        click("relocate_confirm")
+        assertEquals(listOf("edithome База relocate"), executed)
+
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(emptyList(), 0, 0))
+        controller.openCreateHome(player)
+        paper.performTicks(2)
+        assertEquals("help.travel", screen.id)
+        assertFalse(screen.buttons.any { it.id.value == "create_home" })
+    }
+
+    @Test
+    fun `home creation leaves existing names alone and rechecks sethome permission before dispatch`() {
+        val ownHome = HelpCenterHome("База", "survival", "vanilla", 32, 64, 48)
+        every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(listOf(ownHome), 1, 3))
+        controller.openCreateHome(player)
+        paper.performTicks(2)
+        click("create_home", "База")
+        assertEquals("help.travel", screen.id)
+        assertTrue(executed.isEmpty())
+
+        click("create_home")
+        val permissions = player.addAttachment(paper.createSimplePlugin("SetHomePermission"))
+        permissions.setPermission("huskhomes.command.sethome", false)
+        click("create_home", "Новая")
+        assertEquals("help.travel", screen.id)
+        assertFalse(screen.buttons.any { it.id.value == "create_home" })
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `a pending home submit cannot execute after another dialog opens`() {
+        controller.openCreateHome(player)
+        paper.performTicks(2)
+        val pending = CompletableFuture<HelpCenterHomes>()
+        every { gateway.loadHomes(player, any()) } returns pending
+        click("create_home", "База")
+        open(HelpCenterPage.HELP)
+        pending.complete(HelpCenterHomes(emptyList(), 0, 3))
+        paper.performTicks(2)
+        assertEquals("help.help", screen.id)
+        assertTrue(executed.isEmpty())
     }
 
     @Test

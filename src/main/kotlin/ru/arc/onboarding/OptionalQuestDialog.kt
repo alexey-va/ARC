@@ -35,6 +35,7 @@ internal class OptionalQuestDialog(
     private val isTracked: (Player, String) -> Boolean = StoryQuestJournal::isTracked,
     private val track: (UUID, String?) -> CompletionStage<Void> = StoryQuestJournal::track,
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
+    private val hideGuidance: (UUID) -> Unit = {},
 ) : AutoCloseable {
     private val pending = mutableMapOf<UUID, Pair<OptionalQuestKind, Long>>()
     private val activeScreens = mutableMapOf<UUID, Pair<OptionalQuestKind, Long>>()
@@ -57,7 +58,7 @@ internal class OptionalQuestDialog(
         activeScreens.remove(player.uniqueId)
         val visit = ++sequence
         pending[player.uniqueId] = kind to visit
-        showDialog(player, screen(kind, null).copy(body = listOf(panel(copy("pending")))),
+        showDialog(player, screen(kind, null).copy(body = listOf(panel(kind, copy("pending")))),
             { open(player, kind) }, { if (isCurrent(player, kind, visit)) forget(player.uniqueId) })
         return visit
     }
@@ -75,91 +76,133 @@ internal class OptionalQuestDialog(
 
     internal fun screen(kind: OptionalQuestKind, snapshot: OptionalQuestView?, notice: String? = null, tracked: Boolean = false): PaperDialogScreen {
         val current = snapshot?.takeIf { it.kind == kind }
+        val title = copy("title-${kind.id}")
         return PaperDialogScreen(
             id = "onboarding.optional.${kind.id}",
-            title = copy("title-${kind.id}"),
+            title = questHeading(title),
+            externalTitle = title,
             body = listOfNotNull(notice?.takeIf(String::isNotBlank)?.let {
-                PaperDialogBody(Component.text(it, BODY).decoration(TextDecoration.ITALIC, false), WIDTH)
+                panel(kind, Component.text(it, BODY).decoration(TextDecoration.ITALIC, false))
             }) + body(kind, current),
             buttons = buttons(kind, current, tracked),
-            exitButton = PaperDialogButton(
-                id = PaperDialogActionId.of("close"), label = copy("close"), width = 200, onClick = {},
-            ),
-            columns = 1,
         )
     }
 
-    private fun body(kind: OptionalQuestKind, snapshot: OptionalQuestView?): List<PaperDialogBody> = buildList {
-        val instruction = snapshot?.let(::optionalQuestInstruction)
-        val description = when {
+    private fun body(kind: OptionalQuestKind, snapshot: OptionalQuestView?): PaperDialogBody {
+        val content = when {
             snapshot == null -> copy("unavailable")
             snapshot.completed -> copy("complete-${kind.id}")
-            !snapshot.accepted -> copy("offer-${kind.id}")
-            instruction == null -> copy("saving")
-            else -> copy("goal-$instruction").append(Component.newline())
-                .append(copy("hint-$instruction"))
-                .append(Component.newline()).append(Component.newline())
-                .append(copy("progress")).append(Component.text(" ${snapshot.steps.count { it.kind == kind }} / ${kind.steps.size}", BODY))
-        }
-        val deadline = when {
-            snapshot == null || snapshot.completed -> null
-            !snapshot.accepted -> copy("time-limit")
-            else -> snapshot.expiresAtMillis?.let {
-                copy("deadline").append(Component.text(" ${DEADLINE_FORMAT.format(Instant.ofEpochMilli(it))} МСК", BODY))
-            }
-        }
-        add(panel(listOfNotNull(if (snapshot?.expired == true) copy("expired") else null, description, deadline)
-            .reduce { previous, line -> previous.append(Component.newline()).append(line) }))
-        if (kind == OptionalQuestKind.CASINO && snapshot != null && !snapshot.completed &&
-            (!snapshot.accepted || optionalQuestNextStep(snapshot)?.trialGame() != null)) {
-            add(panel(copy("trial-rules")))
-        }
-        if (snapshot != null) add(DialogTables.body(
-            kind.steps.map { step ->
-                val key = step.name.lowercase(Locale.ROOT).replace('_', '-')
-                copy("goal-$key") to copy(when {
-                    step in snapshot.steps -> "step-done"
-                    step == optionalQuestNextStep(snapshot) -> "step-current"
-                    else -> "step-ahead"
+            !snapshot.accepted -> {
+                val offer = copy(when (snapshot.casinoPath) {
+                    CasinoRoute.LOCATE, CasinoRoute.RETURN_TO_SPAWN -> "offer-casino-portal"
+                    else -> "offer-${kind.id}"
                 })
-            }, frame = DialogTables.Frame.UNCOMMON, width = 300, columns = DialogTables.Columns.LABEL_WIDE,
-        ))
+                if (snapshot.expired) copy("expired").appendNewline().append(offer) else offer
+            }
+            else -> progress(snapshot)
+        }
+        val rules = kind == OptionalQuestKind.CASINO && snapshot != null && !snapshot.completed &&
+            (!snapshot.accepted || snapshot.casinoRoute == CasinoRoute.INSIDE && optionalQuestNextStep(snapshot)?.trialGame() != null)
+        val details = if (rules) {
+            val trial = content.appendNewline().append(copy("trial-rules"))
+            if (snapshot.expired) trial.appendNewline().append(copy("trial-repeat")) else trial
+        } else content
+        val showLimit = snapshot != null && !snapshot.completed && !snapshot.accepted
+        return panel(kind, if (showLimit) details.appendNewline().appendNewline().append(copy("time-limit")) else details)
     }
+
+    private fun progress(snapshot: OptionalQuestView): Component {
+        val instruction = optionalQuestInstruction(snapshot) ?: return copy("saving")
+        val done = snapshot.steps.count { it.kind == snapshot.kind }
+        var status = copy("progress").append(Component.text(" $done / ${snapshot.kind.steps.size}", BODY))
+        snapshot.expiresAtMillis?.let {
+            status = status.append(Component.text("  ·  ", BODY)).append(copy("deadline"))
+                .append(Component.text(" ${DEADLINE_FORMAT.format(Instant.ofEpochMilli(it))} МСК", BODY))
+        }
+        val goal = status.appendNewline().appendNewline().append(copy("goal-$instruction"))
+            .appendNewline().append(copy("hint-$instruction"))
+        val detail = when (instruction) {
+            "farm-shift-complete" -> "farm-start"
+            "primis-intro-turn-in" -> "primis-marker"
+            "casino-locate" -> "casino-portal"
+            else -> return goal
+        }
+        return goal.appendNewline().append(copy(detail))
+    }
+
+    private fun acceptanceLabel(snapshot: OptionalQuestView): String = when {
+        snapshot.casinoPath == null || snapshot.casinoPath == CasinoRoute.ENTER -> if (snapshot.expired) "retake" else "accept"
+        snapshot.expired -> "retake-only"
+        snapshot.casinoPath == CasinoRoute.LOCATE -> "accept-locate"
+        snapshot.casinoPath == CasinoRoute.INSIDE -> "accept-here"
+        else -> "accept-only"
+    }
+
+    // A movement between showing the screen and clicking must not silently change the promised trip.
+    private fun OptionalQuestView.matchesOfferOrTrip(previous: OptionalQuestView): Boolean =
+        kind == previous.kind && accepted == previous.accepted && completed == previous.completed &&
+            expired == previous.expired && expiresAtMillis == previous.expiresAtMillis &&
+            casinoPath == previous.casinoPath && (kind != OptionalQuestKind.ADVENTURE || inPrimis == previous.inPrimis)
 
     private fun buttons(kind: OptionalQuestKind, snapshot: OptionalQuestView?, tracked: Boolean): List<PaperDialogButton> = buildList {
         if (snapshot == null) return@buildList
-        if (!snapshot.accepted && !snapshot.completed) add(PaperDialogButton(
-            id = PaperDialogActionId.of("accept"), label = copy(if (snapshot.expired) "retake" else "accept"), width = WIDTH,
+        val offered = !snapshot.accepted && !snapshot.completed
+        if (offered) add(PaperDialogButton(
+            id = PaperDialogActionId.of("accept"),
+            label = QuestButton.START.label(copy(acceptanceLabel(snapshot)), WIDTH),
+            tooltip = copy(if (snapshot.casinoPath == null || snapshot.casinoPath == CasinoRoute.ENTER) "accept-tip" else "accept-only-tip"),
+            width = WIDTH,
             onClick = { context ->
                 val current = view(context.player, kind)
-                if (current?.kind == kind && !current.accepted && !current.completed) accept(context.player, kind)
+                if (current?.matchesOfferOrTrip(snapshot) == true) accept(context.player, kind)
                 else open(context.player, kind)
             },
         ))
         availableActions(snapshot).forEach { destination ->
             val id = destination.name.lowercase(Locale.ROOT)
+            val label = copy("action-${id.replace('_', '-')}")
+            val caption = if (!offered) label else copy(when (destination) {
+                OptionalQuestAction.CASINO_LOCATE -> "without-casino-locate"
+                OptionalQuestAction.CASINO_RETURN_TO_SPAWN -> "without-casino-return"
+                else -> "without-quest"
+            })
+            val style = when (destination) {
+                OptionalQuestAction.TRIAL_SLOTS, OptionalQuestAction.TRIAL_BLACKJACK, OptionalQuestAction.TRIAL_PLINKO -> QuestButton.START
+                else -> QuestButton.GO
+            }
             add(PaperDialogButton(
-                id = PaperDialogActionId.of(id), label = copy("action-${id.replace('_', '-')}"), width = WIDTH,
+                id = PaperDialogActionId.of(id),
+                label = style.label(caption, WIDTH),
+                tooltip = when {
+                    destination == OptionalQuestAction.CASINO_LOCATE -> copy("casino-locate-tip")
+                    offered -> label
+                    else -> Component.empty()
+                }, width = WIDTH,
                 onClick = { context ->
                     val current = view(context.player, kind)
-                    if (current?.kind == kind && destination in availableActions(current)) action(context.player, kind, destination)
-                    else open(context.player, kind)
+                    if (current?.matchesOfferOrTrip(snapshot) == true && destination in availableActions(current)) {
+                        action(context.player, kind, destination)
+                    } else open(context.player, kind)
                 },
             ))
         }
         if (snapshot.accepted && !snapshot.completed) add(PaperDialogButton(
-            id = PaperDialogActionId.of("track"), label = copy(if (tracked) "tracked" else "track"),
+            id = PaperDialogActionId.of("track"),
+            label = QuestButton.SETTINGS.label(copy(if (tracked) "tracked" else "track"), WIDTH),
             tooltip = copy(if (tracked) "untrack-tip" else "track-tip"), width = WIDTH,
             onClick = { context ->
                 val current = view(context.player, kind)
-                if (current?.accepted == true && !current.completed) toggleTracking(context.player, kind)
-                else open(context.player, kind)
+                if (current?.kind == kind && current.accepted && !current.completed &&
+                    current.expiresAtMillis == snapshot.expiresAtMillis && isTracked(context.player, kind.id) == tracked) {
+                    toggleTracking(context.player, kind, tracked)
+                } else open(context.player, kind)
             },
         ))
     }
 
-    private fun toggleTracking(player: Player, kind: OptionalQuestKind) {
-        val target = if (isTracked(player, kind.id)) null else kind.id
+    private fun toggleTracking(player: Player, kind: OptionalQuestKind, tracked: Boolean) {
+        val target = if (tracked) null else kind.id
+        if (tracked) hideGuidance(player.uniqueId)
         val visit = beginPending(player, kind)
         runCatching { track(player.uniqueId, target).toCompletableFuture() }
             .getOrElse { CompletableFuture.failedFuture(it) }.whenCompleteSync(tasks) { _, failure ->
@@ -170,7 +213,11 @@ internal class OptionalQuestDialog(
     }
 
     private fun copy(key: String) = text(key).colorIfAbsent(BODY).decoration(TextDecoration.ITALIC, false)
-    private fun panel(content: Component) = DialogTables.filledBody(listOf(listOf(content)), null, 300, listOf(1))
+    private fun panel(kind: OptionalQuestKind, content: Component) = questCard(content, when (kind) {
+        OptionalQuestKind.FARM -> DialogTables.PanelSkin.EVERGREEN
+        OptionalQuestKind.ADVENTURE -> DialogTables.PanelSkin.PLUM
+        OptionalQuestKind.CASINO -> DialogTables.PanelSkin.COCOA
+    })
 
     companion object {
         private const val WIDTH = 270
@@ -181,73 +228,91 @@ internal class OptionalQuestDialog(
             "title-adventure" to "<#c4abff>Первое приключение",
             "title-casino" to "<#ffb277>Знакомство с казино",
             "title-farm" to "<#9bd48d>Первая смена",
-            "offer-adventure" to "<#e8dfd2>Загляните в гильдию искателей приключений, доберитесь до острова Примис и выполните первое задание.",
-            "offer-casino" to "<#e8dfd2>Осмотрите три этажа казино и попробуйте слоты, блэкджек и плинко — по одному бесплатному раунду.",
-            "offer-farm" to "<#e8dfd2>Познакомьтесь с производственными работами: пройдите первую смену на ферме, затем попробуйте лесопилку и шахту.",
-            "complete-adventure" to "<#9bd48d>Первое приключение пройдено.<newline><#e8dfd2>Гильдия и остров Примис ждут вас снова.",
+            "offer-adventure" to "<#e8dfd2>Из <#c4abff>гильдии<#e8dfd2> отправьтесь на остров Примис. Выполните первое задание капитана.",
+            "offer-casino" to "<#e8dfd2>Осмотрите <#ffb277>три этажа казино<#e8dfd2>.<newline>Попробуйте слоты, блэкджек и плинко.",
+            "offer-casino-portal" to "<#e8dfd2>Вход в <#ffb277>казино<#e8dfd2> — через портал на Спавне.<newline>Осмотрите 3 этажа. Попробуйте 3 игры.",
+            "offer-farm" to "<#e8dfd2>Помогите выполнить заказ на <#9bd48d>общей ферме<#e8dfd2>.<newline>Для зачёта нужен ваш вклад.",
+            "complete-adventure" to "<#9bd48d>Первое задание на Примисе выполнено.<newline><#e8dfd2>Можно вернуться на остров или в гильдию.",
             "complete-casino" to "<#9bd48d>Знакомство с казино завершено.<newline><#e8dfd2>Вы осмотрели три этажа и попробовали все три игры.",
-            "complete-farm" to "<#9bd48d>Первая смена завершена.<newline><#e8dfd2>Возвращайтесь на ферму, когда захотите поработать.",
-            "unavailable" to "<#e8dfd2>Поручение сейчас недоступно. Загляните позже.",
-            "pending" to "<#e8dfd2>Загрузка…",
-            "saving" to "<#e8dfd2>Сохраняем выполнение поручения…",
-            "progress" to "<#e8dfd2>Выполнено:",
-            "step-done" to "<#9bd48d>✔ Готово",
-            "step-current" to "<#c4abff>Сейчас",
-            "step-ahead" to "<#e8dfd2>Впереди",
-            "track" to "<white>○ Отслеживать",
-            "tracked" to "<#9bd48d>✔ Отслеживать",
-            "track-tip" to "<#e8dfd2>Показать текущую цель на табло и в боссбаре.",
-            "untrack-tip" to "<#e8dfd2>Скрыть этот сюжет с табло и боссбара.",
+            "complete-farm" to "<#9bd48d>Первая смена завершена.<newline><#e8dfd2>Ваш вклад в заказ засчитан.",
+            "unavailable" to "<#e8dfd2>Задание сейчас недоступно. Загляните позже.",
+            "pending" to "<#e8dfd2>Проверяем прогресс…",
+            "saving" to "<#e8dfd2>Сохраняем результат…",
+            "progress" to "<#9bd48d>Выполнено",
+            "track" to "<white>Показывать подсказки",
+            "tracked" to "<white>Скрыть подсказки",
+            "track-tip" to "<#e8dfd2>Показать текущую цель на экране.<newline>Через 3 минуты без прогресса она скроется.",
+            "untrack-tip" to "<#e8dfd2>Задание останется в журнале.<newline>Подсказки можно включить вручную.",
             "tracking-failed" to "Не удалось сохранить отслеживание. Попробуйте ещё раз.",
-            "accept" to "<#9bd48d>Начать поручение",
-            "retake" to "<#9bd48d>Начать заново",
-            "time-limit" to "<#e8dfd2>На выполнение — 24 часа с момента принятия.",
-            "deadline" to "<#e8dfd2>Срок до",
+            "accept" to "<#9bd48d>Начать и перейти",
+            "accept-tip" to "<#e8dfd2>Принять задание и перейти к месту старта.<newline>Подсказки скроются через 3 минуты без прогресса.",
+            "accept-only" to "<#9bd48d>Начать задание",
+            "accept-here" to "<#9bd48d>Начать здесь",
+            "accept-locate" to "<#9bd48d>Начать и показать вход",
+            "accept-only-tip" to "<#e8dfd2>Принять задание без перехода.<newline>Подсказки скроются через 3 минуты без прогресса.",
+            "without-quest" to "<#92bed8>Перейти без задания",
+            "without-casino-locate" to "<#92bed8>Показать вход без задания",
+            "without-casino-return" to "<#92bed8>На спавн без задания",
+            "retake" to "<#9bd48d>Начать заново и перейти",
+            "retake-only" to "<#9bd48d>Начать заново",
+            "time-limit" to "<#f4d87a>24 часа <#e8dfd2>с начала задания",
+            "deadline" to "<#f4d87a>до",
             "expired" to "<#ffb277>Срок предыдущей попытки истёк.",
-            "close" to "<white>Закрыть",
             "action-guild" to "<#92bed8>В гильдию",
             "action-primis" to "<#92bed8>На остров Примис",
             "action-farm" to "<#92bed8>На ферму",
             "action-casino" to "<#92bed8>В казино",
+            "action-casino-locate" to "<#92bed8>Показать вход",
+            "action-casino-return-to-spawn" to "<#92bed8>На спавн",
+            "casino-locate-tip" to "<#e8dfd2>Подсветить портал на Спавне на 20 секунд.",
             "action-trial-slots" to "<#9bd48d>Проба слотов",
             "action-trial-blackjack" to "<#9bd48d>Проба блэкджека",
             "action-trial-plinko" to "<#9bd48d>Проба плинко",
-            "trial-rules" to "<#e8dfd2>Одна бесплатная проба каждой игры.<newline>Пробная ставка — 5 фишек.<newline>Возможный выигрыш — до 25 фишек.<newline>После подготовки начните игру за столом или автоматом.",
+            "trial-rules" to "<#9bd48d>По одной бесплатной пробе каждой игры.<newline><#e8dfd2>Ваши фишки не тратятся.<newline>Номинал — 5 фишек. Выигрыш — до 25 фишек.",
+            "trial-repeat" to "<#ffb277>Использованные пробы не возобновятся.",
             "trial-unavailable" to "<#e8dfd2>Бесплатная проба сейчас недоступна. Попробуйте позже.",
             "trial-failed" to "<#e8dfd2>Не удалось подготовить бесплатную пробу. Попробуйте ещё раз.",
-            "save-failed" to "<#e8dfd2>Не удалось сохранить поручение. Попробуйте ещё раз.",
+            "save-failed" to "<#e8dfd2>Не удалось сохранить задание. Попробуйте ещё раз.",
             "goal-guild-visited" to "<#77ee94>Посетите гильдию",
-            "hint-guild-visited" to "<#e8dfd2>Войдите в подсвеченный портал рядом с Гарретом",
+            "hint-guild-visited" to "<#e8dfd2>В журнале выберите «В гильдию»",
             "goal-primis-visited" to "<#77ee94>Доберитесь до Примиса",
-            "hint-primis-visited" to "<#e8dfd2>В гильдии найдите подсвеченный портал Примиса",
+            "hint-primis-visited" to "<#e8dfd2>В гильдии войдите в подсвеченный портал",
             "goal-primis-intro-complete" to "<#77ee94>Первое задание Примиса",
             "hint-primis-intro-complete" to "<#e8dfd2>Поговорите с капитаном, главой деревни и первым помощником",
             "goal-primis-intro-accept" to "<#77ee94>Поговорите с капитаном",
             "hint-primis-intro-accept" to "<#e8dfd2>Примите первое задание у Сквалуса",
             "goal-primis-intro-objective" to "<#77ee94>Найдите главу деревни",
             "hint-primis-intro-objective" to "<#e8dfd2>Поговорите с Писцисом в деревне",
-            "goal-primis-intro-turn-in" to "<#77ee94>Вернитесь к первому помощнику",
-            "hint-primis-intro-turn-in" to "<#e8dfd2>Сдайте задание Иракунди",
+            "goal-primis-intro-turn-in" to "<#77ee94>Сдайте задание Иракунди",
+            "hint-primis-intro-turn-in" to "<#e8dfd2>Первый помощник рядом с главой деревни.",
+            "primis-marker" to "<#e8dfd2>Метка видна с включёнными подсказками.",
             "goal-primis-intro-saving" to "<#77ee94>Первое задание выполнено",
-            "hint-primis-intro-saving" to "<#e8dfd2>Сохраняем завершение квеста",
-            "goal-casino-ground-visited" to "<#77ee94>Нижний этаж: покер",
+            "hint-primis-intro-saving" to "<#e8dfd2>Сохраняем результат",
+            "goal-casino-enter" to "<#77ee94>Войдите в казино",
+            "hint-casino-enter" to "<#e8dfd2>У портала нажмите «В казино».",
+            "goal-casino-locate" to "<#77ee94>Найдите вход в казино",
+            "hint-casino-locate" to "<#e8dfd2>В журнале нажмите «Показать вход».",
+            "casino-portal" to "<#e8dfd2>На Спавне войдите в подсвеченный портал.",
+            "goal-casino-return" to "<#77ee94>Вернитесь на Спавн",
+            "hint-casino-return" to "<#e8dfd2>В журнале нажмите «На спавн».",
+            "goal-casino-ground-visited" to "<#77ee94>Нижний этаж · покер",
             "hint-casino-ground-visited" to "<#e8dfd2>Подойдите к покерному столу",
-            "goal-casino-middle-visited" to "<#77ee94>Средний этаж: бильярд",
+            "goal-casino-middle-visited" to "<#77ee94>Средний этаж · бильярд",
             "hint-casino-middle-visited" to "<#e8dfd2>Подойдите к бильярдному столу",
-            "goal-casino-upper-visited" to "<#77ee94>Верхний этаж: слоты",
+            "goal-casino-upper-visited" to "<#77ee94>Верхний этаж · слоты",
             "hint-casino-upper-visited" to "<#e8dfd2>Подойдите к игровым автоматам",
             "goal-casino-slots-complete" to "<#77ee94>Подготовьте пробу слотов",
-            "hint-casino-slots-complete" to "<#e8dfd2>Кнопка «Проба слотов»",
+            "hint-casino-slots-complete" to "<#e8dfd2>Выберите «Проба слотов» в задании",
             "goal-casino-blackjack-complete" to "<#77ee94>Подготовьте пробу блэкджека",
-            "hint-casino-blackjack-complete" to "<#e8dfd2>Кнопка «Проба блэкджека»",
+            "hint-casino-blackjack-complete" to "<#e8dfd2>Выберите «Проба блэкджека» в задании",
             "goal-casino-plinko-complete" to "<#77ee94>Подготовьте пробу плинко",
-            "hint-casino-plinko-complete" to "<#e8dfd2>Кнопка «Проба плинко»",
+            "hint-casino-plinko-complete" to "<#e8dfd2>Выберите «Проба плинко» в задании",
             "goal-casino-slots-complete-armed" to "<#77ee94>Сыграйте в слоты",
-            "hint-casino-slots-complete-armed" to "<#e8dfd2>Бесплатная проба готова",
+            "hint-casino-slots-complete-armed" to "<#e8dfd2>Начните бесплатный раунд у автомата",
             "goal-casino-blackjack-complete-armed" to "<#77ee94>Сыграйте в блэкджек",
-            "hint-casino-blackjack-complete-armed" to "<#e8dfd2>Бесплатная проба готова",
+            "hint-casino-blackjack-complete-armed" to "<#e8dfd2>Начните бесплатный раунд за столом",
             "goal-casino-plinko-complete-armed" to "<#77ee94>Сыграйте в плинко",
-            "hint-casino-plinko-complete-armed" to "<#e8dfd2>Бесплатная проба готова",
+            "hint-casino-plinko-complete-armed" to "<#e8dfd2>Начните бесплатный раунд в плинко",
             "goal-trial-playing" to "<#77ee94>Раунд ещё идёт",
             "hint-trial-playing" to "<#e8dfd2>Дождитесь его завершения",
             "goal-trial-settling" to "<#77ee94>Игра завершена",
@@ -255,15 +320,18 @@ internal class OptionalQuestDialog(
             "goal-trial-unavailable" to "<#ffb277>Проба пока недоступна",
             "hint-trial-unavailable" to "<#e8dfd2>Вернитесь чуть позже",
             "goal-farm-visited" to "<#77ee94>Побывайте на ферме",
-            "hint-farm-visited" to "<#e8dfd2>Пройдите в подсвеченный портал фермы",
+            "hint-farm-visited" to "<#e8dfd2>В журнале выберите «На ферму»",
             "goal-farm-shift-complete" to "<#77ee94>Завершите первую смену",
-            "hint-farm-shift-complete" to "<#e8dfd2>На спавне войдите в портал «Ферма»",
+            "hint-farm-shift-complete" to "<#e8dfd2>Задание смены — вверху экрана.",
+            "farm-start" to "<#e8dfd2>Если смена ещё не началась, соберите созревший урожай.",
         )
     }
 }
 
 internal fun optionalQuestNextStep(view: OptionalQuestView): OptionalQuestStep? =
     if (!view.accepted || view.completed) null else view.kind.steps.firstOrNull { it !in view.steps }
+
+private val OptionalQuestView.casinoPath: CasinoRoute? get() = casinoRoute.takeIf { kind == OptionalQuestKind.CASINO }
 
 internal fun OptionalQuestStep.trialGame(): CasinoIntroService.Game? = when (this) {
     OptionalQuestStep.CASINO_SLOTS_COMPLETE -> CasinoIntroService.Game.SLOTS
@@ -275,6 +343,12 @@ internal fun OptionalQuestStep.trialGame(): CasinoIntroService.Game? = when (thi
 /** Read the admission state without treating an armed or running round as a completed quest step. */
 internal fun optionalQuestInstruction(view: OptionalQuestView): String? {
     val step = optionalQuestNextStep(view) ?: return null
+    when (view.casinoPath) {
+        CasinoRoute.ENTER -> return "casino-enter"
+        CasinoRoute.LOCATE -> return "casino-locate"
+        CasinoRoute.RETURN_TO_SPAWN -> return "casino-return"
+        CasinoRoute.INSIDE, null -> Unit
+    }
     val key = step.name.lowercase(Locale.ROOT).replace('_', '-')
     if (step == OptionalQuestStep.PRIMIS_INTRO_COMPLETE) return when (view.primisStage) {
         PrimisQuestGuidanceService.Stage.NOT_ACCEPTED -> "primis-intro-accept"
@@ -292,30 +366,29 @@ internal fun optionalQuestInstruction(view: OptionalQuestView): String? {
     }
 }
 
-private fun optionalQuestAction(view: OptionalQuestView): OptionalQuestAction? {
-    val step = optionalQuestNextStep(view) ?: return null
-    val game = step.trialGame()
-    if (game != null && view.trialStates[game]?.let { it != CasinoIntroService.State.AVAILABLE } == true) return null
-    return when (step) {
-        OptionalQuestStep.GUILD_VISITED -> OptionalQuestAction.GUILD
-        OptionalQuestStep.PRIMIS_VISITED -> OptionalQuestAction.PRIMIS
-        OptionalQuestStep.FARM_VISITED -> OptionalQuestAction.FARM
-        OptionalQuestStep.CASINO_SLOTS_COMPLETE -> OptionalQuestAction.TRIAL_SLOTS
-        OptionalQuestStep.CASINO_BLACKJACK_COMPLETE -> OptionalQuestAction.TRIAL_BLACKJACK
-        OptionalQuestStep.CASINO_PLINKO_COMPLETE -> OptionalQuestAction.TRIAL_PLINKO
-        else -> null
+private fun trialAction(view: OptionalQuestView): OptionalQuestAction? {
+    val game = optionalQuestNextStep(view)?.trialGame() ?: return null
+    if (view.trialStates[game]?.let { it != CasinoIntroService.State.AVAILABLE } == true) return null
+    return when (game) {
+        CasinoIntroService.Game.SLOTS -> OptionalQuestAction.TRIAL_SLOTS
+        CasinoIntroService.Game.BLACKJACK -> OptionalQuestAction.TRIAL_BLACKJACK
+        CasinoIntroService.Game.PLINKO -> OptionalQuestAction.TRIAL_PLINKO
     }
 }
 
 /** Permanent NPC destinations remain useful without accepting, or after finishing, the side quest. */
-private fun availableActions(view: OptionalQuestView): List<OptionalQuestAction> = buildList {
-    optionalQuestAction(view)?.let(::add)
-    when (view.kind) {
-        OptionalQuestKind.ADVENTURE -> {
-            add(OptionalQuestAction.GUILD)
-            if (view.completed || view.accepted && OptionalQuestStep.GUILD_VISITED in view.steps) add(OptionalQuestAction.PRIMIS)
-        }
-        OptionalQuestKind.FARM -> add(OptionalQuestAction.FARM)
-        OptionalQuestKind.CASINO -> add(OptionalQuestAction.CASINO)
+private fun availableActions(view: OptionalQuestView): List<OptionalQuestAction> = when (view.kind) {
+    OptionalQuestKind.ADVENTURE -> when {
+        view.completed -> listOf(OptionalQuestAction.GUILD, OptionalQuestAction.PRIMIS)
+        view.accepted && view.inPrimis -> emptyList()
+        view.accepted && OptionalQuestStep.GUILD_VISITED in view.steps -> listOf(OptionalQuestAction.PRIMIS, OptionalQuestAction.GUILD)
+        else -> listOf(OptionalQuestAction.GUILD)
     }
-}.distinct()
+    OptionalQuestKind.FARM -> listOf(OptionalQuestAction.FARM)
+    OptionalQuestKind.CASINO -> when (view.casinoRoute) {
+        CasinoRoute.ENTER -> listOf(OptionalQuestAction.CASINO)
+        CasinoRoute.LOCATE -> listOf(OptionalQuestAction.CASINO_LOCATE)
+        CasinoRoute.RETURN_TO_SPAWN -> listOf(OptionalQuestAction.CASINO_RETURN_TO_SPAWN)
+        CasinoRoute.INSIDE -> listOfNotNull(trialAction(view))
+    }
+}

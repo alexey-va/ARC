@@ -45,25 +45,25 @@ class OnboardingHudTest : FreeSpec({
     "the current goal and actual inventory choose one concrete instruction that fits the screen" {
         data class Case(val id: String, val guide: OnboardingGuideView, val claim: Boolean, val book: Boolean, val expected: String, val world: String = "survival")
         val cases = listOf(
-            Case("travel", view(), false, false, "Выберите мир у Проводника"),
+            Case("travel", view(), false, false, "В Выживание — через /quests или Проводника"),
             Case("home", view(firstRtp), false, false, "/sethome — сохранить точку дома"),
             Case("move-home", view(home + OnboardingMilestone.LAND_CLAIMED), false, false, "Мои дома — перенесите точку в свой приват"),
             Case("claim-kit", view(home), false, false, "/kit start — получить блок привата"),
             Case("claim", view(home), true, false, "ПКМ блоком привата по земле — защитить участок"),
-            Case("build-kit", view(foothold), false, false, "/kit start — получить книгу дома"),
+            Case("build-kit", view(foothold), false, false, "/kit start — получить книгу стройки"),
             Case("build-book", view(foothold), false, true, "ПКМ книгой строительства по земле"),
-            Case("build-preview-no-book", view(foothold + OnboardingMilestone.BUILD_BOOK_OPENED), false, false, "/kit start — получить книгу дома"),
-            Case("build-preview-book", view(foothold + OnboardingMilestone.BUILD_BOOK_OPENED), false, true, "ПКМ книгой строительства по земле"),
+            Case("build-preview-no-book", view(foothold + OnboardingMilestone.BUILD_BOOK_OPENED), false, false, "Начать стройку — кнопка на панели книги"),
+            Case("build-preview-book", view(foothold + OnboardingMilestone.BUILD_BOOK_OPENED), false, true, "Начать стройку — кнопка на панели книги"),
             Case("building", view(foothold + OnboardingMilestone.AUTOBUILD_STARTED), false, false, "Дом строится — прогресс в /builder projects"),
             Case("home-vanilla", view(firstRtp), false, false, "/sethome — сохранить точку дома", "vanilla"),
-            Case("home-mining", view(firstRtp), false, false, "Перейдите из Мира добычи в Мир выживания", "mining"),
-            Case("move-home-mining", view(home + OnboardingMilestone.LAND_CLAIMED), false, false, "Перейдите из Мира добычи в Мир выживания", "mining"),
-            Case("claim-mining", view(home), true, false, "Перейдите из Мира добычи в Мир выживания", "mining"),
-            Case("build-mining", view(foothold), false, true, "Перейдите из Мира добычи в Мир выживания", "mining"),
+            Case("home-mining", view(firstRtp), false, false, "Вернитесь из Мира добычи в Выживание · /quests", "mining"),
+            Case("move-home-mining", view(home + OnboardingMilestone.LAND_CLAIMED), false, false, "Вернитесь из Мира добычи в Выживание · /quests", "mining"),
+            Case("claim-mining", view(home), true, false, "Вернитесь из Мира добычи в Выживание · /quests", "mining"),
+            Case("build-mining", view(foothold), false, true, "Вернитесь из Мира добычи в Выживание · /quests", "mining"),
             Case("building-mining", view(foothold + OnboardingMilestone.AUTOBUILD_STARTED), false, false, "Дом строится — прогресс в /builder projects", "mining"),
-            Case("travel-spawn", view(), false, false, "Выберите мир у Проводника", "spawn"),
+            Case("travel-spawn", view(), false, false, "В Выживание — через /quests или Проводника", "spawn"),
         ) + listOf("spawn", "rc_origin_spawn", "lobby", "world_nether", "world_the_end", "unknown_internal_world").map { world ->
-            Case("home-$world", view(firstRtp), false, false, "Перейдите в Мир выживания", world)
+            Case("home-$world", view(firstRtp), false, false, "Вернитесь в Выживание · /quests", world)
         }
         val serializer = LegacyComponentSerializer.builder().character('&').hexColors().build()
         val export = cases.associate { case ->
@@ -156,7 +156,7 @@ class OnboardingHudTest : FreeSpec({
             plain(shown.single().name()) shouldBe "ПКМ книгой строительства по земле"
             every { player.inventory.contents } returns arrayOf(hudItem(Material.BOOK))
             hud.refresh(player, view(foothold))
-            plain(shown.single().name()) shouldBe "/kit start — получить книгу дома"
+            plain(shown.single().name()) shouldBe "/kit start — получить книгу стройки"
         }
         isOnboardingBuildBook(hudItem(Material.STONE, bookId = "starter-home.schem")) shouldBe false
         isOnboardingBuildBook(hudItem(Material.BOOK, bookId = " ")) shouldBe false
@@ -187,10 +187,10 @@ class OnboardingHudTest : FreeSpec({
                 plain(shown.single().name()) shouldBe instruction
                 world = "mining"
                 hud.refresh(player, guide)
-                plain(shown.single().name()) shouldBe "Перейдите из Мира добычи в Мир выживания"
+                plain(shown.single().name()) shouldBe "Вернитесь из Мира добычи в Выживание · /quests"
                 world = "unknown_internal_world"
                 hud.refresh(player, guide)
-                plain(shown.single().name()) shouldBe "Перейдите в Мир выживания"
+                plain(shown.single().name()) shouldBe "Вернитесь в Выживание · /quests"
                 world = "vanilla"
                 hud.refresh(player, guide)
                 plain(shown.single().name()) shouldBe instruction

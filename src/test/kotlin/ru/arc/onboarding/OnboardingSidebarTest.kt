@@ -27,12 +27,12 @@ class OnboardingSidebarTest : FreeSpec({
     val home = firstRtp + OnboardingMilestone.HOME_CREATED
     val foothold = home + setOf(OnboardingMilestone.LAND_CLAIMED, OnboardingMilestone.FOOTHOLD_COMPLETE)
     fun view(milestones: Set<OnboardingMilestone> = emptySet()) = OnboardingGuideView(
-        OnboardingQuestView(run, true, milestones, buildState = State.ACTIVE), OnboardingPlaytime.LIMIT_TICKS, OnboardingGuideReward(200, 1),
+        OnboardingQuestView(run, true, milestones, buildState = State.ACTIVE, inSurvival = true), OnboardingPlaytime.LIMIT_TICKS, OnboardingGuideReward(200, 1),
     )
 
     "every current goal fits four short rows with one starred action and aligned supporting text" {
         val states = listOf(
-            emptySet<OnboardingMilestone>() to "Выберите мир",
+            emptySet<OnboardingMilestone>() to "Перейдите в Выживание",
             firstRtp to "Сохраните точку дома",
             home to "Защитите участок",
             (home + OnboardingMilestone.LAND_CLAIMED) to "Перенесите точку дома",
@@ -52,6 +52,17 @@ class OnboardingSidebarTest : FreeSpec({
             lines.all { plain(it).length <= 32 && '\n' !in plain(it) && '|' !in plain(it) } shouldBe true
         }
         plain(onboardingGuideLines(view(firstRtp))[2]) shouldBe "   на месте будущей базы"
+    }
+
+    "away from home the sidebar follows the real return action and preserves a running project" {
+        fun away(markers: Set<OnboardingMilestone>): List<String> {
+            val current = view(markers)
+            return onboardingGuideLines(current.copy(quest = current.quest.copy(inSurvival = false))).map(::plain)
+        }
+        away(firstRtp)[1] shouldBe "★ Вернитесь в Выживание"
+        away(firstRtp)[2] shouldBe "   через /quests"
+        away(home)[2] shouldBe "   через «Мои дома» в /quests"
+        away(foothold + OnboardingMilestone.AUTOBUILD_STARTED)[1] shouldBe "★ Дом строится"
     }
 
     "offered completed and expired views release the ordinary scoreboard" {

@@ -50,6 +50,15 @@ object HelpCenterModule : PluginModule {
 
     fun isAvailable(): Boolean = controller != null
 
+    internal fun openCreateHome(player: Player): Boolean {
+        val current = controller ?: return false
+        return runCatching {
+            ArcMenus.beginDialogFlow(player)
+            current.openCreateHome(player)
+        }.onFailure { failure -> error("Could not open home creation for {}", player.name, failure) }
+            .isSuccess
+    }
+
     /** Opens the existing point settings after the caller has freshly verified the player's own home. */
     fun openHomeSettings(player: Player, home: HelpCenterHome): Boolean {
         val current = controller ?: return false

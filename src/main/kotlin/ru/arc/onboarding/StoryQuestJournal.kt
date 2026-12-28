@@ -8,6 +8,7 @@ import ru.arc.ARC
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.util.Logging.error
+import ru.ruscrafting.onboarding.api.PrimisQuestGuidanceService.Stage
 import ru.ruscrafting.onboarding.api.StoryQuestService
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -18,8 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal object StoryQuestJournal : StoryQuestService {
     private class Runtime(val store: StoryQuestTrackingStore) {
         val tasks = LifecycleTaskScope()
-        val selected = mutableMapOf<UUID, String>()
-        val loaded = mutableSetOf<UUID>()
+        val tracking = mutableMapOf<UUID, StoryTracking>()
         val tails = mutableMapOf<UUID, CompletableFuture<*>>()
         val pending = ConcurrentHashMap.newKeySet<CompletableFuture<*>>()
         val receipts = ConcurrentHashMap<CompletableFuture<Void>, CompletableFuture<Void>>()
@@ -35,6 +35,9 @@ internal object StoryQuestJournal : StoryQuestService {
         runtime = current
         Bukkit.getServicesManager().register(StoryQuestService::class.java, this, ARC.instance, ServicePriority.Normal)
         Bukkit.getOnlinePlayers().forEach(::resume)
+        current.tasks.runTimer(20L, 20L) {
+            Bukkit.getOnlinePlayers().forEach { player -> updateGuidance(current, player, System.currentTimeMillis()) }
+        }
     }
 
     fun resume(player: Player) {
@@ -48,13 +51,12 @@ internal object StoryQuestJournal : StoryQuestService {
             current.pending.remove(pending)
             if (runtime !== current || Bukkit.getPlayer(id) !== player || current.tails[id] !== pending) return@whenCompleteSync
             if (failure != null) { error("Story quest selection load failed for {}", id, failure); return@whenCompleteSync }
-            if (selected != null) current.selected[id] = selected else current.selected.remove(id)
-            current.loaded += id
+            current.tracking[id] = requireNotNull(selected)
             refresh(player)
         }
     }
 
-    override fun ready(playerId: UUID): Boolean = runtime?.loaded?.contains(playerId) == true &&
+    override fun ready(playerId: UUID): Boolean = runtime?.tracking?.containsKey(playerId) == true &&
         OptionalOnboardingService.journalReady(playerId) && OnboardingService.journalReady(playerId)
 
     override fun quests(playerId: UUID): List<StoryQuestService.Quest> {
@@ -65,7 +67,7 @@ internal object StoryQuestJournal : StoryQuestService {
             OnboardingService.questView(player)?.let { home ->
                 val lines = OnboardingService.guideView(player)?.let(::onboardingGuideLines).orEmpty()
                 add(StoryQuestService.Quest("first_home", "Первый дом", "Найдите место, сохраните дом, защитите участок и постройте базу.",
-                    lines.getOrNull(1)?.let(plain::serialize)?.removePrefix("★ ") ?: if (home.completed) "Дом готов" else "Поговорите с Проводником",
+                    lines.getOrNull(1)?.let(plain::serialize)?.removePrefix("★ ") ?: if (home.completed) "Дом готов" else "Перейдите в Выживание",
                     if (home.completed) 4 else when (home.goal) {
                         OnboardingQuestGoal.HOME -> 1
                         OnboardingQuestGoal.CLAIM -> 2
@@ -102,9 +104,11 @@ internal object StoryQuestJournal : StoryQuestService {
             OptionalQuestKind.entries.firstOrNull { it.id == questId }?.let { OptionalOnboardingService.view(player, it) }
                 ?.let { it.accepted && !it.completed } == true
         if (!active) return CompletableFuture.failedFuture(IllegalArgumentException("Only an active story can be tracked"))
+        val guidance = questId?.let { StoryGuidance.start(it, progress(player, it), System.currentTimeMillis()) }
+        val selection = StoryTracking(questId.orEmpty(), guidance)
         val result = CompletableFuture<Void>()
         val pending = (current.tails[playerId] ?: CompletableFuture.completedFuture(null)).handle { _, _ -> Unit }
-            .thenCompose { current.store.save(playerId, questId) }
+            .thenCompose { current.store.save(playerId, selection) }
         current.tails[playerId] = result
         current.pending += pending
         current.receipts[result] = pending
@@ -120,8 +124,7 @@ internal object StoryQuestJournal : StoryQuestService {
                 result.completeExceptionally(failure)
             } else {
                 if (runtime === current && Bukkit.getPlayer(playerId) === player) {
-                    current.selected[playerId] = questId.orEmpty()
-                    current.loaded += playerId
+                    current.tracking[playerId] = selection
                     refresh(player)
                 }
                 result.complete(null)
@@ -134,20 +137,73 @@ internal object StoryQuestJournal : StoryQuestService {
 
     private fun selected(player: Player): String? {
         val current = runtime ?: return null
-        if (player.uniqueId !in current.loaded) return null
-        return storyQuestSelection(current.selected[player.uniqueId], OnboardingService.guideView(player) != null,
-            OptionalQuestKind.entries.filter { kind ->
-                OptionalOnboardingService.view(player, kind)?.let { it.accepted && !it.completed } == true
-            }.map { it.id })
+        val tracking = current.tracking[player.uniqueId] ?: return null
+        val saved = tracking.effective(System.currentTimeMillis())?.takeIf(String::isNotEmpty) ?: return null
+        return if (saved == "first_home") saved.takeIf { OnboardingService.guideView(player) != null }
+        else saved.takeIf {
+            OptionalOnboardingService.view(player, OptionalQuestKind.fromId(saved))?.let { it.accepted && !it.completed } == true
+        }
     }
 
-    fun accepted(player: Player, questId: String) { track(player.uniqueId, questId) }
+    /** Count confirmed milestones only. A temporarily missing Primis provider cannot move progress backwards. */
+    private fun progress(player: Player, questId: String): Int {
+        if (questId == "first_home") return OnboardingService.questView(player)?.milestones?.size ?: 0
+        val view = OptionalOnboardingService.view(player, OptionalQuestKind.fromId(questId)) ?: return 0
+        val primis = when (view.primisStage) {
+            Stage.UNAVAILABLE, Stage.NOT_ACCEPTED -> 0
+            Stage.ACTIVE_OBJECTIVE -> 1
+            Stage.READY_TO_TURN_IN -> 2
+            Stage.COMPLETED -> 3
+        }
+        return view.steps.size * 10 + primis
+    }
+
+    private fun updateGuidance(current: Runtime, player: Player, now: Long) {
+        val id = player.uniqueId
+        val saved = current.tracking[id] ?: return
+        if (saved.selection == "" || current.tails[id]?.isDone == false) return
+        val previous = saved.guidance
+        if (previous != null && !previous.active(now)) {
+            // The stored deadline also hides guidance after a reconnect, without racing a newer manual action.
+            current.tracking[id] = StoryTracking("", null)
+            refresh(player)
+            return
+        }
+        if (!ready(id)) return
+        val quest = selected(player) ?: return
+        val progress = progress(player, quest)
+        val next = if (previous == null || previous.questId != quest) StoryGuidance.start(quest, progress, now)
+            else previous.advance(progress, now)
+        if (previous == next) return
+        val pending = current.store.advance(id, previous, next)
+        current.tails[id] = pending
+        current.pending += pending
+        pending.whenComplete { _, _ -> current.pending.remove(pending) }
+        current.tracking[id] = saved.copy(guidance = next)
+        pending.whenCompleteSync(current.tasks) { written, failure ->
+            if (runtime !== current || current.tails[id] !== pending || Bukkit.getPlayer(id) !== player) return@whenCompleteSync
+            if (failure != null) {
+                error("Could not save story guidance deadline for {}", id, failure)
+            } else if (written != true) {
+                // A different server won the compare-and-set. Re-read its choice instead of overriding it.
+                resume(player)
+            }
+        }
+    }
+
     fun refresh(player: Player) {
         OnboardingService.refreshTracking(player)
         OptionalOnboardingService.refreshTracking(player)
     }
 
-    fun leave(playerId: UUID) { runtime?.let { it.selected.remove(playerId); it.loaded.remove(playerId) } }
+    fun leave(playerId: UUID) {
+        val current = runtime ?: return
+        current.tracking.remove(playerId)
+        val tail = current.tails[playerId] ?: return
+        tail.whenComplete { _, _ -> current.tasks.runSync {
+            if (Bukkit.getPlayer(playerId) == null) current.tails.remove(playerId, tail)
+        } }
+    }
     fun shutdown() {
         val previous = runtime ?: return
         runtime = null
@@ -170,10 +226,4 @@ internal object StoryQuestJournal : StoryQuestService {
         accepted -> StoryQuestService.Status.ACTIVE
         else -> StoryQuestService.Status.AVAILABLE
     }
-}
-
-/** A saved empty or completed selection must never silently select a different quest. */
-internal fun storyQuestSelection(saved: String?, homeActive: Boolean, optionalActive: List<String>): String? {
-    val active = (if (homeActive) listOf("first_home") else emptyList()) + optionalActive
-    return if (saved != null) saved.takeIf { it in active } else active.firstOrNull()
 }

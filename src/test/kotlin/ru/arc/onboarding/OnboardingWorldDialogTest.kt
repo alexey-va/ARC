@@ -34,7 +34,20 @@ class OnboardingWorldDialogTest : FreeSpec({
         screen.buttons.single().id.value shouldBe "vanilla"
         screen.buttons.single().onClick.handle(context)
         destinations.last() shouldBe "vanilla"
-        plain(screen.body.single().text) shouldContain "обычном мире"
+        plain(screen.body.single().text) shouldContain "в Выживании"
+        plain(screen.buttons.single().label) shouldBe "Перейти в Выживание"
+        screen.exitButton shouldBe null
+    }
+
+    "a temporarily paused world does not offer a dead travel action" {
+        val screen = OnboardingWorldDialog({ emptyList() }) { _, _ -> error("no destination") }.screen()
+        screen.buttons shouldBe emptyList()
+        screen.columns shouldBe 1
+        plain(screen.body.single().text) shouldContain "Попробуйте позже"
+        val biomes = OnboardingWorldDialog({ listOf("survival") }) { _, world -> destinations += world }.screen()
+        plain(biomes.buttons.single().label) shouldBe "Перейти в новые биомы"
+        biomes.buttons.single().onClick.handle(context)
+        destinations.last() shouldBe "survival"
     }
 
     "the two settlement choices close to gameplay and route to the existing RTP world names" {
@@ -42,7 +55,7 @@ class OnboardingWorldDialogTest : FreeSpec({
         screen.id shouldBe "onboarding.world"
         screen.columns shouldBe 2
         screen.buttons.map { it.id.value } shouldContainExactly listOf("vanilla", "survival")
-        screen.buttons.map { plain(it.label) } shouldContainExactly listOf("Обычный мир", "Новые биомы")
+        screen.buttons.map { plain(it.label) } shouldContainExactly listOf("Выживание", "Новые биомы")
         destinations.clear()
         screen.buttons.forEach {
             it.closeDialogBeforeAction shouldBe true
@@ -51,24 +64,22 @@ class OnboardingWorldDialogTest : FreeSpec({
         destinations shouldContainExactly listOf("vanilla", "survival")
     }
 
-    "the compact comparison uses the real table frame with two unwrapped rows and vivid labels" {
+    "the two home worlds fit one compact card with a separate readable label for each choice" {
         val screen = dialog.screen()
-        screen.body.size shouldBe 2
-        val table = screen.body.last()
-        table.width shouldBe 310
+        val table = screen.body.single()
+        table.width shouldBe 300
         val content = plain(table.text)
-        content.lines().size shouldBe 5
-        content shouldContain "\uE550"
-        content shouldContain "Обычный мир"
-        content shouldContain "обычное выживание"
+        content.lines().size shouldBe 4
+        content shouldContain "Выживание"
+        content shouldContain "знакомые биомы"
         content shouldContain "Новые биомы"
         content shouldContain "необычные ландшафты"
-        serialize(table.text) shouldContain "&#77ee94"
+        serialize(table.text) shouldContain "&#9bd48d"
         serialize(table.text) shouldContain "&#6de4f2"
     }
 
     "exports the actual native screen for one representative preview" {
-        val screen = dialog.screen()
+        val screen = dialog.screen().questPreview()
         val export = mapOf("world" to mapOf(
             "title" to serialize(screen.title),
             "columns" to screen.columns,

@@ -81,7 +81,11 @@ internal data class OptionalQuestProgress private constructor(
     }
 }
 
-internal enum class OptionalQuestAction { GUILD, PRIMIS, CASINO, FARM, TRIAL_SLOTS, TRIAL_BLACKJACK, TRIAL_PLINKO }
+internal enum class OptionalQuestAction {
+    GUILD, PRIMIS, CASINO, CASINO_LOCATE, CASINO_RETURN_TO_SPAWN, FARM, TRIAL_SLOTS, TRIAL_BLACKJACK, TRIAL_PLINKO,
+}
+
+internal enum class CasinoRoute { ENTER, LOCATE, INSIDE, RETURN_TO_SPAWN }
 
 internal data class OptionalQuestView(
     val kind: OptionalQuestKind,
@@ -92,6 +96,8 @@ internal data class OptionalQuestView(
     val primisStage: ru.ruscrafting.onboarding.api.PrimisQuestGuidanceService.Stage = ru.ruscrafting.onboarding.api.PrimisQuestGuidanceService.Stage.UNAVAILABLE,
     val expiresAtMillis: Long? = null,
     val expired: Boolean = false,
+    val inPrimis: Boolean = false,
+    val casinoRoute: CasinoRoute = CasinoRoute.ENTER,
 ) {
     companion object {
         fun from(kind: OptionalQuestKind, progress: OptionalQuestProgress?, nowMillis: Long): OptionalQuestView {

@@ -5,6 +5,7 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -17,6 +18,7 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.gui.ArcMenus
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.menu.PaperDialogClickContext
@@ -39,6 +41,7 @@ class OptionalQuestDialogTest : FreeSpec({
     var shown: PaperDialogScreen? = null
     var dismiss: (() -> Unit)? = null
     val actions = mutableListOf<String>()
+    val hiddenGuidance = mutableListOf<UUID>()
     var scheduler = TestTaskScheduler()
     var tracked = false
     var trackingSave = CompletableFuture.completedFuture<Void>(null)
@@ -50,6 +53,7 @@ class OptionalQuestDialogTest : FreeSpec({
         isTracked = { _, _ -> tracked },
         track = { _, id -> trackingSave.thenApply { tracked = id != null; null } },
         tasks = LifecycleTaskScope(scheduler),
+        hideGuidance = { hiddenGuidance += it },
     )
     var dialog = newDialog()
     fun text(key: String) = MiniMessage.miniMessage().deserialize(OptionalQuestDialog.DEFAULT_TEXT.getValue(key))
@@ -71,6 +75,7 @@ class OptionalQuestDialogTest : FreeSpec({
         shown = null
         dismiss = null
         actions.clear()
+        hiddenGuidance.clear()
     }
 
     "acceptance and travel callbacks revalidate their kind and current step" {
@@ -82,6 +87,7 @@ class OptionalQuestDialogTest : FreeSpec({
         actions.clear()
         current = view(OptionalQuestKind.ADVENTURE)
         click(offer)
+        click(offer, "guild")
         actions shouldBe emptyList()
         val guild = dialog.screen(OptionalQuestKind.ADVENTURE, current)
         click(guild)
@@ -101,6 +107,78 @@ class OptionalQuestDialogTest : FreeSpec({
         shown!!.buttons shouldBe emptyList()
     }
 
+    "starting over does not promise another free casino round" {
+        val casino = OptionalQuestKind.CASINO
+        val initial = view(casino).copy(accepted = false)
+        val repeat = dialog.screen(casino, initial.copy(expired = true))
+        val terms = plain(repeat.body.single().text)
+        terms shouldContain "Использованные пробы не возобновятся."
+        terms shouldContain "Ваши фишки не тратятся."
+        terms shouldContain "Номинал — 5 фишек. Выигрыш — до 25 фишек."
+        plain(dialog.screen(casino, initial).body.single().text) shouldNotContain "Использованные пробы"
+        plain(repeat.buttons.last().label) shouldBe "Перейти без задания"
+    }
+
+    "casino actions match the actual portal route with or without a quest" {
+        val casino = OptionalQuestKind.CASINO
+        for ((route, action, noQuestLabel) in listOf(
+            Triple(CasinoRoute.ENTER, "casino", "Перейти без задания"),
+            Triple(CasinoRoute.LOCATE, "casino_locate", "Показать вход без задания"),
+            Triple(CasinoRoute.RETURN_TO_SPAWN, "casino_return_to_spawn", "На спавн без задания"),
+        )) {
+            current = view(casino).copy(accepted = false, casinoRoute = route)
+            val offer = dialog.screen(casino, current)
+            offer.buttons.map { it.id.value } shouldBe listOf("accept", action)
+            plain(offer.buttons.last().label) shouldBe noQuestLabel
+            if (route != CasinoRoute.ENTER) {
+                plain(offer.body.single().text) shouldContain "портал на Спавне"
+                plain(offer.buttons.first().tooltip) shouldContain "без перехода"
+                plain(offer.buttons.first().label) shouldNotContain "перейти"
+            }
+            click(offer, action)
+            actions.single() shouldBe action.uppercase()
+            actions.clear()
+            current = current!!.copy(accepted = true)
+            val active = dialog.screen(casino, current)
+            active.buttons.map { it.id.value } shouldBe listOf(action, "track")
+            val content = plain(active.body.single().text)
+            content shouldNotContain "Нижний этаж"
+            if (route == CasinoRoute.LOCATE) {
+                plain(active.buttons.first().label) shouldBe "Показать вход"
+                plain(active.buttons.first().tooltip) shouldContain "20 секунд"
+                content shouldContain "В журнале нажмите «Показать вход»"
+                content shouldContain "На Спавне войдите в подсвеченный портал"
+            }
+            if (route == CasinoRoute.RETURN_TO_SPAWN) plain(active.buttons.first().label) shouldBe "На спавн"
+            click(active)
+            actions.single() shouldBe action.uppercase()
+            actions.clear()
+        }
+        current = view(casino).copy(accepted = false, casinoRoute = CasinoRoute.INSIDE)
+        plain(dialog.screen(casino, current).buttons.single().label) shouldBe "Начать здесь"
+        current = current!!.copy(accepted = true)
+        val inside = dialog.screen(casino, current)
+        plain(inside.body.single().text) shouldContain "Нижний этаж"
+        inside.buttons.map { it.id.value } shouldBe listOf("track")
+    }
+
+    "moving between casino routes invalidates both old acceptance and old travel" {
+        val casino = OptionalQuestKind.CASINO
+        val offer = view(casino).copy(accepted = false, casinoRoute = CasinoRoute.LOCATE)
+        val marked = dialog.screen(casino, offer)
+        current = offer.copy(casinoRoute = CasinoRoute.ENTER)
+        click(marked, "accept")
+        click(marked, "casino_locate")
+        actions shouldBe emptyList()
+        shown!!.buttons.map { it.id.value } shouldBe listOf("accept", "casino")
+        current = view(casino, floors).copy(casinoRoute = CasinoRoute.INSIDE)
+        val trial = dialog.screen(casino, current)
+        current = current!!.copy(casinoRoute = CasinoRoute.RETURN_TO_SPAWN)
+        click(trial, "trial_slots")
+        actions shouldBe emptyList()
+        shown!!.buttons.map { it.id.value } shouldBe listOf("casino_return_to_spawn", "track")
+    }
+
     "casino admission only arms the next real round and does not pretend it is complete" {
         for ((game, action) in listOf(
             CasinoIntroService.Game.SLOTS to "TRIAL_SLOTS",
@@ -108,14 +186,14 @@ class OptionalQuestDialogTest : FreeSpec({
             CasinoIntroService.Game.PLINKO to "TRIAL_PLINKO",
         )) {
             val earlierGames = CasinoIntroService.Game.entries.takeWhile { it != game }.map { it.questStep() }
-            current = view(OptionalQuestKind.CASINO, floors + earlierGames)
+            current = view(OptionalQuestKind.CASINO, floors + earlierGames).copy(casinoRoute = CasinoRoute.INSIDE)
             val ready = dialog.screen(OptionalQuestKind.CASINO, current)
             ready.buttons.first().id.value shouldBe action.lowercase()
             click(ready)
             actions.last() shouldBe action
             for (state in CasinoIntroService.State.entries.filter { it != CasinoIntroService.State.AVAILABLE }) {
                 current = current!!.copy(trialStates = mapOf(game to state))
-                dialog.screen(OptionalQuestKind.CASINO, current).buttons.map { it.id.value } shouldContainExactly listOf("casino", "track")
+                dialog.screen(OptionalQuestKind.CASINO, current).buttons.map { it.id.value } shouldBe listOf("track")
                 val oldActionCount = actions.size
                 click(ready)
                 actions.size shouldBe oldActionCount
@@ -126,6 +204,24 @@ class OptionalQuestDialogTest : FreeSpec({
             current = current!!.copy(trialStates = mapOf(game to CasinoIntroService.State.COMPLETE))
             plain(dialog.screen(OptionalQuestKind.CASINO, current).body.first().text) shouldContain "Сохраняем результат"
         }
+    }
+
+    "turning in on Primis identifies the nearby officer and invalidates unneeded trips" {
+        val kind = OptionalQuestKind.ADVENTURE
+        val arrived = view(kind, setOf(OptionalQuestStep.GUILD_VISITED, OptionalQuestStep.PRIMIS_VISITED))
+            .copy(primisStage = PrimisQuestGuidanceService.Stage.READY_TO_TURN_IN)
+        val old = dialog.screen(kind, arrived)
+        current = arrived.copy(inPrimis = true)
+        click(old, "primis")
+        click(old, "guild")
+        actions shouldBe emptyList()
+        shown!!.buttons.map { it.id.value } shouldBe listOf("track")
+        val goal = plain(shown!!.body.single().text)
+        goal shouldContain "Сдайте задание Иракунди"
+        goal shouldContain "Первый помощник рядом с главой деревни"
+        goal shouldContain "Метка видна с включёнными подсказками"
+        val complete = current!!.copy(completed = true, steps = kind.steps)
+        dialog.screen(kind, complete).buttons.map { it.id.value } shouldBe listOf("guild", "primis")
     }
 
     "Primis guidance follows native acceptance objective and turn-in without inventing completion" {
@@ -147,27 +243,35 @@ class OptionalQuestDialogTest : FreeSpec({
         }
     }
 
-    "the farm points to its spawn portal and an expired attempt is offered again without active guidance" {
+    "after the farm visit the next task is the actual shift and an expired attempt can be restarted" {
         val farm = OptionalQuestKind.FARM
         val start = java.time.Instant.parse("2026-11-22T09:30:00Z").toEpochMilli()
         val progress = OptionalQuestProgress.accepted(farm, start).observe(OptionalQuestStep.FARM_VISITED)
         val deadline = progress.expiresAtMillis!!
         current = OptionalQuestView.from(farm, null, start)
-        plain(dialog.screen(farm, current).body.first().text) shouldContain "24 часа с момента принятия"
+        val description = plain(dialog.screen(farm, current).body.single().text)
+        description shouldContain "24 часа с начала задания"
+        description shouldNotContain "лесопил"
+        description shouldNotContain "шахт"
         current = OptionalQuestView.from(farm, progress, deadline - 1)
         dialog.open(player, farm)
         val active = shown!!
         val closeActive = dismiss!!
         plain(active.body.first().text) shouldContain "Завершите первую смену"
-        plain(active.body.first().text) shouldContain "На спавне войдите в портал «Ферма»"
-        plain(active.body.first().text) shouldContain "23.11, 12:30 МСК"
+        val card = plain(active.body.single().text)
+        card shouldContain "Задание смены — вверху экрана."
+        card shouldContain "созревший урожай"
+        card shouldContain "Выполнено 1 / 2"
+        card shouldContain "23.11, 12:30 МСК"
+        card shouldNotContain "портал"
+        optionalQuestGuideLines(current!!, ::text).joinToString(" ") { plain(it) } shouldNotContain "портал"
         current = OptionalQuestView.from(farm, progress, deadline)
         optionalQuestGuideLines(current!!, ::text) shouldBe emptyList()
         dialog.refreshExpired(player, farm)
         val offer = shown!!
         plain(offer.body.first().text) shouldContain "Срок предыдущей попытки истёк."
         offer.buttons.map { it.id.value } shouldContainExactly listOf("accept", "farm")
-        plain(offer.buttons.first().label) shouldBe "Начать заново"
+        plain(offer.buttons.first().label) shouldBe "Начать заново и перейти"
         click(offer)
         actions shouldContainExactly listOf("accept:farm")
         click(active, "track")
@@ -191,6 +295,11 @@ class OptionalQuestDialogTest : FreeSpec({
             current = view(kind).copy(accepted = false)
             val offer = dialog.screen(kind, current)
             offer.buttons.map { it.id.value } shouldContainExactly listOf("accept", destinations.first())
+            offer.buttons.map { plain(it.label) } shouldContainExactly listOf("Начать и перейти", "Перейти без задания")
+            offer.exitButton shouldBe null
+            plain(offer.buttons.first().tooltip) shouldContain "3 минуты без прогресса"
+            plain(offer.buttons.last().tooltip) shouldBe plain(text("action-${destinations.first()}"))
+            plain(offer.body.single().text) shouldNotContain "Впереди"
             click(offer, destinations.first())
             current = view(kind, kind.steps).copy(completed = true)
             val completed = dialog.screen(kind, current)
@@ -220,7 +329,7 @@ class OptionalQuestDialogTest : FreeSpec({
         current = view(OptionalQuestKind.ADVENTURE)
         tracked = true
         dialog.open(player, OptionalQuestKind.ADVENTURE)
-        plain(shown!!.buttons.single { it.id.value == "track" }.label) shouldContain "✔"
+        plain(shown!!.buttons.single { it.id.value == "track" }.label) shouldBe "Скрыть подсказки"
         trackingSave = CompletableFuture()
         click(shown!!, "track")
         trackingSave.completeExceptionally(IllegalStateException("fixture tracking save failure"))
@@ -237,13 +346,75 @@ class OptionalQuestDialogTest : FreeSpec({
         shown shouldBe dismissed
     }
 
+    "an explicit hide clears the temporary marker before the write and a stale hide does nothing" {
+        val casino = OptionalQuestKind.CASINO
+        current = view(casino).copy(casinoRoute = CasinoRoute.LOCATE)
+        tracked = true
+        trackingSave = CompletableFuture()
+        val screen = dialog.screen(casino, current, tracked = true)
+        click(screen, "track")
+        hiddenGuidance shouldBe listOf(player.uniqueId)
+        tracked shouldBe true
+        trackingSave.complete(null)
+        scheduler.executeImmediate()
+        tracked shouldBe false
+        click(screen, "track")
+        hiddenGuidance shouldBe listOf(player.uniqueId)
+    }
+
+    "a stale tracking action cannot undo the player's last choice or operate on a newer attempt" {
+        val kind = OptionalQuestKind.FARM
+        current = view(kind).copy(expiresAtMillis = 1000)
+        val old = dialog.screen(kind, current, tracked = true)
+        click(old, "track")
+        scheduler.executeImmediate()
+        tracked shouldBe false
+        plain(shown!!.buttons.last().label) shouldBe "Показывать подсказки"
+        val previous = shown!!
+        current = current!!.copy(expiresAtMillis = 2000)
+        click(previous, "track")
+        scheduler.executeImmediate()
+        tracked shouldBe false
+        click(shown!!, "track")
+        scheduler.executeImmediate()
+        tracked shouldBe true
+    }
+
+    "the installed pack supplies a compact card and one start accent with a readable native fallback" {
+        try {
+            ArcMenus.configureDialogDecoration("arc:dialog_ui")
+            for (kind in OptionalQuestKind.entries) {
+                val offer = dialog.screen(kind, view(kind).copy(accepted = false))
+                val card = plain(offer.body.single().text)
+                card.codePoints().anyMatch { it in 0x100000..0x109fff } shouldBe true
+                card shouldNotContain "Впереди"
+                (card.lines().size <= 10) shouldBe true
+                plain(offer.buttons.first().label).codePoints().anyMatch { it == 0xF9073 } shouldBe true
+                val travel = plain(offer.buttons.last().label)
+                travel shouldContain "Перейти без задания"
+                travel.codePoints().anyMatch { it == 0xF9064 } shouldBe true
+            }
+        } finally {
+            ArcMenus.configureDialogDecoration("")
+        }
+        val offer = dialog.screen(OptionalQuestKind.FARM, view(OptionalQuestKind.FARM).copy(accepted = false))
+        plain(offer.body.single().text).codePoints().anyMatch { it >= 0xF0000 } shouldBe false
+        plain(offer.buttons.first().label) shouldBe "Начать и перейти"
+    }
+
     "every offered progress and trial state resolves readable short hints and exportable panels" {
         val samples = linkedMapOf<String, OptionalQuestView>()
+        for (route in CasinoRoute.entries) {
+            samples["casino-${route.name.lowercase()}"] = view(OptionalQuestKind.CASINO).copy(casinoRoute = route)
+        }
         for (kind in OptionalQuestKind.entries) {
             samples["${kind.id}-offer"] = view(kind).copy(accepted = false)
             var steps = emptySet<OptionalQuestStep>()
             for (step in kind.steps) {
-                val snapshot = view(kind, steps).copy(expiresAtMillis = java.time.Instant.parse("2026-11-23T09:30:00Z").toEpochMilli())
+                val snapshot = view(kind, steps).copy(
+                    expiresAtMillis = java.time.Instant.parse("2026-11-23T09:30:00Z").toEpochMilli(),
+                    casinoRoute = if (kind == OptionalQuestKind.CASINO) CasinoRoute.INSIDE else CasinoRoute.ENTER,
+                )
                 samples[step.name.lowercase()] = snapshot
                 step.trialGame()?.let { game ->
                     for (state in CasinoIntroService.State.entries) {
@@ -257,7 +428,12 @@ class OptionalQuestDialogTest : FreeSpec({
         }
         val serializer = LegacyComponentSerializer.builder().character('&').hexColors().build()
         val export = samples.mapValues { (_, snapshot) ->
-            val screen = dialog.screen(snapshot.kind, snapshot)
+            val screen = dialog.screen(snapshot.kind, snapshot).questPreview()
+            val content = plain(screen.body.single().text)
+            content shouldNotContain "Впереди"
+            if (snapshot.accepted && !snapshot.completed) {
+                content shouldContain "Выполнено ${snapshot.steps.size} / ${snapshot.kind.steps.size}"
+            }
             val lines = optionalQuestGuideLines(snapshot, ::text)
             (lines.size <= 4) shouldBe true
             if (!snapshot.accepted || snapshot.completed) lines shouldBe emptyList()

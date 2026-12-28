@@ -150,7 +150,7 @@ class HelpCenterConfigTest : StringSpec({
             settings.command("privat").keywords.contains("посел") shouldBe true
             settings.command("dungeons").label.contains("Данжи") shouldBe true
             settings.command("skills").label.contains("Навыки") shouldBe true
-            settings.command("vanilla").label.contains("Обычный мир") shouldBe true
+            settings.command("vanilla").label.contains("Выживание") shouldBe true
             settings.command("biomes").label.contains("новых биомов") shouldBe true
             settings.command("vote").description.contains("голос", ignoreCase = true) shouldBe true
             settings.command("chat-global").description.contains("глобаль", ignoreCase = true) shouldBe true

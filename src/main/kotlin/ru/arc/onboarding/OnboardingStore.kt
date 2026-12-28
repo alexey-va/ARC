@@ -35,11 +35,23 @@ internal class OnboardingStore(private val redis: RedisOperations, gson: Gson = 
         return update(playerId) { offered }.thenApply(::requireNotNull)
     }
 
-    fun accept(playerId: UUID, expectedRunId: String): CompletableFuture<OnboardingProgress?> =
-        update(playerId) { current ->
+    /** Public acceptance is one CAS, including arrival if the player is already in a home world. */
+    fun accept(
+        playerId: UUID,
+        expectedRunId: String?,
+        arrival: OnboardingPlace? = null,
+    ): CompletableFuture<OnboardingProgress?> = update(playerId) { current ->
+        val offer = if (expectedRunId == null) {
+            if (current != null) return@update null
+            OnboardingProgress.offered()
+        } else {
             current?.takeIf { it.runId == expectedRunId && it.status == OnboardingStatus.OFFERED }
-                ?.with(status = OnboardingStatus.ACTIVE)
+                ?: return@update null
         }
+        val accepted = offer.with(status = OnboardingStatus.ACTIVE)
+        if (arrival == null) accepted
+        else OnboardingJourney.observe(accepted, OnboardingMilestone.FIRST_RTP, arrival)
+    }
 
     fun stop(playerId: UUID, expectedRunId: String): CompletableFuture<OnboardingProgress?> =
         update(playerId) { current ->

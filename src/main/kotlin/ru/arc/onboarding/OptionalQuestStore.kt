@@ -15,6 +15,8 @@ import ru.arc.util.Common
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
+internal data class OptionalQuestAcceptance(val progress: OptionalQuestProgress?, val accepted: Boolean)
+
 /** Independent, network-wide opt-in records. Reset deletes only this player's three quest fields. */
 internal class OptionalQuestStore(
     private val redis: RedisOperations,
@@ -27,18 +29,31 @@ internal class OptionalQuestStore(
     fun load(playerId: UUID, kind: OptionalQuestKind): CompletableFuture<OptionalQuestProgress?> =
         redis.loadMapEntries(HASH_KEY, key(playerId, kind)).thenApply { values ->
             require(values.size == 1)
-            values.single()?.let { codec.decode(it).toProgress().also { progress -> require(progress.kind == kind) } }
+            values.single()?.let { codec.decode(it).progressFor(kind) }
         }.thenCompose(::withLegacyStart)
 
-    fun accept(playerId: UUID, kind: OptionalQuestKind): CompletableFuture<OptionalQuestProgress> =
+    /** A successful receipt belongs to this request's write, never to a concurrent winner. */
+    fun accept(playerId: UUID, kind: OptionalQuestKind, expectedRunId: String?): CompletableFuture<OptionalQuestAcceptance> =
         load(playerId, kind).thenCompose { before ->
-            if (before != null && !before.expired(clockMillis())) return@thenCompose CompletableFuture.completedFuture(before)
+            val now = clockMillis()
+            if (before?.runId != expectedRunId || (before != null && !before.expired(now)))
+                return@thenCompose CompletableFuture.completedFuture(OptionalQuestAcceptance(before, false))
+
+            val started = OptionalQuestProgress.accepted(kind, now)
             update(playerId, kind) { current ->
-                if (current == null || current.runId == before?.runId && !current.completed)
-                    OptionalQuestProgress.accepted(kind, clockMillis())
-                else current
-            }.thenCompose(::withLegacyStart).thenApply(::requireNotNull)
+                started.takeIf { current?.runId == expectedRunId && current?.completed != true }
+            }.thenCompose { result ->
+                when (result) {
+                    is RedisHashUpdateResult.Changed -> CompletableFuture.completedFuture(OptionalQuestAcceptance(started, true))
+                    is RedisHashUpdateResult.Unchanged -> rejectedAcceptance(result.current, kind)
+                    is RedisHashUpdateResult.Rejected -> rejectedAcceptance(result.current, kind)
+                    is RedisHashUpdateResult.Contended -> error("Optional quest update was contended after ${result.attempts} attempts")
+                }
+            }
         }
+
+    private fun rejectedAcceptance(current: OptionalQuestWire?, kind: OptionalQuestKind): CompletableFuture<OptionalQuestAcceptance> =
+        withLegacyStart(current?.progressFor(kind)).thenApply { OptionalQuestAcceptance(it, false) }
 
     // Pre-deadline rows have random UUIDs and no dates. Give an unfinished legacy run one
     // durable grace period without replacing its ID or changing the strict v1 record.
@@ -71,7 +86,13 @@ internal class OptionalQuestStore(
             if (before.completed) return@thenCompose CompletableFuture.completedFuture(before)
             update(playerId, kind) { current ->
                 current?.takeIf { it.runId == before.runId && (it.completed || !before.expired(clockMillis())) }?.observe(step)
-            }.thenApply { updated ->
+            }.thenApply { result ->
+                val updated = when (result) {
+                    is RedisHashUpdateResult.Changed -> result.after?.progressFor(kind)
+                    is RedisHashUpdateResult.Unchanged -> result.current.progressFor(kind)
+                    is RedisHashUpdateResult.Rejected -> null
+                    is RedisHashUpdateResult.Contended -> error("Optional quest update was contended after ${result.attempts} attempts")
+                }
                 if (updated != null && !updated.completed && updated.acceptedAtMillis == null)
                     OptionalQuestProgress.create(kind, updated.runId, updated.steps, before.acceptedAtMillis)
                 else updated
@@ -83,17 +104,10 @@ internal class OptionalQuestStore(
         playerId: UUID,
         kind: OptionalQuestKind,
         transform: (OptionalQuestProgress?) -> OptionalQuestProgress?,
-    ): CompletableFuture<OptionalQuestProgress?> = updater.update(key(playerId, kind)) { wire ->
-        val current = wire?.toProgress()?.also { require(it.kind == kind) }
-        transform(current)?.let { RedisHashDecision.Write(OptionalQuestWire.from(it)) } ?: RedisHashDecision.Reject
-    }.thenApply { result ->
-        when (result) {
-            is RedisHashUpdateResult.Changed -> result.after?.toProgress()
-            is RedisHashUpdateResult.Unchanged -> result.current.toProgress()
-            is RedisHashUpdateResult.Rejected -> null
-            is RedisHashUpdateResult.Contended -> error("Optional quest update was contended after ${result.attempts} attempts")
+    ): CompletableFuture<RedisHashUpdateResult<OptionalQuestWire>> =
+        updater.update(key(playerId, kind)) { wire ->
+            transform(wire?.progressFor(kind))?.let { RedisHashDecision.Write(OptionalQuestWire.from(it)) } ?: RedisHashDecision.Reject
         }
-    }
 
     companion object {
         const val HASH_KEY = "arc.onboarding.optional.v1"
@@ -129,6 +143,8 @@ internal class OptionalQuestStore(
 }
 
 private data class OptionalQuestWire(val version: Int, val kind: String?, val runId: String?, val steps: List<String>?) {
+    fun progressFor(kind: OptionalQuestKind): OptionalQuestProgress = toProgress().also { require(it.kind == kind) }
+
     fun toProgress(): OptionalQuestProgress {
         require(version == 1) { "Unsupported optional quest version" }
         val values = requireNotNull(steps).map(OptionalQuestStep::valueOf)

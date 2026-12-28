@@ -4,7 +4,7 @@
 claim-block guide. The previous delayed chat queue and local `onboarding-v2.json`
 reader are removed; old files are not imported into the new opt-in state.
 
-- `/arc onboarding` opens the native journal.
+- `/quests` opens the ArcRanks journal. `/arc onboarding` opens First Home directly.
 - `/arc onboarding test` and `restart` require `arc.admin` or operator and target
   only the sender. They create a fresh offer; the player explicitly accepts it.
   `test` preserves inventory. `restart` durably backs up the sender inventory with
@@ -15,22 +15,33 @@ reader are removed; old files are not imported into the new opt-in state.
   commands scheduled on the next tick.
 - `/arc onboarding stop` stops only the sender. Administrator test controls
   stay in commands; the player screen shows only its current goal and action.
-- `quest.public-enabled` defaults to false, independently of legacy `enabled`.
-  Joins load existing state and never create enrollment.
-- NPC 447 retains its normal command for everyone outside the quest audience.
-  Only an offered participant sees the private packet `!` and NPC glow. The cue
-  is 4x scale at 2.65 blocks above the NPC's feet; native labels remain intact.
-- The quest world picker has two balanced table rows and routes ordinary world
-  to `arc rtp vanilla`, new biomes to `arc rtp survival`. Mining stays in the
-  general teleport menu and independent claim guide, and never advances this quest.
-- Accepting an offer immediately replaces the live quest dialog with the world
-  picker while travel is still the current goal. The asynchronous completion
-  must not clear dialog history before opening its successor.
-- Progress and completion are silent in chat; their state remains in the journal.
+- `quest.public-enabled` defaults to false in the JAR. The Classic Spawn and
+  Survival profiles enable it. The legacy `enabled` switch remains off.
+- Joining never creates a record, opens a dialog or sends the player away.
+  A new player's first Spawn visit offers one 20-second bar and personal
+  guide marker. Opening First Home, changing worlds or leaving dismisses it.
+  NPC 447 otherwise retains its ordinary travel route, except for an explicit
+  admin offer or the tracked travel step.
+- The journal offers the first step and a separate trip without enrollment.
+  A public acceptance requires a missing record. An admin offer must match its
+  run. Accepting in a permitted home world confirms arrival in the same write.
+  A successful tracking receipt and the same open visit are required for onward
+  travel. Closing a pending dialog never reopens it or causes a delayed trip.
+- With a single eligible destination the action uses
+  `arc rtp <selector> --only-if-first` directly. Multiple home worlds open a
+  picker. No eligible world shows an unavailable state. Mining is excluded.
+  Returning players with a recorded home get their travel menu.
+- The home step opens the existing creation form after loading slots and
+  checking permission. At capacity the existing home list supports relocation.
+  Submission rechecks access, slot count, duplicates and the open visit.
+  Claiming opens the land menu. The book step points at the world panel or
+  the saved project as appropriate. Progress never opens another dialog.
 
 Progress is a bounded Redis CAS record in `arc.onboarding.quest.v1`, shared by
-Spawn and Survival. Home and land must refer to the same chunk. Existing world
-presence counts as arrival for repeatable admin testing. Quest controls do not
+Spawn and Survival. A saved home and the player's own claim must share a chunk.
+A confirmed creation can precede a claim. A confirmed relocation can repair a
+mismatch on the original run. Foreign or unavailable ownership cannot credit
+a claim or a construction callback. Existing world presence counts as arrival. Quest controls do not
 reset RTP, homes or land; only administrative `restart` replaces inventory as
 described above. Async home verification captures the run. HuskHomes 4.9.10
 emits `HomeCreateEvent` before starting persistence; ARC confirms the exact named
@@ -48,15 +59,22 @@ rolls back committed construction. Builder callbacks confirm milestones; reward
 settlement remains owned by ARC. The administrative native-kit reset does not
 change ordinary kit availability, cooldown records, currency or XP.
 
-Focused checks: `./gradlew :test --tests ru.arc.onboarding.OnboardingJourneyTest
---tests ru.arc.onboarding.OnboardingStoreTest --tests ru.arc.onboarding.OnboardingConfigTest
---tests ru.arc.onboarding.OnboardingQuestDialogTest`. The source-driven visual
-preview is `python3 -B scripts/render-onboarding-quest-preview.py`; it is an
-offline preview, not native client acceptance.
+Run the focused checks from ARC.
+
+```sh
+./gradlew :test --tests 'ru.arc.onboarding.*' --tests 'ru.arc.sidebar.*' \
+  --tests 'ru.arc.hooks.HuskHomeCreationConfirmationTest' \
+  --tests 'ru.arc.hooks.HuskHomePlacementTest' --tests 'ru.arc.hooks.lands.LandsChunkOwnershipTest' \
+  --tests 'ru.arc.helpcenter.HelpCenterScreensTest' --tests 'ru.arc.helpcenter.HelpCenterConfigTest'
+```
+
+The acceptance fixtures use the real quest controllers, dialog actions and
+in-memory persistence. Commands and external providers have test doubles.
+An offline dialog render and a live client interaction are separate evidence.
 
 ## Persistent guide and rewards
 
-An active participant sees a four-line guide in the existing base sidebar:
+A player tracking First Home sees a four-line guide in the existing base sidebar:
 the stage heading, current goal, one instruction and step reward. Only balance
 and location sections remain beside it. Player section preferences are preserved;
 completion, stopping or timeout restores their normal sidebar. More important
@@ -66,14 +84,13 @@ A personal bossbar names the current command or gesture. Home uses HuskHomes
 `/sethome`, consistent with the existing HelpCenterCommands route.
 Claim and build hints offer `/kit start` only while the appropriate usable item
 is absent; modern ArcBuilder books are identified by their BOOK material and
-stable PDC ID/schema, never display name. The book hint is the single gesture
-`ПКМ книгой строительства по земле`; a historical preview milestone does not change it.
-Before home, claim, or unstarted build instructions, the bar uses the same
-`allowsQuestWorld` rule as quest credit. In the resource world it says
-`Перейдите из Мира добычи в Мир выживания`; in other ineligible worlds it says
-`Перейдите в Мир выживания`. Unknown world IDs never enter player-facing text.
-Returning to an eligible world restores the current instruction without changing
-progress. A construction already in progress retains its completion-wait hint.
+stable PDC ID/schema, never display name. After preview the guide directs the player to the builder's start panel.
+A confirmed construction uses its actual state (paused, waiting for materials
+or space, cancelled, in recovery, running or confirming). In an ineligible
+world, show the way back through `/quests` before local home, claim or book
+instructions. Active project status remains visible. Raw world IDs stay out of
+player copy.
+
 These two prerequisite messages are configurable under `quest.hud`.
 The Runtime owns one bar per player, refreshes it after durable progress and
 inside the existing five-second main-thread loop, immediately on world change,
@@ -82,7 +99,10 @@ exit, quit, timer invalidation and shutdown. It never executes a command or
 changes inventory, rewards, sidebar rows, enrollment or expiry.
 
 
-The guide lasts three hours of native `PLAY_ONE_MINUTE` ticks (216000). A bounded
+The First Home run permits three hours of native `PLAY_ONE_MINUTE` ticks
+(216000) and up to 15 minutes (18000 ticks) to start construction after the
+home and the owned claim match. The separate idle timer only hides guidance.
+It never stops a run or changes its eligibility for rewards. A bounded
 Redis CAS record in `arc.onboarding.playtime.v1` retains per-backend baseline and
 high-water counters per run. Sampling starts after acceptance, repeats every
 five seconds, and flushes on quit/shutdown. Offline time never advances native
@@ -118,18 +138,23 @@ ledgers remain owned by their providers; restarting ARC introductions does not
 grant a second free round or payment. Reacceptance can recognize those retained
 native prerequisites. Daily and weekly ArcRanks contracts are independent.
 Join and world-change handling load existing records without enrolling anyone.
-The initial home guide has priority over the optional bossbar and sidebar rows.
+Only the selected story owns the guidance. The three optional introductions
+last 24 hours from acceptance, with a manual fresh attempt on expiry. An
+expired run cannot award progress or take over another quest's guidance.
 
 `optional-quests` in `modules/onboarding.yml` configures the enable switch, guide
 NPCs, arrival areas, and text. It defaults to disabled outside the configured
-Spawn runtime. NPC 426 (Garret), 452 (casino guide), and 464 (farm guide) use the
-existing personal quest marker and open the corresponding journal on click.
+Spawn runtime. NPC 426 (Garret), 452 (casino guide), and 464 (farm guide) open their
+corresponding journals on click without permanent attention markers.
 Their Citizens command traits must be removed when enabling these guides.
 The same journals are available at `/arc onboarding adventure`, `casino`, and
 `farm`; administrative `restart` resets all four introductions for its sender.
 Safe native travel stays available before accepting and after completing the
-introductions: Garret runs `/ag`, the casino guide runs `/rccasino`, and the
-farm guide runs `/arcfarms travel farm`. These routes never enroll a player or
+introductions: Garret runs `/ag`, the farm guide runs
+`/arcfarms travel farm` and the casino uses `/rccasino` only inside the five-block
+Denizen entry radius. A distant player can request a private 20-second marker
+without changing the tracked story. Outside Origin, returning to Spawn requires
+a separate deliberate click. Inside the casino, hide the entry action. These routes never enroll a player or
 grant a trial. Primis travel remains available after the guild step; trial
 arming requires an accepted, unfinished casino journey.
 
@@ -173,7 +198,7 @@ ArcFarms checks its typed dispatch with
 `./gradlew test --tests 'ru.ruscrafting.farms.paper.farm.shift.FarmOnboardingProgressTest'`.
 
 
-## Shared story journal and guidance (2026-10-30)
+## Shared story journal and guidance (2026-12-28)
 
 ArcRanks `/quests` and `/rank quests` open the unified journal; `/rank daily` and
 `/quests daily` retain the recurring board. ARC owns story acceptance/progress and
@@ -184,12 +209,21 @@ home, adventure, casino introduction and first work shift. No rewards changed.
 
 `StoryQuestJournal` stores one explicit selection in Redis
 `arc.onboarding.tracking.v1`, separately from all append-only progress hashes.
-Acceptance selects the story; tracking never accepts, resets or rewards it.
-An explicit empty selection suppresses story guidance and lets the recurring
-tracker resume. A failed write preserves the previous visible selection.
-Accepted writes drain independently of Paper callbacks before a fresh generation.
-Story details show the full chain plus tracking controls. Sidebar and bossbar
-coexist; the opt-in experimental hologram no longer removes the bossbar.
+Accepting an offer requests tracking. Merely opening the journal never accepts
+or tracks a story. A missing selection does not fall back to another active
+quest. An explicit hide preserves progress and restores the ordinary sidebar.
+The UUID selection and its `<uuid>:guidance` companion are saved together.
+The companion contains the story identity, progress and an absolute UTC deadline.
+Each new confirmed milestone extends a still-visible guide by three minutes.
+Reopening, idling or reconnecting never adds time. After expiry only an explicit
+action can show the guide again. A conditional deadline update cannot re-enable
+a hidden or replaced selection. Legacy selections receive a bounded first window.
+A failed selection write preserves the previous visible selection. Accepted
+writes drain independently of Paper callbacks before a fresh generation.
+
+The journal highlights the tracked goal, then an available First Home, then
+the player's recurring goal. Details focus on the next action. Sidebar and
+bossbar coexist. The experimental hologram is opt-in.
 
 `OptionalQuestGuidance` uses the persisted `origin-spawn.yml` entrance anchors.
 `StoryQuestWaypointHud` owns one viewer-only packet label and a bounded particle

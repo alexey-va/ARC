@@ -34,6 +34,7 @@ import ru.arc.core.ScheduledTask
 import ru.arc.core.TaskScheduler
 import ru.arc.core.Tasks
 import ru.arc.core.whenCompleteSync
+import ru.arc.hooks.lands.LandOwnership
 import ru.arc.onboarding.OnboardingService
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
@@ -162,15 +163,20 @@ class HuskHomesHook internal constructor(
                 info("Setting respawn location for {} {}", player.name, location)
                 player.setRespawnLocation(location, true)
             }
-            val verifiedFoothold =
-                runCatching { HookRegistry.landsHook?.isProtectedFor(player, location) == true }
+            val ownership = questRun?.let {
+                runCatching {
+                    HookRegistry.landsHook?.chunkOwnership(ownerId, world, location.blockX shr 4, location.blockZ shr 4)
+                }
                     .onFailure { hookFailure ->
-                        error("Could not verify Lands protection for HuskHomes home of {}", player.name, hookFailure)
-                    }.getOrDefault(false)
-            // The service fences the captured run; independent legacy respawn does not require a quest.
+                        error("Could not verify Lands ownership for HuskHomes home of {}", player.name, hookFailure)
+                    }.getOrNull()
+            }
+            // Keep the normal home outcome, but withhold quest progress on foreign or unresolved land.
             OnboardingService.recordHomeSaved(
-                player, home.world.name, location.blockX, location.blockZ, verifiedFoothold,
-                expectedRunId = questRun, created = relocatedHomeId == null,
+                player, home.world.name, location.blockX, location.blockZ,
+                verifiedFoothold = ownership == LandOwnership.OWNED,
+                expectedRunId = questRun.takeIf { ownership == LandOwnership.OWNED || ownership == LandOwnership.UNCLAIMED },
+                created = relocatedHomeId == null,
             )
         }
     }

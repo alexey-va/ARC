@@ -1,3 +1,5 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Core's headless presenter and registered actions.
+
 package ru.arc.onboarding
 
 import com.google.gson.GsonBuilder
@@ -11,12 +13,15 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
+import io.papermc.paper.connection.PlayerGameConnection
 import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.event.NPCDespawnEvent
 import net.citizensnpcs.api.event.NPCRightClickEvent
 import net.citizensnpcs.api.npc.NPC
 import net.citizensnpcs.api.npc.NPCRegistry
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.key.Key
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -31,11 +36,17 @@ import org.bukkit.plugin.Plugin
 import ru.arc.hooks.HookRegistry
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
+import ru.arc.gui.ArcMenus
 import ru.arc.hooks.packetevents.PacketEventsHook
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.menu.PaperDialogClickContext
+import ru.arc.paper.menu.PaperDialogActionId
+import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogRuntime
+import ru.arc.paper.menu.PaperDialogSessionRegistration
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.scene.SceneAudience
 import ru.arc.paper.scene.ScenePart
 import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
@@ -43,6 +54,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+
+/** Resolve the existing Close preference for the standalone legacy preview export. */
+internal fun PaperDialogScreen.questPreview() = ArcMenus.prepareDialog(this, false, PaperDialogButton(
+    PaperDialogActionId.of("close_menu"), Component.text("Закрыть"), width = 200, closeDialogBeforeAction = true, onClick = {},
+))
 
 class OnboardingQuestDialogTest : FreeSpec({
     val player = mockk<Player>(relaxed = true)
@@ -86,19 +102,60 @@ class OnboardingQuestDialogTest : FreeSpec({
         actions.clear()
     }
 
-    "offer shows the full four-step route and one accept action for the exact run" {
+    "offer separates acceptance of the exact attempt from travel without a quest" {
         val screen = dialog.screen(current)
         screen.id shouldBe "onboarding.quest"
         screen.buttons.map { it.id.value } shouldContainExactly listOf("accept", "worlds")
         screen.buttons.all { !it.closeDialogBeforeAction } shouldBe true
-        screen.body.size shouldBe 2
-        plain(screen.body.first().text) shouldContain "первый дом"
-        plain(screen.body.first().text).codePoints().anyMatch { it in 0xFA300..0xFAF1B } shouldBe true
-        plain(screen.body.last().text) shouldContain "Защита участка"
+        screen.exitButton shouldBe null
+        screen.buttons.map { plain(it.label) } shouldContainExactly listOf("Начать выживание", "Перейти без задания")
+        val offer = plain(screen.body.single().text)
+        offer shouldContain "Постройте дом в Выживании"
+        offer shouldContain "Защитите участок"
+        offer shouldContain "3 часов"
+        plain(screen.buttons.first().tooltip) shouldContain "3 минуты без прогресса"
         click(screen, "worlds")
         actions shouldContainExactly listOf("worlds")
         click(screen, "accept")
         actions shouldContainExactly listOf("worlds", "accept:$runId")
+    }
+
+    "arriving in Survival invalidates old trips and acceptance stays in the current world" {
+        val old = dialog.screen(current)
+        current = current!!.copy(inSurvival = true)
+        click(old, "worlds")
+        click(old, "accept")
+        actions shouldBe emptyList()
+        val local = dialog.screen(current)
+        plain(local.buttons.single().label) shouldBe "Начать здесь"
+        click(local, "accept")
+        actions shouldContainExactly listOf("accept:$runId")
+        current = current!!.copy(accepted = true)
+        dialog.screen(current).buttons.map { it.id.value } shouldContainExactly listOf("track")
+    }
+
+    "a player outside Survival can return but never place a point or claim at spawn" {
+        current = OnboardingQuestView(runId, true, setOf(OnboardingMilestone.FIRST_RTP))
+        val noHome = dialog.screen(current)
+        noHome.buttons.map { it.id.value } shouldContainExactly listOf("worlds", "track")
+        plain(noHome.buttons.first().label) shouldBe "Перейти в Выживание"
+        click(noHome, "worlds")
+        actions shouldContainExactly listOf("worlds")
+        actions.clear()
+        current = current!!.copy(milestones = current!!.milestones + OnboardingMilestone.HOME_CREATED)
+        click(noHome, "worlds")
+        actions shouldBe emptyList()
+        val hasHome = dialog.screen(current)
+        plain(hasHome.buttons.first().label) shouldBe "Мои дома ›"
+        plain(hasHome.body.single().text) shouldContain "вернитесь в Выживание"
+        click(hasHome, "worlds")
+        actions shouldContainExactly listOf("worlds")
+        current = current!!.copy(inSurvival = true)
+        val local = dialog.screen(current)
+        plain(local.buttons.first().label) shouldBe "Управление участком ›"
+        current = current!!.copy(inSurvival = false)
+        click(local, "goal")
+        actions shouldContainExactly listOf("worlds")
     }
 
     "a stale run or withdrawn access refreshes the journal without dispatching its old action" {
@@ -114,26 +171,45 @@ class OnboardingQuestDialogTest : FreeSpec({
     }
 
     "separate home and land do not look complete and send the player to fix the home" {
-        current = OnboardingQuestView(runId, true, base - OnboardingMilestone.FOOTHOLD_COMPLETE)
+        current = OnboardingQuestView(runId, true, base - OnboardingMilestone.FOOTHOLD_COMPLETE, inSurvival = true)
         current!!.goal shouldBe OnboardingQuestGoal.HOME
         val screen = dialog.screen(current)
-        screen.body.joinToString("\n") { plain(it.text) } shouldContain "в свой приват"
+        plain(screen.body.single().text) shouldContain "Перенести сюда"
+        plain(screen.buttons.first().label) shouldBe "Перенести точку ›"
         click(screen, "goal")
         actions shouldContainExactly listOf("goal:HOME")
     }
 
+    "the book and preview explain the same start limit without promising a fresh timer" {
+        val ready = OnboardingQuestView(runId, true, base, inSurvival = true)
+        val preview = ready.copy(milestones = base + OnboardingMilestone.BUILD_BOOK_OPENED)
+        val book = plain(dialog.screen(ready).body.single().text)
+        val start = plain(dialog.screen(preview).body.single().text)
+        book shouldContain "ПКМ по земле на своём участке"
+        start shouldContain "Закройте это окно."
+        start shouldContain "На панели в мире нажмите «Начать стройку»"
+        listOf(book, start).forEach {
+            it shouldContain "до 15 минут игры"
+            it shouldContain "когда точка дома оказалась в привате"
+        }
+        val kit = dialog.screen(ready)
+        plain(kit.buttons.first().label) shouldBe "Стартовый набор"
+        for (next in listOf(ready.copy(hasBuildBook = true), preview)) {
+            current = next
+            dialog.screen(next).buttons.map { it.id.value } shouldBe listOf("track")
+            click(kit, "goal")
+            actions shouldBe emptyList()
+        }
+    }
+
     "construction in progress and completion hide the unnecessary kit action" {
-        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.ACTIVE)
+        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, buildState = State.ACTIVE, inSurvival = true)
         val complete = building.copy(milestones = building.milestones + OnboardingMilestone.AUTOBUILD_COMPLETE)
-        dialog.screen(building).buttons.map { it.id.value } shouldContainExactly listOf("projects", "worlds", "track")
-        dialog.screen(complete).buttons.map { it.id.value } shouldContainExactly listOf("worlds")
-        current = complete
-        click(dialog.screen(current), "worlds")
-        actions shouldContainExactly listOf("worlds")
-        actions.clear()
+        dialog.screen(building).buttons.map { it.id.value } shouldContainExactly listOf("projects", "track")
+        dialog.screen(complete).buttons shouldBe emptyList()
         plain(dialog.screen(building).body.first().text) shouldContain "Дом строится"
         plain(dialog.screen(complete).body.first().text) shouldContain "Дом готов"
-        current = OnboardingQuestView(runId, true, base)
+        current = OnboardingQuestView(runId, true, base, inSurvival = true)
         val beforeConstruction = dialog.screen(current)
         current = building
         click(beforeConstruction, "goal")
@@ -141,7 +217,7 @@ class OnboardingQuestDialogTest : FreeSpec({
     }
 
     "stalled projects give a specific action and only a cancellation restores the starting kit" {
-        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED)
+        val building = OnboardingQuestView(runId, true, base + OnboardingMilestone.AUTOBUILD_STARTED, inSurvival = true)
         for ((state, hint) in listOf(
             State.WAITING_MATERIALS to "Нужны материалы",
             State.WAITING_OUTPUT_SPACE to "Освободите место",
@@ -166,7 +242,7 @@ class OnboardingQuestDialogTest : FreeSpec({
         actions shouldContainExactly listOf("goal:BUILD")
         current = building
         val unknown = dialog.screen(current)
-        unknown.buttons.map { it.id.value } shouldContainExactly listOf("worlds", "track")
+        unknown.buttons.map { it.id.value } shouldContainExactly listOf("track")
         plain(unknown.body.first().text) shouldContain "Статус стройки неизвестен"
     }
 
@@ -178,11 +254,11 @@ class OnboardingQuestDialogTest : FreeSpec({
             base to OnboardingQuestGoal.BUILD,
         )
         for ((milestones, goal) in stages) {
-            current = OnboardingQuestView(runId, true, milestones)
+            current = OnboardingQuestView(runId, true, milestones, inSurvival = goal != OnboardingQuestGoal.TRAVEL)
             val screen = dialog.screen(current)
-            screen.body.size shouldBe 2
-            val expected = if (goal == OnboardingQuestGoal.TRAVEL) listOf("goal", "track") else listOf("goal", "worlds", "track")
-            screen.buttons.map { it.id.value } shouldContainExactly expected
+            plain(screen.body.single().text) shouldContain "${goal.ordinal + 1} / 4"
+            screen.buttons.map { it.id.value } shouldContainExactly listOf("goal", "track")
+            if (goal == OnboardingQuestGoal.HOME) plain(screen.buttons.first().label) shouldBe "Сохранить точку здесь ›"
             click(screen, "goal")
             actions.last() shouldBe "goal:$goal"
         }
@@ -216,7 +292,7 @@ class OnboardingQuestDialogTest : FreeSpec({
         current = OnboardingQuestView(runId, true, emptySet())
         tracked = true
         dialog.open(player)
-        plain(shown!!.buttons.single { it.id.value == "track" }.label) shouldContain "✔"
+        plain(shown!!.buttons.single { it.id.value == "track" }.label) shouldBe "Скрыть подсказки"
         trackingSave = CompletableFuture()
         click(shown!!, "track")
         trackingSave.completeExceptionally(IllegalStateException("fixture tracking save failure"))
@@ -231,6 +307,55 @@ class OnboardingQuestDialogTest : FreeSpec({
         scheduler.executeImmediate()
         tracked shouldBe false
         shown shouldBe dismissed
+    }
+
+    "a stale hide button cannot turn timed-out hints back on" {
+        current = OnboardingQuestView(runId, true, emptySet())
+        val old = dialog.screen(current, tracked = true)
+        click(old, "track")
+        scheduler.executeImmediate()
+        tracked shouldBe false
+        plain(shown!!.buttons.last().label) shouldBe "Показывать подсказки"
+        click(shown!!, "track")
+        scheduler.executeImmediate()
+        tracked shouldBe true
+    }
+
+    "native history closes a direct visit and returns a journal visit to its actual parent" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val viewer = paper.addPlayer("HomeGuide")
+            val connection = mockk<PlayerGameConnection> { every { this@mockk.player } returns viewer }
+            lateinit var rendered: PaperDialogScreen
+            lateinit var registration: PaperDialogSessionRegistration
+            val card = dialog.screen(current)
+            PaperDialogRuntime(paper.createSimplePlugin("QuestVisits")) { _, screen, keys ->
+                rendered = screen
+                registration = keys
+            }.use { runtime ->
+                fun press(button: PaperDialogButton) {
+                    val key = Key.key(registration.key(button.id))
+                    runtime.onCustomClick(mockk {
+                        every { commonConnection } returns connection
+                        every { identifier } returns key
+                        every { dialogResponseView } returns null
+                    })
+                }
+                runtime.openRoot(viewer, card)
+                (rendered.exitButton!!.label as TranslatableComponent).key() shouldBe "mco.notification.dismiss"
+                val parent = PaperDialogScreen(id = "ranks.journal", title = Component.text("Журнал"), buttons = listOf(
+                    PaperDialogButton(PaperDialogActionId.of("open_home"), card.title, width = 200) {
+                        runtime.openInFlow(viewer, card)
+                    },
+                ))
+                runtime.openRoot(viewer, parent)
+                press(rendered.buttons.single())
+                rendered.id shouldBe card.id
+                (rendered.exitButton!!.tooltip as TranslatableComponent).key() shouldBe "gui.back"
+                press(rendered.exitButton!!)
+                rendered.id shouldBe parent.id
+                actions shouldBe emptyList()
+            }
+        }
     }
 
     "NPC command is intercepted only for the configured NPC and eligible viewer" {
@@ -368,7 +493,7 @@ class OnboardingQuestDialogTest : FreeSpec({
         val serializer = LegacyComponentSerializer.builder().character('&').hexColors().build()
         fun serialize(component: Component) = serializer.serialize(component)
         val export = views.mapValues { (_, view) ->
-            val screen = dialog.screen(view)
+            val screen = dialog.screen(view.copy(inSurvival = view.milestones.isNotEmpty())).questPreview()
             mapOf(
                 "title" to serialize(screen.title),
                 "columns" to screen.columns,
@@ -383,7 +508,7 @@ class OnboardingQuestDialogTest : FreeSpec({
         val gson = GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create()
         Files.writeString(output, gson.toJson(export))
         Files.writeString(output.resolveSibling("components.json"), gson.toJson(views.mapValues { (_, view) ->
-            val screen = dialog.screen(view)
+            val screen = dialog.screen(view.copy(inSurvival = view.milestones.isNotEmpty()))
             mapOf("id" to screen.id, "body" to screen.body.map {
                 mapOf("text" to GsonComponentSerializer.gson().serializeToTree(it.text), "width" to it.width)
             }, "actions" to screen.buttons.map { it.id.value })

@@ -17,6 +17,8 @@ import ru.arc.core.whenCompleteSync
 import ru.arc.gui.ArcMenus
 import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.helpcenter.HelpCenterPage
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.lands.LandOwnership
 import ru.arc.economy.RedisEconomyWallet
 import ru.arc.itemcatalog.PhysicalRewardStorageConfig
 import ru.arc.sql.onetime.MySqlOneTimeUseLedger
@@ -43,6 +45,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val ready = CompletableFuture<Void>()
         val players = mutableMapOf<UUID, OnboardingProgress>()
         val loaded = mutableSetOf<UUID>()
+        val welcomes = mutableSetOf<UUID>()
         val tails = mutableMapOf<UUID, CompletableFuture<OnboardingProgress?>>()
         val pending = ConcurrentHashMap.newKeySet<CompletableFuture<*>>()
         val requests = mutableMapOf<UUID, Long>()
@@ -107,23 +110,19 @@ object OnboardingService : OnboardingBuildProgressService {
             error("Initial quest reward storage is unavailable", failure)
         }
         Bukkit.getServicesManager().register(OnboardingBuildProgressService::class.java, this, ARC.instance, ServicePriority.Normal)
-        current.menu = OnboardingQuestDialog(
-            view = ::questView,
-            accept = ::accept,
-            openGoal = ::openGoal,
-            openProjects = { it.performCommand("builder projects") },
-            openWorlds = { player ->
-                if (!HelpCenterModule.open(player, HelpCenterPage.RTP)) open(player, beginFlow = false)
-            },
-            text = config::questText,
-        )
+        current.menu = questDialog(config)
         if (Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
             current.npc = OnboardingQuestNpc(
                 plugin = ARC.instance,
                 npcId = config.npcId,
-                visible = { player -> canAccess(player) && current.players[player.uniqueId]?.status != OnboardingStatus.ACTIVE &&
-                    current.players[player.uniqueId]?.status != OnboardingStatus.COMPLETED },
-                eligible = ::canAccess,
+                visible = { player -> player.uniqueId in current.welcomes },
+                eligible = { player ->
+                    canAccess(player) && (player.uniqueId in current.welcomes ||
+                        current.players[player.uniqueId]?.status == OnboardingStatus.OFFERED ||
+                        (current.players[player.uniqueId]?.status == OnboardingStatus.ACTIVE &&
+                            questView(player)?.goal == OnboardingQuestGoal.TRAVEL &&
+                            StoryQuestJournal.isTracked(player, "first_home")))
+                },
                 open = { open(it) },
             ).also { it.start() }
         }
@@ -141,6 +140,20 @@ object OnboardingService : OnboardingBuildProgressService {
         onReady(colors)
         info("Initial quest ready; public-enabled={}, npc={}", config.publicEnabled, config.npcId)
     }
+
+    internal fun questDialog(config: OnboardingConfig) = OnboardingQuestDialog(
+        view = { player ->
+            questView(player)?.let { view ->
+                if (view.goal != OnboardingQuestGoal.BUILD || !view.inSurvival) view
+                else view.copy(hasBuildBook = player.inventory.contents.filterNotNull().any(::isOnboardingBuildBook))
+            }
+        },
+        accept = ::accept,
+        openGoal = ::openGoal,
+        openProjects = { it.performCommand("builder projects") },
+        openWorlds = ::openWorlds,
+        text = config::questText,
+    )
 
     fun shutdown() {
         disabledConfig = null
@@ -164,7 +177,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val current = runtime ?: return false
         val status = current.players[player.uniqueId]?.status
         if (status == OnboardingStatus.ACTIVE && current.invalidPlaytimes[player.uniqueId] == current.players[player.uniqueId]?.runId) return false
-        return current.store != null && status != OnboardingStatus.STOPPED && (current.config.publicEnabled || status != null)
+        return current.store != null && !current.ready.isCompletedExceptionally && status != OnboardingStatus.STOPPED && (current.config.publicEnabled || status != null)
     }
 
     internal fun questView(player: Player): OnboardingQuestView? {
@@ -176,6 +189,7 @@ object OnboardingService : OnboardingBuildProgressService {
             accepted = progress?.status == OnboardingStatus.ACTIVE || progress?.status == OnboardingStatus.COMPLETED,
             milestones = progress?.milestones.orEmpty(),
             buildState = progress?.let { buildSnapshot(current, player.uniqueId, it)?.state() },
+            inSurvival = current.config.allowsQuestWorld(player.world.name),
         )
     }
 
@@ -200,18 +214,33 @@ object OnboardingService : OnboardingBuildProgressService {
 
     private fun refreshHud(current: Runtime, player: Player) {
         if (runtime === current && player.isOnline && Bukkit.getPlayer(player.uniqueId) === player) {
-            current.hud.refresh(player, guideView(player).takeIf { StoryQuestJournal.isTracked(player, "first_home") })
+            if (player.uniqueId in current.welcomes) current.hud.welcome(player)
+            else current.hud.refresh(player, guideView(player).takeIf { StoryQuestJournal.isTracked(player, "first_home") })
         }
     }
 
-    /** No join-time enrollment. Only an existing record is loaded here. */
-    fun resume(player: Player) {
+    /** Never enroll or open a dialog on join. The first Spawn visit has one short, dismissible cue. */
+    fun resume(player: Player, firstJoin: Boolean = false) {
         runtime?.let { refreshHud(it, player) }
-        request(player, { store, id -> store.load(id) }) { current, progress ->
+        request(player, { store, id -> store.load(id) }, passive = true) { current, progress ->
+            if (firstJoin && ARC.serverName == "spawn" && progress == null && canAccess(player)) {
+                current.welcomes += player.uniqueId
+                refreshHud(current, player)
+                current.tasks.runLater(20L * 20L) {
+                    if (runtime === current && Bukkit.getPlayer(player.uniqueId) === player) dismissWelcome(player)
+                }
+            }
             current.npc?.refresh(player)
             confirmArrival(player, progress)
             if (progress != null) reconcileBuild(current, player, progress)
         }
+    }
+
+    internal fun dismissWelcome(player: Player) {
+        val current = runtime ?: return
+        if (!current.welcomes.remove(player.uniqueId)) return
+        current.npc?.clear(player.uniqueId)
+        refreshHud(current, player)
     }
 
     /** Read ArcBuilder's local index only. An absent provider or project is not a cancellation. */
@@ -235,6 +264,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val project = buildSnapshot(current, player.uniqueId, progress) ?: return
         if (project.state() != OnboardingBuildStatusService.State.COMPLETED) return
         val place = OnboardingPlace.fromBlock(project.world(), project.blockX(), project.blockZ())
+        if (!ownsPlace(player.uniqueId, place)) return
         request(player, { store, id ->
             store.observe(id, progress.runId, OnboardingMilestone.AUTOBUILD_COMPLETE, place, operationId = progress.buildOperationId)
         }, refreshOnReject = true) { active, _ -> active.npc?.refresh(player) }
@@ -250,6 +280,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val current = runtime ?: return
         Bukkit.getPlayer(playerId)?.let { samplePlaytime(current, it, force = true) }
         current.players.remove(playerId)
+        current.welcomes.remove(playerId)
         current.loaded.remove(playerId)
         current.played.remove(playerId)
         current.playtimeFailures.remove(playerId)
@@ -268,10 +299,12 @@ object OnboardingService : OnboardingBuildProgressService {
 
     fun open(player: Player, beginFlow: Boolean = true) {
         val active = runtime ?: return
+        dismissWelcome(player)
+        OptionalOnboardingService.dismissCasinoEntrance(player.uniqueId)
         if (beginFlow) ArcMenus.beginDialogFlow(player)
         val visit = active.menu.beginPending(player)
         request(player, { store, id -> store.load(id) }, pendingToken = visit) { current, _ ->
-            current.menu.finish(player, visit, if (canAccess(player)) null else "Начальный квест пока проходит закрытый тест. Для администратора: /arc onboarding test")
+            current.menu.finish(player, visit, if (canAccess(player)) null else "Задание недоступно. Другие задания можно выбрать в /quests.")
         }
     }
 
@@ -372,24 +405,36 @@ object OnboardingService : OnboardingBuildProgressService {
     private fun accept(player: Player, runId: String) {
         val current = runtime ?: return
         if (!canAccess(player)) return
+        if (runId == "new" && !current.config.publicEnabled) return
         val visit = current.menu.beginPending(player)
-        val arrival = place(player, player.world.name, player.location.blockX, player.location.blockZ)?.takeIf { current.config.allowsQuestWorld(it.world) }
+        val arrival = player.location.takeIf { current.config.allowsQuestWorld(player.world.name) }
+            ?.let { place(player, player.world.name, it.blockX, it.blockZ) }
+        var acceptedRun: String? = null
         request(player, { store, id ->
-            val acceptance = if (runId == "new" && current.config.publicEnabled) {
-                store.enroll(id).thenCompose { store.accept(id, it.runId) }
-            } else store.accept(id, runId)
-            acceptance.thenCompose { accepted ->
-                if (accepted?.status == OnboardingStatus.ACTIVE && arrival != null) store.observe(id, accepted.runId, OnboardingMilestone.FIRST_RTP, arrival)
-                else CompletableFuture.completedFuture(accepted)
+            store.accept(id, runId.takeUnless { it == "new" }, arrival).thenApply { accepted ->
+                // request() reloads on CAS rejection. A reloaded record is not consent to start another trip.
+                acceptedRun = accepted?.runId
+                accepted
             }
         }, refreshOnReject = true, pendingToken = visit) { active, progress ->
-            if (progress == null || progress.status !in setOf(OnboardingStatus.ACTIVE, OnboardingStatus.COMPLETED)) { active.menu.finish(player, visit, "Квест изменился. Открой журнал ещё раз."); return@request }
             active.npc?.refresh(player)
-            if (progress.status == OnboardingStatus.ACTIVE) StoryQuestJournal.accepted(player, "first_home")
-            if (active.menu.isCurrent(player, visit)) {
-                active.menu.forget(player.uniqueId)
-                // Keep the native visit alive so the asynchronous chooser replaces it.
-                if (questView(player)?.goal == OnboardingQuestGoal.TRAVEL) openGoal(player, OnboardingQuestGoal.TRAVEL)
+            if (!active.menu.isCurrent(player, visit) || !ArcMenus.ownsCurrentDialog(player) || player.isDead) return@request
+            if (progress?.status != OnboardingStatus.ACTIVE || progress.runId != acceptedRun) {
+                active.menu.finish(player, visit, "Задание уже изменилось. Проверьте текущий шаг.")
+                return@request
+            }
+            val id = player.uniqueId
+            StoryQuestJournal.track(id, "first_home").toCompletableFuture().whenCompleteSync(active.tasks) { _, failure ->
+                if (runtime !== active || !player.isOnline || Bukkit.getPlayer(id) !== player ||
+                    !active.menu.isCurrent(player, visit) || !ArcMenus.ownsCurrentDialog(player) || player.isDead) return@whenCompleteSync
+                if (failure != null || currentRunId(id) != progress.runId) {
+                    active.menu.finish(player, visit, if (failure == null) "Задание уже изменилось."
+                        else "Задание принято. Не удалось включить подсказки. Их можно включить в /quests.")
+                    return@whenCompleteSync
+                }
+                active.menu.forget(id)
+                if (questView(player)?.goal == OnboardingQuestGoal.TRAVEL && !active.config.allowsQuestWorld(player.world.name))
+                    openWorlds(player)
                 else ArcMenus.closeDialog(player)
             }
         }
@@ -402,25 +447,46 @@ object OnboardingService : OnboardingBuildProgressService {
         request(player, { store, id -> store.stop(id, runId) }, refreshOnReject = true, pendingToken = visit) { current, stopped ->
             if (stopped?.status != OnboardingStatus.STOPPED) { current.menu.finish(player, visit, "Квест изменился. Открой журнал ещё раз."); return@request }
             current.npc?.refresh(player)
-            current.menu.finish(player, visit, "Начальный квест выключен для тебя. Вернуть тест: /arc onboarding test")
+            current.menu.finish(player, visit, "Задание остановлено. Другие задания доступны в /quests.")
         }
     }
 
+    /** The normal first-entry route returns established players to their last location. */
+    private fun openWorlds(player: Player) {
+        val current = runtime ?: return
+        val snapshot = questView(player) ?: return
+        if (snapshot.inSurvival) return
+        if (OnboardingMilestone.HOME_CREATED in snapshot.milestones) {
+            openHomes(player, create = false)
+            return
+        }
+        fun selectors() = current.config.homeSelectors(ru.arc.rtp.currentRtpWorlds())
+        fun travel(viewer: Player, world: String) {
+            val latest = questView(viewer)
+            if (runtime !== current || !viewer.isOnline || Bukkit.getPlayer(viewer.uniqueId) !== viewer ||
+                latest == null || latest.runId != snapshot.runId || latest.accepted != snapshot.accepted ||
+                latest.goal != snapshot.goal || latest.inSurvival || world !in selectors()) return
+            ArcMenus.closeDialog(viewer)
+            viewer.performCommand("arc rtp $world --only-if-first")
+        }
+        val single = selectors().singleOrNull()
+        if (single != null) travel(player, single)
+        else OnboardingWorldDialog(::selectors, ::travel).open(player)
+    }
+
+    private fun openHomes(player: Player, create: Boolean) {
+        val opened = if (create) HelpCenterModule.openCreateHome(player)
+            else HelpCenterModule.open(player, HelpCenterPage.TRAVEL)
+        if (!opened) runtime?.menu?.open(player, "Меню домов недоступно. Попробуйте позже.")
+    }
+
     private fun openGoal(player: Player, goal: OnboardingQuestGoal) {
-        if (!canAccess(player)) return
+        val current = questView(player) ?: return
+        if (current.goal != goal) return
+        if (!current.inSurvival) return openWorlds(player)
         when (goal) {
-            OnboardingQuestGoal.TRAVEL -> {
-                val current = runtime ?: return
-                val runId = current.players[player.uniqueId]?.runId ?: return
-                fun homeSelectors() = current.config.homeSelectors(ru.arc.rtp.currentRtpWorlds())
-                OnboardingWorldDialog(::homeSelectors) { viewer, world ->
-                    if (runtime === current && current.players[viewer.uniqueId]?.runId == runId &&
-                        questView(viewer)?.goal == OnboardingQuestGoal.TRAVEL && world in homeSelectors()) {
-                        viewer.performCommand("arc rtp $world")
-                    }
-                }.open(player)
-            }
-            OnboardingQuestGoal.HOME -> HelpCenterModule.open(player, HelpCenterPage.TRAVEL)
+            OnboardingQuestGoal.TRAVEL -> confirmArrival(player, runtime?.players?.get(player.uniqueId))
+            OnboardingQuestGoal.HOME -> openHomes(player, create = OnboardingMilestone.HOME_CREATED !in current.milestones)
             OnboardingQuestGoal.CLAIM -> ru.arc.landsui.LandsUiModule.open(player)
             OnboardingQuestGoal.BUILD -> { ArcMenus.closeDialog(player); player.performCommand("kit start") }
         }
@@ -487,7 +553,15 @@ object OnboardingService : OnboardingBuildProgressService {
             runCatching { OnboardingPlace.fromChunk(worldName, chunkX, chunkZ) }
                 .onFailure { failure -> error("Could not normalize Lands onboarding place for {}", player.name, failure) }
                 .getOrNull() ?: return
-        observe(player, OnboardingMilestone.LAND_CLAIMED, place)
+        if (hasActiveQuest(player.uniqueId) && ownsPlace(player.uniqueId, place)) {
+            observe(player, OnboardingMilestone.LAND_CLAIMED, place)
+        }
+    }
+
+    /** Confirm ownership on Paper even for delayed or offline construction events. Never load a chunk. */
+    private fun ownsPlace(playerId: UUID, place: OnboardingPlace): Boolean {
+        val world = Bukkit.getWorld(place.world) ?: return false
+        return HookRegistry.landsHook?.chunkOwnership(playerId, world, place.chunkX, place.chunkZ) == LandOwnership.OWNED
     }
 
     override fun record(
@@ -503,6 +577,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val store = current.store ?: return CompletableFuture.failedFuture(IllegalStateException("Quest storage unavailable"))
         if (!current.config.allowsQuestWorld(world)) return CompletableFuture.completedFuture(null)
         val place = OnboardingPlace.fromBlock(world, blockX, blockZ)
+        if (!ownsPlace(playerId, place)) return CompletableFuture.completedFuture(null)
         val milestone = when (stage) {
             OnboardingBuildProgressService.Stage.BOOK_OPENED -> OnboardingMilestone.BUILD_BOOK_OPENED
             OnboardingBuildProgressService.Stage.BUILD_STARTED -> OnboardingMilestone.AUTOBUILD_STARTED
@@ -553,13 +628,14 @@ object OnboardingService : OnboardingBuildProgressService {
         operation: (OnboardingStore, UUID) -> CompletableFuture<OnboardingProgress?>,
         refreshOnReject: Boolean = false,
         pendingToken: Long? = null,
+        passive: Boolean = false,
         complete: (Runtime, OnboardingProgress?) -> Unit,
     ): CompletableFuture<OnboardingProgress?> {
         val current = runtime ?: return CompletableFuture.completedFuture(null)
         val store = current.store
         if (store == null) {
             if (pendingToken != null) current.menu.finish(player, pendingToken, "Хранилище квеста недоступно. Попробуй позже.")
-            else message(player, "<red>Хранилище начального квеста недоступно. Попробуй позже.")
+            else if (!passive) message(player, "<red>Хранилище начального квеста недоступно. Попробуй позже.")
             return CompletableFuture.failedFuture(IllegalStateException("Quest storage unavailable"))
         }
         val playerId = player.uniqueId
@@ -578,7 +654,7 @@ object OnboardingService : OnboardingBuildProgressService {
             }
             if (failure != null) {
                 if (pendingToken != null) current.menu.finish(player, pendingToken, "Не удалось сохранить квест. Попробуй ещё раз.")
-                else message(player, "<red>Не удалось сохранить квест. Прогресс не подтверждён, попробуй ещё раз.")
+                else if (!passive) message(player, "<red>Не удалось сохранить квест. Прогресс не подтверждён, попробуй ещё раз.")
                 return@whenCompleteSync
             }
             current.loaded += playerId

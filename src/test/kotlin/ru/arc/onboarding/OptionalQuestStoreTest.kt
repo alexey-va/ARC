@@ -19,31 +19,31 @@ class OptionalQuestStoreTest : FreeSpec({
         val day = TimeUnit.DAYS.toMillis(1)
         var now = start
         val store = OptionalQuestStore(redis, Gson()) { now }
-        val first = store.accept(player, farm).join()
+        val first = store.start(player, farm)
         first.acceptedAtMillis shouldBe start
         first.expiresAtMillis shouldBe start + day
-        val complete = store.accept(player, OptionalQuestKind.CASINO).join()
+        val complete = store.start(player, OptionalQuestKind.CASINO)
         OptionalQuestKind.CASINO.steps.forEach { store.observe(player, complete.kind, it).join() }
         redis.setHash("casino.entitlements", mapOf(player.toString() to "settled-once"))
         now += day - 1
-        val next = store.accept(player, OptionalQuestKind.ADVENTURE).join()
+        val next = store.start(player, OptionalQuestKind.ADVENTURE)
         val lastMinute = store.observe(player, farm, OptionalQuestStep.FARM_VISITED).join()!!
         lastMinute.expired(now) shouldBe false
-        store.accept(player, farm).join() shouldBe lastMinute
+        store.accept(player, farm, first.runId).join() shouldBe OptionalQuestAcceptance(lastMinute, false)
         now++
         val restarted = OptionalQuestStore(redis, Gson()) { now }
         restarted.load(player, farm).join()!!.expired(now) shouldBe true
         restarted.observe(player, farm, OptionalQuestStep.FARM_SHIFT_COMPLETE).join() shouldBe null
         restarted.load(player, next.kind).join()!!.expired(now) shouldBe false
-        restarted.accept(player, complete.kind).join().completed shouldBe true
-        val retaken = restarted.accept(player, farm).join()
+        restarted.accept(player, complete.kind, complete.runId).join().accepted shouldBe false
+        val retaken = restarted.start(player, farm, first.runId)
         (retaken.runId == first.runId) shouldBe false
         retaken.steps shouldBe emptySet()
         retaken.expiresAtMillis shouldBe now + day
         restarted.observe(player, farm, OptionalQuestStep.FARM_SHIFT_COMPLETE, first.runId).join() shouldBe null
         restarted.observe(player, farm, OptionalQuestStep.FARM_SHIFT_COMPLETE, retaken.runId).join()!!.completed shouldBe true
         now += day
-        restarted.accept(player, farm).join().runId shouldBe retaken.runId
+        restarted.accept(player, farm, retaken.runId).join().progress?.runId shouldBe retaken.runId
         redis.getHash("casino.entitlements")[player.toString()] shouldBe "settled-once"
     }
 
@@ -52,7 +52,7 @@ class OptionalQuestStoreTest : FreeSpec({
         val player = UUID.randomUUID()
         val farm = OptionalQuestKind.FARM
         val beforeDeadline = OptionalQuestStore(redis, Gson()) { 1_800_000_000_000L }
-        val original = beforeDeadline.accept(player, farm).join()
+        val original = beforeDeadline.start(player, farm)
         val intercept = AtomicBoolean(true)
         val racing = object : RedisOperations by redis {
             override fun compareAndSetMapEntry(key: String, mapKey: String, expectedValue: String?,
@@ -64,10 +64,56 @@ class OptionalQuestStoreTest : FreeSpec({
             }
         }
         val atDeadline = OptionalQuestStore(racing, Gson()) { requireNotNull(original.expiresAtMillis) }
-        val winner = atDeadline.accept(player, farm).join()
+        val receipt = atDeadline.accept(player, farm, original.runId).join()
+        receipt.accepted shouldBe false
+        val winner = requireNotNull(receipt.progress)
         winner.runId shouldBe original.runId
         winner.completed shouldBe true
         atDeadline.load(player, farm).join() shouldBe winner
+    }
+
+    "only the node whose write wins can start a quest transition" {
+        val redis = InMemoryRedis()
+        val player = UUID.randomUUID()
+        val farm = OptionalQuestKind.FARM
+        val store = OptionalQuestStore(redis, Gson())
+        val entered = CompletableFuture<Unit>()
+        val release = CompletableFuture<Unit>()
+        val hold = AtomicBoolean(true)
+        val delayed = object : RedisOperations by redis {
+            override fun compareAndSetMapEntry(key: String, mapKey: String, expectedValue: String?,
+                replacementValue: String?): CompletableFuture<Boolean> {
+                if (!hold.compareAndSet(true, false))
+                    return redis.compareAndSetMapEntry(key, mapKey, expectedValue, replacementValue)
+                entered.complete(Unit)
+                return release.thenCompose { redis.compareAndSetMapEntry(key, mapKey, expectedValue, replacementValue) }
+            }
+        }
+        val losing = OptionalQuestStore(delayed, Gson()).accept(player, farm, null)
+        try {
+            entered.get(5, TimeUnit.SECONDS)
+            val winner = store.start(player, farm)
+            winner.steps shouldBe emptySet()
+            release.complete(Unit)
+            losing.get(5, TimeUnit.SECONDS) shouldBe OptionalQuestAcceptance(winner, false)
+            store.accept(player, farm, null).join() shouldBe OptionalQuestAcceptance(winner, false)
+            store.load(player, farm).join() shouldBe winner
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    "a retake presented before a reset cannot recreate the old quest" {
+        val redis = InMemoryRedis()
+        val player = UUID.randomUUID()
+        val farm = OptionalQuestKind.FARM
+        var now = 1_800_000_000_000L
+        val store = OptionalQuestStore(redis, Gson()) { now }
+        val original = store.start(player, farm)
+        now = requireNotNull(original.expiresAtMillis)
+        store.reset(player).join()
+        store.accept(player, farm, original.runId).join() shouldBe OptionalQuestAcceptance(null, false)
+        store.load(player, farm).join() shouldBe null
     }
 
     "unfinished v1 records keep their identity and progress with a single durable grace period" {
@@ -85,14 +131,14 @@ class OptionalQuestStoreTest : FreeSpec({
         imported.steps shouldBe setOf(OptionalQuestStep.FARM_VISITED)
         imported.acceptedAtMillis shouldBe start
         now += TimeUnit.HOURS.toMillis(12)
-        store().accept(player, imported.kind).join() shouldBe imported
+        store().accept(player, imported.kind, id).join() shouldBe OptionalQuestAcceptance(imported, false)
         now += TimeUnit.HOURS.toMillis(12)
         store().observe(player, imported.kind, OptionalQuestStep.FARM_SHIFT_COMPLETE, id).join() shouldBe null
         redis.getHash(OptionalQuestStore.HASH_KEY)[field] shouldBe raw
-        (store().accept(player, imported.kind).join().runId == id) shouldBe false
+        (store().start(player, imported.kind, id).runId == id) shouldBe false
         val completed = raw.replace("\"FARM_VISITED\"", "\"FARM_VISITED\",\"FARM_SHIFT_COMPLETE\"")
         redis.setHash(OptionalQuestStore.HASH_KEY, mapOf(field to completed))
-        val permanent = store().accept(player, imported.kind).join()
+        val permanent = requireNotNull(store().accept(player, imported.kind, id).join().progress)
         permanent.completed shouldBe true
         permanent.runId shouldBe id
         permanent.expired(now + TimeUnit.DAYS.toMillis(10)) shouldBe false
@@ -105,10 +151,10 @@ class OptionalQuestStoreTest : FreeSpec({
         val player = UUID.randomUUID()
         val other = UUID.randomUUID()
         for (kind in OptionalQuestKind.entries) {
-            store.accept(player, kind).join()
+            store.start(player, kind)
             kind.steps.forEach { store.observe(player, kind, it).join() }
             store.load(player, kind).join()!!.completed shouldBe true
-            store.accept(other, kind).join()
+            store.start(other, kind)
         }
         val otherBefore = OptionalQuestKind.entries.associateWith { store.load(other, it).join() }
         val home = OnboardingStore(redis, Gson()).enroll(player).join()
@@ -130,7 +176,7 @@ class OptionalQuestStoreTest : FreeSpec({
         val redis = InMemoryRedis()
         val player = UUID.randomUUID()
         val store = OptionalQuestStore(redis, Gson())
-        val accepted = store.accept(player, OptionalQuestKind.FARM).join()
+        val accepted = store.start(player, OptionalQuestKind.FARM)
         val release = CompletableFuture<Unit>()
         val delayed = object : RedisOperations by redis {
             override fun saveMapEntries(key: String, vararg keyValuePairs: String?): CompletableFuture<*> =
@@ -150,7 +196,7 @@ class OptionalQuestStoreTest : FreeSpec({
             val player = UUID.randomUUID()
             var now = 1_800_000_000_000L
             val normal = OptionalQuestStore(redis, Gson()) { now }
-            val before = normal.accept(player, OptionalQuestKind.ADVENTURE).join()
+            val before = normal.start(player, OptionalQuestKind.ADVENTURE)
             val entered = CompletableFuture<Unit>()
             val release = CompletableFuture<Unit>()
             val hold = AtomicBoolean(true)
@@ -165,7 +211,8 @@ class OptionalQuestStoreTest : FreeSpec({
             try {
                 entered.get(5, TimeUnit.SECONDS)
                 if (change == "expire and retake") now += TimeUnit.DAYS.toMillis(1) else normal.reset(player).join()
-                val fresh = if (change == "reset") null else normal.accept(player, OptionalQuestKind.ADVENTURE).join()
+                val fresh = if (change == "reset") null else normal.start(player, OptionalQuestKind.ADVENTURE,
+                    expectedRunId = before.runId.takeIf { change == "expire and retake" })
                 (fresh?.runId == before.runId) shouldBe false
                 release.complete(Unit)
                 late.get(5, TimeUnit.SECONDS) shouldBe null
@@ -183,12 +230,12 @@ class OptionalQuestStoreTest : FreeSpec({
         val player = UUID.randomUUID()
         store.observe(player, OptionalQuestKind.FARM, OptionalQuestStep.FARM_SHIFT_COMPLETE).join() shouldBe null
         redis.getHash(OptionalQuestStore.HASH_KEY) shouldBe emptyMap()
-        val accepted = store.accept(player, OptionalQuestKind.FARM).join()
+        val accepted = store.start(player, OptionalQuestKind.FARM)
         val completed = store.observe(player, OptionalQuestKind.FARM, OptionalQuestStep.FARM_SHIFT_COMPLETE).join()!!
         completed.completed shouldBe true
         completed.steps shouldBe OptionalQuestKind.FARM.steps
         completed.runId shouldBe accepted.runId
-        store.accept(player, OptionalQuestKind.FARM).join() shouldBe completed
+        store.accept(player, OptionalQuestKind.FARM, accepted.runId).join() shouldBe OptionalQuestAcceptance(completed, false)
         OptionalQuestStore(redis, Gson()).load(player, OptionalQuestKind.FARM).join() shouldBe completed
     }
 
@@ -200,8 +247,8 @@ class OptionalQuestStoreTest : FreeSpec({
         val home = initial.enroll(player).join()
         initial.accept(player, home.runId).join()
         val expectedHome = initial.load(player).join()
-        val casino = store.accept(player, OptionalQuestKind.CASINO).join()
-        store.accept(player, OptionalQuestKind.ADVENTURE).join()
+        val casino = store.start(player, OptionalQuestKind.CASINO)
+        store.start(player, OptionalQuestKind.ADVENTURE)
         store.observe(player, OptionalQuestKind.ADVENTURE, OptionalQuestStep.PRIMIS_INTRO_COMPLETE).join()?.completed shouldBe false
         val adventure = store.observe(player, OptionalQuestKind.ADVENTURE, OptionalQuestStep.GUILD_VISITED).join()!!
         adventure.completed shouldBe true
@@ -215,7 +262,7 @@ class OptionalQuestStoreTest : FreeSpec({
         val redis = InMemoryRedis()
         val player = UUID.randomUUID()
         val normal = OptionalQuestStore(redis, Gson())
-        normal.accept(player, OptionalQuestKind.ADVENTURE).join()
+        normal.start(player, OptionalQuestKind.ADVENTURE)
         val entered = CompletableFuture<Unit>()
         val release = CompletableFuture<Unit>()
         val hold = AtomicBoolean(true)
@@ -240,7 +287,7 @@ class OptionalQuestStoreTest : FreeSpec({
         val redis = InMemoryRedis()
         val store = OptionalQuestStore(redis, Gson())
         val player = UUID.randomUUID()
-        store.accept(player, OptionalQuestKind.CASINO).join()
+        store.start(player, OptionalQuestKind.CASINO)
         val steps = OptionalQuestKind.CASINO.steps.toList()
         steps.dropLast(1).forEach { step ->
             store.observe(player, OptionalQuestKind.CASINO, step).join()?.completed shouldBe false
@@ -248,7 +295,7 @@ class OptionalQuestStoreTest : FreeSpec({
         val completed = store.observe(player, OptionalQuestKind.CASINO, steps.last()).join()!!
         completed.completed shouldBe true
         steps.forEach { step -> store.observe(player, OptionalQuestKind.CASINO, step).join() shouldBe completed }
-        store.accept(player, OptionalQuestKind.CASINO).join() shouldBe completed
+        store.accept(player, OptionalQuestKind.CASINO, completed.runId).join() shouldBe OptionalQuestAcceptance(completed, false)
     }
 
     "corrupt foreign duplicate and unknown records fail closed without resetting the player" {
@@ -263,8 +310,14 @@ class OptionalQuestStoreTest : FreeSpec({
             valid.replace("\"steps\":[]", "\"steps\":[\"GUILD_VISITED\"]"), valid.dropLast(1) + ",\"extra\":true}").forEach { raw ->
             redis.setHash(OptionalQuestStore.HASH_KEY, mapOf(key to raw))
             runCatching { store.load(player, OptionalQuestKind.FARM).join() }.isFailure shouldBe true
-            runCatching { store.accept(player, OptionalQuestKind.FARM).join() }.isFailure shouldBe true
+            runCatching { store.accept(player, OptionalQuestKind.FARM, null).join() }.isFailure shouldBe true
             redis.getHash(OptionalQuestStore.HASH_KEY)[key] shouldBe raw
         }
     }
 })
+
+private fun OptionalQuestStore.start(player: UUID, kind: OptionalQuestKind, expectedRunId: String? = null): OptionalQuestProgress {
+    val receipt = accept(player, kind, expectedRunId).join()
+    receipt.accepted shouldBe true
+    return requireNotNull(receipt.progress)
+}

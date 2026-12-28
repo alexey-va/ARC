@@ -22,12 +22,13 @@ internal class OnboardingPlayerListener : Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
         StoryQuestJournal.resume(event.player)
-        OnboardingService.resume(event.player)
+        OnboardingService.resume(event.player, firstJoin = !event.player.hasPlayedBefore())
         OptionalOnboardingService.resume(event.player)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onWorldChanged(event: PlayerChangedWorldEvent) {
+        OnboardingService.dismissWelcome(event.player)
         StoryQuestJournal.resume(event.player)
         OnboardingService.resume(event.player)
         OptionalOnboardingService.resume(event.player)

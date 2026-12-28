@@ -7,7 +7,6 @@ import org.bukkit.entity.Player
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
-import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 
@@ -21,37 +20,29 @@ internal class OnboardingWorldDialog(
     }
 
     internal fun screen(): PaperDialogScreen {
-        val worlds = homeSelectors()
+        val worlds = homeSelectors().distinct()
+        val title = text("title")
         return PaperDialogScreen(
             id = "onboarding.world",
-            title = text("title"),
-            body = when (worlds.size) {
-                0 -> listOf(PaperDialogBody(text("unavailable"), WIDTH))
-                1 -> listOf(PaperDialogBody(text("${worlds.single()}-tooltip"), WIDTH))
-                else -> listOf(
-                    PaperDialogBody(text("intro"), WIDTH),
-                    DialogTables.body(
-                        rows = worlds.map { text("$it-label") to text("$it-description") },
-                        spec = DialogTables.Spec(rowSeparators = true),
-                        frame = DialogTables.Frame.UNCOMMON,
-                        width = WIDTH,
-                        columns = DialogTables.Columns.BALANCED,
-                    ),
-                )
-            },
-            buttons = worlds.map(::destination),
-            exitButton = PaperDialogButton(
-                id = PaperDialogActionId.of("close"), label = text("close"), width = 200, onClick = {},
-            ),
+            title = questHeading(title),
+            externalTitle = title,
+            body = listOf(questCard(when (worlds.size) {
+                0 -> text("unavailable")
+                1 -> text("${worlds.single()}-tooltip")
+                else -> worlds.fold(text("intro").appendNewline()) { body, world ->
+                    body.appendNewline().append(text("$world-label")).append(text("$world-description"))
+                }
+            }, DialogTables.PanelSkin.NAVY)),
+            buttons = worlds.map { destination(it, worlds.size == 1) },
             columns = worlds.size.coerceAtLeast(1),
         )
     }
 
-    private fun destination(world: String) = PaperDialogButton(
+    private fun destination(world: String, single: Boolean) = PaperDialogButton(
         id = PaperDialogActionId.of(world),
-        label = text("$world-label"),
+        label = if (single) QuestButton.GO.label(text("$world-action"), WIDTH) else text("$world-label"),
         tooltip = text("$world-tooltip"),
-        width = 150,
+        width = if (single) WIDTH else 144,
         closeDialogBeforeAction = true,
         onClick = { context -> travel(context.player, world) },
     )
@@ -60,19 +51,20 @@ internal class OnboardingWorldDialog(
         .colorIfAbsent(TextColor.color(0xE8DFD2)).decoration(TextDecoration.ITALIC, false)
 
     companion object {
-        private const val WIDTH = 310
+        private const val WIDTH = 270
 
         internal val DEFAULT_TEXT = linkedMapOf(
-            "title" to "<#92bed8>Мир для дома",
-            "unavailable" to "<#e8dfd2>Миры для дома временно недоступны.",
-            "intro" to "<#e8dfd2>Выберите мир. Найдём безопасное место.",
-            "vanilla-label" to "<#77ee94>Обычный мир",
-            "vanilla-description" to "<#e8dfd2>обычное выживание",
-            "vanilla-tooltip" to "<#e8dfd2>Найдём безопасное место в обычном мире.",
+            "title" to "<#92bed8>Выживание",
+            "unavailable" to "<#e8dfd2>Сейчас перейти в Выживание нельзя. Попробуйте позже.",
+            "intro" to "<#e8dfd2>Выберите, где искать место для дома.",
+            "vanilla-label" to "<#9bd48d>Выживание",
+            "vanilla-description" to "<#e8dfd2> — знакомые биомы",
+            "vanilla-action" to "<#92bed8>Перейти в Выживание",
+            "vanilla-tooltip" to "<#e8dfd2>Найдём безопасное место в Выживании.",
             "survival-label" to "<#6de4f2>Новые биомы",
-            "survival-description" to "<#e8dfd2>необычные ландшафты",
-            "survival-tooltip" to "<#e8dfd2>Найти безопасное место среди новых биомов.",
-            "close" to "<white>Закрыть",
+            "survival-description" to "<#e8dfd2> — необычные ландшафты",
+            "survival-action" to "<#92bed8>Перейти в новые биомы",
+            "survival-tooltip" to "<#e8dfd2>Найдём безопасное место среди новых биомов.",
         )
     }
 }

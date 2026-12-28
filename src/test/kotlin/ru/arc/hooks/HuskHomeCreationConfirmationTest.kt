@@ -20,6 +20,8 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.core.TestTaskScheduler
+import ru.arc.hooks.lands.LandOwnership
+import ru.arc.hooks.lands.LandsHook
 import ru.arc.onboarding.OnboardingService
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -125,15 +127,19 @@ class HuskHomeCreationConfirmationTest : FreeSpec({
     }
 
     "only a relocated own home reaches the captured quest run after HuskHomes persists the new coordinates" {
+        val previousLandsHook = HookRegistry.landsHook
         mockkStatic(Bukkit::class)
         mockkObject(OnboardingService)
         try {
             HomeConfirmationFixture().use { f ->
                 val world = mockk<World> { every { name } returns "vanilla" }
                 every { Bukkit.getWorld("vanilla") } returns world
+                HookRegistry.landsHook = mockk<LandsHook> {
+                    every { chunkOwnership(f.playerId, world, 2, 3) } returns LandOwnership.OWNED
+                }
                 val run = UUID.randomUUID().toString()
                 every { OnboardingService.currentRunId(f.playerId) } returns run
-                justRun { OnboardingService.recordHomeSaved(f.player, "vanilla", 32, 48, any(), run, false) }
+                justRun { OnboardingService.recordHomeSaved(f.player, "vanilla", 32, 48, true, run, false) }
                 val homeId = UUID.randomUUID()
                 val original = f.home(f.expected.copy(x = 15.0))
                 val moved = f.home()
@@ -158,29 +164,45 @@ class HuskHomeCreationConfirmationTest : FreeSpec({
                     hook.homeEdit(HomeEditEvent(moved, original, editor))
                     f.scheduler.tick()
                     f.complete(f.home().also { every { it.uuid } returns UUID.randomUUID() })
-                    verify(exactly = 1) { OnboardingService.recordHomeSaved(f.player, "vanilla", 32, 48, any(), run, false) }
+                    verify(exactly = 1) { OnboardingService.recordHomeSaved(f.player, "vanilla", 32, 48, true, run, false) }
                     verify(exactly = 0) { f.player.setRespawnLocation(any<Location>(), true) }
                 }
             }
         } finally {
+            HookRegistry.landsHook = previousLandsHook
             unmockkObject(OnboardingService)
             unmockkStatic(Bukkit::class)
         }
     }
 
-    "the event keeps legacy respawn without a quest and forwards the original run after a delayed confirmation" {
+    "confirmed new homes keep the normal outcome and grant quest progress only in wilderness or an owned claim" {
+        val previousLandsHook = HookRegistry.landsHook
         mockkStatic(Bukkit::class)
         mockkObject(OnboardingService)
         try {
-            listOf<String?>(null, UUID.randomUUID().toString()).forEach { capturedRun ->
+            val questRun = UUID.randomUUID().toString()
+            val scenarios = listOf(
+                Triple(null, null, null),
+                Triple(questRun, LandOwnership.UNCLAIMED, questRun),
+                Triple(questRun, LandOwnership.OWNED, questRun),
+                Triple(questRun, LandOwnership.FOREIGN, null),
+                Triple(questRun, LandOwnership.UNAVAILABLE, null),
+                Triple(questRun, null, null),
+            )
+            scenarios.forEach { (capturedRun, ownership, creditedRun) ->
                 HomeConfirmationFixture().use { fixture ->
                     var currentRun = capturedRun
-                    val recordedRuns = mutableListOf<String?>()
+                    val recordedProgress = mutableListOf<Pair<Boolean, String?>>()
                     val world = mockk<World> { every { name } returns "vanilla" }
                     every { Bukkit.getWorld("vanilla") } returns world
+                    HookRegistry.landsHook = ownership?.let { result ->
+                        mockk<LandsHook> {
+                            every { chunkOwnership(fixture.playerId, world, 2, 3) } returns result
+                        }
+                    }
                     every { OnboardingService.currentRunId(fixture.playerId) } answers { currentRun }
                     every { OnboardingService.recordHomeSaved(fixture.player, "vanilla", 32, 48, any(), any(), true) } answers {
-                        recordedRuns += arg<String?>(5)
+                        recordedProgress += arg<Boolean>(4) to arg<String?>(5)
                     }
                     justRun { fixture.player.setRespawnLocation(any<Location>(), true) }
                     val event = mockk<HomeCreateEvent> {
@@ -195,12 +217,13 @@ class HuskHomeCreationConfirmationTest : FreeSpec({
                         currentRun = UUID.randomUUID().toString()
                         fixture.scheduler.tick(10)
                         fixture.complete(fixture.home())
-                        recordedRuns shouldBe listOf(capturedRun)
+                        recordedProgress shouldBe listOf((ownership == LandOwnership.OWNED) to creditedRun)
                         verify(exactly = 1) { fixture.player.setRespawnLocation(any<Location>(), true) }
                     }
                 }
             }
         } finally {
+            HookRegistry.landsHook = previousLandsHook
             unmockkObject(OnboardingService)
             unmockkStatic(Bukkit::class)
         }

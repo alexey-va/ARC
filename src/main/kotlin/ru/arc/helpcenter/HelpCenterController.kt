@@ -1055,7 +1055,13 @@ internal class HelpCenterController(
         )
     }
 
-    private fun openTravel(player: Player) {
+    private fun openTravel(player: Player) = loadTravelHomes(player) { homes -> showTravel(player, homes) }
+
+    internal fun openCreateHome(player: Player) = loadTravelHomes(player) { homes ->
+        if (canCreateHome(player, homes)) showCreateHome(player) else showTravel(player, homes)
+    }
+
+    private fun loadTravelHomes(player: Player, onLoaded: (HelpCenterHomes) -> Unit) {
         val token = markNavigation(player) { openTravel(player) }
         present(
             player,
@@ -1068,7 +1074,7 @@ internal class HelpCenterController(
         )
         gateway.loadHomes(player, settings.loadTimeoutSeconds).whenCompleteSync(tasks) { homes, failure ->
             if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
-            if (failure == null && homes != null) showTravel(player, homes) else showTravelFailure(player)
+            if (failure == null && homes != null) onLoaded(homes) else showTravelFailure(player)
         }
     }
 
@@ -1097,7 +1103,7 @@ internal class HelpCenterController(
             presentation.paragraph(text("travel-body"), 500),
         )
         val canPlace = gateway.canPlaceHome
-        val atLimit = snapshot.maxSlots > 0 && snapshot.usedSlots >= snapshot.maxSlots
+        val atLimit = snapshot.usedSlots >= snapshot.maxSlots
         if (canPlace && homes.isEmpty()) body += PaperDialogBody(text("travel-empty"))
         if (canPlace && atLimit) body += PaperDialogBody(text("travel-limit"))
         presentation.separator(500)?.let(body::add)
@@ -1115,8 +1121,8 @@ internal class HelpCenterController(
                 ),
             ) { openHome(player, home) }
         }
-        val createButton = if (canPlace && !atLimit) {
-            listOf(button("create_home", text("create-home-label"), text("create-home-tooltip")) { openCreateHome(player) })
+        val createButton = if (canCreateHome(player, snapshot)) {
+            listOf(button("create_home", text("create-home-label"), text("create-home-tooltip")) { showCreateHome(player) })
         } else {
             emptyList()
         }
@@ -1419,8 +1425,14 @@ internal class HelpCenterController(
         )
     }
 
-    private fun openCreateHome(player: Player, input: String = "", error: String? = null) {
-        if (!gateway.canPlaceHome) return openTravel(player)
+    private fun canUseSetHome(player: Player) =
+        gateway.canPlaceHome && player.hasPermission("huskhomes.command.sethome")
+
+    private fun canCreateHome(player: Player, homes: HelpCenterHomes) =
+        canUseSetHome(player) && homes.usedSlots < homes.maxSlots
+
+    private fun showCreateHome(player: Player, input: String = "", error: String? = null) {
+        if (!canUseSetHome(player)) return openTravel(player)
         markNavigation(player)
         present(
             player,
@@ -1432,13 +1444,17 @@ internal class HelpCenterController(
                     initial = input.take(HelpCenterCommands.HOME_NAME_LIMIT), maxLength = HelpCenterCommands.HOME_NAME_LIMIT)),
                 buttons = listOf(
                     contextButton("create_home", text("home-create-submit")) { context ->
-                        if (!gateway.canPlaceHome) return@contextButton openTravel(player)
+                        if (!canUseSetHome(player)) return@contextButton openTravel(player)
                         val name = context.text(HOME_INPUT).orEmpty()
                         val command = runCatching { HelpCenterCommands.createHome(name) }.getOrNull()
-                        when {
-                            command == null -> openCreateHome(player, name, "invalid-home")
-                            gateway.execute(player, command) -> closeDialog(player)
-                            else -> openCreateHome(player, name, "action-failed")
+                            ?: return@contextButton showCreateHome(player, name, "invalid-home")
+                        loadTravelHomes(player) { homes ->
+                            when {
+                                !canCreateHome(player, homes) || homes.homes.any { it.name.equals(name, ignoreCase = true) } ->
+                                    showTravel(player, homes)
+                                gateway.execute(player, command) -> closeDialog(player)
+                                else -> showCreateHome(player, name, "action-failed")
+                            }
                         }
                     },
                 ),
@@ -1703,7 +1719,8 @@ internal class HelpCenterController(
         return searchCatalog.mapNotNull { entry ->
             when {
                 entry.command != null && entry.id !in availableIds -> null
-                !canPlace && (entry.id == "home-create" || entry.id == "home-move") -> null
+                entry.action == HelpCenterSearchAction.CreateHome && !canUseSetHome(player) -> null
+                !canPlace && entry.id == "home-move" -> null
                 entry.id in setOf("guide-messages", "guide-homes", "guide-worlds", "guide-crops") -> guideText(player, entry.id.removePrefix("guide-")).let {
                     entry.copy(description = it.description, keywords = it.keywords)
                 }

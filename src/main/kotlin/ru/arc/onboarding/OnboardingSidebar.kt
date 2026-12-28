@@ -20,15 +20,22 @@ internal fun onboardingGuideLines(view: OnboardingGuideView): List<Component> {
     val quest = view.quest
     val goal = quest.goal
     if (!quest.accepted || quest.completed || goal == null || view.remainingTicks <= 0) return emptyList()
-    val (step, heading, instruction) = when (goal) {
-        OnboardingQuestGoal.TRAVEL -> Triple(1, "Выберите мир", "у Проводника")
+    val (step, currentHeading, currentInstruction) = when (goal) {
+        OnboardingQuestGoal.TRAVEL -> Triple(1, "Перейдите в Выживание", "через /quests или Проводника")
         OnboardingQuestGoal.HOME -> if (OnboardingMilestone.HOME_CREATED in quest.milestones)
             Triple(2, "Перенесите точку дома", "внутрь своего привата")
         else Triple(2, "Сохраните точку дома", "на месте будущей базы")
         OnboardingQuestGoal.CLAIM -> Triple(3, "Защитите участок", "поставьте блок привата")
         OnboardingQuestGoal.BUILD -> quest.construction?.let { Triple(4, it.heading, it.instruction) }
-            ?: if (OnboardingMilestone.BUILD_BOOK_OPENED in quest.milestones) Triple(4, "Начните постройку", "выберите место в книге")
+            ?: if (OnboardingMilestone.BUILD_BOOK_OPENED in quest.milestones) Triple(4, "Начните постройку", "на панели «Начать стройку»")
             else Triple(4, "Постройте дом", "книга в стартовом наборе")
+    }
+    val away = !quest.inSurvival && goal != OnboardingQuestGoal.TRAVEL && quest.construction == null
+    val heading = if (away) "Вернитесь в Выживание" else currentHeading
+    val instruction = when {
+        !away -> currentInstruction
+        OnboardingMilestone.HOME_CREATED in quest.milestones -> "через «Мои дома» в /quests"
+        else -> "через /quests"
     }
     val reward = view.reward?.takeIf { it.coins > 0 || it.tokens > 0 }
     return listOf(

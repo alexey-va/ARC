@@ -10,7 +10,6 @@ import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
-import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.ruscrafting.onboarding.api.OnboardingBuildStatusService.State
@@ -24,6 +23,8 @@ internal data class OnboardingQuestView(
     val milestones: Set<OnboardingMilestone>,
     val notice: String? = null,
     val buildState: State? = null,
+    val inSurvival: Boolean = false,
+    val hasBuildBook: Boolean = false,
 ) {
     val completed: Boolean get() = OnboardingMilestone.AUTOBUILD_COMPLETE in milestones
 
@@ -99,71 +100,69 @@ internal class OnboardingQuestDialog(
     fun forget(playerId: UUID) { pending.remove(playerId) }
     override fun close() { pending.clear(); tasks.close() }
 
-    internal fun pendingScreen(): PaperDialogScreen = screen(null).copy(body = listOf(prose("pending")))
+    internal fun pendingScreen(): PaperDialogScreen = screen(null).copy(body = listOf(card(copy("pending"))))
 
     internal fun screen(snapshot: OnboardingQuestView?, notice: String? = null, tracked: Boolean = false): PaperDialogScreen = PaperDialogScreen(
         id = "onboarding.quest",
         title = copy("title"),
-        body = listOfNotNull(notice?.takeIf(String::isNotBlank)?.let { literal(it) }) +
-            if (snapshot == null) listOf(prose("unavailable")) else body(snapshot),
-        buttons = if (snapshot == null) emptyList() else buttons(snapshot, tracked),
-        exitButton = PaperDialogButton(
-            id = PaperDialogActionId.of("close"), label = copy("close"), width = 200, onClick = {},
+        body = listOfNotNull(
+            notice?.takeIf(String::isNotBlank)?.let(::literal),
+            if (snapshot != null) body(snapshot) else if (notice.isNullOrBlank()) card(copy("unavailable")) else null,
+            snapshot?.notice?.takeIf(String::isNotBlank)?.let(::literal),
         ),
-        columns = 1,
+        buttons = if (snapshot == null) emptyList() else buttons(snapshot, tracked),
     )
 
-    private fun body(snapshot: OnboardingQuestView): List<PaperDialogBody> = buildList {
-        val goal = copy(when {
-            snapshot.completed -> "complete"
-            !snapshot.accepted -> "offer"
-            else -> instruction(snapshot)
-        })
-        add(DialogTables.filledBody(listOf(listOf(goal)), null, 300, listOf(1)))
-        snapshot.notice?.takeIf(String::isNotBlank)?.let {
-            add(literal(it))
-        }
-        add(DialogTables.body(OnboardingQuestGoal.entries.map { step ->
-            val done = when (step) {
-                OnboardingQuestGoal.TRAVEL -> OnboardingMilestone.FIRST_RTP in snapshot.milestones
-                OnboardingQuestGoal.HOME -> OnboardingMilestone.HOME_CREATED in snapshot.milestones && snapshot.goal != OnboardingQuestGoal.HOME
-                OnboardingQuestGoal.CLAIM -> OnboardingMilestone.FOOTHOLD_COMPLETE in snapshot.milestones
-                OnboardingQuestGoal.BUILD -> snapshot.completed
-            }
-            copy("step-${step.name.lowercase()}") to copy(when {
-                done -> "step-done"
-                snapshot.goal == step -> "step-current"
-                else -> "step-ahead"
-            })
-        }, frame = DialogTables.Frame.UNCOMMON, width = 300, columns = DialogTables.Columns.LABEL_WIDE))
-    }
+    private fun body(snapshot: OnboardingQuestView) = card(when {
+        snapshot.completed -> copy("complete")
+        !snapshot.accepted -> copy("offer").appendNewline().appendNewline().append(copy("time-limit"))
+        snapshot.arriving -> copy("pending")
+        snapshot.needsReturn -> copy(instruction(snapshot)).appendNewline().appendNewline().append(copy("goal-return"))
+        else -> copy(instruction(snapshot))
+    })
+
+    private val OnboardingQuestView.arriving: Boolean get() = inSurvival && goal == OnboardingQuestGoal.TRAVEL
+    private val OnboardingQuestView.needsReturn: Boolean
+        get() = !inSurvival && accepted && !completed && goal != OnboardingQuestGoal.TRAVEL
+    private val OnboardingQuestView.hasHome: Boolean get() = OnboardingMilestone.HOME_CREATED in milestones
 
     private fun buttons(snapshot: OnboardingQuestView, tracked: Boolean): List<PaperDialogButton> = buildList {
+        if (snapshot.completed) return@buildList
         if (!snapshot.accepted) {
-            add(button("accept", "accept", snapshot) { player, current ->
+            add(button("accept", if (snapshot.inSurvival) "accept-here" else "accept", snapshot, QuestButton.START) { player, current ->
                 if (!current.accepted) accept(player, snapshot.runId) else open(player)
+            }.copy(tooltip = copy("accept-tip")))
+            if (!snapshot.inSurvival) add(button("worlds", "without-quest", snapshot, QuestButton.GO) { player, current ->
+                if (!current.accepted) openWorlds(player) else open(player)
+            })
+            return@buildList
+        }
+        if (snapshot.needsReturn) {
+            add(button("worlds", if (snapshot.hasHome) "action-homes" else "action-worlds", snapshot, QuestButton.GO) { player, current ->
+                if (current.needsReturn && current.hasHome == snapshot.hasHome) openWorlds(player) else open(player)
             })
         } else if (snapshot.projectsAvailable) {
-            add(button("projects", "action-projects", snapshot, closes = true) { player, current ->
+            add(button("projects", "action-projects", snapshot, QuestButton.GO, closes = true) { player, current ->
                 if (current.projectsAvailable) openProjects(player) else open(player)
             })
         } else actionGoal(snapshot)?.let { goal ->
-            add(button("goal", "action-${goal.name.lowercase()}", snapshot,
+            val label = if (goal == OnboardingQuestGoal.HOME && snapshot.hasHome) "action-match" else "action-${goal.name.lowercase()}"
+            add(button("goal", label, snapshot,
+                style = if (goal == OnboardingQuestGoal.HOME && !snapshot.hasHome) QuestButton.SAVE else QuestButton.GO,
                 closes = goal == OnboardingQuestGoal.BUILD,
             ) { player, current ->
-                if (actionGoal(current) == goal) openGoal(player, goal) else open(player)
+                if (actionGoal(current) == goal && current.hasHome == snapshot.hasHome) openGoal(player, goal) else open(player)
             })
         }
-        if (snapshot.goal != OnboardingQuestGoal.TRAVEL) {
-            add(button("worlds", "action-worlds", snapshot) { player, _ -> openWorlds(player) })
-        }
-        if (snapshot.accepted && !snapshot.completed) add(button("track", if (tracked) "tracked" else "track", snapshot) { player, current ->
-            if (current.accepted && !current.completed) toggleTracking(player) else open(player)
+        add(button("track", if (tracked) "tracked" else "track", snapshot, QuestButton.SETTINGS) { player, current ->
+            if (current.accepted && !current.completed && isTracked(player, "first_home") == tracked) {
+                toggleTracking(player, tracked)
+            } else open(player)
         }.copy(tooltip = copy(if (tracked) "untrack-tip" else "track-tip")))
     }
 
-    private fun toggleTracking(player: Player) {
-        val target = if (isTracked(player, "first_home")) null else "first_home"
+    private fun toggleTracking(player: Player, tracked: Boolean) {
+        val target = if (tracked) null else "first_home"
         val visit = beginPending(player)
         runCatching { track(player.uniqueId, target).toCompletableFuture() }
             .getOrElse { CompletableFuture.failedFuture(it) }.whenCompleteSync(tasks) { _, failure ->
@@ -176,24 +175,30 @@ internal class OnboardingQuestDialog(
     private val OnboardingQuestView.projectsAvailable: Boolean
         get() = construction != null && buildState != null && buildState != State.CANCELLED && buildState != State.COMPLETED
 
-    private fun actionGoal(snapshot: OnboardingQuestView): OnboardingQuestGoal? = snapshot.goal?.takeUnless {
-        snapshot.construction != null && snapshot.buildState != State.CANCELLED
+    private fun actionGoal(snapshot: OnboardingQuestView): OnboardingQuestGoal? {
+        if (snapshot.arriving || snapshot.needsReturn) return null
+        if (snapshot.goal != OnboardingQuestGoal.BUILD) return snapshot.goal
+        if (snapshot.hasBuildBook) return null
+        if (snapshot.buildState == State.CANCELLED) return OnboardingQuestGoal.BUILD
+        if (snapshot.construction != null || OnboardingMilestone.BUILD_BOOK_OPENED in snapshot.milestones) return null
+        return OnboardingQuestGoal.BUILD
     }
 
     private fun button(
         id: String,
         label: String,
         snapshot: OnboardingQuestView,
+        style: QuestButton,
         closes: Boolean = false,
         action: (Player, OnboardingQuestView) -> Unit,
     ) = PaperDialogButton(
         id = PaperDialogActionId.of(id),
-        label = copy(label),
+        label = style.label(copy(label), WIDTH),
         width = WIDTH,
         closeDialogBeforeAction = closes,
         onClick = { context ->
             val current = view(context.player)
-            if (current == null || current.runId != snapshot.runId) open(context.player)
+            if (current == null || current.runId != snapshot.runId || current.inSurvival != snapshot.inSurvival) open(context.player)
             else action(context.player, current)
         },
     )
@@ -208,8 +213,8 @@ internal class OnboardingQuestDialog(
     }
 
     private fun copy(key: String) = text(key).colorIfAbsent(BODY).decoration(TextDecoration.ITALIC, false)
-    private fun prose(key: String) = PaperDialogBody(copy(key), WIDTH)
-    private fun literal(value: String) = PaperDialogBody(Component.text(value, BODY).decoration(TextDecoration.ITALIC, false), WIDTH)
+    private fun card(content: Component) = questCard(content, DialogTables.PanelSkin.PLUM)
+    private fun literal(value: String) = card(Component.text(value, BODY).decoration(TextDecoration.ITALIC, false))
 
     companion object {
         private const val WIDTH = 270
@@ -217,44 +222,43 @@ internal class OnboardingQuestDialog(
 
         internal val DEFAULT_TEXT = linkedMapOf(
             "title" to "<#c4abff>Первый дом",
-            "offer" to "<#e8dfd2>Найдите место и постройте свой первый дом.",
-            "complete" to "<#9bd48d>Дом готов, участок защищён.",
-            "unavailable" to "<#e8dfd2>Квест не запущен.",
-            "pending" to "<#e8dfd2>Загрузка…",
-            "step-travel" to "<#e8dfd2>Мир выживания",
-            "step-home" to "<#e8dfd2>Точка дома",
-            "step-claim" to "<#e8dfd2>Защита участка",
-            "step-build" to "<#e8dfd2>Первый дом",
-            "step-done" to "<#9bd48d>✔ Готово",
-            "step-current" to "<#c4abff>Сейчас",
-            "step-ahead" to "<#e8dfd2>Впереди",
-            "track" to "<white>○ Отслеживать",
-            "tracked" to "<#9bd48d>✔ Отслеживать",
-            "track-tip" to "<#e8dfd2>Показать текущую цель на табло и в боссбаре.",
-            "untrack-tip" to "<#e8dfd2>Скрыть этот сюжет с табло и боссбара.",
+            "offer" to "<#c4abff>Постройте дом в Выживании<newline><#e8dfd2>Сохраните точку для возврата.<newline>Защитите участок и стройте по книге.",
+            "time-limit" to "<#f4d87a>До 3 часов <#e8dfd2>игрового времени",
+            "complete" to "<#9bd48d>Дом готов, участок защищён.<newline><#e8dfd2>Вернуться к дому можно через «Мои дома».",
+            "unavailable" to "<#e8dfd2>Задание сейчас недоступно.",
+            "pending" to "<#e8dfd2>Проверяем прогресс…",
+            "track" to "<white>Показывать подсказки",
+            "tracked" to "<white>Скрыть подсказки",
+            "track-tip" to "<#e8dfd2>Показать текущую цель на экране.<newline>Через 3 минуты без прогресса она скроется.",
+            "untrack-tip" to "<#e8dfd2>Задание останется в журнале.<newline>Подсказки можно включить вручную.",
             "tracking-failed" to "Не удалось сохранить отслеживание. Попробуйте ещё раз.",
-            "goal-travel" to "<#c4abff>1 / 4 · Найдите место<newline><#e8dfd2>Выберите мир выживания.",
-            "goal-home" to "<#c4abff>2 / 4 · Точка дома<newline><#e8dfd2>Встаньте на месте базы и сохраните дом.",
-            "goal-match" to "<#c4abff>2 / 4 · Точка дома<newline><#e8dfd2>Перенесите точку дома в свой приват через «Перенести сюда».",
-            "goal-claim" to "<#c4abff>3 / 4 · Защитите участок<newline><#e8dfd2>Поставьте блок привата в чанке с точкой дома.",
-            "goal-build-book" to "<#c4abff>4 / 4 · Постройте дом<newline><#e8dfd2>Откройте книгу «Первый дом» на своём участке.",
-            "goal-build-start" to "<#c4abff>4 / 4 · Постройте дом<newline><#e8dfd2>Выберите место в книге и начните стройку.",
-            "goal-building" to "<#c4abff>4 / 4 · Дом строится<newline><#e8dfd2>Откройте «Моя стройка», чтобы проверить ход работ.",
-            "goal-building-materials" to "<#c4abff>4 / 4 · Нужны материалы<newline><#e8dfd2>Проверьте список на стройке. Положите материалы в инвентарь или сундук рядом со стройкой.",
+            "goal-travel" to "<#c4abff>1 / 4 · Найдите место для дома<newline><#e8dfd2>Выберите свободный участок в Выживании.",
+            "goal-return" to "<#f4d87a>Для этого вернитесь в Выживание.",
+            "goal-home" to "<#c4abff>2 / 4 · Сохраните точку дома<newline><#e8dfd2>Встаньте там, где будет дом.<newline>Дайте точке имя, чтобы сюда вернуться.",
+            "goal-match" to "<#c4abff>2 / 4 · Точка вне участка<newline><#e8dfd2>Встаньте на своём участке. В карточке дома выберите «Перенести сюда».",
+            "goal-claim" to "<#c4abff>3 / 4 · Защитите участок<newline><#e8dfd2>Поставьте блок привата на землю там, где сохранили точку дома.",
+            "goal-build-book" to "<#c4abff>4 / 4 · Постройте дом<newline><#e8dfd2>Возьмите строительную книгу из набора.<newline>Нажмите ПКМ по земле на своём участке.<newline><newline><#f4d87a>На запуск — до 15 минут игры <#e8dfd2>с момента,<newline>когда точка дома оказалась в привате.",
+            "goal-build-start" to "<#c4abff>4 / 4 · Начните стройку<newline><#e8dfd2>Закройте это окно. Проверьте контур дома.<newline>На панели в мире нажмите «Начать стройку».<newline><newline><#f4d87a>На запуск — до 15 минут игры <#e8dfd2>с момента,<newline>когда точка дома оказалась в привате.",
+            "goal-building" to "<#c4abff>4 / 4 · Дом строится<newline><#e8dfd2>Ход работ виден в разделе «Моя стройка».",
+            "goal-building-materials" to "<#c4abff>4 / 4 · Нужны материалы<newline><#e8dfd2>Положите материалы из списка в инвентарь или сундук рядом со стройкой.",
             "goal-building-space" to "<#c4abff>4 / 4 · Некуда сложить блоки<newline><#e8dfd2>Освободите место в инвентаре или сундуке рядом со стройкой.",
-            "goal-building-paused" to "<#c4abff>4 / 4 · Стройка на паузе<newline><#e8dfd2>Нажмите ПКМ по проекту и выберите «Продолжить строительство».",
+            "goal-building-paused" to "<#c4abff>4 / 4 · Стройка на паузе<newline><#e8dfd2>Нажмите ПКМ по проекту.<newline>Выберите «Продолжить строительство».",
             "goal-building-recovery" to "<#c4abff>4 / 4 · Нужна проверка<newline><#e8dfd2>Попросите администратора проверить стройку.",
-            "goal-building-cancelled" to "<#c4abff>4 / 4 · Стройка отменена<newline><#e8dfd2>Откройте новую книгу строительства на своём участке. Поставленные блоки остались на месте.",
+            "goal-building-cancelled" to "<#c4abff>4 / 4 · Стройка отменена<newline><#e8dfd2>Поставленные блоки остались на месте. Для новой стройки откройте новую книгу.",
             "goal-building-confirming" to "<#c4abff>4 / 4 · Дом построен<newline><#e8dfd2>Проверяем завершение стройки.",
-            "goal-building-unavailable" to "<#c4abff>4 / 4 · Статус стройки неизвестен<newline><#e8dfd2>Вернитесь в мир своего дома и проверьте проект через /builder projects.",
+            "goal-building-unavailable" to "<#c4abff>4 / 4 · Статус стройки неизвестен<newline><#e8dfd2>Проверьте проект в Выживании через <#c4abff>/builder projects<#e8dfd2>.",
             "action-projects" to "<#c4a7e7>Моя стройка ›",
-            "action-worlds" to "<#92bed8>Выбрать мир ›",
-            "accept" to "<#9bd48d>Начать",
-            "action-travel" to "<#9bd48d>Выбрать мир",
-            "action-home" to "<#9bd48d>Мои дома",
-            "action-claim" to "<#9bd48d>Мой участок",
+            "action-worlds" to "<#92bed8>Перейти в Выживание",
+            "action-homes" to "<#c4a7e7>Мои дома ›",
+            "accept" to "<#9bd48d>Начать выживание",
+            "accept-here" to "<#9bd48d>Начать здесь",
+            "accept-tip" to "<#e8dfd2>Принять задание «Первый дом».<newline>Подсказки скроются через 3 минуты без прогресса.",
+            "without-quest" to "<#92bed8>Перейти без задания",
+            "action-travel" to "<#92bed8>Перейти в Выживание",
+            "action-home" to "<#9bd48d>Сохранить точку здесь ›",
+            "action-match" to "<#c4a7e7>Перенести точку ›",
+            "action-claim" to "<#c4a7e7>Управление участком ›",
             "action-build" to "<#9bd48d>Стартовый набор",
-            "close" to "<white>Закрыть",
         )
     }
 }

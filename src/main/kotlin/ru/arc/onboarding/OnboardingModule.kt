@@ -49,7 +49,7 @@ object OnboardingModule : PluginModule {
             }
         }
         if (OnboardingService.isEnabled()) {
-            Bukkit.getOnlinePlayers().forEach(OnboardingService::resume)
+            Bukkit.getOnlinePlayers().forEach { OnboardingService.resume(it) }
         }
     }
 

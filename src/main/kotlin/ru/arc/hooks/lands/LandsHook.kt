@@ -5,6 +5,7 @@ import me.angeschossen.lands.api.flags.type.Flags
 import org.bukkit.Chunk
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.lands.offlineLandPlayer
@@ -41,6 +42,13 @@ class LandsHook(private val integration: LandsIntegration = LandsIntegration.of(
     fun isLandOwner(player: Player, location: Location): Boolean =
         integration.getArea(location)?.land?.ownerUID == player.uniqueId
 
+    /** Paper-thread lookup for a claim, including when its chunk or the player is offline. */
+    internal fun chunkOwnership(playerId: UUID, world: World, chunkX: Int, chunkZ: Int): LandOwnership {
+        val landWorld = integration.getWorld(world) ?: return LandOwnership.UNAVAILABLE
+        val land = landWorld.getLandByUnloadedChunk(chunkX, chunkZ) ?: return LandOwnership.UNCLAIMED
+        return if (land.ownerUID == playerId) LandOwnership.OWNED else LandOwnership.FOREIGN
+    }
+
     // The chunk may have unloaded while checking for an existing bed home.
     fun canSetHome(ownerId: UUID, location: Location): Boolean =
         integration.getUnloadedArea(location)?.isTrusted(ownerId) != false
@@ -57,4 +65,11 @@ class LandsHook(private val integration: LandsIntegration = LandsIntegration.of(
         return landWorld.hasRoleFlag(landPlayer, location, Flags.BLOCK_BREAK, Material.STONE, false) &&
             landWorld.hasRoleFlag(landPlayer, location, Flags.BLOCK_PLACE, Material.STONE, false)
     }
+}
+
+internal enum class LandOwnership {
+    OWNED,
+    UNCLAIMED,
+    FOREIGN,
+    UNAVAILABLE,
 }
