@@ -74,6 +74,15 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.screen.columns shouldBe 3
             ("skin_wardrobe" in f.ids()) shouldBe false
             f.export("skins")
+            fun frame(id: String): Int {
+                val label = f.screen.buttons.single { it.id.value == id }.label
+                return PlainTextComponentSerializer.plainText().serialize(label).codePoints().toArray()
+                    .first { it in 0xF9000..0xF904F }
+            }
+            (0..11).map { frame("skin_$it") }.chunked(3).map { it.distinct().single() } shouldBe
+                listOf(0xF904C, 0xF901C, 0xF9030, 0xF902C)
+            listOf("skin_nickname", "skin_upload", "skin_reset").map(::frame) shouldBe
+                listOf(0xF9008, 0xF9038, 0xF9044)
             wardrobePresets.forEachIndexed { index, preset ->
                 val label = f.screen.buttons.single { it.id.value == "skin_$index" }.label
                 val head = label.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<ObjectComponent>().single()

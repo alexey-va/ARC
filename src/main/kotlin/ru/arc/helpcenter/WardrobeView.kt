@@ -205,7 +205,7 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         return (DialogTextLayout.naturalWidth(label) ?: return Int.MAX_VALUE) + inset
     }
 
-    /** Use the installed plum frame and keep Core's own service actions and Back untouched. */
+    /** Keep Core's own service actions and Back untouched. */
     fun button(button: PaperDialogButton): PaperDialogButton {
         val art = decoration ?: return button
         val id = button.id.value
@@ -217,7 +217,15 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val inset = if (sprite == null) 6 else 20
         if (advance > room - inset) return button
         val skin = when {
-            id == "previous" || id == "next" -> NAVIGATION
+            id == "previous" || id == "next" || id == "skin_wardrobe" -> NAVIGATION
+            id == "skin_nickname" || id == "skins" -> SKY
+            id == "skin_upload" -> ACTIVE
+            sprite?.contents() is PlayerHeadObjectContents -> when (id) {
+                "skin_0", "skin_1", "skin_2" -> STEEL
+                "skin_3", "skin_4", "skin_5" -> PLUM
+                "skin_6", "skin_7", "skin_8" -> FOREST
+                else -> TEAL
+            }
             label.color()?.value() == RED -> REMOVE
             label.color()?.value() == GREEN -> ACTIVE
             else -> PLUM
@@ -238,8 +246,8 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val missing = (columns - controls.size % columns) % columns
         if (missing == 0) return controls
         val motif = decoration?.buttonLabel(width) {
-            tile(-1, width - 3, DialogDecoration.Glyph(PLUM + 1, 17))
-            val stars = text("·    ◇    ·", 0xAD9ABB)
+            tile(-1, width - 3, DialogDecoration.Glyph(SLATE + 1, 17))
+            val stars = text("·    ◇    ·", 0xA6B0BF)
             val size = DialogTextLayout.naturalWidth(stars) ?: return@buttonLabel
             at((width - 4 - size) / 2, stars, size)
         } ?: Component.empty()
@@ -254,6 +262,11 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         )
         // arc:dialog_ui. Decorative fork, filter, page, enabled and remove frame families.
         private const val TITLE = 0xF9088
+        private const val SKY = 0xF9008
+        private const val STEEL = 0xF904C
+        private const val FOREST = 0xF9030
+        private const val TEAL = 0xF902C
+        private const val SLATE = 0xF9040
         private const val PLUM = 0xF901C
         private const val NAVIGATION = 0xF900C
         private const val ACTIVE = 0xF9038

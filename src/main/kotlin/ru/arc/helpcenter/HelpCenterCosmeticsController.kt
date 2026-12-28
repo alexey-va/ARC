@@ -125,9 +125,9 @@ internal class HelpCenterCosmeticsController(
                     add(action.copy(label = view.skinLabel(preset, action.label)))
                 }
                 if (allowed) {
-                    add(button("skin_nickname", "По нику ›", "Взять скин игрока Minecraft.", VIOLET) { skinForm(upload = false) })
+                    add(button("skin_nickname", "По нику ›", "Взять скин игрока Minecraft.", WHITE) { skinForm(upload = false) })
                     if (skins.canUpload(player)) add(button("skin_upload", "Свой скин ›",
-                        "Загрузить PNG в личном кабинете или вставить ссылку.", VIOLET) { skinForm(upload = true) })
+                        "Загрузить PNG в личном кабинете или вставить ссылку.", WHITE) { skinForm(upload = true) })
                     if (skins.canClear(player)) add(button("skin_reset", "Сбросить ›", "Вернуть исходный скин.", RED) { resetSkin() })
                 }
                 if (directSkins) add(button("skin_wardrobe", "В гардероб ›", action = returnTo))
