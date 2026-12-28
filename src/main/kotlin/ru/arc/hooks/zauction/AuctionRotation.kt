@@ -1,6 +1,5 @@
 package ru.arc.hooks.zauction
 
-import org.bukkit.Material
 import ru.arc.config.Config
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
@@ -26,34 +25,29 @@ internal data class AuctionSeller(val id: UUID, val name: String) {
     }
 }
 
-/** Plain supplies only. Prices are in whole Vault coins per stack, never per unit. */
-internal data class SupplyLot(val type: Material, val count: Int, val coins: Int) {
+private data class RotationState(val due: Long, val remaining: Int, val previous: String?) {
     companion object {
-        fun missing(sellerListings: Int, occupied: Set<Material>): List<SupplyLot> =
-            if (sellerListings >= 2) emptyList() else catalog.filterNot { it.type in occupied }
-
-        val catalog = listOf(
-            SupplyLot(Material.DARK_PRISMARINE, 24, 108),
-            SupplyLot(Material.TINTED_GLASS, 24, 96),
-            SupplyLot(Material.WHITE_CONCRETE, 24, 90),
-            SupplyLot(Material.PEARLESCENT_FROGLIGHT, 12, 60),
-            SupplyLot(Material.SOUL_LANTERN, 12, 48),
-            SupplyLot(Material.SEA_LANTERN, 4, 80),
-            SupplyLot(Material.NAME_TAG, 2, 60),
-            SupplyLot(Material.LEAD, 4, 20),
-            SupplyLot(Material.ARROW, 64, 48),
-            SupplyLot(Material.BREAD, 16, 32),
-            SupplyLot(Material.BAKED_POTATO, 32, 36),
-            SupplyLot(Material.GOLDEN_CARROT, 8, 60),
-            SupplyLot(Material.SPECTRAL_ARROW, 16, 32),
-            SupplyLot(Material.FIREWORK_ROCKET, 24, 36),
-        )
+        fun read(raw: String?): RotationState {
+            if (raw == null) return RotationState(0, STOCK_TARGET, null)
+            require(raw.length <= 80)
+            val parts = raw.split(':')
+            val name = parts.last()
+            require(name.matches(Regex("[A-Z_]{1,48}")))
+            // 1.4.705 persisted just deadline:material. Keep the existing lot and fill the other slots now.
+            if (parts.size == 2 && parts[0].toLong() > 0) return RotationState(0, STOCK_TARGET, name)
+            require(parts.size == 4 && parts[0] == "v2")
+            val due = parts[1].toLong()
+            val remaining = parts[2].toInt()
+            require(due > 0 && remaining in 0 until STOCK_TARGET)
+            return RotationState(due, remaining, name)
+        }
     }
 }
 
 internal interface SupplyMarket {
     fun verifySeller(): CompletableFuture<Boolean>
-    fun available(): List<SupplyLot>
+    fun snapshot(): MarketStock
+    fun isAllowed(lot: SupplyLot): Boolean
     fun list(lot: SupplyLot, expiresAt: Long): CompletableFuture<Int>
 }
 
@@ -76,7 +70,7 @@ internal class AuctionRotation(
     private var lastError: String? = null
 
     fun start() {
-        tasks.runTimer(20 * 45L, 20 * 60L) { checkMarket() }
+        tasks.runTimer(20 * 45L, 20 * 3L) { checkMarket() }
     }
 
     private fun checkMarket() {
@@ -108,44 +102,60 @@ internal class AuctionRotation(
 
     private fun prepare(previous: String?, token: LifecycleTaskScope.Token): CompletableFuture<Unit> {
         val now = clock()
-        val last = previous?.let { raw ->
-            require(raw.length <= 64)
-            val deadline = raw.substringBefore(':').toLong()
-            val material = raw.substringAfter(':')
-            require(deadline > 0 && material.matches(Regex("[A-Z_]{1,48}")))
-            nextCheck = deadline
-            if (now < deadline) return idle("waiting", deadline)
-            material
-        }
+        val state = RotationState.read(previous)
+        if (now < state.due) return idle("waiting", state.due)
         status = "checking"
-        val lot = market.available().filterNot { it.type.name == last }.randomOrNull(random)
+        val stock = market.snapshot()
+        val remaining = minOf(state.remaining, STOCK_TARGET - stock.listings)
+        if (remaining <= 0 && state.remaining > 0) {
+            // A full market ends the initial batch, even if players subsequently withdraw their offers.
+            val due = now + RETRY_MS
+            return redis.compareAndSetMapEntry(KEY, FIELD, previous, "v2:$due:0:${state.previous ?: "NONE"}")
+                .copy().orTimeout(10, TimeUnit.SECONDS).thenCompose { won ->
+                    tasks.callSync(token) { idle(if (won) "stocked" else "contended", due) }
+                }.thenCompose { it }
+        }
+        val lot = AuctionSupplies.select(stock, state.previous, remaining > 0, random, market::isAllowed)
             ?: return idle("stocked", now + RETRY_MS)
         status = "seller"
         return market.verifySeller().copy().orTimeout(10, TimeUnit.SECONDS).thenCompose { verified ->
             tasks.callSync(token) {
                 check(verified) { "Auction seller does not match the configured UUID" }
-                reserve(lot, previous, token)
+                reserve(lot, previous, (remaining - 1).coerceAtLeast(0), token)
             }.thenCompose { it }
         }
     }
 
-    private fun reserve(lot: SupplyLot, previous: String?, token: LifecycleTaskScope.Token): CompletableFuture<Unit> {
-        val due = clock() + random.nextInt(360, 601) * 60_000L
+    private fun reserve(
+        lot: SupplyLot,
+        previous: String?,
+        remaining: Int,
+        token: LifecycleTaskScope.Token,
+    ): CompletableFuture<Unit> {
+        val delay = if (remaining > 0) 3_000L else random.nextInt(30, 46) * 60_000L
+        val due = clock() + delay
         status = "claiming"
-        return redis.compareAndSetMapEntry(KEY, FIELD, previous, "$due:${lot.type.name}")
+        return redis.compareAndSetMapEntry(KEY, FIELD, previous, "v2:$due:$remaining:${lot.type.name}")
             .copy().orTimeout(10, TimeUnit.SECONDS).thenCompose { won ->
                 tasks.callSync(token) {
                     if (!won) return@callSync idle("contended", clock() + RETRY_MS)
                     nextCheck = due
-                    if (lot !in market.available()) return@callSync idle("stocked", due)
-                    publish(lot, due, token)
+                    if (!market.snapshot().accepts(lot) || !market.isAllowed(lot)) return@callSync idle("stocked", due)
+                    // Stagger the first expirations by an hour. Replacements last the normal 48 hours.
+                    val expiresAt = clock() + (STOCK_TARGET - remaining) * HOUR_MS
+                    publish(lot, expiresAt, due, token)
                 }.thenCompose { it }
             }
     }
 
-    private fun publish(lot: SupplyLot, due: Long, token: LifecycleTaskScope.Token): CompletableFuture<Unit> {
+    private fun publish(
+        lot: SupplyLot,
+        expiresAt: Long,
+        due: Long,
+        token: LifecycleTaskScope.Token,
+    ): CompletableFuture<Unit> {
         status = "listing"
-        return market.list(lot, clock() + LIFETIME_MS).copy().orTimeout(60, TimeUnit.SECONDS)
+        return market.list(lot, expiresAt).copy().orTimeout(60, TimeUnit.SECONDS)
             .thenCompose { id ->
                 tasks.callSync(token) {
                     lastListing = id
@@ -170,6 +180,6 @@ internal class AuctionRotation(
         const val KEY = "arc.auction.rotation.v1"
         const val FIELD = "next"
         const val RETRY_MS = 5 * 60_000L
-        const val LIFETIME_MS = 12 * 60 * 60_000L
+        const val HOUR_MS = 3_600_000L
     }
 }

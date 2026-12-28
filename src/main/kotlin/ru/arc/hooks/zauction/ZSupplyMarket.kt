@@ -31,26 +31,27 @@ internal class ZSupplyMarket(
         check(it.name == "vault" && it.isAutoClaim && !it.mustBeOnline())
     }
 
-    override fun available(): List<SupplyLot> {
+    override fun snapshot(): MarketStock {
         check(ARC.instance.runtimeState() == "ready" && ARC.serverName == "spawn")
         check(plugin.isEnabled && plugin.configuration.serverName == "spawn")
         // In zAuctionHouseRedis 3.0.5 even ClusterUnavailableBridge reports isDistributed=true.
         check(plugin.auctionClusterBridge.javaClass.name == "fr.maxlego08.zauctionhouse.redis.RedisAuctionClusterBridge")
         val listed = plugin.auctionManager.getItems(StorageType.LISTED)
         // The entire LISTED collection counts, including lots reserved on a confirmation screen.
-        if (listed.size > 512) return emptyList()
-        val sellerListings = listed.count { it.sellerUniqueId == seller.id }
+        if (listed.size >= STOCK_TARGET) return MarketStock(listed.size, emptySet())
         val occupied = mutableSetOf<Material>()
         for (item in listed) {
             if (item !is AuctionItem) continue
             for (stack in item.itemStacks) occupied.add(stack.type)
         }
+        return MarketStock(listed.size, occupied)
+    }
+
+    override fun isAllowed(lot: SupplyLot): Boolean {
         val currency = economy()
         val min = currency.getMinPrice(ItemType.AUCTION)
         val max = currency.getMaxPrice(ItemType.AUCTION)
-        return SupplyLot.missing(sellerListings, occupied).filter { lot ->
-            lot.coins.toBigDecimal() in min..max && plugin.itemRuleManager.isAllowed(lot.stack())
-        }
+        return lot.coins.toBigDecimal() in min..max && plugin.itemRuleManager.isAllowed(lot.stack())
     }
 
     override fun list(lot: SupplyLot, expiresAt: Long): CompletableFuture<Int> {

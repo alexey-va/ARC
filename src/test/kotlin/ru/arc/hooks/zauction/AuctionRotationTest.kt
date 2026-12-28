@@ -48,16 +48,19 @@ class AuctionRotationTest : StringSpec({
 
     "catalog contains plain tradeable stacks and unarmed flight-one rockets" {
         MockBukkitTestRuntime.open().use {
-            val lots = SupplyLot.catalog
-            lots.map { it.type }.toSet().size shouldBe 14
-            lots.sumOf { it.coins } shouldBe 806
-            lots.sumOf { it.count } shouldBe 266
+            val lots = AuctionSupplies.catalog
+            lots.size shouldBe 360
+            lots.map { it.type }.toSet().size shouldBe lots.size
+            lots.count { it.featured } shouldBe 95
+            SupplyGroup.entries.sumOf { it.perPage } shouldBe 24
+            lots.sumOf { it.coins } shouldBe 20996
+            lots.sumOf { it.count } shouldBe 2807
             for (lot in lots) {
                 val stack = lot.stack()
                 stack.amount shouldBe lot.count
                 stack.type shouldBe lot.type
                 (stack.amount in 1..stack.maxStackSize) shouldBe true
-                (lot.coins in 20..108) shouldBe true
+                (lot.coins in 20..250) shouldBe true
                 if (lot.type == Material.FIREWORK_ROCKET) {
                     val meta = stack.itemMeta as FireworkMeta
                     meta.power shouldBe 1
@@ -67,11 +70,40 @@ class AuctionRotationTest : StringSpec({
         }
     }
 
-    "existing listings exclude every matching material and two seller listings stop new issues" {
-        val occupied = setOf(Material.GOLDEN_CARROT, Material.DARK_PRISMARINE)
-        SupplyLot.missing(1, occupied).map { it.type }.toSet() shouldBe SupplyLot.catalog.map { it.type }.toSet() - occupied
-        SupplyLot.missing(2, emptySet()) shouldBe emptyList()
-        SupplyLot.missing(3, emptySet()) shouldBe emptyList()
+    "each new page mixes useful supplies without duplicates and subsequent rotation also offers niche goods" {
+        val firstPicks = mutableSetOf<Material>()
+        val regularPicks = mutableSetOf<Material>()
+        for (seed in 1..50) {
+            val random = Random(seed)
+            val occupied = mutableSetOf<Material>()
+            repeat(2) {
+                val page = List(24) {
+                    val stock = MarketStock(occupied.size, occupied)
+                    val lot = checkNotNull(AuctionSupplies.select(stock, null, true, random) { true })
+                    lot.featured shouldBe true
+                    firstPicks += lot.type
+                    occupied.add(lot.type) shouldBe true
+                    lot.group
+                }
+                page.groupingBy { it }.eachCount() shouldBe SupplyGroup.entries.associateWith { it.perPage }
+            }
+            AuctionSupplies.select(MarketStock(48, occupied), null, false, random) { true } shouldBe null
+            repeat(50) {
+                val selected = AuctionSupplies.select(MarketStock(0, emptySet()), null, false, random) { true }
+                regularPicks += checkNotNull(selected).type
+            }
+        }
+        firstPicks shouldBe AuctionSupplies.catalog.filter { it.featured }.map { it.type }.toSet()
+        (regularPicks.size > 200) shouldBe true
+    }
+
+    "other sellers and provider restrictions take precedence over preferred supplies" {
+        val stock = MarketStock(46, setOf(Material.GOLDEN_CARROT, Material.DARK_PRISMARINE))
+        val remaining = AuctionSupplies.catalog.single { it.type == Material.FLINT }
+        AuctionSupplies.select(stock, "ARROW", true, Random(5)) {
+            it.type in stock.occupied || it.type == Material.ARROW || it == remaining
+        } shouldBe remaining
+        AuctionSupplies.select(stock, "ARROW", true, Random(5)) { false } shouldBe null
     }
 
     "a missing or failed stack read has only one retry and persistent failures remain unpublished" {
@@ -91,25 +123,62 @@ class AuctionRotationTest : StringSpec({
         }
     }
 
-    "one lot after warm-up, no restart burst, exact next boundary and no consecutive repeats" {
+    "legacy timer is migrated once and the existing potato plus 47 new lots fill two mixed pages" {
         val f = RotationFixture()
+        f.record("${f.now + 8 * HOUR}:BAKED_POTATO")
+        val potato = AuctionSupplies.catalog.single { it.type == Material.BAKED_POTATO }
+        f.external = MarketStock(1, setOf(potato.type))
         f.start()
         f.scheduler.advanceMs(44_999)
         f.listings.size shouldBe 0
         f.step(1)
-        f.listings.single().second shouldBe f.now + 12 * 3_600_000L
-        val due = f.due()
-        (due - f.now in 6 * 3_600_000L..10 * 3_600_000L) shouldBe true
-        f.restart()
-        f.now = due - 1
-        f.step()
+        f.listings.single().second shouldBe f.now + 2 * HOUR
+        f.step(3_000)
         f.listings.size shouldBe 1
+        repeat(46) { n ->
+            if (n == 12) f.restart()
+            f.now = f.due()
+            f.step(if (n == 12) 45_000 else 3_000)
+            f.listings.size shouldBe n + 2
+            f.listings.last().second shouldBe f.now + (n + 3) * HOUR
+        }
+        val visible = listOf(potato) + f.listings.map { it.first }
+        visible.map { it.type }.toSet().size shouldBe 48
+        for (page in visible.chunked(24)) {
+            page.groupingBy { it.group }.eachCount() shouldBe SupplyGroup.entries.associateWith { it.perPage }
+        }
+        val due = f.due()
+        (due - f.now in 30 * 60_000L..45 * 60_000L) shouldBe true
+        f.restart()
         f.now = due
         f.step()
-        f.listings.size shouldBe 2
-        (f.listings[0].first.type != f.listings[1].first.type) shouldBe true
+        f.listings.size shouldBe 47
+        f.external = MarketStock(0, emptySet())
+        f.now += 300_000
+        f.step()
+        f.listings.size shouldBe 48
+        f.listings.last().second shouldBe f.now + 48 * HOUR
+        f.listings.last().first.group shouldBe SupplyGroup.FOOD
         f.stop()
         f.scheduler.timerCount() shouldBe 0
+    }
+
+    "initially full auction stays on the slow schedule even if players withdraw everything" {
+        val f = RotationFixture()
+        f.external = MarketStock(49, setOf(Material.FIREWORK_ROCKET))
+        f.start()
+        f.step()
+        f.listings.size shouldBe 0
+        f.external = MarketStock(0, emptySet())
+        f.restart()
+        f.now = f.due() - 1
+        f.step()
+        f.listings.size shouldBe 0
+        f.now++
+        f.step()
+        f.listings.single().second shouldBe f.now + 48 * HOUR
+        (f.due() - f.now in 30 * 60_000L..45 * 60_000L) shouldBe true
+        f.stop()
     }
 
     "a migrated or mismatched account cannot publish and a verified seller recovers on a later check" {
@@ -130,17 +199,17 @@ class AuctionRotationTest : StringSpec({
 
     "an offer arriving during the claim is respected and no empty-market backlog is replayed" {
         val f = RotationFixture()
-        f.options = emptyList()
+        f.allowed = false
         f.start()
         f.step()
         f.redis.saveOperations.size shouldBe 0
         f.now += 86_400_000
-        f.options = SupplyLot.catalog
-        f.afterClaim = { f.options = emptyList() }
+        f.allowed = true
+        f.afterClaim = { f.external = MarketStock(48, emptySet()) }
         f.step()
         f.listings.size shouldBe 0
         f.afterClaim = {}
-        f.options = SupplyLot.catalog
+        f.external = MarketStock(0, emptySet())
         f.now = f.due() + 3 * 86_400_000
         f.step()
         f.listings.size shouldBe 1
@@ -174,11 +243,13 @@ class AuctionRotationTest : StringSpec({
         f.now += 300_000
         f.step()
         f.listings.size shouldBe 1
-        val stored = f.redis.saveOperations.single()
-        f.redis.setHash(stored.key, mapOf(stored.entries.keys.single() to "bad"))
-        f.restart()
-        f.step()
-        f.listings.size shouldBe 1
+        for (bad in listOf("bad", "-5:ARROW", "v2:3:48:ARROW", "v2:3:-1:ARROW", "v3:3:1:ARROW")) {
+            f.record(bad)
+            f.restart()
+            f.step()
+            f.listings.size shouldBe 1
+            f.rotation.diagnostics() shouldContain "failure=reading/"
+        }
         f.stop()
     }
 
@@ -195,11 +266,14 @@ class AuctionRotationTest : StringSpec({
     }
 })
 
+private const val HOUR = 3_600_000L
+
 private class RotationFixture : SupplyMarket {
     val scheduler = TestTaskScheduler()
     val redis = InMemoryRedis()
     var now = 1_798_444_804_318L
-    var options = SupplyLot.catalog
+    var external = MarketStock(0, emptySet())
+    var allowed = true
     var verified = CompletableFuture.completedFuture(true)
     var failAfterCreate = false
     var afterClaim: () -> Unit = {}
@@ -220,14 +294,19 @@ private class RotationFixture : SupplyMarket {
     fun start() { rotation = newRotation().also { it.start() } }
     fun stop() = rotation.close()
     fun restart() { stop(); start() }
-    fun due() = redis.saveOperations.last().entries.values.single()!!.substringBefore(':').toLong()
+    fun record(value: String) = redis.setHash("arc.auction.rotation.v1", mapOf("next" to value))
+    fun due() = redis.saveOperations.last().entries.values.single()!!.split(':')[1].toLong()
     fun step(millis: Long = 60_000L) {
         scheduler.advanceMs(millis)
         repeat(10) { scheduler.executeImmediate() }
     }
 
     override fun verifySeller(): CompletableFuture<Boolean> = verified
-    override fun available() = options
+    override fun isAllowed(lot: SupplyLot) = allowed
+    override fun snapshot() = MarketStock(
+        external.listings + listings.size,
+        external.occupied + listings.map { it.first.type },
+    )
     override fun list(lot: SupplyLot, expiresAt: Long): CompletableFuture<Int> {
         listings += lot to expiresAt
         return if (failAfterCreate) CompletableFuture.failedFuture(IllegalStateException("unknown result"))
