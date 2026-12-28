@@ -31,9 +31,10 @@ test('direct contract submission is unavailable; the board opens the real contra
     await balance(player, 0, signal);
     assert.equal(count(player, 'stone'), 4, 'disabled command consumed contract resources');
 
-    const board = await native.command('/arc board');
+    const board = await native.command('/board');
     assert.match(plain(board.title), /Объявления игроков/i);
-    await native.click(/Заказы NPC/i);
+    assert.equal(board.columns ?? 2, 2);
+    await native.click(label => /^Заказы\s*›$/u.test(label.replace(/\p{Co}/gu, '').trim()));
     const detail = await native.click(/E2E stone order/i);
     assert.ok(plain(detail.title).includes('E2E stone order'), 'Board card did not open the selected contract');
     assert.ok(native.action(/Недоступно.*Сдать ресурсы/i), 'Board navigation must not mint an NPC submission grant');
