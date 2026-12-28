@@ -1,5 +1,7 @@
 package ru.arc.onboarding
 
+import io.papermc.paper.event.player.PlayerTrackEntityEvent
+import io.papermc.paper.event.player.PlayerUntrackEntityEvent
 import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.event.NPCDespawnEvent
 import net.citizensnpcs.api.event.NPCRightClickEvent
@@ -16,12 +18,16 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
+import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.core.LifecycleTaskScope
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.packetevents.PacketEventsHook
 import ru.arc.paper.display.PacketDisplayAudienceGroup
@@ -35,6 +41,7 @@ import ru.arc.paper.scene.ScenePose
 import ru.arc.paper.scene.SceneTextStyle
 import java.lang.ref.WeakReference
 import java.util.UUID
+import java.util.concurrent.CancellationException
 
 /** One gold quest cue, above the NPC's own label, with no world entity or persisted NPC change. */
 internal fun onboardingQuestMarkerFrame(
@@ -68,7 +75,7 @@ internal fun onboardingQuestMarkerFrame(
     )
 }
 
-/** The existing Citizens click remains untouched for every player outside this quest audience. */
+/** Click eligibility is independent of the private cue. Null displays select an outline without a marker. */
 internal class OnboardingQuestNpc(
     private val plugin: Plugin,
     private val npcId: Int,
@@ -78,60 +85,88 @@ internal class OnboardingQuestNpc(
     private val scale: Float = 4f,
     private val height: Double = 2.65,
     private val range: Double = 40.0,
-    private val displays: PaperPacketDisplays = PaperPacketDisplays(plugin, "onboarding-quest"),
+    private val displays: PaperPacketDisplays? = PaperPacketDisplays(plugin, "onboarding-quest"),
 ) : Listener, AutoCloseable {
     private data class GlowTarget(val entity: WeakReference<LivingEntity>, val packets: PacketEventsHook)
     private val scenes = mutableMapOf<UUID, PacketDisplayScene<String>>()
     private val glowing = mutableMapOf<UUID, GlowTarget>()
-    private val audience = displays.createAudienceGroup { eligible(it) && visible(it) }
-    private var started = false
+    private val audience = displays?.createAudienceGroup { eligible(it) && visible(it) }
+    private var glowEntity: WeakReference<LivingEntity>? = null
+    private var glowWarning = false
+    private var tasks: LifecycleTaskScope? = null
     private var closed = false
 
     fun start() {
         check(!closed)
-        if (started) return
-        started = true
+        if (tasks != null) return
+        tasks = LifecycleTaskScope()
         plugin.server.pluginManager.registerEvents(this, plugin)
         refreshAll()
     }
 
-    /** Call after progress load, accept, restart and stop. Packet owner handles chunk/range replay. */
+    /** Recheck the live Citizens actor when the player confirms a previously opened offer. */
+    fun nearby(player: Player): Boolean {
+        if (closed || !player.isOnline || !eligible(player)) return false
+        val npc = CitizensAPI.getNPCRegistry().getById(npcId)
+        val entity = npc?.takeIf { it.isSpawned }?.entity as? LivingEntity ?: return false
+        return entity.isValid && entity.world == player.world && entity.isTrackedBy(player) && player.canSee(entity) &&
+            entity.location.distanceSquared(player.location) <= 25.0
+    }
+
+    /** Call after progress load, accept, restart and stop. Only the marker has its own range replay. */
     fun refresh(player: Player) {
         if (closed) return
         val id = player.uniqueId
         if (!player.isOnline || !eligible(player) || !visible(player)) { clear(id); return }
         val npc = CitizensAPI.getNPCRegistry().getById(npcId)
         val entity = npc?.takeIf { it.isSpawned }?.entity
-        val location = entity?.location
-        if (location?.world == null || location.world != player.world) { clear(id); return }
-        val scene = scenes.getOrPut(id) {
-            PacketDisplayScene<String>(displays).also { fresh ->
-                fresh.refreshWith {
-                    plugin.server.getPlayer(id)?.let(::refresh) ?: clear(id)
+        if (entity == null || entity.world != player.world) { clear(id); return }
+        if (displays != null) {
+            val scene = scenes.getOrPut(id) {
+                PacketDisplayScene<String>(displays).also { fresh ->
+                    fresh.refreshWith {
+                        plugin.server.getPlayer(id)?.let(::refresh) ?: clear(id)
+                    }
                 }
             }
+            scene.apply(onboardingQuestMarkerFrame(id, entity.location, scale, height, range, audience))
         }
-        scene.apply(onboardingQuestMarkerFrame(id, location, scale, height, range, audience))
         refreshGlow(player, entity as? LivingEntity)
     }
 
     private fun refreshGlow(player: Player, entity: LivingEntity?) {
+        if (entity != null && glowEntity?.get() !== entity) glowEntity = WeakReference(entity)
         val packets = HookRegistry.packetEventsHook
         val previous = glowing[player.uniqueId]
-        if (previous != null && (previous.entity.get() !== entity || previous.packets !== packets)) {
+        if (packets == null || entity == null || !entity.isValid || !entity.isTrackedBy(player) || !player.canSee(entity)) {
             clearGlow(player.uniqueId)
+            return
         }
-        if (entity == null || packets == null) return
+        if (previous != null && previous.entity.get() === entity && previous.packets === packets) return
+        clearGlow(player.uniqueId)
         // The shared owner reapplies the private flag to native metadata and handles disconnects.
-        packets.setEntityGlowingFor(entity, player, true)
         glowing[player.uniqueId] = GlowTarget(WeakReference(entity), packets)
+        changeGlow { packets.setEntityGlowingFor(entity, player, true) }
     }
 
     private fun clearGlow(playerId: UUID) {
         val target = glowing.remove(playerId) ?: return
         val entity = target.entity.get() ?: return
         val player = plugin.server.getPlayer(playerId) ?: return
-        target.packets.restoreEntityGlowingFor(entity, player)
+        changeGlow { target.packets.restoreEntityGlowingFor(entity, player) }
+    }
+
+    // An optional packet failure must not interrupt a confirmed quest write, its dialog or the next viewer.
+    private inline fun changeGlow(change: () -> Unit) {
+        try {
+            change()
+        } catch (failure: RuntimeException) {
+            if (failure is CancellationException) throw failure
+            if (!glowWarning) {
+                glowWarning = true
+                plugin.logger.warning("Quest NPC $npcId outline update failed: ${failure.javaClass.simpleName}")
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -149,11 +184,46 @@ internal class OnboardingQuestNpc(
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onNpcDespawn(event: NPCDespawnEvent) {
-        if (event.npc.id == npcId) scenes.keys.toList().forEach(::clear)
+        if (event.npc.id != npcId) return
+        glowEntity = null
+        (scenes.keys + glowing.keys).forEach(::clear)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onTrack(event: PlayerTrackEntityEvent) {
+        val entity = event.entity
+        if (closed || glowEntity?.get() !== entity) return
+        val player = event.player
+        if (!eligible(player) || !visible(player)) return
+        // Wait for the native spawn packet. A despawn, quit or new session invalidates this replay.
+        tasks?.runLater(1L) {
+            if (glowEntity?.get() === entity && plugin.server.getPlayer(player.uniqueId) === player) refresh(player)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onUntrack(event: PlayerUntrackEntityEvent) {
+        // Core discards this selection on DESTROY_ENTITIES. Do not send metadata for an absent entity.
+        if (glowEntity?.get() === event.entity) glowing.remove(event.player.uniqueId)
     }
 
     @EventHandler
     fun onWorldChange(event: PlayerChangedWorldEvent) { refresh(event.player) }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onModeChange(event: PlayerGameModeChangeEvent) = refreshNextTick(event.player)
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onDeath(event: PlayerDeathEvent) { clear(event.player.uniqueId) }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onRespawn(event: PlayerRespawnEvent) = refreshNextTick(event.player)
+
+    private fun refreshNextTick(player: Player) {
+        tasks?.runLater(1L) {
+            if (plugin.server.getPlayer(player.uniqueId) === player) refresh(player)
+        }
+    }
 
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) { clear(event.player.uniqueId) }
@@ -167,6 +237,9 @@ internal class OnboardingQuestNpc(
     override fun close() {
         if (closed) return
         closed = true
+        tasks?.close()
+        tasks = null
+        glowEntity = null
         HandlerList.unregisterAll(this)
         try {
             glowing.keys.toList().forEach(::clearGlow)
@@ -176,7 +249,7 @@ internal class OnboardingQuestNpc(
             } finally {
                 glowing.clear()
                 scenes.clear()
-                try { audience.close() } finally { displays.close() }
+                try { audience?.close() } finally { displays?.close() }
             }
         }
     }

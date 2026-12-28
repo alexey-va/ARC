@@ -144,11 +144,22 @@ expired run cannot award progress or take over another quest's guidance.
 
 `optional-quests` in `modules/onboarding.yml` configures the enable switch, guide
 NPCs, arrival areas, and text. It defaults to disabled outside the configured
-Spawn runtime. NPC 426 (Garret), 452 (casino guide), and 464 (farm guide) open their
-corresponding journals on click without permanent attention markers.
-Their Citizens command traits must be removed when enabling these guides.
-The same journals are available at `/arc onboarding adventure`, `casino`, and
-`farm`; administrative `restart` resets all four introductions for its sender.
+Spawn runtime. Right-click NPC 426 (Garret), 452 (casino guide), or 464 (farm
+guide) in `rc_origin_spawn` to see a new or expired offer. Opening the card
+does not enroll the player. Confirmation checks the live, visible guide again
+within five blocks. After acceptance the same NPC and
+`/arc onboarding adventure`, `casino`, or `farm` can reopen the saved quest
+on this backend. TAB suggests only active and completed introductions.
+Expiry requires another visit to the guide. Administrative `restart` resets
+all four introductions for its sender.
+
+Only a player with a loaded, available offer sees the guide's native outline.
+There is no extra marker or persistent Citizens change. The shared PacketEvents
+hook preserves the underlying flags. A confirmed acceptance, departure, reset
+or despawn retires the selection. Re-entering tracking range, a fresh guide
+spawn, successful reset or expiry can restore it. Repeated reads of unchanged
+state do not send another highlight. The guide remains interactive without
+the packet hook. First Home keeps its separate short welcome marker.
 Safe native travel stays available before accepting and after completing the
 introductions: Garret runs `/ag`, the farm guide runs
 `/arcfarms travel farm` and the casino uses `/rccasino` only inside the five-block
@@ -203,9 +214,11 @@ ArcFarms checks its typed dispatch with
 ArcRanks `/quests` and `/rank quests` open the unified journal; `/rank daily` and
 `/quests daily` retain the recurring board. ARC owns story acceptance/progress and
 exports `StoryQuestService` from `arc-onboarding-api:0.1.5`; consumers never shade
-that API. The journal shows cached enabled-owner snapshots and opens their real
-details without resetting dialog history. The four authored stories are first
-home, adventure, casino introduction and first work shift. No rewards changed.
+that API. First Home is the only introduction shown in the player journal,
+including while another story is tracked. ArcRanks opens its real detail without
+resetting dialog history. The provider can return active and completed optional
+quests to other consumers. Players revisit their guide on Spawn or use the
+command for a discovered quest on that backend. No rewards changed.
 
 `StoryQuestJournal` stores one explicit selection in Redis
 `arc.onboarding.tracking.v1`, separately from all append-only progress hashes.

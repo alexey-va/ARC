@@ -28,6 +28,7 @@ internal class OptionalQuestDialog(
     private val view: (Player, OptionalQuestKind) -> OptionalQuestView?,
     private val accept: (Player, OptionalQuestKind) -> Unit,
     private val action: (Player, OptionalQuestKind, OptionalQuestAction) -> Unit,
+    private val nearGuide: (Player, OptionalQuestKind) -> Boolean,
     private val text: (String) -> Component = { MiniMessage.miniMessage().deserialize(DEFAULT_TEXT.getValue(it)) },
     private val showDialog: (Player, PaperDialogScreen, () -> Unit, () -> Unit) -> Unit = { player, screen, reopen, dismiss ->
         ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss)
@@ -41,12 +42,19 @@ internal class OptionalQuestDialog(
     private val activeScreens = mutableMapOf<UUID, Pair<OptionalQuestKind, Long>>()
     private var sequence = 0L
 
-    fun open(player: Player, kind: OptionalQuestKind, notice: String? = null) {
+    fun open(player: Player, kind: OptionalQuestKind, notice: String? = null, fromGuide: Boolean = false) {
         forget(player.uniqueId)
         val snapshot = view(player, kind)
         val visit = kind to ++sequence
         if (snapshot?.accepted == true && !snapshot.completed) activeScreens[player.uniqueId] = visit
-        showDialog(player, screen(kind, snapshot, notice, isTracked(player, kind.id)), { open(player, kind) },
+        // Expiry, Back and delayed callbacks must never turn a remote progress card into a new offer.
+        val offer = snapshot?.accepted == false && fromGuide && nearGuide(player, kind)
+        val card = if (snapshot?.accepted == false && !offer) {
+            val hint = copy("return-to-guide")
+            val body = if (snapshot.expired) copy("expired").appendNewline().append(hint) else hint
+            screen(kind, null).copy(body = listOf(panel(kind, body)))
+        } else screen(kind, snapshot, notice, isTracked(player, kind.id))
+        showDialog(player, card, { open(player, kind, fromGuide = offer) },
             { activeScreens.remove(player.uniqueId, visit) })
     }
 
@@ -67,8 +75,8 @@ internal class OptionalQuestDialog(
         pending[player.uniqueId] == (kind to visit)
 
     /** A result may persist after Escape, but must not reopen a dismissed or different quest. */
-    fun finish(player: Player, kind: OptionalQuestKind, visit: Long, notice: String? = null) {
-        if (isCurrent(player, kind, visit)) open(player, kind, notice)
+    fun finish(player: Player, kind: OptionalQuestKind, visit: Long, notice: String? = null, fromGuide: Boolean = false) {
+        if (isCurrent(player, kind, visit)) open(player, kind, notice, fromGuide)
     }
 
     fun forget(playerId: UUID) { pending.remove(playerId); activeScreens.remove(playerId) }
@@ -155,7 +163,7 @@ internal class OptionalQuestDialog(
             onClick = { context ->
                 val current = view(context.player, kind)
                 if (current?.matchesOfferOrTrip(snapshot) == true) accept(context.player, kind)
-                else open(context.player, kind)
+                else open(context.player, kind, fromGuide = true)
             },
         ))
         availableActions(snapshot).forEach { destination ->
@@ -182,7 +190,7 @@ internal class OptionalQuestDialog(
                     val current = view(context.player, kind)
                     if (current?.matchesOfferOrTrip(snapshot) == true && destination in availableActions(current)) {
                         action(context.player, kind, destination)
-                    } else open(context.player, kind)
+                    } else open(context.player, kind, fromGuide = offered)
                 },
             ))
         }
@@ -258,6 +266,7 @@ internal class OptionalQuestDialog(
             "time-limit" to "<#f4d87a>24 часа <#e8dfd2>с начала задания",
             "deadline" to "<#f4d87a>до",
             "expired" to "<#ffb277>Срок предыдущей попытки истёк.",
+            "return-to-guide" to "<#e8dfd2>Возьмите задание у наставника на Спавне.",
             "action-guild" to "<#92bed8>В гильдию",
             "action-primis" to "<#92bed8>На остров Примис",
             "action-farm" to "<#92bed8>На ферму",

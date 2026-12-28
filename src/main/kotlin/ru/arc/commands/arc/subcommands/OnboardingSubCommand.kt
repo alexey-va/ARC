@@ -1,10 +1,12 @@
 package ru.arc.commands.arc.subcommands
 
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.tabComplete
 import ru.arc.onboarding.OnboardingService
 import ru.arc.onboarding.OptionalOnboardingService
+import ru.arc.onboarding.OptionalQuestKind
 
 /** Player journal plus explicit self-only administrator test controls. */
 object OnboardingSubCommand : SubCommand {
@@ -19,7 +21,7 @@ object OnboardingSubCommand : SubCommand {
         when {
             args.isEmpty() -> OnboardingService.open(player)
             args.size != 1 -> sendUsage(sender)
-            args[0].lowercase() in setOf("adventure", "casino", "farm") -> OptionalOnboardingService.open(player, args[0])
+            OptionalQuestKind.entries.any { it.id.equals(args[0], true) } -> OptionalOnboardingService.open(player, args[0])
             args[0].equals("test", true) -> OnboardingService.enrollSelf(player)
             args[0].equals("restart", true) -> OnboardingService.restartSelf(player)
             args[0].equals("stop", true) -> OnboardingService.stopSelf(player)
@@ -28,8 +30,12 @@ object OnboardingSubCommand : SubCommand {
         return true
     }
 
-    override fun tabComplete(sender: CommandSender, args: Array<String>): List<String> =
-        if (args.size == 1)
-            (listOf("adventure", "casino", "farm") + if (sender.isOp || sender.hasPermission("arc.admin"))
-                listOf("test", "restart", "stop") else emptyList()).tabComplete(args[0]) else emptyList()
+    override fun tabComplete(sender: CommandSender, args: Array<String>): List<String> {
+        if (args.size != 1 || sender !is Player) return emptyList()
+        return buildList {
+            OptionalQuestKind.entries.filter { OptionalOnboardingService.discovered(sender.uniqueId, it) }
+                .mapTo(this) { it.id }
+            if (sender.isOp || sender.hasPermission("arc.admin")) addAll(listOf("test", "restart", "stop"))
+        }.tabComplete(args[0])
+    }
 }

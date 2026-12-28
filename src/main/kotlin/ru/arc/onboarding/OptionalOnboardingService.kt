@@ -1,6 +1,7 @@
 package ru.arc.onboarding
 
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import org.bukkit.plugin.ServicePriority
 import net.kyori.adventure.text.Component
@@ -33,7 +34,7 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         val tails = mutableMapOf<Key, CompletableFuture<*>>()
         val pending = ConcurrentHashMap.newKeySet<CompletableFuture<*>>()
         val trials = mutableMapOf<UUID, MutableMap<CasinoIntroService.Game, CasinoIntroService.State>>()
-        val npcs = mutableListOf<OnboardingQuestNpc>()
+        val npcs = mutableMapOf<OptionalQuestKind, OnboardingQuestNpc>()
         val locationPending = mutableSetOf<Key>()
         val loaded = mutableSetOf<Key>()
         val resetGenerations = mutableMapOf<UUID, Long>()
@@ -58,13 +59,18 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         val store = ARC.redisManager?.let(::OptionalQuestStore) ?: return
         val current = Runtime(config, store)
         runtime = current
-        current.menu = OptionalQuestDialog(::view, ::accept, ::action, config::text, hideGuidance = ::dismissCasinoEntrance)
+        current.menu = OptionalQuestDialog(::view, ::accept, ::action,
+            nearGuide = { player, kind -> current.npcs[kind]?.nearby(player) == true },
+            text = config::text, hideGuidance = ::dismissCasinoEntrance)
         Bukkit.getServicesManager().register(OptionalOnboardingProgressService::class.java, this, ARC.instance, ServicePriority.Normal)
         if (Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
             config.npcIds.filterValues { it >= 0 }.forEach { (kind, npcId) ->
-                current.npcs += OnboardingQuestNpc(ARC.instance, npcId,
-                    visible = { false },
-                    eligible = { runtime === current }, open = { open(it, kind) }).also { it.start() }
+                current.npcs[kind] = OnboardingQuestNpc(ARC.instance, npcId,
+                    visible = { player -> offered(current, Key(player.uniqueId, kind)) },
+                    eligible = { player -> runtime === current && !player.isDead && player.gameMode != GameMode.SPECTATOR &&
+                        player.world.name == "rc_origin_spawn" },
+                    open = { player -> openQuest(player, kind, beginFlow = true, fromGuide = true) },
+                    displays = null).also { it.start() }
             }
         }
         var lastTickMillis = System.currentTimeMillis()
@@ -86,7 +92,7 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         previous.menu.close()
         previous.hud.close()
         previous.guidance.close()
-        previous.npcs.forEach(OnboardingQuestNpc::close)
+        previous.npcs.values.forEach(OnboardingQuestNpc::close)
         previous.tasks.close()
         drained = CompletableFuture.allOf(*previous.pending.toTypedArray()).thenApply { Unit }
     }
@@ -125,6 +131,7 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         current.resetGenerations[playerId] = generation(current, playerId) + 1
         current.loaded.removeIf { it.player == playerId }
         try {
+            current.npcs.values.forEach { it.clear(playerId) }
             current.menu.forget(playerId)
             dismissCasinoEntrance(playerId)
             current.hud.clear(playerId)
@@ -160,7 +167,10 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
                     if (viewer != null) resume(viewer)
                     throw CompletionException(failure)
                 }
-                if (viewer != null) current.loaded.addAll(keys)
+                if (viewer != null) {
+                    current.loaded.addAll(keys)
+                    current.npcs.values.forEach { it.refresh(viewer) }
+                }
                 Unit
             }.whenComplete { _, callbackFailure ->
                 if (callbackFailure == null) result.complete(Unit) else result.completeExceptionally(callbackFailure)
@@ -249,6 +259,7 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
     internal fun leave(playerId: UUID) {
         val current = runtime ?: return
         dismissCasinoEntrance(playerId)
+        current.npcs.values.forEach { it.clear(playerId) }
         current.players.keys.removeIf { it.player == playerId }
         current.loaded.removeIf { it.player == playerId }
         current.trials.remove(playerId)
@@ -258,14 +269,44 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         current.tails.entries.removeIf { it.key.player == playerId && it.value.isDone }
     }
 
+    private fun offered(current: Runtime, key: Key): Boolean {
+        if (key !in current.loaded || key.player in current.resetting) return false
+        val run = current.players[key] ?: return true
+        return run.expired(System.currentTimeMillis())
+    }
+
+    private fun withholdOffer(current: Runtime, key: Key) {
+        if (!offered(current, key)) return
+        current.loaded.remove(key)
+        current.npcs[key.kind]?.clear(key.player)
+    }
+
+    /** Journal, command and TAB consume only known, unexpired runs. Never load storage for completion. */
+    internal fun discovered(playerId: UUID, kind: OptionalQuestKind): Boolean {
+        val current = runtime ?: return false
+        val key = Key(playerId, kind)
+        return key in current.loaded && playerId !in current.resetting && current.players[key]?.expired(System.currentTimeMillis()) == false
+    }
+
     fun open(player: Player, questId: String) {
         val kind = OptionalQuestKind.entries.singleOrNull { it.id.equals(questId, true) } ?: return
-        open(player, kind)
+        val current = runtime ?: return
+        if (!discovered(player.uniqueId, kind)) {
+            val known = Key(player.uniqueId, kind) in current.loaded
+            player.sendMessage(current.config.text(if (known) "return-to-guide" else "unavailable"))
+            return
+        }
+        openQuest(player, kind, beginFlow = true, fromGuide = false)
     }
 
     internal fun open(player: Player, kind: OptionalQuestKind, beginFlow: Boolean = true) {
+        if (!discovered(player.uniqueId, kind)) return
+        openQuest(player, kind, beginFlow, fromGuide = false)
+    }
+
+    private fun openQuest(player: Player, kind: OptionalQuestKind, beginFlow: Boolean, fromGuide: Boolean) {
         val current = runtime ?: return
-        if (!valid(current, player)) return
+        if (!valid(current, player) || fromGuide && current.npcs[kind]?.nearby(player) != true) return
         if (kind != OptionalQuestKind.CASINO) dismissCasinoEntrance(player.uniqueId)
         OnboardingService.dismissWelcome(player)
         if (beginFlow) ArcMenus.beginDialogFlow(player)
@@ -273,7 +314,7 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         request(current, player, kind, { current.store.load(player.uniqueId, kind) }, visit) { progress ->
             if (kind == OptionalQuestKind.CASINO && progress != null) reconcileTrials(current, player)
             observeLocation(current, player)
-            current.menu.finish(player, kind, visit)
+            current.menu.finish(player, kind, visit, fromGuide = fromGuide)
         }
     }
 
@@ -281,24 +322,32 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         val current = runtime ?: return
         val playerId = player.uniqueId
         val key = Key(playerId, kind)
-        if (!valid(current, player) || player.isDead || key !in current.loaded) return
-        val offered = current.players[key]
-        if (offered != null && !offered.expired(System.currentTimeMillis())) return
+        if (!valid(current, player) || !offered(current, key)) return
+        if (current.npcs[kind]?.nearby(player) != true) {
+            current.menu.open(player, kind)
+            return
+        }
+        val previous = current.players[key]
 
         val expectedGeneration = generation(current, playerId)
         val startedAtDestination = atDestination(current, player, kind)
         val casinoEntryRequested = kind == OptionalQuestKind.CASINO && current.guidance.casinoRoute(player) == CasinoRoute.ENTER
         val visit = current.menu.beginPending(player, kind)
-        val pending = enqueue(current, key) { current.store.accept(playerId, kind, offered?.runId) }
+        val pending = enqueue(current, key) { current.store.accept(playerId, kind, previous?.runId) }
         pending.whenCompleteSync(current.tasks) accepted@{ acceptance, failure ->
             if (!valid(current, player, expectedGeneration)) return@accepted
             if (failure != null || acceptance == null) {
-                current.menu.finish(player, kind, visit, notice(current, "save-failed"))
+                // A failed receipt can follow a committed CAS. Re-read once without retrying enrollment or travel.
+                withholdOffer(current, key)
+                request(current, player, kind, { current.store.load(playerId, kind) }, visit) {
+                    val notice = if (offered(current, key)) notice(current, "save-failed") else null
+                    current.menu.finish(player, kind, visit, notice, fromGuide = true)
+                }
                 return@accepted
             }
 
             val progress = acceptance.progress
-            if (progress == null && offered != null) current.players.remove(key, offered)
+            if (progress == null && previous != null) current.players.remove(key, previous)
             publish(current, player, key, progress)
             observeLocation(current, player)
             if (kind == OptionalQuestKind.CASINO) reconcileTrials(current, player)
@@ -405,7 +454,10 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
             val key = Key(player.uniqueId, kind)
             val before = current.players[key] ?: return@forEach
             if (before.expired(now)) {
-                if (requireNotNull(before.expiresAtMillis) > previousTick) current.menu.refreshExpired(player, kind)
+                if (requireNotNull(before.expiresAtMillis) > previousTick) {
+                    current.npcs[kind]?.refresh(player)
+                    current.menu.refreshExpired(player, kind)
+                }
                 return@forEach
             }
             if (before.completed || key in current.locationPending) return@forEach
@@ -478,9 +530,11 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
         if (!valid(current, player)) return
         val key = Key(player.uniqueId, kind)
         val expectedGeneration = generation(current, player.uniqueId)
-        enqueue(current, key, operation).whenCompleteSync(current.tasks) { updated, failure ->
+        val read = enqueue(current, key, operation)
+        read.whenCompleteSync(current.tasks) { updated, failure ->
             if (!valid(current, player, expectedGeneration)) return@whenCompleteSync
             if (failure != null) {
+                if (current.tails[key] === read) withholdOffer(current, key)
                 if (visit != null) current.menu.finish(player, kind, visit, notice(current, "save-failed"))
                 return@whenCompleteSync
             }
@@ -502,6 +556,7 @@ object OptionalOnboardingService : OptionalOnboardingProgressService {
                 current.players[key] = updated
             }
         }
+        current.npcs[key.kind]?.refresh(player)
         refreshHud(current, player)
     }
 

@@ -76,7 +76,7 @@ internal object StoryQuestJournal : StoryQuestService {
                     }, 4, status(home.accepted, home.completed), home.accepted && !home.completed && isTracked(player, "first_home")))
             }
             OptionalQuestKind.entries.forEach { kind ->
-                val view = OptionalOnboardingService.view(player, kind) ?: return@forEach
+                val view = OptionalOnboardingService.view(player, kind)?.takeIf { it.accepted } ?: return@forEach
                 val instruction = optionalQuestInstruction(view)
                 fun text(key: String) = plain.serialize(OptionalOnboardingService.text(key))
                 add(StoryQuestService.Quest(kind.id, text("title-${kind.id}"), text("offer-${kind.id}"),

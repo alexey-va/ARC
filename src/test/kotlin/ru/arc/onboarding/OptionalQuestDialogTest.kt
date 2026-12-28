@@ -49,6 +49,7 @@ class OptionalQuestDialogTest : FreeSpec({
         view = { _, _ -> current },
         accept = { _, kind -> actions += "accept:${kind.id}" },
         action = { _, _, action -> actions += action.name },
+        nearGuide = { _, _ -> true },
         showDialog = { _, screen, _, onDismiss -> shown = screen; dismiss = onDismiss },
         isTracked = { _, _ -> tracked },
         track = { _, id -> trackingSave.thenApply { tracked = id != null; null } },
@@ -243,7 +244,7 @@ class OptionalQuestDialogTest : FreeSpec({
         }
     }
 
-    "after the farm visit the next task is the actual shift and an expired attempt can be restarted" {
+    "expiry sends a remote player back to the farm guide before starting another attempt" {
         val farm = OptionalQuestKind.FARM
         val start = java.time.Instant.parse("2026-11-22T09:30:00Z").toEpochMilli()
         val progress = OptionalQuestProgress.accepted(farm, start).observe(OptionalQuestStep.FARM_VISITED)
@@ -268,6 +269,11 @@ class OptionalQuestDialogTest : FreeSpec({
         current = OptionalQuestView.from(farm, progress, deadline)
         optionalQuestGuideLines(current!!, ::text) shouldBe emptyList()
         dialog.refreshExpired(player, farm)
+        plain(shown!!.body.single().text) shouldContain "Возьмите задание у наставника на Спавне"
+        shown!!.buttons shouldBe emptyList()
+        click(active, "track")
+        shown!!.buttons shouldBe emptyList()
+        dialog.open(player, farm, fromGuide = true)
         val offer = shown!!
         plain(offer.body.first().text) shouldContain "Срок предыдущей попытки истёк."
         offer.buttons.map { it.id.value } shouldContainExactly listOf("accept", "farm")

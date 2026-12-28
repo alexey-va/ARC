@@ -406,6 +406,12 @@ class OnboardingQuestDialogTest : FreeSpec({
         every { server.getPlayer(player.uniqueId) } returns player
         every { player.isOnline } returns true
         every { player.world } answers { viewerWorld }
+        for (target in listOf(first, second)) {
+            every { target.world } returns world
+            every { target.isValid } returns true
+            every { target.isTrackedBy(player) } returns true
+            every { player.canSee(target) } returns true
+        }
         every { first.location } returns Location(world, 10.324, 70.0, -3.4444)
         every { second.location } returns Location(world, 10.324, 70.0, -3.4444)
         every { CitizensAPI.getNPCRegistry() } returns registry
