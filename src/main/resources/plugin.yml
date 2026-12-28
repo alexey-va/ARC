@@ -110,6 +110,10 @@ commands:
   eliteloot:
     description: Elite loot admin
     usage: /eliteloot [list|add]
+  skin:
+    description: Open wardrobe skins
+    aliases: [skins]
+    usage: /skin
   menu:
     description: Open the player navigation menu
     usage: /menu

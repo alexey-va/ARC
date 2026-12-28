@@ -151,8 +151,10 @@ class HelpCenterConfig(private val config: Config) {
             replaceDefault("guides.particles.description", wardrobe.description,
                 "Настроить отображение личных эффектов.")
             replaceDefault("guides.particles.body", wardrobe.body,
+                wardrobe.body.substringAfter("\n\n"),
                 "Откройте настройки интерфейса и найдите личные частицы. Доступный переключатель включает или выключает ваш эффект.\n\nЭто не управление всеми эффектами мира: боевые способности, события и эффекты других игровых механик имеют собственные правила.")
             replaceDefault("guides.particles.keywords", wardrobe.keywords,
+                "гардероб косметика образ образы шапки крылья спутники шары модель рюкзака частицы эффекты партиклы скрыть отключить",
                 "частицы эффекты партиклы pp playerparticles косметика отключить")
             val messages = HelpCenterGuideCatalog.byId.getValue("messages").defaults
             val basicChat = HelpCenterGuideCatalog.basicChat

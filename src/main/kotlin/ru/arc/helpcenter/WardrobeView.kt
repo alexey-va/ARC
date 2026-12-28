@@ -6,20 +6,26 @@ import net.kyori.adventure.text.ComponentIteratorType
 import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.ObjectComponent
 import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.`object`.ObjectContents
+import net.kyori.adventure.text.`object`.PlayerHeadObjectContents
 import org.bukkit.inventory.ItemFlag
 import ru.arc.cosmetics.CosmeticCategory
 import ru.arc.cosmetics.CosmeticEntry
+import ru.arc.cosmetics.SkinPreset
+import ru.arc.cosmetics.SkinResult
 import ru.arc.cosmetics.WardrobeCollection
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.text.TextAlignment
 import ru.arc.text.TextLayoutResult
+import java.util.UUID
 
 /** A single opaque canvas for the visit. The footer and all hit areas stay native. */
 internal class WardrobeView(settings: HelpCenterSettings) {
@@ -111,6 +117,39 @@ internal class WardrobeView(settings: HelpCenterSettings) {
 
     fun prose(value: String) = panel(text(value))
 
+    fun skinLabel(preset: SkinPreset, caption: Component): Component {
+        val head = ObjectContents.playerHead().id(UUID.nameUUIDFromBytes(preset.texture.toByteArray()))
+            .profileProperty(PlayerHeadObjectContents.property("textures", preset.texture)).hat(true).build()
+        return Component.`object`(head).color(TextColor.color(WHITE)).decoration(TextDecoration.ITALIC, false)
+            .append(text("  ")).append(caption)
+    }
+
+    fun skinUpload(): Section {
+        val account = text("Открыть личный кабинет", VIOLET).decorate(TextDecoration.UNDERLINED)
+            .clickEvent(ClickEvent.openUrl("https://rus-crafting.ru/account"))
+            .hoverEvent(text("rus-crafting.ru/account"))
+        return panel(lines(listOf(
+            account, Component.empty(),
+            text("В разделе «Скин Minecraft» — «Выбрать PNG»."),
+            text("Нужен привязанный профиль Minecraft."),
+            text("PNG 64×64 или 64×32, до 64 КБ.", GOLD),
+        )))
+    }
+
+    fun skinNotice(result: SkinResult): Component = when (result) {
+        SkinResult.APPLIED -> text("Скин сохранён.", GREEN)
+        SkinResult.CLEARED -> text("Выбор скина сброшен.", GREEN)
+        SkinResult.SAVED -> text("Изменение сохранено. Перезайдите на сервер.", GOLD)
+        SkinResult.DENIED -> text("У вас нет доступа к этому действию.", RED)
+        SkinResult.INVALID_NAME -> text("Ник — от 3 до 16 знаков. Латиница, цифры и «_».", RED)
+        SkinResult.INVALID_URL -> text("Ссылка должна вести на файл .png по HTTPS.", RED)
+        SkinResult.NOT_FOUND -> text("Скин не найден. Попробуйте другой.", RED)
+        SkinResult.COOLDOWN -> text("Подождите немного и попробуйте снова.", GOLD)
+        SkinResult.UNAVAILABLE -> text("Смена скина недоступна. Попробуйте позже.", RED)
+        SkinResult.TIMEOUT -> text("Ответа нет. Проверьте скин перед повтором.", GOLD)
+        SkinResult.CONFLICT -> text("Скин уже изменился. Повторите выбор.", GOLD)
+    }
+
     fun marker(subject: String, caption: Component, block: Boolean = false): Component {
         val atlas = if (block) "blocks" else "items"
         val texture = if (block) "block/$subject" else "item/$subject"
@@ -158,7 +197,12 @@ internal class WardrobeView(settings: HelpCenterSettings) {
     fun buttonWidth(button: PaperDialogButton): Int {
         val sprite = button.label as? ObjectComponent
         val label = sprite?.children()?.lastOrNull() ?: button.label
-        return (DialogTextLayout.naturalWidth(label) ?: return Int.MAX_VALUE) + if (sprite == null) 10 else 24
+        val inset = when {
+            button.id.value in skinIcons || sprite?.contents() is PlayerHeadObjectContents -> DialogDecoration.BUTTON_TEXT_X + 8
+            sprite != null -> 24
+            else -> 10
+        }
+        return (DialogTextLayout.naturalWidth(label) ?: return Int.MAX_VALUE) + inset
     }
 
     /** Use the installed plum frame and keep Core's own service actions and Back untouched. */
@@ -178,15 +222,36 @@ internal class WardrobeView(settings: HelpCenterSettings) {
             label.color()?.value() == GREEN -> ACTIVE
             else -> PLUM
         }
+        skinIcons[id]?.let { point ->
+            art.iconButtonLabel(label, button.width, point, frame(skin))?.let { return button.copy(label = it) }
+        }
         val background = art.buttonLabel(Component.empty(), button.width, frame(skin))
+        val head = sprite?.contents() is PlayerHeadObjectContents
         return button.copy(label = art.buttonLabel(button.width) {
             at(0, background, room)
-            if (sprite != null) at(8, sprite.children(emptyList()), 8)
-            at(maxOf(inset, (room - advance) / 2), label, advance)
+            if (sprite != null) at(if (head) 14 else 8, sprite.children(emptyList()), 8)
+            at(if (head) DialogDecoration.BUTTON_TEXT_X else maxOf(inset, (room - advance) / 2), label, advance)
         })
     }
 
+    fun finishRow(controls: List<PaperDialogButton>, columns: Int, width: Int): List<PaperDialogButton> {
+        val missing = (columns - controls.size % columns) % columns
+        if (missing == 0) return controls
+        val motif = decoration?.buttonLabel(width) {
+            tile(-1, width - 3, DialogDecoration.Glyph(PLUM + 1, 17))
+            val stars = text("·    ◇    ·", 0xAD9ABB)
+            val size = DialogTextLayout.naturalWidth(stars) ?: return@buttonLabel
+            at((width - 4 - size) / 2, stars, size)
+        } ?: Component.empty()
+        return controls + List(missing) { PaperDialogButton.decoration(PaperDialogActionId.of("fill_skin_$it"), motif, width) }
+    }
+
     companion object {
+        private val skinIcons = mapOf(
+            "skins" to 0x10A000, "skin_nickname" to 0xF9066, "skin_upload" to 0x10A018,
+            "skin_reset" to 0xF9072, "skin_clear" to 0xF9072, "skin_apply" to 0xF9060,
+            "skin_wardrobe" to 0x10A01B,
+        )
         // arc:dialog_ui. Decorative fork, filter, page, enabled and remove frame families.
         private const val TITLE = 0xF9088
         private const val PLUM = 0xF901C

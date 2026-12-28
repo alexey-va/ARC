@@ -10,8 +10,13 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
 import io.papermc.paper.connection.PlayerGameConnection
+import io.papermc.paper.dialog.DialogResponseView
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.ObjectComponent
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.`object`.PlayerHeadObjectContents
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -32,14 +37,19 @@ import ru.arc.cosmetics.CosmeticsSnapshot
 import ru.arc.cosmetics.ParticlePresetChange
 import ru.arc.cosmetics.ParticlePresetOption
 import ru.arc.cosmetics.ParticlePresetsSnapshot
+import ru.arc.cosmetics.SkinChoice
+import ru.arc.cosmetics.SkinResult
 import ru.arc.cosmetics.WardrobeCollection
 import ru.arc.cosmetics.WardrobeLook
 import ru.arc.cosmetics.WardrobeParticlesGateway
 import ru.arc.cosmetics.WardrobePreferences
 import ru.arc.cosmetics.WardrobeService
+import ru.arc.cosmetics.WardrobeSkins
 import ru.arc.cosmetics.WardrobeSnapshot
+import ru.arc.cosmetics.wardrobePresets
 import ru.arc.gui.ArcMenus
 import ru.arc.gui.MenuEscapeBehavior
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogRuntime
@@ -51,6 +61,119 @@ import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 
 class HelpCenterCosmeticsControllerTest : FreeSpec({
+    "skin choices use the catalog textures and restore the wardrobe after repeated changes" {
+        cosmeticsJourney(escapeBack = false) { f ->
+            f.open()
+            ("skins" in f.ids()) shouldBe false
+            f.skinAccess = true
+            f.open()
+            f.checkSkinIcon("skins")
+            f.export("wardrobe-skins")
+            f.click("skins")
+            f.screen.id shouldBe "help.cosmetics.skins"
+            f.screen.columns shouldBe 3
+            ("skin_wardrobe" in f.ids()) shouldBe false
+            f.export("skins")
+            wardrobePresets.forEachIndexed { index, preset ->
+                val label = f.screen.buttons.single { it.id.value == "skin_$index" }.label
+                val head = label.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<ObjectComponent>().single()
+                    .contents() as PlayerHeadObjectContents
+                head.profileProperties().single().value() shouldBe preset.texture
+                head.hat() shouldBe true
+                f.plain(label).endsWith(preset.name) shouldBe true
+            }
+            listOf("skin_nickname", "skin_upload", "skin_reset").forEach(f::checkSkinIcon)
+            f.skinChanges.size shouldBe 0
+            f.complete("skin_2")
+            f.skinChanges.single() shouldBe SkinChoice.Preset(wardrobePresets[2].id)
+            f.body().contains("Скин сохранён") shouldBe true
+            repeat(3) { round ->
+                f.click("skin_reset")
+                if (round == 0) f.export("skins-reset")
+                f.checkSkinIcon("skin_clear")
+                f.skinResult = SkinResult.CLEARED
+                f.complete("skin_clear")
+                f.skinChanges.last() shouldBe SkinChoice.Clear
+                f.screen.id shouldBe "help.cosmetics.skins"
+                f.body().contains("Выбор скина сброшен") shouldBe true
+            }
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics"
+            f.closes shouldBe 0
+        }
+    }
+
+    "skin forms keep rejected inputs and the decorated account link through the native dispatcher" {
+        cosmeticsJourney { f ->
+            f.skinAccess = true
+            f.openSkins()
+            f.screen.id shouldBe "help.cosmetics.skins.direct"
+            f.export("skins-direct")
+            f.checkSkinIcon("skin_wardrobe")
+            f.click("skin_nickname")
+            f.screen.inputs.single().maxLength shouldBe 16
+            f.checkSkinIcon("skin_apply")
+            f.export("skins-nickname")
+            f.body().lines().count { it.isNotBlank() } shouldBe 1
+            for (bad in listOf("", "bad name")) {
+                f.submitSkin(bad, SkinResult.INVALID_NAME)
+                f.screen.id shouldBe "help.cosmetics.skins.nickname"
+                f.screen.inputs.single().initial shouldBe bad
+                f.body().contains("от 3 до 16") shouldBe true
+            }
+            f.submitSkin("Alice_23", SkinResult.APPLIED)
+            f.skinChanges.last() shouldBe SkinChoice.Nickname("Alice_23")
+            f.screen.id shouldBe "help.cosmetics.skins.direct"
+            f.click("skin_upload")
+            f.export("skins-upload")
+            f.body().lines().count { it.isNotBlank() } shouldBe 4
+            val field = f.screen.inputs.single()
+            field.maxLength shouldBe 512
+            (requireNotNull(DialogTextLayout.naturalWidth(field.label)) <= field.width - 8) shouldBe true
+            val gson = GsonComponentSerializer.gson()
+            val panel = gson.deserialize(gson.serialize(f.screen.body.single().text))
+            panel.iterable(ComponentIteratorType.DEPTH_FIRST).mapNotNull { it.clickEvent() }.distinct() shouldBe
+                listOf(ClickEvent.openUrl("https://rus-crafting.ru/account"))
+            f.submitSkin("bad.png", SkinResult.INVALID_URL)
+            f.screen.id shouldBe "help.cosmetics.skins.upload"
+            f.screen.inputs.single().initial shouldBe "bad.png"
+            f.export("skins-upload-error")
+            f.submitSkin("https://example.org/skin.png", SkinResult.SAVED)
+            f.skinChanges.last() shouldBe SkinChoice.Upload("https://example.org/skin.png")
+            f.body().contains("Перезайдите") shouldBe true
+            f.click("skin_wardrobe")
+            f.screen.id shouldBe "help.cosmetics"
+            f.click("skins")
+            f.screen.id shouldBe "help.cosmetics.skins"
+            f.click("back")
+            f.screen.id shouldBe "help.cosmetics"
+            f.closes shouldBe 0
+        }
+    }
+
+    "skin access is rechecked and late completions cannot reopen a dismissed tab" {
+        cosmeticsJourney(decorated = false) { f ->
+            f.openSkins()
+            f.ids() shouldBe listOf("skin_wardrobe")
+            f.skinAccess = true
+            f.open()
+            f.click("skins")
+            f.click("skin_upload")
+            f.skinExtras = false
+            f.submitSkin("https://example.org/skin.png", SkinResult.APPLIED)
+            f.skinChanges.size shouldBe 0
+            f.ids().none { it == "skin_upload" || it == "skin_reset" } shouldBe true
+            f.screen.buttons.none { GsonComponentSerializer.gson().serialize(it.label).contains("arc:dialog") } shouldBe true
+            f.skinPending = CompletableFuture()
+            f.click("skin_0")
+            f.click("back")
+            f.skinPending!!.complete(SkinResult.APPLIED)
+            f.paper.performTicks(3)
+            f.screen.id shouldBe "help.cosmetics"
+            f.closes shouldBe 0
+        }
+    }
+
     "native categories keep locked items inspectable and refresh after the exact captured action" {
         cosmeticsJourney { f ->
             f.open()
@@ -739,7 +862,11 @@ private fun cosmeticsJourney(escapeBack: Boolean = true, decorated: Boolean = tr
                 val footerBack = MenuEscapeBehavior.footerGoesBack(screen, escapeBack)
                 dialogs.openInFlow(viewer, ArcMenus.prepareDialog(screen, footerBack, close),
                     navigation.returnTarget(viewer), { navigation.visit(viewer) }, !footerBack)
-            }, f.cosmetics, f.particles, f.service)
+            }, f.cosmetics, f.particles, f.service, f.skins)
+            f.openSkins = {
+                dialogs.beginFlow(player)
+                controller.openSkins(player) { controller.open(player) {} }
+            }
             f.open = {
                 dialogs.beginFlow(player)
                 controller.open(player) {}
@@ -748,10 +875,11 @@ private fun cosmeticsJourney(escapeBack: Boolean = true, decorated: Boolean = tr
                 val button = (f.screen.buttons + listOfNotNull(f.screen.exitButton)).single { it.id.value == id }
                 button.closeDialogBeforeAction shouldBe false
                 val key = f.registration.key(button.id)
+                val response = f.skinInput?.let { value -> mockk<DialogResponseView> { every { getText(any()) } returns value } }
                 dialogs.onCustomClick(mockk {
                     every { commonConnection } returns connection
                     every { identifier } returns Key.key(key)
-                    every { dialogResponseView } returns null
+                    every { dialogResponseView } returns response
                 })
             }
             try { block(f) } finally {
@@ -770,7 +898,36 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
     lateinit var screen: PaperDialogScreen
     lateinit var registration: PaperDialogSessionRegistration
     lateinit var open: () -> Unit
+    lateinit var openSkins: () -> Unit
     lateinit var click: (String) -> Unit
+    var skinInput: String? = null
+    var skinAccess = false
+    var skinExtras = true
+    var skinResult = SkinResult.APPLIED
+    var skinPending: CompletableFuture<SkinResult>? = null
+    val skinChanges = mutableListOf<SkinChoice>()
+    val skins = object : WardrobeSkins {
+        override fun allowed(player: Player) = skinAccess
+        override fun canUpload(player: Player) = skinAccess && skinExtras
+        override fun canClear(player: Player) = skinAccess && skinExtras
+        override fun presets() = wardrobePresets
+        override fun apply(player: Player, choice: SkinChoice): CompletableFuture<SkinResult> {
+            skinChanges += choice
+            return skinPending ?: CompletableFuture.completedFuture(skinResult)
+        }
+    }
+
+    fun submitSkin(value: String, result: SkinResult) {
+        skinInput = value
+        skinResult = result
+        complete("skin_apply")
+        skinInput = null
+    }
+
+    fun checkSkinIcon(id: String) {
+        screen.buttons.single { it.id.value == id }.label.iterable(ComponentIteratorType.DEPTH_FIRST)
+            .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe 1
+    }
     var closes = 0
     var changeCalls = 0
     var lastSelection: CosmeticsSnapshot? = null
@@ -940,6 +1097,8 @@ private class CosmeticsJourney(val paper: MockBukkitTestRuntime, val player: Pla
         fun fields(component: (Component) -> Any) = mapOf(
             "title" to component(screen.title), "columns" to screen.columns,
             "body" to screen.body.map { mapOf("text" to component(it.text), "width" to it.width) },
+            "inputs" to screen.inputs.map { mapOf("id" to it.id.value, "label" to component(it.label),
+                "initial" to it.initial, "width" to it.width) },
             "buttons" to screen.buttons.map { mapOf("id" to it.id.value, "text" to component(it.label),
                 "tooltip" to component(it.tooltip), "width" to it.width) },
             "exit" to screen.exitButton?.let { mapOf("text" to component(it.label), "width" to it.width) },

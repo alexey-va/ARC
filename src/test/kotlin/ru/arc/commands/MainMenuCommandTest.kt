@@ -29,4 +29,19 @@ class MainMenuCommandTest : StringSpec({
         MainMenuCommand.onTabComplete(player, command, "menu", arrayOf("косм")) shouldBe listOf("косметика")
         MainMenuCommand.onTabComplete(player, command, "menu", arrayOf("гардероб", "")) shouldBe emptyList()
     }
+
+    "skin and skins open one self-service tab and never dispatch a supplied target" {
+        val player = mockk<Player>()
+        val command = mockk<Command>()
+        mockkObject(HelpCenterModule) {
+            every { HelpCenterModule.open(player, HelpCenterPage.SKINS) } returns true
+            for (name in listOf("skin", "skins")) {
+                SkinMenuCommand.onCommand(player, command, name, emptyArray()) shouldBe true
+                SkinMenuCommand.onCommand(player, command, name, arrayOf("set", "anotherPlayer")) shouldBe true
+                SkinMenuCommand.onTabComplete(player, command, name, arrayOf("")) shouldBe emptyList()
+                HelpCenterPage.from(name) shouldBe HelpCenterPage.SKINS
+            }
+            verify(exactly = 4) { HelpCenterModule.open(player, HelpCenterPage.SKINS) }
+        }
+    }
 })

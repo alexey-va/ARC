@@ -29,3 +29,18 @@ object MainMenuCommand : CommandExecutor, TabCompleter {
         return HelpCenterModule.open(player, page)
     }
 }
+
+/** Both labels enter the same self-service dialog. Legacy arguments never target another player. */
+object SkinMenuCommand : CommandExecutor, TabCompleter {
+    override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<String>): Boolean {
+        if (sender !is Player) {
+            sender.sendMessage("Эта команда доступна только игроку.")
+            return true
+        }
+        if (!HelpCenterModule.open(sender, HelpCenterPage.SKINS)) sender.sendMessage("Гардероб временно недоступен.")
+        return true
+    }
+
+    override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<String>) =
+        emptyList<String>()
+}

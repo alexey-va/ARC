@@ -20,10 +20,13 @@ import ru.arc.cosmetics.CosmeticsCoreGateway
 import ru.arc.cosmetics.ParticlePresetChange
 import ru.arc.cosmetics.ParticlePresetOption
 import ru.arc.cosmetics.ParticlePresetsSnapshot
+import ru.arc.cosmetics.SkinChoice
+import ru.arc.cosmetics.SkinResult
 import ru.arc.cosmetics.WardrobeCollection
 import ru.arc.cosmetics.WardrobeLook
 import ru.arc.cosmetics.WardrobeParticlesGateway
 import ru.arc.cosmetics.WardrobeService
+import ru.arc.cosmetics.WardrobeSkins
 import ru.arc.cosmetics.WardrobeSnapshot
 import ru.arc.helpcenter.WardrobeView.Companion.GOLD
 import ru.arc.helpcenter.WardrobeView.Companion.GREEN
@@ -34,8 +37,10 @@ import ru.arc.helpcenter.WardrobeView.Companion.WHITE
 import ru.arc.helpcenter.WardrobeView.Companion.text
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.paper.menu.PaperDialogTextInput
 import java.util.concurrent.CompletableFuture
 
 /** One native flow. Each card captures its target, and each return reads the providers again. */
@@ -46,18 +51,29 @@ internal class HelpCenterCosmeticsController(
     private val cosmetics: CosmeticsCoreGateway,
     private val particles: WardrobeParticlesGateway,
     private val wardrobe: WardrobeService = WardrobeService(cosmetics, particles),
+    private val skins: WardrobeSkins = WardrobeSkins.Unavailable,
 ) : AutoCloseable {
     private val view = WardrobeView(settings)
     private val miniMessage = MiniMessage.miniMessage()
     private val tasks = LifecycleTaskScope()
     private var active = true
 
-    fun canOpen(player: Player): Boolean = cosmetics.canOpen(player) || particles.snapshot(player).available ||
+    fun canOpen(player: Player): Boolean = skins.allowed(player) || cosmetics.canOpen(player) || particles.snapshot(player).available ||
         wardrobe.snapshot(player).backpack.available
 
     fun open(player: Player, returnTo: () -> Unit) = Visit(player, returnTo).root()
 
-    private inner class Visit(private val player: Player, private val returnTo: () -> Unit) {
+    fun openSkins(player: Player, returnTo: () -> Unit) = Visit(player, returnTo, directSkins = true).skinCatalog()
+
+    private inner class Visit(
+        private val player: Player,
+        private val returnTo: () -> Unit,
+        private val directSkins: Boolean = false,
+    ) {
+        // A command can lead to the wardrobe and then back into its own child tab.
+        // Core must keep that real wardrobe visit when it recognizes a returning screen.
+        private val skinCatalogId = if (directSkins) "skins.direct" else "skins"
+
         fun root() {
             val current = wardrobe.snapshot(player)
             val index = WardrobeIndex(current)
@@ -79,6 +95,7 @@ internal class HelpCenterCosmeticsController(
                 }
                 if (current.particles.available) add(destination("effects", "Эффекты", "amethyst_shard", "Выберите эффект и настройте видимость частиц.") { effects() })
                 if (current.backpack.available) add(destination("backpacks", "Рюкзаки", "bundle", "Модель, положение и видимость рюкзака.") { backpacks() })
+                if (skins.allowed(player)) add(button("skins", "Скины ›", "Выбрать готовый скин или найти игрока по нику.") { skinCatalog() })
                 if (current.canSave || current.slots.any { it != null } || current.themes.isNotEmpty())
                     add(destination("looks", "Образы", "armor_stand", "Сохраните свой образ или подберите готовый.", VIOLET) { looks() })
                 if (index.total > 0) add(destination("collection", "Коллекция", "book", "Что уже открыто и как получить остальное.", VIOLET) { collection() })
@@ -89,6 +106,78 @@ internal class HelpCenterCosmeticsController(
                 if (!clothes.available) add(retry { root() })
             }
             display("", configured("title"), body, buttons, columns = if (buttons.size >= 6) 3 else 2) { root() }
+        }
+
+        fun skinCatalog(notice: Component? = null) {
+            val allowed = skins.allowed(player)
+            val presets = if (allowed) skins.presets() else emptyList()
+            val body = when {
+                !allowed -> view.skinNotice(SkinResult.DENIED)
+                notice != null -> notice
+                presets.isEmpty() -> text("Готовых скинов пока нет.")
+                else -> text("Выбранный скин сразу заменит текущий.")
+            }
+            val actions = buildList {
+                presets.forEachIndexed { index, preset ->
+                    val action = button("skin_$index", preset.name, "Надеть скин «${preset.name}».") {
+                        applySkin(skinCatalogId, SkinChoice.Preset(preset.id))
+                    }
+                    add(action.copy(label = view.skinLabel(preset, action.label)))
+                }
+                if (allowed) {
+                    add(button("skin_nickname", "По нику ›", "Взять скин игрока Minecraft.", VIOLET) { skinForm(upload = false) })
+                    if (skins.canUpload(player)) add(button("skin_upload", "Свой скин ›",
+                        "Загрузить PNG в личном кабинете или вставить ссылку.", VIOLET) { skinForm(upload = true) })
+                    if (skins.canClear(player)) add(button("skin_reset", "Сбросить ›", "Вернуть исходный скин.", RED) { resetSkin() })
+                }
+                if (directSkins) add(button("skin_wardrobe", "В гардероб ›", action = returnTo))
+            }
+            display(skinCatalogId, title("Скины"), listOf(view.panel(body)), actions, columns = 3) { skinCatalog() }
+        }
+
+        private fun skinForm(upload: Boolean, initial: String = "", error: Component? = null) {
+            if (!skins.allowed(player) || upload && !skins.canUpload(player)) return skinCatalog(view.skinNotice(SkinResult.DENIED))
+            val id = if (upload) "skins.upload" else "skins.nickname"
+            val field = PaperDialogTextInput(
+                PaperDialogInputId.of(if (upload) "url" else "nickname"),
+                text(if (upload) "Или вставьте прямую HTTPS-ссылку на PNG" else "Ник игрока Minecraft"),
+                initial = initial, maxLength = if (upload) 512 else 16,
+            )
+            val body = buildList {
+                if (upload) add(view.skinUpload())
+                else if (error == null) add(view.prose("От 3 до 16 знаков. Латиница, цифры и «_»."))
+                if (error != null) add(view.panel(error))
+            }
+            val submit = PaperDialogButton(PaperDialogActionId.of("skin_apply"),
+                text(if (upload) "Применить по ссылке" else "Применить по нику", GREEN), onClick = { context ->
+                    if (active) {
+                        val value = context.text(field.id).orEmpty()
+                        val choice = if (upload) SkinChoice.Upload(value) else SkinChoice.Nickname(value)
+                        applySkin(id, choice) { skinForm(upload, value.take(field.maxLength), it) }
+                    }
+                })
+            display(id, title(if (upload) "Свой скин" else "Скин по нику"), body, listOf(submit), input = field) {
+                skinForm(upload, initial)
+            }
+        }
+
+        private fun resetSkin() {
+            if (!skins.canClear(player)) return skinCatalog(view.skinNotice(SkinResult.DENIED))
+            val action = button("skin_clear", "Сбросить скин", color = RED) { applySkin("skins.reset", SkinChoice.Clear) }
+            display("skins.reset", title("Сбросить скин"), listOf(view.prose("Вернуть исходный скин вместо выбранного?")),
+                listOf(action)) { resetSkin() }
+        }
+
+        private fun applySkin(id: String, choice: SkinChoice, retry: (Component?) -> Unit = ::skinCatalog) {
+            if (!skins.allowed(player) || choice is SkinChoice.Upload && !skins.canUpload(player) ||
+                choice == SkinChoice.Clear && !skins.canClear(player)) return skinCatalog(view.skinNotice(SkinResult.DENIED))
+            submitChange(id, title("Скины"), { retry(null) }, { skins.apply(player, choice) }) { result ->
+                val message = view.skinNotice(result ?: SkinResult.UNAVAILABLE)
+                when (result) {
+                    SkinResult.APPLIED, SkinResult.CLEARED, SkinResult.SAVED, SkinResult.DENIED -> skinCatalog(message)
+                    else -> retry(message)
+                }
+            }
         }
 
         private fun summary(current: WardrobeSnapshot): WardrobeView.Section {
@@ -664,14 +753,21 @@ internal class HelpCenterCosmeticsController(
         private fun changeWardrobe(id: String, result: (Component?) -> Unit, operation: () -> CompletableFuture<String>) =
             change(id, result) { operation().thenApply { text(it) } }
 
-        /** The loading visit replaces the clicked card. Late completions cannot revive a dismissed visit. */
         private fun change(id: String, result: (Component?) -> Unit, operation: () -> CompletableFuture<Component>) {
-            val token = display(id, configured("title"), listOf(panel("effects-loading")), emptyList()) { result(null) }
+            submitChange(id, configured("title"), { result(null) }, operation) {
+                result(it ?: text("Не удалось подтвердить изменение. Проверьте, что сейчас надето.", GOLD))
+            }
+        }
+
+        /** The loading visit replaces the clicked card. Late completions cannot revive a dismissed visit. */
+        private fun <T> submitChange(
+            id: String, heading: Component, reopen: () -> Unit, operation: () -> CompletableFuture<T>, result: (T?) -> Unit,
+        ) {
+            val token = display(id, heading, listOf(panel("effects-loading")), emptyList()) { reopen() }
             val future = runCatching(operation).getOrElse { CompletableFuture.failedFuture(it) }
             future.whenCompleteSync(tasks) { message, error ->
                 if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
-                result(if (error == null && message != null) message
-                    else text("Не удалось подтвердить изменение. Проверьте, что сейчас надето.", GOLD))
+                result(message.takeIf { error == null })
             }
         }
 
@@ -682,6 +778,7 @@ internal class HelpCenterCosmeticsController(
             buttons: List<PaperDialogButton>,
             page: Page? = null,
             columns: Int = 2,
+            input: PaperDialogTextInput? = null,
             reopen: (Int) -> Unit,
         ): Long {
             val number = page?.number ?: 0
@@ -700,7 +797,9 @@ internal class HelpCenterCosmeticsController(
             val screen = PaperDialogScreen(
                 id = if (id.isEmpty()) "help.cosmetics" else "help.cosmetics.$id",
                 title = view.title(heading), externalTitle = heading, body = view.card(body, panelWidth), buttons = buttons, columns = usedColumns,
-                exitButton = button("back", "‹ Назад", "Вернуться на предыдущий экран.", action = returnTo).copy(width = 200),
+                inputs = listOfNotNull(input),
+                exitButton = if (id == "skins.direct") null
+                    else button("back", "‹ Назад", "Вернуться на предыдущий экран.", action = returnTo).copy(width = 200),
             )
             val paged = if (page == null) screen else PaperDialogNavigation.bottom(screen,
                 if (number > 0) PaperDialogNavigation.previous(button("previous", "Предыдущая страница") {
@@ -709,7 +808,9 @@ internal class HelpCenterCosmeticsController(
                 if (number + 1 < page.total) PaperDialogNavigation.next(button("next", "Следующая страница") {
                     reopen(number + 1)
                 }, text(if (usedColumns == 3) "Страница ${number + 2}" else "Следующая страница")) else null)
-            show(player, paged.copy(buttons = paged.buttons.map { view.button(it.copy(width = width)) }))
+            val controls = paged.buttons.map { view.button(it.copy(width = width)) }
+            val finishRow = id == skinCatalogId || id.isEmpty() && controls.any { it.id.value == "skins" }
+            show(player, paged.copy(buttons = if (finishRow) view.finishRow(controls, usedColumns, width) else controls))
             return token
         }
     }

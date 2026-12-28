@@ -76,6 +76,7 @@ internal class HelpCenterController(
     private val boardQuote: (Player) -> BoardQuote = { BoardActions.quote(it) },
     ignoreSettings: () -> IgnoreSettings? = { HookRegistry.ignoreVisibility },
     private val worldNames: Map<String, String> = emptyMap(),
+    private val skins: ru.arc.cosmetics.WardrobeSkins = ru.arc.cosmetics.WardrobeSkins.Unavailable,
 ) {
     private val presentation = HelpCenterPresentation(settings)
     private val present: (Player, PaperDialogScreen) -> Unit = showDialog
@@ -182,7 +183,7 @@ internal class HelpCenterController(
 
     private val cosmetics by lazy {
         if (cosmeticsGateway != null && particlesGateway != null)
-            HelpCenterCosmeticsController(settings, navigation, present, cosmeticsGateway, particlesGateway) else null
+            HelpCenterCosmeticsController(settings, navigation, present, cosmeticsGateway, particlesGateway, skins = skins) else null
     }
 
     fun close() {
@@ -194,6 +195,7 @@ internal class HelpCenterController(
         enchantments.close()
         personalSettings.close()
         cosmetics?.close()
+        skins.close()
         hub.close()
         inventoryReturn.close()
     }
@@ -212,6 +214,9 @@ internal class HelpCenterController(
             HelpCenterPage.ANCHORS -> openFeatureGuide(player, "anchors", returnTo = null)
             HelpCenterPage.BACKPACKS -> openFeatureGuide(player, "backpack", returnTo = null)
             HelpCenterPage.WARDROBE -> openWardrobe(player) { openRoot(player) }
+            HelpCenterPage.SKINS -> cosmetics?.openSkins(player) {
+                openWardrobe(player) { openRoot(player) }
+            } ?: openRoot(player)
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
             HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
             HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)

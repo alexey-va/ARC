@@ -188,7 +188,7 @@ internal class YamipaGraveEngravings internal constructor(
     }
 
     companion object {
-        private const val VERSION = "1.4.2-ruscrafting.9"
+        private val SUPPORTED_VERSIONS = setOf("1.4.2-ruscrafting.9", "1.4.2-ruscrafting.10")
         private const val MAX_RETAINED_PER_VIEWER = 8
         private val CARDINALS = setOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
 
@@ -198,15 +198,15 @@ internal class YamipaGraveEngravings internal constructor(
         fun create(plugin: Plugin, assets: List<Path>, onFrameIds: (YamipaGraveEngravings.Handle, Set<Int>) -> Unit = { _, _ -> }): YamipaGraveEngravings {
             val provider = plugin.server.pluginManager.getPlugin("YamipaPlugin")
             if (provider == null || !provider.isEnabled) return YamipaGraveEngravings(plugin, null, "YamipaPlugin is not enabled", onFrameIds)
-            if (provider.description.version != VERSION) return YamipaGraveEngravings(plugin, null,
-                "Unsupported Yamipa version ${provider.description.version}; expected $VERSION", onFrameIds)
+            if (provider.description.version !in SUPPORTED_VERSIONS) return YamipaGraveEngravings(plugin, null,
+                "Unsupported Yamipa version ${provider.description.version}; expected $SUPPORTED_VERSIONS", onFrameIds)
             return try {
                 // Guard optional classes without initializing them. The typed subclass loads only here.
                 Class.forName("io.josemmo.bukkit.plugin.renderer.FakeImage", false, provider.javaClass.classLoader)
                 YamipaGraveEngravings(plugin, NativeBackend.bind(plugin, provider, assets), onFrameIds = onFrameIds)
             } catch (failure: Throwable) {
                 val cause = if (failure is InvocationTargetException) failure.targetException else failure
-                YamipaGraveEngravings(plugin, null, "Yamipa .9 API binding failed: ${cause.javaClass.simpleName}: ${cause.message}", onFrameIds)
+                YamipaGraveEngravings(plugin, null, "Yamipa API binding failed: ${cause.javaClass.simpleName}: ${cause.message}", onFrameIds)
             }
         }
     }

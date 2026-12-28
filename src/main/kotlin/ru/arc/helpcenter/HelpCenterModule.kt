@@ -133,6 +133,7 @@ object HelpCenterModule : PluginModule {
             inviteToLand = { player, target -> LandsUiModule.openInvite(player, target.id, target.name) },
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(ARC.instance.dataPath).snapshot(),
             cosmeticsGateway = cosmetics,
+            skins = ru.arc.cosmetics.WardrobeSkinChannel(ARC.instance),
             particlesGateway = ru.arc.cosmetics.WardrobeParticlesGateway(ARC.instance),
         )
         if (ARC.instance.runtimeProfile == ArcRuntimeProfile.FULL &&
