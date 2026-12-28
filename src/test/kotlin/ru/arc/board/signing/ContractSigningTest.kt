@@ -419,14 +419,16 @@ class ContractSigningTest : StringSpec({
         }
     }
 
-    "a placed page survives a jump and a hit and can be placed again after losing its support" {
+    "a page survives jumps, swings and a short retreat, with another placement after losing support or walking away" {
         MockBukkitTestRuntime.open().use { paper ->
             val clock = TestTaskScheduler()
             Tasks.withScheduler(clock) {
                 var jump = false
+                var stepBack = 0.0
                 val input = mockk<Input>(relaxed = true) { every { isJump } answers { jump } }
                 val player = object : PlayerMock(paper.server, "Reader") {
                     override fun getCurrentInput() = input
+                    override fun getEyeLocation() = super.getEyeLocation().add(0.0, 0.0, stepBack)
                 }
                 paper.server.addPlayer(player)
                 val block = player.world.getBlockAt(4, 79, 4).apply { type = Material.STONE }
@@ -463,6 +465,9 @@ class ContractSigningTest : StringSpec({
                     clock.tick()
                     jump = false
                     click(Action.LEFT_CLICK_BLOCK).useInteractedBlock() shouldBe Event.Result.DENY
+                    stepBack = 4.0
+                    clock.tick(10)
+                    stepBack = 0.0
                     clock.tick(5)
                     verify(exactly = 0) { edge.remove() }
                     supported = false
@@ -472,6 +477,12 @@ class ContractSigningTest : StringSpec({
                     click(Action.RIGHT_CLICK_BLOCK)
                     clock.tick(5)
                     verify(exactly = 2) { table.find(player, block) }
+                    stepBack = 7.0
+                    clock.tick()
+                    stepBack = 0.0
+                    click(Action.RIGHT_CLICK_BLOCK)
+                    clock.tick(5)
+                    verify(exactly = 3) { table.find(player, block) }
                     cancelled shouldBe 0
                     unavailable shouldBe 0
                     paper.callEvent(PlayerSwapHandItemsEvent(player, ItemStack.empty(), ItemStack.empty())).isCancelled shouldBe true
