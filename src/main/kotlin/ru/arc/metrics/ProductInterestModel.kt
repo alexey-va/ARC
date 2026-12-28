@@ -33,8 +33,18 @@ typealias ProductSignal = ru.arc.product.ProductSignal
 internal fun ProductOutcome.isGameplayResult(): Boolean =
     this !in setOf(ProductOutcome.ADVANCEMENT, ProductOutcome.DUNGEON_VISIT, ProductOutcome.AUTOBUILD_STARTED)
 
+// This core version also decodes retired v1 values. Only active mechanics may produce new observations.
+internal val activeProductFeatures = setOf(
+    ProductFeature.MAIN_MENU, ProductFeature.HELP, ProductFeature.QUESTS, ProductFeature.DUNGEONS,
+    ProductFeature.PARKOUR, ProductFeature.DUELS, ProductFeature.MOUNTS, ProductFeature.TREASURE,
+    ProductFeature.JOBS, ProductFeature.SHOP, ProductFeature.MARKET, ProductFeature.CONTRACTS,
+    ProductFeature.RTP, ProductFeature.HOMES, ProductFeature.LANDS, ProductFeature.AUTOBUILD,
+    ProductFeature.TEAMS, ProductFeature.PLAYER_WARPS, ProductFeature.TRAILS,
+)
+
 object ProductCommandClassifier {
-    fun classify(message: String): ProductCommandInterest? = ru.arc.product.ProductCommandClassifier.classify(message)
+    fun classify(message: String): ProductCommandInterest? =
+        ru.arc.product.ProductCommandClassifier.classify(message)?.takeIf { it.feature in activeProductFeatures }
 
     fun root(message: String): String? = ru.arc.product.ProductCommandClassifier.root(message)
 }

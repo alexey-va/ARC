@@ -15,6 +15,32 @@ import java.time.ZoneId
 
 class ProductInterestTelemetryTest :
     StringSpec({
+        "legacy features remain readable without new interests or meters" {
+            val retired = ProductFeature.entries.single { it !in activeProductFeatures }
+            ProductCommandClassifier.classify("/" + retired.label) shouldBe null
+            ProductCommandClassifier.classify("/sf help") shouldBe null
+            ProductCommandClassifier.classify("/jobs")?.feature shouldBe ProductFeature.JOBS
+            productUiFeature("arc:main", retired.label) shouldBe null
+            productUiFeature("arc:" + retired.label, "other") shouldBe null
+            productUiFeature("arc:main", "shop") shouldBe ProductFeature.SHOP
+            val now = Instant.parse("2026-08-16T12:00:00Z").toEpochMilli()
+            val registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+            val telemetry = ProductInterestProcessor(
+                registry, ProductInterestConfig(networkEnabled = false), "survival",
+                Files.createTempDirectory("product-retired-").resolve("state.json"), true, clockMillis = { now },
+            )
+            val player = "00000000-0000-0000-0000-000000000042"
+            telemetry.featureInterest(player, retired, ProductEntryPoint.API, now)
+            telemetry.outcome(player, ProductOutcome.HOME_CREATED, retired, now = now)
+            telemetry.featureInterest(player, ProductFeature.JOBS, ProductEntryPoint.API, now)
+            registry.find("arc_product_feature_interest").tag("feature", retired.label).counter() shouldBe null
+            registry.get("arc_product_feature_interest").tags("feature", "jobs", "entry_point", ProductEntryPoint.API.label)
+                .counter().count() shouldBeExactly 1.0
+            registry.get("arc_product_meaningful_outcomes").tag("outcome", ProductOutcome.HOME_CREATED.label)
+                .counter().count() shouldBeExactly 1.0
+            telemetry.report(1, 10, true, now).toString() shouldNotContain retired.label
+        }
+
         "confirmed rollover archives the old period and standby and restart select the same new boundary" {
             var now = Instant.parse("2026-08-16T12:00:00Z").toEpochMilli()
             val redis = InMemoryRedis()

@@ -116,7 +116,7 @@ internal class ProductInterestProcessor(
             }
         }.toMap()
     private val featureCounters =
-        ProductFeature.entries.flatMap { feature ->
+        activeProductFeatures.flatMap { feature ->
             ProductEntryPoint.entries.map { entry ->
                 FeatureMeterKey(feature, entry) to
                     Counter
@@ -511,6 +511,7 @@ internal class ProductInterestProcessor(
         entry: ProductEntryPoint,
         now: Long = clockMillis(),
     ) {
+        if (feature !in activeProductFeatures) return
         val player = ProductPseudonym.of(playerId)
         val session = sessions[player]
         session?.addTrail("feature", feature.label)
@@ -561,26 +562,27 @@ internal class ProductInterestProcessor(
         now: Long = clockMillis(),
     ) {
         if (!outcome.isGameplayResult()) return
+        val activeFeature = feature?.takeIf { it in activeProductFeatures }
         val player = ProductPseudonym.of(playerId)
         val session = sessions[player]
         session?.addTrail("outcome", outcome.label)
         if (session?.qa == true) {
             session.lastActiveAt = now
-            feature?.takeIf(ProductFeature::countsAsSystem)?.let { session.systems += it.label }
-            session.lastFeature = feature
+            activeFeature?.takeIf(ProductFeature::countsAsSystem)?.let { session.systems += it.label }
+            session.lastFeature = activeFeature
             session.lastActivity = outcome.activity
             qa("outcome")
             return
         }
         outcomeCounters.getValue(outcome).increment()
-        feature?.let {
+        activeFeature?.let {
             featureCounters.getValue(FeatureMeterKey(it, entry)).increment()
             if (it.countsAsSystem) session?.systems?.add(it.label)
         }
         session?.apply {
             lastActiveAt = now
-            feature?.takeIf(ProductFeature::countsAsSystem)?.let { systems += it.label }
-            lastFeature = feature
+            activeFeature?.takeIf(ProductFeature::countsAsSystem)?.let { systems += it.label }
+            lastFeature = activeFeature
             lastActivity = outcome.activity
         }
         recordLocal(
@@ -589,7 +591,7 @@ internal class ProductInterestProcessor(
                 now = now,
                 kind = ProductEventKind.MEANINGFUL_OUTCOME,
                 path = outcome.path,
-                feature = feature,
+                feature = activeFeature,
                 activity = outcome.activity,
                 outcome = outcome,
             ),

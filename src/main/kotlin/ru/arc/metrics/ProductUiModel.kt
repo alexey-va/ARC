@@ -106,7 +106,7 @@ internal fun productUiFeature(surface: String, button: String): ProductFeature? 
     val raw = button.removePrefix("element:").removePrefix("region:")
     val id = if (surface.startsWith("arc:help.")) raw.removePrefix("action_").removePrefix("goal_action_").removePrefix("item_") else raw
     if (surface == "arc:lands.create" && id == "create_submit") return ProductFeature.LANDS
-    return ProductFeature.entries.firstOrNull { it.label == id }
+    return activeProductFeatures.firstOrNull { it.label == id }
         ?: when (id) {
             "dungeon", "dung" -> ProductFeature.DUNGEONS
             "home", "sethome", "create_home", "now_homes", "my_homes", "rec_home" -> ProductFeature.HOMES
@@ -114,6 +114,6 @@ internal fun productUiFeature(surface: String, button: String): ProductFeature? 
             "jobs", "job" -> ProductFeature.JOBS
             "duel", "multiplayer" -> ProductFeature.DUELS
             "build", "autobuild" -> ProductFeature.AUTOBUILD
-            else -> ProductFeature.entries.firstOrNull { surface.substringAfter(':') == it.label }
+            else -> activeProductFeatures.firstOrNull { surface.substringAfter(':') == it.label }
         }
 }

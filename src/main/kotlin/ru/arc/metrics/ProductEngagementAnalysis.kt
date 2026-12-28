@@ -136,7 +136,7 @@ internal class ProductEngagementAnalysis(
         "returnDefinition" to "A new Paper visit on day 1, day 7, or any day 1–7 in the configured timezone; only closed target days",
         "repeatDefinition" to "Used in first 30 minutes, then observed again on a later calendar day 1–7 after those 30 minutes; result and menu selection are separate",
         "resultCoverage" to ProductEngagementObservations.resultMechanics.sorted(),
-        "missingResultCoverage" to (ProductFeature.entries.filter { it.countsAsSystem }.map { it.label }.toSet() - ProductEngagementObservations.resultMechanics).sorted(),
+        "missingResultCoverage" to (activeProductFeatures.filter { it.countsAsSystem }.map { it.label }.toSet() - ProductEngagementObservations.resultMechanics).sorted(),
         "coverageNote" to "Farms, jobs, duels and events do not yet emit confirmed results here; social means chat threshold, not a completed team activity",
         "earlyRetention" to earlyRetention,
         "repeatUse" to repeatUse,

@@ -561,7 +561,7 @@ class ProductInterestStore private constructor(
             points += point("arc_product_new_players", "First-join players in the rolling window", newPlayers, scope, "window" to window)
             points += point("arc_product_returning_players", "Players active on at least two calendar days", returning, scope, "window" to window)
             points += point("arc_product_multisystem_players", "Players using at least two bounded product systems", multisystem, scope, "window" to window)
-            ProductFeature.entries.forEach { feature ->
+            activeProductFeatures.forEach { feature ->
                 points += point(
                     "arc_product_feature_unique_players",
                     "Unique players expressing interest in a bounded feature",

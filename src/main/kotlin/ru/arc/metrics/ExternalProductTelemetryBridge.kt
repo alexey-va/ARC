@@ -53,7 +53,7 @@ internal object ExternalProductTelemetryBridge {
         return runCatching { sink(playerId.toString(), parsedFeature, parsedOutcome, parsedAction) }.getOrDefault(false)
     }
 
-    private fun feature(raw: String): ProductFeature? = ProductFeature.entries.firstOrNull { it.label == raw.trim().lowercase() }
+    private fun feature(raw: String): ProductFeature? = activeProductFeatures.firstOrNull { it.label == raw.trim().lowercase() }
     private fun outcome(raw: String): ProductOutcome? = ProductOutcome.entries.firstOrNull { it.label == raw.trim().lowercase() }
     private fun action(raw: String): ProductAction? = ProductAction.entries.firstOrNull { it.label == raw.trim().lowercase() }
 }
