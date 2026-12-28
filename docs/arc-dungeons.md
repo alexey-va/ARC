@@ -147,6 +147,10 @@ Check a 320-pixel viewport with the pack and with the plain text fallback.
 
 ## Publishing the consumer API
 
+Version 0.1.10 adds `createTradeItem` for server-created auction stock. ArcDungeons
+0.1.91 prepares eligible, unbound EliteMobs items with their normal skill requirements
+or book chances. Older providers return null, leaving that listing untouched.
+
 Version 0.1.9 adds `presentEliteEnchantmentResult` for newly applied AE enchantments.
 ArcDungeons completes its own lore and reindexes the native enchantment block on a copy.
 Older providers return the unchanged item.
@@ -157,8 +161,8 @@ plugin. Stage the Java API, sources, POM and Gradle metadata with JDK25:
 ```sh
 ./gradlew :arc-dungeons-api:publishMavenJavaPublicationToApiStagingRepository
 ./scripts/publish-staged-dungeons-api.sh --dry-run build/api-release-repository \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.9/arc-dungeons-api-0.1.9.{jar,pom,module} \
-  ru/ruscrafting/arc/arc-dungeons-api/0.1.9/arc-dungeons-api-0.1.9-sources.jar
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.10/arc-dungeons-api-0.1.10.{jar,pom,module} \
+  ru/ruscrafting/arc/arc-dungeons-api/0.1.10/arc-dungeons-api-0.1.10-sources.jar
 ```
 
 After checking the exact committed API, repeat the helper without `--dry-run`.

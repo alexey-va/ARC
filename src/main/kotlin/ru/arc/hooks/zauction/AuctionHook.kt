@@ -356,6 +356,9 @@ internal class AuctionHook : AutoCloseable {
     }
 
     private fun auctionItemName(stack: ItemStack): String? {
+        if (stack.type == org.bukkit.Material.ENCHANTED_BOOK && !stack.itemMeta.hasItemName()) {
+            return SpecialOffer.identify(stack)?.title
+        }
         val name = stack.itemMeta?.itemName() ?: return null
         if (name is net.kyori.adventure.text.TranslatableComponent && name.key().startsWith("pylon.item.")) {
             return SpecialOffer.identify(stack)?.takeIf { it.kind == Specialty.PYLON }?.title

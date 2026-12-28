@@ -178,7 +178,7 @@ internal fun isAdvancedBookAvailableFromEnchanter(enchantmentId: String): Boolea
 }
 
 /** One fresh acquisition roll; preserve the native provider's book identity and presentation. */
-internal fun createFreshAdvancedBook(enchantmentId: String, level: Int, viewer: Player): ItemStack {
+internal fun createFreshAdvancedBook(enchantmentId: String, level: Int, viewer: Player?): ItemStack {
     val binding = requireAdvancedBookPresentationBinding("fresh book acquisition")
     require(isAdvancedBookAvailableFromEnchanter(enchantmentId)) { "AE enchantment is not available from acquisition" }
     require(level in configuredAdvancedBookLevels(enchantmentId)) { "Unsupported AE enchantment level" }
@@ -327,7 +327,7 @@ private fun readAdvancedBookData(
 
 private fun createNativeBook(
     book: AdvancedBookData,
-    viewer: Player,
+    viewer: Player?,
     binding: AdvancedBookPresentationBinding,
 ): ItemStack {
     val nativeBook = (binding.createBook.invoke(

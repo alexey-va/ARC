@@ -56,13 +56,15 @@ internal class ZSupplyMarket(
     }
 
     override fun isAllowed(lot: SupplyLot): Boolean {
+        // The preflight, return receipt and final reservation must see the same book odds.
+        val staged = prepared?.takeIf { it.first == lot }?.second
         prepared = null
         val currency = economy()
         val min = currency.getMinPrice(ItemType.AUCTION)
         val max = currency.getMaxPrice(ItemType.AUCTION)
         if (lot.coins.toBigDecimal() !in min..max) return false
         val special = lot.offer
-        val stack = if (special == null) lot.stack() else {
+        val stack = staged ?: if (special == null) lot.stack() else {
             val result = runCatching { special.create() }
             val native = result.getOrNull()
             if (native == null) {

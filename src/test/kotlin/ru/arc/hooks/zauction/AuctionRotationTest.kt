@@ -7,6 +7,7 @@ import io.kotest.matchers.string.shouldContain
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.FireworkMeta
+import org.bukkit.inventory.meta.EnchantmentStorageMeta
 import ru.arc.config.Config
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
@@ -127,7 +128,7 @@ class AuctionRotationTest : StringSpec({
     "native replacement requires the original return receipt and never adds a third page" {
         val request = StockExchange.read(listOf("85 1798451293 FLOWER_POT LIBRARY_CABINET")).single()
         val f = RotationFixture()
-        f.external = MarketStock(48, setOf(request.original.type))
+        f.external = MarketStock(47, setOf(request.original.type)) // another lot expired
         f.specials = true
         f.exchanges = listOf(request)
         f.record("v2:${f.now + HOUR}:0:STONE_BRICKS")
@@ -135,7 +136,7 @@ class AuctionRotationTest : StringSpec({
         f.step()
         f.retired shouldBe listOf(request)
         f.listings.size shouldBe 0
-        f.external = MarketStock(47, emptySet())
+        f.external = MarketStock(46, emptySet())
         f.now += 6_000
         f.step(6_000)
         f.listings.size shouldBe 0
@@ -155,13 +156,20 @@ class AuctionRotationTest : StringSpec({
         val line = "99 1798451375 IRON_SWORD GOLD_FIVE_SEVEN"
         shouldThrow<IllegalArgumentException> { StockExchange.read(listOf(line, line)) }
         val request = StockExchange.read(listOf(line)).single()
-        for (case in listOf("occupied", "other seller", "invalid stack", "reservation", "unknown", "buyer")) {
+        for (case in listOf("occupied", "other seller", "invalid stack", "reservation", "unknown", "buyer", "empty", "overflow")) {
             val f = RotationFixture()
             f.specials = case != "invalid stack"
             f.refuse = case == "reservation"
             f.exchanges = listOf(request)
-            f.external = MarketStock(48, emptySet(), if (case == "occupied") setOf(Specialty.GUN) else emptySet())
+            val count = when (case) {
+                "empty" -> 0
+                "overflow" -> 49
+                else -> 48
+            }
+            f.external = MarketStock(count, emptySet(), if (case == "occupied") setOf(Specialty.GUN) else emptySet())
             f.verified = CompletableFuture.completedFuture(case != "other seller")
+            // Keep normal initial stock creation out of this check, including on an empty market.
+            f.record("v2:${f.now + HOUR}:0:BREAD")
             f.start()
             f.step()
             if (case == "buyer") f.receipt = true // a different offer filled the reserved slot
@@ -173,13 +181,13 @@ class AuctionRotationTest : StringSpec({
         }
     }
 
-    "all six specialty clocks survive a restart and sales cannot farm rare items" {
+    "all specialty clocks fit after expansion and survive a restart between sales" {
         val f = RotationFixture()
         f.specials = true
         f.record("v2:${f.now}:0:BREAD")
         f.start()
         val kinds = mutableSetOf<Specialty>()
-        repeat(6) {
+        repeat(Specialty.entries.size) {
             f.step()
             val lot = f.listings.single().first
             kinds.add(checkNotNull(lot.offer).kind) shouldBe true
@@ -188,6 +196,7 @@ class AuctionRotationTest : StringSpec({
             f.restart()
         }
         kinds shouldBe Specialty.entries.toSet()
+        (f.redis.saveOperations.last().entries.values.single()!!.length > 320) shouldBe true
         f.step()
         f.listings.single().first.offer shouldBe null
         f.now += 24 * HOUR
@@ -197,14 +206,59 @@ class AuctionRotationTest : StringSpec({
     }
 
     "the same base material can carry different native identities and never becomes a plain fallback" {
-        SpecialOffer.entries.size shouldBe 24
-        SpecialOffer.entries.map { it.key }.toSet().size shouldBe 24
+        SpecialOffer.entries.size shouldBe 115
+        SpecialOffer.entries.map { it.key }.toSet().size shouldBe SpecialOffer.entries.size
+        SpecialOffer.entries.all { it.name.matches(Regex("[A-Z0-9_]{1,48}")) && it.price > 0 } shouldBe true
+        SpecialOffer.entries.map { it.kind }.toSet() shouldBe Specialty.entries.toSet()
         val stock = MarketStock(47, setOf(Material.BARREL), setOf(Specialty.DRAWER))
         stock.accepts(SpecialOffer.DRAWER_4.lot()) shouldBe false
         stock.accepts(SpecialOffer.LIBRARY_CABINET.lot()) shouldBe true
         shouldThrow<IllegalArgumentException> { SpecialOffer.LIBRARY_CABINET.lot().stack() }
         pylonAuctionTitle("pylon:iron_sheet") shouldBe "Железный лист"
         pylonAuctionTitle("other:iron_sheet") shouldBe null
+    }
+
+    "native books store a single legal enchantment and do not claim plain or foreign books" {
+        MockBukkitTestRuntime.open().use {
+            val offers = SpecialOffer.entries.filter { it.key.startsWith("book:") }
+            offers.size shouldBe 24
+            for (offer in offers) {
+                val item = checkNotNull(offer.create()) { offer.key }
+                item.type shouldBe Material.ENCHANTED_BOOK
+                val meta = item.itemMeta as EnchantmentStorageMeta
+                val (enchant, level) = meta.storedEnchants.entries.single()
+                level shouldBe enchant.maxLevel
+                "book:${enchant.key.key}_$level" shouldBe offer.key
+                item.persistentDataContainer.isEmpty shouldBe true
+                SpecialOffer.identify(item.clone()) shouldBe offer
+            }
+            val first = checkNotNull(SpecialOffer.BOOK_FORTUNE_3.create())
+            first.editMeta(EnchantmentStorageMeta::class.java) {
+                it.addStoredEnchant(org.bukkit.enchantments.Enchantment.UNBREAKING, 3, false)
+            }
+            SpecialOffer.identify(first) shouldBe null
+            SpecialOffer.identify(ItemStack(Material.ENCHANTED_BOOK)) shouldBe null
+            val foreign = checkNotNull(SpecialOffer.BOOK_LOOTING_3.create())
+            foreign.editPersistentDataContainer {
+                it.set(org.bukkit.NamespacedKey("elitemobs", "soulbind"), org.bukkit.persistence.PersistentDataType.STRING, "owner")
+            }
+            SpecialOffer.identify(foreign) shouldBe null
+        }
+    }
+
+    "the deployed six-group record is readable and cannot release an existing gun early" {
+        val f = RotationFixture()
+        f.specials = true
+        val old = listOf("GUN", "RELIC", "CABINET", "DRAWER", "ANCHORS", "PYLON")
+        val deadlines = old.joinToString(",") { "$it@${f.now + 24 * HOUR}" }
+        f.record("v3:${f.now}:0:GOLD_FIVE_SEVEN:$deadlines")
+        f.start()
+        f.step()
+        val issued = checkNotNull(f.listings.single().first.offer)
+        (issued.kind.name in old) shouldBe false
+        val saved = f.redis.saveOperations.last().entries.values.single()!!
+        saved shouldContain deadlines
+        f.stop()
     }
 
     "legacy timer is migrated once and the existing potato plus 47 new lots fill two mixed pages" {

@@ -12,6 +12,8 @@ public interface ArcDungeonsService {
     String caseDefinition(String id);
     ItemStack createCase(Player player, String id);
     ItemStack createLuckyTicket(Player player);
+    /** Main thread only. A fresh, natively unbound stock item, or null for unsupported offers/providers. */
+    default ItemStack createTradeItem(String filename) { return null; }
     List<String> classFormIds();
     ClassGrant grantClass(Player player, String formId);
     List<String> staffSpellIds();

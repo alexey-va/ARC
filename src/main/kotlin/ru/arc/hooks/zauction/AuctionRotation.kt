@@ -40,7 +40,8 @@ private data class RotationState(
     companion object {
         fun read(raw: String?): RotationState {
             if (raw == null) return RotationState(0, STOCK_TARGET, null)
-            require(raw.length <= 320)
+            // A full v3 record contains one name and a millisecond deadline per active group.
+            require(raw.length <= 80 + Specialty.entries.sumOf { it.name.length + 21 })
             val parts = raw.split(':')
             require(parts.size == 2 || parts.size == 4 || parts.size == 5)
             val name = if (parts.size == 2) parts.last() else parts[3]
@@ -176,7 +177,8 @@ internal class AuctionRotation(
             return idle("unconfirmed", now + 3_000)
         }
         val returning = returnDeadline != 0L
-        val ready = if (returning) stock.accepts(lot) else stock.listings == STOCK_TARGET
+        // An unrelated auction can expire while the batch is running. Each return still needs its exact receipt.
+        val ready = if (returning) stock.accepts(lot) else stock.listings in 1..STOCK_TARGET
         if (!ready || request.offer.kind in locked || request.offer.kind in stock.specialties || !market.isAllowed(lot)
         ) {
             info("Auction exchange skipped id={} offer={} stock={} returned={}", request.id, request.offer, stock.listings, returning)
@@ -192,7 +194,7 @@ internal class AuctionRotation(
                     return@callSync reserve(lot, previous, 0, locked, token)
                 }
                 val live = market.snapshot()
-                if (live.listings != STOCK_TARGET || request.offer.kind in live.specialties ||
+                if (live.listings !in 1..STOCK_TARGET || request.offer.kind in live.specialties ||
                     !market.isAllowed(lot) || !market.retire(request)
                 ) {
                     info("Auction exchange no longer eligible id={} offer={}", request.id, request.offer)

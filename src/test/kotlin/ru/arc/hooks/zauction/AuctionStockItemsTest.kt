@@ -120,6 +120,38 @@ class AuctionStockItemsTest : StringSpec({
         }
     }
 
+    "furniture uses the exact tradeable model without needing the firearm plugin" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val furniture = SpecialOffer.entries.filter { it.kind in setOf(Specialty.SEAT, Specialty.FURNITURE, Specialty.OUTDOOR) }
+            furniture.size shouldBe 20
+            val provider = paper.createSimplePlugin("ItemsAdder")
+            val prototype = ItemStack(Material.PAPER).apply { editMeta { it.itemName(Component.text("model")) } }
+            val native = mockk<CustomStack>()
+            mockkStatic(CustomStack::class)
+            try {
+                every { CustomStack.getInstance(any<String>()) } returns native
+                every { CustomStack.byItemStack(any<ItemStack>()) } returns native
+                every { native.itemStack } returns prototype
+                for (offer in furniture) {
+                    every { native.namespacedID } returns offer.key
+                    val issued = checkNotNull(offer.create())
+                    (issued === prototype) shouldBe false
+                    SpecialOffer.identify(issued) shouldBe offer
+                }
+                every { native.namespacedID } returns "gold_guns:gold_five_seven"
+                furniture.first().create() shouldBe null
+                AuctionStockItems.furniture(SpecialOffer.GOLD_FIVE_SEVEN) shouldBe null
+                every { native.namespacedID } returns furniture.first().key
+                every { native.itemStack } returns prototype.clone().apply { mark(NamespacedKey("arc", "owner")) }
+                furniture.first().create() shouldBe null
+                paper.server.pluginManager.disablePlugin(provider)
+                furniture.first().create() shouldBe null
+            } finally {
+                unmockkStatic(CustomStack::class)
+            }
+        }
+    }
+
     "uses an enabled ArcDrawers recipe with the matching material and string marker" {
         MockBukkitTestRuntime.open().use { paper ->
             val marker = NamespacedKey("arcdrawers", "item")

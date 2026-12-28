@@ -8,6 +8,7 @@ import com.magmaguy.elitemobs.items.customitems.CustomItem
 import com.magmaguy.elitemobs.treasurechest.TreasureChest
 import io.papermc.paper.datacomponent.DataComponentTypes
 import net.kyori.adventure.key.Key
+import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.Location
 import org.bukkit.Material
@@ -33,6 +34,8 @@ internal class DungeonsServiceProvider(private val plugin: ArcDungeonsPlugin) : 
         plugin.server.pluginManager.isPluginEnabled("EliteMobs")
     override fun caseDefinition(id: String) = if (nativeReady()) DungeonCaseRewards.definition(id) else null
     override fun createCase(player: Player, id: String) = if (nativeReady()) DungeonCaseRewards.create(player, id) else null
+    override fun createTradeItem(filename: String): ItemStack? =
+        if (Bukkit.isPrimaryThread() && nativeReady()) EliteTradeItems.create(filename) else null
     override fun createLuckyTicket(player: Player): ItemStack? {
         if (!nativeReady()) return null
         val item = runCatching { CustomItem.getCustomItem("elite_lucky_ticket.yml")

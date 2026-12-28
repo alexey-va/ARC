@@ -62,11 +62,19 @@ internal object AuctionStockItems {
     }
 
     private fun goldGun(id: String): ItemStack? {
-        val plugins = Bukkit.getPluginManager()
-        if (!plugins.isPluginEnabled("ArcEvents")) return null
-        val itemsAdder = plugins.getPlugin("ItemsAdder") ?: return null
+        if (!Bukkit.getPluginManager().isPluginEnabled("ArcEvents")) return null
+        return itemsAdderStack(id)
+    }
+
+    fun furniture(offer: SpecialOffer): ItemStack? {
+        if (offer.kind != Specialty.SEAT && offer.kind != Specialty.FURNITURE && offer.kind != Specialty.OUTDOOR) return null
+        return itemsAdderStack(offer.key)
+    }
+
+    private fun itemsAdderStack(id: String): ItemStack? {
+        val itemsAdder = Bukkit.getPluginManager().getPlugin("ItemsAdder") ?: return null
         val stack = BukkitItemsAdderCatalogGateway(itemsAdder).itemStack(id) ?: return null
-        return stack.takeIf { it.amount == 1 && CustomStack.byItemStack(it)?.namespacedID == id }
+        return stack.takeIf { it.type == Material.PAPER && it.amount == 1 && CustomStack.byItemStack(it)?.namespacedID == id }
     }
 
     private fun treasureWeapon(id: String): ItemStack? {
