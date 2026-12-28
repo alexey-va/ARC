@@ -206,6 +206,7 @@ object HooksModule : PluginModule {
         reloadPluginUpdateNotifications()
         ARC.hookRegistry?.let { registry ->
             registry.setupHooks()
+            HookRegistry.auctionHook?.startTasks()
             registry.refreshFurnitureGalleryTargets()
         }
     }

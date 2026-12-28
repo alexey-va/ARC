@@ -13,3 +13,10 @@ discord-categories:
 refresh-rate: 1200
 # Публиковать полный снимок активных лотов в Discord через ProxyARC
 broadcast-items: true
+
+# Малые серверные партии. Только ведущий Спавн с подтверждённым продавцом.
+# Один случайный лот раз в 6–10 часов на 12 часов. До двух лотов продавца.
+auto-listing:
+  enabled: false
+  seller-name: ""
+  seller-uuid: ""

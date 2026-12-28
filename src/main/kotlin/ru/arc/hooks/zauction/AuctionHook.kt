@@ -36,6 +36,8 @@ internal class AuctionHook : AutoCloseable {
     private var auctionManager: AuctionManager? = null
     private var broadcastItemsTask: ScheduledTask? = null
     private val tasks = LifecycleTaskScope()
+    private var rotation: AuctionRotation? = null
+    private var rotationState = "off"
     private var closed = false
 
     init {
@@ -57,6 +59,9 @@ internal class AuctionHook : AutoCloseable {
     fun cancelTasks() {
         broadcastItemsTask?.takeUnless { it.isCancelled }?.cancel()
         broadcastItemsTask = null
+        rotation?.close()
+        rotation = null
+        rotationState = "off"
     }
 
     @Synchronized
@@ -64,6 +69,18 @@ internal class AuctionHook : AutoCloseable {
         if (closed) return
         cancelTasks()
         auctionManager ?: return
+        try {
+            AuctionConfig.seller()?.let { seller ->
+                val provider = checkNotNull(auctionPlugin)
+                val redis = checkNotNull(ARC.redisManager)
+                rotation = AuctionRotation(redis, ZSupplyMarket(provider, seller, tasks)).also { it.start() }
+                info("Auction rotation started on spawn")
+            }
+        } catch (failure: Exception) {
+            rotationState = "unavailable"
+            warn("Auction rotation unavailable, check modules/auction.yml, Redis and zAuctionHouse ({})",
+                failure.javaClass.simpleName)
+        }
         broadcastItemsTask =
             repeating(
                 AuctionConfig.refreshRate.ticks,
@@ -87,6 +104,8 @@ internal class AuctionHook : AutoCloseable {
         auctionManager = null
         categoryManager = null
     }
+
+    fun diagnostics() = rotation?.diagnostics() ?: "auctionRotation=$rotationState"
 
     private fun getAuctionItems(): List<AuctionItemDto> {
         val manager = auctionManager ?: return emptyList()

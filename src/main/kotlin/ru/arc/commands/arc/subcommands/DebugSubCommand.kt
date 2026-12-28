@@ -74,6 +74,7 @@ internal object DebugSubCommand : SubCommand {
             if (section == "items") {
                 line(EnchantingModule.treeBreakDiagnostics())
                 line(PersonalLootModule.diagnostics())
+                line(HookRegistry.auctionHook?.diagnostics() ?: "auctionRotation=unavailable")
                 line(BackpacksModule.diagnostics())
             }
             line(ARC.hookRegistry?.itemPresentationListener?.diagnostics() ?: "inventoryRefresh=off")

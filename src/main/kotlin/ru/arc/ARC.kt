@@ -882,6 +882,7 @@ open class ARC : JavaPlugin() {
                 Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
             }
         }
+        ConfigManager.of(root, "modules/auction.yml").mergeMissingFromBundled("modules/auction.yml")
         ConfigManager.of(root, "modules/personalloot.yml").mergeMissingFromBundled("modules/personalloot.yml")
         ConfigManager.of(root, "modules/item-presets.yml").mergeMissingFromBundled("modules/item-presets.yml")
         ConfigManager.of(root, "modules/enchanting.yml").mergeMissingFromBundled("modules/enchanting.yml")

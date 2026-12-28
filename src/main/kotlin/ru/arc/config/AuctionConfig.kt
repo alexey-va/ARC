@@ -11,6 +11,8 @@ object AuctionConfig {
     val categories: List<String> get() = config.stringList("discord-categories")
     val refreshRate: Long get() = config.long("refresh-rate", 20L * 60)
 
+    internal fun seller() = ru.arc.hooks.zauction.AuctionSeller.read(config, ARC.serverName, ArcRedisConfig.get().mainServer)
+
     fun load() {
         // Ensure the file exists with defaults by touching the config.
         // ConfigManager.ofModule already handles bundled resource creation.
