@@ -73,7 +73,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("skins")
             f.screen.id shouldBe "help.cosmetics.skins"
             f.screen.columns shouldBe 3
-            ("skin_wardrobe" in f.ids()) shouldBe false
+            f.ids().takeLast(3) shouldBe listOf("skin_previous", "skin_wardrobe", "skin_next")
             f.export("skins")
             f.screen.buttons.none { it.id.value.startsWith("fill_skin_") } shouldBe true
             fun frame(id: String): Int {
@@ -84,7 +84,7 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             (0..11).map { frame("skin_$it") }.distinct() shouldBe listOf(0xF904C)
             listOf("skin_nickname", "skin_upload", "skin_reset").map(::frame) shouldBe
                 List(3) { 0xF902C }
-            wardrobePresets.forEachIndexed { index, preset ->
+            wardrobePresets.take(12).forEachIndexed { index, preset ->
                 val label = f.screen.buttons.single { it.id.value == "skin_$index" }.label
                 val head = label.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<ObjectComponent>().single()
                     .contents() as PlayerHeadObjectContents
@@ -119,13 +119,8 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.openSkins()
             f.screen.id shouldBe "help.cosmetics.skins.direct"
             f.export("skins-direct")
-            val fillers = f.screen.buttons.filter { it.id.value.startsWith("fill_skin_") }
-            fillers.size shouldBe 2
-            fillers.all { it.isDecoration && it.width == 100 && it.tooltip == Component.empty() } shouldBe true
+            f.screen.buttons.none { it.isDecoration } shouldBe true
             f.screen.buttons.chunked(3).forEach { row -> row.map { it.width } shouldBe listOf(96, 100, 100) }
-            val landscape = fillers.last().label
-            PlainTextComponentSerializer.plainText().serialize(landscape).codePoints().filter { it == 0xF9090 }.count() shouldBe 1L
-            landscape.iterable(ComponentIteratorType.DEPTH_FIRST).any { it.font() == Key.key("arc:dialog_ui") } shouldBe true
             f.checkSkinIcon("skin_wardrobe")
             val wardrobe = f.screen.buttons.single { it.id.value == "skin_wardrobe" }
             PlainTextComponentSerializer.plainText().serialize(wardrobe.label).codePoints()
@@ -171,6 +166,42 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
         }
     }
 
+    "skin pages wrap, retain exact heads and selection, and restore the current page after a form" {
+        cosmeticsJourney { f ->
+            f.skinAccess = true
+            f.openSkins()
+            f.click("skin_previous")
+            f.ids().first() shouldBe "skin_84"
+            f.click("skin_next")
+            val seen = mutableListOf<String>()
+            repeat(8) { page ->
+                f.export("skins-page-${page + 1}")
+                f.screen.columns shouldBe 3
+                f.plain(f.screen.title).contains("${page + 1} / 8") shouldBe true
+                f.ids().takeLast(3) shouldBe listOf("skin_previous", "skin_wardrobe", "skin_next")
+                val cards = f.screen.buttons.dropLast(6)
+                cards.size shouldBe if (page == 7) 9 else 12
+                cards.forEach { card ->
+                    val preset = wardrobePresets[seen.size]
+                    card.id.value shouldBe "skin_${seen.size}"
+                    val head = card.label.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<ObjectComponent>().single()
+                    (head.contents() as PlayerHeadObjectContents).profileProperties().single().value() shouldBe preset.texture
+                    seen += preset.id
+                }
+                f.click("skin_next")
+            }
+            seen shouldBe wardrobePresets.map { it.id }
+            f.skinChanges.size shouldBe 0
+            f.click("skin_previous")
+            f.click("skin_nickname")
+            f.click("back")
+            f.ids().first() shouldBe "skin_84"
+            f.complete("skin_92")
+            f.skinChanges.single() shouldBe SkinChoice.Preset("sandwich")
+            f.ids().first() shouldBe "skin_84"
+        }
+    }
+
     "removing upload and reset keeps the shared landscape only on the incomplete grid" {
         cosmeticsJourney { f ->
             f.skinAccess = true
@@ -180,8 +211,11 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.screen.columns shouldBe 3
             f.screen.buttons.takeLast(2).all { it.isDecoration } shouldBe true
             f.openSkins()
-            f.screen.columns shouldBe 2
-            f.screen.buttons.none { it.isDecoration } shouldBe true
+            f.screen.columns shouldBe 3
+            val fillers = f.screen.buttons.takeLast(2)
+            fillers.all { it.isDecoration && it.width == 100 && it.tooltip == Component.empty() } shouldBe true
+            PlainTextComponentSerializer.plainText().serialize(fillers.last().label).codePoints()
+                .filter { it == 0xF9090 }.count() shouldBe 1L
         }
     }
 

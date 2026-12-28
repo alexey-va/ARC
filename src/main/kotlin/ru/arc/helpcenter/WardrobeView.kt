@@ -225,7 +225,7 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val skin = when {
             sprite?.contents() is PlayerHeadObjectContents -> STEEL
             id == "skin_nickname" || id == "skin_upload" || id == "skin_reset" || id == "skin_wardrobe" -> TEAL
-            id == "previous" || id == "next" -> NAVIGATION
+            id == "previous" || id == "next" || id == "skin_previous" || id == "skin_next" -> NAVIGATION
             id == "skins" -> SKY
             label.color()?.value() == RED -> REMOVE
             label.color()?.value() == GREEN -> ACTIVE

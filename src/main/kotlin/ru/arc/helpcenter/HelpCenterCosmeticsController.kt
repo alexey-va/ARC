@@ -108,9 +108,17 @@ internal class HelpCenterCosmeticsController(
             display("", configured("title"), body, buttons, columns = if (buttons.size >= 6) 3 else 2) { root() }
         }
 
+        private var skinPage = 0
+
         fun skinCatalog(notice: Component? = null) {
             val allowed = skins.allowed(player)
             val presets = if (allowed) skins.presets() else emptyList()
+            val page = Page(skinPage, presets.size, pageSize = 12)
+            skinPage = page.number
+            fun turn(target: Int) {
+                skinPage = target
+                skinCatalog()
+            }
             val body = when {
                 !allowed -> view.skinNotice(SkinResult.DENIED)
                 notice != null -> notice
@@ -118,7 +126,8 @@ internal class HelpCenterCosmeticsController(
                 else -> text("Выбранный скин сразу заменит текущий.")
             }
             val actions = buildList {
-                presets.forEachIndexed { index, preset ->
+                page.indices.forEach { index ->
+                    val preset = presets[index]
                     val action = button("skin_$index", preset.name, "Надеть скин «${preset.name}».") {
                         applySkin(skinCatalogId, SkinChoice.Preset(preset.id))
                     }
@@ -130,9 +139,17 @@ internal class HelpCenterCosmeticsController(
                         "Загрузить PNG в личном кабинете или вставить ссылку.", WHITE) { skinForm(upload = true) })
                     if (skins.canClear(player)) add(button("skin_reset", "Сбросить ›", "Вернуть исходный скин.", RED) { resetSkin() })
                 }
-                if (directSkins) add(button("skin_wardrobe", "В гардероб", action = returnTo))
+                if (page.total > 1) {
+                    val previous = (page.number + page.total - 1) % page.total
+                    val next = (page.number + 1) % page.total
+                    // Keep the wardrobe between arrows. Generic previous/next actions are regrouped by the menu presenter.
+                    add(button("skin_previous", "‹ Страница ${previous + 1}") { turn(previous) })
+                    add(button("skin_wardrobe", "В гардероб") { if (directSkins) returnTo() else root() })
+                    add(button("skin_next", "Страница ${next + 1} ›") { turn(next) })
+                } else if (directSkins) add(button("skin_wardrobe", "В гардероб", action = returnTo))
             }
-            display(skinCatalogId, title("Скины"), listOf(view.panel(body)), actions, columns = 3) { skinCatalog() }
+            val caption = if (page.total > 1) "Скины  ·  ${page.number + 1} / ${page.total}" else "Скины"
+            display(skinCatalogId, title(caption), listOf(view.panel(body)), actions, columns = 3) { skinCatalog() }
         }
 
         private fun skinForm(upload: Boolean, initial: String = "", error: Component? = null) {

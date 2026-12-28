@@ -70,8 +70,8 @@ class WardrobeSkinsTest : StringSpec({
 
     "skin selection validates before transport and sends no other player identifier" {
         val nonce = UUID(1, 2)
-        wardrobePresets.distinctBy { it.texture }.size shouldBe 12
-        wardrobePresets.distinctBy { it.id }.size shouldBe 12
+        wardrobePresets.distinctBy { it.texture }.size shouldBe 93
+        wardrobePresets.distinctBy { it.id }.size shouldBe 93
         listOf(SkinChoice.Nickname("a b"), SkinChoice.Nickname("a".repeat(17)),
             SkinChoice.Preset("not-offered"), SkinChoice.Upload("file:///input.png"),
             SkinChoice.Upload("https://a.com/" + "a".repeat(512))).forEach {
