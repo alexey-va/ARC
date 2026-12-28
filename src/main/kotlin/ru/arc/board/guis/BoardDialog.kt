@@ -165,6 +165,7 @@ internal fun BoardResult.feedback(): Component = label(when (this) {
     BoardResult.STALE -> "Объявление или условия изменились. Проверьте их ещё раз."
     BoardResult.DENIED -> "Это действие вам больше недоступно."
     BoardResult.INVALID -> "Проверьте длину текста и уберите служебные символы."
+    BoardResult.MODERATION_UNAVAILABLE -> "Не удалось проверить текст. Попробуйте ещё раз."
     BoardResult.MODERATION_REJECTED -> "Модерация отклонила текст. Измените формулировку."
     BoardResult.UNAVAILABLE -> "Сейчас доска недоступна. Попробуйте позже."
     BoardResult.INSUFFICIENT_FUNDS -> "Недостаточно монет. Пополните баланс и попробуйте снова."

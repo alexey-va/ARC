@@ -66,11 +66,13 @@ object BoardManager {
     }
 }
 
-internal class BoardRuntime(redis: RedisOperations, scheduler: TaskScheduler) : AutoCloseable {
+internal class BoardRuntime(private val redis: RedisOperations, scheduler: TaskScheduler) : AutoCloseable {
     val tasks = LifecycleTaskScope(scheduler)
     private val token = tasks.token()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val wallet = RedisBoardWallet(tasks)
+    lateinit var moderation: ru.arc.redis.network.RedisRequestReplyChannel<BoardCheck>
+        private set
     val notices = BoardNotices(redis, wallet)
     val agreements = AgreementBook(redis, wallet)
     private val announcements = BoardAnnouncements(tasks)
@@ -85,6 +87,7 @@ internal class BoardRuntime(redis: RedisOperations, scheduler: TaskScheduler) : 
     suspend fun loadNotices() = guarded("refresh") { notices.refresh() }
 
     fun start() {
+        moderation = BoardCheck.channel(redis, false) {}
         timer = scope.launch {
             delay(6_000)
             while (isActive) {
@@ -205,6 +208,7 @@ internal class BoardRuntime(redis: RedisOperations, scheduler: TaskScheduler) : 
     }
 
     override fun close() {
+        if (::moderation.isInitialized) moderation.close()
         timer?.cancel()
         maintenance?.cancel()
         if (signing.isInitialized()) signing.value.close()

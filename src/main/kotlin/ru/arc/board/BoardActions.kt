@@ -2,13 +2,13 @@ package ru.arc.board
 
 import kotlinx.coroutines.future.await
 import org.bukkit.entity.Player
-import ru.arc.ai.GPTManager
+import ru.arc.redis.network.RedisRequestResult
 import ru.arc.board.guis.BoardModerationDecision
 import ru.arc.board.guis.boardModerationDecision
 import ru.arc.config.BoardConfig
 import ru.arc.economy.toProviderMinorOrNull
 import ru.arc.util.Logging
-import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 // LuckPerms administrators inherit the default group, not the paid rank ladder.
 internal val boardPublicationPermissions = setOf("arc.board.publish", "arc.admin", "group.admin")
@@ -40,15 +40,16 @@ internal object BoardActions {
         if (!valid()) return done(if (!quote.allowed) BoardResult.DENIED else BoardResult.STALE)
         if (original != null && checked.matches(original)) return done(BoardResult.UNCHANGED)
         runtime.request(player, BoardResult.BUSY, BoardResult.UNAVAILABLE, done) {
-            val answer = GPTManager.moderationResponse(checked.title + "\n" + checked.text)
-                .completeOnTimeout(null, 20, TimeUnit.SECONDS).await()
+            val check = BoardCheck(UUID.randomUUID().toString(), checked.title + "\n" + checked.text)
+            val result = runtime.moderation.request(check).await()
+            val answer = (result as? RedisRequestResult.Reply)?.message?.verdict
             when (boardModerationDecision(answer)) {
                 BoardModerationDecision.ALLOW -> {
                     if (!main(::valid)) BoardResult.STALE
                     else notices.buy(actor, name, checked, quote, ::valid)
                 }
                 BoardModerationDecision.REJECT -> BoardResult.MODERATION_REJECTED
-                BoardModerationDecision.UNAVAILABLE -> BoardResult.UNAVAILABLE
+                BoardModerationDecision.UNAVAILABLE -> BoardResult.MODERATION_UNAVAILABLE
             }
         }
     }
