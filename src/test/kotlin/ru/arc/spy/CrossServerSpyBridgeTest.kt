@@ -1,22 +1,32 @@
 package ru.arc.spy
 
+import com.destroystokyo.paper.profile.ProfileProperty
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.papermc.paper.chat.ChatRenderer
 import io.papermc.paper.event.player.AsyncChatEvent
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.chat.SignedMessage
 import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
 import org.bukkit.command.FormattedCommandAlias
 import org.bukkit.event.server.ServerCommandEvent
 import org.bukkit.event.server.RemoteServerCommandEvent
+import ru.arc.TitleInput
+import ru.arc.board.guis.Inputable
 import ru.arc.chat.ChatMode
+import ru.arc.chat.ChatMessageColorVariation
+import ru.arc.chat.FirstJoinChatDelay
+import ru.arc.listeners.ChatListener
+import java.util.UUID
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -26,6 +36,81 @@ import ru.arc.redis.RedisOperations
 
 class CrossServerSpyBridgeTest :
     FreeSpec({
+        "first network join blocks local and global chat before Spy until the original deadline" {
+            failOnUnsupportedMockBukkitOperation {
+                MockBukkitTestRuntime.open().use { paper ->
+                    val scheduler = TestTaskScheduler()
+                    Tasks.withScheduler(scheduler) {
+                        val plugin = paper.createSimplePlugin("FirstChatTest")
+                        val redis = RecordingRedis()
+                        val started = 1_780_000_000_000L
+                        var now = started
+                        val playerId = UUID.randomUUID()
+                        fun session() = mockk<Player>(relaxed = true) {
+                            every { uniqueId } returns playerId
+                            every { name } returns "NewPlayer"
+                            every { isOnline } returns true
+                            every { playerProfile.properties } returns mutableSetOf(
+                                ProfileProperty("arc_chat_until", (started + 180_000).toString()),
+                            )
+                        }
+                        val handled = mutableListOf<String>()
+                        val listener = ChatListener(
+                            npcMessageHandler = { message, _ -> handled += message },
+                            modeProvider = { ChatMode.LOCAL },
+                            titleInputProvider = { false },
+                            messageColorVariationProvider = { ChatMessageColorVariation.DISABLED },
+                            firstJoinDelay = FirstJoinChatDelay(now = { now }),
+                        )
+                        plugin.server.pluginManager.registerEvents(listener, plugin)
+                        CrossServerSpyBridge(plugin, redis, "spawn", testSettings(), VisibleSpyState, now = { now }).use { bridge ->
+                            bridge.start()
+                            val player = session()
+                            listener.onJoin(mockk<PlayerJoinEvent> { every { this@mockk.player } returns player })
+                            val local = chatEvent(player, "Rank us up, vote")
+                            paper.callEvent(local)
+                            local.isCancelled shouldBe true
+                            scheduler.executeImmediate()
+                            verify { player.sendMessage(match<Component> { ru.arc.util.TextUtils.plain(it) == "Писать в чат можно через 3:00" }) }
+                            val input = mockk<Inputable>(relaxed = true) {
+                                every { startMessage(1) } returns Component.text("Введите текст")
+                                every { satisfy("название", 1) } returns true
+                            }
+                            try {
+                                TitleInput(player, input, 1)
+                                val response = chatEvent(player, "название", asynchronous = true)
+                                listener.onPlayerChat(response)
+                                response.isCancelled shouldBe true
+                                scheduler.executeImmediate()
+                                verify { input.setParameter(1, "название") }
+                            } finally {
+                                TitleInput.shutdown()
+                            }
+                            now += 90_000
+                            listener.onQuit(mockk<PlayerQuitEvent> { every { this@mockk.player } returns player })
+                            val next = session()
+                            listener.onJoin(mockk<PlayerJoinEvent> { every { this@mockk.player } returns next })
+                            now = started + 179_999
+                            val global = chatEvent(next, "!привет")
+                            paper.callEvent(global)
+                            global.isCancelled shouldBe true
+                            scheduler.executeImmediate()
+                            verify { next.sendMessage(match<Component> { ru.arc.util.TextUtils.plain(it) == "Писать в чат можно через 0:01" }) }
+                            redis.publications shouldHaveSize 0
+                            handled shouldHaveSize 0
+                            now++
+                            val allowed = chatEvent(next, "привет")
+                            paper.callEvent(allowed)
+                            allowed.isCancelled shouldBe false
+                            scheduler.executeImmediate()
+                            handled shouldBe listOf("привет")
+                            redis.publications shouldHaveSize 1
+                        }
+                    }
+                }
+            }
+        }
+
         "a large sticker is relayed to spy viewers as its literal alias without tall Unicode" {
             failOnUnsupportedMockBukkitOperation {
                 MockBukkitTestRuntime.open().use { paper ->

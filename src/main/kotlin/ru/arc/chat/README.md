@@ -1,3 +1,15 @@
+# First network login
+
+ProxyARC tracks the first authenticated login by case-insensitive name in
+`FirstJoinData`. During the first 180 seconds it skips proxy chat relays and
+forwards the original Unix millisecond deadline as `arc_chat_until` in the
+Velocity modern profile on every backend connection. No signed message changes.
+ARC snapshots this property at join. `ChatListener` cancels public messages
+at LOWEST after menu input and before CMI and the cross-server Spy monitor.
+An absent deadline means an unrestricted session. Never substitute a backend's
+first visit or restart the clock on a transfer. See `CrossServerSpyBridgeTest`
+and ProxyARC's `ChatModeEventProcessorTest`.
+
 # Chat glyph authorization
 
 `ChatGlyphPolicy` validates player-authored Unicode and image aliases against

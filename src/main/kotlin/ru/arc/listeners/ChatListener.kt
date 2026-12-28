@@ -9,11 +9,15 @@ import net.kyori.adventure.text.format.TextColor
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.TitleInput
 import ru.arc.ai.GPTManager
 import ru.arc.chat.ChatStickerFontImage
+import ru.arc.chat.CmiStickerChannels
+import ru.arc.chat.FirstJoinChatDelay
 import ru.arc.hooks.HookRegistry
 import ru.arc.chat.ChatMessageColorVariation
 import ru.arc.chat.ChatMessageColorizer
@@ -33,6 +37,7 @@ class ChatListener internal constructor(
     private val messageColorVariationProvider: () -> ChatMessageColorVariation,
     private val rejectGlyphs: (AsyncChatEvent) -> Boolean = { false },
     private val standaloneStickerProvider: (Player, String) -> ChatStickerFontImage? = { _, _ -> null },
+    private val firstJoinDelay: FirstJoinChatDelay = FirstJoinChatDelay(),
 ) : Listener {
     private val pendingChannels = ConcurrentHashMap<UUID, ChatMode>()
     private val chatStickerRenderer = ChatStickerRenderer()
@@ -82,7 +87,24 @@ class ChatListener internal constructor(
         GPTManager.processMessage(message, player, appendCancel = true)
     }, ChatModeService::getMode, TitleInput::hasInput, productionVariationProvider(),
         { event -> HookRegistry.chatGlyphGuard?.rejectChat(event) ?: event.isCancelled },
-        { player, message -> HookRegistry.chatGlyphGuard?.standaloneSticker(player, message) })
+        { player, message -> HookRegistry.chatGlyphGuard?.standaloneSticker(player, message) },
+        if (ARC.instance.server.pluginManager.isPluginEnabled("CMI")) {
+            FirstJoinChatDelay(CmiStickerChannels::isPublicChat)
+        } else {
+            FirstJoinChatDelay()
+        },
+    ) {
+        ARC.instance.server.onlinePlayers.forEach(firstJoinDelay::join)
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun onJoin(event: PlayerJoinEvent) = firstJoinDelay.join(event.player)
+
+    @EventHandler
+    fun onQuit(event: PlayerQuitEvent) {
+        firstJoinDelay.quit(event.player)
+        pendingChannels.remove(event.player.uniqueId)
+    }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onChatDecorate(event: AsyncChatDecorateEvent) {
@@ -101,6 +123,7 @@ class ChatListener internal constructor(
     fun onPlayerChat(event: AsyncChatEvent) {
         if (rejectGlyphs(event)) return
         if (processTitleInput(event)) return
+        if (firstJoinDelay.reject(event)) return
         val message = TextUtils.plain(event.message())
         val player = event.player
         sync {
