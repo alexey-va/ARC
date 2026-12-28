@@ -21,6 +21,6 @@ fluid:pylon:slurry_raw_tin	Raw Tin Slurry	Для выплавки олова н�
 fluid:pylon:slurry_redstone	Redstone Slurry	В плавильне из неё получают ртуть и серу.
 fluid:pylon:slurry_sponge_iron	Sponge Iron Slurry	Сетчатый фильтр отделит губчатое железо.
 fluid:pylon:steel	Liquid Steel	В плавильне с водой превращается в железо.
-fluid:pylon:sulfur	Sulfur	Отливайте серу в форме для слитка.
+fluid:pylon:sulfur	Sulfur	Форма для слитка даёт серный порошок, форма для блока — серу.
 fluid:pylon:tin	Liquid Tin	Расплава на один слиток хватит на две трубы.
 fluid:pylon:water	Water	Подведите воду по трубе к разбрызгивателю.

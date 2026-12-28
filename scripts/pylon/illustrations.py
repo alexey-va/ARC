@@ -72,7 +72,7 @@ ITEMS = {
     "workbench": "assembly_table portable_crafting_table forming_table",
     "water_bucket": "fluid_tank", "chest": "portable_ender_chest", "black_dye": "coal_dust carbon",
     "copper_ingot": "copper_sheet", "iron_ingot": "iron_sheet steel_sheet tin_sheet", "gold_ingot": "gold_sheet",
-    "gold_nugget": "bronze_nugget", "iron_nugget": "tin_nugget steel_nugget", "glowstone_dust": "bronze_dust sulfur",
+    "gold_nugget": "bronze_nugget", "iron_nugget": "tin_nugget steel_nugget", "glowstone_dust": "bronze_dust sulfur_powder",
     "skull": "reactivated_wither_skull hyper_activated_wither_skull shimmer_skull",
     "refractory": "refractory_mix", "bricks": "refractory_bricks", "alloy": "casting_unit",
     "mold": "brick_mold mold_nugget mold_ingot mold_block mold_sheet mold_pipe",
@@ -89,7 +89,7 @@ ITEMS = {
     "chalk": "gypsum gypsum_block", "stack": "smokestack smokestack_cap smokestack_ring flare_stack",
     "prism": "collimator collimator_pillar", "altar": "shimmer_altar potion_altar",
     "fountain": "experience_fountain experience_fountain_spout", "granules": "gypsum_dust rock_dust steel_dust tin_dust",
-    "iron_block": "steel_block", "gold_block": "bronze_block", "yellow_concrete": "sulfur_block",
+    "iron_block": "steel_block", "gold_block": "bronze_block",
     "soul_soil": "enriched_soul_soil", "obsidian": "obsidian_chip", "magma_cream": "igneous_composite",
     "wheat": "fiber", "raw_iron": "raw_tin iron_bloom sponge_iron",
 }
@@ -101,7 +101,7 @@ TAGS = {
 VANILLA = {
     "large_fern": "large_fern_top", "lilac": "lilac_top", "melon": "melon_side", "peony": "peony_top",
     "pumpkin": "pumpkin_side", "rose_bush": "rose_bush_top", "sunflower": "sunflower_front",
-    "tall_grass": "tall_grass_top", "seagrass": "kelp",
+    "tall_grass": "tall_grass_top", "seagrass": "kelp", "sulfur": "yellow_concrete",
     "glass_pane": "pane", "barrel": "barrel", "tnt": "tnt", "chest": "chest", "ender_chest": "chest",
     "piston": "piston_top", "hopper": "hopper", "furnace": "furnace", "blast_furnace": "blast_furnace_front",
     "dispenser": "dispenser_front", "daylight_detector": "daylight_detector_top", "hay_block": "hay_block_side",

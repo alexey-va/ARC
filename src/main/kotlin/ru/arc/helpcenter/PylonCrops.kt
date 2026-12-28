@@ -10,7 +10,7 @@ import org.bukkit.metadata.FixedMetadataValue
 import org.bukkit.plugin.Plugin
 import ru.arc.paper.protection.PaperBlockProtection
 
-/** Protection checks for Pylon 0.45.2's placement-item bug. Redstone, string and custom
+/** Protection checks for Pylon's placement-item bug. Redstone, string and custom
  * furniture may have non-block placement items too. Only allow known vanilla crops. */
 internal object PylonCrops {
     private const val PREVENT_MINE_TRIGGER = "blockbreakevent-prevent-trigger"

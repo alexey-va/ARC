@@ -3,14 +3,19 @@ package ru.arc.helpcenter
 import io.github.pylonmc.pylon.api.event.LoupeCompleteScanningEvent
 import io.github.pylonmc.pylon.content.science.Loupe
 import io.github.pylonmc.rebar.block.BlockStorage
+import io.github.pylonmc.rebar.block.RebarBlock
 import io.github.pylonmc.rebar.item.RebarItem
 import io.papermc.paper.event.player.PlayerStopUsingItemEvent
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentLike
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Particle
 import org.bukkit.FluidCollisionMode
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.block.Block
+import org.bukkit.entity.EntityType
 import org.bukkit.entity.Item
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
@@ -23,10 +28,13 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.util.RayTraceResult
 import ru.arc.core.LifecycleTaskScope
+import java.lang.invoke.MethodHandles
+import java.lang.invoke.MethodType.methodType
 
 /** Observe real item use only. Pylon owns the scan, eligibility, rewards and cooldown. */
 internal class PylonLoupe(private val plugin: Plugin) : Listener, AutoCloseable {
@@ -44,11 +52,14 @@ internal class PylonLoupe(private val plugin: Plugin) : Listener, AutoCloseable 
     private val tasks = LifecycleTaskScope()
 
     init {
+        // Link before registering any callbacks. In particular, addEntry must be callable
+        // before onScan can consume a crop. Never perform a trial grant or break a block.
+        verifyLoupeApi()
         plugin.server.pluginManager.registerEvents(this, plugin)
     }
 
     // Pylon denies use of the clicked block even for a valid interaction. An interrupted scan
-    // of the same block can resume without another LoupeStartScanningEvent in 0.45.2.
+    // of the same block can resume without another LoupeStartScanningEvent.
     @EventHandler(priority = EventPriority.MONITOR)
     fun onUse(event: PlayerInteractEvent) {
         if (!event.action.isRightClick || event.material != Material.CLAY_BALL ||
@@ -157,7 +168,7 @@ internal class PylonLoupe(private val plugin: Plugin) : Listener, AutoCloseable 
         val item = block.blockData.placementMaterial
         if (item.isBlock || item.isAir) return
 
-        // Pylon 0.45.2 calls getHardness() on the *placement item* (e.g. wheat seeds).
+        // Pylon can call getHardness() on the *placement item* (e.g. wheat seeds).
         // Keep the placement item as the shared quota key. Only the plant can be broken.
         if (!PylonCrops.supports(block.type, item)) {
             event.isCancelled = true
@@ -193,4 +204,28 @@ internal class PylonLoupe(private val plugin: Plugin) : Listener, AutoCloseable 
         tasks.close()
         scans.keys.toList().forEach(::stop)
     }
+}
+
+/** Resolve the same JVM descriptors as the typed listener calls, once per installation. */
+private fun verifyLoupeApi() {
+    val api = MethodHandles.publicLookup()
+    val event = LoupeCompleteScanningEvent::class.java
+    val loupe = Loupe::class.java
+    val player = Player::class.java
+    val entry = Loupe.EntryConfig::class.java
+    api.findVirtual(event, "getScanTarget", methodType(RayTraceResult::class.java))
+    api.findVirtual(event, "isCustomHandled", methodType(Boolean::class.java))
+    api.findVirtual(event, "setCustomHandled", methodType(Void.TYPE, Boolean::class.java))
+    api.findVirtual(event, "setCancelled", methodType(Void.TYPE, Boolean::class.java))
+    api.findStaticGetter(loupe, "EXAMINED_KEY", NamespacedKey::class.java)
+    for (target in listOf(Block::class.java, LivingEntity::class.java)) {
+        api.findStatic(loupe, "alreadyExamined", methodType(Boolean::class.java, player, target))
+    }
+    for (target in listOf(Material::class.java, EntityType::class.java)) {
+        api.findStatic(loupe, "hasUses", methodType(Boolean::class.java, player, target))
+    }
+    api.findStatic(loupe, "getEntryConfig", methodType(entry, Material::class.java))
+    api.findStatic(loupe, "addEntry", methodType(Void.TYPE, player, ComponentLike::class.java, NamespacedKey::class.java, entry))
+    api.findStatic(BlockStorage::class.java, "get", methodType(RebarBlock::class.java, Block::class.java))
+    api.findVirtual(RebarItem.Companion::class.java, "fromStack", methodType(RebarItem::class.java, ItemStack::class.java))
 }

@@ -10,19 +10,24 @@ internal object PylonSharing {
     private var detach: (() -> Unit)? = null
     private var loupe: AutoCloseable? = null
 
-    fun install(plugin: Plugin, server: String?) {
+    @JvmOverloads
+    fun install(plugin: Plugin, server: String?, attachLoupe: (Plugin) -> AutoCloseable = { PylonLoupe(it) }) {
         if (server != "spawn" && server != "survival" || source != null) return
         val plugins = plugin.server.pluginManager
         val nativeServer = server == "survival" && plugins.isPluginEnabled("Pylon") && plugins.isPluginEnabled("Rebar")
-        // The placement-item workaround is specific to this Pylon build. It also works without HuskSync.
-        if (nativeServer && loupe == null && plugins.getPlugin("Pylon")?.pluginMeta?.version == "0.45.2-26.3") {
+        // The loupe is independent of HuskSync. Its adapter checks the hooks it actually uses.
+        if (nativeServer && loupe == null) {
             try {
-                loupe = PylonLoupe(plugin)
+                loupe = attachLoupe(plugin)
+                plugin.logger.info("Pylon loupe feedback and crop protection enabled")
             } catch (failure: LinkageError) {
-                plugin.logger.log(Level.WARNING, "Cannot attach Pylon loupe feedback, incompatible API", failure)
+                plugin.logger.log(Level.WARNING, "Pylon loupe feedback and crop handling unavailable, incompatible API", failure)
             } catch (failure: Exception) {
-                plugin.logger.log(Level.WARNING, "Cannot attach Pylon loupe feedback", failure)
+                plugin.logger.log(Level.WARNING, "Cannot attach Pylon loupe feedback and crop handling", failure)
             }
+        } else if (server == "survival" && !nativeServer) {
+            val missing = listOf("Pylon", "Rebar").filterNot { plugins.isPluginEnabled(it) }
+            plugin.logger.warning("Pylon loupe and native research unavailable, missing or disabled: ${missing.joinToString()}")
         }
         val sync = plugins.getPlugin("HuskSync")?.takeIf { it.isEnabled } ?: return
         try {

@@ -608,6 +608,7 @@ class HelpCenterPylonControllerTest {
         click("recipe")
         body() shouldContain "Медный слиток"
         body() shouldContain "Стеклянная панель"
+        ids().contains("components") shouldBe false
         click("back")
         click("basics")
         ids().takeLast(2) shouldBe listOf("previous", "next")
@@ -745,6 +746,41 @@ class HelpCenterPylonControllerTest {
             paper.press(45)
             label("basic_0") shouldContain expected
         }
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `smelting powder links to casting the vanilla block and back without a recipe loop`() = chest(packed = true) {
+        val smelting = PylonSharedCatalog(pylonDescriptions()).entries.getValue("pylon:smelting_2")
+        snapshot = PylonSnapshot(20, listOf(smelting))
+        open()
+        click("result_0")
+        plain(screen.title) shouldContain "Плавка II"
+        label("item_2") shouldContain "Серный порошок"
+        click("item_2")
+        click("recipe")
+        body() shouldContain "144 мВ"
+        click("variant")
+        repeat(3) {
+            body() shouldContain "Выход · 9 шт."
+            click("components")
+            label("part_0") shouldContain "Сера"
+            click("part_0")
+            screen.id shouldBe "help.pylon.recipe.1"
+            body() shouldContain "Форма для блока"
+            body() shouldContain "1296 мВ"
+            body() shouldContain "Выход · 1 шт."
+            click("variant")
+            body() shouldContain "Серный порошок"
+            ids().contains("components") shouldBe false
+            click("back")
+            screen.id shouldBe "help.pylon.materials.1"
+            click("back")
+            screen.id shouldBe "help.pylon.recipe.0"
+        }
+        body() shouldContain "Выход · 9 шт."
+        click("back")
+        plain(screen.title) shouldContain "Серный порошок"
         payments shouldBe emptyList()
     }
 

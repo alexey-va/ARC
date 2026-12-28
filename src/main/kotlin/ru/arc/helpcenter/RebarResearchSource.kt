@@ -25,7 +25,7 @@ internal class RebarResearchSource(private val descriptions: Properties) : Pylon
 
     override fun snapshot(player: Player): PylonSnapshot? {
         if (!RebarConfig.ResearchConfig.ENABLED) return null
-        // Rebar 0.47.1 reloadlang has no public event. Bound stale captions without
+        // Rebar reloadlang has no public event. Bound stale captions without
         // rendering both languages for the entire registry on every button click.
         val now = System.nanoTime()
         if (now - cachedAt >= TimeUnit.MINUTES.toNanos(1)) {
@@ -73,7 +73,7 @@ internal class RebarResearchSource(private val descriptions: Properties) : Pylon
         val points = player.researchPoints
         if (points < cost) return PylonLearnResult.INSUFFICIENT
 
-        // Rebar 0.47.1 ResearchButton charges separately. Reserve before recipe callbacks can
+        // Rebar ResearchButton charges separately. Reserve before recipe callbacks can
         // re-enter. addTo writes the unlock first, then discovers recipes and plays effects.
         player.researchPoints = points - cost
         try {

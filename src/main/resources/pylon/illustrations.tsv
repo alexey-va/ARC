@@ -267,6 +267,7 @@ minecraft:stone_bricks	289	16
 minecraft:stone_slab	288	16
 minecraft:string	290	15
 minecraft:sugar_cane	291	15
+minecraft:sulfur	307	16
 minecraft:sunflower	292	12
 minecraft:sweet_berries	293	15
 minecraft:tall_grass	294	15
@@ -635,8 +636,7 @@ pylon:steel_support_beam	61	14
 pylon:steel_sword	215	16
 pylon:stone_hammer	266	16
 pylon:subsurface_core_chunk	80	13
-pylon:sulfur	186	14
-pylon:sulfur_block	307	16
+pylon:sulfur_powder	186	14
 pylon:tape_measure	2	15
 pylon:tin_block	204	16
 pylon:tin_dust	87	16

@@ -171,11 +171,12 @@ internal class PylonRecipeScreens(
         if (index < 0) return
         val reopen = { recipe(player, entry, back, trail) }
         val ui = visit(player, id, back, reopen = reopen) ?: return
-        val ingredients = entry.ingredients
         val view = if (ui.illustrated) PylonArt.recipe(entry, index, variants.size)
             else PaperDialogBody(PylonArt.recipeText(entry), 288)
         val nextTrail = trail + entry.result
-        val links = ingredients.filter { (it.id.startsWith("pylon:") || it.id.startsWith("fluid:")) && it.id !in nextTrail && book.recipes(it.id).isNotEmpty() }
+        val links = entry.ingredients.mapNotNull { part ->
+            materialSource(part.id, nextTrail)?.let { part to it }
+        }
         val buttons = buildList {
             if (entry.notes.isNotEmpty()) {
                 add(ui.action("method", "Порядок работы", PylonArt.GREEN, "book") {
@@ -183,7 +184,7 @@ internal class PylonRecipeScreens(
                 })
             }
             if (links.isNotEmpty()) {
-                val tip = lines(links.map { text(it.label) })
+                val tip = lines(links.map { (part, _) -> text(part.label) })
                 add(ui.action("components", "Как получить материалы", PylonArt.BLUE, "gears", tip) {
                     materials(player, links, reopen, nextTrail)
                 })
@@ -254,12 +255,21 @@ internal class PylonRecipeScreens(
             restore))
     }
 
-    private fun materials(player: Player, links: List<PylonIngredient>, back: () -> Unit, trail: List<String>) {
+    private fun materialSource(id: String, trail: List<String>): PylonRecipe? {
+        if (id in trail) return null
+        val sources = book.recipes(id)
+        if (id.startsWith("pylon:") || id.startsWith("fluid:")) return sources.firstOrNull()
+        // Link reversible vanilla intermediates only when another route can supply them
+        // without using the product the player is trying to make.
+        if (sources.none { row -> row.ingredients.any { it.id == trail.last() } }) return null
+        return sources.firstOrNull { row -> row.ingredients.none { it.id in trail } }
+    }
+
+    private fun materials(player: Player, links: List<Pair<PylonIngredient, PylonRecipe>>, back: () -> Unit, trail: List<String>) {
         val id = "help.pylon.materials.${trail.size}"
         val ui = visit(player, id, back) { materials(player, links, back, trail) } ?: return
         val reopen = { materials(player, links, back, trail) }
-        val buttons = links.mapIndexed { i, part ->
-            val to = book.recipes(part.id).first()
+        val buttons = links.mapIndexed { i, (part, to) ->
             ui.row("part_$i", part.id, part.name, part.quantity,
                 lines(listOf(text(part.label, PylonArt.CREAM), text(to.station)))) {
                 recipe(player, to, reopen, trail)

@@ -15,7 +15,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 RESOURCES = ROOT / "src/main/resources/pylon"
-PYLON_SHA256 = "4c44a956678e747f6c4ea94522e07916e0e4d5aa0a3fbd70b11d90566863f320"
+PYLON_SHA256 = "56ab1425b334efcbe66f2cbe195e08026c311b91fac3eee55195a183021c8017"
 WITHOUT_RECIPE = {"pylon:copper_pipe_assembly"}
 
 # Keep the actual choice key. A representative oak plank would imply that oak is required.
@@ -34,6 +34,7 @@ LABELS = {
     "#paper:dyes_settag": "Любой краситель",
     "#pylon:rocks": "Камень или другая порода",
     # Minecraft ru_ru, asset index 32. These keys are absent from ARC's vanilla dictionary.
+    "minecraft:sulfur": "Сера",
     "minecraft:copper_nugget": "Кусочек меди",
     "minecraft:pale_oak_leaves": "Листья бледного дуба",
     "minecraft:pale_oak_sapling": "Саженец бледного дуба",
@@ -42,7 +43,7 @@ LABELS = {
 }
 HEALING_POTION = 'minecraft:potion[potion_contents={potion:"healing"}]'
 
-# Rebar 0.47.1, recipe/vanilla/Cooking.kt. Values are ticks, including the campfire override.
+# Rebar 0.48.0, recipe/vanilla/Cooking.kt. Values are ticks, including the campfire override.
 COOKING = {
     "blasting": ("blast_furnace", 100), "smelting": ("furnace", 200),
     "smoking": ("smoker", 100), "campfire_cooking": ("campfire", 600),
@@ -147,7 +148,7 @@ def load_names(ops):
 
 def generate(jar, ops):
     if hashlib.sha256(jar.read_bytes()).hexdigest() != PYLON_SHA256:
-        raise ValueError("Expected the verified Pylon 0.45.2-26.3 release. Review its settings and code before upgrading.")
+        raise ValueError("Expected the verified Pylon 0.46.0-26.3 release. Review its settings and code before upgrading.")
     names, catalog = load_names(ops)
     with ZipFile(jar) as archive:
         def read(path):

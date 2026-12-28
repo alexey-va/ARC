@@ -32,7 +32,7 @@ internal data class PylonRecipe(
 }
 
 /**
- * Read-only projection of Pylon 0.45.2, including world formation and station recipes.
+ * Read-only projection of Pylon, including world formation and station recipes.
  * Built once alongside the help controller, before a player can click. Spawn has no Rebar.
  * Research, pricing and eligibility always come from the player's live research source.
  */

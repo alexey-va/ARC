@@ -25,7 +25,7 @@ class RecipeCatalogueTest(unittest.TestCase):
         outputs = {row["result"] for row in ROWS}
         custom = {item for item in outputs if item.startswith("pylon:")}
         unresolved = {"pylon:copper_pipe_assembly"}
-        self.assertEqual(len(RESEARCH), 318)
+        self.assertEqual(len(RESEARCH), 317)
         self.assertEqual(set(RESEARCH) - custom, unresolved)
         self.assertEqual(len(custom - set(RESEARCH)), 40)
         self.assertEqual({key for row in ROWS for key in inputs(row) if key.startswith("pylon:")} - custom, unresolved)
@@ -128,7 +128,7 @@ class RecipeCatalogueTest(unittest.TestCase):
 
     def test_reverse_links_keep_only_vanilla_results_with_a_pylon_item(self):
         vanilla = [r for r in ROWS if r["result"].startswith("minecraft:")]
-        self.assertEqual((len(vanilla), len({r["result"] for r in vanilla})), (33, 22))
+        self.assertEqual((len(vanilla), len({r["result"] for r in vanilla})), (35, 23))
         for row in vanilla:
             self.assertTrue(any(key.startswith("pylon:") for key in inputs(row)), row)
         bread = recipes("minecraft:bread")
@@ -160,7 +160,7 @@ class RecipeCatalogueTest(unittest.TestCase):
         liquid = [r for r in ROWS if r["result"].startswith("fluid:")]
         supplied = {r["result"] for r in liquid}
         required = {key for row in ROWS for key in inputs(row) if key.startswith("fluid:")}
-        self.assertEqual((len(liquid), len(supplied)), (164, 26))
+        self.assertEqual((len(liquid), len(supplied)), (165, 26))
         self.assertEqual(required, supplied)
         # A self-supporting cycle cannot count as a way to make a first batch.
         reachable = set()
@@ -169,6 +169,21 @@ class RecipeCatalogueTest(unittest.TestCase):
                 if all(key in reachable for key in inputs(row) if key.startswith("fluid:")):
                     reachable.add(row["result"])
         self.assertEqual(reachable, supplied)
+
+    def test_sulfur_powder_block_and_melt_are_distinct(self):
+        powder, block, melt = "pylon:sulfur_powder", "minecraft:sulfur", "fluid:pylon:sulfur"
+        self.assertIn(powder, RESEARCH)
+        self.assertNotIn(block, RESEARCH)
+        for row in ROWS:
+            self.assertTrue({"pylon:sulfur_block", "pylon:sulfur"}.isdisjoint({row["result"], *inputs(row)}))
+        self.assertEqual([r["count"] for r in recipes(melt) if powder in inputs(r)], [144])
+        self.assertEqual([r["count"] for r in recipes(melt) if block in inputs(r)], [1296])
+        self.assertEqual([inputs(r) for r in recipes(block)], [
+            {powder: "9"}, {"pylon:mold_block": "1", melt: "1296 мВ"}])
+        self.assertEqual([(r["count"], inputs(r)) for r in recipes(powder) if block in inputs(r)], [(9, {block: "1"})])
+        self.assertEqual([inputs(r)[melt] for r in recipes(powder) if melt in inputs(r)], ["144 мВ"])
+        for result in ("pylon:research_pack_1", "minecraft:gunpowder"):
+            self.assertTrue(any(inputs(r).get(powder) == "1" for r in recipes(result)))
 
     def test_mixing_and_slurry_paths(self):
         obscyra, = recipes("fluid:pylon:obscyra")

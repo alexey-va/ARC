@@ -207,8 +207,7 @@ pylon:portable_workstations	Переносные устройства	Portable w
 pylon:portable_workstations	Переносные устройства	Portable workstations	20	pylon:portable_ender_chest	Переносной эндер-сундук	Portable Ender Chest	ENDER_CHEST	-
 pylon:smelting_2	Плавка II	Smelting II	20	pylon:kiln	Обжиговая печь	Kiln	BLAST_FURNACE	-
 pylon:smelting_2	Плавка II	Smelting II	20	pylon:carbon	Углерод	Carbon	CHARCOAL	-
-pylon:smelting_2	Плавка II	Smelting II	20	pylon:sulfur	Сера	Sulfur	CLAY_BALL	minecraft:yellow_dye
-pylon:smelting_2	Плавка II	Smelting II	20	pylon:sulfur_block	Серный блок	Block of Sulfur	YELLOW_TERRACOTTA	-
+pylon:smelting_2	Плавка II	Smelting II	20	pylon:sulfur_powder	Серный порошок	Sulfur Powder	CLAY_BALL	minecraft:glowstone_dust
 pylon:thermal_hydraulic_purification	Тепловая очистка	Thermal hydraulic purification	20	pylon:burner_hydraulic_purifier	Очиститель гидрожидкости с горелкой	Burner Hydraulic Purifier	BLAST_FURNACE	-
 pylon:thermal_hydraulic_purification	Тепловая очистка	Thermal hydraulic purification	20	pylon:convection_hydraulic_purifier	Конвекционный очиститель гидрожидкости	Convection Hydraulic Purifier	SMOOTH_STONE	-
 pylon:fluid_handling_3	Трубы и баки III	Fluid handling III	20	pylon:fluid_pipe_obsidian	Обсидиановая труба для жидкостей	Obsidian Fluid Pipe	CLAY_BALL	minecraft:black_terracotta

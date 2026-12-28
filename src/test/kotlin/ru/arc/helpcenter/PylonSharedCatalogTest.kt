@@ -15,9 +15,14 @@ class PylonSharedCatalogTest {
         preview.remote shouldBe true
         preview.initialized shouldBe false
         preview.researches.size shouldBe 72
-        preview.researches.flatMap { it.items }.distinctBy { it.id }.size shouldBe 318
+        preview.researches.flatMap { it.items }.distinctBy { it.id }.size shouldBe 317
         searchPylon(preview, PylonFilter.ALL, "Dough").first().item?.name shouldBe "Тесто"
         searchPylon(preview, PylonFilter.ALL, "Тесто").first().research shouldBe baking
+        val powder = searchPylon(preview, PylonFilter.ALL, "Sulfur Powder").single()
+        powder.item?.id shouldBe "pylon:sulfur_powder"
+        powder.research.id shouldBe "pylon:smelting_2"
+        powder.research.cost shouldBe 20L
+        searchPylon(preview, PylonFilter.ALL, "Серный порошок").single() shouldBe powder
         val zero = catalog.snapshot(PylonProgress(0, setOf(baking.id)))
         zero.initialized shouldBe true
         searchPylon(zero, PylonFilter.LEARNED, "").single().research.name shouldBe "Выпечка"
