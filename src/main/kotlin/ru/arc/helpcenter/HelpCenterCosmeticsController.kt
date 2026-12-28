@@ -130,7 +130,7 @@ internal class HelpCenterCosmeticsController(
                         "Загрузить PNG в личном кабинете или вставить ссылку.", WHITE) { skinForm(upload = true) })
                     if (skins.canClear(player)) add(button("skin_reset", "Сбросить ›", "Вернуть исходный скин.", RED) { resetSkin() })
                 }
-                if (directSkins) add(button("skin_wardrobe", "В гардероб ›", action = returnTo))
+                if (directSkins) add(button("skin_wardrobe", "В гардероб", action = returnTo))
             }
             display(skinCatalogId, title("Скины"), listOf(view.panel(body)), actions, columns = 3) { skinCatalog() }
         }
@@ -791,9 +791,12 @@ internal class HelpCenterCosmeticsController(
             fun cellWidth(count: Int) = (grid + 2) / count - 2
             val preferred = if (page == null) minOf(columns, buttons.size.coerceAtLeast(1)) else columns
             val required = buttons.maxOfOrNull(view::buttonWidth) ?: 0
-            val usedColumns = (preferred downTo 1).firstOrNull { cellWidth(it) >= required } ?: 1
+            val fitting = (preferred downTo 1).firstOrNull { cellWidth(it) >= required } ?: 1
+            val skinWidths = if (id == skinCatalogId || id.isEmpty() && buttons.any { it.id.value == "skins" })
+                view.skinWidths(buttons, fitting) else null
+            val usedColumns = skinWidths?.size ?: fitting
             val width = if (preferred == 1 && id.isNotEmpty() && page == null && required <= 300) 300 else cellWidth(usedColumns)
-            val panelWidth = width * usedColumns + 2 * (usedColumns - 1)
+            val panelWidth = if (skinWidths != null) 288 else width * usedColumns + 2 * (usedColumns - 1)
             val screen = PaperDialogScreen(
                 id = if (id.isEmpty()) "help.cosmetics" else "help.cosmetics.$id",
                 title = view.title(heading), externalTitle = heading, body = view.card(body, panelWidth), buttons = buttons, columns = usedColumns,
@@ -808,9 +811,9 @@ internal class HelpCenterCosmeticsController(
                 if (number + 1 < page.total) PaperDialogNavigation.next(button("next", "Следующая страница") {
                     reopen(number + 1)
                 }, text(if (usedColumns == 3) "Страница ${number + 2}" else "Следующая страница")) else null)
-            val controls = paged.buttons.map { view.button(it.copy(width = width)) }
-            val finishRow = id == skinCatalogId || id.isEmpty() && controls.any { it.id.value == "skins" }
-            show(player, paged.copy(buttons = if (finishRow) view.finishRow(controls, usedColumns, width) else controls))
+            val controls = if (skinWidths != null) view.skinGrid(paged.buttons, skinWidths)
+                else paged.buttons.map { view.button(it.copy(width = width)) }
+            show(player, paged.copy(buttons = controls))
             return token
         }
     }

@@ -1,8 +1,6 @@
 package ru.arc.board.guis
 
-import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.entity.Player
@@ -12,6 +10,7 @@ import ru.arc.board.BoardQuote
 import ru.arc.board.BoardResult
 import ru.arc.contracts.api.ArcContractPresentation
 import ru.arc.gui.ArcMenus
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.menu.MenuPageState
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogHeading
@@ -25,8 +24,7 @@ import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
 
 internal const val WIDTH = 286
-// The pack's night strip fills a 143px cell. A pair with the native gutter is 288px.
-internal const val GRID_WIDTH = 143
+internal const val GRID_WIDTH = DialogVillageFiller.COMPACT
 internal const val PROSE = 0xe8dfd2
 internal const val WHITE = 0xffffff
 internal const val GOLD = 0xf4d87a
@@ -137,27 +135,7 @@ internal fun gridLink(
 
 internal fun MutableList<PaperDialogButton>.finishBoardRow(theme: DialogDecoration?, section: String) {
     if (size % 2 == 0) return
-    // Same 141×18 inscription and night motif as ArcRanks' QuestJournalLayout.filler.
-    val ornament = theme?.buttonLabel(GRID_WIDTH) {
-        val strip = label(Character.toString(0xF5015), WHITE).font(Key.key("arc:skills"))
-        // Cover the native hover outline on this non-action, including the bottom 6px.
-        val base = label(Character.toString(0xF2003), 0).font(Key.key("arc:pylon"))
-        at(-2, base, 87)
-        at(GRID_WIDTH - 2 - 86, base, 87)
-        val frame = strip.color(TextColor.color(0))
-        at(0, frame, 142)
-        // The inscription sits one pixel high on 26.3. Extend its bottom edge inside the frame.
-        at(-2, frame.shadowColor(ShadowColor.shadowColor(0xFFFFFFFF.toInt())), 142)
-        at(-1, strip, 142)
-        val star = label("⋆", 0xA49ACD)
-        val dot = label("·", 0x786EA4)
-        at(35, dot, 2)
-        at(49, star, 4)
-        at(65, label("☽", 0xE2CC93), 9)
-        at(86, star, 4)
-        at(102, dot, 2)
-    }?.shadowColor(ShadowColor.none()) ?: Component.empty()
-    add(PaperDialogButton.decoration(PaperDialogActionId.of("fill_$section"), ornament, GRID_WIDTH))
+    add(DialogVillageFiller.compact(theme, "fill_$section"))
 }
 
 /** Pair a lone page turn with the last service button. Core keeps both page turns at the end. */

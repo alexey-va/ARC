@@ -97,8 +97,7 @@ class AgreementDialogsTest : FreeSpec({
         string(screen.externalTitle) shouldBe "Мои договоры"
         string(screen.title).startsWith(string(DialogTextLayout.spacing.padding(30))) shouldBe true
         screen.title.iterable(ComponentIteratorType.DEPTH_FIRST).any { it.font() == DialogHeading.H2.font } shouldBe true
-        string(screen.buttons.last().label) shouldContain Character.toString(0xF5015)
-        string(screen.buttons.last().label) shouldContain "☽"
+        string(screen.buttons.last().label) shouldContain Character.toString(0xF9091)
         screen.buttons.last().tooltip shouldBe Component.empty()
         ids(screen) shouldBe actions + "fill_actions"
         screen.buttons.map { it.width }.distinct() shouldBe listOf(GRID_WIDTH)

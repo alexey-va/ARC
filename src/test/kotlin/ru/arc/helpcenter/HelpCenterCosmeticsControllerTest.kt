@@ -69,11 +69,13 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.open()
             f.checkSkinIcon("skins")
             f.export("wardrobe-skins")
+            f.screen.body.single().width shouldBe 298
             f.click("skins")
             f.screen.id shouldBe "help.cosmetics.skins"
             f.screen.columns shouldBe 3
             ("skin_wardrobe" in f.ids()) shouldBe false
             f.export("skins")
+            f.screen.buttons.none { it.id.value.startsWith("fill_skin_") } shouldBe true
             fun frame(id: String): Int {
                 val label = f.screen.buttons.single { it.id.value == id }.label
                 return PlainTextComponentSerializer.plainText().serialize(label).codePoints().toArray()
@@ -117,6 +119,13 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.openSkins()
             f.screen.id shouldBe "help.cosmetics.skins.direct"
             f.export("skins-direct")
+            val fillers = f.screen.buttons.filter { it.id.value.startsWith("fill_skin_") }
+            fillers.size shouldBe 2
+            fillers.all { it.isDecoration && it.width == 100 && it.tooltip == Component.empty() } shouldBe true
+            f.screen.buttons.chunked(3).forEach { row -> row.map { it.width } shouldBe listOf(96, 100, 100) }
+            val landscape = fillers.last().label
+            PlainTextComponentSerializer.plainText().serialize(landscape).codePoints().filter { it == 0xF9090 }.count() shouldBe 1L
+            landscape.iterable(ComponentIteratorType.DEPTH_FIRST).any { it.font() == Key.key("arc:dialog_ui") } shouldBe true
             f.checkSkinIcon("skin_wardrobe")
             val wardrobe = f.screen.buttons.single { it.id.value == "skin_wardrobe" }
             PlainTextComponentSerializer.plainText().serialize(wardrobe.label).codePoints()
@@ -159,6 +168,20 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.click("back")
             f.screen.id shouldBe "help.cosmetics"
             f.closes shouldBe 0
+        }
+    }
+
+    "removing upload and reset keeps the shared landscape only on the incomplete grid" {
+        cosmeticsJourney { f ->
+            f.skinAccess = true
+            f.skinExtras = false
+            f.open()
+            f.click("skins")
+            f.screen.columns shouldBe 3
+            f.screen.buttons.takeLast(2).all { it.isDecoration } shouldBe true
+            f.openSkins()
+            f.screen.columns shouldBe 2
+            f.screen.buttons.none { it.isDecoration } shouldBe true
         }
     }
 

@@ -17,10 +17,10 @@ import ru.arc.cosmetics.CosmeticEntry
 import ru.arc.cosmetics.SkinPreset
 import ru.arc.cosmetics.SkinResult
 import ru.arc.cosmetics.WardrobeCollection
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
-import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.text.TextAlignment
@@ -89,7 +89,7 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val value = text("$owned / $total", WHITE)
         return Section(text("$label  ").append(value)) { width ->
             decoration?.progressBody(text(label, VIOLET), owned.toDouble(), total.toDouble().takeIf { it > 0 },
-                value, width + 8, 20, DialogDecoration.ProgressColor.VIOLET)?.text
+                value, width + 8, minOf(20, (width - 24) / 18), DialogDecoration.ProgressColor.VIOLET)?.text
         }
     }
 
@@ -198,7 +198,8 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val sprite = button.label as? ObjectComponent
         val label = sprite?.children()?.lastOrNull() ?: button.label
         val inset = when {
-            button.id.value in skinIcons || sprite?.contents() is PlayerHeadObjectContents -> DialogDecoration.BUTTON_TEXT_X + 8
+            sprite?.contents() is PlayerHeadObjectContents -> 21
+            button.id.value in skinIcons -> DialogDecoration.BUTTON_TEXT_X + 7
             sprite != null -> 24
             else -> 10
         }
@@ -214,7 +215,12 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         val label = sprite?.children()?.lastOrNull() ?: button.label
         val advance = DialogTextLayout.naturalWidth(label) ?: return button
         val room = button.width - 4
-        val inset = if (sprite == null) 6 else 20
+        val head = sprite?.contents() is PlayerHeadObjectContents
+        val inset = when {
+            head -> 15
+            sprite != null -> 20
+            else -> 6
+        }
         if (advance > room - inset) return button
         val skin = when {
             sprite?.contents() is PlayerHeadObjectContents -> STEEL
@@ -229,24 +235,31 @@ internal class WardrobeView(settings: HelpCenterSettings) {
             art.iconButtonLabel(label, button.width, point, frame(skin))?.let { return button.copy(label = it) }
         }
         val background = art.buttonLabel(Component.empty(), button.width, frame(skin))
-        val head = sprite?.contents() is PlayerHeadObjectContents
+        val textX = if (head) minOf(23, room - advance - 2) else maxOf(inset, (room - advance) / 2)
         return button.copy(label = art.buttonLabel(button.width) {
             at(0, background, room)
-            if (sprite != null) at(if (head) 14 else 8, sprite.children(emptyList()), 8)
-            at(if (head) DialogDecoration.BUTTON_TEXT_X else maxOf(inset, (room - advance) / 2), label, advance)
+            if (sprite != null) at(if (head) textX - 12 else 8, sprite.children(emptyList()), 8)
+            at(textX, label, advance)
         })
     }
 
-    fun finishRow(controls: List<PaperDialogButton>, columns: Int, width: Int): List<PaperDialogButton> {
-        val missing = (columns - controls.size % columns) % columns
-        if (missing == 0) return controls
-        val motif = decoration?.buttonLabel(width) {
-            tile(-1, width - 3, DialogDecoration.Glyph(SLATE + 1, 17))
-            val stars = text("·    ◇    ·", 0xA6B0BF)
-            val size = DialogTextLayout.naturalWidth(stars) ?: return@buttonLabel
-            at((width - 4 - size) / 2, stars, size)
-        } ?: Component.empty()
-        return controls + List(missing) { PaperDialogButton.decoration(PaperDialogActionId.of("fill_skin_$it"), motif, width) }
+    /** A 320px client leaves 300px for actions. The last two columns fit the exact 202px panorama. */
+    fun skinWidths(controls: List<PaperDialogButton>, columns: Int): List<Int> {
+        if (columns == 1) return listOf(288)
+        if (columns == 3 && controls.size % 3 != 2) {
+            val widths = listOf(96, DialogVillageFiller.HALF, DialogVillageFiller.HALF)
+            if (controls.withIndex().all { (i, control) -> buttonWidth(control) <= widths[i % 3] }) return widths
+        }
+        return List(2) { DialogVillageFiller.COMPACT }
+    }
+
+    fun skinGrid(controls: List<PaperDialogButton>, widths: List<Int>): List<PaperDialogButton> {
+        val buttons = controls.mapIndexed { i, control -> button(control.copy(width = widths[i % widths.size])) }
+        return when ((widths.size - buttons.size % widths.size) % widths.size) {
+            2 -> buttons + DialogVillageFiller.pair(decoration, "fill_skin")
+            1 -> buttons + DialogVillageFiller.compact(decoration, "fill_skin_0")
+            else -> buttons
+        }
     }
 
     companion object {
@@ -260,7 +273,6 @@ internal class WardrobeView(settings: HelpCenterSettings) {
         private const val SKY = 0xF9008
         private const val STEEL = 0xF904C
         private const val TEAL = 0xF902C
-        private const val SLATE = 0xF9040
         private const val PLUM = 0xF901C
         private const val NAVIGATION = 0xF900C
         private const val ACTIVE = 0xF9038

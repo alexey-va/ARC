@@ -3,9 +3,9 @@ package ru.arc.landsui
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
-import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogDecoration.Glyph
 import ru.arc.paper.menu.DialogTextLayout
@@ -118,9 +118,7 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
 
     fun finishSection(id: String) {
         if (cells.size % 2 == 0) return
-        val label = theme?.buttonLabel(WIDTH) { at(-2, Glyph(0xF9090, WIDTH + 1)) }
-            ?.shadowColor(ShadowColor.none()) ?: Component.empty()
-        cells += PaperDialogButton.decoration(PaperDialogActionId.of("fill_$id"), label, WIDTH)
+        cells += DialogVillageFiller.button(theme, "fill_$id")
     }
 
     private fun DialogDecoration.Row.placeIcon(point: Int, right: Boolean = false) {
@@ -133,7 +131,7 @@ internal class LandsHomeLayout(private val theme: DialogDecoration?) {
     }
 
     companion object {
-        const val WIDTH = 202
+        const val WIDTH = DialogVillageFiller.WIDTH
         private const val GAP = 2
         const val TOTAL_WIDTH = 2 * WIDTH + GAP
         private const val INNER = WIDTH - 4

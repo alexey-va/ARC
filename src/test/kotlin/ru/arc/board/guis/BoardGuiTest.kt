@@ -675,7 +675,7 @@ private class BoardVisit(val player: Player) {
                     (index % 2) shouldBe 1
                     button.tooltip shouldBe Component.empty()
                     if (state == "plain") button.label shouldBe Component.empty()
-                    else plain(button.label) shouldContain Character.toString(0xF5015)
+                    else plain(button.label) shouldContain Character.toString(0xF9091)
                 }
             }
         }
