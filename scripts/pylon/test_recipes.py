@@ -50,7 +50,7 @@ class RecipeCatalogueTest(unittest.TestCase):
                      .read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#")}
         self.assertEqual(described, {key.replace("pylon:", "about.") for key in RESEARCH})
 
-    def test_guide_covers_external_inputs_and_vanilla_alternatives_to_industrial_recipes(self):
+    def test_guide_only_explains_server_inputs_without_a_recipe(self):
         rows = (RESOURCES / "material-guide.tsv").read_text(encoding="utf-8").splitlines()
         methods = {}
         for row in rows:
@@ -60,15 +60,11 @@ class RecipeCatalogueTest(unittest.TestCase):
             self.assertRegex(steps, "[А-Яа-яЁё]")
             methods[key] = steps
         ingredients = {key for row in ROWS for key in inputs(row)}
-        necessary = ingredients - {row["result"] for row in ROWS}
-        necessary |= {key for key in ingredients if key.startswith("minecraft:") and key != "minecraft:sulfur"}
-        # The same material cards are also linked by the storage and equipment guides.
-        necessary |= {"minecraft:feather", "minecraft:dropper", "minecraft:amethyst_shard", "minecraft:tripwire_hook"}
+        server_inputs = {key for key in ingredients if key.startswith(("pylon:", "#pylon:", "fluid:pylon:"))}
+        necessary = server_inputs - {row["result"] for row in ROWS}
         self.assertSetEqual(set(methods), necessary)
         self.assertEqual({part["name"] for row in ROWS for part in row["ingredients"]
                           if part["id"] == "minecraft:potion"}, {"Зелье исцеления"})
-        self.assertIn("арбуз", methods["minecraft:potion"])
-        self.assertIn("печ", methods["minecraft:copper_ingot"].lower())
 
     def test_every_material_has_art_and_large_source_lists_have_a_searchable_input(self):
         pictures = {}
@@ -78,6 +74,7 @@ class RecipeCatalogueTest(unittest.TestCase):
             self.assertTrue(0 <= int(index) < 512 and 1 <= int(ink) <= 16)
             pictures[key] = index
         self.assertFalse(set(RESEARCH) - pictures.keys())
+        self.assertTrue({"minecraft:diamond_block", "minecraft:netherite_ingot"} <= pictures.keys())
         counts = Counter(row["result"] for row in ROWS)
         for row in ROWS:
             self.assertIn(row["result"], pictures)

@@ -41,8 +41,14 @@ class BackpackCharmTest : FunSpec({
             for ((charm, center) in centers) {
                 val recipe = charm.recipe()
                 recipe.key shouldBe NamespacedKey("arc", "backpack_charm_${charm.name.lowercase()}")
-                recipe.shape.toList() shouldBe listOf(" S ", "GCG", " S ")
-                val ingredients = mapOf('S' to Material.STRING, 'G' to Material.GOLD_NUGGET, 'C' to center)
+                recipe.shape.toList() shouldBe listOf(" N ", "DCD", " N ")
+                val ingredients = mapOf('N' to Material.NETHERITE_INGOT, 'D' to Material.DIAMOND_BLOCK, 'C' to center)
+                for (cheap in listOf(Material.STRING, Material.AMETHYST_SHARD, Material.NETHERITE_SCRAP)) {
+                    recipe.choiceMap.getValue('N').test(ItemStack(cheap)) shouldBe false
+                }
+                for (cheap in listOf(Material.GOLD_NUGGET, Material.GOLD_INGOT, Material.DIAMOND)) {
+                    recipe.choiceMap.getValue('D').test(ItemStack(cheap)) shouldBe false
+                }
                 for ((symbol, material) in ingredients) {
                     val choice = recipe.choiceMap.getValue(symbol) as RecipeChoice.ExactChoice
                     choice.choices shouldBe listOf(ItemStack(material))

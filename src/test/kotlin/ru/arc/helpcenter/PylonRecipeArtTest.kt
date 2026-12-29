@@ -90,12 +90,18 @@ class PylonRecipeArtTest {
     }
 
     @Test
-    fun `every gathering or vanilla crafting card fits its full instructions and amount`() {
+    fun `only server ingredients have a recipe link or a dedicated guide`() {
         val recipes = requireNotNull(javaClass.getResourceAsStream("/pylon/recipes.json"))
             .bufferedReader(Charsets.UTF_8).use { Gson().fromJson(it, Array<PylonRecipe>::class.java) }
         val book = PylonRecipeBook.bundled
         for (part in recipes.flatMap { it.ingredients }.distinct()) withClue(part.label) {
             val guide = book.material(part.id)
+            if (part.id.startsWith("minecraft:") || part.id.startsWith("#minecraft:") || part.id.startsWith("#paper:")) {
+                part.hasGuide shouldBe false
+                guide shouldBe null
+                return@withClue
+            }
+            part.hasGuide shouldBe true
             if (guide == null) (book.recipes(part.id).isNotEmpty()) shouldBe true
             else {
                 (PylonArt.width(guide.station) <= 202) shouldBe true

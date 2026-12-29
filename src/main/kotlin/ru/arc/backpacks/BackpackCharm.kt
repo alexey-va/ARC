@@ -18,18 +18,17 @@ internal enum class BackpackCharm(
     val effect: String,
     val model: Material,
     val ingredient: Material,
-    val ingredientName: String,
     private val color: Int,
     private val attribute: () -> Attribute,
     bonus: Double,
 ) {
-    STEP("Высокий шаг", "Высота шага +0,45 блока", Material.RABBIT_FOOT, Material.CARROT, "Морковь",
+    STEP("Высокий шаг", "Высота шага +0,45 блока", Material.RABBIT_FOOT, Material.CARROT,
         0xffca77, { Attribute.STEP_HEIGHT }, 0.45),
-    FALL("Мягкая посадка", "Падение без урона +3 блока", Material.FEATHER, Material.FEATHER, "Перо",
+    FALL("Мягкая посадка", "Падение без урона +3 блока", Material.FEATHER, Material.FEATHER,
         0xd5baff, { Attribute.SAFE_FALL_DISTANCE }, 3.0),
-    WATER("Пловец", "Подвижность в воде +0,25", Material.NAUTILUS_SHELL, Material.KELP, "Ламинария",
+    WATER("Пловец", "Подвижность в воде +0,25", Material.NAUTILUS_SHELL, Material.KELP,
         0x84dcff, { Attribute.WATER_MOVEMENT_EFFICIENCY }, 0.25),
-    SNEAK("Тихий ход", "Скорость в присяде +0,15", Material.RABBIT_HIDE, Material.LEATHER, "Кожа",
+    SNEAK("Тихий ход", "Скорость в присяде +0,15", Material.RABBIT_HIDE, Material.LEATHER,
         0xffb49d, { Attribute.SNEAKING_SPEED }, 0.15),
     ;
 
@@ -55,9 +54,9 @@ internal enum class BackpackCharm(
     }
 
     fun recipe(): ShapedRecipe = ShapedRecipe(key, item()).apply {
-        shape(" S ", "GCG", " S ")
-        setIngredient('S', RecipeChoice.ExactChoice(ItemStack(Material.STRING)))
-        setIngredient('G', RecipeChoice.ExactChoice(ItemStack(Material.GOLD_NUGGET)))
+        shape(" N ", "DCD", " N ")
+        setIngredient('N', RecipeChoice.ExactChoice(ItemStack(Material.NETHERITE_INGOT)))
+        setIngredient('D', RecipeChoice.ExactChoice(ItemStack(Material.DIAMOND_BLOCK)))
         setIngredient('C', RecipeChoice.ExactChoice(ItemStack(ingredient)))
     }
 

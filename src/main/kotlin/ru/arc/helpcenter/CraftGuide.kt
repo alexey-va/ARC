@@ -80,38 +80,24 @@ internal class CraftGuide(
         val recipe = resolve(item) ?: return null
         val description = if (item in charms) "${item.purpose}\n«Чармы» · средний ряд" else item.purpose
         val body = if (ui.illustrated) PylonArt.recipe(recipe, description)
-            else PaperDialogBody(PylonArt.recipeText(recipe, showExample = recipe.ingredients.size < 6, purpose = description), 284)
+            else PaperDialogBody(PylonArt.recipeText(recipe, purpose = description), 284)
         val buttons = buildList {
             recipe.ingredients.forEachIndexed { index, part ->
-                val previous = part.recipeKey?.let(items::get)
-                if (previous != null) {
-                    add(ui.entry("part_$index", previous.icon, previous.short, entryTip(previous)) { open(previous.id, back) })
-                } else {
-                    val source = PylonRecipeBook.bundled.material(part.id) ?: return@forEachIndexed
-                    val tip = text("Нужно · ${part.label}\n", PylonArt.AMBER)
-                        .append(text(source.station + "\n", PylonArt.CYAN))
-                        .append(text(PylonArt.wrap(source.steps, 220).joinToString("\n")))
-                    add(ui.entry("part_$index", part.id, part.name, tip) {
-                        material(part, source, tip, back)
-                    })
-                }
+                val previous = part.recipeKey?.let(items::get) ?: return@forEachIndexed
+                add(ui.row("part_$index", previous.icon, previous.short, "", entryTip(previous)) {
+                    open(previous.id, back)
+                })
             }
             if (item == backpack) {
-                add(ui.entry("extras", "book", "Чармы и модули",
-                    text("Выберите бонус или улучшение, чтобы открыть рецепт.")) {
+                add(ui.row("extras", "book", "Чармы и модули", "",
+                    text("Эффекты и рецепты снаряжения.")) {
                     open("backpack-extras", back)
                 })
             }
         }
         return PaperDialogScreen(id = "help.craft.recipe.${item.key.key}", title = text(item.title),
             body = listOf(body),
-            columns = 2, buttons = buttons)
-    }
-
-    private fun material(part: PylonIngredient, source: PylonMaterial, tip: Component, back: () -> Unit) {
-        val body = if (ui.illustrated) PylonArt.material(part, source) else PaperDialogBody(tip, 268)
-        show(ui.decorate(PaperDialogScreen(id = "help.craft.material", title = text(part.name),
-            body = listOf(body), buttons = emptyList()), back)) { material(part, source, tip, back) }
+            buttons = buttons)
     }
 
     data class Link(val section: String, val label: String, val hint: String)
@@ -183,7 +169,7 @@ internal class CraftGuide(
         private val groups = listOf(
             Group("backpack-extras", "Чармы и модули", "Сверху — чармы, ниже — модули.",
                 "Выберите предмет, чтобы открыть рецепт.", charms + modules, true),
-            Group("backpack-charms", "Чармы", "Ставьте до трёх чармов в средний ряд.", "Бонусы действуют в надетом рюкзаке.", charms),
+            Group("backpack-charms", "Чармы", "Средний ряд — до трёх разных чармов.", "Бонусы действуют в надетом рюкзаке.", charms),
             Group("backpack-modules", "Улучшения", "По одному модулю каждого вида.", "Ставьте модули в средний ряд.", modules),
             Group("drawers", "Шкафы · рецепты", "Храните вещи в бочках по видам.", "Контроллер объединит бочки в склад.", storage + disks + upgrades, true),
             Group("drawer-disks", "Хранение на дисках", "В стойке девять гнёзд для дисков.", "При переносе вещи остаются на диске.", disks),
@@ -195,8 +181,8 @@ internal class CraftGuide(
 
         private val vanilla = mapOf(
             Material.LEATHER to "Кожа", Material.IRON_INGOT to "Железный слиток", Material.GOLD_INGOT to "Золотой слиток",
-            Material.CHEST to "Сундук", Material.IRON_BLOCK to "Железный блок", Material.STRING to "Нить",
-            Material.GOLD_NUGGET to "Кусочек золота", Material.CARROT to "Морковь", Material.FEATHER to "Перо",
+            Material.CHEST to "Сундук", Material.IRON_BLOCK to "Железный блок", Material.NETHERITE_INGOT to "Незеритовый слиток",
+            Material.DIAMOND_BLOCK to "Алмазный блок", Material.CARROT to "Морковь", Material.FEATHER to "Перо",
             Material.KELP to "Ламинария", Material.REDSTONE to "Редстоуновая пыль", Material.HOPPER to "Воронка",
             Material.PISTON to "Поршень", Material.BRICK to "Кирпич", Material.BARREL to "Бочка",
             Material.COPPER_INGOT to "Медный слиток", Material.COPPER_BLOCK to "Медный блок", Material.BLAST_FURNACE to "Плавильная печь",

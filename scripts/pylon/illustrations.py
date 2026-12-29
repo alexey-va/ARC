@@ -117,8 +117,9 @@ VANILLA = {
 CRAFT_GUIDE = """leather gold_ingot iron_ingot chest iron_block string gold_nugget carrot feather kelp
     redstone hopper piston brick barrel copper_block blast_furnace comparator diamond dropper amethyst_shard
     quartz tripwire_hook lava_bucket obsidian blaze_powder music_disc_otherside rabbit_foot nautilus_shell
-    rabbit_hide bundle""".split()
+    rabbit_hide bundle diamond_block netherite_ingot""".split()
 GUIDE_STYLES = (0, 1024, 1536)  # Button, crafting grid, ingredient list.
+GUIDE_PORTRAITS = {"diamond_block", "netherite_ingot"}
 
 
 def index(table):
@@ -237,7 +238,10 @@ def build(ops, clients, check):
     }
 
     catalogue = set(refs.values())
-    guide = [refs.setdefault("minecraft:" + name, VANILLA.get(name, name)) for name in CRAFT_GUIDE]
+    guide = {}
+    for name in CRAFT_GUIDE:
+        ref = refs.setdefault("minecraft:" + name, VANILLA.get(name, name))
+        guide[ref] = (*GUIDE_STYLES, 512) if name in GUIDE_PORTRAITS else GUIDE_STYLES
     extra_providers = []
 
     def register(texture, names, image, columns):
@@ -250,7 +254,7 @@ def build(ops, clients, check):
             art[name] = (first + i, bbox[2])
         for offset, height, ascent in [(0, 16, 12), (512, 48, 0), (1024, 16, 8), (1536, 8, 8)]:
             if columns == 1 and names[0] not in styles[offset]:
-                if offset in GUIDE_STYLES and names[0] in guide:
+                if offset in guide.get(names[0], ()):
                     extra_providers.append((texture, height, ascent, [chr(ICON + offset + first)]))
                 continue
             add(texture, height, ascent, [
@@ -262,7 +266,7 @@ def build(ops, clients, check):
                  Image.open(source / f"textures/font/pylon/{file}.png").convert("RGBA"),
                  13 if file == "fluids" else 8)
     # Allocate the original sorted catalogue before any guide-only textures or variants.
-    for name in sorted(catalogue - art.keys()) + guide:
+    for name in sorted(catalogue - art.keys()) + list(guide):
         if name in art: continue
         filename = "crafting_table_top" if name == "workbench" else name
         texture = next((f"minecraft:{group}/{filename}" for group in ("item", "block")
@@ -277,8 +281,8 @@ def build(ops, clients, check):
         add(*provider)
     chars = "".join(row for entry in providers for row in entry["chars"])
     assert len(chars) == len(set(chars)), "Overlapping atlas glyph IDs"
-    for name in guide:
-        assert all(chr(ICON + offset + art[name][0]) in chars for offset in GUIDE_STYLES), name
+    for name, offsets in guide.items():
+        assert all(chr(ICON + offset + art[name][0]) in chars for offset in offsets), name
     assert len(art) <= 512
     font = '{\n  "providers": [\n' + ",\n".join(
         "    " + json.dumps(provider, ensure_ascii=False) for provider in providers) + "\n  ]\n}\n"

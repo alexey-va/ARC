@@ -149,28 +149,29 @@ internal class PylonRecipeScreens(
         val view = if (ui.illustrated) PylonArt.recipe(entry)
             else PaperDialogBody(PylonArt.recipeText(entry), 288)
         val nextTrail = trail + Step(entry, reopen)
-        val links = entry.ingredients.mapIndexed { i, part ->
+        val parts = entry.ingredients.withIndex().filter { it.value.hasGuide }
+        val hasMethod = !entry.shapeless && entry.notes.isNotEmpty()
+        val paired = parts.size > 1 || (parts.isNotEmpty() && (hasMethod || variants.size > 1))
+        val links = parts.map { (i, part) ->
+            fun link(tip: Component, click: () -> Unit) =
+                if (paired) ui.entry("part_$i", part.id, part.name, tip, click = click)
+                else ui.row("part_$i", part.id, part.name, "", tip, click = click)
             val guide = book.material(part.id)
             val earlier = nextTrail.firstOrNull { it.entry.result == part.id }
-            val target = materialSource(part.id, nextTrail)
             when {
-                guide != null -> ui.entry("part_$i", part.id, part.name, materialText(part, guide)) {
+                guide != null -> link(materialText(part, guide)) {
                     material(player, part, guide, nextTrail, reopen)
                 }
                 // An inverse recipe takes the player back to the same variant instead of nesting it again.
-                earlier != null -> ui.entry("part_$i", part.id, part.name,
+                earlier != null -> link(
                     lines(listOf(recipeTip(earlier.entry, part), text("Вернуться к этому рецепту", PylonArt.CYAN))),
-                    click = earlier.reopen)
+                    earlier.reopen)
                 else -> {
-                    val to = target ?: book.recipes(part.id).first()
-                    ui.entry("part_$i", part.id, part.name, recipeTip(to, part)) {
-                        recipe(player, to, reopen, nextTrail)
-                    }
+                    val to = materialSource(part.id, nextTrail) ?: book.recipes(part.id).first()
+                    link(recipeTip(to, part)) { recipe(player, to, reopen, nextTrail) }
                 }
             }
         }
-        val paired = links.isNotEmpty()
-        val hasMethod = !entry.shapeless && entry.notes.isNotEmpty()
         val buttons = buildList {
             addAll(links)
             if (hasMethod && variants.size > 1) ui.finishRow(this, "parts")
@@ -208,13 +209,8 @@ internal class PylonRecipeScreens(
         val reopen = { material(player, part, guide, trail, back) }
         val ui = visit(player, id, back, reopen) ?: return
         val body = if (ui.illustrated) PylonArt.material(part, guide) else PaperDialogBody(materialText(part, guide), 268)
-        val factory = materialSource(part.id, trail)?.let { entry ->
-            ui.action("factory", "Заводской способ", PylonArt.BLUE, "gears", recipeTip(entry, part)) {
-                recipe(player, entry, reopen, trail)
-            }
-        }
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(part.name), body = listOf(body),
-            buttons = listOfNotNull(factory)), back))
+            buttons = emptyList()), back))
     }
 
     /** A press accepts dozens of crops. List the actual yield and let players filter by the material they have. */

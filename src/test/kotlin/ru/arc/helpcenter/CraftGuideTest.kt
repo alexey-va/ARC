@@ -62,6 +62,7 @@ class CraftGuideTest {
             shown.ingredients.first().amount shouldBe "4"
             shown.ingredients.last().name shouldBe "Вместимость ×2"
             shown.ingredients.last().recipeKey shouldBe "capacity_2"
+            shown.ingredients.map { it.hasGuide } shouldBe listOf(false, true)
             PylonArt.displayGrid(shown).joinToString("").trim() shouldBe "11112"
         }
     }
@@ -83,12 +84,17 @@ class CraftGuideTest {
                 guide.open(section, {}, true)
                 screen.id.startsWith("help.craft.recipe.") shouldBe true
                 plain.serialize(screen.body.single().text) shouldContain "Результат"
-                if (section.startsWith("backpack_charm_")) plain.serialize(screen.body.single().text) shouldContain "средний ряд"
+                if (section.startsWith("backpack_charm_")) {
+                    val text = plain.serialize(screen.body.single().text)
+                    text shouldContain "средний ряд"
+                    text shouldContain "Незеритовый слиток ×2"
+                    text shouldContain "Алмазный блок ×2"
+                }
                 screen.buttons.single { it.id.value == "return_slots" }.closeDialogBeforeAction shouldBe true
-                screen.buttons.any { it.id.value == "part_0" } shouldBe true
+                screen.buttons.none { it.id.value.startsWith("part_") } shouldBe true
             }
             guide.open("backpack", {})
-            screen.buttons.size shouldBe 6
+            screen.buttons.size shouldBe 1
             screen.buttons.last().id.value shouldBe "extras"
             guide.open("backpack-extras", {})
             screen.buttons.map { it.id.value } shouldBe all.drop(1)

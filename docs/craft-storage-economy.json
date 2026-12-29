@@ -4,23 +4,27 @@
   "participants": [1, 10, 30],
   "assumptions": [
     "One successful craft produces one item on Spawn or Survival. Parkour help, creative copies, staff grants, trade and pre-existing stock are outside new crafts. Recipes have no fee, rank, random roll, cooldown or account quota. Upgrades replace the same backpack in place. No additional drops, XP, job, quest, token or research credit is assumed.",
-    "The low, base and high demand scenarios use hypothetical activity. Each day 1/10/30 new players (100% of that cohort) spend 1/2/3 active hours with previously collected stock. Count 2/12/21 successful crafts or upgrades per player, i.e. 2/6/7 per hour. This is 7/70/210 new adopters per network week. No recurring payment by the same owner is implied. At fixed volumes every output count is unchanged.",
+    "The low, base and high demand scenarios use hypothetical activity. Each day 1/10/30 first-time crafters (100% of that cohort) spend 1/2/3 active hours with previously collected stock. Count 2/12/21 successful crafts or upgrades per player, i.e. 2/6/7 per hour. This is 7/70/210 adopters per network week. The two higher cases stress existing stock at unchanged craft counts. Their demand is not a forecast for early players. No recurring payment by the same owner is implied. At fixed volumes every output count is unchanged.",
     "Each adopter crafts one backpack to I/III/VI, 0/3/4 distinct charms in STEP, FALL, WATER, SNEAK order, 0/2/4 modules in COLLECTOR, COMPACTOR, BUILDER, UNLOADER order, 1/3/6 drawers (one single, one mixed set, two mixed sets) and 0/1/1 controllers. An alternative reward replaces a craft. Counting both would duplicate the demand.",
-    "Input flows count units consumed. The output_* flows count items issued. Each material has its own unit. Each material event is one unit. Iron and copper blocks expand to nine ingots. Nuggets are separate items. A barrel, chest, comparator, blast furnace, hopper or piston is one prepared component, with no second charge for its ingredients. Unchanged common inputs and outputs are included.",
-    "The savings sensitivity uses a separate gathering day of 1/2/3 h with 4/12/24 spare iron ingots and leather each, 1/3/6 gold, 6/18/36 copper, 4/12/24 redstone and 0/1/2 diamonds after ordinary needs. These stock levels are illustrative. Wood, chest, string and crafted components are on hand. Time equals the largest component ratio because gathering hours overlap. A missing resource gives no finite estimate. Each price below is a material requirement.",
+    "Input flows count units consumed. The output_* flows count items issued. Each material has its own unit. Each material event is one unit. Iron, copper and diamond blocks expand to nine units each. For charms only, the from-scratch route replaces every netherite ingot with four ancient debris and four gold ingots. Never add finished blocks or ingots to their own raw inputs. A barrel, chest, comparator, blast furnace, hopper or piston is one prepared component, with no second charge for its ingredients. Unchanged common inputs and outputs are included.",
+    "The savings sensitivity uses a separate gathering day of 1/2/3 h with 4/12/24 spare iron ingots and leather each, 1/3/6 gold, 6/18/36 copper, 4/12/24 redstone and 0/1/2 each of diamonds and ancient debris after ordinary needs. These stock levels are illustrative. Wood, chest, string and crafted components are on hand. Time equals the largest component ratio because gathering hours overlap. A missing resource gives no finite estimate. Each price below is a material requirement.",
     "At those rates the starter takes 1.75/0.58/0.29 gathering days before and 2.75/0.92/0.46 after. A player with no source of gold must obtain it first. If leather alone is scarce, four pieces of leather can be quicker to gather than seven. Through VI the limiting leather falls from 175 to 172 (43.75/14.58/7.29 to 43/14.33/7.17 days). Existing tier I costs exactly 168 leather and 84 iron to finish in either version.",
+    "Use the time ratios only for inputs with assumed daily savings. For one, three or four new charms the base case needs 18/54/72 gathering days and the high case 9/27/36, with the centers and fuel already available. The low case has no finite time at zero spare diamonds and debris. Previously only the gold portion took 2/6/8 days at low rates, one third of that at base and one sixth at high. No measured time for finding a rabbit foot, nautilus shell or amethyst is available, so these are not total old completion times.",
+    "The active limit is three different charms on one worn bag. The fourth is a spare. A player can remove and transfer an existing charm without buying another. The workbench gives no XP. Vanilla smelting for one, three or four new charms can separately yield 16/48/64 furnace XP if all 8/24/32 debris are smelted and the XP is collected. At the stress volumes that is 0/48/64 per player-day or 0/3360/13440 per network week. Ready-made ingots do not repeat that smelting. Fuel, mining XP, tool wear, Fortune and existing job bonuses depend on the acquisition route and are outside the direct craft.",
     "The new drawer frame takes 1.5/0.5/0.25 gathering days with barrels on hand. With a furnace and comparator on hand, the low scenario lacks diamonds for a controller. The base and high scenarios take 1 and 0.5 days respectively. One ordinary chest uses eight planks for 27 slots, two use sixteen for 54. An unupgraded specialised drawer holds 32 stacks total (1×32, 2×16 or 4×8). The equal frame charges for capacity once. A controller serves multiple adjacent drawers or racks. A single disk already stores 16×64 stacks but requires a rack, diamond, amethyst, redstone and quartz.",
     "Moving 108 full stacks with 27 spare inventory slots, no compaction and no shulkers takes 4 loads without a bag, 3 with I, 2 with III and 1 with VI both before and after. If each avoided return takes two minutes and another eight loose items could be gathered per minute, this frees time for 16/32/48 more items, conditional on gathering. One 15-second sorting stop avoided through a drawer or controller frees time for another two items at the same rate. Neither saving produces an automatic sale or job payout. A worn bag accepts three different charms, four modules and no duplicate effect. A second bag on the ground grants no additional effects. Compaction is reversible 9:1 and collection, building and unloading move existing stock.",
-    "Charge once for iron and gold on a carried bag without requiring a diamond. Keep all five upgrade steps, models, capacity and module costs. Each permanent removable charm needs a small gold fitting and common materials, without a rare drop. A central controller warrants a diamond. The three specialised barrel layouts share the same 32-stack total. Preserve legacy keys, old charm item models, contents, module filters, disks and transfers without conversion, salvage or back charges.",
+    "Charge once for iron and gold on a carried bag without requiring a diamond. Keep all five upgrade steps, models, capacity and module costs. Reserve the optional permanent charms for players with a stock of diamonds and netherite. Their per-craft material cost increases sharply. Existing owners retain the same removable effects, which creates a scarcity advantage for old charms. Equipment and storage work without any charms. A central controller warrants a diamond. The three specialised barrel layouts share the same 32-stack total. Preserve legacy keys, old charm item models, contents, module filters, disks and transfers without conversion, salvage or back charges.",
     "Direct mint and burn are zero per player-day and network-week in each monetary or progression unit. More accounts require more materials. Work rates, loot, token keys, permissions, transfers and budgets are unchanged. Extra savings or purchases by builders, P2P resale, faster movement and altered case demand are unknown. No cash refund, reverse recipe, new buyback or guaranteed income. EconomyShopGUI SELL and dependent auto-sale are off per the Classic inventory. Restricted BUY is not a public income source. SHADOW is excluded.",
-    "After delivery confirm enabled plugin versions and workstation recipes on Spawn and Survival. Exercise a valid single craft, missing ingredient, old grid, multiple crafts, marked component rejection and an existing equipped charm. Verify tier upgrade, removal, chest transfer, cross-server handoff, drawer break and redeploy, case single delivery and full inventory without duplicate or lost items. Compare new craft counts and a single ledger replica at the release boundary where covered. Activation and these acceptance checks remain to be verified."
+    "After delivery confirm enabled plugin versions and workstation recipes on Spawn and Survival. Exercise a valid single craft, missing ingredient, old grid, provisional string grid, loose diamonds replacing blocks, scraps replacing ingots, multiple crafts, marked component rejection and an existing equipped charm. Verify tier upgrade, removal, chest transfer, cross-server handoff, drawer break and redeploy, case single delivery and full inventory without duplicate or lost items. Compare new craft counts and a single ledger replica at the release boundary where covered. Activation and these acceptance checks remain to be verified."
   ],
   "evidence": {
-    "baseline": "ARC df2b38fe (1.4.739 source). No changes in src/main/kotlin/ru/arc/backpacks or arc-drawers from a5560d55 (.737) through .738 to this baseline. RCNet latest.log on 2026-12-29 shows ARC .738 on Spawn and .737 on Survival, ArcDrawers 0.1.16 on both. Startup lines are not a test of the registered recipes.",
+    "baseline": "The before recipe is unchanged from ARC df2b38fe (.739) through 9b3e517a (.740). The provisional .741 recipe was never delivered and is excluded from both sides. Prior RCNet startup lines on 2026-12-29 showed ARC .738 on Spawn and .737 on Survival, ArcDrawers 0.1.16 on both. The baseline recipe sources also match those versions. No runtime check was made for this revision.",
     "sources": [
       "ARC BackpacksModule.reloadModels, BackpackTier, BackpackUpgrade, BackpackCharm, BackpackModuleType, BackpackSlotStore, BackpackTransfer",
       "arc-drawers DrawerItems.register, DrawerLayout, Capacity, README.md",
-      "ruscrafting-ops 14f489fc0 docs/knowledge/economy-inventory.md, classic/plugins/ARC/modules/{reward-catalog,contracts}.yml and classic/plugins/ArcExcellentCrates/{crates/case_*.yml,key-shop.yml}"
+      "ruscrafting-ops 14f489fc0 docs/knowledge/economy-inventory.md, classic/plugins/ARC/modules/{reward-catalog,contracts}.yml and classic/plugins/ArcExcellentCrates/{crates/case_*.yml,key-shop.yml}",
+      "Minecraft 26.3 server data/minecraft/recipe/{diamond_block,netherite_ingot,netherite_scrap,netherite_scrap_from_blasting}.json",
+      "ruscrafting-ops classic_survival/plugins/ore-control/data/configs/{mining,survival_nether}/world/minecraft and docs/knowledge/economy-assessments/mining-yield-20261220.md"
     ],
     "coverage": "A fresh arc_ops_server query was unavailable in the assessment session. The published one-replica Spawn sample in docs/knowledge/economy-assessments/blokbank-portfolio-20261229.json covers 168 h through 1798552639362, limit 40, four operations, two players, one attempt, no unknown origins, only vault, legacy mixed aggregation. One deposit is 10000 of 10100 and there is QA turnover. This cannot measure crafts, income or demand. No sample was duplicated across nodes.",
     "substitution": "2026-12-29 RCNet SHA-256 matched the three listed Spawn crate files, key-shop.yml, reward-catalog.yml and contracts.yml to ops source. Live opening and payout were outside this check. For each crate one mutually exclusive common outcome among 10000 weight units. Direct outcomes per opening below omit nested keys. The bundle gives a tier I bag containing one controller and one drawer of each layout. Styled packs are tier I. The disk kit includes a controller, rack and disk. No upgrades, charms or modules are bundled. Rates and key prices are unchanged.",
@@ -29,7 +33,9 @@
     "weights": {"drawer_backpack": [300, 350, 700], "three_styled_backpacks_combined": [700, 550, 1200], "disk_kit": [400, 400, 900]},
     "direct_chance_percent": {"any_tier_I": [10, 9, 19], "any_controller": [7, "7.5", 16], "each_drawer_layout": [3, "3.5", 7]},
     "alternative_week": "At seven daily and one weekly openings for an eligible user, direct expected counts are 0.79 bags including 0.245 drawer bundles, and 0.565 controllers including disk kits. Automatic keys require the Peasant rank or higher and 300–330 active seconds in one connection per eligible period, resetting by Moscow day or Monday. Quest keys and paid or nested keys are separate. No keys are purchased in the craft scenarios.",
-    "contracts": "Spawn contracts select 3 of 11 forge orders and 3 of 3 bank orders weekly from Monday 00:00 Moscow. The network envelope is 250000 Vault, with order budgets, player limits, dynamic pricing and ranks. Iron, gold and diamond base player limits are 1600, 300 and 24, with weekly order budgets of 30000, 16875 and 8000 Vault. At reference rates the new starter diverts 11 iron and one gold from other uses. Alone they do not reach minimum lots of 32 and 16. With other eligible stock they could displace up to those 11 and 1 items from a lot, worth 82.50 and 11.25 at base rates if open and funded. A controller diamond could displace one 66.25 base submission. No reward is assumed. The recipes do not return raw inputs or introduce a BUY-to-contract conversion."
+    "contracts": "Spawn contracts select 3 of 11 forge orders and 3 of 3 bank orders weekly from Monday 00:00 Moscow. The network envelope is 250000 Vault, with order budgets, player limits, dynamic pricing and ranks. Iron, gold and diamond base player limits are 1600, 300 and 24, with weekly order budgets of 30000, 16875 and 8000 Vault. At reference rates the new starter diverts 11 iron and one gold from other uses. Alone they do not reach minimum lots of 32 and 16. With other eligible stock they could displace up to those 11 and 1 items from a lot, worth 82.50 and 11.25 at base rates if open and funded. A controller diamond could displace one 66.25 base submission. No reward is assumed. The recipes do not return raw inputs or introduce a BUY-to-contract conversion. At the same reference rate a single charm can displace 18 eligible diamonds worth 1192.50 Vault. Three or four charms exceed the base individual limit of 24 diamonds (1590 Vault before price and rank adjustments). Their 24 or 32 gold ingots could instead fill one 270 or 360 Vault base lot. These are mutually exclusive uses of the same materials. The eight gold ingots for one charm alone fall below the minimum lot.",
+    "raw_materials": "A vanilla 26.3 diamond block takes nine diamonds. Smelting one ancient debris yields one scrap, with 2 XP in the recipe. Four scraps and four gold ingots make one netherite ingot. In the mining world ore_diorite_lower targets ancient debris four times per chunk at Y 8–24, size 3. ore_diorite_upper adds a 1-in-25 attempt at size 4 in the same range. Both discard placements exposed to air. The two survival_nether debris features each specify two attempts. These are configuration values. Attempts can fail and the size parameter is not the drop quantity.",
+    "scarcity": "The 20 December eight-world 26.3 test of the mining profile found 26.552 diamond ore blocks per chunk and 4.20 blocks per connected group on average. Neither the full stock nor the group size measures discovery rate or current player yield. No comparable debris yield was measured there. No ordinary public purchase or guaranteed case award of a finished charm was established. Existing stock, player trading and gifts can replace personal gathering. This assessment does not infer a coin price or an observed completion time."
   },
   "costs": {
     "backpack_before": {"leather": 7, "string": 1, "chest": 1},
@@ -42,10 +48,11 @@
     "cumulative_after": {"leather": [4, 12, 28, 60, 108, 172], "iron_ingot": [11, 15, 23, 39, 63, 95], "gold_ingot": 1, "chest": 1},
     "charms": ["STEP +0.45 step height", "FALL +3 safe fall distance", "WATER +0.25 water movement efficiency", "SNEAK +0.15 sneaking speed"],
     "charm_before": {"gold_ingot": 2, "amethyst_shard": 2, "one_center_by_type": ["rabbit_foot", "feather", "nautilus_shell", "rabbit_hide"]},
-    "charm_after": {"gold_nugget": 2, "string": 2, "one_center_by_type": ["carrot", "feather", "kelp", "leather"]},
-    "four_charms_after": "Eight nuggets (one ingot leaves one nugget), eight string, one carrot, feather, kelp and leather each. Previously eight ingots and eight shards plus the four original centers.",
+    "charm_layout": "Put netherite ingots above and below the center and diamond blocks to its left and right. Leave all four corners empty.",
+    "charm_after": {"diamond_block": 2, "netherite_ingot": 2, "one_center_by_type": ["carrot", "feather", "kelp", "leather"]},
+    "four_charms_after": "Eight diamond blocks, eight netherite ingots and one each of carrot, feather, kelp and leather. Previously eight gold ingots and eight shards plus the four original centers.",
     "module_unchanged": {"iron_ingot": 4, "redstone": 2, "leather": 2, "one_center_by_type": ["hopper", "piston", "brick", "chest"]},
-    "equipped_and_spares": "Tier VI with all four modules and all four charms, one of them spare, takes 183 leather, 100 iron, 8 gold ingots, 8 amethyst, 1 string, a rabbit foot, feather, nautilus shell and rabbit hide before. After it takes 181 leather, 111 iron, 1 gold ingot, 8 nuggets, 8 string, a carrot, feather and kelp. In both cases also supply two chests, a hopper, piston, brick and 8 redstone.",
+    "equipped_and_spares": "Tier VI with all four modules and all four charms, one of them spare, takes 183 leather, 100 iron, 8 gold ingots, 8 amethyst, 1 string, a rabbit foot, feather, nautilus shell and rabbit hide before. After it takes 181 leather, 111 iron, 33 gold ingots, 72 diamonds, 32 ancient debris, a carrot, feather and kelp. In both cases also supply two chests, a hopper, piston, brick and 8 redstone.",
     "drawer_before": {"barrels_by_layout": [1, 2, 4], "iron_nugget": 1},
     "drawer_after": {"barrels_by_layout": [1, 2, 4], "iron_ingot": 2, "copper_block": 1, "redstone": 2},
     "controller_before": {"blast_furnace": 1, "comparator": 1, "copper_ingot": 1},
@@ -63,7 +70,16 @@
       "blast_furnace": 1,
       "comparator": 1
     },
-    "unchanged_drawer_upgrades": "Capacity ×2 costs one chest and four iron ingots. ×4 adds four gold ingots to ×2. ×8 adds two diamonds to ×4. One upgrade at a time. Void, keys, rack and disk recipes do not change."
+    "unchanged_drawer_upgrades": "Capacity ×2 costs one chest and four iron ingots. ×4 adds four gold ingots to ×2. ×8 adds two diamonds to ×4. One upgrade at a time. Void, keys, rack and disk recipes do not change.",
+    "charms_by_count": {
+      "count": [1, 3, 4],
+      "diamond_blocks_at_workbench": [2, 6, 8],
+      "netherite_ingots_at_workbench": [2, 6, 8],
+      "centers": [1, 3, 4],
+      "diamonds_from_scratch": [18, 54, 72],
+      "ancient_debris_from_scratch": [8, 24, 32],
+      "gold_ingots_from_scratch": [8, 24, 32]
+    }
   },
   "currencies": {
     "vault": {"minor_per_unit": 100, "flows": []},
@@ -186,7 +202,7 @@
           "source": "Backpack and ArcDrawers recipes in costs",
           "basis": "One consumed unit",
           "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
-          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 55, 73]}
         }
       ],
       "disposable_per_player_day": {"before": [0, 1, 2], "after": [0, 1, 2]}
@@ -213,23 +229,10 @@
           "source": "Backpack and ArcDrawers recipes in costs",
           "basis": "One consumed unit",
           "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]},
-          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 3, 3]}
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 27, 35]}
         }
       ],
       "disposable_per_player_day": {"before": [1, 3, 6], "after": [1, 3, 6]}
-    },
-    "gold_nugget": {
-      "minor_per_unit": 1,
-      "flows": [
-        {
-          "id": "consume_gold_nugget",
-          "kind": "item",
-          "source": "Backpack and ArcDrawers recipes in costs",
-          "basis": "One consumed unit",
-          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
-          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]}
-        }
-      ]
     },
     "hopper": {
       "minor_per_unit": 1,
@@ -438,9 +441,23 @@
           "source": "Backpack and ArcDrawers recipes in costs",
           "basis": "One consumed unit",
           "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 1, 1]},
-          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]}
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]}
         }
       ]
+    },
+    "ancient_debris": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_ancient_debris",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 24, 32]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [0, 1, 2], "after": [0, 1, 2]}
     }
   },
   "prices": [
@@ -456,6 +473,15 @@
     {"id": "controller_copper_ingot", "currency": "copper_ingot", "before": {"value": "1", "unit": "major"}, "after": {"value": "18", "unit": "major"}},
     {"id": "controller_gold_ingot", "currency": "gold_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "2", "unit": "major"}},
     {"id": "controller_redstone", "currency": "redstone", "before": {"value": "0", "unit": "major"}, "after": {"value": "2", "unit": "major"}},
-    {"id": "controller_diamond", "currency": "diamond", "before": {"value": "0", "unit": "major"}, "after": {"value": "1", "unit": "major"}}
+    {"id": "controller_diamond", "currency": "diamond", "before": {"value": "0", "unit": "major"}, "after": {"value": "1", "unit": "major"}},
+    {"id": "charm_1_diamond", "currency": "diamond", "before": {"value": "0", "unit": "major"}, "after": {"value": "18", "unit": "major"}},
+    {"id": "charm_1_ancient_debris", "currency": "ancient_debris", "before": {"value": "0", "unit": "major"}, "after": {"value": "8", "unit": "major"}},
+    {"id": "charm_1_gold_ingot", "currency": "gold_ingot", "before": {"value": "2", "unit": "major"}, "after": {"value": "8", "unit": "major"}},
+    {"id": "charm_3_diamond", "currency": "diamond", "before": {"value": "0", "unit": "major"}, "after": {"value": "54", "unit": "major"}},
+    {"id": "charm_3_ancient_debris", "currency": "ancient_debris", "before": {"value": "0", "unit": "major"}, "after": {"value": "24", "unit": "major"}},
+    {"id": "charm_3_gold_ingot", "currency": "gold_ingot", "before": {"value": "6", "unit": "major"}, "after": {"value": "24", "unit": "major"}},
+    {"id": "charm_4_diamond", "currency": "diamond", "before": {"value": "0", "unit": "major"}, "after": {"value": "72", "unit": "major"}},
+    {"id": "charm_4_ancient_debris", "currency": "ancient_debris", "before": {"value": "0", "unit": "major"}, "after": {"value": "32", "unit": "major"}},
+    {"id": "charm_4_gold_ingot", "currency": "gold_ingot", "before": {"value": "8", "unit": "major"}, "after": {"value": "32", "unit": "major"}}
   ]
 }

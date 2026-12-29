@@ -196,7 +196,7 @@ class HelpCenterPylonControllerTest {
     }
 
     @Test
-    fun `smelting powder links to casting the vanilla block and back without a recipe loop`() = dialog(packed = true) {
+    fun `vanilla sulfur stays in the grid without an ingredient button even when it has a factory recipe`() = dialog(packed = true) {
         val smelting = PylonSharedCatalog(pylonDescriptions()).entries.getValue("pylon:smelting_2")
         snapshot = PylonSnapshot(20, listOf(smelting))
         open()
@@ -208,21 +208,10 @@ class HelpCenterPylonControllerTest {
         click("recipe")
         body() shouldContain "144 мВ"
         click("variant")
-        repeat(3) {
-            body() shouldContain "Серный порошок ×9"
-            label("part_0") shouldContain "Сера"
-            click("part_0")
-            screen.id shouldBe "help.pylon.recipe.1"
-            body() shouldContain "Форма для блока"
-            body() shouldContain "1296 мВ"
-            body() shouldContain "Сера ×1"
-            click("variant")
-            body() shouldContain "Серный порошок"
-            tip("part_0") shouldContain "Вернуться к этому рецепту"
-            click("part_0")
-            screen.id shouldBe "help.pylon.recipe.0"
-        }
         body() shouldContain "Серный порошок ×9"
+        body() shouldContain "Сера"
+        ids().none { it.startsWith("part_") } shouldBe true
+        ids().contains("variant") shouldBe true
         click("back")
         plain(screen.title) shouldContain "Серный порошок"
         payments shouldBe emptyList()
@@ -460,30 +449,19 @@ class HelpCenterPylonControllerTest {
     }
 
     @Test
-    fun `the first loupe and a charcoal block offer furnace instructions without requiring later machines`() = dialog(true) {
+    fun `vanilla inputs keep their quantities without instructions for the loupe and charcoal block`() = dialog(true) {
         open()
         click("guide")
         click("recipe")
-        label("part_0") shouldContain "Медный слиток"
-        tip("part_0") shouldContain "Печь"
-        click("part_0")
-        body() shouldContain "Печь"
-        tip("factory") shouldContain "Литейная машина"
-        click("factory")
-        screen.id shouldBe "help.pylon.recipe.1"
-        click("back")
-        screen.id shouldBe "help.pylon.ingredient.1"
-        click("back")
-        screen.id shouldBe "help.pylon.recipe.0"
+        body() shouldContain "Медный слиток"
+        body() shouldContain "Стеклянная панель"
+        ids().none { it.startsWith("part_") } shouldBe true
         open()
         click("search")
         click("search", "Block of Charcoal")
         click("basic_0")
         click("recipe")
-        tip("part_0") shouldContain "Печь"
-        click("part_0")
-        ids().contains("factory") shouldBe false
-        click("back")
+        ids().none { it.startsWith("part_") } shouldBe true
         body() shouldContain "Блок древесного угля"
         payments shouldBe emptyList()
     }
@@ -525,18 +503,12 @@ class HelpCenterPylonControllerTest {
         body() shouldContain "Результат · Зелье очищения ×1"
         body() shouldContain "в любые ячейки верстака"
         ids().contains("method") shouldBe false
-        label("part_0") shouldContain "Зелье исцеления"
-        tip("part_0") shouldContain "Нужно · Зелье исцеления ×1"
-        tip("part_0") shouldContain "арбуз"
+        body() shouldContain "Зелье исцеления"
+        ids().contains("part_0") shouldBe false
         label("part_1") shouldContain "Антисептик"
         tip("part_1") shouldContain "Смесительный котёл"
         tip("part_1") shouldContain "1 ведро · 1000 мВ"
         val first = body()
-        click("part_0")
-        screen.id shouldBe "help.pylon.ingredient.1"
-        body() shouldContain "арбуз"
-        click("back")
-        body() shouldBe first
         click("part_1")
         screen.id shouldBe "help.pylon.recipe.1"
         click("back")

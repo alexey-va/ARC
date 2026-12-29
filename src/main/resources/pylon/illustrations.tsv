@@ -164,6 +164,7 @@ minecraft:dark_oak_sapling	164	15
 minecraft:daylight_detector	165	16
 minecraft:dead_bush	166	15
 minecraft:diamond	167	14
+minecraft:diamond_block	314	16
 minecraft:diamond_sword	168	16
 minecraft:dispenser	169	16
 minecraft:dropper	309	16
@@ -222,6 +223,7 @@ minecraft:nether_brick	235	16
 minecraft:nether_bricks	236	16
 minecraft:nether_star	237	15
 minecraft:nether_wart	238	12
+minecraft:netherite_ingot	239	16
 minecraft:netherrack	240	16
 minecraft:oak_leaves	241	16
 minecraft:oak_sapling	244	15

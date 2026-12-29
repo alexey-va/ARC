@@ -350,6 +350,8 @@ internal object PylonArt {
     private fun resultCaption(recipe: PylonRecipe, available: Int = 240): String =
         "Результат · ${recipe.output}".takeIf { width(it) <= available } ?: recipe.output
 
+    private fun PylonIngredient.hint() = if (hasGuide) text(label, CREAM) else null
+
     /** Four rows of actions leave seven text lines in a 320 × 240 dialog. */
     private fun largeBatch(recipe: PylonRecipe): PaperDialogBody {
         val pairs = recipe.ingredients.chunked(2)
@@ -364,7 +366,7 @@ internal object PylonArt {
             if (line == 1) center(144, resultCaption(recipe, 236), MINT)
             pairs.getOrNull(line - 3)?.forEachIndexed { column, part ->
                 val x = if (column == 0) 2 else split
-                val hint = text(part.label, CREAM)
+                val hint = part.hint()
                 icon(x, part.id, TINY, hint)
                 at(x + 12, text(part.label).hoverEvent(hint), width(part.label))
             }
@@ -429,11 +431,11 @@ internal object PylonArt {
                     val x = 13 + col * 18
                     at(x, glyph(BASE + 9), 19)
                     val part = shape[col].digitToIntOrNull()?.let { recipe.ingredients[it - 1] } ?: continue
-                    icon(x + 1, part.id, GRID, text(part.label, CREAM))
+                    icon(x + 1, part.id, GRID, part.hint())
                 }
             }
             legend.getOrNull(line - start)?.let { (part, name, first) ->
-                val hint = text(part.label, CREAM)
+                val hint = part.hint()
                 if (first) {
                     icon(left, part.id, TINY, hint)
                     write(239 - width(part.quantity), part.quantity, AMBER)

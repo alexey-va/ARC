@@ -5,6 +5,8 @@ import com.google.gson.Gson
 internal val PylonItem.isFluid get() = id.startsWith("fluid:")
 
 internal data class PylonIngredient(val id: String, val name: String, val amount: String, val recipeKey: String? = null) {
+    // A drawer upgrade can use a vanilla item model and still link to a server recipe.
+    val hasGuide get() = recipeKey != null || id.startsWith("pylon:") || id.startsWith("#pylon:") || id.startsWith("fluid:pylon:")
     val quantity get() = if (amount.all(Char::isDigit)) "×$amount" else amount
     val label get() = if (amount.all(Char::isDigit)) "$name $quantity" else "$name · $quantity"
 }
@@ -44,7 +46,7 @@ internal class PylonRecipeBook private constructor(rows: List<PylonRecipe>) {
     private val basics = readArticles("basic-items")
     private val fluids = readArticles("fluids")
 
-    // Ingredients outside Pylon use one verified crafting, gathering or brewing method.
+    // Only Pylon inputs with no recipe need a separate explanation.
     private val materials = requireNotNull(javaClass.getResourceAsStream("/pylon/material-guide.tsv"))
         .bufferedReader(Charsets.UTF_8).useLines { rows ->
             rows.associate {
