@@ -3,22 +3,35 @@ package ru.arc.board.money
 import java.util.UUID
 import java.util.concurrent.CompletionStage
 
-internal enum class BoardTransfer(val reasonPart: String, val withdraw: Boolean) {
-    AD("ad", true),
-    RESERVE("reserve", true),
-    PAYOUT("payout", false),
-    REFUND("refund", false),
+private const val BOARD_REASON_PREFIX = "arc-board:"
+private const val BANK_REASON_PREFIX = "arc-blokbank:"
+
+internal enum class BoardTransfer(private val reasonKey: String, val withdraw: Boolean) {
+    AD("${BOARD_REASON_PREFIX}ad", true),
+    RESERVE("${BOARD_REASON_PREFIX}reserve", true),
+    PAYOUT("${BOARD_REASON_PREFIX}payout", false),
+    REFUND("${BOARD_REASON_PREFIX}refund", false),
+    BANK_DEPOSIT("${BANK_REASON_PREFIX}deposit", true),
+    BANK_RETURN("${BANK_REASON_PREFIX}return", false),
     ;
 
-    fun reason(operationId: UUID): String = "arc-board:$reasonPart:$operationId"
+    val isBank: Boolean get() = isBankReason(reasonKey)
+
+    fun reason(operationId: UUID): String = "$reasonKey:$operationId"
+
+    fun matchesDirection(amount: Double): Boolean = amount.isFinite() &&
+        (if (withdraw) amount < 0.0 else amount > 0.0)
 
     companion object {
-        private val reasonPattern = Regex("arc-board:([a-z]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        private val reasonPattern =
+            Regex("((?:$BOARD_REASON_PREFIX|$BANK_REASON_PREFIX)[a-z]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+        fun isBankReason(reason: String): Boolean = reason.startsWith(BANK_REASON_PREFIX, ignoreCase = true)
 
         fun fromReason(reason: String): BoardTransfer? {
-            if (!reason.startsWith("arc-board:")) return null
+            if (!reason.startsWith(BOARD_REASON_PREFIX) && !reason.startsWith(BANK_REASON_PREFIX)) return null
             val match = reasonPattern.matchEntire(reason) ?: return null
-            return entries.firstOrNull { it.reasonPart == match.groupValues[1] }
+            return entries.firstOrNull { it.reasonKey == match.groupValues[1] }
         }
     }
 }

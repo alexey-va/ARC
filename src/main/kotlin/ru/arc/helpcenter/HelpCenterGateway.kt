@@ -310,6 +310,8 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
         .filterTo(linkedSetOf()) { feature ->
             (feature.pluginName == null || Bukkit.getPluginManager().isPluginEnabled(feature.pluginName)) &&
                 when (feature) {
+                    HelpCenterFeature.BLOKBANK -> ru.arc.blokbank.BankActions.available() && BoardManager.isAvailable() &&
+                        Bukkit.getPluginManager().isPluginEnabled("RedisEconomy")
                     HelpCenterFeature.BOARD -> BoardManager.isAvailable()
                     HelpCenterFeature.WARDROBE_EFFECTS -> ru.arc.cosmetics.WardrobeParticlesGateway.ready("arc_angler")
                     HelpCenterFeature.CONTRACTS -> ru.arc.commands.arc.subcommands.ContractsSubCommand.isAvailable()

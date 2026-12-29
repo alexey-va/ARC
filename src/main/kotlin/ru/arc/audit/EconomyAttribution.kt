@@ -26,6 +26,7 @@ enum class EconomySource(val label: String, val type: Type) {
     RESOURCE_CONTRACTS("resource_contracts", Type.ARC),
     BOARD_ADS("board_ads", Type.ARC),
     PLAYER_CONTRACTS("player_contracts", Type.ARC),
+    BLOKBANK("blokbank", Type.BANK),
     FARMS("farms", Type.ARC),
     DUNGEON_ENTRY("dungeon_entry", Type.ARC),
     MOUNTS("mounts", Type.ARC),
@@ -83,6 +84,8 @@ enum class EconomyAction(val label: String) {
     PLAYER_CONTRACT_RESERVE("player_contract_reserve"),
     PLAYER_CONTRACT_PAYOUT("player_contract_payout"),
     PLAYER_CONTRACT_REFUND("player_contract_refund"),
+    BLOKBANK_DEPOSIT("blokbank_deposit"),
+    BLOKBANK_RETURN("blokbank_return"),
     ELITEMOBS_REWARD("elitemobs_reward"),
     LAND_CHARGE("land_charge"),
     LAND_CREDIT("land_credit"),
@@ -188,6 +191,16 @@ object EconomyActionClassifier {
                     else -> if (amount > 0.0) EconomyAction.TRANSFER_IN else EconomyAction.TRANSFER_OUT
                 }
             }
+            EconomySource.BLOKBANK -> {
+                val transfer = BoardTransfer.fromReason(providerAction.orEmpty().trim())
+                when {
+                    amount < 0.0 && (transfer == BoardTransfer.BANK_DEPOSIT || action == EconomyAction.BLOKBANK_DEPOSIT.label) ->
+                        EconomyAction.BLOKBANK_DEPOSIT
+                    amount > 0.0 && (transfer == BoardTransfer.BANK_RETURN || action == EconomyAction.BLOKBANK_RETURN.label) ->
+                        EconomyAction.BLOKBANK_RETURN
+                    else -> if (amount > 0.0) EconomyAction.SOURCE_CREDIT else EconomyAction.SOURCE_DEBIT
+                }
+            }
             EconomySource.ELITEMOBS -> if (amount > 0.0) EconomyAction.ELITEMOBS_REWARD else EconomyAction.SOURCE_DEBIT
             EconomySource.LANDS -> if (amount > 0.0) EconomyAction.LAND_CREDIT else EconomyAction.LAND_CHARGE
             EconomySource.ADVANCED_ENCHANTMENTS ->
@@ -249,17 +262,20 @@ object EconomyAttributionResolver {
             ?.substringAfter(':')
             ?.trim()
             .orEmpty()
-        val boardTransfer = BoardTransfer.fromReason(reason)
-        val source = when (boardTransfer) {
+        val transfer = BoardTransfer.fromReason(reason)
+        val bankReason = BoardTransfer.isBankReason(reason)
+        val validTransfer = currency == "vault" && transfer?.matchesDirection(amount) == true
+        val source = when (transfer) {
             BoardTransfer.AD -> EconomySource.BOARD_ADS
             BoardTransfer.RESERVE, BoardTransfer.PAYOUT, BoardTransfer.REFUND -> EconomySource.PLAYER_CONTRACTS
-            null -> source(reason, origin)
+            BoardTransfer.BANK_DEPOSIT, BoardTransfer.BANK_RETURN -> if (validTransfer) EconomySource.BLOKBANK else EconomySource.UNKNOWN
+            null -> if (bankReason) EconomySource.UNKNOWN else source(reason, origin)
         }
         val flow = when {
-            boardTransfer == null -> flow(reason, source, amount, origin)
-            currency != "vault" || !amount.isFinite() || amount == 0.0 || boardTransfer.withdraw != (amount < 0.0) ->
-                EconomyFlow.UNKNOWN
-            boardTransfer == BoardTransfer.AD -> EconomyFlow.BURN
+            bankReason && !validTransfer -> EconomyFlow.UNKNOWN
+            transfer == null -> flow(reason, source, amount, origin)
+            !validTransfer -> EconomyFlow.UNKNOWN
+            transfer == BoardTransfer.AD -> EconomyFlow.BURN
             else -> EconomyFlow.TRANSFER
         }
         val metadata =

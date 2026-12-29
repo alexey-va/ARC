@@ -186,12 +186,13 @@ internal data class Agreement(
             BoardTransfer.PAYOUT -> copy(payout = receipt)
             BoardTransfer.REFUND -> copy(refund = receipt)
             BoardTransfer.AD -> error("An advertisement is not a private payment")
+            BoardTransfer.BANK_DEPOSIT, BoardTransfer.BANK_RETURN -> error("Bank transfers require a bank receipt")
         }
     }
 
     /** A definite pre-debit refusal discards only the unsigned offer. A refused claim stays payable. */
     fun finishTransfer(attempt: BoardReceipt, receipt: BoardReceipt?, now: Long): Agreement? {
-        require(pending == attempt && (receipt == null || receipt.operation == attempt.operation))
+        require(pending == attempt && (receipt == null || receipt.operation == attempt.operation && receipt.kind == attempt.kind))
         val next = copy(revision = revision + 1, updatedAt = maxOf(now, updatedAt))
         return when (attempt.kind) {
             BoardTransfer.RESERVE -> if (receipt == null) null else next.copy(
@@ -201,6 +202,7 @@ internal data class Agreement(
             BoardTransfer.REFUND -> next.copy(refund = receipt)
             BoardTransfer.PAYOUT -> next.copy(payout = receipt)
             BoardTransfer.AD -> error("An advertisement is not a private payment")
+            BoardTransfer.BANK_DEPOSIT, BoardTransfer.BANK_RETURN -> error("Bank transfers require a bank receipt")
         }
     }
 

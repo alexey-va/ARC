@@ -71,8 +71,11 @@ class RedisEcoListener : Listener {
         // It has zero net value and no old balance, so exact command deltas are captured by CommandListener instead.
         val baseReason = transaction.reason.orEmpty().lineSequence().firstOrNull().orEmpty()
         if (baseReason.equals("Reset balance", ignoreCase = true)) return
-        // The board submits its own audit entry once the matching Redis balance is observed.
-        if (transaction.currencyName == "vault" && BoardTransfer.fromReason(baseReason) != null) return
+        // The wallet submits its own audit entry once the matching Redis balance is observed.
+        val walletTransfer = BoardTransfer.fromReason(baseReason)
+        if (transaction.currencyName == "vault" && walletTransfer != null &&
+            (!walletTransfer.isBank || walletTransfer.matchesDirection(amount))
+        ) return
 
         val offlinePlayer = Bukkit.getOfflinePlayer(accountId.uuid)
         val playerName = offlinePlayer.name ?: HookRegistry.redisEcoHook?.getCachedName(accountId.uuid)
@@ -107,7 +110,6 @@ class RedisEcoListener : Listener {
         }
         if (amount == 0.0) return
 
-        val adminCommand = AdminEconomyCommandTracker.consumeDelta(playerName, amount, currency = transaction.currencyName)
         val initialResolved =
             EconomyAttributionResolver.resolve(
                 rawReason = transaction.reason,
@@ -115,8 +117,11 @@ class RedisEcoListener : Listener {
                 currency = transaction.currencyName,
                 server = ARC.serverName,
             )
+        val bankReason = BoardTransfer.isBankReason(initialResolved.reason)
+        val adminCommand = if (bankReason) null else
+            AdminEconomyCommandTracker.consumeDelta(playerName, amount, currency = transaction.currencyName)
         val pending =
-            consumePendingEconomyContext(
+            if (bankReason) null else consumePendingEconomyContext(
                 accountId.uuid,
                 amount,
                 System.currentTimeMillis(),

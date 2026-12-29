@@ -77,6 +77,9 @@ commands:
   buy:
     description: Buy an exact item quantity from EconomyShopGUI
     usage: /buy <item-path> <amount>
+  blokbank:
+    description: Вклады и выписка БлокБанка на Спавне
+    usage: /blokbank [demo]
   board:
     description: Объявления игроков и договоры
     usage: /board [new|mine|deals|offer [ник]]

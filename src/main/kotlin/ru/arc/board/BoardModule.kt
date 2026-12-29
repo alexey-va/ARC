@@ -77,6 +77,7 @@ internal class BoardRuntime(private val redis: RedisOperations, scheduler: TaskS
         private set
     val notices = BoardNotices(redis, wallet)
     val agreements = AgreementBook(redis, wallet)
+    val bank = ru.arc.blokbank.BankBook(redis, wallet)
     private val announcements = BoardAnnouncements(tasks)
     val signing = lazy { ContractSigningScene(ARC.instance) }
     private val busyAccounts = mutableSetOf<UUID>()
@@ -197,7 +198,7 @@ internal class BoardRuntime(private val redis: RedisOperations, scheduler: TaskS
         outstanding++
         scope.launch {
             val lines = try {
-                BoardReconciliation(notices, agreements).work()
+                BoardReconciliation(notices, agreements, bank).work()
             } catch (failure: Exception) {
                 Logging.warn("Board reconciliation failed ({})", failure.javaClass.simpleName)
                 listOf("board=unavailable")

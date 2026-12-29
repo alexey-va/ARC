@@ -14,11 +14,13 @@ import io.mockk.mockkStatic
 import io.mockk.verify
 import net.milkbowl.vault.economy.EconomyResponse
 import org.mockbukkit.mockbukkit.entity.PlayerMock
+import ru.arc.audit.AdminEconomyCommandTracker
 import ru.arc.audit.AuditManager
 import ru.arc.audit.AuditMetadata
 import ru.arc.audit.BalanceEvidence
 import ru.arc.audit.EconomyFlow
 import ru.arc.audit.EconomyLedgerContext
+import ru.arc.audit.EconomySource
 import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
@@ -60,6 +62,43 @@ class RedisBoardWalletTest : StringSpec({
                 "player_contract_payout",
                 "player_contract_refund",
             )
+        }
+    }
+
+    "audits one Blokbank deposit and one return as transfers when the provider also emits events" {
+        walletTest {
+            emitsProviderEvents = true
+            outcome(BoardTransfer.BANK_DEPOSIT, -125L) shouldBe
+                TransferEvidence(TransferStatus.CONFIRMED, 10_000L, 9_875L)
+            val depositId = operationId
+            outcome(BoardTransfer.BANK_RETURN, 150L) shouldBe
+                TransferEvidence(TransferStatus.CONFIRMED, 9_875L, 10_025L)
+            val returnId = operationId
+
+            calls shouldBe listOf(
+                ProviderCall(player.name, -1.25, "arc-blokbank:deposit:$depositId"),
+                ProviderCall(player.name, 1.50, "arc-blokbank:return:$returnId"),
+            )
+            audit.map { it.metadata.source } shouldBe List(2) { EconomySource.BLOKBANK }
+            audit.map { it.flow } shouldBe List(2) { EconomyFlow.TRANSFER }
+            audit.map { it.context.action } shouldBe listOf("blokbank_deposit", "blokbank_return")
+            audit.map { it.context.correlationId } shouldBe listOf(depositId.toString(), returnId.toString())
+        }
+    }
+
+    "does not suppress invalid Blokbank provider events or reclassify them as admin mint" {
+        walletTest {
+            AdminEconomyCommandTracker.track(listOf("money", player.name, "vault", "give", "1.25"), "console") shouldBe true
+            emitProviderEvent(1.25, BoardTransfer.BANK_DEPOSIT.reason(operationId))
+            val admin = AdminEconomyCommandTracker.consumeDelta(player.name, 1.25)
+            admin?.actor shouldBe "console"
+            emitProviderEvent(1.25, BoardTransfer.BANK_RETURN.reason(operationId), "tokens")
+            emitProviderEvent(-1.25, "arc-blokbank:unsupported:$operationId")
+
+            audit.map { it.metadata.source } shouldBe List(3) { EconomySource.UNKNOWN }
+            audit.map { it.flow } shouldBe List(3) { EconomyFlow.UNKNOWN }
+            audit.map { it.metadata.currency } shouldBe listOf("vault", "tokens", "vault")
+            audit.map { it.context.action } shouldBe listOf("source_credit", "source_credit", "source_debit")
         }
     }
 
@@ -160,6 +199,25 @@ class RedisBoardWalletTest : StringSpec({
         }
     }
 
+    "retries only the Redis read for a bank deposit and holds an unconfirmed return" {
+        walletTest {
+            emitsProviderEvents = true
+            readAfter = { attempt ->
+                if (attempt == 1) CompletableFuture() else CompletableFuture.completedFuture(cached)
+            }
+            outcome(BoardTransfer.BANK_DEPOSIT, -125L).status shouldBe TransferStatus.CONFIRMED
+            reads shouldBe 3
+            calls.size shouldBe 1
+
+            readAfter = { CompletableFuture.failedFuture(IllegalStateException("Redis unavailable")) }
+            outcome(BoardTransfer.BANK_RETURN, 150L) shouldBe
+                TransferEvidence(TransferStatus.UNKNOWN, 9_875L, code = "provider_readback_unconfirmed")
+            reads shouldBe 9
+            calls.map { it.signedAmount } shouldBe listOf(-1.25, 1.50)
+            audit.map { it.context.action } shouldBe listOf("blokbank_deposit")
+        }
+    }
+
     "keeps a lost provider reply unknown even when the expected delta is visible" {
         walletTest {
             failure = ProviderFault.LOST_REPLY
@@ -238,10 +296,27 @@ class RedisBoardWalletTest : StringSpec({
             calls.size shouldBe 0
         }
     }
+
+    "rejects a reversed sign, zero and non-Vault currency for Blokbank before provider mutation" {
+        walletTest {
+            outcome(BoardTransfer.BANK_DEPOSIT, 125L).code shouldBe "invalid_transfer_amount"
+            outcome(BoardTransfer.BANK_RETURN, -125L).code shouldBe "invalid_transfer_amount"
+            outcome(BoardTransfer.BANK_DEPOSIT, 0L).code shouldBe "invalid_transfer_amount"
+            outcome(BoardTransfer.BANK_RETURN, 0L).code shouldBe "invalid_transfer_amount"
+            every { currency.currencyName } returns "tokens"
+            outcome(BoardTransfer.BANK_DEPOSIT, -125L).code shouldBe "provider_currency_unavailable"
+            outcome(BoardTransfer.BANK_RETURN, 125L).code shouldBe "provider_currency_unavailable"
+            reads shouldBe 0
+            calls.size shouldBe 0
+            audit.size shouldBe 0
+        }
+    }
 })
 
 private data class ProviderCall(val playerName: String, val signedAmount: Double, val reason: String)
-private data class AuditCall(val amount: Double, val flow: EconomyFlow, val context: EconomyLedgerContext)
+private data class AuditCall(val amount: Double, val metadata: AuditMetadata, val context: EconomyLedgerContext) {
+    val flow: EconomyFlow get() = metadata.flow
+}
 private enum class ProviderFault { REFUSAL, LOST_REPLY }
 
 private fun walletTest(test: WalletTestScope.() -> Unit) {
@@ -292,8 +367,9 @@ private class WalletTestScope(val player: PlayerMock) : AutoCloseable {
             mutate(secondArg(), thirdArg(), arg(3))
         }
         every { AuditManager.economyOperation(any(), any(), any(), any(), any(), any()) } answers {
-            Thread.currentThread() shouldNotBe mainThread
-            audit += AuditCall(secondArg(), arg<AuditMetadata>(4).flow, arg(5))
+            val context = arg<EconomyLedgerContext>(5)
+            if (context.balanceEvidence == BalanceEvidence.EXACT_BEFORE_AFTER) Thread.currentThread() shouldNotBe mainThread
+            audit += AuditCall(secondArg(), arg(4), context)
         }
     }
 
@@ -327,13 +403,15 @@ private class WalletTestScope(val player: PlayerMock) : AutoCloseable {
             return EconomyResponse(0.0, cached, EconomyResponse.ResponseType.FAILURE, "refused")
         }
         cached += amount
-        if (emitsProviderEvents) {
-            RedisEcoListener().onTransaction(TransactionEvent(
-                Transaction(AccountID(player.uniqueId), AccountID(), "vault", 1L, amount, null, "$reason\nCall:example"),
-            ))
-        }
+        if (emitsProviderEvents) emitProviderEvent(amount, reason)
         if (failure == ProviderFault.LOST_REPLY) error("reply lost")
         return EconomyResponse(kotlin.math.abs(amount), cached, EconomyResponse.ResponseType.SUCCESS, null)
+    }
+
+    fun emitProviderEvent(amount: Double, reason: String, currencyName: String = "vault") {
+        RedisEcoListener().onTransaction(TransactionEvent(
+            Transaction(AccountID(player.uniqueId), AccountID(), currencyName, 1L, amount, null, "$reason\nCall:ru.arc.board.money.RedisBoardWallet"),
+        ))
     }
 
     override fun close() {

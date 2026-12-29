@@ -43,7 +43,7 @@ internal class RedisBoardWallet(
         saveOpening: (Double) -> CompletionStage<Boolean>,
     ): CompletionStage<TransferEvidence> {
         val amount = amountMinor.minorToDouble()
-        if (amountMinor == 0L || kind.withdraw != (amountMinor < 0L) ||
+        if (!kind.matchesDirection(amount) ||
             !amount.supportsMinorPrecision() || amount.exactMinorEvidence() != amountMinor
         ) {
             return rejected("invalid_transfer_amount")
@@ -218,7 +218,7 @@ internal class RedisBoardWallet(
             AuditManager.economyOperation(playerName, transfer.amount, attribution.type, attribution.reason, attribution.metadata, context)
         } catch (_: RuntimeException) {
             // Audit storage cannot reverse a confirmed transfer.
-            warn("Could not submit confirmed board transfer {} to economy audit", transfer.operationId)
+            warn("Could not submit confirmed wallet transfer {} to economy audit", transfer.operationId)
         }
     }
 

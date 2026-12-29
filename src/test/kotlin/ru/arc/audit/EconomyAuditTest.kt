@@ -214,6 +214,45 @@ class EconomyAuditTest : FreeSpec({
                 .metadata.source shouldBe EconomySource.UNKNOWN
         }
 
+        "attributes canonical Blokbank reasons only to valid Vault transfers" {
+            val id = UUID.fromString("57f33e4f-17c6-4a91-85e1-29366ca1d13c")
+            val deposit = "arc-blokbank:deposit:$id"
+            val returned = "arc-blokbank:return:$id"
+            val origin = "\nCall:ru.arc.board.money.RedisBoardWallet"
+            BoardTransfer.fromReason(deposit) shouldBe BoardTransfer.BANK_DEPOSIT
+            BoardTransfer.fromReason(returned) shouldBe BoardTransfer.BANK_RETURN
+
+            val cases = listOf(
+                Triple(deposit, -50.0, EconomyAction.BLOKBANK_DEPOSIT),
+                Triple(returned, 52.0, EconomyAction.BLOKBANK_RETURN),
+            )
+            for ((reason, amount, action) in cases) {
+                val resolved = EconomyAttributionResolver.resolve(reason + origin, amount, "vault", "spawn")
+                resolved.metadata.source shouldBe EconomySource.BLOKBANK
+                resolved.metadata.flow shouldBe EconomyFlow.TRANSFER
+                resolved.type shouldBe Type.BANK
+                EconomyActionClassifier.classify(resolved.metadata.source, amount, resolved.reason) shouldBe action
+                EconomyActionClassifier.classify(resolved.metadata.source, amount, action.label) shouldBe action
+                EconomyActionClassifier.classify(resolved.metadata.source, -amount, reason) shouldBe
+                    if (amount < 0.0) EconomyAction.SOURCE_CREDIT else EconomyAction.SOURCE_DEBIT
+
+                for ((invalidAmount, currency) in listOf(-amount to "vault", 0.0 to "vault", Double.NaN to "vault", amount to "tokens")) {
+                    val invalid = EconomyAttributionResolver.resolve(reason + origin, invalidAmount, currency, "spawn")
+                    invalid.metadata.source shouldBe EconomySource.UNKNOWN
+                    invalid.metadata.flow shouldBe EconomyFlow.UNKNOWN
+                }
+            }
+
+            for (reason in listOf("arc-blokbank:reserve:$id", "arc-blokbank:return:invalid", "arc-board:deposit:$id")) {
+                BoardTransfer.fromReason(reason) shouldBe null
+            }
+            for (reason in listOf("arc-blokbank:reserve:$id", "arc-blokbank:return:invalid")) {
+                val invalid = EconomyAttributionResolver.resolve(reason + origin, 50.0, "vault", "spawn")
+                invalid.metadata.source shouldBe EconomySource.UNKNOWN
+                invalid.metadata.flow shouldBe EconomyFlow.UNKNOWN
+            }
+        }
+
         "classifies Vault movement to the internal stock wallet as a transfer" {
             val attribution =
                 EconomyAttributionResolver.resolve(

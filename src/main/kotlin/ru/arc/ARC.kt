@@ -23,6 +23,7 @@ import ru.arc.commands.MainMenuCommand
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.LegacySubCommandExecutor
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
+import ru.arc.commands.arc.subcommands.BlokBankSubCommand
 import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.commands.arc.subcommands.BuySubCommand
 import ru.arc.commands.arc.subcommands.EliteLootSubCommand
@@ -724,6 +725,7 @@ open class ARC : JavaPlugin() {
                 "buy" to BuySubCommand,
                 "backpack" to BackpackSubCommand,
                 "board" to BoardSubCommand,
+                "blokbank" to BlokBankSubCommand,
             )
 
         for ((name, subCommand) in legacyCommands) {

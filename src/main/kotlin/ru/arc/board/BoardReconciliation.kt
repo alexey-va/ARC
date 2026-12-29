@@ -2,6 +2,7 @@ package ru.arc.board
 
 import net.kyori.adventure.text.Component
 import org.bukkit.command.CommandSender
+import ru.arc.blokbank.BankBook
 import ru.arc.board.agreements.AgreementBook
 import ru.arc.commands.arc.isLocalConsole
 import ru.arc.util.Logging
@@ -12,6 +13,7 @@ import java.util.concurrent.TimeUnit
 internal class BoardReconciliation(
     private val notices: BoardNotices,
     private val agreements: AgreementBook,
+    private val bank: BankBook? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     internal data class Resolution(
@@ -23,7 +25,10 @@ internal class BoardReconciliation(
         val now = clock()
         val ads = notices.records.rows().values
         val deals = agreements.records.rows().values
-        val pending = (ads.mapNotNull { n -> n.pending?.let { Case("notice", n.id, it.receipt) } } +
+        val bankCases = bank?.records?.rows()?.values.orEmpty().mapNotNull { account ->
+            account.pending?.let { Case("blokbank", account.id, it) }
+        }
+        val pending = (bankCases + ads.mapNotNull { n -> n.pending?.let { Case("notice", n.id, it.receipt) } } +
             deals.mapNotNull { d -> d.pending?.let { Case("agreement", d.id, it) } }).sortedBy { it.attempt.startedAt }
         return buildList {
             add("board notices=${ads.count { it.entry?.isExpired(now) == false }} agreements=${deals.size} " +
@@ -55,6 +60,12 @@ internal class BoardReconciliation(
                 val attempt = a.pending?.takeIf(::allowed) ?: return false
                 agreements.records.change(a, a.finishTransfer(attempt, attested(attempt), now))
             }
+            "blokbank" -> {
+                val store = bank?.records ?: return false
+                val account = store.read(id) ?: return false
+                val attempt = account.pending?.takeIf(::allowed) ?: return false
+                store.change(account, account.settled(attested(attempt)))
+            }
             else -> false
         }
         if (changed) {
@@ -81,7 +92,7 @@ internal class BoardReconciliation(
             if (!sender.isLocalConsole()) return false
             val r = parse(args)
             if (r == null) {
-                sender.sendMessage(Component.text("/arc admin board-payment <notice|agreement> <id> <operation> <applied|not-applied> <proof-id>"))
+                sender.sendMessage(Component.text("/arc admin board-payment <notice|agreement|blokbank> <id> <operation> <applied|not-applied> <proof-id>"))
                 return true
             }
             run(sender) {
@@ -92,7 +103,7 @@ internal class BoardReconciliation(
         }
 
         internal fun parse(args: List<String>): Resolution? {
-            if (args.size != 5 || args[0] !in setOf("notice", "agreement") || !proof.matches(args[4])) return null
+            if (args.size != 5 || args[0] !in setOf("notice", "agreement", "blokbank") || !proof.matches(args[4])) return null
             val applied = when (args[3]) {
                 "applied" -> true
                 "not-applied" -> false

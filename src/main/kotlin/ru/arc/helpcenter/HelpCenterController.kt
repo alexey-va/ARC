@@ -1531,7 +1531,7 @@ internal class HelpCenterController(
     companion object {
         // These commands join Core's shared history while this callback is active.
         private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles",
-            "board", "board-deals", "board-mine", "board-new")
+            "blokbank", "board", "board-deals", "board-mine", "board-new")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val WARPS_PAGE_SIZE = 10
@@ -1585,6 +1585,7 @@ internal class HelpCenterController(
             CommandDefinition("parkour", HelpCenterCategory.ACTIVITIES, "pa joinall", HelpCenterFeature.PARKOUR,
                 "parkour.basic.joinall", opensInventory = true),
             CommandDefinition("teams", HelpCenterCategory.SOCIAL, "clans", HelpCenterFeature.TEAMS, "arcjustteams.use"),
+            CommandDefinition("blokbank", HelpCenterCategory.TRADE, "blokbank", HelpCenterFeature.BLOKBANK, "arc.board"),
             CommandDefinition("board", HelpCenterCategory.TRADE, "board", HelpCenterFeature.BOARD, "arc.board"),
             CommandDefinition("board-deals", HelpCenterCategory.TRADE, "board deals", HelpCenterFeature.BOARD, "arc.board"),
             CommandDefinition("board-mine", HelpCenterCategory.TRADE, "board mine", HelpCenterFeature.BOARD, "arc.board"),

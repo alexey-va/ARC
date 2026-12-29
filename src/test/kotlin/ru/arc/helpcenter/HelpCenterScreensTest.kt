@@ -2972,6 +2972,23 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `bank opens from trade only on servers with a working cashier`() {
+        player.addAttachment(paper.createSimplePlugin("BankAccess"), "arc.board", true)
+        every { gateway.features() } returns setOf(HelpCenterFeature.BOARD, HelpCenterFeature.BLOKBANK)
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        screen.buttons.single { it.id.value == "command_blokbank" }.closeDialogBeforeAction shouldBe false
+        click("command_blokbank")
+        executed shouldBe listOf("blokbank")
+
+        every { gateway.features() } returns setOf(HelpCenterFeature.BOARD)
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        screen.buttons.none { it.id.value == "command_blokbank" } shouldBe true
+        screen.buttons.any { it.id.value == "command_board" } shouldBe true
+    }
+
+    @Test
     fun `board lookup and private agreements work without publish rank or NPC orders and recheck stale clicks`() {
         val access = player.addAttachment(paper.createSimplePlugin("BoardAccess"), "arc.board", true)
         every { gateway.features() } returns setOf(HelpCenterFeature.BOARD)

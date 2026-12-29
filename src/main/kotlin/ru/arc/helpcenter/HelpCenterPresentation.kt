@@ -209,6 +209,7 @@ internal class HelpCenterPresentation(fontKey: String) {
 
     fun sizeAction(button: PaperDialogButton, width: Int): PaperDialogButton {
         val icon = when (button.id.value) {
+            "command_blokbank", "result_blokbank" -> BoardIcon.MARKET
             "command_board", "guide_board", "result_guide_board" -> BoardIcon.MESSAGE
             "command_board_deals", "guide_board_deals", "result_guide_board_deals" -> BoardIcon.CONTRACT
             "command_board_mine" -> BoardIcon.PLAYER

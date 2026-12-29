@@ -92,6 +92,7 @@ enum class HelpCenterFeature(val pluginName: String?) {
     TRAILS("Trails"),
     LANDS("Lands"),
     VOTES("ArcVotes"),
+    BLOKBANK(null),
     BOARD(null),
     CONTRACTS("ArcContracts"),
     WARDROBE_EFFECTS(null),
