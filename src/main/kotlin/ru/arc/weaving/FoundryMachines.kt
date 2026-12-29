@@ -63,9 +63,12 @@ internal class FoundryMachines private constructor(
                     if (!cells[i].isEmpty || !cells[i].getRelative(BlockFace.UP).isEmpty) return null
                 } else if (machine.key != keys[i] || cells[i].type != machine.schema.material) return null
             }
+            // ARC and Rebar load separate Kotlin runtimes. Omitted arguments would pass
+            // ARC's DefaultConstructorMarker to the constructor in Rebar's class loader.
             val line = cells.mapIndexed { i, block ->
                 existing[i] ?: BlockStorage.placeBlock(block, keys[i], BlockCreateContext.PluginGenerate(
-                    plugin, block = block, facing = BlockFace.EAST, facingVertical = BlockFace.EAST,
+                    plugin, player = null, facing = BlockFace.EAST, facingVertical = BlockFace.EAST,
+                    block = block, item = null, shouldSetType = true,
                 )) ?: error("Museum machine placement rejected for ${keys[i]}")
             }
             return FoundryMachines(line[0] as DieselFurnace, line[1] as CrudeAlloyFurnace, line[2] as DieselGrindstone)

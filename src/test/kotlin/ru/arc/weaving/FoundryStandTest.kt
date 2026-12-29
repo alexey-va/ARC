@@ -9,8 +9,20 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.lang.classfile.ClassFile
+import java.lang.classfile.constantpool.MemberRefEntry
 
 class FoundryStandTest : FunSpec({
+    test("calls into Rebar and Pylon never require a shared Kotlin class loader") {
+        val calls = listOf("FoundryMachines", "FoundryMachines\$Companion", "FoundryReload").flatMap { name ->
+            val bytes = checkNotNull(FoundryStand::class.java.getResourceAsStream("$name.class")).use { it.readBytes() }
+            ClassFile.of().parse(bytes).constantPool().filterIsInstance<MemberRefEntry>()
+                .filter { it.owner().asInternalName().startsWith("io/github/pylonmc/") }
+        }
+        calls.any { it.owner().asInternalName().endsWith("BlockCreateContext\$PluginGenerate") } shouldBe true
+        calls.filter { "Lkotlin/" in it.type().stringValue() } shouldBe emptyList()
+    }
+
     test("only the surveyed eleven supports arm the three machine cells in the museum") {
         MockBukkitTestRuntime.open().use { paper ->
             val w = paper.addSimpleWorld("rc_origin_spawn")
