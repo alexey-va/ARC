@@ -38,13 +38,21 @@ class HelpCenterLocalSearchTest : StringSpec({
                 search("заработать") shouldContainAll listOf("jobs", "goals")
                 search("деньги") shouldContainAll listOf("jobs", "my", "resource-contracts")
                 search("подработки").contains("dungeons") shouldBe false
+                for (query in listOf("банк", "БлокБанк", "/blokbank", "вклад")) {
+                    search(query).first() shouldBe "blokbank"
+                }
                 search("/op") shouldBe emptyList()
             }
 
-            val retired = Regex("банк|bank|tangled ?maze", RegexOption.IGNORE_CASE)
-            (catalog + HelpCenterGuideCatalog.searchEntries(settings)).none {
-                retired.containsMatchIn("${it.id} ${it.label} ${it.description} ${it.keywords}")
-            } shouldBe true
+            val entries = catalog + HelpCenterGuideCatalog.searchEntries(settings)
+            fun HelpCenterSearchEntry.matches(term: Regex) =
+                term.containsMatchIn("$id $label $description $keywords")
+
+            // Only the new bank owns this vocabulary. Keep the retired routes out of search.
+            val bank = Regex("банк|bank", RegexOption.IGNORE_CASE)
+            entries.filter { it.matches(bank) }.map { it.id } shouldContainExactly listOf("blokbank", "guide-blokbank")
+            val retired = Regex("tangled ?maze", RegexOption.IGNORE_CASE)
+            entries.none { it.matches(retired) } shouldBe true
         } finally {
             ConfigManager.clear()
             directory.toFile().deleteRecursively()
