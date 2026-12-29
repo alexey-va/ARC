@@ -371,10 +371,34 @@ internal object PylonArt {
         }
     }
 
+    /** A shapeless recipe has no required pattern. Show one example, one unit per slot. */
+    internal fun displayGrid(recipe: PylonRecipe): List<String> {
+        if (!recipe.shapeless) return recipe.shape
+        val units = buildString {
+            recipe.ingredients.forEachIndexed { index, part ->
+                val count = part.amount.toIntOrNull() ?: return emptyList()
+                if (count !in 1..(9 - length)) return emptyList()
+                repeat(count) { append('1' + index) }
+            }
+        }
+        if (units.isEmpty()) return emptyList()
+        val cells = CharArray(9) { ' ' }
+        val slots = when (units.length) {
+            1 -> intArrayOf(4)
+            2 -> intArrayOf(3, 5)
+            3 -> intArrayOf(3, 4, 5)
+            4 -> intArrayOf(0, 1, 3, 4)
+            else -> IntArray(units.length) { it }
+        }
+        slots.forEachIndexed { index, slot -> cells[slot] = units[index] }
+        return cells.concatToString().chunked(3)
+    }
+
     fun recipe(recipe: PylonRecipe): PaperDialogBody {
-        if (recipe.shape.isEmpty() && recipe.ingredients.size >= 6 && recipe.notes.isNotEmpty()) return largeBatch(recipe)
         val parts = recipe.ingredients
-        val grid = recipe.shape.isNotEmpty()
+        val layout = displayGrid(recipe)
+        val grid = layout.isNotEmpty()
+        if (!grid && parts.size >= 6 && recipe.notes.isNotEmpty()) return largeBatch(recipe)
         val portrait = !grid && parts.all { width(it.name) + width(it.quantity) <= 145 }
         val left = if (grid || portrait) 78 else 10
         val names = parts.map { wrap(it.name, 223 - left - width(it.quantity)) }
@@ -393,7 +417,7 @@ internal object PylonArt {
             }
             if (line == 1 && portrait) icon(16, recipe.result, LARGE)
             if (line in 2..6 && line % 2 == 0 && grid) {
-                val shape = recipe.shape[(line - 2) / 2]
+                val shape = layout[(line - 2) / 2]
                 for (col in 0..2) {
                     val x = 13 + col * 18
                     at(x, glyph(BASE + 9), 19)
@@ -424,13 +448,15 @@ internal object PylonArt {
         }
     }
 
-    fun recipeText(recipe: PylonRecipe): Component = Component.join(JoinConfiguration.newlines(), buildList {
-        add(text(recipe.station, CREAM))
-        recipe.shape.forEach { cells ->
+    fun recipeText(recipe: PylonRecipe, showExample: Boolean = true): Component = Component.join(JoinConfiguration.newlines(), buildList {
+        val layout = if (showExample) displayGrid(recipe) else recipe.shape
+        val example = recipe.shapeless && layout.isNotEmpty()
+        add(text(if (example) "${recipe.station} · Пример раскладки" else recipe.station, CREAM))
+        layout.forEach { cells ->
             add(text(cells.map { if (it == ' ') "·" else it.toString() }.joinToString("   "), CYAN))
         }
         recipe.ingredients.forEachIndexed { i, part ->
-            val prefix = if (recipe.shape.isEmpty()) "" else "${i + 1}. "
+            val prefix = if (layout.isEmpty()) "" else "${i + 1}. "
             add(text(prefix + part.label))
         }
         if (recipe.ingredients.isEmpty()) add(text(emptyInput(recipe)))

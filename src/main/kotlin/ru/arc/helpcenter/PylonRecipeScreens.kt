@@ -314,7 +314,7 @@ internal class PylonRecipeScreens(
 
     private fun recipeTip(entry: PylonRecipe, need: PylonIngredient? = null): Component {
         val liquid = entry.result.startsWith("fluid:") || entry.ingredients.any { it.id.startsWith("fluid:") }
-        return tooltip(need?.let { text("Нужно · ${it.label}", PylonArt.AMBER) }, PylonArt.recipeText(entry),
+        return tooltip(need?.let { text("Нужно · ${it.label}", PylonArt.AMBER) }, PylonArt.recipeText(entry, showExample = false),
             if (liquid) text("1 ведро · 1000 мВ", PylonArt.CYAN) else null)
     }
 

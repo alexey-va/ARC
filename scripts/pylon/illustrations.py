@@ -222,7 +222,9 @@ def build(ops, clients, check):
     styles = {
         0: {refs[key] for key in (research | outputs | ingredients)} | set(technologies.values()),
         512: {refs[key] for key in (research | outputs)},
-        1024: {refs[part["id"]] for recipe in recipes if recipe["shape"] for part in recipe["ingredients"]},
+        1024: {refs[part["id"]] for recipe in recipes
+               if recipe["shape"] or recipe["type"] == "minecraft:crafting_shapeless"
+               for part in recipe["ingredients"]},
         1536: {refs[key] for key in ingredients},
     }
 

@@ -13,6 +13,38 @@ import ru.arc.paper.menu.PaperDialogBody
 
 class PylonRecipeArtTest {
     @Test
+    fun `shapeless examples fill individual slots and keep the original ingredient totals`() {
+        val recipes = requireNotNull(javaClass.getResourceAsStream("/pylon/recipes.json"))
+            .bufferedReader(Charsets.UTF_8).use { Gson().fromJson(it, Array<PylonRecipe>::class.java) }
+        val slot = Character.toString(0xF2009)
+        for (recipe in recipes) withClue(recipe.id) {
+            val grid = PylonArt.displayGrid(recipe)
+            if (!recipe.shapeless) {
+                grid shouldBe recipe.shape
+                return@withClue
+            }
+            recipe.shape shouldBe emptyList()
+            grid.map { it.length } shouldBe listOf(3, 3, 3)
+            val cells = grid.joinToString("")
+            val (plain, art) = branches(PylonArt.recipe(recipe))
+            art.split(slot).size - 1 shouldBe 9
+            plain shouldContain "Пример раскладки"
+            cells.count { it != ' ' } shouldBe recipe.ingredients.sumOf { it.amount.toInt() }
+            recipe.ingredients.forEachIndexed { index, part ->
+                cells.count { it == '1' + index } shouldBe part.amount.toInt()
+                plain shouldContain "${index + 1}. ${part.label}"
+                art shouldContain part.name
+                art shouldContain part.quantity
+            }
+            when (recipe.result) {
+                "pylon:cleansing_potion" -> grid shouldBe listOf("   ", "1 2", "   ")
+                "pylon:explosive_target_super" -> grid shouldBe listOf("11 ", "11 ", "   ")
+                "minecraft:gunpowder" -> grid shouldBe listOf("   ", "123", "   ")
+            }
+        }
+    }
+
+    @Test
     fun `every recipe keeps its complete result and quantity in the picture and vanilla fallback`() {
         val recipes = requireNotNull(javaClass.getResourceAsStream("/pylon/recipes.json"))
             .bufferedReader(Charsets.UTF_8).use { Gson().fromJson(it, Array<PylonRecipe>::class.java) }
