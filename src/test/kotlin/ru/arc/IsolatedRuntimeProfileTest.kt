@@ -106,6 +106,9 @@ class IsolatedRuntimeProfileTest : FreeSpec({
             runtime.server.commandMap.getCommand("buy") shouldBe otherBuy
             runtime.server.commandMap.getCommand("arc:buy") shouldBe null
             runtime.server.commandMap.getCommand("arc:menu") shouldBe null
+            runtime.server.commandMap.getCommand("справка") shouldBe null
+            runtime.server.commandMap.getCommand("завод") shouldBe null
+            runtime.server.commandMap.getCommand("arc:завод") shouldBe null
             val console = runtime.server.consoleSender
             while (console.nextMessage() != null) { /* discard startup output */ }
             val command = requireNotNull(plugin.getCommand("arc"))

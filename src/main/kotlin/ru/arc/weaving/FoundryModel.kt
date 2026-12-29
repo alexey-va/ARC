@@ -41,7 +41,7 @@ internal class FoundryModel {
         text("input", "Медь", -2, .45, .515, .64, 0xFFE6AA)
         text("output", "Бронза", 2, .45, .515, .64, 0xFFE6AA)
         box("plate", CYAN_TERRACOTTA, 0, .54, .53, 2.54, .41, .07)
-        text("guide", "/arc help завод", 0, .45, .58, .80, 0x9DECE1)
+        text("guide", "/завод", 0, .45, .58, .80, 0x9DECE1)
         if (p > 0 && (stage == FoundryStage.SMELT || stage == FoundryStage.ALLOY || stage == FoundryStage.GRIND)) {
             box("progress", SHROOMLIGHT, (p - 1) * 1.23, 2.60, -.69, 2.46 * p, .05, .024, lit = true, ticks = 10)
         }

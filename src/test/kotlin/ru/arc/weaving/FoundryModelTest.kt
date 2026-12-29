@@ -58,6 +58,7 @@ class FoundryModelTest : FunSpec({
             check(finished.items.all { it.pos.x in 1.5f..2.5f && it.pos.z > .55f })
             for (stage in FoundryStage.entries) for (step in 0..8) {
                 val f = model.frame(stage, step / 8.0)
+                f.labels.single { it.key == "guide" }.text shouldBe "/завод"
                 val parts = f.boxes + f.items.map { it.pos } + f.labels.map { it.pos }
                 parts.map { it.key }.distinct().size shouldBe parts.size
                 check(parts.size <= 32)

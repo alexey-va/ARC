@@ -44,7 +44,7 @@ internal class HelpCenterHubController(
                         text(
                             "action-body",
                             "description" to command.description,
-                            "command" to command.command,
+                            "command" to command.displayCommand,
                         ), 468,
                     ),
                 ),

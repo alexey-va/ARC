@@ -214,6 +214,8 @@ internal class HelpCenterController(
             HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)
             HelpCenterPage.FISHING -> openFeatureGuide(player, "fishing", returnTo = null)
             HelpCenterPage.SKILLS -> openFeatureGuide(player, "skills", returnTo = null)
+            HelpCenterPage.FARMS -> openFeatureGuide(player, "farms", returnTo = null)
+            HelpCenterPage.MOUNTS -> openFeatureGuide(player, "mounts", returnTo = null)
             HelpCenterPage.DUNGEONS_GUIDE -> openDungeonsGuide(player)
             HelpCenterPage.COMMANDS -> openCommands(player)
             HelpCenterPage.RTP -> openRtp(player)
@@ -406,7 +408,7 @@ internal class HelpCenterController(
             fun guide(id: String, page: HelpCenterPage) {
                 val shortcut = if (page == HelpCenterPage.FISHING && gateway.canOpenFishingAtlas(player)) {
                     text("guide-fishing-atlas-tooltip")
-                } else Component.text("/arc help ${page.aliases.first()}", TextColor.color(0xe6fff3))
+                } else Component.text("/${page.aliases.first()}", TextColor.color(0xe6fff3))
                 add(button("guide_$id", text("highlights-$id-label"), shortcut) {
                     openFeatureGuide(player, id, reopen)
                 })
@@ -424,7 +426,7 @@ internal class HelpCenterController(
             guide("fishing", HelpCenterPage.FISHING)
             add(button("guide_pylon", text("highlights-pylon-label"),
                 Component.text(settings.intent("pylon").description, TextColor.color(0xfff0d8))
-                    .appendNewline().append(Component.text("/arc help ${HelpCenterPage.PYLON.aliases.first()}", TextColor.color(0x96e9f2)))) {
+                    .appendNewline().append(Component.text("/${HelpCenterPage.PYLON.aliases.first()}", TextColor.color(0x96e9f2)))) {
                 pylon.open(player, reopen)
             })
         }
@@ -1352,7 +1354,7 @@ internal class HelpCenterController(
         val result = contextButton(
             "command_${command.id}",
             label,
-            text("command-tooltip", "description" to command.description, "command" to command.command),
+            text("command-tooltip", "description" to command.description, "command" to command.displayCommand),
         ) {
             if (command.id == "privat") open(player, HelpCenterPage.PRIVAT) else executeCatalog(player, command.id, it)
         }
@@ -1478,7 +1480,7 @@ internal class HelpCenterController(
     private fun commandTooltip(id: String): Component {
         if (id in setOf("chat-global", "chat-local", "trails-on", "trails-off", "particles")) return text("setting-$id-tooltip")
         val command = catalogById.getValue(id)
-        return text("command-tooltip", "description" to command.description, "command" to command.command)
+        return text("command-tooltip", "description" to command.description, "command" to command.displayCommand)
     }
 
     private fun availableCatalog(player: Player): List<HelpCenterCommand> {

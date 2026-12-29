@@ -171,7 +171,11 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
             sender.sendMessage(
                 CommandConfig.get(
                     "arc.help-hint",
-                    "<gray>Справка: <white>/arc help",
+                    if (sender is org.bukkit.entity.Player && profile == ArcRuntimeProfile.FULL) {
+                        "<gray>Справка: <white>/справка"
+                    } else {
+                        "<gray>Справка: <white>/arc help"
+                    },
                 ),
             )
             return true

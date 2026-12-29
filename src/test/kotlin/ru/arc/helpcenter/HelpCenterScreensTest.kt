@@ -478,8 +478,8 @@ class HelpCenterScreensTest {
             listOf("guide_fishing", "guide_pylon"),
         )
         screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
-            listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
-                "/arc help огород", "/arc help рыбалка", "Как собрать лупу, получить очки и найти рецепт.\n/arc help завод")
+            listOf("/якоря", "/рюкзаки", "/шкафы", "/мебель",
+                "/огород", "/рыбалка", "Как собрать лупу, получить очки и найти рецепт.\n/завод")
         val art = screen.body.single()
         (art.width - 8 >= 129) shouldBe true
         plain(art.text) shouldBe "\n\n" + String(Character.toChars(0x10A020))
@@ -2161,6 +2161,27 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `direct farm and mount guides still work when their actions are unavailable`() {
+        every { gateway.features() } returns emptySet()
+        for ((label, topic) in mapOf("фермы" to "farms", "маунты" to "mounts")) {
+            open(requireNotNull(HelpCenterPage.from(label)))
+            assertEquals("help.guide.$topic", screen.id)
+            assertFalse(screen.buttons.any { it.id.value == "command_$topic" })
+        }
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `enchantment hints use the public shortcut while the catalog keeps its checked route`() {
+        val route = HelpCenterCommands.execute("arc help enchants")
+        val entry = HelpCenterCommand("enchants", HelpCenterCategory.TECHNOLOGY, route, "", "", "")
+        assertEquals(HelpCenterPage.ENCHANTMENTS, HelpCenterPage.from(entry.displayCommand))
+        assertEquals("зачарования", entry.displayCommand)
+        assertEquals(route, entry.command)
+        assertEquals("skills", entry.copy(id = "skills", command = "skills").displayCommand)
+    }
+
+    @Test
     fun `highlight links and search preserve their origins and never dispatch a restricted command`() {
         controller.close()
         controller = newController(paper.createSimplePlugin("HighlightsSearch"), ai = false)
@@ -2314,7 +2335,7 @@ class HelpCenterScreensTest {
         every { gateway.canOpenFishingAtlas(player) } answers { access.canOpenFishingAtlas(player) }
         open(HelpCenterPage.ROOT)
         click("highlights")
-        plain(screen.buttons.single { it.id.value == "guide_fishing" }.tooltip) shouldBe "/arc help рыбалка"
+        plain(screen.buttons.single { it.id.value == "guide_fishing" }.tooltip) shouldBe "/рыбалка"
         click("guide_fishing")
         screen.id shouldBe "help.guide.fishing"
         body() shouldContain "Сейчас атлас недоступен."

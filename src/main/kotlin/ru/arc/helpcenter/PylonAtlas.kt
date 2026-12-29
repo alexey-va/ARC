@@ -26,6 +26,11 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
             .append(text("     ·     У вас ")).append(PylonArt.points(snapshot.points, illustrated))
     }
 
+    private fun PylonPage.overview(instruction: String, snapshot: PylonSnapshot): PaperDialogBody {
+        val intro = lines(listOf(text(instruction), progress(snapshot)))
+        return if (illustrated) PylonArt.overview(instruction, snapshot, intro) else PaperDialogBody(intro, 296)
+    }
+
     private fun PylonPage.cost(snapshot: PylonSnapshot, research: PylonResearch): Component {
         val price = research.cost?.takeIf { it >= 0 }
         val state = when {
@@ -85,11 +90,7 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
         ui: PylonPage, snapshot: PylonSnapshot, back: (() -> Unit)?, select: (PylonGroup?) -> Unit,
         search: () -> Unit, guide: () -> Unit, basics: () -> Unit,
     ): PaperDialogScreen {
-        val intro = lines(listOf(
-            text("Изучайте блоки ").append(text("лупой", CREAM))
-                .append(text(". За очки открывайте рецепты.")),
-            ui.progress(snapshot),
-        ))
+        val intro = ui.overview("Изучайте блоки лупой и копите очки.", snapshot)
         val buttons = buildList {
             addAll(ui.utilities(snapshot, search, guide))
             for ((group, entries) in PylonGuide.groups(snapshot.researches)) {
@@ -107,7 +108,7 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
                 text("Инструменты и материалы,\nкоторые можно сделать сразу"), half = true) { basics() })
         }
         return ui.decorate(PaperDialogScreen(id = "help.pylon", title = text("Завод"),
-            body = listOf(PaperDialogBody(intro, 294)), buttons = buttons, columns = 2), back)
+            body = listOf(intro), buttons = buttons, columns = 2), back)
     }
 
     fun catalog(
@@ -123,13 +124,13 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
         }
         val instruction = when {
             hits.isEmpty() && basics.isEmpty() -> when {
-                query.isNotBlank() -> "Совпадений нет. Измените запрос или фильтр."
-                filter == PylonFilter.LEARNED -> "Вы пока не изучили ни одной технологии."
+                query.isNotBlank() -> "Совпадений нет. Измените запрос."
+                filter == PylonFilter.LEARNED -> "Пока нет изученных технологий."
                 filter == PylonFilter.AVAILABLE -> "Пока нет доступных технологий."
                 else -> "В этой группе пока нет технологий."
             }
-            query.isNotBlank() -> PylonArt.fit("Результаты по запросу «$query»", 278)
-            else -> "Выберите технологию, чтобы узнать, что она даёт."
+            query.isNotBlank() -> PylonArt.fit("Результаты по запросу «$query»", 220)
+            else -> "Выберите технологию и изучите рецепты."
         }
         val buttons = buildList {
             hits.forEachIndexed { index, hit ->
@@ -145,7 +146,7 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
             addAll(ui.turns(page, pages, turn))
         }
         return ui.decorate(PaperDialogScreen(id = "help.pylon.catalog", title = text(numbered(title, page, pages)),
-            body = listOf(PaperDialogBody(lines(listOf(text(instruction), ui.progress(snapshot))), 296)),
+            body = listOf(ui.overview(instruction, snapshot)),
             buttons = buttons, columns = 2), back)
     }
 
@@ -153,14 +154,13 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
         ui: PylonPage, research: PylonResearch, snapshot: PylonSnapshot, page: Int, pages: Int,
         back: () -> Unit, primary: PaperDialogButton?, inspect: (PylonItem) -> Unit, turn: (Int) -> Unit,
     ): PaperDialogScreen {
-        val intro = lines(buildList {
-            PylonGuide.purpose(research)?.let { addAll(paragraph(it, if (pages > 1) 282 else 220)) }
-            if (pages == 1) {
-                val unlocked = !snapshot.needsProfile && research.learned
-                add(text(if (unlocked) "Открытые предметы" else "Изучите технологию, чтобы создавать эти предметы.", MINT))
-            }
-            add(ui.cost(snapshot, research))
-        })
+        val purpose = PylonGuide.purpose(research) ?: "Выберите предмет, чтобы узнать рецепт."
+        val status = when {
+            snapshot.needsProfile -> "Для изучения зайдите на Выживание"
+            research.learned -> "Изучено · предметы доступны"
+            research.cost == null || research.cost < 0 -> "Цена неизвестна"
+            else -> "Изучите, чтобы создавать эти предметы"
+        }
         val buttons = buildList {
             research.items.drop(page * ITEMS).take(ITEMS).forEachIndexed { index, item ->
                 add(ui.entry("item_$index", item.id, item.name, itemTip(item)) { inspect(item) })
@@ -171,8 +171,17 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
             ui.finishRow(this, "study")
             addAll(ui.turns(page, pages, turn))
         }
+        val intro = lines(buildList {
+            add(text(purpose))
+            if (pages == 1 && !snapshot.needsProfile && !research.learned && (research.cost ?: -1) >= 0) {
+                add(text(status, MINT))
+            }
+            add(ui.cost(snapshot, research))
+        })
+        val body = if (ui.illustrated) PylonArt.research(research, snapshot, buttons.size / 2, purpose, status, intro)
+            else PaperDialogBody(intro, 294)
         return ui.decorate(PaperDialogScreen(id = "help.pylon.research", title = text(numbered(research.name, page, pages)),
-            body = listOf(PaperDialogBody(intro, 294)), buttons = buttons, columns = 2), back)
+            body = listOf(body), buttons = buttons, columns = 2), back)
     }
 
     fun item(

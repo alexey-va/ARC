@@ -275,7 +275,8 @@ class HelpCenterPylonControllerTest {
                 val purpose = requireNotNull(PylonGuide.purpose(research)) { research.id }
                 purpose.isNotBlank() shouldBe true
                 (PylonArt.wrap(purpose, 220).size <= 2) shouldBe true
-                if (research.items.size > PylonAtlas.ITEMS) (PylonArt.width(purpose) <= 282) shouldBe true
+                (PylonArt.wrap(purpose, 147).size <= 5) shouldBe true
+                if (research.items.size > PylonAtlas.ITEMS) (PylonArt.width(purpose) <= 220) shouldBe true
             }
         }
         val visible = all.first().copy(cost = 27)
@@ -308,11 +309,13 @@ class HelpCenterPylonControllerTest {
         body() shouldContain "лупой"
         body() shouldContain "0 из 72"
         body() shouldContain POINT
+        body() shouldContain "\uE190"
         ids().count { it.startsWith("group_") } shouldBe 8
         ids().take(2) shouldBe listOf("search", "guide")
         ids().takeLast(2) shouldBe listOf("all", "basics")
         tip("group_home") shouldContain "Всё напоказ"
         click("group_home")
+        body() shouldContain "\uE190"
         results().size shouldBe 10
         ids().contains("next") shouldBe false
         tip("result_0") shouldContain "пьедестале"
@@ -323,6 +326,14 @@ class HelpCenterPylonControllerTest {
         label("result_0") shouldNotContain "оч."
         click("result_0")
         body() shouldContain "пьедестале"
+        body() shouldContain Character.toString(0xF2007)
+        body() shouldContain Character.toString(0xF3200)
+        body() shouldContain "Цена "
+        body() shouldContain "У вас "
+        useArt = false
+        body() shouldContain "Цена 2 очка"
+        body() shouldNotContain Character.toString(0xF2007)
+        useArt = true
         ids().filterNot { it.startsWith("fill_") } shouldBe listOf("item_0", "item_1", "guide")
         tip("item_1") shouldContain "Выпускает конфетти"
         tip("item_1") shouldNotContain "Confetti"
@@ -338,6 +349,27 @@ class HelpCenterPylonControllerTest {
         click("back")
         click("back")
         plain(screen.title) shouldContain "Быт и лечение"
+        payments shouldBe emptyList()
+    }
+
+    @Test
+    fun `the largest technology keeps eight items and puts all text on the compact panel`() = dialog(true) {
+        val largest = PylonSharedCatalog(pylonDescriptions()).entries.values.maxBy { it.items.size }
+        snapshot = PylonSnapshot(0, listOf(largest))
+        open()
+        click("all")
+        click("result_0")
+        ids().count { it.startsWith("item_") } shouldBe 8
+        body() shouldContain "\uE190"
+        body() shouldContain requireNotNull(PylonGuide.purpose(largest))
+        body() shouldContain POINT
+        body().lines().size shouldBe 2
+        snapshot = snapshot!!.copy(researches = listOf(largest.copy(learned = true)))
+        click("next")
+        body() shouldContain "\uE191"
+        body() shouldContain "Изучено"
+        body() shouldNotContain "Цена "
+        body().lines().size shouldBe 4
         payments shouldBe emptyList()
     }
 

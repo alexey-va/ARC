@@ -26,12 +26,14 @@ enum class HelpCenterPage(vararg val aliases: String) {
     CROPS("огород", "грядки", "земледелие", "фермерство", "урожай", "crops"),
     FISHING("рыбалка", "рыба", "улов", "рыболовство", "fishing"),
     SKILLS("навыки", "способности", "skills"),
-    DUNGEONS_GUIDE("dungeons-guide", "dungeon-guide", "данжи-гайд"),
+    FARMS("фермы"),
+    MOUNTS("маунты"),
+    DUNGEONS_GUIDE("dungeons-guide", "dungeon-guide", "данжи-гайд", "данжи", "подземелья"),
     COMMANDS("commands", "команды"),
-    RTP("rtp"),
+    RTP("rtp", "ртп"),
     TRAVEL("travel", "перемещения", "телепортация", "телепорт"),
     HOMES("homes", "дома", "мои дома"),
-    PUBLIC_HOMES("phomes", "public-homes", "публичные дома"),
+    PUBLIC_HOMES("phomes", "public-homes", "публичные дома", "публичныедома"),
     WARPS("warps", "варпы"),
     PRIVAT("privat", "приват", "lands", "земли"),
     ACTIVITIES("activities", "активности", "играть"),
@@ -142,7 +144,10 @@ data class HelpCenterCommand(
     val opensInventory: Boolean = false,
     val anyPermissions: Set<String> = emptySet(),
     val opensDialog: Boolean = false,
-)
+) {
+    // The catalog keeps its validated execution route. Tooltips show the public shortcut.
+    val displayCommand: String get() = if (id == "enchants") "зачарования" else command
+}
 
 sealed interface HelpCenterSearchAction {
     data class Execute(val command: String) : HelpCenterSearchAction

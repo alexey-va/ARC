@@ -199,7 +199,7 @@ internal data class HelpCenterStaffGuide(
                 "Когда в чате в пятый раз спрашивают «а как домой?», ты знаешь короткую дорогу.",
                 listOf(StaffSection("Подскажи игроку", listOf(
                     StaffLine("arc.command.hide.bypass", "/menu → Поиск", "Меню → Дома и телепорты → Мои дома → выбери дом → Телепортироваться."),
-                    StaffLine("arc.command.hide.bypass", "/arc help", "Покажи, где искать подсказки. Если нужен мут или бан, позови модератора."),
+                    StaffLine("arc.command.hide.bypass", "/справка", "Покажи, где искать подсказки. Если нужен мут или бан, позови модератора."),
                     StaffLine("arc.join-message.repeat", "Когда заходишь снова", "Игроки видят твоё приветствие и при повторном входе."),
                 )))),
             HelpCenterStaffGuide("tester", "Я Тестер",

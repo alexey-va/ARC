@@ -229,9 +229,6 @@ internal object PylonArt {
             group == item.name -> "Назначение"
             else -> group
         }
-        val headingLines = wrap(heading, 147)
-        val about = wrap(item.about.orEmpty(), 147)
-        val first = (7 - headingLines.size - about.size).coerceAtLeast(0) / 2
         val price = research?.cost?.takeIf { it >= 0 && (!research.learned || snapshot?.needsProfile == true) }
         val points = snapshot?.takeUnless { it.needsProfile }?.points
         val summary = when {
@@ -241,39 +238,106 @@ internal object PylonArt {
         }
         val fallback = listOfNotNull(heading, item.about, status, summary)
             .filter(String::isNotBlank).joinToString("\n")
-        val body = panel(10, text(fallback)) { line ->
+        val body = illustratedCard(item.id, heading, item.about.orEmpty(), status, text(fallback)) {
+            totals(price, points)
+        }
+        return if (hover == null) body else body.copy(text = body.text.hoverEvent(hover))
+    }
+
+    private fun illustratedCard(
+        ref: String, heading: String, description: String, status: String, fallback: Component,
+        footer: DialogDecoration.Row.() -> Unit,
+    ): PaperDialogBody {
+        val headingLines = wrap(heading, 147)
+        val about = wrap(description, 147)
+        val first = (7 - headingLines.size - about.size).coerceAtLeast(0) / 2
+        return panel(10, fallback) { line ->
             when (line) {
                 0 -> {
                     at(0, glyph(BASE + 7), 249)
-                    icon(18, item.id, LARGE)
+                    icon(18, ref, LARGE)
                 }
                 8 -> center(124, fit(status, 226), CYAN)
-                9 -> if (points != null) {
-                    val left = if (price == null) "" else "Цена "
-                    val right = if (price == null) "У вас " else "    ·    У вас "
-                    val amount = price?.let(::sumWidth) ?: 0
-                    val span = width(left) + amount + width(right) + sumWidth(points)
-                    val x = 124 - span / 2
-                    if (span > 226) center(124, fit(requireNotNull(summary), 226), AMBER)
-                    else {
-                        if (price != null) {
-                            write(x, left)
-                            sum(x + width(left), price)
-                        }
-                        write(x + width(left) + amount, right)
-                        sum(x + width(left) + amount + width(right), points)
-                    }
-                } else if (price != null) {
-                    val x = 124 - (width("Цена ") + sumWidth(price)) / 2
-                    write(x, "Цена ")
-                    sum(x + width("Цена "), price)
-                }
+                9 -> footer()
             }
             headingLines.getOrNull(line - first)?.let { write(90, it, CREAM) }
             about.getOrNull(line - first - headingLines.size - 1)?.let { write(90, it) }
         }
-        return if (hover == null) body else body.copy(text = body.text.hoverEvent(hover))
     }
+
+    private fun DialogDecoration.Row.totals(price: Long?, points: Long?, note: String = "") {
+        val priceWidth = if (price == null) 0 else width("Цена ") + sumWidth(price)
+        val balanceWidth = if (points == null) 0 else width("У вас ") + sumWidth(points)
+        val gap = if (price != null && points != null) width("    ·    ") else 0
+        val span = priceWidth + gap + balanceWidth + width(note)
+        var x = 124 - span / 2
+        if (span > 226) {
+            val summary = listOfNotNull(price?.let { "Цена $it" }, points?.let { "У вас $it" }).joinToString(" · ")
+            center(124, fit(summary, 226), AMBER)
+            return
+        }
+        if (price != null) {
+            write(x, "Цена ")
+            sum(x + width("Цена "), price)
+            x += priceWidth
+        }
+        if (gap > 0) {
+            write(x, "    ·    ")
+            x += gap
+        }
+        if (points != null) {
+            write(x, "У вас ")
+            sum(x + width("У вас "), points)
+            x += balanceWidth
+        }
+        if (note.isNotEmpty()) write(x, note, CYAN)
+    }
+
+    /** A 320×240 client has room for 10, 4 or 2 lines above three, five or six action rows. */
+    fun research(
+        research: PylonResearch, snapshot: PylonSnapshot, rows: Int, purpose: String, status: String, fallback: Component,
+    ): PaperDialogBody {
+        val learned = !snapshot.needsProfile && research.learned
+        val price = research.cost?.takeIf { it >= 0 && !learned }
+        val points = snapshot.points.takeUnless { snapshot.needsProfile }
+        if (rows <= 3) {
+            return illustratedCard("tech/${research.id}", "Что можно сделать", purpose, status, fallback) {
+                totals(price, points)
+            }
+        }
+        if (rows <= 5) {
+            val description = wrap(purpose, 220)
+            return panel(4, fallback) { line ->
+                if (line == 0) at(0, glyph(0xE191, controls), 249)
+                description.getOrNull(line)?.let { center(124, it, CREAM) }
+                if (line == 2) center(124, status, CYAN)
+                if (line == 3) totals(price, points)
+            }
+        }
+        return strip(purpose, fallback) {
+            totals(price, points, if (snapshot.needsProfile) "  ·  Изучение на Выживании" else "")
+        }
+    }
+
+    fun overview(instruction: String, snapshot: PylonSnapshot, fallback: Component) = strip(instruction, fallback) {
+        if (snapshot.needsProfile) center(124, "Для изучения зайдите на Выживание.", CYAN)
+        else {
+            val count = "Изучено ${snapshot.researches.count { it.learned }} из ${snapshot.researches.size}"
+            val balance = "    ·    У вас "
+            val x = 124 - (width(count + balance) + sumWidth(snapshot.points)) / 2
+            write(x, count, MINT)
+            write(x + width(count), balance)
+            sum(x + width(count + balance), snapshot.points)
+        }
+    }
+
+    private fun strip(title: String, fallback: Component, footer: DialogDecoration.Row.() -> Unit) =
+        panel(2, fallback) { line ->
+            if (line == 0) {
+                at(0, glyph(0xE190, controls), 249)
+                center(124, title, CREAM)
+            } else footer()
+        }
 
     private val anySlots = listOf("Положите материалы", "в любые ячейки верстака")
 
@@ -446,13 +510,6 @@ internal object PylonArt {
         }
     }
 
-    fun caption(name: String, description: String): PaperDialogBody {
-        val lines = listOf(text(fit(name, 225), CREAM), text(description))
-        return panel(2, text("$name\n$description")) { i ->
-            if (i == 0) at(0, glyph(0xE190, controls), 249)
-            val label = lines[i]
-            val advance = DialogTextLayout.naturalWidth(label) ?: return@panel
-            at(124 - advance / 2, label, advance)
-        }
-    }
+    fun caption(name: String, description: String) =
+        strip(fit(name, 225), text("$name\n$description")) { center(124, description) }
 }
