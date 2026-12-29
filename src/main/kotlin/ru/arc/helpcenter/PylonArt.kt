@@ -37,7 +37,6 @@ internal object PylonArt {
     private const val TINY = 0x600
     private const val HALF_LEARNED = 0xE1D0
     private const val HALF_ROW = 0xE1D1
-    private const val HALF_FACTS = 0xE1D2
     private const val HALF_GREEN = 0xE1D5
     private const val HALF_BLUE = 0xE1D6
     private const val HALF_WOOD = 0xE1D7
@@ -132,72 +131,37 @@ internal object PylonArt {
         center(127, fit(value, 170), CREAM)
     }
 
-    fun header(snapshot: PylonSnapshot, section: String, research: PylonResearch? = null,
-               hasBasics: Boolean = false, hasResearch: Boolean = true): PaperDialogBody {
-        val known = !snapshot.needsProfile
-        val learned = snapshot.researches.count { it.learned }
-        val total = snapshot.researches.size
-        val study = research != null
-        val price = research?.cost?.takeIf { it >= 0 }
-        val done = known && research?.learned == true
-        val fallback = when {
-            !known -> "Для изучения зайдите на Survival."
-            !study -> "Изучено $learned из $total · У вас ${pylonPoints(snapshot.points)}"
-            done -> "Изучено · ${research.items.size} ${pylonItemUnit(research.items.size)}"
-            price != null -> "Технология · ${pylonPoints(price)}     У вас ${pylonPoints(snapshot.points)}"
-            else -> "Цена пока неизвестна"
-        }
-        return panel(2, text(fallback), 288) { line ->
-            if (line == 0) {
-                at(0, glyph(BASE + 1), 145)
-                at(144, glyph(BASE + 2), 145)
-                if (known && !study && total > 0) {
-                    center(51, fit("Изучено $learned / $total", 89), MINT)
-                    val n = when (learned) {
-                        0 -> 0
-                        total -> 17
-                        else -> ((learned * 17 + total / 2) / total).coerceIn(1, 16)
-                    }
-                    at(8, glyph(BASE + 3), 87)
-                    if (n > 0) at(9, Component.text("\uE180".repeat(n), WHITE)
-                        .font(controls).shadowColor(ShadowColor.none()), n * 5)
-                } else center(51, if (known) "У вас" else "Первый вход", CREAM)
-                icon(191, if (study) "book" else "points", GRID)
-                center(245, when {
-                    !study -> if (known) "Баланс" else "Режим"
-                    done -> "Изучено"
-                    else -> "Цена"
-                }, CREAM)
-            } else {
-                if (!known) center(51, "на Survival", CYAN)
-                else if (study) center(51, fit(pylonPoints(snapshot.points), 89), MINT)
-                val right = when {
-                    research == null -> if (known) pylonPoints(snapshot.points) else "Просмотр"
-                    done -> "${research.items.size} ${pylonItemUnit(research.items.size)}"
-                    price != null -> pylonPoints(price)
-                    else -> "Неизвестна"
-                }
-                center(245, fit(right, 68), if (done) MINT else AMBER)
-                // The embossed headings sit in the copper band below the second baseline.
-                // A third text row would force a scrollbar at 320 × 240.
-                fun lettering(x: Int, s: String) {
-                    val letters = "АБВГДЕЖЗИКЛМНОПРСТУФХЦЧШЩЫЯ"
-                    s.forEachIndexed { index, ch ->
-                        val slot = letters.indexOf(ch)
-                        if (slot >= 0) at(x + index * 6, glyph(BASE + 64 + slot), 6)
-                    }
-                }
-                lettering(36, section)
-                when {
-                    study || hasBasics && !hasResearch -> lettering(198, "КРАФТ")
-                    section == "ПОИСК" && hasResearch ->
-                        lettering(171, if (hasBasics) "ЦЕНА ИЛИ КРАФТ" else "ЦЕНА ТЕХНОЛОГИИ")
-                    hasResearch -> {
-                        lettering(156, "ЦЕНА")
-                        lettering(206, "ВЕЩИ")
-                    }
-                }
-            }
+    private val pointSprite = sprites.getValue("points")
+    private val pointWidth = pointSprite.width(TINY) + 1
+    private fun pointGlyph() = glyph(ICON + TINY + pointSprite.index)
+
+    fun points(count: Long, illustrated: Boolean): Component {
+        val fallback = text(pylonPoints(count), AMBER)
+        return if (!illustrated) fallback else pylonPicture(fallback,
+            text("$count ", AMBER).append(pointGlyph()))
+    }
+
+    private fun DialogDecoration.Row.sum(x: Int, count: Long) {
+        write(x, count.toString(), AMBER)
+        at(x + width(count.toString()) + 2, pointGlyph(), pointWidth)
+    }
+
+    private fun sumWidth(count: Long) = width(count.toString()) + 2 + pointWidth
+
+    /** Keep meaning and unit together even if the proxy applies the pack between clicks. */
+    fun pointControl(label: String, count: Long, background: Int, ref: String?, half: Boolean): Component {
+        val size = if (half) HALF else ROW
+        return frame(size) {
+            val skin = if (!half) background else if (background == GREEN) HALF_GREEN else HALF_BLUE
+            at(-1, glyph(skin, controls), size - 1)
+            if (ref != null) icon(6, ref)
+            val left = if (ref == null) 7 else 29
+            val space = size - left - 11
+            val number = sumWidth(count)
+            val caption = fit(label, space - number - 4)
+            val start = left + (space - width(caption) - 4 - number) / 2
+            write(start, caption, 0xFFFFFF)
+            sum(start + width(caption) + 4, count)
         }
     }
 
@@ -227,19 +191,15 @@ internal object PylonArt {
         return fit(short, limit)
     }
 
-    fun entry(ref: String, name: String, learned: Boolean) = frame(HALF) {
+    fun entry(ref: String, name: String, learned: Boolean, price: Long?) = frame(HALF) {
         at(-1, glyph(if (learned) HALF_LEARNED else HALF_ROW, controls), HALF - 1)
-        icon(8, ref)
+        when {
+            learned -> center(15, "✔", MINT)
+            price != null && sumWidth(price) <= 25 -> sum((31 - sumWidth(price)) / 2, price)
+            else -> icon(8, ref)
+        }
         write(34, listName(ref, name), if (learned) MINT else 0xFFFFFF)
         write(131, "›", MINT)
-    }
-
-    fun facts(status: String, count: Int, learned: Boolean) = frame(HALF) {
-        at(-1, glyph(HALF_FACTS, controls), HALF - 1)
-        center(23, fit(status, 43), if (learned) MINT else AMBER)
-        center(76, count.toString(), CREAM)
-        at(106, glyph(BASE + 6), 35)
-        icon(115, "chest")
     }
 
     fun halfControl(label: String, background: Int, ref: String?) = frame(HALF) {
@@ -250,7 +210,7 @@ internal object PylonArt {
         }
         at(-1, glyph(skin, controls), HALF - 1)
         if (ref != null) icon(6, ref)
-        center(70, fit(label, 82), 0xFFFFFF)
+        center(if (ref == null) 70 else 78, fit(label, if (ref == null) 116 else 99), 0xFFFFFF)
     }
 
     fun control(label: String, background: Int, ref: String? = null) = frame(ROW) {
@@ -259,14 +219,27 @@ internal object PylonArt {
         center(123, fit(label, 183), 0xFFFFFF)
     }
 
-    fun card(item: PylonItem, research: PylonResearch?, status: String, hover: HoverEvent<*>?): PaperDialogBody {
-        val longName = width(item.name) > 170
+    fun card(
+        item: PylonItem, research: PylonResearch?, status: String, hover: HoverEvent<*>?,
+        snapshot: PylonSnapshot? = null,
+    ): PaperDialogBody {
         val group = research?.name ?: if (item.isFluid) "Жидкость" else "Базовый предмет"
-        val heading = if (longName) item.name else group
+        val heading = when {
+            width(item.name) > 170 -> item.name
+            group == item.name -> "Назначение"
+            else -> group
+        }
         val headingLines = wrap(heading, 147)
         val about = wrap(item.about.orEmpty(), 147)
         val first = (7 - headingLines.size - about.size).coerceAtLeast(0) / 2
-        val fallback = listOf(heading, item.about.orEmpty(), if (longName) group else item.originalName, status)
+        val price = research?.cost?.takeIf { it >= 0 && (!research.learned || snapshot?.needsProfile == true) }
+        val points = snapshot?.takeUnless { it.needsProfile }?.points
+        val summary = when {
+            points == null -> price?.let { "Цена ${pylonPoints(it)}" }
+            price == null -> "У вас ${pylonPoints(points)}"
+            else -> "Цена ${pylonPoints(price)} · У вас ${pylonPoints(points)}"
+        }
+        val fallback = listOfNotNull(heading, item.about, status, summary)
             .filter(String::isNotBlank).joinToString("\n")
         val body = panel(10, text(fallback)) { line ->
             when (line) {
@@ -274,8 +247,27 @@ internal object PylonArt {
                     at(0, glyph(BASE + 7), 249)
                     icon(18, item.id, LARGE)
                 }
-                8 -> center(124, fit(if (longName) group else item.originalName, 226), CYAN)
-                9 -> center(124, fit(status, 227), AMBER)
+                8 -> center(124, fit(status, 226), CYAN)
+                9 -> if (points != null) {
+                    val left = if (price == null) "" else "Цена "
+                    val right = if (price == null) "У вас " else "    ·    У вас "
+                    val amount = price?.let(::sumWidth) ?: 0
+                    val span = width(left) + amount + width(right) + sumWidth(points)
+                    val x = 124 - span / 2
+                    if (span > 226) center(124, fit(requireNotNull(summary), 226), AMBER)
+                    else {
+                        if (price != null) {
+                            write(x, left)
+                            sum(x + width(left), price)
+                        }
+                        write(x + width(left) + amount, right)
+                        sum(x + width(left) + amount + width(right), points)
+                    }
+                } else if (price != null) {
+                    val x = 124 - (width("Цена ") + sumWidth(price)) / 2
+                    write(x, "Цена ")
+                    sum(x + width("Цена "), price)
+                }
             }
             headingLines.getOrNull(line - first)?.let { write(90, it, CREAM) }
             about.getOrNull(line - first - headingLines.size - 1)?.let { write(90, it) }
@@ -283,11 +275,41 @@ internal object PylonArt {
         return if (hover == null) body else body.copy(text = body.text.hoverEvent(hover))
     }
 
-    fun recipe(recipe: PylonRecipe, page: Int, total: Int): PaperDialogBody {
-        // Six rows fit between the brass rules. The largest mixture puts its seventh
-        // ingredient (liquid) in the footer, next to the output, so neither is hidden.
-        val liquid = recipe.ingredients.getOrNull(6)
-        val parts = recipe.ingredients.take(6)
+    private val anySlots = listOf("Положите материалы", "в любые ячейки верстака")
+
+    private fun emptyInput(recipe: PylonRecipe) = when (recipe.result) {
+        "fluid:pylon:liquid_xp" -> "1 очко опыта"
+        "fluid:pylon:water" -> "Источник воды снизу"
+        else -> "Без расходников"
+    }
+
+    private fun resultCaption(recipe: PylonRecipe, available: Int = 240): String =
+        "Результат · ${recipe.output}".takeIf { width(it) <= available } ?: recipe.output
+
+    /** Four rows of actions leave seven text lines in a 320 × 240 dialog. */
+    private fun largeBatch(recipe: PylonRecipe): PaperDialogBody {
+        val pairs = recipe.ingredients.chunked(2)
+        val right = pairs.maxOf { width(it.getOrNull(1)?.label.orEmpty()) }
+        // Each side needs a 2px margin and 12px for the icon. Keep at least 4px between cells.
+        val split = minOf(147, 274 - right)
+        return panel(7, recipeText(recipe), 288) { line ->
+            if (line == 0) {
+                at(20, glyph(0xE190, controls), 249)
+                center(144, recipe.station, CREAM)
+            }
+            if (line == 1) center(144, resultCaption(recipe, 236), MINT)
+            pairs.getOrNull(line - 3)?.forEachIndexed { column, part ->
+                val x = if (column == 0) 2 else split
+                val hint = text(part.label, CREAM)
+                icon(x, part.id, TINY, hint)
+                at(x + 12, text(part.label).hoverEvent(hint), width(part.label))
+            }
+        }
+    }
+
+    fun recipe(recipe: PylonRecipe): PaperDialogBody {
+        if (recipe.shape.isEmpty() && recipe.ingredients.size >= 6 && recipe.notes.isNotEmpty()) return largeBatch(recipe)
+        val parts = recipe.ingredients
         val grid = recipe.shape.isNotEmpty()
         val portrait = !grid && parts.all { width(it.name) + width(it.quantity) <= 145 }
         val left = if (grid || portrait) 78 else 10
@@ -298,7 +320,8 @@ internal object PylonArt {
             val labels = if (expanded) names[i] else listOf(shortName(part.id, part.name, limit))
             labels.mapIndexed { n, name -> Triple(part, name, n == 0) }
         }
-        val start = 2 + (6 - legend.size + 1) / 2
+        val instruction = if (recipe.shapeless) anySlots else emptyList()
+        val start = 2 + (6 - instruction.size - legend.size + 1) / 2
         return panel(10, recipeText(recipe)) { line ->
             if (line == 0) {
                 at(0, glyph(BASE + 8), 249)
@@ -322,29 +345,16 @@ internal object PylonArt {
                 }
                 at(left + 12, text(name).hoverEvent(hint), width(name))
             }
-            if (line == 4 && parts.isEmpty()) write(80, when (recipe.result) {
-                "fluid:pylon:liquid_xp" -> "1 очко опыта"
-                "fluid:pylon:water" -> "Источник воды снизу"
-                else -> "Без расходников"
-            }, MINT)
+            instruction.getOrNull(line - (8 - instruction.size))?.let { write(left, it, CYAN) }
+            if (line == 4 && parts.isEmpty()) write(80, emptyInput(recipe), MINT)
             if (line == 9) {
-                val output = when {
-                    width(recipe.resultName) > 170 -> recipe.resultName
-                    recipe.chance != null -> "Шанс около ${recipe.chance} % · ${recipe.amount}"
-                    else -> "Выход · ${recipe.amount}"
-                }
                 when {
-                    liquid != null -> {
-                        icon(10, liquid.id, TINY)
-                        write(22, liquid.label, AMBER)
-                        write(237 - width(output), output, MINT)
+                    recipe.chance != null -> {
+                        val chance = "Шанс около ${recipe.chance} %"
+                        write(11, resultCaption(recipe, 226 - width(chance) - 6), MINT)
+                        write(237 - width(chance), chance, AMBER)
                     }
-                    total == 1 || width(recipe.resultName) > 170 -> center(124, fit(output, 228), MINT)
-                    else -> {
-                        val position = "${page + 1} / $total"
-                        write(11, fit(output, 181), MINT)
-                        write(237 - width(position), position, CREAM)
-                    }
+                    else -> center(124, resultCaption(recipe), MINT)
                 }
             }
         }
@@ -359,8 +369,10 @@ internal object PylonArt {
             val prefix = if (recipe.shape.isEmpty()) "" else "${i + 1}. "
             add(text(prefix + part.label))
         }
-        val chance = recipe.chance?.let { " · Шанс около $it %" }.orEmpty()
-        add(text("${recipe.output}$chance", MINT))
+        if (recipe.ingredients.isEmpty()) add(text(emptyInput(recipe)))
+        if (recipe.shapeless) add(text(anySlots.joinToString(" "), CYAN))
+        add(text(resultCaption(recipe, 252), MINT))
+        recipe.chance?.let { add(text("Шанс около $it %", AMBER)) }
     })
 
     fun guide(caption: String): PaperDialogBody = panel(10, text(
@@ -396,11 +408,16 @@ internal object PylonArt {
         }
     }
 
-    fun methods(entry: PylonRecipe): List<PaperDialogBody> {
+    fun methods(entry: PylonRecipe) = instructions(entry.station, entry.notes, resultCaption(entry))
+
+    fun material(part: PylonIngredient, source: PylonMaterial) =
+        instructions(source.station, listOf(source.steps), "Нужно · ${part.label}").single()
+
+    private fun instructions(station: String, steps: List<String>, output: String): List<PaperDialogBody> {
         // Keep each step together. The keycap is 25 px, wider than the three letters of ПКМ.
         fun advance(s: String) = width(s) + (s.split("ПКМ").size - 1) * (25 - width("ПКМ"))
         val pages = mutableListOf<MutableList<List<String>>>(mutableListOf())
-        for (note in entry.notes) {
+        for (note in steps) {
             val lines = wrap(note, 224, ::advance)
             if (pages.last().sumOf { it.size } + lines.size > 6) pages.add(mutableListOf())
             pages.last().add(lines)
@@ -414,17 +431,17 @@ internal object PylonArt {
                 }
             }
             val start = 2 + (6 - lines.size + 1) / 2
-            val fallback = text(entry.station + "\n" + lines.joinToString("\n") + "\n" + entry.output)
+            val fallback = text(station + "\n" + lines.joinToString("\n") + "\n" + output)
             panel(10, fallback) { line ->
                 if (line == 0) {
                     at(0, glyph(BASE + 8), 249)
-                    center(124, fit(entry.station, 202), CREAM)
+                    center(124, fit(station, 202), CREAM)
                 }
                 lines.getOrNull(line - start)?.takeIf(String::isNotEmpty)?.let {
                     val size = advance(it)
                     at(124 - size / 2, ControlIcons.render(text(it)), size)
                 }
-                if (line == 9) center(124, fit(entry.output, 226), MINT)
+                if (line == 9) center(124, output, MINT)
             }
         }
     }

@@ -172,9 +172,6 @@ internal class HuskPylonResearch(
     override fun icon(player: Player, itemId: String) =
         if (spawn) catalog.icon(itemId) else native?.icon(player, itemId)
 
-    override fun preview(player: Player, itemId: String) =
-        if (spawn) catalog.icon(itemId) else native?.preview(player, itemId)
-
     private class Payload(val raw: String) : Data {
         override fun apply(holder: UserDataHolder, plugin: HuskSync) {
             holder.customDataStore[KEY] = this

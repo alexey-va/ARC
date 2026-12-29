@@ -479,7 +479,7 @@ class HelpCenterScreensTest {
         )
         screen.buttons.filter { it.id.value.startsWith("guide_") }.map { plain(it.tooltip) } shouldBe
             listOf("/arc help якоря", "/arc help рюкзаки", "/arc help шкафы", "/arc help мебель",
-                "/arc help огород", "/arc help рыбалка", "/arc help завод")
+                "/arc help огород", "/arc help рыбалка", "Как собрать лупу, получить очки и найти рецепт.\n/arc help завод")
         val art = screen.body.single()
         (art.width - 8 >= 129) shouldBe true
         plain(art.text) shouldBe "\n\n" + String(Character.toChars(0x10A020))

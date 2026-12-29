@@ -263,18 +263,43 @@ fluid:pylon:slurry_redstone	Редстоуновая пульпа	Пульпа, 
 fluid:pylon:slurry_sponge_iron	Пульпа из губчатого железа	Губчатая пульпа
 fluid:pylon:steel	Расплавленная сталь	Жидкая сталь
 fluid:pylon:tin	Расплавленное олово	Жидкое олово
+#minecraft:coals	Уголь или древесный уголь	Любой уголь
+#minecraft:stone_buttons	Любая каменная кнопка	Каменная кнопка
+#minecraft:wooden_fences	Любой деревянный забор	Забор из дерева
+#minecraft:wooden_slabs	Любая деревянная плита	Плита из дерева
+#minecraft:wool	Шерсть любого цвета	Любая шерсть
+#minecraft:wool_carpets	Ковёр любого цвета	Любой ковёр
+#pylon:rocks	Камень или другая порода	Камень и породы
 minecraft:birch_leaves	Берёзовые листья	Листья берёзы
+minecraft:blaze_rod	Огненный стержень	Стержень ифрита
+minecraft:chiseled_quartz_block	Резной кварцевый блок	Резной кварц
+minecraft:chiseled_stone_bricks	Резные каменные кирпичи	Резные кирпичи
 minecraft:closed_eyeblossom	Закрытая глазалия	Глазалия закрыта
+minecraft:comparator	Редстоуновый компаратор	Компаратор
 minecraft:dark_oak_leaves	Листья тёмного дуба	Лист·тёмный дуб
 minecraft:dark_oak_sapling	Саженец тёмного дуба	Тёмный дубок
+minecraft:daylight_detector	Датчик дневного света	Датчик света
 minecraft:flowering_azalea_leaves	Листья цветущей азалии	Листва в цвету
+minecraft:glass_pane	Стеклянная панель	Панель стекла
+minecraft:glistering_melon_slice	Сверкающий ломтик арбуза	Золотой ломтик
+minecraft:glowstone_dust	Светокаменная пыль	Светопыль
 minecraft:jungle_leaves	Листья тропического дерева	Листва джунглей
 minecraft:jungle_sapling	Саженец тропического дерева	Саженец джунглей
 minecraft:large_fern	Раскидистый папоротник	Папоротник 1×2
+minecraft:nether_bricks	Незерские кирпичи	Кирпичи Незера
 minecraft:open_eyeblossom	Раскрытая глазалия	Глазалия открыта
+minecraft:orange_dye	Оранжевый краситель	Рыжий краситель
 minecraft:orange_tulip	Оранжевый тюльпан	Рыжий тюльпан
 minecraft:pale_oak_leaves	Листья бледного дуба	Лист·бледный дуб
 minecraft:pale_oak_sapling	Саженец бледного дуба	Бледный дубок
+minecraft:red_nether_bricks	Красные незерские кирпичи	Красные кирпичи
 minecraft:redstone	Редстоуновая пыль	Пыль редстоуна
+minecraft:redstone_block	Редстоуновый блок	Блок редстоуна
+minecraft:redstone_torch	Редстоуновый факел	Красный факел
+minecraft:repeater	Редстоуновый повторитель	Повторитель
+minecraft:smooth_stone_slab	Плита из гладкого камня	Гладкая плита
+minecraft:stone_brick_wall	Ограда из каменного кирпича	Кирпич. ограда
 minecraft:sugar_cane	Сахарный тростник	Тростник
 minecraft:torchflower_seeds	Семена факельника	Семя факельника
+minecraft:wither_skeleton_skull	Череп визер-скелета	Череп визер-ск.
+minecraft:wooden_axe	Деревянный топор	Топор из дерева

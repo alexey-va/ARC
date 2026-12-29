@@ -50,6 +50,24 @@ class RecipeCatalogueTest(unittest.TestCase):
                      .read_text(encoding="utf-8").splitlines() if "=" in line and not line.startswith("#")}
         self.assertEqual(described, {key.replace("pylon:", "about.") for key in RESEARCH})
 
+    def test_guide_covers_external_inputs_and_vanilla_alternatives_to_industrial_recipes(self):
+        rows = (RESOURCES / "material-guide.tsv").read_text(encoding="utf-8").splitlines()
+        methods = {}
+        for row in rows:
+            key, station, steps = row.split("\t")
+            self.assertNotIn(key, methods)
+            self.assertRegex(station, "[А-Яа-яЁё]")
+            self.assertRegex(steps, "[А-Яа-яЁё]")
+            methods[key] = steps
+        ingredients = {key for row in ROWS for key in inputs(row)}
+        necessary = ingredients - {row["result"] for row in ROWS}
+        necessary |= {key for key in ingredients if key.startswith("minecraft:") and key != "minecraft:sulfur"}
+        self.assertSetEqual(set(methods), necessary)
+        self.assertEqual({part["name"] for row in ROWS for part in row["ingredients"]
+                          if part["id"] == "minecraft:potion"}, {"Зелье исцеления"})
+        self.assertIn("арбуз", methods["minecraft:potion"])
+        self.assertIn("печ", methods["minecraft:copper_ingot"].lower())
+
     def test_every_material_has_art_and_large_source_lists_have_a_searchable_input(self):
         pictures = {}
         for line in (RESOURCES / "illustrations.tsv").read_text(encoding="utf-8").splitlines():

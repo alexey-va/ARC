@@ -48,15 +48,7 @@ internal class HelpCenterController(
             MiniMessage.miniMessage().deserialize(settings.text("menu-close-label")),
             width = 200, closeDialogBeforeAction = true, onClick = { navigation.visit(player) },
         )
-        // A Pylon chest closes the native history. When restoring its parent as a root,
-        // keep the parent's declared Back action visible instead of labelling Close as Back.
-        val back = screen.exitButton
-        val restored = if (back != null && !ArcMenus.hasCurrentDialog(player) &&
-            (screen.id == "help.highlights" || screen.id == "help.search" && screen.buttons.any { it.id.value == "result_pylon" })
-        ) {
-            screen.copy(buttons = screen.buttons + back.copy(width = screen.buttons.first().width), exitButton = null)
-        } else screen
-        ArcMenus.openDialog(player, restored, close, reopen = navigation.returnTarget(player),
+        ArcMenus.openDialog(player, screen, close, reopen = navigation.returnTarget(player),
             onDismiss = { navigation.visit(player) },
             preferBackFooter = screen.id == "help.now" || screen.id == "help.now.failure")
     },
@@ -431,7 +423,8 @@ internal class HelpCenterController(
             guide("crops", HelpCenterPage.CROPS)
             guide("fishing", HelpCenterPage.FISHING)
             add(button("guide_pylon", text("highlights-pylon-label"),
-                Component.text("/arc help ${HelpCenterPage.PYLON.aliases.first()}", TextColor.color(0xe6fff3))) {
+                Component.text(settings.intent("pylon").description, TextColor.color(0xfff0d8))
+                    .appendNewline().append(Component.text("/arc help ${HelpCenterPage.PYLON.aliases.first()}", TextColor.color(0x96e9f2)))) {
                 pylon.open(player, reopen)
             })
         }

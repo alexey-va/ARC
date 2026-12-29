@@ -5,9 +5,11 @@ import com.google.gson.Gson
 internal val PylonItem.isFluid get() = id.startsWith("fluid:")
 
 internal data class PylonIngredient(val id: String, val name: String, val amount: String) {
-    val quantity get() = if (amount.all(Char::isDigit)) "× $amount" else amount
-    val label get() = if (amount.all(Char::isDigit)) "$name × $amount" else "$name · $amount"
+    val quantity get() = if (amount.all(Char::isDigit)) "×$amount" else amount
+    val label get() = if (amount.all(Char::isDigit)) "$name $quantity" else "$name · $quantity"
 }
+
+internal data class PylonMaterial(val station: String, val steps: String)
 
 /** Each non-blank cell is a one-based index. Amounts in the legend are totals for one craft. */
 internal data class PylonRecipe(
@@ -23,17 +25,14 @@ internal data class PylonRecipe(
     val stationId: String?,
     val chance: String?,
 ) {
-    val amount get() = if (result.startsWith("fluid:")) "$count мВ" else "$count шт."
-    val output get() = when {
-        result.startsWith("fluid:") -> "$resultName · $amount"
-        count == 1 -> resultName
-        else -> "$resultName × $count"
-    }
+    val shapeless get() = type == "minecraft:crafting_shapeless"
+    val amount get() = if (result.startsWith("fluid:")) "$count мВ" else "×$count"
+    val output get() = if (result.startsWith("fluid:")) "$resultName · $amount" else "$resultName $amount"
 }
 
 /**
  * Read-only projection of Pylon, including world formation and station recipes.
- * Built once alongside the help controller, before a player can click. Spawn has no Rebar.
+ * The same recipe data is available on Spawn, where research is disabled in Rebar.
  * Research, pricing and eligibility always come from the player's live research source.
  */
 internal class PylonRecipeBook private constructor(rows: List<PylonRecipe>) {
@@ -44,6 +43,17 @@ internal class PylonRecipeBook private constructor(rows: List<PylonRecipe>) {
 
     private val basics = readArticles("basic-items")
     private val fluids = readArticles("fluids")
+
+    // Ingredients outside Pylon use one verified crafting, gathering or brewing method.
+    private val materials = requireNotNull(javaClass.getResourceAsStream("/pylon/material-guide.tsv"))
+        .bufferedReader(Charsets.UTF_8).useLines { rows ->
+            rows.associate {
+                val (id, station, steps) = it.split('\t')
+                id to PylonMaterial(station, steps)
+            }
+        }
+
+    fun material(id: String) = materials[id]
 
     private fun readArticles(file: String) = requireNotNull(javaClass.getResourceAsStream("/pylon/$file.tsv"))
         .bufferedReader(Charsets.UTF_8).useLines { lines ->

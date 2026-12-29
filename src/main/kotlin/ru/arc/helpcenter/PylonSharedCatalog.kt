@@ -9,7 +9,7 @@ import java.security.MessageDigest
 import java.util.Properties
 
 /**
- * Spawn has no Rebar registry. This projection contains only captions and appearance, never
+ * On Spawn the Rebar research system is disabled. This projection contains only captions and appearance, never
  * serialized item stacks or plugin data. Prices and unlocks must also match the live registry.
  */
 internal class PylonSharedCatalog(descriptions: Properties) {

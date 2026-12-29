@@ -4,143 +4,207 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.event.HoverEvent
 import org.bukkit.entity.Player
+import ru.arc.helpcenter.PylonArt.CORAL
+import ru.arc.helpcenter.PylonArt.CREAM
+import ru.arc.helpcenter.PylonArt.CYAN
+import ru.arc.helpcenter.PylonArt.MINT
 import ru.arc.helpcenter.PylonArt.text
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.ui.ControlIcons
 
-/** Two equal columns keep both page turns together under the entries, as in the fishing journal. */
+/** Each entry has one target. Inspecting it never buys the technology. */
 internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
-    val ui = PylonPage(true)
+    private fun lines(rows: List<Component>) = Component.join(JoinConfiguration.newlines(), rows)
+    private fun paragraph(value: String, width: Int = 220) = PylonArt.wrap(value, width).map { text(it) }
+
+    private fun PylonPage.progress(snapshot: PylonSnapshot): Component {
+        if (snapshot.needsProfile) return text("Для изучения зайдите на Выживание.", CYAN)
+        val count = snapshot.researches.count { it.learned }
+        return text("Изучено $count из ${snapshot.researches.size}", MINT)
+            .append(text("     ·     У вас ")).append(PylonArt.points(snapshot.points, illustrated))
+    }
+
+    private fun PylonPage.cost(snapshot: PylonSnapshot, research: PylonResearch): Component {
+        val price = research.cost?.takeIf { it >= 0 }
+        val state = when {
+            !snapshot.needsProfile && research.learned -> text("Изучено", MINT)
+            price == null -> text("Цена неизвестна", CORAL)
+            else -> text("Цена ").append(PylonArt.points(price, illustrated))
+        }
+        if (snapshot.needsProfile) return state.append(text(" · Для изучения зайдите на Выживание.", CYAN))
+        return state.append(text("    ·    У вас ")).append(PylonArt.points(snapshot.points, illustrated))
+    }
+
+    private fun PylonPage.researchTip(hit: PylonHit, snapshot: PylonSnapshot): Component {
+        val (research, item) = hit
+        return lines(buildList {
+            add(text(item?.name ?: research.name, CREAM))
+            if (item != null) {
+                addAll(paragraph(item.about.orEmpty()))
+                add(text("Технология «${research.name}»", CYAN))
+            } else {
+                PylonGuide.purpose(research)?.let { addAll(paragraph(it)) }
+                add(text(if (research.learned && !snapshot.needsProfile) "Уже доступно" else "После изучения", MINT))
+                research.items.take(4).forEach { add(text("• ${it.name}")) }
+                val more = research.items.size - 4
+                if (more > 0) add(text("И ещё $more ${pylonItemUnit(more)}", CYAN))
+            }
+            add(cost(snapshot, research))
+            add(text(if (item == null) "Посмотреть предметы и рецепты" else "Открыть карточку предмета", CYAN))
+        })
+    }
+
+    private fun itemTip(item: PylonItem): Component = lines(buildList {
+        add(text(item.name, CREAM))
+        addAll(paragraph(item.about.orEmpty()))
+        val recipe = PylonRecipeBook.bundled.recipes(item.id).firstOrNull()
+        add(if (recipe == null) text("Способ получения пока неизвестен.", CORAL)
+            else text("Рецепт · ${recipe.station}", CYAN))
+    })
+
+    fun loupeTip(action: String = "Открыть схему лупы и примеры"): Component = lines(listOf(
+        text("Как получить очки исследований", CREAM),
+        text("На Выживании возьмите лупу."),
+        text("Наведите её на камень или предмет на земле."),
+        ControlIcons.render(text("Удерживайте ПКМ 3 секунды.", MINT)),
+        text("Блок или предмет израсходуется.", CORAL),
+        text("Чередуйте разные материалы."),
+        text("Затем в технологии нажмите «Изучить»."),
+        text(action, CYAN),
+    ))
+
+    private fun PylonPage.utilities(snapshot: PylonSnapshot, search: () -> Unit, guide: () -> Unit) = listOf(
+        action("search", if (snapshot.needsProfile) "Поиск" else "Поиск и фильтр", PylonArt.GREEN, "funnel",
+            text("Найти технологию или предмет\nпо русскому или английскому названию"), half = true) { search() },
+        action("guide", "Лупа и очки", PylonArt.BLUE, "loupe", loupeTip(), half = true) { guide() },
+    )
+
+    fun home(
+        ui: PylonPage, snapshot: PylonSnapshot, back: (() -> Unit)?, select: (PylonGroup?) -> Unit,
+        search: () -> Unit, guide: () -> Unit, basics: () -> Unit,
+    ): PaperDialogScreen {
+        val intro = lines(listOf(
+            text("Изучайте блоки ").append(text("лупой", CREAM))
+                .append(text(". За очки открывайте рецепты.")),
+            ui.progress(snapshot),
+        ))
+        val buttons = buildList {
+            addAll(ui.utilities(snapshot, search, guide))
+            for ((group, entries) in PylonGuide.groups(snapshot.researches)) {
+                val tip = lines(buildList {
+                    add(text(group.name, CREAM))
+                    entries.forEach { add(text(it.name)) }
+                    if (!snapshot.needsProfile) add(text("Изучено ${entries.count { it.learned }} из ${entries.size}", MINT))
+                })
+                add(ui.entry("group_${group.id}", group.icon, group.name, tip) { select(group) })
+            }
+            ui.finishRow(this, "groups")
+            add(ui.action("all", "Все технологии", PylonArt.WOOD, "book",
+                text("Все технологии по стоимости изучения"), half = true) { select(null) })
+            add(ui.action("basics", "Без изучения", PylonArt.WOOD, "hammer",
+                text("Инструменты и материалы,\nкоторые можно сделать сразу"), half = true) { basics() })
+        }
+        return ui.decorate(PaperDialogScreen(id = "help.pylon", title = text("Завод"),
+            body = listOf(PaperDialogBody(intro, 294)), buttons = buttons, columns = 2), back)
+    }
 
     fun catalog(
-        snapshot: PylonSnapshot, state: PylonBrowse, hits: List<PylonHit>, basics: List<PaperDialogButton>, page: Int, pages: Int,
-        back: (() -> Unit)?, origin: (() -> Unit)?, turn: (Int) -> Unit, search: () -> Unit,
-        guide: () -> Unit, reset: () -> Unit, chest: (PylonHit?) -> Unit,
-        inspect: (PylonHit) -> Unit,
+        ui: PylonPage, snapshot: PylonSnapshot, group: PylonGroup?, filter: PylonFilter, query: String,
+        hits: List<PylonHit>, basics: List<PaperDialogButton>, page: Int, pages: Int,
+        back: () -> Unit, turn: (Int) -> Unit, search: () -> Unit, guide: () -> Unit, inspect: (PylonHit) -> Unit,
     ): PaperDialogScreen {
-        val filter = state.filter
+        val filtered = filter != PylonFilter.ALL || query.isNotBlank()
         val title = when (filter) {
-            PylonFilter.ALL -> if (state.query.isBlank()) "Атлас Pylon" else "Поиск Pylon"
+            PylonFilter.ALL -> group?.name ?: if (query.isBlank()) "Все технологии" else "Поиск Pylon"
             PylonFilter.AVAILABLE -> "Доступные"
             PylonFilter.LEARNED -> "Изученные"
         }
-        val query = state.query
-        val section = if (query.isBlank()) "ТЕХНОЛОГИЯ" else "ПОИСК"
-        val body = buildList {
-            add(PylonArt.header(snapshot, section, hasBasics = basics.isNotEmpty(), hasResearch = hits.isNotEmpty()))
-            if (hits.isEmpty() && basics.isEmpty()) add(PaperDialogBody(text(when {
-                query.isNotBlank() -> "Совпадений нет. Измените запрос."
-                filter == PylonFilter.LEARNED -> "Пока ничего не изучено."
-                else -> "Пока не хватает очков на новые технологии."
-            }), 284))
+        val instruction = when {
+            hits.isEmpty() && basics.isEmpty() -> when {
+                query.isNotBlank() -> "Совпадений нет. Измените запрос или фильтр."
+                filter == PylonFilter.LEARNED -> "Вы пока не изучили ни одной технологии."
+                filter == PylonFilter.AVAILABLE -> "Пока нет доступных технологий."
+                else -> "В этой группе пока нет технологий."
+            }
+            query.isNotBlank() -> PylonArt.fit("Результаты по запросу «$query»", 278)
+            else -> "Выберите технологию, чтобы узнать, что она даёт."
         }
         val buttons = buildList {
             hits.forEachIndexed { index, hit ->
-                val research = hit.research
-                val item = hit.item
+                val (research, item) = hit
                 val learned = !snapshot.needsProfile && research.learned
-                val name = item?.name ?: research.name
-                val original = item?.originalName ?: research.originalName
-                val status = when {
-                    learned -> "Изучено"
-                    research.cost == null || research.cost < 0 -> "—"
-                    else -> "${research.cost} оч."
-                }
-                val tip = Component.join(JoinConfiguration.newlines(), buildList {
-                    add(text(name, PylonArt.CREAM))
-                    if (name != original) add(text(original, PylonArt.CYAN))
-                    if (item != null) add(text(research.name))
-                    else addAll(research.items.take(4).map { text(it.name) })
-                    if (item == null && research.items.size > 4) add(text("Ещё ${research.items.size - 4}"))
-                })
-                add(ui.entry("result_$index", item?.id ?: "tech/${research.id}", name, tip, learned) { inspect(hit) })
-                val n = research.items.size
-                if (query.isBlank()) {
-                    add(ui.facts("chest_$index", status, n, learned) { chest(hit) })
-                } else {
-                    val price = if (learned) "Изучено" else research.cost?.takeIf { it >= 0 }?.let(::pylonPoints) ?: "—"
-                    val hint = text("Открыть в сундуке · ${research.name}\n$n ${pylonItemUnit(n)}")
-                    add(ui.action("chest_$index", price, if (learned) PylonArt.GREEN else PylonArt.BLUE, "chest",
-                        hint, close = true, half = true) { chest(hit) })
-                }
+                val price = research.cost?.takeIf { it >= 0 && !learned && item == null }
+                add(ui.entry("result_$index", item?.id ?: "tech/${research.id}", item?.name ?: research.name,
+                    ui.researchTip(hit, snapshot), learned, price) { inspect(hit) })
             }
             addAll(basics)
-            val label = when {
-                query.isNotBlank() -> "Поиск · $query"
-                snapshot.needsProfile -> "Поиск"
-                else -> "Поиск и фильтр"
-            }
-            val hint = if (query.isBlank()) "Искать по русскому или английскому названию" else "Изменить запрос «$query»"
-            add(ui.action("search", label, PylonArt.GREEN, "funnel", text(hint), half = true) { search() })
-            add(ui.action("guide", "Лупа и очки", PylonArt.BLUE, "loupe",
-                text("Как получить очки и изучить технологию"), half = true) { guide() })
-            if (origin != null || pages == 1) {
-                if (origin != null) {
-                    add(ui.action("origin", "К меню", PylonArt.WOOD, "book", close = true, half = true) { origin() })
-                } else if (filter != PylonFilter.ALL || query.isNotBlank()) {
-                    add(ui.action("clear", "Сбросить", PylonArt.WOOD, "funnel", text("Сбросить поиск и фильтр"),
-                        half = true) { reset() })
-                }
-                add(ui.action("catalog_chest", "В сундук", PylonArt.WOOD, "chest", text("Открыть список в сундуке"),
-                    close = true, half = true) { chest(null) })
-            }
+            ui.finishRow(this, "results")
+            if (filtered) addAll(ui.utilities(snapshot, search, guide))
             addAll(ui.turns(page, pages, turn))
         }
-        return ui.decorate(PaperDialogScreen(id = "help.pylon", title = text(numbered(title, page, pages)),
-            body = body, buttons = buttons, columns = 2), back)
+        return ui.decorate(PaperDialogScreen(id = "help.pylon.catalog", title = text(numbered(title, page, pages)),
+            body = listOf(PaperDialogBody(lines(listOf(text(instruction), ui.progress(snapshot))), 296)),
+            buttons = buttons, columns = 2), back)
     }
 
     fun research(
-        player: Player, research: PylonResearch, snapshot: PylonSnapshot, page: Int, pages: Int,
-        back: () -> Unit, reopen: () -> Unit, primary: PaperDialogButton,
-        chest: () -> Unit, inspect: (PylonItem) -> Unit, turn: (Int) -> Unit,
+        ui: PylonPage, research: PylonResearch, snapshot: PylonSnapshot, page: Int, pages: Int,
+        back: () -> Unit, primary: PaperDialogButton?, inspect: (PylonItem) -> Unit, turn: (Int) -> Unit,
     ): PaperDialogScreen {
-        val items = research.items
-        val body = listOf(PylonArt.header(snapshot, "ПРЕДМЕТ", research))
-        val buttons = buildList {
-            items.drop(page * SIZE).take(SIZE).forEachIndexed { index, item ->
-                val tip = Component.join(JoinConfiguration.newlines(), listOf(text(item.name, PylonArt.CREAM),
-                    text(item.originalName, PylonArt.CYAN)) + PylonArt.wrap(item.about.orEmpty(), 206).map { text(it) })
-                add(ui.entry("item_$index", item.id, item.name, tip) { inspect(item) })
-                add(with(recipes) { ui.recipeButton(player, item, reopen, side = index) }
-                    ?: ui.action("about_$index", "Описание", PylonArt.BLUE, "book",
-                        text("Рецепта нет. Открыть описание"), half = true) { inspect(item) })
+        val intro = lines(buildList {
+            PylonGuide.purpose(research)?.let { addAll(paragraph(it, if (pages > 1) 282 else 220)) }
+            if (pages == 1) {
+                val unlocked = !snapshot.needsProfile && research.learned
+                add(text(if (unlocked) "Открытые предметы" else "Изучите технологию, чтобы создавать эти предметы.", MINT))
             }
-            add(primary)
-            add(ui.action("chest", "В сундук", PylonArt.WOOD, "chest", text("Открыть предметы в сундуке"),
-                close = true, half = true) { chest() })
+            add(ui.cost(snapshot, research))
+        })
+        val buttons = buildList {
+            research.items.drop(page * ITEMS).take(ITEMS).forEachIndexed { index, item ->
+                add(ui.entry("item_$index", item.id, item.name, itemTip(item)) { inspect(item) })
+            }
+            if (primary != null) {
+                add(primary)
+            }
+            ui.finishRow(this, "study")
             addAll(ui.turns(page, pages, turn))
         }
         return ui.decorate(PaperDialogScreen(id = "help.pylon.research", title = text(numbered(research.name, page, pages)),
-            body = body, buttons = buttons, columns = 2), back)
+            body = listOf(PaperDialogBody(intro, 294)), buttons = buttons, columns = 2), back)
     }
 
     fun item(
-        player: Player, id: String, item: PylonItem, research: PylonResearch, snapshot: PylonSnapshot,
-        hover: HoverEvent<*>?, back: (() -> Unit)?, reopen: () -> Unit, primary: PaperDialogButton?,
+        ui: PylonPage, player: Player, id: String, item: PylonItem, research: PylonResearch, snapshot: PylonSnapshot,
+        hover: HoverEvent<*>?, back: () -> Unit, reopen: () -> Unit, primary: PaperDialogButton?,
     ): PaperDialogScreen {
-        val cost = research.cost
         val status = when {
-            !recipes.hasRecipe(item) -> "В этой версии нет рецепта"
-            snapshot.needsProfile -> "Для изучения зайдите на Survival"
-            research.learned -> "Изучено"
-            cost == null || cost < 0 -> "Цена пока неизвестна"
-            else -> "Технология · ${pylonPoints(cost)}     У вас ${pylonPoints(snapshot.points)}"
+            !recipes.hasRecipe(item) -> "Способ получения пока неизвестен"
+            snapshot.needsProfile -> "Для изучения зайдите на Выживание"
+            research.learned -> "Изучено · предмет доступен"
+            research.cost == null || research.cost < 0 -> "Цена пока неизвестна"
+            else -> "Для создания изучите технологию"
         }
-        val body = listOf(PylonArt.card(item, research, status, hover))
+        val body = if (ui.illustrated) PylonArt.card(item, research, status, hover, snapshot) else {
+            val info = lines(listOfNotNull(text("Технология «${research.name}»", CYAN),
+                item.about?.let { text(it) }, text(status), ui.cost(snapshot, research)))
+            PaperDialogBody(if (hover != null) info.hoverEvent(hover) else info, 286)
+        }
         val buttons = with(recipes) { ui.tools(player, item, reopen) } + listOfNotNull(primary)
-        val title = if (PylonArt.width(item.name) <= 170) item.name else "Предмет Pylon"
-        return ui.decorate(PaperDialogScreen(id = id, title = text(title), body = body, buttons = buttons), back)
+        val title = if (!ui.illustrated || PylonArt.width(item.name) <= 170) item.name
+            else research.name.takeIf { PylonArt.width(it) <= 170 } ?: "Предмет"
+        return ui.decorate(PaperDialogScreen(id = id, title = text(title), body = listOf(body), buttons = buttons), back)
     }
 
     private fun numbered(title: String, page: Int, pages: Int): String {
         if (pages <= 1) return title
         val suffix = "   ${page + 1} / $pages"
-        if (PylonArt.width(title + suffix) <= 170) return title + suffix
-        val tight = " ${page + 1}/$pages"
-        return PylonArt.fit(title, 170 - PylonArt.width(tight)) + tight
+        return PylonArt.fit(title, 170 - PylonArt.width(suffix)) + suffix
     }
 
-    companion object { const val SIZE = 4 }
+    companion object {
+        const val SIZE = 10
+        const val ITEMS = 8
+    }
 }

@@ -10,7 +10,7 @@ import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
 
-/** Only navigation is available here, including when an item card was opened from a chest. */
+/** Browsing a recipe, its ingredients or its station never changes research progress. */
 internal class PylonRecipeScreens(
     private val navigation: HelpCenterNavigation,
     private val show: (Player, PaperDialogScreen) -> Unit,
@@ -18,32 +18,25 @@ internal class PylonRecipeScreens(
     private val artwork: (Player) -> Boolean,
     private val book: PylonRecipeBook = PylonRecipeBook.bundled,
 ) {
-    fun PylonPage.recipeButton(player: Player, item: PylonItem, back: () -> Unit, side: Int? = null): PaperDialogButton? {
+    private fun PylonPage.recipeButton(player: Player, item: PylonItem, back: () -> Unit): PaperDialogButton? {
         val variants = book.recipes(item.id)
-        if (variants.isEmpty()) return null
-        val first = variants.first()
-        val open = { recipe(player, first, back) }
+        val first = variants.firstOrNull() ?: return null
         val label = when {
             variants.size > 1 -> "Как получить · ${variants.size} " + if (variants.size < 5) "способа" else "способов"
             first.type == "pylon:world_formation" -> "Как собрать"
             illustrated && PylonArt.width("Рецепт · ${first.station}") > 183 -> "Рецепт"
             else -> "Рецепт · ${first.station}"
         }
-        val hint = listOf(text(item.name, PylonArt.CREAM)) + variants.map { it.station }.distinct().map { text(it) }
-        if (side == null) return action("recipe", label, PylonArt.BLUE, "blueprint", lines(hint)) { open() }
-        val station = when {
-            variants.size > 1 -> "Рецепты · ${variants.size}"
-            PylonArt.width(first.station) <= 82 -> first.station
-            else -> "Рецепт"
+        return action("recipe", label, PylonArt.BLUE, "blueprint", recipeTip(first)) {
+            recipe(player, first, back)
         }
-        return action("recipe_$side", station, PylonArt.BLUE, "blueprint", lines(hint), half = true) { open() }
     }
 
-    fun PylonPage.usesButton(player: Player, item: PylonItem, back: () -> Unit): PaperDialogButton? {
+    private fun PylonPage.usesButton(player: Player, item: PylonItem, back: () -> Unit): PaperDialogButton? {
         val matches = book.uses(item.id)
         if (matches.isEmpty()) return null
         val hint = matches.take(5).map { text(it.output) } + if (matches.size > 5) listOf(text("…")) else emptyList()
-        return action("uses", "Где используется · ${matches.size}", PylonArt.WOOD, "gears", lines(hint)) {
+        return action("uses", "Где используется · ${matches.size}", PylonArt.WOOD, "gears", tooltip(lines(hint))) {
             uses(player, item, back, 0)
         }
     }
@@ -51,30 +44,26 @@ internal class PylonRecipeScreens(
     fun PylonPage.tools(player: Player, item: PylonItem, back: () -> Unit) =
         listOfNotNull(recipeButton(player, item, back), usesButton(player, item, back))
 
-    private fun visit(player: Player, id: String, back: () -> Unit, fromChest: Boolean = false, reopen: () -> Unit): PylonPage? {
+    private fun visit(player: Player, id: String, back: () -> Unit, reopen: () -> Unit): PylonPage? {
         if (navigation.closed || !player.isOnline) return null
         navigation.visit(player, reopen)
         val ui = PylonPage(artwork(player))
         if (source.snapshot(player) != null) return ui
         val reason = source.unavailableReason(player) ?: "Исследования сейчас недоступны."
-        show(player, ui.message(id, text(reason), back.takeUnless { fromChest }, buildList {
-            add(ui.action("refresh", "Повторить", icon = "book") { reopen() })
-            if (fromChest) add(ui.toChest(back))
-        }))
+        show(player, ui.message(id, text(reason), back,
+            listOf(ui.action("refresh", "Повторить", icon = "book") { reopen() })))
         return null
     }
 
-    fun basicRows(player: Player, items: List<PylonItem>, back: () -> Unit, paired: Boolean): List<PaperDialogButton> {
+    fun basicRows(player: Player, items: List<PylonItem>, back: () -> Unit): List<PaperDialogButton> {
         if (items.isEmpty()) return emptyList()
         val ui = PylonPage(artwork(player))
-        return buildList {
-            items.forEachIndexed { index, item ->
-                val tip = lines(listOf(text(item.name, PylonArt.CREAM), text(item.originalName, PylonArt.CYAN),
-                    text(if (item.isFluid) "Жидкость" else "Доступно без исследования")))
-                val open = { basicItem(player, item, back) }
-                add(if (paired) ui.entry("basic_$index", item.id, item.name, tip, click = open)
-                    else ui.row("basic_$index", item.id, item.name, "", tip, click = open))
-                if (paired) add(requireNotNull(ui.recipeButton(player, item, back, side = index)))
+        return items.mapIndexed { index, item ->
+            val tip = tooltip(lines(listOf(text(item.name, PylonArt.CREAM),
+                text(if (item.isFluid) "Жидкость" else "Доступно без исследования", PylonArt.CYAN))),
+                item.about?.let { text(it) })
+            ui.entry("basic_$index", item.id, item.name, tip) {
+                basicItem(player, item, back)
             }
         }
     }
@@ -82,214 +71,232 @@ internal class PylonRecipeScreens(
     fun basics(player: Player, query: String, back: () -> Unit, requested: Int = 0, fluids: Boolean = false) {
         val id = if (fluids) "help.pylon.fluids" else "help.pylon.basics"
         val items = if (fluids) book.fluidItems(query) else book.basicItems(query)
-        val pages = ((items.size + 4) / 5).coerceAtLeast(1)
+        val pages = pageCount(items.size, LIST_SIZE)
         val page = requested.coerceIn(0, pages - 1)
         fun turn(next: Int) = basics(player, query, back, next, fluids)
         val reopen = { turn(page) }
-        val ui = visit(player, id, back, reopen = reopen) ?: return
+        val ui = visit(player, id, back, reopen) ?: return
         val body = when {
-            items.isEmpty() -> listOf(PaperDialogBody(text("Среди базовых предметов совпадений нет."), 266))
+            items.isEmpty() -> listOf(PaperDialogBody(text("Совпадений нет."), 266))
             ui.illustrated && fluids -> listOf(PylonArt.caption("Жидкости", "1 ведро · 1000 мВ"))
             ui.illustrated -> listOf(PylonArt.caption("Без исследования", "Инструменты и материалы"))
             else -> emptyList()
         }
-        val paired = ui.illustrated && items.isNotEmpty()
         val buttons = buildList {
-            addAll(basicRows(player, items.drop(page * 5).take(5), reopen, paired))
-            if (paired) addAll(ui.turns(page, pages, ::turn))
-            else if (pages > 1) add(ui.action("more", "Дальше", PylonArt.WOOD, "book") { turn((page + 1) % pages) })
-            if (items.isEmpty()) add(ui.action("clear", "Все базовые предметы", PylonArt.GREEN, "book") {
-                basics(player, "", back)
+            addAll(basicRows(player, items.drop(page * LIST_SIZE).take(LIST_SIZE), reopen))
+            if (items.isEmpty()) add(ui.action("clear", if (fluids) "Все жидкости" else "Все базовые предметы", PylonArt.GREEN, "book") {
+                basics(player, "", back, fluids = fluids)
             })
+            addAll(ui.turns(page, pages, ::turn))
         }
-        val title = if (fluids) "Жидкости Pylon" else "Базовые предметы"
+        val title = if (fluids) "Жидкости" else "Базовые предметы"
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(pageTitle(title, page, pages)),
-            body = body, columns = if (paired) 2 else 1, buttons = buttons), back))
+            body = body, columns = if (items.isEmpty()) 1 else 2, buttons = buttons), back))
     }
 
-    private fun PylonPage.toChest(back: () -> Unit) =
-        action("chest", "Вернуться в сундук", PylonArt.WOOD, "chest", close = true) { back() }
-
-    fun basicItem(player: Player, item: PylonItem, back: () -> Unit, fromChest: Boolean = false) {
+    fun basicItem(player: Player, item: PylonItem, back: () -> Unit) {
         val id = "help.pylon.basic"
-        val reopen = { basicItem(player, item, back, fromChest) }
-        val ui = visit(player, id, back, fromChest, reopen) ?: return
+        val reopen = { basicItem(player, item, back) }
+        val ui = visit(player, id, back, reopen) ?: return
         val status = if (item.isFluid) "1 ведро · 1000 мВ" else "Исследование не требуется"
         val body = if (ui.illustrated && item.id == "pylon:loupe") {
             PylonArt.guide(status)
         } else if (ui.illustrated) {
             val hover = if (item.isFluid) null else runCatching { source.icon(player, item.id)?.asHoverEvent() }.getOrNull()
             PylonArt.card(item, null, status, hover)
-        } else PaperDialogBody(lines(listOf(text(item.originalName), text(item.about.orEmpty()), text(status))), 280)
-        val title = if (ui.illustrated && PylonArt.width(item.name) > 170) "Предмет Pylon" else item.name
+        } else PaperDialogBody(lines(listOfNotNull(item.about?.let { text(it) }, text(status, PylonArt.AMBER))), 280)
+        val title = if (ui.illustrated && PylonArt.width(item.name) > 170) PylonArt.listName(item.id, item.name) else item.name
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(title),
-            body = listOf(body), buttons = ui.tools(player, item, reopen) +
-                listOfNotNull(if (fromChest) ui.toChest(back) else null)), back.takeUnless { fromChest }))
+            body = listOf(body), buttons = ui.tools(player, item, reopen)), back))
     }
 
     private fun uses(player: Player, item: PylonItem, back: () -> Unit, requested: Int) {
         val targets = book.uses(item.id)
-        val pages = (targets.size + 4) / 5
+        val pages = pageCount(targets.size, LIST_SIZE)
         val page = requested.coerceIn(0, pages - 1)
         fun turnTo(i: Int) = uses(player, item, back, i)
         val reopen = { turnTo(page) }
         val id = "help.pylon.uses"
-        val ui = visit(player, id, back, reopen = reopen) ?: return
-        val paired = ui.illustrated && pages > 1
+        val ui = visit(player, id, back, reopen) ?: return
         val buttons = buildList {
-            targets.drop(page * 5).take(5).forEachIndexed { index, target ->
-                val part = target.ingredients.firstOrNull { it.id == item.id }
-                val tip = lines(listOfNotNull(text(target.output, PylonArt.CREAM), text(target.station), part?.let { text(it.label) }))
-                val open = { recipe(player, target, reopen) }
-                if (paired) {
-                    add(ui.entry("use_$index", target.result, target.resultName, tip, click = open))
-                    add(ui.action("yield_$index", target.amount, PylonArt.BLUE, "blueprint", tip, half = true) { open() })
-                } else add(ui.row("use_$index", target.result, target.output, "", tip, click = open))
-            }
-            if (paired) addAll(ui.turns(page, pages, ::turnTo))
-            else if (pages > 1) {
-                add(ui.action("more", if (page + 1 == pages) "В начало" else "Дальше", PylonArt.WOOD, "book") {
-                    turnTo((page + 1) % pages)
+            targets.drop(page * LIST_SIZE).take(LIST_SIZE).forEachIndexed { index, target ->
+                add(ui.entry("use_$index", target.result, target.resultName, recipeTip(target)) {
+                    recipe(player, target, reopen)
                 })
             }
+            addAll(ui.turns(page, pages, ::turnTo))
         }
         val title = pageTitle("Применение", page, pages)
         val body = if (ui.illustrated) PylonArt.caption(item.name, "Связанные рецепты")
             else PaperDialogBody(text(item.name), 288)
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(title),
-            body = listOf(body), columns = if (paired) 2 else 1, buttons = buttons), back))
+            body = listOf(body), columns = 2, buttons = buttons), back))
     }
 
     fun hasRecipe(item: PylonItem) = book.recipes(item.id).isNotEmpty()
 
     fun loupe(player: Player, back: () -> Unit) = recipe(player, book.recipes("pylon:loupe").first(), back)
 
-    private fun recipe(player: Player, entry: PylonRecipe, back: () -> Unit, trail: List<String> = emptyList()) {
+    private class Step(val entry: PylonRecipe, val reopen: () -> Unit)
+
+    private fun recipe(player: Player, entry: PylonRecipe, back: () -> Unit, trail: List<Step> = emptyList()) {
         val id = "help.pylon.recipe.${trail.size}"
         val variants = book.recipes(entry.result)
         val index = variants.indexOf(entry)
         if (index < 0) return
         val reopen = { recipe(player, entry, back, trail) }
-        val ui = visit(player, id, back, reopen = reopen) ?: return
-        val view = if (ui.illustrated) PylonArt.recipe(entry, index, variants.size)
+        val ui = visit(player, id, back, reopen) ?: return
+        val view = if (ui.illustrated) PylonArt.recipe(entry)
             else PaperDialogBody(PylonArt.recipeText(entry), 288)
-        val nextTrail = trail + entry.result
-        val links = entry.ingredients.mapNotNull { part ->
-            materialSource(part.id, nextTrail)?.let { part to it }
+        val nextTrail = trail + Step(entry, reopen)
+        val links = entry.ingredients.mapIndexed { i, part ->
+            val guide = book.material(part.id)
+            val earlier = nextTrail.firstOrNull { it.entry.result == part.id }
+            val target = materialSource(part.id, nextTrail)
+            when {
+                guide != null -> ui.entry("part_$i", part.id, part.name, materialText(part, guide)) {
+                    material(player, part, guide, nextTrail, reopen)
+                }
+                // An inverse recipe takes the player back to the same variant instead of nesting it again.
+                earlier != null -> ui.entry("part_$i", part.id, part.name,
+                    lines(listOf(recipeTip(earlier.entry, part), text("Вернуться к этому рецепту", PylonArt.CYAN))),
+                    click = earlier.reopen)
+                else -> {
+                    val to = target ?: book.recipes(part.id).first()
+                    ui.entry("part_$i", part.id, part.name, recipeTip(to, part)) {
+                        recipe(player, to, reopen, nextTrail)
+                    }
+                }
+            }
         }
+        val paired = links.isNotEmpty()
+        val hasMethod = !entry.shapeless && entry.notes.isNotEmpty()
         val buttons = buildList {
-            if (entry.notes.isNotEmpty()) {
-                add(ui.action("method", "Порядок работы", PylonArt.GREEN, "book") {
+            addAll(links)
+            if (hasMethod && variants.size > 1) ui.finishRow(this, "parts")
+            if (hasMethod) {
+                add(ui.action("method", "Инструкция", PylonArt.GREEN, "book", text(entry.station), half = paired) {
                     method(player, entry, reopen, nextTrail)
                 })
             }
-            if (links.isNotEmpty()) {
-                val tip = lines(links.map { (part, _) -> text(part.label) })
-                add(ui.action("components", "Как получить материалы", PylonArt.BLUE, "gears", tip) {
-                    materials(player, links, reopen, nextTrail)
-                })
-            }
             if (variants.size > 6) {
-                add(ui.action("variant", "Выбрать сырьё · ${variants.size}", PylonArt.WOOD, "loupe") {
+                add(ui.action("variant", "Выбрать сырьё", PylonArt.WOOD, "loupe", text(entry.output), half = paired) {
                     sources(player, entry, back, trail)
                 })
             } else if (variants.size > 1) {
                 val next = variants[(index + 1) % variants.size]
-                add(ui.action("variant", "Другой способ · ${index + 1} / ${variants.size}", PylonArt.WOOD,
-                    "blueprint", text(next.station)) { recipe(player, next, back, trail) })
+                add(ui.action("variant", "Другой способ", PylonArt.WOOD, "blueprint", recipeTip(next), half = paired) {
+                    recipe(player, next, back, trail)
+                })
             }
         }
-        val title = if (ui.illustrated && PylonArt.width(entry.resultName) > 170) "Рецепт · ${entry.amount}" else entry.resultName
+        val full = pageTitle(entry.resultName, index, variants.size)
+        val title = if (ui.illustrated && PylonArt.width(full) > 170)
+            pageTitle(PylonArt.listName(entry.result, entry.resultName), index, variants.size) else full
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(title),
-            body = listOf(view), buttons = buttons), back))
+            body = listOf(view), columns = if (paired) 2 else 1, buttons = buttons), back))
+    }
+
+    private fun materialText(part: PylonIngredient, source: PylonMaterial) = lines(buildList {
+        add(text("Нужно · ${part.label}", PylonArt.AMBER))
+        add(text(source.station, PylonArt.CYAN))
+        PylonArt.wrap(source.steps, 224).forEach { add(text(it)) }
+    })
+
+    private fun material(player: Player, part: PylonIngredient, guide: PylonMaterial, trail: List<Step>, back: () -> Unit) {
+        val id = "help.pylon.ingredient.${trail.size}"
+        val reopen = { material(player, part, guide, trail, back) }
+        val ui = visit(player, id, back, reopen) ?: return
+        val body = if (ui.illustrated) PylonArt.material(part, guide) else PaperDialogBody(materialText(part, guide), 268)
+        val factory = materialSource(part.id, trail)?.let { entry ->
+            ui.action("factory", "Заводской способ", PylonArt.BLUE, "gears", recipeTip(entry, part)) {
+                recipe(player, entry, reopen, trail)
+            }
+        }
+        show(player, ui.decorate(PaperDialogScreen(id = id, title = text(part.name), body = listOf(body),
+            buttons = listOfNotNull(factory)), back))
     }
 
     /** A press accepts dozens of crops. List the actual yield and let players filter by the material they have. */
     private fun sources(
-        player: Player, current: PylonRecipe, back: () -> Unit, trail: List<String>, query: String = "", requested: Int = 0,
+        player: Player, current: PylonRecipe, back: () -> Unit, trail: List<Step>, query: String = "", requested: Int = 0,
     ) {
         val id = "help.pylon.sources.${trail.size}"
         val input = PaperDialogInputId.of("pylon_search")
         val needle = normalizePylon(query)
         val variants = book.recipes(current.result).filter { row ->
-            needle in normalizePylon(row.station) || row.ingredients.any { PylonNames.matches(it.id, it.name, needle) }
+            needle in normalizePylon(row.station) || row.ingredients.any { PylonNames.matches(it.id, it.name, needle) } ||
+                row.slurryName()?.let { needle in normalizePylon(it) } == true
         }.sortedByDescending { it.count }
-        val pages = ((variants.size + 3) / 4).coerceAtLeast(1)
+        val pages = pageCount(variants.size, SOURCE_SIZE)
         val page = requested.coerceIn(0, pages - 1)
         fun turn(next: Int) = sources(player, current, back, trail, query, next)
         val restore = { recipe(player, current, back, trail) }
         val ui = visit(player, id, restore) { turn(page) } ?: return
-        val paired = ui.illustrated && pages > 1
         val buttons = buildList {
-            variants.drop(page * 4).take(4).forEachIndexed { index, row ->
+            variants.drop(page * SOURCE_SIZE).take(SOURCE_SIZE).forEachIndexed { index, row ->
                 val part = row.ingredients.first()
-                val tip = lines(listOf(text(row.station, PylonArt.CREAM)) + row.ingredients.map { text(it.label) })
-                val open = { recipe(player, row, back, trail) }
-                if (paired) {
-                    add(ui.entry("source_$index", part.id, part.name, tip, click = open))
-                    val duplicate = variants.count { it.ingredients.first().id == part.id } > 1
-                    val station = when (row.station) {
-                        "Сетчатый фильтр" -> "Сетка"
-                        "Контроллер плавильни" -> "Печь"
-                        else -> row.station
-                    }
-                    val amount = if (duplicate) "$station · ${row.amount}" else row.amount
-                    add(ui.action("yield_$index", amount, PylonArt.BLUE, "water", tip, half = true) { open() })
-                } else add(ui.row("source_$index", part.id, part.name, row.amount, tip, click = open))
+                val name = if (part.id == "minecraft:wheat_seeds") "Семена пш."
+                    else row.slurryName() ?: PylonArt.listName(part.id, part.name)
+                val label = "$name ${row.amount}".takeIf { PylonArt.width(it) <= PylonArt.NAME_WIDTH } ?: name
+                add(ui.entry("source_$index", part.id, label, recipeTip(row)) {
+                    recipe(player, row, back, trail)
+                })
             }
-            add(ui.action("search", "Найти сырьё", PylonArt.GREEN, "loupe", half = paired) {
+            if (query.isNotBlank()) ui.finishRow(this, "sources")
+            add(ui.action("search", "Найти сырьё", PylonArt.GREEN, "loupe", half = true) {
                 sources(player, current, back, trail, it.text(input).orEmpty().trim().take(48))
             })
-            if (query.isNotBlank()) add(ui.action("clear", "Все варианты", PylonArt.WOOD, "book", half = paired) {
+            if (query.isNotBlank()) add(ui.action("clear", "Все варианты", PylonArt.WOOD, "book", half = true) {
                 sources(player, current, back, trail)
-            }) else if (paired) add(ui.action("recipe", "К рецепту", PylonArt.WOOD, "blueprint", half = true) { restore() })
-            if (paired) addAll(ui.turns(page, pages, ::turn))
-            else if (pages > 1) add(ui.action("more", if (page + 1 == pages) "В начало" else "Дальше",
-                PylonArt.WOOD, "book") { turn((page + 1) % pages) })
+            })
+            addAll(ui.turns(page, pages, ::turn))
         }
         val title = pageTitle("Выбор сырья", page, pages)
+        val prompt = if (current.result == "fluid:pylon:slurry") "Пульпа · вид и объём" else current.resultName
         val body = if (variants.isEmpty()) listOf(PaperDialogBody(text("Совпадений нет."), 250)) else emptyList()
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(title), body = body, buttons = buttons,
-            columns = if (paired) 2 else 1,
-            inputs = listOf(PaperDialogTextInput(input, text(current.resultName), initial = query, width = 250, maxLength = 48))),
+            columns = 2,
+            inputs = listOf(PaperDialogTextInput(input, text(prompt), initial = query, width = 250, maxLength = 48))),
             restore))
     }
 
-    private fun materialSource(id: String, trail: List<String>): PylonRecipe? {
-        if (id in trail) return null
-        val sources = book.recipes(id)
-        if (id.startsWith("pylon:") || id.startsWith("fluid:")) return sources.firstOrNull()
-        // Link reversible vanilla intermediates only when another route can supply them
-        // without using the product the player is trying to make.
-        if (sources.none { row -> row.ingredients.any { it.id == trail.last() } }) return null
-        return sources.firstOrNull { row -> row.ingredients.none { it.id in trail } }
-    }
-
-    private fun materials(player: Player, links: List<Pair<PylonIngredient, PylonRecipe>>, back: () -> Unit, trail: List<String>) {
-        val id = "help.pylon.materials.${trail.size}"
-        val ui = visit(player, id, back) { materials(player, links, back, trail) } ?: return
-        val reopen = { materials(player, links, back, trail) }
-        val buttons = links.mapIndexed { i, (part, to) ->
-            ui.row("part_$i", part.id, part.name, part.quantity,
-                lines(listOf(text(part.label, PylonArt.CREAM), text(to.station)))) {
-                recipe(player, to, reopen, trail)
-            }
+    // The filter and the smeltery return different volumes from the same slurry.
+    // Keep room for the volume in both buttons. Other screens retain the complete material name.
+    private fun PylonRecipe.slurryName(): String? {
+        if (result != "fluid:pylon:slurry") return null
+        return when (ingredients.first().id) {
+            "fluid:pylon:slurry_coal" -> "Уголь"
+            "fluid:pylon:slurry_raw_copper" -> "Медь"
+            "fluid:pylon:slurry_raw_gold" -> "Золото"
+            "fluid:pylon:slurry_raw_iron" -> "Железо"
+            "fluid:pylon:slurry_raw_tin" -> "Олово"
+            "fluid:pylon:slurry_redstone" -> "Редстоун"
+            else -> null
         }
-        show(player, ui.decorate(PaperDialogScreen(id = id, title = text("Материалы"), buttons = buttons), back))
     }
 
-    private fun method(player: Player, entry: PylonRecipe, back: () -> Unit, trail: List<String>, requested: Int = 0) {
+    private fun materialSource(id: String, trail: List<Step>): PylonRecipe? {
+        if (trail.any { it.entry.result == id }) return null
+        // For example, cast a sulfur block instead of telling the player to use the powder they need.
+        return book.recipes(id).firstOrNull { row ->
+            row.ingredients.none { part -> trail.any { it.entry.result == part.id } }
+        }
+    }
+
+    private fun method(player: Player, entry: PylonRecipe, back: () -> Unit, trail: List<Step>, requested: Int = 0) {
         val id = "help.pylon.method.${trail.size}"
         val reopen = { method(player, entry, back, trail, requested) }
-        val ui = visit(player, id, back, reopen = reopen) ?: return
+        val ui = visit(player, id, back, reopen) ?: return
         val pages = if (ui.illustrated) PylonArt.methods(entry) else listOf(
-            PaperDialogBody(lines(listOf(text(entry.station, PylonArt.CREAM)) + entry.notes.map { text(it) }), 268)
+            PaperDialogBody(lines(listOf(text(entry.station, PylonArt.CREAM)) + entry.notes.map { text(it) } +
+                text(entry.output, PylonArt.MINT)), 268)
         )
         val page = requested.coerceIn(pages.indices)
-        val station = entry.stationId?.takeUnless { it in trail }?.let { book.recipes(it).firstOrNull() }
+        val station = entry.stationId?.let { materialSource(it, trail) }
         val button = station?.let {
             val hint = if (ui.illustrated && PylonArt.width(it.resultName) > 153) "" else "Рецепт"
-            ui.row("station", it.result, it.resultName, hint, text("Как сделать · ${it.resultName}")) {
+            ui.row("station", it.result, it.resultName, hint, recipeTip(it)) {
                 recipe(player, it, reopen, trail)
             }
         }
@@ -303,5 +310,26 @@ internal class PylonRecipeScreens(
     private fun pageTitle(name: String, page: Int, pages: Int) =
         if (pages == 1) name else "$name   ${page + 1} / $pages"
 
+    private fun pageCount(size: Int, perPage: Int) = ((size + perPage - 1) / perPage).coerceAtLeast(1)
+
+    private fun recipeTip(entry: PylonRecipe, need: PylonIngredient? = null): Component {
+        val liquid = entry.result.startsWith("fluid:") || entry.ingredients.any { it.id.startsWith("fluid:") }
+        return tooltip(need?.let { text("Нужно · ${it.label}", PylonArt.AMBER) }, PylonArt.recipeText(entry),
+            if (liquid) text("1 ведро · 1000 мВ", PylonArt.CYAN) else null)
+    }
+
+    private fun tooltip(vararg sections: Component?) = lines(buildList {
+        for (section in sections.filterNotNull()) {
+            add(Component.empty())
+            add(section)
+        }
+        add(Component.empty())
+    })
+
     private fun lines(rows: List<Component>) = Component.join(JoinConfiguration.newlines(), rows)
+
+    private companion object {
+        const val LIST_SIZE = 10
+        const val SOURCE_SIZE = 8
+    }
 }

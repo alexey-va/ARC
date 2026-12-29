@@ -5,7 +5,9 @@ import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.helpcenter.PylonArt.text
+import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -34,29 +36,28 @@ internal class PylonPage(val illustrated: Boolean) {
         background: Int = PylonArt.BLUE,
         icon: String? = null,
         tip: Component = Component.empty(),
-        close: Boolean = false,
         half: Boolean = false,
+        points: Long? = null,
         click: (PaperDialogClickContext) -> Unit,
-    ) = PaperDialogButton(PaperDialogActionId.of(id),
-        when {
-            !illustrated -> text(label, 0xFFFFFF)
-            half -> pylonPicture(text(PylonArt.fit(label, 134)), PylonArt.halfControl(label, background, icon))
-            else -> pylonPicture(text(PylonArt.fit(label, 240)), PylonArt.control(label, background, icon))
-        },
-        tip, if (half) PylonArt.HALF else PylonArt.ROW, closeDialogBeforeAction = close, onClick = click)
-
-    fun entry(id: String, ref: String, name: String, tip: Component, learned: Boolean = false,
-              click: () -> Unit): PaperDialogButton {
-        val fallback = text(PylonArt.listName(ref, name) + " ›")
-        return PaperDialogButton(PaperDialogActionId.of(id),
-            pylonPicture(fallback, PylonArt.entry(ref, name, learned)), tip, PylonArt.HALF) { click() }
+    ): PaperDialogButton {
+        val width = if (half) PylonArt.HALF else PylonArt.ROW
+        val plain = text(PylonArt.fit(if (points == null) label else "$label ${pylonPoints(points)}", width - 9), 0xFFFFFF)
+        val face = if (!illustrated) plain else pylonPicture(plain, when {
+            points != null -> PylonArt.pointControl(label, points, background, icon, half)
+            half -> PylonArt.halfControl(label, background, icon)
+            else -> PylonArt.control(label, background, icon)
+        })
+        return PaperDialogButton(PaperDialogActionId.of(id), face, tip, width, onClick = click)
     }
 
-    fun facts(id: String, status: String, count: Int, learned: Boolean, click: () -> Unit): PaperDialogButton {
-        val tip = text("Открыть в сундуке · $count ${pylonItemUnit(count)}")
-        return PaperDialogButton(PaperDialogActionId.of(id),
-            pylonPicture(text("$status · $count ${pylonItemUnit(count)}"), PylonArt.facts(status, count, learned)),
-            tip, PylonArt.HALF, closeDialogBeforeAction = true) { click() }
+    fun entry(
+        id: String, ref: String, name: String, tip: Component, learned: Boolean = false, price: Long? = null,
+        click: () -> Unit,
+    ): PaperDialogButton {
+        val caption = if (PylonArt.width(name) <= 122) name else PylonArt.listName(ref, name)
+        val fallback = text(if (learned) "✔ $caption ›" else "$caption ›", if (learned) PylonArt.MINT else 0xFFFFFF)
+        val face = if (illustrated) pylonPicture(fallback, PylonArt.entry(ref, name, learned, price)) else fallback
+        return PaperDialogButton(PaperDialogActionId.of(id), face, tip, PylonArt.HALF) { click() }
     }
 
     fun row(id: String, ref: String, name: String, status: String, tip: Component, learned: Boolean = false,
@@ -71,8 +72,15 @@ internal class PylonPage(val illustrated: Boolean) {
         AtlasControls.turns(page, pages, illustrated, ::pylonPicture, click)
 
     fun message(id: String, message: Component, backTo: (() -> Unit)?, actions: List<PaperDialogButton>) =
-        decorate(PaperDialogScreen(id = id, title = text("Атлас Pylon"), body = listOf(PaperDialogBody(message, 274)),
+        decorate(PaperDialogScreen(id = id, title = text("Завод"), body = listOf(PaperDialogBody(message, 274)),
             buttons = actions), backTo)
+
+    /** Finish a short row before another section or the pair of page turns. */
+    fun finishRow(buttons: MutableList<PaperDialogButton>, section: String) {
+        if (buttons.size % 2 == 0) return
+        val filler = DialogVillageFiller.compact(if (illustrated) DialogDecoration.library() else null, "fill_$section")
+        buttons.add(if (illustrated) filler.copy(label = pylonPicture(Component.empty(), filler.label)) else filler)
+    }
 
     fun decorate(screen: PaperDialogScreen, backTo: (() -> Unit)?): PaperDialogScreen {
         val back = backTo != null
@@ -82,6 +90,12 @@ internal class PylonPage(val illustrated: Boolean) {
         }
         val plain = screen.title.color(TextColor.color(PylonArt.CYAN))
         val title = if (illustrated) pylonPicture(plain, PylonArt.title(PlainTextComponentSerializer.plainText().serialize(plain))) else plain
-        return screen.copy(title = title, externalTitle = plain, exitButton = exit)
+        val buttons = if (screen.columns != 2 || screen.buttons.size % 2 == 0) screen.buttons else buildList {
+            val end = screen.buttons.indexOfFirst { it.id.value == "previous" }.takeIf { it >= 0 } ?: screen.buttons.size
+            addAll(screen.buttons.take(end))
+            finishRow(this, "tail")
+            addAll(screen.buttons.drop(end))
+        }
+        return screen.copy(title = title, externalTitle = plain, exitButton = exit, buttons = buttons)
     }
 }
