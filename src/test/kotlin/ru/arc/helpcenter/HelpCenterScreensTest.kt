@@ -193,6 +193,8 @@ class HelpCenterScreensTest {
         every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(emptyList())
         every { gateway.canReturnToRtp(player, any(), any()) } returns CompletableFuture.completedFuture(true)
         every { gateway.loadWarps(player) } returns emptyList()
+        every { gateway.serverWarps(player) } returns ServerWarp.entries
+        every { gateway.travelTo(player, any()) } returns true
         every { gateway.teleportWarp(player, any()) } returns true
         every { gateway.loadProfile(player, any()) } returns CompletableFuture.completedFuture(
             HelpCenterProfile("Viewer", "survival", "vanilla", 1, 65, 2, "100", "Игрок", HelpCenterHomes(emptyList(), 0, 3), 0),
@@ -665,6 +667,16 @@ class HelpCenterScreensTest {
             open(page)
             screens[page.name.lowercase()] = screen
         }
+        with(screens.getValue("commands")) {
+            inputs.single().width shouldBe body.single().width - 10
+            buttons.sumOf { it.width } + 2 shouldBe inputs.single().width
+        }
+        open(HelpCenterPage.WARPS)
+        screens["warps"] = screen
+        click("server_warps_right")
+        screens["warps-folded"] = screen
+        click("player_warps")
+        screens["warps-players"] = screen
         rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
         open(HelpCenterPage.RTP)
         screens["rtp"] = screen
@@ -1075,6 +1087,7 @@ class HelpCenterScreensTest {
                 "backpacks.placed" -> highlightedBackpackSettings + view.buttons.first().id.value
                 "backpacks.settings" -> highlightedBackpackSettings
                 "help.home.create" -> setOf("create_home")
+                "help.travel.warps" -> setOf("server_warps", "server_warps_right", "player_warps", "player_warps_right")
                 "help.travel.rtp", "help.travel.rtp.mode" -> view.buttons.map { it.id.value }.toSet()
                 else -> highlightedActions
             }
@@ -4688,6 +4701,69 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `both halves independently toggle the two warp sections and preserve the player catalog`() {
+        open(HelpCenterPage.WARPS)
+        assertEquals("Варпы", plain(screen.title))
+        assertEquals(2, screen.columns)
+        fun ids() = screen.buttons.map { it.id.value }
+        val places = listOf("farm", "dungeons", "forge", "workshop", "restaurant", "stables", "auction", "bank",
+            "museum", "guild", "casino").map { "place_$it" }
+        assertEquals(places, ids().filter { it.startsWith("place_") })
+        assertTrue(screen.buttons.all { it.width == 143 })
+        assertEquals(0, ids().indexOf("player_warps") % 2)
+        verify(exactly = 0) { gateway.loadWarps(player) }
+        click("server_warps_right")
+        val headings = listOf("server_warps", "server_warps_right", "player_warps", "player_warps_right")
+        assertEquals(headings, ids())
+        click("player_warps")
+        assertTrue("retry" in ids() && "place_farm" !in ids())
+        click("server_warps")
+        assertTrue("retry" in ids() && "place_farm" in ids())
+        click("player_warps_right")
+        assertTrue("retry" !in ids() && "place_farm" in ids())
+        verify(exactly = 2) { gateway.loadWarps(player) }
+        verify(exactly = 0) { gateway.travelTo(any(), any()) }
+        assertEquals(0, dialogCloses)
+    }
+
+    @Test
+    fun `server warp uses only the selected destination after revalidation and keeps failures navigable`() {
+        open(HelpCenterPage.COMMANDS)
+        click("search", "/warps")
+        click("result_places")
+        assertEquals("help.travel.warps", screen.id)
+        every { gateway.serverWarps(player) } returns listOf(ServerWarp.FARM)
+        val stale = click("place_museum")
+        verify { stale.reportOutcome("rejected", "destination_unavailable", "place:museum") }
+        verify(exactly = 0) { gateway.travelTo(any(), any()) }
+        assertFalse(screen.buttons.any { it.id.value == "place_museum" })
+        every { gateway.travelTo(player, ServerWarp.FARM) } returns false
+        val failed = click("place_farm")
+        verify { failed.reportOutcome("failed", "travel_failed", "place:farm") }
+        assertEquals(0, dialogCloses)
+        every { gateway.serverWarps(player) } returns ServerWarp.entries
+        open(HelpCenterPage.WARPS)
+        val requested = click("place_museum")
+        verify(exactly = 1) { gateway.travelTo(player, ServerWarp.MUSEUM) }
+        verify { requested.reportOutcome("requested", null, "place:museum") }
+        assertEquals(1, dialogCloses)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `unavailable player data does not hide server places and retry stays on the expanded section`() {
+        every { gateway.loadWarps(player) } throws IllegalStateException("test provider offline")
+        open(HelpCenterPage.WARPS)
+        click("player_warps")
+        assertTrue(screen.buttons.any { it.id.value == "place_farm" })
+        assertTrue(screen.buttons.any { plain(it.label) == "Список недоступен" })
+        every { gateway.loadWarps(player) } returns emptyList()
+        click("retry")
+        assertTrue(screen.buttons.any { plain(it.label) == "Нет доступных варпов" })
+        assertEquals(0, dialogCloses)
+    }
+
+    @Test
     fun `warps use paginated native cards without opening inventory`() {
         every { gateway.loadWarps(player) } returns (1..11).map { index ->
             HelpCenterWarp(index.toLong(), "Место $index", "Foll", "survival", "vanilla",
@@ -4696,6 +4772,8 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.TRAVEL)
         click("warps")
         assertEquals("help.travel.warps", screen.id)
+        click("server_warps")
+        click("player_warps")
         assertFalse(screen.buttons.first().closeDialogBeforeAction)
         click("next")
         assertTrue(body().contains("2/2"))
@@ -4706,6 +4784,8 @@ class HelpCenterScreensTest {
         assertTrue(body().contains("<red>Буквальное описание"))
         click("back")
         assertTrue(body().contains("2/2"))
+        assertFalse(screen.buttons.any { it.id.value == "place_farm" })
+        assertTrue(screen.buttons.any { it.id.value == "warp_0" })
         assertTrue(executed.isEmpty())
     }
 
@@ -4717,6 +4797,7 @@ class HelpCenterScreensTest {
         )
         every { gateway.teleportWarp(player, any()) } returns false
         open(HelpCenterPage.WARPS)
+        click("player_warps")
         click("warp_0")
         assertFalse(screen.buttons.single { it.id.value == "teleport" }.closeDialogBeforeAction)
         val teleport = click("teleport")
@@ -4729,13 +4810,16 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `warp catalog requires the provider teleport permission including direct page entry`() {
-        player.addAttachment(paper.createSimplePlugin("WarpDenied")).setPermission("pw.warp", false)
-        open(HelpCenterPage.TRAVEL)
-        assertFalse(screen.buttons.any { it.id.value == "warps" })
+    fun `server places stay public when permission to browse player warps is absent or revoked`() {
         open(HelpCenterPage.WARPS)
-        assertTrue(screen.buttons.isEmpty())
-        assertTrue(body().contains("недоступно"))
+        player.addAttachment(paper.createSimplePlugin("WarpDenied")).setPermission("pw.warp", false)
+        click("player_warps")
+        assertTrue(screen.buttons.none { it.id.value == "player_warps" })
+        open(HelpCenterPage.TRAVEL)
+        assertTrue(screen.buttons.any { it.id.value == "warps" })
+        open(HelpCenterPage.WARPS)
+        assertTrue(screen.buttons.any { it.id.value == "place_museum" })
+        assertFalse(screen.buttons.any { it.id.value == "player_warps" })
         verify(exactly = 0) { gateway.loadWarps(player) }
     }
 
@@ -4796,6 +4880,7 @@ class HelpCenterScreensTest {
         )
         every { gateway.teleportWarp(player, any()) } answers { assertEquals(0, dialogCloses); true }
         open(HelpCenterPage.WARPS)
+        click("player_warps")
         click("warp_0")
         val teleport = click("teleport")
         verify(exactly = 1) { teleport.reportOutcome("requested", null, "warp:1") }
@@ -4825,7 +4910,8 @@ class HelpCenterScreensTest {
         click("goal_fight")
         assertTrue(body().contains("пока нет доступных"))
         click("empty_search")
-        assertEquals("Поиск по серверу", plain(screen.title))
+        assertEquals("Команды и поиск", plain(screen.title))
+        assertTrue(body().contains("/warps"))
     }
 
     @Test

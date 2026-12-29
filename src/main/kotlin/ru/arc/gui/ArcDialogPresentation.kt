@@ -34,6 +34,7 @@ internal class ArcDialogPresentation(font: String) {
         if (decoration == null) return ordered
         val icons = when (ordered.id) {
             "help.root" -> rootIcons
+            "help.travel.warps" -> placeIcons
             in homeScreens -> homeIcons
             "help.highlights" -> highlightIcons
             "backpacks.equipment", "backpacks.settings", "backpacks.placed",
@@ -66,7 +67,7 @@ internal class ArcDialogPresentation(font: String) {
     // Only authored screen families. Player names, custom phrases and unknown screens keep their native titles.
     private fun heading(screen: PaperDialogScreen, theme: DialogDecoration): Component {
         val style = when (val id = screen.id) {
-            "help.category.settings", "help.commands", "help.search", "help.travel", "help.players", "help.homes", "help.homes.players",
+            "help.category.settings", "help.commands", "help.search", "help.travel", "help.travel.warps", "help.players", "help.homes", "help.homes.players",
             "help.travel.public-homes", "help.home.create", "help.home.rename", "help.home.description" -> HeadingStyle.PLAIN
             "help.travel.rtp", "help.travel.rtp.mode" -> return worldHeading(screen.title, theme)
             "help.root", "help.highlights", "help.help", "help.catalog", "help.guide", "help.rules",
@@ -241,6 +242,14 @@ internal class ArcDialogPresentation(font: String) {
             "relocate_confirm" to 0xF9060, "save" to 0xF9060, "filter" to 0x10A000,
             "retry" to 0xF9072, "search" to 0xF9066, "clear" to 0xF9072,
             "previous" to 0xF9063, "next" to 0xF9064,
+        )
+        val placeIcons = mapOf(
+            "place_farm" to 0xE509, "place_dungeons" to 0x10A015,
+            "place_forge" to 0xE18B, "place_workshop" to 0x10A021,
+            "place_restaurant" to 0x10A014, "place_stables" to 0x10A016,
+            "place_auction" to 0xE51B, "place_bank" to 0x10A013,
+            "place_museum" to 0x10A01C, "place_guild" to 0x10A017,
+            "place_casino" to 0x10A001,
         )
         val rootIcons = mapOf(
             "now" to 0x10A000, "privat" to 0x10A003, "rank" to 0x10A001,

@@ -62,6 +62,43 @@ internal class HelpCenterPresentation(fontKey: String) {
         else DialogTables.factsBody(facts.map { (label, value) -> label.append(Component.text(":")) to value },
             DialogTables.FactsLayout.ROWS, DialogTables.PanelSpec(skin, width, 1, true))
 
+    /** Align the authored dash with its description. Keep custom prose on the original panel path. */
+    internal fun commandTable(text: Component, width: Int, fitContent: Boolean = true): PaperDialogBody {
+        if (width < 9) return PaperDialogBody(text, width)
+        val rows = textRows(text) ?: return panel(text, width)
+        if (rows.singleOrNull()?.isEmpty() == true) return PaperDialogBody(text, width)
+        val commands = rows.map { commandRow(it) ?: return panel(text, width) }
+        val body = DialogTables.factsBody(commands, DialogTables.FactsLayout.ROWS,
+            DialogTables.PanelSpec(DialogTables.PanelSkin.NAVY, width, 1, fitContent))
+        if (decoration == null) return PaperDialogBody(text, body.width)
+        // Unframed facts insert " · " before the value, which would duplicate the authored separator.
+        return if (body.text.children().firstOrNull()?.font() != null) body else PaperDialogBody(text, width)
+    }
+
+    private fun commandRow(row: List<TextComponent>): Pair<Component, Component>? {
+        val line = row.joinToString("") { it.content() }
+        val separator = line.indexOf(" — ")
+        if (!line.startsWith('/') || separator < 2 || line.substring(separator + 3).isBlank()) return null
+
+        // The delimiter may cross styled runs. Replace only the space before the dash with the column gap.
+        val command = Component.text()
+        val description = Component.text()
+        var remaining = separator
+        for (span in row) {
+            val part = span.content()
+            when {
+                remaining < 0 -> description.append(span)
+                remaining >= part.length -> command.append(span)
+                else -> {
+                    command.append(span.content(part.take(remaining)))
+                    description.append(span.content(part.drop(remaining + 1)))
+                }
+            }
+            remaining -= part.length
+        }
+        return command.build() to description.build()
+    }
+
     /** Same name column on every row. The fallback stays readable with custom fonts and very long names. */
     fun homeRow(name: Component, tag: Component, width: Int, fallback: Component): Component {
         val theme = decoration ?: return fallback

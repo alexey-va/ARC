@@ -19,6 +19,12 @@ import net.william278.huskhomes.position.Home
 import net.william278.huskhomes.position.World
 import net.william278.huskhomes.user.OnlineUser
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.plugin.ServicePriority
+import ru.arc.ARC
+import ru.arc.dungeons.api.ArcDungeonsService
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.HuskHomesHook
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.xserver.playerlist.PlayerManager
 import java.util.UUID
@@ -28,6 +34,47 @@ import java.util.function.Function
 
 class BukkitHelpCenterGatewayTest : StringSpec({
     afterTest { PlayerManager.readMessage("[]") }
+
+    "server warps require an available route and do not bypass the exit of a running dungeon" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("HuskHomes")
+            val player = paper.addPlayer("Visitor")
+            val service = mockk<ArcDungeonsService>(relaxed = true)
+            Bukkit.getServicesManager().register(ArcDungeonsService::class.java, service, plugin, ServicePriority.Normal)
+            val previousHook = HookRegistry.huskHomesHook
+            val previousName = ARC.serverName
+            val hook = mockk<HuskHomesHook>()
+            try {
+                BukkitHelpCenterGateway().use { gateway ->
+                    ARC.serverName = "survival"
+                    HookRegistry.huskHomesHook = null
+                    gateway.serverWarps(player) shouldBe emptyList()
+                    HookRegistry.huskHomesHook = hook
+                    gateway.serverWarps(player) shouldContainExactly ServerWarp.entries
+                    val museum = ServerWarp.MUSEUM
+                    every { hook.teleport(player, museum.destination) } returns true
+                    gateway.travelTo(player, museum) shouldBe true
+                    verify(exactly = 1) { hook.teleport(player, museum.destination) }
+
+                    ARC.serverName = "spawn"
+                    gateway.serverWarps(player) shouldBe emptyList()
+                    paper.server.addSimpleWorld(requireNotNull(museum.destination.world))
+                    gateway.serverWarps(player) shouldContainExactly ServerWarp.entries.filter {
+                        it.destination.world == museum.destination.world
+                    }
+                    every { service.usesMenuShortcut(player) } returns true
+                    gateway.serverWarps(player) shouldBe emptyList()
+                    player.teleport(paper.server.addSimpleWorld(requireNotNull(ServerWarp.DUNGEONS.destination.world)).spawnLocation)
+                    gateway.serverWarps(player).contains(museum) shouldBe true
+                    player.gameMode = GameMode.SPECTATOR
+                    gateway.serverWarps(player) shouldBe emptyList()
+                }
+            } finally {
+                ARC.serverName = previousName
+                HookRegistry.huskHomesHook = previousHook
+            }
+        }
+    }
 
     "dungeon menu uses the current custom provider and fails closed when native data is unavailable" {
         MockBukkitTestRuntime.open().use { paper ->

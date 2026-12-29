@@ -18,14 +18,16 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
         val command = requireNotNull(plugin.getCommand("справка"))
         val labels = listOf(command.name) + command.aliases
         assertEquals(labels.size, labels.distinct().size)
-        assertEquals(HelpCenterPage.entries.toSet(), labels.map(HelpCenterPage::from).toSet())
+        val russian = labels.filter { it.matches(Regex("[а-яё-]+")) }
+        assertEquals(HelpCenterPage.entries.toSet(), russian.map(HelpCenterPage::from).toSet())
+        assertEquals(listOf("warby"), labels - russian.toSet())
+        for (alias in listOf("варпы", "warps", "Warby")) assertEquals(HelpCenterPage.WARPS, HelpCenterPage.from(alias))
         assertTrue(labels.none { it in setOf("помощь", "menu", "skin", "skills", "blokbank", "bank", "pylon") })
         val opened = mutableListOf<HelpCenterPage>()
         mockkObject(HelpCenterModule) {
             every { HelpCenterModule.open(player, capture(opened)) } returns true
             every { HelpCenterModule.search(player, any()) } returns true
             for (label in labels) {
-                assertTrue(label.matches(Regex("[а-яё-]+")), label)
                 assertSame(command, server.commandMap.getCommand(label), label)
                 assertTrue(server.dispatchCommand(player, label), label)
                 assertEquals(listOf(HelpCenterPage.from(label)), opened, label)

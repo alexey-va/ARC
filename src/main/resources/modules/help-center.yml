@@ -192,6 +192,38 @@ text:
   cosmetics-effects-unconfirmed: '<#f4bd6a>Не удалось подтвердить изменение. Проверьте текущий эффект.'
   main-search-label: '<#f3a2c9>Поиск'
   main-settings-label: '<#86dcf1>Настройки'
+  places-title: '<#86dcf1>Варпы сервера'
+  places-label: '<#86dcf1>Варпы ›'
+  warps-menu-title: '<#86dcf1>Варпы'
+  warps-collapse: '<white>Свернуть раздел'
+  warps-expand: '<white>Развернуть раздел'
+  warps-page: '<#92bed8>Варпы игроков <#e8dfd2>· <page>/<pages>'
+  warps-none: '<#e8dfd2>Нет доступных варпов'
+  warps-load-failed: '<#ff6b61>Список недоступен'
+  places-unavailable: '<#e8dfd2>Отсюда пока нельзя перейти к местам сервера.'
+  place-failed: '<#ff6b61>Не удалось открыть портал. Попробуйте ещё раз.'
+  place-farm-label: '<#ffffff>Ферма'
+  place-farm-tooltip: '<#e8dfd2>К фермеру и полям с урожаем.'
+  place-dungeons-label: '<#ffffff>Данжи'
+  place-dungeons-tooltip: '<#e8dfd2>К порталам в Гильдии приключений.'
+  place-forge-label: '<#ffffff>Кузница'
+  place-forge-tooltip: '<#e8dfd2>К наковальне и кузнечному горну.'
+  place-workshop-label: '<#ffffff>Мастерская мебели'
+  place-workshop-tooltip: '<#e8dfd2>К верстакам для изготовления мебели.'
+  place-restaurant-label: '<#ffffff>Ресторан'
+  place-restaurant-tooltip: '<#e8dfd2>В зал, где можно работать официантом.'
+  place-stables-label: '<#ffffff>Конюшня'
+  place-stables-tooltip: '<#e8dfd2>Во двор, где ухаживают за лошадьми.'
+  place-auction-label: '<#ffffff>Аукцион'
+  place-auction-tooltip: '<#e8dfd2>К витринам с товарами игроков.'
+  place-bank-label: '<#ffffff>Банк'
+  place-bank-tooltip: '<#e8dfd2>К входу в банк на спавне.'
+  place-museum-label: '<#ffffff>Музей механик'
+  place-museum-tooltip: '<#e8dfd2>К экспонатам, которые можно испытать самому.'
+  place-guild-label: '<#ffffff>Гильдия работ'
+  place-guild-tooltip: '<#e8dfd2>В гильдию за заданиями и контрактами.'
+  place-casino-label: '<#ffffff>Казино'
+  place-casino-tooltip: '<#e8dfd2>К игровым столам казино.'
   warps-title: '<#92bed8>Варпы игроков'
   warps-body: '<#92bed8>Места игроков <#e8dfd2>— магазины, фермы и постройки, куда можно заглянуть.<newline><#e8dfd2>Доступно: <#ffffff><count><#e8dfd2> · страница <page>/<pages><newline><#e8dfd2>Откройте карточку места и проверьте стоимость перед переходом.'
   warps-empty: '<#e8dfd2>Сейчас нет доступных вам варпов. Закрытые точки в этом списке не показываются.'
@@ -841,9 +873,18 @@ text:
   jobs-label: '<#d7b486>Выбрать работу'
   rules-label: "<italic:false><#ffffff>Правила сервера ›"
 
-  commands-title: "<italic:false><#f3a2c9>Поиск по серверу"
-  commands-body: "<italic:false><#e8dfd2>Опишите задачу своими словами.<newline><newline><#86dcf1>Например: <#ffffff>как защитить дом, где взять снаряжение,<newline>как играть вместе с другом."
-  search-input: "<italic:false><#e8dfd2>Что хотите сделать?"
+  commands-title: '<#f3a2c9>Команды и поиск'
+  commands-body: |-
+    <color:#85dfc4>/menu</color> <color:#e8dfd2>— основное меню</color>
+    <color:#85dfc4>/начало</color> <color:#e8dfd2>— первые шаги</color>
+    <color:#85dfc4>/spawn</color> <color:#e8dfd2>— вернуться на спавн</color>
+    <color:#85dfc4>/warps</color> <color:#e8dfd2>— места сервера</color>
+    <color:#85dfc4>/rtp</color> <color:#e8dfd2>— телепорт в случайное место</color>
+    <color:#85dfc4>/дома</color> <color:#e8dfd2>— список ваших домов</color>
+    <color:#85dfc4>/приват</color> <color:#e8dfd2>— защита территории</color>
+    <color:#85dfc4>/игроки</color> <color:#e8dfd2>— кто сейчас в сети</color>
+    <color:#85dfc4>/настройки</color> <color:#e8dfd2>— чат и интерфейс</color>
+  search-input: '<#e8dfd2>Введите вопрос, например <#ffffff>«Как защитить дом?»'
   search-label: "<italic:false><#9bd48d>Найти"
   search-tooltip: "<italic:false><#e8dfd2>Найти подходящие разделы и действия."
   search-title: '<#f4bd6a>Результаты поиска'
@@ -1174,6 +1215,7 @@ commands:
   menu: { label: 'Главное меню', description: 'Все игровые разделы', keywords: 'разделы сервер mm' }
   kit: {"label": "Набор новичка", "description": "Получить стартовые предметы", "keywords": "старт начало вещи новичок инструменты снаряжение набор"}
   rules: {"label": "Правила", "description": "Правила игрового сервера", "keywords": "правила поведение запрещено разрешено можно нельзя pvp"}
+  places: {label: 'Варпы сервера', description: 'Ферма, данжи, музей и другие места сервера', keywords: 'варпы warps warby телепорт локации спавн ферма данжи кузница ресторан конюшня музей аукцион банк гильдия работы казино мастерская мебели'}
   warps: { label: 'Варпы игроков', description: 'Публичные точки игроков', keywords: 'телепорт точки' }
   spawn: { label: 'Спавн', description: 'Вернуться на спавн', keywords: 'телепорт начало' }
   rtp: { label: 'Случайное место', description: 'Телепорт в случайную безопасную точку', keywords: 'рандом ресурсы' }
@@ -1372,15 +1414,15 @@ guides:
       Чтобы закрыть посещение через этот список, снова сделайте дом личным. Публичный дом сам по себе не даёт гостям права строить в привате.
     keywords: "публичный дом личный открытый гости посетить public privacy"
   player-warps:
-    title: "Варпы игроков"
-    description: "Найти магазин, постройку или открытую точку игрока."
+    title: "Варпы сервера и игроков"
+    description: "Найти место на сервере или посетить постройку игрока."
     body: |-
-      <color:#f4bd6a>Выбор места</color>
-      Откройте варпы и выберите интересующее место. Перед переходом проверьте владельца, мир, описание и указанную стоимость телепортации.
+      <color:#f4bd6a>Варпы сервера</color>
+      Введите /warps и выберите место. Если появился портал, войдите в него. Нажмите на заголовок раздела, чтобы свернуть его или открыть снова.
 
-      <color:#f4bd6a>Условия владельца</color>
-      Варп отличается от личного дома: это публичная точка для посетителей. Правила и цены владельца смотрите в карточке самой точки.
-    keywords: "варпы варп warp warps pw точки посетить магазин телепорт"
+      <color:#f4bd6a>Варпы игроков</color>
+      Разверните «Варпы игроков» и выберите место. В карточке проверьте владельца, мир и цену. Для перехода нажмите «Телепортироваться».
+    keywords: "варпы варп warp warps warby pw точки посетить магазин телепорт"
   player-teleport:
     title: "Телепортация к игроку"
     description: "Отправить запрос другу и ответить на входящий запрос."

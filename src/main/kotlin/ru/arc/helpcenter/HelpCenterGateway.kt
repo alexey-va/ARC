@@ -11,15 +11,17 @@ import net.william278.huskhomes.user.User
 import net.william278.huskhomes.teleport.TeleportRequest
 import net.william278.huskhomes.api.HuskHomesAPI
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.adapt.AdaptSkills
 import ru.arc.board.BoardManager
 import ru.arc.chat.ChatModeService
 import ru.arc.core.modules.EconomyModule
-import ru.arc.hooks.HookRegistry
+import ru.arc.dungeons.dungeonService
 import ru.arc.hooks.CachedPlayerWarps
 import ru.arc.hooks.HomePlacementPolicy
+import ru.arc.hooks.HookRegistry
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.lands.currentLands
 import ru.arc.rtp.RtpReturnAvailability
@@ -51,6 +53,10 @@ interface HelpCenterGateway {
     fun canReturnToRtp(player: Player, selector: String, world: String): CompletableFuture<Boolean>
 
     fun loadWarps(player: Player): List<HelpCenterWarp>
+
+    fun serverWarps(player: Player): List<ServerWarp>
+
+    fun travelTo(player: Player, place: ServerWarp): Boolean
 
     fun teleportWarp(player: Player, expected: HelpCenterWarp): Boolean
 
@@ -107,6 +113,22 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
 
     override fun canReturnToRtp(player: Player, selector: String, world: String): CompletableFuture<Boolean> =
         RtpReturnAvailability.canReturn(player, selector, world)
+
+    override fun serverWarps(player: Player): List<ServerWarp> {
+        if (!player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR ||
+            HookRegistry.huskHomesHook == null || !Bukkit.getPluginManager().isPluginEnabled("HuskHomes")) return emptyList()
+        // The adventure guild is a public lobby. Do not let a visit bypass a running dungeon's exit.
+        if (player.world.name != ServerWarp.DUNGEONS.destination.world && dungeonService()?.usesMenuShortcut(player) == true) {
+            return emptyList()
+        }
+        return ServerWarp.entries.filter { place ->
+            val target = place.destination
+            serverName != target.server || Bukkit.getWorld(requireNotNull(target.world)) != null
+        }
+    }
+
+    override fun travelTo(player: Player, place: ServerWarp): Boolean =
+        HookRegistry.huskHomesHook?.teleport(player, place.destination) == true
 
     override fun loadWarps(player: Player): List<HelpCenterWarp> {
         check(Bukkit.getPluginManager().isPluginEnabled("PlayerWarps")) { "PlayerWarps is unavailable" }

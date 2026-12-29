@@ -18,11 +18,14 @@ import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.graves.GravesModule
 import ru.arc.gui.ArcMenus
+import ru.arc.gui.DialogSectionHeader
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.cmi.IgnoreSettings
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -107,6 +110,7 @@ internal class HelpCenterController(
                     keywords = command.keywords,
                     action = when (command.id) {
                         "privat" -> HelpCenterSearchAction.OpenPage(HelpCenterPage.PRIVAT)
+                        "places" -> HelpCenterSearchAction.OpenPage(HelpCenterPage.WARPS)
                         "rules" -> HelpCenterSearchAction.OpenPage(HelpCenterPage.RULES)
                         else -> HelpCenterSearchAction.Execute(command.command)
                     },
@@ -611,13 +615,17 @@ internal class HelpCenterController(
 
     private fun openCommands(player: Player) {
         markNavigation(player) { openCommands(player) }
+        val table = presentation.commandTable(text("commands-body"), 468)
+        // The panel body includes 5px of invisible padding on each side.
+        val hint = text("search-input")
+        val width = maxOf(table.width - 10, DialogTextLayout.naturalWidth(hint) ?: 260).coerceIn(220, 296)
         present(
             player,
             PaperDialogScreen(
                 id = "help.commands",
                 title = text("commands-title"),
-                body = listOf(presentation.panel(text("commands-body"), 468)),
-                inputs = listOf(PaperDialogTextInput(SEARCH_INPUT, text("search-input"), maxLength = 120, width = 460)),
+                body = listOf(table),
+                inputs = listOf(PaperDialogTextInput(SEARCH_INPUT, hint, maxLength = 120, width = width)),
                 buttons = listOf(
                     contextButton("search", text("search-label"), text("search-tooltip")) { context ->
                         openSearch(player, context.text(SEARCH_INPUT).orEmpty())
@@ -625,7 +633,7 @@ internal class HelpCenterController(
                     button("search_catalog", text("search-catalog-label"), text("search-catalog-tooltip")) {
                         openSearchCatalog(player)
                     },
-                ).map { it.copy(width = 230) },
+                ).mapIndexed { index, button -> button.copy(width = (width - 2 + index) / 2) },
                 exitButton = rootButton(player),
                 columns = 2,
             ),
@@ -760,7 +768,6 @@ internal class HelpCenterController(
                                 worlds.none { (selector, world) -> selector != "mining" && world.equals(here.world, true) })
                         }
                         HelpCenterPage.PRIVAT -> HelpCenterFeature.LANDS in features
-                        HelpCenterPage.WARPS -> "warps" in available
                         HelpCenterPage.PUBLIC_HOMES -> homes.canBrowsePublic(player)
                         HelpCenterPage.DUNGEONS_GUIDE -> "dungeons" in available
                         HelpCenterPage.WARDROBE -> cosmetics?.canOpen(player) == true
@@ -1104,8 +1111,8 @@ internal class HelpCenterController(
                     add(button("public_homes", text("public-homes-label"), text("public-homes-tooltip")) { homes.openPublic(player) })
                 }
                 if ("rtp" in available) add(button("rtp", text("rtp-label"), text("rtp-tooltip")) { openRtp(player) })
-                if ("warps" in available) add(contextButton("warps", text("warps-label"), commandTooltip("warps")) {
-                    executeCatalog(player, "warps", it)
+                if ("places" in available) add(contextButton("warps", text("places-label"), commandTooltip("places")) {
+                    executeCatalog(player, "places", it)
                 })
                 add(contextButton("spawn", text("spawn-label"), commandTooltip("spawn")) { executeCatalog(player, "spawn", it) }.closing())
                 add(contextButton("back_command", text("back-command-label"), commandTooltip("back")) {
@@ -1135,59 +1142,106 @@ internal class HelpCenterController(
         }
     }
 
-    private fun openWarps(player: Player, requestedPage: Int = 0, context: PaperDialogClickContext? = null) {
-        markNavigation(player) { openWarps(player, requestedPage) }
-        if (availableCatalog(player).none { it.id == "warps" }) {
-            present(player, PaperDialogScreen(
-                id = "help.travel.warps",
-                title = text("warps-title"),
-                body = listOf(PaperDialogBody(text("action-unavailable"), width = 500)),
-                buttons = emptyList(),
-                exitButton = backButton("back", player, ::openTravel),
-            ))
-            context?.reportOutcome("rejected", "catalog_unavailable", "help.travel.warps")
-            return
+    /** Kept in this dialog's callbacks, so reopening a card returns to the same sections and page. */
+    private data class WarpSections(val server: Boolean = true, val players: Boolean = false, val page: Int = 0)
+
+    private fun openWarps(player: Player, requested: WarpSections = WarpSections(), context: PaperDialogClickContext? = null) {
+        val allowed = availableCatalog(player).any { it.id == "warps" }
+        val state = if (allowed || !requested.players) requested else WarpSections()
+        val places = if (state.server) gateway.serverWarps(player) else emptyList()
+        val warps = if (!state.players) emptyList() else try {
+            gateway.loadWarps(player)
+        } catch (failure: Exception) {
+            ru.arc.util.Logging.error("Could not load native player warps for {}", player.name, failure)
+            null
         }
-        val warps = runCatching { gateway.loadWarps(player) }.getOrElse { failure ->
-            ru.arc.util.Logging.error("Could not load native warp catalog for {}", player.name, failure)
-            present(player, PaperDialogScreen(
-                id = "help.travel.warps",
-                title = text("warps-title"),
-                body = listOf(PaperDialogBody(text("warps-error"), width = 500)),
-                buttons = listOf(contextButton("retry", text("warps-retry-label")) { openWarps(player, requestedPage, it) }),
-                exitButton = backButton("back", player, ::openTravel),
-            ))
-            context?.reportOutcome("failed", "catalog_load_failed", "help.travel.warps")
-            return
+        val pages = maxOf(1, (warps.orEmpty().size + WARPS_PAGE_SIZE - 1) / WARPS_PAGE_SIZE)
+        val current = if (state.players && warps != null) state.copy(page = state.page.coerceIn(0, pages - 1)) else state
+        markNavigation(player) { openWarps(player, current) }
+        val theme = if (settings.decorationFont.isEmpty()) null else DialogDecoration.library()
+        val width = DialogVillageFiller.COMPACT
+        val grid = mutableListOf<PaperDialogButton>()
+        fun section(id: String, title: String, expanded: Boolean, icon: Int, toggled: WarpSections) {
+            grid += DialogSectionHeader.buttons(theme, width, id, text(title),
+                text(if (expanded) "warps-collapse" else "warps-expand"), expanded, id == "server_warps", icon) {
+                openWarps(player, toggled)
+            }
         }
-        val pages = maxOf(1, (warps.size + WARPS_PAGE_SIZE - 1) / WARPS_PAGE_SIZE)
-        val page = requestedPage.coerceIn(0, pages - 1)
-        val visible = warps.drop(page * WARPS_PAGE_SIZE).take(WARPS_PAGE_SIZE)
-        present(player, PaperDialogScreen(
-            id = "help.travel.warps",
-            title = text("warps-title"),
-            body = listOf(PaperDialogBody(text(
-                if (warps.isEmpty()) "warps-empty" else "warps-body",
-                "count" to warps.size.toString(), "page" to (page + 1).toString(), "pages" to pages.toString(),
-            ), width = 500)),
-            buttons = visible.mapIndexed { index, warp ->
-                contextButton("warp_$index", text("warp-label", "warp" to warp.name),
-                    text("warp-tooltip", "owner" to warp.owner, "world" to destinationWorld(warp.world))) {
-                    openWarp(player, warp, page)
-                    it.reportOutcome("succeeded", null, "warp:${warp.id}")
+        fun finish(id: String) {
+            if (grid.size % 2 != 0) grid += DialogVillageFiller.compact(theme, "fill_$id")
+        }
+
+        section("server_warps", "places-title", current.server, 0x10A003, current.copy(server = !current.server))
+        if (current.server) {
+            places.forEach { place ->
+                grid += contextButton("place_${place.id}", text("place-${place.id}-label"), text("place-${place.id}-tooltip")) {
+                    travelToPlace(player, place, current, it)
                 }
-            } + buildList {
-                if (page > 0) add(contextButton("previous", text("page-previous-label")) { openWarps(player, page - 1, it) })
-                if (page + 1 < pages) add(contextButton("next", text("page-next-label")) { openWarps(player, page + 1, it) })
-            },
+            }
+            finish("places")
+        }
+
+        if (allowed) section("player_warps", "warps-title", current.players, 0x10A012, current.copy(players = !current.players))
+        if (current.players) {
+            if (warps.isNullOrEmpty()) {
+                grid += PaperDialogButton.decoration(PaperDialogActionId.of("warps_status"),
+                    text(if (warps == null) "warps-load-failed" else "warps-none"), width)
+                grid += contextButton("retry", text("warps-retry-label"), text(if (warps == null) "warps-error" else "warps-empty")) {
+                    openWarps(player, current, it)
+                }
+            } else {
+                warps.drop(current.page * WARPS_PAGE_SIZE).take(WARPS_PAGE_SIZE).forEachIndexed { index, warp ->
+                    grid += contextButton("warp_$index", text("warp-label", "warp" to warp.name),
+                        text("warp-tooltip", "owner" to warp.owner, "world" to destinationWorld(warp.world))) {
+                        openWarp(player, warp, current)
+                        it.reportOutcome("succeeded", null, "warp:${warp.id}")
+                    }
+                }
+                finish("warps")
+                if (current.page > 0) grid += contextButton("previous", text("page-previous-label")) {
+                    openWarps(player, current.copy(page = current.page - 1), it)
+                }
+                if (current.page + 1 < pages) grid += contextButton("next", text("page-next-label")) {
+                    openWarps(player, current.copy(page = current.page + 1), it)
+                }
+            }
+        }
+
+        val body = buildList {
+            if (current.server && places.isEmpty()) add(PaperDialogBody(text("places-unavailable"), 288))
+            if (pages > 1) add(PaperDialogBody(text("warps-page",
+                "page" to (current.page + 1).toString(), "pages" to pages.toString()), 288))
+        }
+        present(player, PaperDialogScreen(
+            id = "help.travel.warps", title = text("warps-menu-title"), body = body,
+            buttons = grid.map { it.copy(width = width) }, columns = 2,
             exitButton = backButton("back", player, ::openTravel),
-            columns = 2,
         ))
-        context?.reportOutcome("succeeded", if (warps.isEmpty()) "empty_catalog" else null, "help.travel.warps")
+        when {
+            requested.players && !allowed -> context?.reportOutcome("rejected", "catalog_unavailable", "help.travel.warps")
+            warps == null -> context?.reportOutcome("failed", "catalog_load_failed", "help.travel.warps")
+            else -> context?.reportOutcome("succeeded", null, "help.travel.warps")
+        }
     }
 
-    private fun openWarp(player: Player, warp: HelpCenterWarp, page: Int, changed: Boolean = false) {
-        markNavigation(player) { openWarps(player, page) }
+    private fun travelToPlace(player: Player, place: ServerWarp, state: WarpSections, context: PaperDialogClickContext) {
+        val target = "place:${place.id}"
+        if (place !in gateway.serverWarps(player)) {
+            context.reportOutcome("rejected", "destination_unavailable", target)
+        } else if (gateway.travelTo(player, place)) {
+            context.reportOutcome("requested", null, target)
+            markNavigation(player)
+            closeDialog(player)
+            return
+        } else {
+            context.reportOutcome("failed", "travel_failed", target)
+        }
+        player.sendMessage(text("place-failed"))
+        openWarps(player, state)
+    }
+
+    private fun openWarp(player: Player, warp: HelpCenterWarp, state: WarpSections, changed: Boolean = false) {
+        markNavigation(player) { openWarps(player, state) }
         val body = mutableListOf(
             DialogTables.body(rows = listOf(
                 text("warp-owner-label") to text("warp-value", "value" to warp.owner),
@@ -1202,7 +1256,7 @@ internal class HelpCenterController(
             id = "help.travel.warp",
             title = text("warp-title", "warp" to warp.name),
             body = body,
-            buttons = if (changed) listOf(contextButton("refresh", text("warps-refresh-label")) { openWarps(player, page, it) }) else listOf(
+            buttons = if (changed) listOf(contextButton("refresh", text("warps-refresh-label")) { openWarps(player, state, it) }) else listOf(
                 contextButton("teleport", text("warp-teleport-label"), text("warp-teleport-tooltip")) { context ->
                     val sent = runCatching { gateway.teleportWarp(player, warp) }.onFailure { failure ->
                         ru.arc.util.Logging.error("Could not request warp {} for {}", warp.id, player.name, failure)
@@ -1213,10 +1267,10 @@ internal class HelpCenterController(
                         false -> context.reportOutcome("rejected", "revalidation_failed", target)
                         null -> context.reportOutcome("failed", "warp_request_failed", target)
                     }
-                    if (sent == true) closeDialog(player) else openWarp(player, warp, page, changed = true)
+                    if (sent == true) closeDialog(player) else openWarp(player, warp, state, changed = true)
                 },
             ),
-            exitButton = contextButton("back", text("back-label")) { openWarps(player, page, it) },
+            exitButton = contextButton("back", text("back-label")) { openWarps(player, state, it) },
         ))
     }
 
@@ -1425,7 +1479,10 @@ internal class HelpCenterController(
     }
 
     private fun executeCatalog(player: Player, id: String, context: PaperDialogClickContext) {
-        val target = if (id == "warps") "help.travel.warps" else "command:$id"
+        val target = when (id) {
+            "warps", "places" -> "help.travel.warps"
+            else -> "command:$id"
+        }
         val command = availableCatalog(player).firstOrNull { it.id == id }
         if (command == null) {
             context.reportOutcome("rejected", "catalog_unavailable", target)
@@ -1437,8 +1494,8 @@ internal class HelpCenterController(
         }
         if (id == "rules") {
             openRules(player)
-        } else if (id == "warps") {
-            openWarps(player, context = context)
+        } else if (id == "places" || id == "warps") {
+            openWarps(player, WarpSections(server = id == "places", players = id == "warps"), context)
         } else if (id == "rtp") {
             openRtp(player, navigation.returnTarget(player) ?: { openTravel(player) })
         } else if (id == "particles") {
@@ -1569,7 +1626,7 @@ internal class HelpCenterController(
     companion object {
         // These commands join Core's shared history while this callback is active.
         private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles",
-            "blokbank", "board", "board-deals", "board-mine", "board-new")
+            "places", "blokbank", "board", "board-deals", "board-mine", "board-new")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val WARPS_PAGE_SIZE = 10
@@ -1583,7 +1640,8 @@ internal class HelpCenterController(
             CommandDefinition("kit", HelpCenterCategory.START, "kit start"),
             CommandDefinition("backpack", HelpCenterCategory.START, "backpack", HelpCenterFeature.BACKPACKS),
             CommandDefinition("rules", HelpCenterCategory.START, "rules"),
-            CommandDefinition("warps", HelpCenterCategory.TRAVEL, "warps", HelpCenterFeature.PLAYER_WARPS, "pw.warp"),
+            CommandDefinition("places", HelpCenterCategory.TRAVEL, "warps"),
+            CommandDefinition("warps", HelpCenterCategory.TRAVEL, "pw", HelpCenterFeature.PLAYER_WARPS, "pw.warp"),
             CommandDefinition("spawn", HelpCenterCategory.TRAVEL, "spawn"),
             CommandDefinition("rtp", HelpCenterCategory.TRAVEL, "rtp"),
             CommandDefinition("back", HelpCenterCategory.TRAVEL, "back"),

@@ -211,19 +211,19 @@ internal object HelpCenterGuideCatalog {
         HelpCenterGuideTopic(
             "player-warps", HelpCenterCategory.TRAVEL,
             HelpCenterGuideText(
-                "Варпы игроков",
-                "Найти магазин, постройку или открытую точку игрока.",
+                "Варпы сервера и игроков",
+                "Найти место на сервере или посетить постройку игрока.",
                 """
-                <color:#f4bd6a>Выбор места</color>
-                Откройте варпы и выберите интересующее место. Перед переходом проверьте владельца, мир, описание и указанную стоимость телепортации.
+                <color:#f4bd6a>Варпы сервера</color>
+                Введите /warps и выберите место. Если появился портал, войдите в него. Нажмите на заголовок раздела, чтобы свернуть его или открыть снова.
 
-                <color:#f4bd6a>Условия владельца</color>
-                Варп отличается от личного дома: это публичная точка для посетителей. Правила и цены владельца смотрите в карточке самой точки.
+                <color:#f4bd6a>Варпы игроков</color>
+                Разверните «Варпы игроков» и выберите место. В карточке проверьте владельца, мир и цену. Для перехода нажмите «Телепортироваться».
                 """.trimIndent(),
-                "варпы варп warp warps pw точки посетить магазин телепорт",
+                "варпы варп warp warps warby pw точки посетить магазин телепорт",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.WARPS, "warps-label")),
-            setOf("warps"),
+            listOf(HelpCenterGuideAction.Page(HelpCenterPage.WARPS, "places-label"), HelpCenterGuideAction.Command("warps")),
+            setOf("places", "warps"),
         ),
         HelpCenterGuideTopic(
             "player-teleport", HelpCenterCategory.TRAVEL,
@@ -561,7 +561,7 @@ internal object HelpCenterGuideCatalog {
                 """.trimIndent(),
                 "магазины игроков сундук табличка quickshop покупка продажа свой магазин chestshop",
             ),
-            listOf(HelpCenterGuideAction.Page(HelpCenterPage.WARPS, "warps-label"), HelpCenterGuideAction.Topic("auction")),
+            listOf(HelpCenterGuideAction.Command("warps"), HelpCenterGuideAction.Topic("auction")),
         ),
         HelpCenterGuideTopic(
             "ranks", HelpCenterCategory.PROGRESS,
