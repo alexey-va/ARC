@@ -1162,13 +1162,15 @@ internal class HelpCenterController(
         val width = DialogVillageFiller.COMPACT
         val grid = mutableListOf<PaperDialogButton>()
         fun section(id: String, title: String, expanded: Boolean, icon: Int, toggled: WarpSections) {
-            grid += DialogSectionHeader.buttons(theme, width, id, text(title),
+            grid += DialogSectionHeader.threeButtons(theme, width, id, text(title),
                 text(if (expanded) "warps-collapse" else "warps-expand"), expanded, id == "server_warps", icon) {
                 openWarps(player, toggled)
             }
         }
         fun finish(id: String) {
-            if (grid.size % 2 != 0) grid += DialogVillageFiller.compact(theme, "fill_$id")
+            while (grid.size % WARP_COLUMNS != 0) {
+                grid += DialogVillageFiller.compact(theme, "fill_${id}_${grid.size}")
+            }
         }
 
         section("server_warps", "places-title", current.server, 0x10A003, current.copy(server = !current.server))
@@ -1189,6 +1191,7 @@ internal class HelpCenterController(
                 grid += contextButton("retry", text("warps-retry-label"), text(if (warps == null) "warps-error" else "warps-empty")) {
                     openWarps(player, current, it)
                 }
+                finish("status")
             } else {
                 warps.drop(current.page * WARPS_PAGE_SIZE).take(WARPS_PAGE_SIZE).forEachIndexed { index, warp ->
                     grid += contextButton("warp_$index", text("warp-label", "warp" to warp.name),
@@ -1214,7 +1217,7 @@ internal class HelpCenterController(
         }
         present(player, PaperDialogScreen(
             id = "help.travel.warps", title = text("warps-menu-title"), body = body,
-            buttons = grid.map { it.copy(width = width) }, columns = 2,
+            buttons = grid.map { it.copy(width = width) }, columns = WARP_COLUMNS,
             exitButton = backButton("back", player, ::openTravel),
         ))
         when {
@@ -1629,7 +1632,8 @@ internal class HelpCenterController(
             "places", "blokbank", "board", "board-deals", "board-mine", "board-new")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
-        private const val WARPS_PAGE_SIZE = 10
+        private const val WARP_COLUMNS = 3
+        private const val WARPS_PAGE_SIZE = 5 * WARP_COLUMNS
         private val SEARCH_INPUT = PaperDialogInputId.of("search")
         private val PLAYER_SEARCH_INPUT = PaperDialogInputId.of("player_search")
         private val MESSAGE_INPUT = PaperDialogInputId.of("message")

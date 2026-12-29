@@ -25,13 +25,13 @@ class HelpCenterCommandTableTest : FreeSpec({
 
     val variants = mapOf(
         "Classic" to listOf("/дома" to "список ваших домов"),
-        "Survival" to listOf("/sethome база" to "сохранить точку дома", "/home база" to "вернуться домой"),
+        "Survival" to listOf("/создатьдом база" to "сохранить точку дома", "/дом база" to "вернуться домой"),
     )
     for ((name, homes) in variants) {
         "$name aligns the dashes and fits the widest command and description with equal side insets" {
             val rows = listOf(
-                "/menu" to "основное меню", "/начало" to "первые шаги",
-                "/spawn" to "вернуться на спавн", "/warps" to "места сервера", "/rtp" to "телепорт в случайное место",
+                "/меню" to "основное меню", "/начало" to "первые шаги",
+                "/спавн" to "вернуться на спавн", "/варпы" to "места сервера", "/ртп" to "телепорт в случайное место",
             ) + homes + listOf(
                 "/приват" to "защита территории", "/игроки" to "кто сейчас в сети", "/настройки" to "чат и интерфейс",
             )
@@ -58,7 +58,7 @@ class HelpCenterCommandTableTest : FreeSpec({
                     pixels(line.substringBefore('/')) shouldBe inset
                     pixels(line.substringBefore('—')) shouldBe inset + labelWidth + 8
                 }
-                val longest = lines.single { it.contains("/rtp") }
+                val longest = lines.single { it.contains("/ртп") }
                 pixels(longest.substringAfter("место")) shouldBe panelWidth - contentWidth - inset
             }
         }

@@ -3,6 +3,8 @@ package ru.arc.commands
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.verify
+import org.bukkit.command.Command
+import org.bukkit.command.CommandSender
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -13,6 +15,21 @@ import ru.arc.helpcenter.HelpCenterPage
 
 class HelpShortcutCommandTest : CommandDispatchTestBase() {
     @Test
+    fun `a named Russian warp uses the original command with the visiting player's permissions`() {
+        val player = server.addPlayer("Visitor")
+        val visits = mutableListOf<String>()
+        server.commandMap.register("playerwarps", object : Command("warp") {
+            override fun execute(sender: CommandSender, label: String, args: Array<out String>): Boolean {
+                assertSame(player, sender)
+                visits += args.joinToString(" ")
+                return true
+            }
+        })
+        assertTrue(server.dispatchCommand(player, "варп Лавка"))
+        assertEquals(listOf("Лавка"), visits)
+    }
+
+    @Test
     fun `every page has a Russian root and every registered shortcut dispatches its own page`() {
         val player = server.addPlayer("Visitor")
         val command = requireNotNull(plugin.getCommand("справка"))
@@ -21,7 +38,7 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
         val russian = labels.filter { it.matches(Regex("[а-яё-]+")) }
         assertEquals(HelpCenterPage.entries.toSet(), russian.map(HelpCenterPage::from).toSet())
         assertEquals(listOf("warby"), labels - russian.toSet())
-        for (alias in listOf("варпы", "warps", "Warby")) assertEquals(HelpCenterPage.WARPS, HelpCenterPage.from(alias))
+        for (alias in listOf("варп", "варпы", "warps", "Warby")) assertEquals(HelpCenterPage.WARPS, HelpCenterPage.from(alias))
         assertTrue(labels.none { it in setOf("помощь", "menu", "skin", "skills", "blokbank", "bank", "pylon") })
         val opened = mutableListOf<HelpCenterPage>()
         mockkObject(HelpCenterModule) {

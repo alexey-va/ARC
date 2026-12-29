@@ -1087,7 +1087,7 @@ class HelpCenterScreensTest {
                 "backpacks.placed" -> highlightedBackpackSettings + view.buttons.first().id.value
                 "backpacks.settings" -> highlightedBackpackSettings
                 "help.home.create" -> setOf("create_home")
-                "help.travel.warps" -> setOf("server_warps", "server_warps_right", "player_warps", "player_warps_right")
+                "help.travel.warps" -> setOf("server_warps", "server_warps_center", "server_warps_right", "player_warps", "player_warps_center", "player_warps_right")
                 "help.travel.rtp", "help.travel.rtp.mode" -> view.buttons.map { it.id.value }.toSet()
                 else -> highlightedActions
             }
@@ -4701,21 +4701,21 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `both halves independently toggle the two warp sections and preserve the player catalog`() {
+    fun `all three cells independently toggle the two warp sections and preserve the player catalog`() {
         open(HelpCenterPage.WARPS)
         assertEquals("Варпы", plain(screen.title))
-        assertEquals(2, screen.columns)
+        assertEquals(3, screen.columns)
         fun ids() = screen.buttons.map { it.id.value }
         val places = listOf("farm", "dungeons", "forge", "workshop", "restaurant", "stables", "auction", "bank",
             "museum", "guild", "casino").map { "place_$it" }
         assertEquals(places, ids().filter { it.startsWith("place_") })
         assertTrue(screen.buttons.all { it.width == 143 })
-        assertEquals(0, ids().indexOf("player_warps") % 2)
+        assertEquals(0, ids().indexOf("player_warps") % 3)
         verify(exactly = 0) { gateway.loadWarps(player) }
         click("server_warps_right")
-        val headings = listOf("server_warps", "server_warps_right", "player_warps", "player_warps_right")
+        val headings = listOf("server_warps", "server_warps_center", "server_warps_right", "player_warps", "player_warps_center", "player_warps_right")
         assertEquals(headings, ids())
-        click("player_warps")
+        click("player_warps_center")
         assertTrue("retry" in ids() && "place_farm" !in ids())
         click("server_warps")
         assertTrue("retry" in ids() && "place_farm" in ids())
@@ -4765,7 +4765,7 @@ class HelpCenterScreensTest {
 
     @Test
     fun `warps use paginated native cards without opening inventory`() {
-        every { gateway.loadWarps(player) } returns (1..11).map { index ->
+        every { gateway.loadWarps(player) } returns (1..16).map { index ->
             HelpCenterWarp(index.toLong(), "Место $index", "Foll", "survival", "vanilla",
                 1.0, 70.0, 3.0, "<red>Буквальное описание", 25.0, mapOf("vault" to "coins"), "25 монет")
         }
@@ -4775,8 +4775,10 @@ class HelpCenterScreensTest {
         click("server_warps")
         click("player_warps")
         assertFalse(screen.buttons.first().closeDialogBeforeAction)
+        assertEquals(15, screen.buttons.count { it.id.value.startsWith("warp_") })
         click("next")
         assertTrue(body().contains("2/2"))
+        assertEquals(1, screen.buttons.count { it.id.value.startsWith("warp_") })
         click("warp_0")
         assertEquals("help.travel.warp", screen.id)
         assertTrue(body().contains("Foll"))
@@ -4911,7 +4913,9 @@ class HelpCenterScreensTest {
         assertTrue(body().contains("пока нет доступных"))
         click("empty_search")
         assertEquals("Команды и поиск", plain(screen.title))
-        assertTrue(body().contains("/warps"))
+        assertTrue(body().contains("/варпы"))
+        for (command in listOf("/меню", "/спавн", "/ртп")) assertTrue(body().contains(command))
+        assertFalse(Regex("/[a-z]").containsMatchIn(body()))
     }
 
     @Test

@@ -11,7 +11,7 @@ import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
 
-/** One heading painted across two native grid cells. Width is the size of one button. */
+/** One heading painted across two or three native grid cells. Width is the size of one button. */
 internal object DialogSectionHeader {
     const val GAP = 2
 
@@ -19,20 +19,33 @@ internal object DialogSectionHeader {
         theme: DialogDecoration?, width: Int, id: String, title: Component, hint: Component,
         expanded: Boolean, highlighted: Boolean, icon: Int, toggle: () -> Unit,
     ): List<PaperDialogButton> {
-        val labels = headerLabels(theme, width, title, expanded, highlighted, icon) ?: (title to hint)
+        val labels = headerLabels(theme, width, title, expanded, highlighted, icon) ?: listOf(title, hint)
         return listOf(
-            PaperDialogButton(PaperDialogActionId.of(id), labels.first.bounded(), hint, width) { toggle() },
-            PaperDialogButton(PaperDialogActionId.of("${id}_right"), labels.second.bounded(), hint, width) { toggle() },
+            PaperDialogButton(PaperDialogActionId.of(id), labels[0].bounded(), hint, width) { toggle() },
+            PaperDialogButton(PaperDialogActionId.of("${id}_right"), labels[1].bounded(), hint, width) { toggle() },
+        )
+    }
+
+    fun threeButtons(
+        theme: DialogDecoration?, width: Int, id: String, title: Component, hint: Component,
+        expanded: Boolean, highlighted: Boolean, icon: Int, toggle: () -> Unit,
+    ): List<PaperDialogButton> {
+        val labels = headerLabels(theme, width, title, expanded, highlighted, icon, centerCell = true)
+            ?: listOf(hint, title, Component.text(if (expanded) "⌵" else "▶"))
+        return listOf(
+            PaperDialogButton(PaperDialogActionId.of(id), labels[0].bounded(), hint, width) { toggle() },
+            PaperDialogButton(PaperDialogActionId.of("${id}_center"), labels[1].bounded(), hint, width) { toggle() },
+            PaperDialogButton(PaperDialogActionId.of("${id}_right"), labels[2].bounded(), hint, width) { toggle() },
         )
     }
 
     fun decorations(
         theme: DialogDecoration?, width: Int, id: String, title: Component, highlighted: Boolean, icon: Int,
     ): List<PaperDialogButton> {
-        val labels = headerLabels(theme, width, title, null, highlighted, icon) ?: (title to Component.empty())
+        val labels = headerLabels(theme, width, title, null, highlighted, icon) ?: listOf(title, Component.empty())
         return listOf(
-            PaperDialogButton.decoration(PaperDialogActionId.of(id), labels.first.bounded(), width),
-            PaperDialogButton.decoration(PaperDialogActionId.of("${id}_right"), labels.second.bounded(), width),
+            PaperDialogButton.decoration(PaperDialogActionId.of(id), labels[0].bounded(), width),
+            PaperDialogButton.decoration(PaperDialogActionId.of("${id}_right"), labels[1].bounded(), width),
         )
     }
 
@@ -44,13 +57,15 @@ internal object DialogSectionHeader {
 
     private fun headerLabels(
         theme: DialogDecoration?, width: Int, title: Component, expanded: Boolean?, highlighted: Boolean, icon: Int,
-    ): Pair<Component, Component>? {
+        centerCell: Boolean = false,
+    ): List<Component>? {
         if (theme == null) return null
         val length = DialogTextLayout.naturalWidth(title) ?: return null
-        val totalWidth = 2 * width + GAP
+        val pairWidth = 2 * width + GAP
         val inner = width - 4
-        // Keep the original Lands limit and leave the icon and arrow clear on compact grids.
-        if (length !in 1..minOf(260, totalWidth - 4 - 2 * 41)) return null
+        // A three-cell title stays inside the middle button, away from both neighbouring fills.
+        val titleLimit = if (centerCell) inner else minOf(260, pairWidth - 4 - 2 * 41)
+        if (width < 31 || length !in 1..titleLimit) return null
         val base = if (highlighted) 0xF9000 else 0xF9018
         val fill = Glyph(base + 1, 17)
         val ink = TextColor.color(if (highlighted) 0x81C5A3 else 0x75B5D9)
@@ -62,22 +77,35 @@ internal object DialogSectionHeader {
         val arrow = Component.text(if (expanded == true) "⌵" else "▶", TextColor.color(if (highlighted) 0xB6F5C8 else 0xA6E5FE))
             .decoration(TextDecoration.BOLD, expanded == true)
         val arrowWidth = if (expanded == true) 9 else 7
-        val left = (totalWidth - 4 - length) / 2
+        val left = (pairWidth - 4 - length) / 2
         val right = left - width - GAP
-        // Meet halfway across the 2px gutter. Draw the title once, after both background halves.
-        return theme.buttonLabel(width) {
+        // Adjacent fills and rules meet halfway across each 2px gutter.
+        val first = theme.buttonLabel(width) {
             at(-1, Glyph(base, 16))
             tile(14, inner + 3, fill)
             placeDialogIcon(icon, width)
-            rule(31, left - 10)
-        } to theme.buttonLabel(width) {
+            rule(31, if (centerCell) inner + 3 else left - 10)
+        }
+        val last = theme.buttonLabel(width) {
             tile(-3, inner - 14, fill)
             at(inner - 14, Glyph(base + 3, 15))
-            at(right, title, length)
-            rule(right + length + 10, inner - 31)
+            if (centerCell) rule(-3, inner - 31) else {
+                // In a pair the caption crosses the gutter, so paint it after both backgrounds.
+                at(right, title, length)
+                rule(right + length + 10, inner - 31)
+            }
             if (expanded != null) at(inner - 15 - arrowWidth / 2, arrow, arrowWidth)
             else placeDialogIcon(icon, width, right = true)
         }
+        if (!centerCell) return listOf(first, last)
+        val middle = theme.buttonLabel(width) {
+            val x = (inner - length) / 2
+            tile(-3, inner + 3, fill)
+            rule(-3, x - 10)
+            at(x, title, length)
+            rule(x + length + 10, inner + 3)
+        }
+        return listOf(first, middle, last)
     }
 }
 

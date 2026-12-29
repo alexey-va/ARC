@@ -1292,11 +1292,11 @@ class HelpCenterConfig(private val config: Config) {
             "rules-label" to "<italic:false><#ffffff>Правила сервера ›",
             "commands-title" to "<#f3a2c9>Команды и поиск",
             "commands-body" to """
-                <color:#85dfc4>/menu</color> <color:#e8dfd2>— основное меню</color>
+                <color:#85dfc4>/меню</color> <color:#e8dfd2>— основное меню</color>
                 <color:#85dfc4>/начало</color> <color:#e8dfd2>— первые шаги</color>
-                <color:#85dfc4>/spawn</color> <color:#e8dfd2>— вернуться на спавн</color>
-                <color:#85dfc4>/warps</color> <color:#e8dfd2>— места сервера</color>
-                <color:#85dfc4>/rtp</color> <color:#e8dfd2>— телепорт в случайное место</color>
+                <color:#85dfc4>/спавн</color> <color:#e8dfd2>— вернуться на спавн</color>
+                <color:#85dfc4>/варпы</color> <color:#e8dfd2>— места сервера</color>
+                <color:#85dfc4>/ртп</color> <color:#e8dfd2>— телепорт в случайное место</color>
                 <color:#85dfc4>/дома</color> <color:#e8dfd2>— список ваших домов</color>
                 <color:#85dfc4>/приват</color> <color:#e8dfd2>— защита территории</color>
                 <color:#85dfc4>/игроки</color> <color:#e8dfd2>— кто сейчас в сети</color>
@@ -1633,7 +1633,7 @@ class HelpCenterConfig(private val config: Config) {
             "menu" to HelpCenterCommandText("Главное меню", "Все игровые разделы", "разделы сервер mm"),
             "kit" to HelpCenterCommandText("Набор новичка", "Получить стартовые предметы", "старт начало вещи новичок инструменты снаряжение набор"),
             "rules" to HelpCenterCommandText("Правила", "Правила игрового сервера", "правила поведение запрещено разрешено можно нельзя pvp"),
-            "places" to HelpCenterCommandText("Варпы сервера", "Ферма, данжи, музей и другие места сервера", "варпы warps warby телепорт локации спавн ферма данжи кузница ресторан конюшня музей аукцион банк гильдия работы казино мастерская мебели"),
+            "places" to HelpCenterCommandText("Варпы сервера", "Ферма, данжи, музей и другие места сервера", "варпы warps warby телепорт локации спавн ферма данжи кузница ресторан конюшня музей аукцион гильдия работы казино мастерская мебели"),
             "warps" to HelpCenterCommandText("Варпы игроков", "Публичные точки игроков", "телепорт точки"),
             "spawn" to HelpCenterCommandText("Спавн", "Вернуться на спавн", "телепорт начало"),
             "rtp" to HelpCenterCommandText("Случайное место", "Телепорт в случайную безопасную точку", "рандом ресурсы"),

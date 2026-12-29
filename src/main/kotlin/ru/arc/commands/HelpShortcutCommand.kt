@@ -23,6 +23,11 @@ object HelpShortcutCommand : CommandExecutor {
         val name = label.substringAfter(':').lowercase()
         val page = HelpCenterPage.from(name) ?: return false
         if (page == HelpCenterPage.HELP) return HelpSubCommand.execute(sender, args)
+        if (name == "варп" && args.isNotEmpty()) {
+            // Keep named warps on the existing player command, including its permissions and fees.
+            sender.performCommand("warp " + args.joinToString(" "))
+            return true
+        }
         if (args.isNotEmpty()) {
             sender.sendMessage(CommandConfig.usage("/$name"))
             return true
