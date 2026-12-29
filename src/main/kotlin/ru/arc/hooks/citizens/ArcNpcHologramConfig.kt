@@ -19,9 +19,21 @@ internal data class ArcNpcHologramConfig(
     val backgroundAlpha: Int,
     val speechDurationTicks: Int,
     val nameOffsetByUuid: Map<UUID, Double> = emptyMap(),
+    val scaleByUuid: Map<UUID, Double> = emptyMap(),
+    val headingScaleByUuid: Map<UUID, Double> = emptyMap(),
 ) {
     companion object {
-        private const val NAME_OFFSETS = "layout.name-offset-by-uuid"
+        private fun overrides(source: Config, path: String, range: ClosedFloatingPointRange<Double>) = buildMap {
+            for (key in source.keys(path)) {
+                val uuid = runCatching { UUID.fromString(key) }.getOrNull()
+                val value = source.doubleOrNull("$path.$key")
+                if (uuid == null || !uuid.toString().equals(key, ignoreCase = true) || value == null || value !in range) {
+                    warn("ARC_NPC_HOLOGRAM phase=IGNORED_OVERRIDE path={} key={} expected=Citizens-UUID-and-{}", path, key, range)
+                    continue
+                }
+                put(uuid, value)
+            }
+        }
 
         fun load(dataPath: Path): ArcNpcHologramConfig {
             val source: Config = ConfigManager.of(dataPath, "modules/npc-holograms.yml")
@@ -37,18 +49,9 @@ internal data class ArcNpcHologramConfig(
                 lineWidth = source.integer("display.line-width", 230).coerceIn(40, 1_024),
                 backgroundAlpha = source.integer("display.background-alpha", 112).coerceIn(0, 255),
                 speechDurationTicks = source.integer("speech.duration-ticks", 100).coerceIn(20, 600),
-                nameOffsetByUuid = buildMap {
-                    for (key in source.keys(NAME_OFFSETS)) {
-                        val uuid = runCatching { UUID.fromString(key) }.getOrNull()
-                        val offset = source.doubleOrNull("$NAME_OFFSETS.$key")
-                        if (uuid == null || !uuid.toString().equals(key, ignoreCase = true) ||
-                            offset == null || offset !in 0.0..2.0) {
-                            warn("ARC_NPC_HOLOGRAM phase=IGNORED_OFFSET key={} expected=Citizens-UUID-and-0..2-blocks", key)
-                            continue
-                        }
-                        put(uuid, offset)
-                    }
-                },
+                nameOffsetByUuid = overrides(source, "layout.name-offset-by-uuid", 0.0..2.0),
+                scaleByUuid = overrides(source, "display.scale-by-uuid", 0.25..2.0),
+                headingScaleByUuid = overrides(source, "display.heading-scale-by-uuid", 0.25..2.0),
             )
         }
     }

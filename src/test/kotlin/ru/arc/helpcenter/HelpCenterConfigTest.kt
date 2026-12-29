@@ -257,6 +257,8 @@ class HelpCenterConfigTest : StringSpec({
                 MiniMessage.miniMessage().deserialize(settings.text(key)).containsBold() shouldBe false
             }
             settings.text("requests-body") shouldNot contain("Iris")
+            settings.text("requests-body") shouldNot contain("<hint>")
+            settings.text("requests-body") shouldNot contain("Первый дом")
             settings.text("context-body") shouldNot contain("Iris")
             settings.text("help-body").contains("первые шаги", ignoreCase = true) shouldBe true
             settings.text("diagnostic-body").contains("<facts>") shouldBe true

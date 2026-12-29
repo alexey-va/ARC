@@ -16,12 +16,16 @@ object OnboardingSubCommand : SubCommand {
     override val defaultDescription = "Начальный квест и его повторный запуск для себя"
     override val defaultUsage = "/arc onboarding [test|restart|stop]"
 
+    internal fun suggestAtRoot(sender: CommandSender): Boolean =
+        sender is Player && (OnboardingService.canTestFirstHome(sender) || OnboardingService.canAccess(sender))
+
     override fun execute(sender: CommandSender, args: Array<String>): Boolean {
         val player = requirePlayer(sender) ?: return true
         when {
             args.isEmpty() -> OnboardingService.open(player)
+            args.size == 1 && OptionalQuestKind.entries.any { it.id.equals(args[0], true) } -> OptionalOnboardingService.open(player, args[0])
+            !suggestAtRoot(player) -> return true
             args.size != 1 -> sendUsage(sender)
-            OptionalQuestKind.entries.any { it.id.equals(args[0], true) } -> OptionalOnboardingService.open(player, args[0])
             args[0].equals("test", true) -> OnboardingService.enrollSelf(player)
             args[0].equals("restart", true) -> OnboardingService.restartSelf(player)
             args[0].equals("stop", true) -> OnboardingService.stopSelf(player)
@@ -35,7 +39,8 @@ object OnboardingSubCommand : SubCommand {
         return buildList {
             OptionalQuestKind.entries.filter { OptionalOnboardingService.discovered(sender.uniqueId, it) }
                 .mapTo(this) { it.id }
-            if (sender.isOp || sender.hasPermission("arc.admin")) addAll(listOf("test", "restart", "stop"))
+            if (OnboardingService.canTestFirstHome(sender)) addAll(listOf("test", "stop"))
+            if (sender.isOp || sender.hasPermission("arc.admin")) add("restart")
         }.tabComplete(args[0])
     }
 }

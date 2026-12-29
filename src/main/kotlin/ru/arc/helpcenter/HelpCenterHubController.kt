@@ -9,7 +9,6 @@ import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.paper.menu.DialogTables
-import ru.arc.onboarding.OnboardingService
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -206,10 +205,7 @@ internal class HelpCenterHubController(
                 title = text("requests-title"),
                 body = listOf(
                     presentation.panel(
-                        text(
-                            "requests-body",
-                            "hint" to plain(if (OnboardingService.hasActiveQuest(player.uniqueId)) "onboarding-pending" else "onboarding-clear"),
-                        ),
+                        text("requests-body"),
                         width = 468,
                     ),
                 ) + listOfNotNull(notice?.let { PaperDialogBody(text(it), width = 500) }),

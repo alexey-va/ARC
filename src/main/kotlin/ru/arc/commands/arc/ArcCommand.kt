@@ -215,12 +215,16 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
      */
     private fun getAvailableSubcommandNames(sender: CommandSender): List<String> =
         subcommands.values
-            .filter { it.isAvailable() && canComplete(sender, it) }
+            .filter { it.isAvailable() && canComplete(sender, it) && suggestAtRoot(sender, it) }
             .map { it.name }
             .distinct()
 
     fun availableSubcommands(sender: CommandSender): List<SubCommand> =
-        subcommands.values.distinct().filter { it.isAvailable() && sender.hasSubcommandAccess(it) }
+        subcommands.values.distinct().filter { it.isAvailable() && sender.hasSubcommandAccess(it) && suggestAtRoot(sender, it) }
+
+    // Keep discovered side stories callable by their own links while the introductory story is private.
+    private fun suggestAtRoot(sender: CommandSender, command: SubCommand): Boolean =
+        command !== OnboardingSubCommand || OnboardingSubCommand.suggestAtRoot(sender)
 
     override fun onTabComplete(
         sender: CommandSender,
@@ -237,7 +241,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
             val available =
                 subcommands.entries
                     .filter {
-                        it.key.startsWith(prefix) && canComplete(sender, it.value) && it.value.isAvailable() &&
+                        it.key.startsWith(prefix) && canComplete(sender, it.value) && it.value.isAvailable() && suggestAtRoot(sender, it.value) &&
                             (!it.value.playerOnly || sender.player != null ||
                                 (it.value === FurnitureSubCommand && sender.isLocalConsole()))
                     }

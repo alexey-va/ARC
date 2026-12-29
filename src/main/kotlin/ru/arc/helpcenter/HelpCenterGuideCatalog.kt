@@ -170,7 +170,7 @@ internal object HelpCenterGuideCatalog {
                 Откройте «Дома и телепорты» и нажмите «Выбрать мир». Для дома подойдут «Выживание» и мир новых биомов. Мир добычи обновляется.
 
                 <color:#f4bd6a>Возврат и поиск места</color>
-                «Вернуться» ведёт на последнее место в выбранном мире, «Найти новое место» ищет случайную безопасную точку. При первом визите обе кнопки ищут новое место.
+                При первом переходе вы попадёте в случайное безопасное место. Если сохранилась прежняя точка, можно вернуться к ней или выбрать новое место.
                 """.trimIndent(),
                 "миры обычный ванильный новые биомы добыча шахта ресурсы ртп rtp random случайное место",
             ),
@@ -372,6 +372,26 @@ internal object HelpCenterGuideCatalog {
                 "деньги монеты баланс валюта жетоны токены кристаллы перевод заплатить pay",
             ),
             listOf(HelpCenterGuideAction.Page(HelpCenterPage.MY, "now-label"), HelpCenterGuideAction.Page(HelpCenterPage.PLAYERS, "players-label"), HelpCenterGuideAction.Topic("earning")),
+        ),
+        HelpCenterGuideTopic(
+            "blokbank", HelpCenterCategory.TRADE,
+            HelpCenterGuideText(
+                "БлокБанк",
+                "Выберите вклад и следите за новостями рынка.",
+                """
+                <color:#f4bd6a>Как открыть вклад</color>
+                На Спавне поднимитесь на второй этаж аукциона к кассиру Нине или введите <color:#85dfc4>/blokbank</color>. Выберите один из трёх вкладов и подтвердите сумму.
+
+                <color:#f4bd6a>Ставка и срок</color>
+                Ставка зависит от новостей рынка. Проценты начисляются за полные сутки, максимум за семь дней. На вкладе «Рискованный» можно потерять часть монет.
+
+                <color:#f4bd6a>Как забрать монеты</color>
+                Вклад можно закрыть досрочно. Если выдачу задержали, выберите ответ или подождите две минуты. Команда <color:#85dfc4>/blokbank demo</color> позволяет пройти сценки без списаний.
+                """.trimIndent(),
+                "банк блокбанк вклад монеты ставка проценты кассир нина аукцион рынок риск blokbank",
+            ),
+            listOf(HelpCenterGuideAction.Command("blokbank")),
+            setOf("blokbank"), requiredCommand = "blokbank",
         ),
         HelpCenterGuideTopic(
             "jobs", HelpCenterCategory.TRADE,

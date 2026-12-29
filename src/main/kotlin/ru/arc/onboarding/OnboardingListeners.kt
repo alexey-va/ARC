@@ -21,8 +21,10 @@ internal class OnboardingPlayerListener : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoin(event: PlayerJoinEvent) {
+        val firstJoin = !event.player.hasPlayedBefore()
+        OnboardingService.starterJoin(event.player, firstJoin)
         StoryQuestJournal.resume(event.player)
-        OnboardingService.resume(event.player, firstJoin = !event.player.hasPlayedBefore())
+        OnboardingService.resume(event.player, firstJoin = firstJoin)
         OptionalOnboardingService.resume(event.player)
     }
 

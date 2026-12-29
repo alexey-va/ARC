@@ -16,6 +16,8 @@ import ru.arc.config.Config
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.ARC
+import ru.arc.commands.arc.ArcCommand
+import ru.arc.commands.arc.subcommands.OnboardingSubCommand
 import ru.arc.core.BoundedAsyncExecutor
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.Tasks
@@ -35,6 +37,90 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class OnboardingRestartTest : FunSpec({
+    test("the private onboarding command stays out of player suggestions and is offered to administrators") {
+        RestartFixture().use { f ->
+            val arc = ArcCommand()
+            val command = mockk<Command>(relaxed = true)
+            fun suggestions() = arc.onTabComplete(f.player, command, "arc", arrayOf("onbo"))
+            f.player.isOp = false
+            suggestions() shouldBe emptyList()
+            OnboardingSubCommand.execute(f.player, arrayOf("test"))
+            f.store.load(f.player.uniqueId).join() shouldBe null
+            f.allowGroupAdmin()
+            suggestions() shouldBe listOf("onboarding")
+        }
+    }
+
+    test("private mode keeps first visits and existing runs out of the journal without losing progress") {
+        RestartFixture().use { f ->
+            val id = f.player.uniqueId
+            f.player.isOp = false
+            OnboardingService.resume(f.player, firstJoin = true)
+            OnboardingService.journalReady(id) shouldBe true
+            OnboardingService.canAccess(f.player) shouldBe false
+            OnboardingService.open(f.player)
+            OnboardingService.enrollSelf(f.player)
+            OnboardingService.restartSelf(f.player)
+            f.store.load(id).join() shouldBe null
+            val old = requireNotNull(f.store.accept(id, null, OnboardingPlace.fromChunk("survival", 2, 3)).join())
+            f.seed(old)
+            OnboardingService.canAccess(f.player) shouldBe false
+            OnboardingService.guideView(f.player) shouldBe null
+            OnboardingService.resume(f.player)
+            OnboardingService.open(f.player)
+            OnboardingService.stopSelf(f.player)
+            OnboardingService.record(id, OnboardingBuildProgressService.Stage.BOOK_OPENED, "survival", 32, 48, null)
+                .toCompletableFuture().join()
+            f.scheduler.executeImmediate()
+            OnboardingService.hasActiveQuest(id) shouldBe false
+            OnboardingService.currentRunId(id) shouldBe null
+            OnboardingService.questView(f.player) shouldBe null
+            f.store.load(id).join() shouldBe old
+            f.replacements shouldBe 0
+            verify(exactly = 0) {
+                f.hud.welcome(any())
+                f.menu.beginPending(any())
+                ArcMenus.beginDialogFlow(any())
+                StoryQuestJournal.track(any(), any())
+            }
+        }
+    }
+
+    test("an admin can explicitly test and accept First Home in private mode without changing their inventory") {
+        RestartFixture(testDialog = true).use { f ->
+            f.player.isOp = false
+            f.allowGroupAdmin()
+            f.player.hasPermission("arc.admin") shouldBe false
+            OnboardingService.canTestFirstHome(f.player) shouldBe true
+            OnboardingService.restartSelf(f.player)
+            verify(exactly = 0) { OptionalOnboardingService.reset(any()) }
+            OnboardingService.resume(f.player, firstJoin = true)
+            f.await { OnboardingService.journalReady(f.player.uniqueId) }
+            OnboardingService.questView(f.player) shouldBe null
+            verify(exactly = 0) { f.hud.welcome(any()) }
+            OnboardingService.enrollSelf(f.player)
+            f.await { f.screen?.buttons?.any { it.id.value == "accept" } == true }
+            OnboardingService.questView(f.player)?.accepted shouldBe false
+            f.openAndClick("accept")
+            f.await { f.trackingRequested }
+            f.trackingReset.complete(null)
+            f.await { f.commands.isNotEmpty() }
+            f.store.load(f.player.uniqueId).join()!!.status shouldBe OnboardingStatus.ACTIVE
+            f.replacements shouldBe 0
+        }
+    }
+
+    test("a private invitation cannot be used after administrator rights are removed") {
+        RestartFixture(testDialog = true).use { f ->
+            val offer = f.store.enroll(f.player.uniqueId).join()
+            f.openAndClick("accept") { f.player.isOp = false }
+            OnboardingService.questView(f.player) shouldBe null
+            f.store.load(f.player.uniqueId).join() shouldBe offer
+            f.trackingRequested shouldBe false
+            f.commands shouldBe emptyList()
+        }
+    }
+
     test("a first Spawn visit is one twenty second cue, never a dialog, trip or enrolment") {
         RestartFixture(publicQuest = true).use { f ->
             val id = f.player.uniqueId
@@ -261,7 +347,7 @@ class OnboardingRestartTest : FunSpec({
 })
 
 /** Installs the real command controller with its private runtime; persistence stays real in memory. */
-private class RestartFixture(publicQuest: Boolean = false) : AutoCloseable {
+private class RestartFixture(publicQuest: Boolean = false, testDialog: Boolean = publicQuest) : AutoCloseable {
     private val paper = MockBukkitTestRuntime.open()
     val player = paper.addPlayer("RestartAdmin").also { it.isOp = true }
     val homeWorld = paper.addSimpleWorld("survival")
@@ -280,7 +366,7 @@ private class RestartFixture(publicQuest: Boolean = false) : AutoCloseable {
     var ownership = LandOwnership.OWNED
     private val root = Files.createTempDirectory("onboarding-restart-")
     private val worker = BoundedAsyncExecutor("onboarding-restart-test", 1, 4)
-    private val menu = mockk<OnboardingQuestDialog>(relaxed = true)
+    val menu = mockk<OnboardingQuestDialog>(relaxed = true)
     private var dialog: OnboardingQuestDialog? = null
     private val inventory = mockk<OnboardingStarterInventory>()
     private val runtimeField = OnboardingService.javaClass.getDeclaredField("runtime").apply { isAccessible = true }
@@ -303,9 +389,9 @@ private class RestartFixture(publicQuest: Boolean = false) : AutoCloseable {
             every { chunkOwnership(player.uniqueId, world, any(), any()) } answers { ownership }
         }
         val type = OnboardingService.javaClass.declaredClasses.single { it.simpleName == "Runtime" }
-        val config = if (publicQuest) {
+        val config = if (testDialog) {
             Files.createDirectories(root.resolve("modules"))
-            Files.writeString(root.resolve("modules/onboarding.yml"), "worlds: [survival, mining, vanilla]\nquest:\n  public-enabled: true\n")
+            Files.writeString(root.resolve("modules/onboarding.yml"), "worlds: [survival, mining, vanilla]\nquest:\n  public-enabled: $publicQuest\n")
             Files.writeString(root.resolve("modules/misc.yml"), "rtp-respawn:\n  allowed-worlds: [vanilla, mining]\n")
             OnboardingConfig.load(Config(root, "modules/onboarding.yml"))
         } else mockk<OnboardingConfig>(relaxed = true) {
@@ -322,8 +408,8 @@ private class RestartFixture(publicQuest: Boolean = false) : AutoCloseable {
         every { OptionalOnboardingService.dismissPending(player.uniqueId) } returns Unit
         every { StoryQuestJournal.track(player.uniqueId, null) } returns trackingReset
         every { StoryQuestJournal.isTracked(any(), any()) } returns false
-        if (publicQuest) {
-            player.isOp = false
+        if (testDialog) {
+            player.isOp = !publicQuest
             every { ArcMenus.dialogDecoration } returns null
             every { ArcMenus.beginDialogFlow(player) } answers { dismiss() }
             every { ArcMenus.closeDialog(player) } answers { dismiss() }
@@ -370,6 +456,10 @@ private class RestartFixture(publicQuest: Boolean = false) : AutoCloseable {
         screen = null
         onDismiss = null
         callback?.invoke()
+    }
+
+    fun allowGroupAdmin() {
+        player.addAttachment(paper.createSimplePlugin("AdminGroup"), "group.admin", true)
     }
 
     fun builder(service: OnboardingBuildStatusService) {

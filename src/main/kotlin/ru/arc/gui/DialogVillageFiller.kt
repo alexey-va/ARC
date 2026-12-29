@@ -4,10 +4,23 @@ import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
+import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogDecoration.Glyph
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
+
+private val panoramaFont = Key.key("arc:lands_panorama")
+
+internal fun settlementPanorama(stage: Int, large: Boolean): Component {
+    // BitmapProvider trims the right transparent edge. Restore the image to 144 or 288 pixels.
+    val code = (if (large) 0x10C010 else 0x10C000) + stage.coerceIn(0, 4)
+    return Component.text(Character.toString(code), NamedTextColor.WHITE)
+        .font(panoramaFont).shadowColor(ShadowColor.none())
+        .decoration(TextDecoration.ITALIC, false).decoration(TextDecoration.BOLD, false)
+        .append(DialogTextLayout.spacing.padding(if (large) 9 else 4))
+}
 
 /** Both sizes use /privat's village.png. Never scale the surrounding grid beyond the viewport. */
 internal object DialogVillageFiller {

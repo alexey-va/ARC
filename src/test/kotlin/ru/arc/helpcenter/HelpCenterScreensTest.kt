@@ -191,6 +191,7 @@ class HelpCenterScreensTest {
         }
         every { gateway.loadHomes(player, any()) } returns CompletableFuture.completedFuture(HelpCenterHomes(emptyList(), 0, 3))
         every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(emptyList())
+        every { gateway.canReturnToRtp(player, any(), any()) } returns CompletableFuture.completedFuture(true)
         every { gateway.loadWarps(player) } returns emptyList()
         every { gateway.teleportWarp(player, any()) } returns true
         every { gateway.loadProfile(player, any()) } returns CompletableFuture.completedFuture(
@@ -659,14 +660,39 @@ class HelpCenterScreensTest {
         screens["long-caption"] = screen
         plain(screen.buttons.single { it.id.value == "request_vote" }.label)
             .codePoints().anyMatch { it in 0xF9000..0xF9FFF } shouldBe false
-        for (page in listOf(HelpCenterPage.HELP, HelpCenterPage.COMMANDS, HelpCenterPage.RTP,
+        for (page in listOf(HelpCenterPage.HELP, HelpCenterPage.COMMANDS,
             HelpCenterPage.ACTIVITIES, HelpCenterPage.GUIDE, HelpCenterPage.RULES)) {
             open(page)
             screens[page.name.lowercase()] = screen
         }
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
+        open(HelpCenterPage.RTP)
+        screens["rtp"] = screen
+        val lookup = CompletableFuture<Boolean>()
+        every { gateway.canReturnToRtp(player, "vanilla", "vanilla") } returns lookup
+        click("rtp_vanilla")
+        screens["rtp-loading"] = screen
+        lookup.complete(false)
+        paper.performTicks(2)
+        screens["rtp-first"] = screen
+        open(HelpCenterPage.RTP)
+        click("rtp_mining")
+        screens["rtp-mining-mode"] = screen
+        every { gateway.canReturnToRtp(player, any(), any()) } returns CompletableFuture.completedFuture(false)
+        open(HelpCenterPage.RTP)
+        click("rtp_mining")
+        screens["rtp-mining-first"] = screen
+        every { gateway.canReturnToRtp(player, any(), any()) } returns CompletableFuture.completedFuture(true)
         open(HelpCenterPage.RTP)
         click("rtp_vanilla")
         screens["rtp-mode"] = screen
+        val origin = player.location
+        player.teleport(paper.server.addSimpleWorld("vanilla").spawnLocation)
+        open(HelpCenterPage.RTP)
+        click("rtp_vanilla")
+        screens["rtp-current"] = screen
+        player.teleport(origin)
+        rtpWorlds = RtpWorldBinding()
         open(HelpCenterPage.HOMES)
         click("create_home")
         screens["home-create"] = screen
@@ -880,6 +906,12 @@ class HelpCenterScreensTest {
         screens["highlights-plain"] = screen
         checkFeatureGrid(screen)
         screen.body shouldBe emptyList()
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
+        open(HelpCenterPage.RTP)
+        screens["rtp-plain"] = screen
+        click("rtp_vanilla")
+        screens["rtp-mode-plain"] = screen
+        rtpWorlds = RtpWorldBinding()
         open(HelpCenterPage.ANCHORS)
         screen.exitButton?.id?.value shouldBe "close_menu"
         click("highlights")
@@ -945,7 +977,24 @@ class HelpCenterScreensTest {
         }
         sectionIcons("root-plain") shouldBe emptyList()
         sectionIcons("highlights-plain") shouldBe emptyList()
+        for ((name, view) in screens.filterKeys { it == "rtp" || it.startsWith("rtp-") }) {
+            val art = !name.endsWith("-plain")
+            withClue(name) {
+                val block = view.body.single()
+                block.width shouldBe 298
+                plain(block.text).codePoints().anyMatch { it in 0x10C010..0x10C014 } shouldBe art
+                if (art) (plain(block.text).lines().size <= 15) shouldBe true
+                view.buttons.chunked(view.columns).forEach { row ->
+                    (row.sumOf { it.width } + (row.size - 1) * 2 <= 300) shouldBe true
+                }
+                (view.buttons + requireNotNull(view.exitButton)).forEach { button ->
+                    button.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                        .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe (if (art) 1 else 0)
+                }
+            }
+        }
         for ((decorated, fallback) in listOf("root" to "root-plain", "highlights" to "highlights-plain",
+            "rtp" to "rtp-plain", "rtp-mode" to "rtp-mode-plain",
             "profile" to "profile-plain", "commands" to "commands-plain", "guide-skills" to "guide-skills-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
@@ -1026,6 +1075,7 @@ class HelpCenterScreensTest {
                 "backpacks.placed" -> highlightedBackpackSettings + view.buttons.first().id.value
                 "backpacks.settings" -> highlightedBackpackSettings
                 "help.home.create" -> setOf("create_home")
+                "help.travel.rtp", "help.travel.rtp.mode" -> view.buttons.map { it.id.value }.toSet()
                 else -> highlightedActions
             }
             for (button in view.buttons + listOfNotNull(view.exitButton)) {
@@ -3162,6 +3212,108 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `first rtp entry is one action and a previous position is checked per world`() {
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
+        every { gateway.canReturnToRtp(player, "vanilla", "vanilla") } returns CompletableFuture.completedFuture(false)
+        open(HelpCenterPage.RTP)
+        plain(screen.title) shouldBe "Куда пойдём?"
+        screen.buttons.map { it.id.value } shouldBe listOf("rtp_vanilla", "rtp_mining")
+        screen.buttons.map { plain(it.tooltip) } shouldBe listOf("", "")
+        click("rtp_vanilla")
+        screen.columns shouldBe 1
+        screen.buttons.map { plain(it.label) } shouldBe listOf("Начать выживание")
+        body().contains("вернуться", ignoreCase = true) shouldBe false
+        val start = screen.buttons.single()
+        click("new_place")
+        start.onClick.handle(mockk(relaxed = true))
+        executed shouldBe listOf("arc rtp vanilla")
+        dialogCloses shouldBe 1
+        open(HelpCenterPage.RTP)
+        click("rtp_mining")
+        screen.columns shouldBe 2
+        screen.buttons.map { plain(it.label) } shouldBe listOf("На прежнее место", "В случайное место")
+        click("return_world")
+        executed.last() shouldBe "arc rtp mining --only-if-first"
+        every { gateway.canReturnToRtp(player, "mining", "mining") } returns CompletableFuture.completedFuture(false)
+        open(HelpCenterPage.RTP)
+        click("rtp_mining")
+        screen.buttons.map { plain(it.label) } shouldBe listOf("В мир добычи")
+        click("new_place")
+        executed.last() shouldBe "arc rtp mining"
+    }
+
+    @Test
+    fun `rtp lookup cannot revive a previous visit or advertise an unconfirmed return`() {
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
+        val delayed = CompletableFuture<Boolean>()
+        every { gateway.canReturnToRtp(player, "vanilla", "vanilla") } returns delayed
+        open(HelpCenterPage.RTP)
+        click("rtp_vanilla")
+        screen.id shouldBe "help.travel.rtp.mode"
+        screen.buttons shouldBe emptyList()
+        click("back")
+        click("rtp_mining")
+        val current = screenCount
+        delayed.complete(false)
+        paper.performTicks(2)
+        screenCount shouldBe current
+        plain(screen.title) shouldBe "Мир добычи"
+        screen.buttons.map { it.id.value } shouldBe listOf("return_world", "new_place")
+        val pending = CompletableFuture<Boolean>()
+        every { gateway.canReturnToRtp(player, "vanilla", "vanilla") } returns pending
+        click("back")
+        click("rtp_vanilla")
+        pending.completeExceptionally(IllegalStateException("unavailable"))
+        paper.performTicks(2)
+        screen.buttons.map { it.id.value } shouldBe listOf("new_place")
+        click("new_place")
+        executed shouldBe listOf("arc rtp vanilla")
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Real dismissal invalidates the visit while the lookup is pending.
+    fun `closing the native rtp dialog prevents a delayed reply from reopening it`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("RtpHistory")
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla"))
+        val lookup = CompletableFuture<Boolean>()
+        every { gateway.canReturnToRtp(player, "vanilla", "vanilla") } returns lookup
+        PaperDialogRuntime(plugin) { _, shown, _ -> screen = shown }.use { dialogs ->
+            controller = newController(plugin, runtime = dialogs)
+            dialogs.beginFlow(player)
+            open(HelpCenterPage.RTP)
+            screen.id shouldBe "help.travel.rtp.mode"
+            screen.buttons shouldBe emptyList()
+            val beforeClose = screenCount
+            dialogs.close(player)
+            dialogCloses shouldBe 1
+            lookup.complete(true)
+            paper.performTicks(2)
+            screenCount shouldBe beforeClose
+            executed shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `rtp revalidates the world before publishing an asynchronous return and before travel`() {
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
+        val request = CompletableFuture<Boolean>()
+        every { gateway.canReturnToRtp(player, "mining", "mining") } returns request
+        open(HelpCenterPage.RTP)
+        click("rtp_mining")
+        rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla"))
+        request.complete(true)
+        paper.performTicks(2)
+        plain(screen.title) shouldBe "Выживание"
+        player.teleport(paper.server.addSimpleWorld("vanilla").spawnLocation)
+        click("return_world")
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `paused Iris leaves vanilla and mining routes without advertising biomes`() {
         rtpWorlds = RtpWorldBinding("world_iris_survival", setOf("vanilla", "mining"))
         open(HelpCenterPage.TRAVEL)
@@ -3216,6 +3368,8 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.RTP)
         click("rtp_vanilla")
         assertEquals(listOf("new_place"), screen.buttons.map { it.id.value })
+        plain(screen.buttons.single().label) shouldBe "В случайное место"
+        verify(exactly = 0) { gateway.canReturnToRtp(player, any(), any()) }
         click("back")
         assertEquals("help.travel.rtp", screen.id)
         assertTrue(executed.isEmpty())

@@ -9,6 +9,7 @@ import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogDecoration.HeadingStyle
+import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -17,6 +18,7 @@ import ru.arc.paper.menu.PaperDialogScreen
 
 /** Opt-in headings, section icons, selected actions and the history footer. Native paging stays quiet. */
 internal class ArcDialogPresentation(font: String) {
+    private val useHeadings = font == "arc:dialog_ui"
     val decoration = font.takeIf(String::isNotEmpty)?.let {
         DialogDecoration(Key.key(it), 0xF9F00, 0xF9F10)
     }
@@ -64,9 +66,9 @@ internal class ArcDialogPresentation(font: String) {
     // Only authored screen families. Player names, custom phrases and unknown screens keep their native titles.
     private fun heading(screen: PaperDialogScreen, theme: DialogDecoration): Component {
         val style = when (val id = screen.id) {
-            "help.category.settings", "help.commands", "help.search", "help.travel", "help.travel.rtp",
-            "help.travel.rtp.mode", "help.players", "help.homes", "help.homes.players",
+            "help.category.settings", "help.commands", "help.search", "help.travel", "help.players", "help.homes", "help.homes.players",
             "help.travel.public-homes", "help.home.create", "help.home.rename", "help.home.description" -> HeadingStyle.PLAIN
+            "help.travel.rtp", "help.travel.rtp.mode" -> return worldHeading(screen.title, theme)
             "help.root", "help.highlights", "help.help", "help.catalog", "help.guide", "help.rules",
             "help.goals", "help.goal", "lands.home", "lands.guide", "onboarding.quest" -> HeadingStyle.DIAMOND
             else -> when {
@@ -85,9 +87,23 @@ internal class ArcDialogPresentation(font: String) {
         return theme.headingBody(screen.title, width + extra, style).text
     }
 
+    private fun worldHeading(title: Component, theme: DialogDecoration): Component {
+        if (!useHeadings) return title
+        // A 240px frame plus 30px on each side centers the text opposite the native warning button.
+        for (face in listOf(DialogHeading.H2, DialogHeading.H3)) {
+            val label = face.apply(title)
+            if ((DialogTextLayout.naturalWidth(label) ?: continue) !in 1..128) continue
+            val frame = theme.headingBody(label, 248, HeadingStyle.DIAMOND).text
+            return DialogTextLayout.spacing.padding(30).append(frame)
+        }
+        return title
+    }
+
     private fun homeButton(screen: PaperDialogScreen, button: PaperDialogButton, point: Int): PaperDialogButton {
         val base = when (button.id.value) {
-            "teleport", "save", "relocate_confirm", "privacy_confirm" -> 0xF9000
+            "teleport", "save", "relocate_confirm", "privacy_confirm", "rtp_vanilla", "return_world" -> 0xF9000
+            "rtp_mining", "rtp_biomes" -> 0xF9008
+            "new_place" -> if (screen.columns == 2) 0xF9008 else 0xF9000
             "create_home" -> if (screen.id == "help.home.create") 0xF9000 else null
             "delete_confirm" -> 0xF9044
             else -> null
@@ -207,12 +223,15 @@ internal class ArcDialogPresentation(font: String) {
             width = 140,
         )
         val homeScreens = setOf(
-            "help.travel", "help.homes", "help.homes.search", "help.homes.players", "help.homes.owner", "help.homes.notice",
+            "help.travel", "help.travel.rtp", "help.travel.rtp.mode", "help.homes", "help.homes.search",
+            "help.homes.players", "help.homes.owner", "help.homes.notice",
             "help.home", "help.home.admin", "help.home.create", "help.home.rename", "help.home.description",
             "help.home.delete", "help.home.relocate", "help.home.privacy",
             "help.travel.public-homes", "help.travel.public-home",
         )
         val homeIcons = mapOf(
+            "rtp_vanilla" to 0x10A002, "rtp_mining" to 0xE5C7, "rtp_biomes" to 0x10A004,
+            "return_world" to 0xF9072, "new_place" to 0xE500,
             "my_homes" to 0x10A002, "public_homes" to 0x10A012, "manage_homes" to 0x10A000,
             "warps" to 0x10A01D, "rtp" to 0x10A004, "spawn" to 0x10A003, "back_command" to 0xF9072,
             "create_home" to 0x10A002, "teleport" to 0x10A011, "relocate" to 0x10A005,

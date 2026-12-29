@@ -17,6 +17,8 @@ import net.citizensnpcs.api.npc.NPCRegistry
 import net.citizensnpcs.trait.HologramTrait
 import net.citizensnpcs.trait.text.Text
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TranslatableComponent
+import net.kyori.adventure.text.ComponentIteratorType
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Entity
@@ -215,6 +217,89 @@ class ArcNpcHologramServiceTest : StringSpec({
                 f.service.reload(ArcNpcHologramConfig.load(root))
                 f.scheduler.tick()
                 scene.displays.takeLast(2).map { it.y } shouldBe listOf(67.0, 67.26)
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "only the guide's two layers grow, keep clear of each other and use a pack-aware mouse hint" {
+        val root = Files.createTempDirectory("arc-hologram-scale")
+        try {
+            withHologram(listOf("&f\uE53C &eВыбрать мир")) { f ->
+                val file = Files.createDirectories(root.resolve("modules")).resolve("npc-holograms.yml")
+                Files.writeString(file, """
+                    display:
+                      scale: 0.92
+                      scale-by-uuid:
+                        ${f.uuid}: 1.55
+                        0-0-0-0-12: 0.8
+                        ${UUID(0, 14)}: NaN
+                        ${UUID(0, 15)}: 2.01
+                        ${UUID(0, 16)}: 0.24
+                """.trimIndent())
+                val config = ArcNpcHologramConfig.load(root)
+                config.scaleByUuid shouldBe mapOf(f.uuid to 1.55)
+                val scene = DisplayScene(f)
+                f.service.reload(config)
+                f.scheduler.tick()
+                val (name, body) = scene.displays.takeLast(2)
+                name.y shouldBe 66.0
+                body.y shouldBe 66.0 + 1.55 * 0.275
+                for (layer in listOf(name, body)) verify(exactly = 1) {
+                    layer.transformation = match { it.scale == org.joml.Vector3f(1.55f) }
+                }
+                verify { body.text(match<Component> { line ->
+                    val key = line.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>().single()
+                    key.key() == "arc.ui.control.rmb" && key.fallback() == "ПКМ"
+                }) }
+                f.service.reload(config.copy(scaleByUuid = mapOf(UUID(0, 13) to 1.55)))
+                f.scheduler.tick()
+                scene.displays.takeLast(2).map { it.y } shouldBe listOf(66.0, 66.26)
+                for (layer in scene.displays.takeLast(2)) verify(exactly = 1) {
+                    layer.transformation = match { it.scale == org.joml.Vector3f(0.92f) }
+                }
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "the guide gets a pack heading with vanilla fallback even when only the font changes on reload" {
+        val root = Files.createTempDirectory("arc-hologram-heading")
+        try {
+            withHologram(listOf("&f\uE53C &eВыбрать мир")) { f ->
+                every { f.npc.rawName } returns "&6&lПроводник"
+                val scene = DisplayScene(f)
+                val file = Files.createDirectories(root.resolve("modules")).resolve("npc-holograms.yml")
+                Files.writeString(file, """
+                    display:
+                      scale-by-uuid:
+                        ${f.uuid}: 1.55
+                      heading-scale-by-uuid:
+                        ${f.uuid}: 1.12
+                        ${UUID(0, 15)}: 2.01
+                """.trimIndent())
+                val config = ArcNpcHologramConfig.load(root)
+                config.headingScaleByUuid shouldBe mapOf(f.uuid to 1.12)
+                f.service.reload(config)
+                f.scheduler.tick()
+                val (name, body) = scene.displays.takeLast(2)
+                body.y shouldBe name.y + 0.025 * 17 * 1.12
+                verify {
+                    name.transformation = match { it.scale == org.joml.Vector3f(1.12f) }
+                    body.transformation = match { it.scale == org.joml.Vector3f(1.55f) }
+                    name.text(match<Component> { line ->
+                        line is TranslatableComponent && line.fallback() == "%s" &&
+                            line.arguments().map { it.asComponent().font()?.asString() } == listOf(null, "arc:h2")
+                    })
+                }
+                f.service.reload(config.copy(headingScaleByUuid = emptyMap()))
+                f.scheduler.tick()
+                val ordinary = scene.displays.takeLast(2).first()
+                verify { ordinary.text(match<Component> { it !is TranslatableComponent && it.font() == null }) }
             }
         } finally {
             ConfigManager.clear()

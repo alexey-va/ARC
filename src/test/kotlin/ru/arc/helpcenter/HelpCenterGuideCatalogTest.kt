@@ -117,6 +117,13 @@ class HelpCenterGuideCatalogTest : StringSpec({
         guides.getValue("resource-contracts").actions.first() shouldBe HelpCenterGuideAction.Command("resource-contracts")
     }
 
+    "the bank guide is only visible when the local bank command is available" {
+        val bank = HelpCenterGuideCatalog.byId.getValue("blokbank")
+        bank.category shouldBe HelpCenterCategory.TRADE
+        bank.requiredCommand shouldBe "blokbank"
+        bank.actions shouldBe listOf(HelpCenterGuideAction.Command("blokbank"))
+    }
+
     "every current command and guide link belongs to an authored player topic" {
         val topics = HelpCenterGuideCatalog.topics
         topics.map { it.id }.toSet().size shouldBe topics.size

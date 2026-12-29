@@ -22,6 +22,7 @@ import ru.arc.hooks.CachedPlayerWarps
 import ru.arc.hooks.HomePlacementPolicy
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.lands.currentLands
+import ru.arc.rtp.RtpReturnAvailability
 import ru.arc.util.TextUtil
 import ru.arc.util.displayNamePlain
 import ru.arc.xserver.playerlist.PlayerManager
@@ -46,6 +47,8 @@ interface HelpCenterGateway {
     fun hasSetHomeCommand(): Boolean
 
     fun acceptsHomeName(name: String): Boolean
+
+    fun canReturnToRtp(player: Player, selector: String, world: String): CompletableFuture<Boolean>
 
     fun loadWarps(player: Player): List<HelpCenterWarp>
 
@@ -101,6 +104,9 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
 
     private val playerWarps = CachedPlayerWarps()
     override val serverName: String? get() = ARC.serverName
+
+    override fun canReturnToRtp(player: Player, selector: String, world: String): CompletableFuture<Boolean> =
+        RtpReturnAvailability.canReturn(player, selector, world)
 
     override fun loadWarps(player: Player): List<HelpCenterWarp> {
         check(Bukkit.getPluginManager().isPluginEnabled("PlayerWarps")) { "PlayerWarps is unavailable" }

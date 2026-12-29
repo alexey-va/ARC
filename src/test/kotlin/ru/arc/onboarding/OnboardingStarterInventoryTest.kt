@@ -43,8 +43,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class OnboardingStarterInventoryTest : FunSpec({
-    test("test remains enrollment-only, restart is separate, stop stays routed and other-player arguments are refused") {
+    test("admin test remains enrollment-only, restart is separate, stop stays routed and other-player arguments are refused") {
         val player = mockk<Player>(relaxed = true)
+        every { player.isOp } returns true
         mockkObject(OnboardingService, CommandConfig)
         try {
             every { OnboardingService.enrollSelf(player) } returns Unit

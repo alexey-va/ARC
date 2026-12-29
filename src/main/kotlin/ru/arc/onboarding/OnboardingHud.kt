@@ -21,9 +21,9 @@ internal class OnboardingHud(
 
     fun welcome(player: Player) {
         if (!player.isOnline || player.isDead) return clear(player.uniqueId)
-        val title = Component.text("Первый дом", TextColor.color(0xF4D87A))
-            .append(Component.text(" · Проводник или ", TextColor.color(0xE8DFD2)))
-            .append(Component.text("/quests", TextColor.color(0x77EE94)))
+        val title = Component.text("Выживание", TextColor.color(0x9BD48D))
+            .append(Component.text(" — через портал прямо перед вами", TextColor.color(0xE8DFD2)))
+            .append(Component.text(" · /quests", TextColor.color(0x77EE94)))
         showBar(player, title)
     }
 

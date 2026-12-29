@@ -694,7 +694,7 @@ internal class HelpCenterController(
                 return guide.copy(
                     description = labels.ifEmpty { plainText("action-unavailable") },
                     body = plainText.serialize(rtpDescription(selectors)) +
-                        if (selectors.isEmpty()) "" else "\n\n" + plainText("rtp-mode-body"),
+                        if (selectors.isEmpty()) "" else "\n\n" + plainText("rtp-guide-body"),
                     keywords = "миры ртп rtp random случайное место $labels",
                 )
             }
@@ -1230,6 +1230,7 @@ internal class HelpCenterController(
     private fun openRtp(player: Player, returnTo: () -> Unit = { openTravel(player) }) {
         val selectors = rtpWorlds().destinations.keys
         selectors.singleOrNull()?.let { return openRtpMode(player, it, returnTo) }
+        val paired = selectors == setOf("vanilla", "mining")
         val reopen = { openRtp(player, returnTo) }
         markNavigation(player, reopen)
         present(
@@ -1237,11 +1238,15 @@ internal class HelpCenterController(
             PaperDialogScreen(
                 id = "help.travel.rtp",
                 title = text("rtp-title"),
-                body = listOf(presentation.callout(rtpDescription(selectors), 500)),
+                body = listOf(if (paired) {
+                    presentation.worldChoice(text("rtp-vanilla-summary"), text("rtp-mining-summary"), rtpDescription(selectors))
+                } else presentation.callout(rtpDescription(selectors), 300)),
                 buttons = selectors.map { selector ->
                     val destination = rtpKey(selector)
                     button("rtp_$destination", text("rtp-$destination-label").append(Component.text(" ›")),
-                        text("rtp-$destination-tooltip")) { openRtpMode(player, selector, reopen) }
+                        if (paired) Component.empty() else text("rtp-$destination-tooltip")) {
+                        openRtpMode(player, selector, reopen)
+                    }.copy(width = 144)
                 },
                 exitButton = backButton("back", player, action = { returnTo() }),
                 columns = 2,
@@ -1251,26 +1256,55 @@ internal class HelpCenterController(
 
     private fun openRtpMode(player: Player, selector: String, returnTo: () -> Unit) {
         val world = rtpWorlds().destinations[selector] ?: return returnTo()
-        markNavigation(player) { openRtpMode(player, selector, returnTo) }
+        val token = markNavigation(player) { openRtpMode(player, selector, returnTo) }
         val destination = rtpKey(selector)
         val command = settings.action("rtp-$destination")
-        val inWorld = player.world.name.equals(world, ignoreCase = true)
-        fun travel(action: String) {
-            if (rtpWorlds().destinations[selector] == world) execute(player, action)
-            else player.sendMessage(text("action-unavailable"))
+        fun inWorld() = player.world.name.equals(world, ignoreCase = true)
+        fun travel(returning: Boolean) {
+            if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return
+            closeDialog(player)
+            if (rtpWorlds().destinations[selector] != world || (returning && inWorld())) {
+                player.sendMessage(text("action-unavailable"))
+                return
+            }
+            execute(player, if (returning) "$command --only-if-first" else command)
         }
-        present(player, PaperDialogScreen(
-            id = "help.travel.rtp.mode",
-            title = text("rtp-$destination-label"),
-            body = listOf(presentation.callout(text(if (inWorld) "rtp-current-body" else "rtp-mode-body"), 400)),
-            buttons = buildList {
-                if (!inWorld) add(button("return_world", text("rtp-return-label")) {
-                    travel("$command --only-if-first")
-                }.closing())
-                add(button("new_place", text("rtp-new-label")) { travel(command) }.closing())
-            },
-            exitButton = backButton("back", player, action = { returnTo() }),
-        ))
+
+        fun display(available: Boolean?) {
+            val here = inWorld()
+            val returning = !here && available == true
+            val body = when {
+                here -> "rtp-current-body"
+                available == null -> "rtp-loading-body"
+                returning -> "rtp-mode-body"
+                else -> "rtp-$destination-start-body"
+            }
+            val buttons = buildList {
+                if (returning) add(button("return_world", text("rtp-return-label")) { travel(true) }.copy(width = 144))
+                if (available != null || here) {
+                    val label = if (here || returning) "rtp-new-label" else "rtp-$destination-start-label"
+                    add(button("new_place", text(label)) { travel(false) }.copy(width = if (returning) 144 else 164))
+                }
+            }
+            present(player, PaperDialogScreen(
+                id = "help.travel.rtp.mode",
+                title = text("rtp-$destination-label"),
+                body = listOf(presentation.travelScene(text(body), stage = if (selector == "mining") 0 else 1)),
+                buttons = buttons, columns = if (returning) 2 else 1,
+                exitButton = backButton("back", player, action = { returnTo() }),
+            ))
+        }
+
+        if (inWorld()) return display(false)
+        val permission = gateway.canReturnToRtp(player, selector, world)
+        if (permission.isDone && !permission.isCompletedExceptionally) return display(permission.getNow(false))
+        // Register the child before leaving the native click callback so Back also cancels this lookup.
+        display(null)
+        permission.whenCompleteSync(tasks) { allowed, failure ->
+            if (!active || !player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
+            if (rtpWorlds().destinations[selector] != world) return@whenCompleteSync returnTo()
+            display(failure == null && allowed == true)
+        }
     }
 
     private fun openBuilder(player: Player) {

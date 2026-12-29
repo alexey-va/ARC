@@ -86,6 +86,7 @@ internal class OnboardingQuestNpc(
     private val height: Double = 2.65,
     private val range: Double = 40.0,
     private val displays: PaperPacketDisplays? = PaperPacketDisplays(plugin, "onboarding-quest"),
+    private val keepNpcCommand: Boolean = false,
 ) : Listener, AutoCloseable {
     private data class GlowTarget(val entity: WeakReference<LivingEntity>, val packets: PacketEventsHook)
     private val scenes = mutableMapOf<UUID, PacketDisplayScene<String>>()
@@ -173,7 +174,7 @@ internal class OnboardingQuestNpc(
     fun onNpcClick(event: NPCRightClickEvent) {
         if (closed || event.npc.id != npcId || !eligible(event.clicker)) return
         // Citizens checks cancellation before dispatching its unchanged CommandTrait.
-        event.isCancelled = true
+        if (!keepNpcCommand) event.isCancelled = true
         open(event.clicker)
     }
 

@@ -14,6 +14,7 @@ import ru.arc.board.BoardQuote
 import ru.arc.board.guis.BoardIcon
 import ru.arc.board.guis.coins
 import ru.arc.board.guis.duration
+import ru.arc.gui.settlementPanorama
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTables
@@ -137,6 +138,28 @@ internal class HelpCenterPresentation(fontKey: String) {
         val content = lines(rendered)
         return if (corners && decoration != null) decoration.openCorners(content, width, this.corners)
         else PaperDialogBody(inset(rendered), width)
+    }
+
+    /** The large landscape occupies twelve native rows. Keep both captions above their own hitbox. */
+    fun worldChoice(left: Component, right: Component, fallback: Component): PaperDialogBody {
+        fun plain() = PaperDialogBody(fallback, 298)
+        if (decoration == null) return plain()
+        val captions = listOf(left, right).map {
+            alignedLines(it, 144, TextAlignment.CENTER)?.takeIf { rows -> rows.size <= 2 } ?: return plain()
+        }
+        val gap = DialogTextLayout.spacing.padding(2)
+        val blank = DialogTextLayout.spacing.padding(144)
+        val rows = List(captions.maxOf { it.size }) { i ->
+            captions[0].getOrElse(i) { blank }.append(gap).append(captions[1].getOrElse(i) { blank })
+        }
+        return travelScene(lines(rows), stage = 2)
+    }
+
+    fun travelScene(caption: Component, stage: Int): PaperDialogBody {
+        val content = if (decoration == null) caption else Component.empty()
+            .append(settlementPanorama(stage, large = true))
+            .append(Component.text("\n".repeat(12))).append(caption)
+        return PaperDialogBody(content, 298)
     }
 
     private fun alignedLines(text: Component, width: Int, alignment: TextAlignment): List<Component>? {

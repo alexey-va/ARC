@@ -1,12 +1,10 @@
 package ru.arc.landsui
 
 import me.angeschossen.lands.api.levels.Level
-import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
-import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import ru.arc.gui.settlementPanorama
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
@@ -30,17 +28,6 @@ internal fun LandsUiManagementView.canEditMotto(actor: UUID): Boolean =
 internal fun panoramaStage(level: Level?): Int =
     generateSequence(level) { it.previous }.take(5).count().coerceAtLeast(1) - 1
 
-private val panoramaFont = Key.key("arc:lands_panorama")
-
-private fun panorama(stage: Int, large: Boolean): Component {
-    // BitmapProvider trims the right transparent edge. Restore the image to 144 or 288 pixels.
-    val code = (if (large) 0x10C010 else 0x10C000) + stage.coerceIn(0, 4)
-    return Component.text(Character.toString(code), NamedTextColor.WHITE)
-        .font(panoramaFont).shadowColor(ShadowColor.none())
-        .decoration(TextDecoration.ITALIC, false).decoration(TextDecoration.BOLD, false)
-        .append(DialogTextLayout.spacing.padding(if (large) 9 else 4))
-}
-
 private fun quote(text: String): Component =
     Component.text(text, TextColor.color(0xffeda8)).decoration(TextDecoration.ITALIC, false)
 
@@ -63,7 +50,7 @@ internal fun managementCard(
     val gutter = spacing.padding(152)
     val left = mutableListOf<Component>()
     if (lines.isEmpty()) left += gutter
-    left += panorama(view.panorama, false).append(spacing.padding(8))
+    left += settlementPanorama(view.panorama, false).append(spacing.padding(8))
     repeat(5) { left += gutter }
     if (rows.size >= 7 && lines.isNotEmpty()) left += gutter
     left += lines
@@ -107,7 +94,7 @@ internal fun settlementCard(
 ): PaperDialogBody {
     val result = Component.text()
     if (decorated) {
-        result.append(panorama(stage, large)).append(Component.text("\n".repeat(if (large) 12 else 6)))
+        result.append(settlementPanorama(stage, large)).append(Component.text("\n".repeat(if (large) 12 else 6)))
     }
     if (motto != null && validLandMotto(motto)) {
         result.append(quote("«$motto»"))

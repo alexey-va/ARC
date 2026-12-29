@@ -9,6 +9,7 @@ import ru.arc.cosmetics.CosmeticsCoreGateway
 import ru.arc.cosmetics.CreativeHats
 import ru.arc.gui.ArcMenus
 import ru.arc.landsui.LandsUiModule
+import ru.arc.rtp.RtpReturnAvailability
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
 import java.util.concurrent.CompletableFuture
@@ -46,7 +47,7 @@ object HelpCenterModule : PluginModule {
         closeHats()
         controller?.close()
         controller = null
-        closeEnchantmentNetwork()
+        closeNetworks()
     }
 
     fun isAvailable(): Boolean = controller != null
@@ -106,7 +107,7 @@ object HelpCenterModule : PluginModule {
         closeHats()
         controller?.close()
         controller = null
-        closeEnchantmentNetwork()
+        closeNetworks()
         ArcMenus.configureDialogDecoration(if (settings.enabled) settings.decorationFont else "")
         if (!settings.enabled) {
             info("Help center module disabled by configuration")
@@ -115,6 +116,11 @@ object HelpCenterModule : PluginModule {
         val redis = ARC.redisManager
         val server = ARC.serverName
         if (redis != null && server != null) {
+            try {
+                RtpReturnAvailability.start(redis, server)
+            } catch (failure: RuntimeException) {
+                error("Could not start return lookup; new trips remain available", failure)
+            }
             try {
                 enchantmentAcquisitionNetwork = HelpCenterEnchantmentAcquisitionNetwork(redis, server, { topic ->
                     HelpCenterEnchantmentExternalSources.describeLocal(topic, HelpCenterEnchantmentSources.snapshot())
@@ -143,7 +149,8 @@ object HelpCenterModule : PluginModule {
         info("Help center module initialized")
     }
 
-    private fun closeEnchantmentNetwork() {
+    private fun closeNetworks() {
+        RtpReturnAvailability.close()
         val previous = enchantmentAcquisitionNetwork
         enchantmentAcquisitionNetwork = null
         previous?.close()

@@ -31,6 +31,8 @@ import ru.arc.core.ScheduledTask
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TaskScheduler
 import ru.arc.core.Tasks
+import ru.arc.paper.menu.DialogHeading
+import ru.arc.ui.ControlIcons
 import ru.arc.util.Common
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
@@ -149,7 +151,11 @@ internal class ArcNpcHologramService(
         tasks.restart()
         followTask = null
         reconcileTask = null
-        stacks.values.forEach(::removeDisplays)
+        stacks.values.forEach { stack ->
+            removeDisplays(stack)
+            // A font override can change even when Citizens has the same source text.
+            if (next.enabled) renderSource(stack)
+        }
         reconciliationReported = false
         if (config.enabled) {
             closed = false
@@ -475,7 +481,14 @@ internal class ArcNpcHologramService(
             ?.takeIf(String::isNotBlank)
             ?.let(::parseRaw)
             ?.colorIfAbsent(HEADER_COLOR)
-            ?.decorate(TextDecoration.BOLD)
+            ?.let { label ->
+                val ordinary = label.decorate(TextDecoration.BOLD)
+                if (stack.npcUuid !in config.headingScaleByUuid) ordinary else {
+                    // The navigation pack selects argument 2. A vanilla client keeps the readable name.
+                    val heading = DialogHeading.H2.apply(label.decoration(TextDecoration.BOLD, false))
+                    Component.translatable("arc.ui.compass.strip", "%s", ordinary, heading)
+                }
+            }
         stack.sourceBodyComponent = source.lines
             .takeIf { it.isNotEmpty() }
             ?.let(::parsePermanentLines)
@@ -496,12 +509,18 @@ internal class ArcNpcHologramService(
         }
         val source = stack.state.source() ?: return
         val offset = config.nameOffsetByUuid[stack.npcUuid] ?: config.nameOffset
+        val customScale = config.scaleByUuid[stack.npcUuid]
+        val scale = customScale?.toFloat() ?: config.scale
+        val headingScale = config.headingScaleByUuid[stack.npcUuid]
+        // TextDisplay uses 0.025 blocks per pixel. Leave one extra pixel above a full heading.
+        val gap = maxOf(config.bodyGap, 0.275 * (customScale ?: 0.0),
+            0.025 * (DialogHeading.H2.height + 1) * (headingScale ?: 0.0))
         val nameY = entity.y + (entity.height + offset)
         val bodyY = if (name == null || body == null) nameY else
-            nameY + npcHologramBodyOffset(config.bodyGap, source.lineHeight, stack.state.visibleLines().size)
+            nameY + npcHologramBodyOffset(gap, source.lineHeight, stack.state.visibleLines().size)
         val viewRange = npcHologramViewRange(source.viewRange, config.viewRange)
-        updateLayer(stack.name, entity, nameY, name, 0, viewRange, refreshText)
-        updateLayer(stack.body, entity, bodyY, body, config.backgroundAlpha, viewRange, refreshText)
+        updateLayer(stack.name, entity, nameY, name, 0, viewRange, headingScale?.toFloat() ?: scale, refreshText)
+        updateLayer(stack.body, entity, bodyY, body, config.backgroundAlpha, viewRange, scale, refreshText)
     }
 
     private fun updateLayer(
@@ -511,6 +530,7 @@ internal class ArcNpcHologramService(
         component: Component?,
         backgroundAlpha: Int,
         viewRange: Float,
+        scale: Float,
         refreshText: Boolean,
     ) {
         if (component == null) {
@@ -540,7 +560,7 @@ internal class ArcNpcHologramService(
         if (repeated && followSequence < rejected.retryAt) return
         if (current != null && !valid && rejected == null) invalidatedLayers++
         removeLayer(layer)
-        val display = spawnDisplay(location, component, layer.tag, backgroundAlpha, viewRange)
+        val display = spawnDisplay(location, component, layer.tag, backgroundAlpha, viewRange, scale)
         createdLayers++
         layer.display = display
         if (display.isValid) {
@@ -562,6 +582,7 @@ internal class ArcNpcHologramService(
         tag: String,
         backgroundAlpha: Int,
         viewRange: Float,
+        scale: Float,
     ): TextDisplay =
         requireNotNull(location.world).spawn(location, TextDisplay::class.java) {
             it.text(component)
@@ -578,7 +599,7 @@ internal class ArcNpcHologramService(
             it.lineWidth = config.lineWidth
             it.interpolationDuration = config.teleportDurationTicks
             it.teleportDuration = config.teleportDurationTicks
-            it.transformation = Transformation(Vector3f(), AxisAngle4f(), Vector3f(config.scale), AxisAngle4f())
+            it.transformation = Transformation(Vector3f(), AxisAngle4f(), Vector3f(scale), AxisAngle4f())
             it.addScoreboardTag(DISPLAY_TAG)
             it.addScoreboardTag(tag)
         }
@@ -667,7 +688,7 @@ internal class ArcNpcHologramService(
 
     private fun parsePermanentLines(lines: List<String>): Component =
         lines.mapIndexed { index, raw ->
-            parseRaw(raw).colorIfAbsent(if (index == 0) LABEL_COLOR else VALUE_COLOR)
+            ControlIcons.bindMouseHint(parseRaw(raw)).colorIfAbsent(if (index == 0) LABEL_COLOR else VALUE_COLOR)
         }.joinLines()
 
     private fun List<Component>.joinLines(): Component =

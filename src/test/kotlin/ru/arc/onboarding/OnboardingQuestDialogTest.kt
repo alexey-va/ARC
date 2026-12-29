@@ -358,7 +358,21 @@ class OnboardingQuestDialogTest : FreeSpec({
         }
     }
 
-    "NPC command is intercepted only for the configured NPC and eligible viewer" {
+    "the first home cue clears without consuming the guide's world picker command" {
+        val npc = mockk<NPC>()
+        every { npc.id } returns 447
+        var welcome = true
+        val guide = OnboardingQuestNpc(mockk<Plugin>(), 447, { welcome }, { welcome },
+            { welcome = false; actions += "cue-cleared" }, displays = null, keepNpcCommand = true)
+        repeat(2) {
+            val click = NPCRightClickEvent(npc, player)
+            guide.onNpcClick(click)
+            click.isCancelled shouldBe false
+        }
+        actions shouldContainExactly listOf("cue-cleared")
+    }
+
+    "optional quest NPCs still intercept only the configured NPC and eligible viewer" {
         val npc = mockk<NPC>()
         var eligible = false
         var id = 447

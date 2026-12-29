@@ -59,6 +59,7 @@ object OnboardingService : OnboardingBuildProgressService {
         val hud = OnboardingHud(config)
         var rewardLedger: MySqlOneTimeUseLedger? = null
         var rewards: OnboardingRewards? = null
+        var starterBonus: StarterBonus? = null
         lateinit var menu: OnboardingQuestDialog
         var npc: OnboardingQuestNpc? = null
     }
@@ -102,6 +103,14 @@ object OnboardingService : OnboardingBuildProgressService {
                 MySqlOneTimeUsePartition("arc.onboarding-reward"),
             )
             current.rewardLedger = ledger
+            if (ARC.serverName == "spawn") {
+                val bonus = StarterBonus(ledger, current.tasks, available = { player ->
+                    runtime === current && !current.starterInventory.isPending(player.uniqueId)
+                })
+                current.starterBonus = bonus
+                bonus.checkTemplates()
+                Bukkit.getOnlinePlayers().forEach { bonus.attach(it, reloaded = true) }
+            }
             current.rewards = OnboardingRewards(ledger, RedisEconomyWallet(), current.tasks, valid = { player ->
                 runtime === current && player.isOnline && Bukkit.getPlayer(player.uniqueId) === player
             })
@@ -111,19 +120,17 @@ object OnboardingService : OnboardingBuildProgressService {
         }
         Bukkit.getServicesManager().register(OnboardingBuildProgressService::class.java, this, ARC.instance, ServicePriority.Normal)
         current.menu = questDialog(config)
-        if (Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
+        if (config.publicEnabled && Bukkit.getPluginManager().isPluginEnabled("Citizens")) {
             current.npc = OnboardingQuestNpc(
                 plugin = ARC.instance,
                 npcId = config.npcId,
                 visible = { player -> player.uniqueId in current.welcomes },
-                eligible = { player ->
-                    canAccess(player) && (player.uniqueId in current.welcomes ||
-                        current.players[player.uniqueId]?.status == OnboardingStatus.OFFERED ||
-                        (current.players[player.uniqueId]?.status == OnboardingStatus.ACTIVE &&
-                            questView(player)?.goal == OnboardingQuestGoal.TRAVEL &&
-                            StoryQuestJournal.isTracked(player, "first_home")))
-                },
-                open = { open(it) },
+                // The guide's normal Citizens command opens the world picker for everyone.
+                // Clicking it dismisses the cue; the quest is still opt-in via /quests.
+                eligible = { player -> player.uniqueId in current.welcomes && canAccess(player) },
+                open = ::dismissWelcome,
+                height = 3.10,
+                keepNpcCommand = true,
             ).also { it.start() }
         }
         current.tasks.runTimer(20L, 100L) {
@@ -165,16 +172,22 @@ object OnboardingService : OnboardingBuildProgressService {
         previous.npc?.close()
         previous.hud.close()
         val rewardsDrained = previous.rewards?.closeAsync() ?: CompletableFuture.completedFuture(null)
+        val bonusDrained = previous.starterBonus?.closeAsync() ?: CompletableFuture.completedFuture(null)
         previous.tasks.close()
-        drained = CompletableFuture.allOf(*previous.pending.toTypedArray(), rewardsDrained).handle { _, failure ->
+        drained = CompletableFuture.allOf(*previous.pending.toTypedArray(), rewardsDrained, bonusDrained).handle { _, failure ->
             if (failure != null) error("Could not drain initial quest operations", failure)
             Unit
         }.thenCompose { previous.rewardLedger?.closeAsync() ?: CompletableFuture.completedFuture(Unit) }
         drained.whenComplete { _, failure -> if (failure != null) error("Could not drain initial quest operations", failure) }
     }
 
+    // A saved run is progress, never a permission. In a private test only an administrator
+    // can resume a run, and a new one must be explicitly offered with /arc onboarding test.
+    private fun Runtime.permits(player: Player): Boolean = config.publicEnabled || canTestFirstHome(player)
+
     fun canAccess(player: Player): Boolean {
         val current = runtime ?: return false
+        if (!current.permits(player)) return false
         val status = current.players[player.uniqueId]?.status
         if (status == OnboardingStatus.ACTIVE && current.invalidPlaytimes[player.uniqueId] == current.players[player.uniqueId]?.runId) return false
         return current.store != null && !current.ready.isCompletedExceptionally && status != OnboardingStatus.STOPPED && (current.config.publicEnabled || status != null)
@@ -219,11 +232,29 @@ object OnboardingService : OnboardingBuildProgressService {
         }
     }
 
+    internal fun starterJoin(player: Player, firstJoin: Boolean) {
+        StarterBonus.markFirstJoin(player, ARC.serverName.orEmpty(), firstJoin)
+        runtime?.starterBonus?.attach(player)
+    }
+
     /** Never enroll or open a dialog on join. The first Spawn visit has one short, dismissible cue. */
     fun resume(player: Player, firstJoin: Boolean = false) {
-        runtime?.let { refreshHud(it, player) }
+        val active = runtime ?: return
+        if (!active.permits(player)) {
+            // Do not load, expire or overwrite a paused run. Other stories must still be ready.
+            val id = player.uniqueId
+            active.loaded += id
+            active.players.remove(id)
+            active.welcomes.remove(id)
+            active.requests.remove(id)
+            active.menu.forget(id)
+            active.npc?.clear(id)
+            active.hud.clear(id)
+            return
+        }
+        refreshHud(active, player)
         request(player, { store, id -> store.load(id) }, passive = true) { current, progress ->
-            if (firstJoin && ARC.serverName == "spawn" && progress == null && canAccess(player)) {
+            if (firstJoin && current.config.publicEnabled && ARC.serverName == "spawn" && progress == null && canAccess(player)) {
                 current.welcomes += player.uniqueId
                 refreshHud(current, player)
                 current.tasks.runLater(20L * 20L) {
@@ -278,6 +309,7 @@ object OnboardingService : OnboardingBuildProgressService {
 
     fun leave(playerId: UUID) {
         val current = runtime ?: return
+        current.starterBonus?.leave(playerId)
         Bukkit.getPlayer(playerId)?.let { samplePlaytime(current, it, force = true) }
         current.players.remove(playerId)
         current.welcomes.remove(playerId)
@@ -299,6 +331,7 @@ object OnboardingService : OnboardingBuildProgressService {
 
     fun open(player: Player, beginFlow: Boolean = true) {
         val active = runtime ?: return
+        if (!active.permits(player)) return
         dismissWelcome(player)
         OptionalOnboardingService.dismissCasinoEntrance(player.uniqueId)
         if (beginFlow) ArcMenus.beginDialogFlow(player)
@@ -310,7 +343,7 @@ object OnboardingService : OnboardingBuildProgressService {
 
     /** Enrollment only: the administrator's inventory stays intact. */
     fun enrollSelf(player: Player) {
-        if (!isTestAdmin(player)) { message(player, "<red>Повторный запуск теста доступен администратору."); return }
+        if (!canTestFirstHome(player)) { message(player, "<red>Повторный запуск теста доступен администратору."); return }
         val active = runtime ?: return
         ArcMenus.beginDialogFlow(player)
         val visit = active.menu.beginPending(player)
@@ -397,6 +430,7 @@ object OnboardingService : OnboardingBuildProgressService {
     }
 
     fun stopSelf(player: Player) {
+        if (runtime?.permits(player) != true) return
         val progress = runtime?.players?.get(player.uniqueId)
         if (progress == null) { message(player, "<yellow>Начальный квест у тебя не включён."); return }
         stop(player, progress.runId)
@@ -492,6 +526,9 @@ object OnboardingService : OnboardingBuildProgressService {
         }
     }
 
+    // Group administrators can play the private story without acquiring ARC-wide management
+    // or the separate restart command that replaces the inventory and resets other stories.
+    internal fun canTestFirstHome(player: Player): Boolean = isTestAdmin(player) || player.hasPermission("group.admin")
     private fun isTestAdmin(player: Player): Boolean = player.isOp || player.hasPermission("arc.admin")
 
     private fun confirmArrival(player: Player, progress: OnboardingProgress?) {
@@ -574,6 +611,9 @@ object OnboardingService : OnboardingBuildProgressService {
     ): CompletionStage<Void> {
         check(Bukkit.isPrimaryThread()) { "Book progress must be captured on the Paper thread" }
         val current = runtime ?: return CompletableFuture.completedFuture(null)
+        val player = Bukkit.getPlayer(playerId)?.takeIf(Player::isOnline)
+        // A private run can reconcile a completed construction when the admin returns.
+        if (!current.config.publicEnabled && (player == null || !canTestFirstHome(player))) return CompletableFuture.completedFuture(null)
         val store = current.store ?: return CompletableFuture.failedFuture(IllegalStateException("Quest storage unavailable"))
         if (!current.config.allowsQuestWorld(world)) return CompletableFuture.completedFuture(null)
         val place = OnboardingPlace.fromBlock(world, blockX, blockZ)
@@ -583,7 +623,6 @@ object OnboardingService : OnboardingBuildProgressService {
             OnboardingBuildProgressService.Stage.BUILD_STARTED -> OnboardingMilestone.AUTOBUILD_STARTED
             OnboardingBuildProgressService.Stage.BUILD_COMPLETED -> OnboardingMilestone.AUTOBUILD_COMPLETE
         }
-        val player = Bukkit.getPlayer(playerId)?.takeIf(Player::isOnline)
         val operation: (OnboardingStore, UUID) -> CompletableFuture<OnboardingProgress?> = { repository, id ->
             repository.load(id).thenCompose { state ->
                 if (state?.status != OnboardingStatus.ACTIVE) CompletableFuture.completedFuture(state)
@@ -632,6 +671,7 @@ object OnboardingService : OnboardingBuildProgressService {
         complete: (Runtime, OnboardingProgress?) -> Unit,
     ): CompletableFuture<OnboardingProgress?> {
         val current = runtime ?: return CompletableFuture.completedFuture(null)
+        if (!current.permits(player)) return CompletableFuture.completedFuture(null)
         val store = current.store
         if (store == null) {
             if (pendingToken != null) current.menu.finish(player, pendingToken, "Хранилище квеста недоступно. Попробуй позже.")
@@ -647,7 +687,7 @@ object OnboardingService : OnboardingBuildProgressService {
             }
         }
         pending.whenCompleteSync(current.tasks) { progress, failure ->
-            if (runtime !== current || !player.isOnline || Bukkit.getPlayer(playerId) !== player) return@whenCompleteSync
+            if (runtime !== current || !player.isOnline || Bukkit.getPlayer(playerId) !== player || !current.permits(player)) return@whenCompleteSync
             if (current.requests[playerId] != sequence) {
                 if (pendingToken != null && current.menu.isCurrent(player, pendingToken)) open(player)
                 return@whenCompleteSync
@@ -676,6 +716,7 @@ object OnboardingService : OnboardingBuildProgressService {
     private fun samplePlaytime(current: Runtime, player: Player, force: Boolean = false) {
         val store = current.playtime ?: return
         val progress = current.players[player.uniqueId]?.takeIf { it.status == OnboardingStatus.ACTIVE } ?: return
+        if (!current.permits(player)) return
         if (current.invalidPlaytimes[player.uniqueId] == progress.runId) {
             expireActiveRun(current, player, progress.runId)
             return
@@ -738,6 +779,7 @@ object OnboardingService : OnboardingBuildProgressService {
         OnboardingMilestone.FOOTHOLD_COMPLETE in progress.milestones && OnboardingMilestone.AUTOBUILD_STARTED !in progress.milestones
 
     private fun reconcileRewards(current: Runtime, player: Player, progress: OnboardingProgress) {
+        if (!current.permits(player)) return
         val rewards = current.rewards ?: return
         val pending = rewards.reconcile(player, progress,
             Math.multiplyExact(current.config.coinsPerStep, 100L), Math.multiplyExact(current.config.tokensPerStep, 100L))

@@ -11,6 +11,7 @@ import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.helpcenter.HelpCenterPresentation
+import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
@@ -86,12 +87,29 @@ class ArcDialogPresentationTest : FreeSpec({
         }
     }
 
+    "world headings fit beside the warning at 320px and keep ordinary external titles" {
+        val theme = presentation("arc:dialog_ui")
+        for ((id, name) in listOf("help.travel.rtp" to "Куда пойдём?",
+            "help.travel.rtp.mode" to "Выживание", "help.travel.rtp.mode" to "Мир добычи")) {
+            val title = Component.text(name, NamedTextColor.GOLD)
+            val source = PaperDialogScreen(id = id, title = title, buttons = emptyList())
+            val shown = theme.screen(source, false)
+            shown.externalTitle shouldBe title
+            val frame = shown.title.children().single()
+            frame.children().contains(DialogHeading.H2.apply(title)) shouldBe true
+            frame.children().sumOf(::advance) shouldBe 240
+            shown.title.children(emptyList()) shouldBe DialogTextLayout.spacing.padding(30)
+            for (font in listOf("", "custom:dialog")) presentation(font).screen(source, false).title shouldBe title
+        }
+    }
+
     "title decoration skips unmeasurable, oversized, player-owned and anonymous history titles" {
         val theme = presentation("arc:dialog_ui")
         val source = screen.copy(id = "help.root")
         presentation("").screen(source, true) shouldBe source
         for (title in listOf(Component.translatable("menu.options"), Component.text("W".repeat(32)), Component.empty())) {
             theme.screen(source.copy(title = title), false).title shouldBe title
+            theme.screen(source.copy(id = "help.travel.rtp", title = title), false).title shouldBe title
         }
         for (id in listOf("dialog", "help.player", "help.home", "messages.catalog.join", "lands.details", "other")) {
             theme.screen(source.copy(id = id), false).title shouldBe source.title
