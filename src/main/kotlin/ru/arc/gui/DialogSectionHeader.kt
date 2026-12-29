@@ -72,6 +72,7 @@ internal object DialogSectionHeader {
         val line = Component.text("─", ink)
         // The native line advances 9px but has only 8px of ink.
         fun DialogDecoration.Row.rule(start: Int, end: Int) {
+            if (centerCell && end - start < 8) return
             for (x in start until end step 8) at(minOf(x, end - 8), line, 9)
         }
         val arrow = Component.text(if (expanded == true) "⌵" else "▶", TextColor.color(if (highlighted) 0xB6F5C8 else 0xA6E5FE))

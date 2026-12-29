@@ -78,6 +78,7 @@ import ru.arc.tablist.TablistCapacity
 import ru.arc.tablist.TablistSection
 import ru.arc.core.BukkitTaskScheduler
 import ru.arc.core.Tasks
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogClickContext
@@ -427,6 +428,71 @@ class HelpCenterScreensTest {
         Files.writeString(output.resolveSibling("guide-lists.json"), json.toJson(lists))
     }
 
+    private fun captureWarpScreens(screens: MutableMap<String, PaperDialogScreen>) {
+        fun capture(key: String) {
+            screen.id shouldBe "help.travel.warps"
+            screen.columns shouldBe 3
+            screen.buttons.chunked(3).forEach { row ->
+                (20 + row.sumOf { it.width } + 2 * (row.size - 1) <= 320) shouldBe true
+            }
+            screen.buttons.forEach { button ->
+                val id = button.id.value
+                withClue("$key/$id") {
+                    button.width shouldBe 98
+                    when {
+                        id.startsWith("place_") -> button.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                            .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe 1
+                        id.startsWith("fill_") -> plain(button.label).codePoints().anyMatch { it == 0xF9092 } shouldBe true
+                        id.startsWith("warp_") || id in setOf("warps_previous", "warps_next", "warps_page", "warps_status", "retry") ->
+                            (requireNotNull(DialogTextLayout.naturalWidth(button.label)) <= button.width - 8) shouldBe true
+                        else -> Unit
+                    }
+                }
+            }
+            screens[key] = screen
+        }
+
+        open(HelpCenterPage.WARPS)
+        capture("warps")
+        click("server_warps_right")
+        capture("warps-folded")
+        click("player_warps")
+        capture("warps-players")
+        every { gateway.loadWarps(player) } throws IllegalStateException("test provider offline")
+        click("retry")
+        capture("warps-failure")
+        val names = listOf(
+            "Сосновый бор", "Каменоломня", "Книжная лавка", "У причала", "Ледник", "Пасека",
+            "Оазис", "Вишнёвый сад", "Базар", "Арена", "Ярмарка", "Трактир", "Северный маяк",
+            "Рыбацкая бухта", "Цветочный луг", "Дальняя станция горной железной дороги",
+        )
+        every { gateway.loadWarps(player) } returns names.mapIndexed { index, name ->
+            HelpCenterWarp(index + 1L, name, "Foll", "survival", "vanilla", 1.0, 70.0, 3.0, null, 0.0, emptyMap(), "0 монет")
+        }
+        click("retry")
+        capture("warps-players-first")
+        screen.buttons.count { it.id.value.startsWith("warp_") } shouldBe 15
+        screen.body.isEmpty() shouldBe true
+        screen.buttons.size shouldBe 24
+        screen.buttons.takeLast(3).map { it.id.value } shouldBe listOf("fill_previous", "warps_page", "warps_next")
+        click("server_warps_center")
+        capture("warps-both")
+        click("server_warps")
+        click("warps_next")
+        capture("warps-players-last")
+        screen.buttons.takeLast(3).map { it.id.value } shouldBe listOf("warps_previous", "warps_page", "fill_next")
+        val last = screen.buttons.single { it.id.value == "warp_0" }
+        plain(last.label) shouldContain "…"
+        plain(last.tooltip) shouldContain names.last()
+        click("warp_0")
+        plain(screen.title) shouldBe names.last()
+        every { gateway.loadWarps(player) } returns emptyList()
+        every { gateway.serverWarps(player) } returns emptyList()
+        open(HelpCenterPage.WARPS)
+        capture("warps-unavailable")
+        every { gateway.serverWarps(player) } returns ServerWarp.entries
+    }
+
     @Test
     fun `decorated actual screens retain actions and export native preview content`() {
         controller.close()
@@ -671,12 +737,7 @@ class HelpCenterScreensTest {
             inputs.single().width shouldBe body.single().width - 10
             buttons.sumOf { it.width } + 2 shouldBe inputs.single().width
         }
-        open(HelpCenterPage.WARPS)
-        screens["warps"] = screen
-        click("server_warps_right")
-        screens["warps-folded"] = screen
-        click("player_warps")
-        screens["warps-players"] = screen
+        captureWarpScreens(screens)
         rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
         open(HelpCenterPage.RTP)
         screens["rtp"] = screen
@@ -964,6 +1025,8 @@ class HelpCenterScreensTest {
         every { gateway.loadProfile(player, any()) } returns CompletableFuture.completedFuture(ordinaryProfile)
         open(HelpCenterPage.COMMANDS)
         screens["commands-plain"] = screen
+        open(HelpCenterPage.WARPS)
+        screens["warps-plain"] = screen
         open(HelpCenterPage.RECOVERY)
         click("problem_cannot_teleport")
         screens["diagnostic-plain"] = screen
@@ -1007,7 +1070,7 @@ class HelpCenterScreensTest {
         }
         for ((decorated, fallback) in listOf("root" to "root-plain", "highlights" to "highlights-plain",
             "rtp" to "rtp-plain", "rtp-mode" to "rtp-mode-plain",
-            "profile" to "profile-plain", "commands" to "commands-plain", "guide-skills" to "guide-skills-plain",
+            "profile" to "profile-plain", "commands" to "commands-plain", "warps" to "warps-plain", "guide-skills" to "guide-skills-plain",
             "diagnostic" to "diagnostic-plain", "backpack-equipped" to "backpack-equipped-plain", "backpack-position" to "backpack-position-plain",
             "backpack-settings" to "backpack-settings-plain", "backpack-controls" to "backpack-controls-plain",
             "backpack-settings-both" to "backpack-settings-both-plain",
@@ -4710,7 +4773,14 @@ class HelpCenterScreensTest {
         val places = listOf("farm", "dungeons", "forge", "workshop", "restaurant", "stables", "auction", "bank",
             "museum", "guild", "casino").map { "place_$it" }
         assertEquals(places, ids().filter { it.startsWith("place_") })
-        assertTrue(screen.buttons.all { it.width == 143 })
+        assertTrue(screen.buttons.all { it.width == 98 })
+        assertTrue(screen.buttons.chunked(3).all { row -> row.sumOf { it.width } + 2 * (row.size - 1) <= 320 - 20 })
+        for ((key, full) in mapOf("workshop" to "Мастерская мебели", "museum" to "Музей механик", "guild" to "Гильдия работ")) {
+            val button = screen.buttons.single { it.id.value == "place_$key" }
+            plain(button.label) shouldBe full.substringBefore(' ')
+            plain(button.tooltip).substringBefore('\n') shouldBe full
+            plain(button.tooltip).substringAfter('\n', "").isNotBlank() shouldBe true
+        }
         assertEquals(0, ids().indexOf("player_warps") % 3)
         verify(exactly = 0) { gateway.loadWarps(player) }
         click("server_warps_right")
@@ -4757,10 +4827,10 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.WARPS)
         click("player_warps")
         assertTrue(screen.buttons.any { it.id.value == "place_farm" })
-        assertTrue(screen.buttons.any { plain(it.label) == "Список недоступен" })
+        assertTrue(screen.buttons.any { plain(it.label) == "Сбой загрузки" })
         every { gateway.loadWarps(player) } returns emptyList()
         click("retry")
-        assertTrue(screen.buttons.any { plain(it.label) == "Нет доступных варпов" })
+        assertTrue(screen.buttons.any { plain(it.label) == "Нет варпов" })
         assertEquals(0, dialogCloses)
     }
 
@@ -4777,8 +4847,10 @@ class HelpCenterScreensTest {
         click("player_warps")
         assertFalse(screen.buttons.first().closeDialogBeforeAction)
         assertEquals(15, screen.buttons.count { it.id.value.startsWith("warp_") })
-        click("next")
-        assertTrue(body().contains("2/2"))
+        fun page() = plain(screen.buttons.single { it.id.value == "warps_page" }.label)
+        assertEquals("1/2", page())
+        click("warps_next")
+        assertEquals("2/2", page())
         assertEquals(1, screen.buttons.count { it.id.value.startsWith("warp_") })
         click("warp_0")
         assertEquals("help.travel.warp", screen.id)
@@ -4786,9 +4858,11 @@ class HelpCenterScreensTest {
         assertTrue(body().contains("25 монет"))
         assertTrue(body().contains("<red>Буквальное описание"))
         click("back")
-        assertTrue(body().contains("2/2"))
+        assertEquals("2/2", page())
         assertFalse(screen.buttons.any { it.id.value == "place_farm" })
         assertTrue(screen.buttons.any { it.id.value == "warp_0" })
+        click("warps_previous")
+        assertEquals("1/2", page())
         assertTrue(executed.isEmpty())
     }
 

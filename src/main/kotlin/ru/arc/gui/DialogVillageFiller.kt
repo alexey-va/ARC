@@ -22,10 +22,11 @@ internal fun settlementPanorama(stage: Int, large: Boolean): Component {
         .append(DialogTextLayout.spacing.padding(if (large) 9 else 4))
 }
 
-/** Both sizes use /privat's village.png. Never scale the surrounding grid beyond the viewport. */
+/** All sizes use /privat's village.png. Never scale the surrounding grid beyond the viewport. */
 internal object DialogVillageFiller {
     const val WIDTH = 202
     const val COMPACT = 143
+    const val NARROW = 98
     const val HALF = (WIDTH - 2) / 2
 
     private val bottom = Component.text(Character.toString(0xF2003), NamedTextColor.BLACK).font(Key.key("arc:pylon"))
@@ -33,7 +34,11 @@ internal object DialogVillageFiller {
 
     private fun landscape(theme: DialogDecoration?, width: Int) = theme?.buttonLabel(width) {
         // Cover the native hover line below the bitmap. Only the landscape is visible on the black base.
-        if (width == COMPACT) {
+        if (width == NARROW) {
+            at(-2, bottom, 87)
+            at(10, bottom, 87)
+            at(-2, Glyph(0xF9092, NARROW + 1))
+        } else if (width == COMPACT) {
             at(-2, bottom, 87)
             at(55, bottom, 87)
             at(-2, matte, 142)
@@ -54,6 +59,9 @@ internal object DialogVillageFiller {
 
     fun compact(theme: DialogDecoration?, id: String) =
         PaperDialogButton.decoration(PaperDialogActionId.of(id), landscape(theme, COMPACT), COMPACT)
+
+    fun narrow(theme: DialogDecoration?, id: String) =
+        PaperDialogButton.decoration(PaperDialogActionId.of(id), landscape(theme, NARROW), NARROW)
 
     fun pair(theme: DialogDecoration?, id: String) = listOf(
         PaperDialogButton.decoration(PaperDialogActionId.of("${id}_0"), Component.empty(), HALF),

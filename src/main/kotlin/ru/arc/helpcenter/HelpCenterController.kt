@@ -1161,7 +1161,7 @@ internal class HelpCenterController(
         val current = if (state.players && warps != null) state.copy(page = state.page.coerceIn(0, pages - 1)) else state
         markNavigation(player) { openWarps(player, current) }
         val theme = if (settings.decorationFont.isEmpty()) null else DialogDecoration.library()
-        val width = DialogVillageFiller.COMPACT
+        val width = DialogVillageFiller.NARROW
         val grid = mutableListOf<PaperDialogButton>()
         fun section(id: String, title: String, expanded: Boolean, icon: Int, toggled: WarpSections) {
             grid += DialogSectionHeader.threeButtons(theme, width, id, text(title),
@@ -1171,7 +1171,7 @@ internal class HelpCenterController(
         }
         fun finish(id: String) {
             while (grid.size % WARP_COLUMNS != 0) {
-                grid += DialogVillageFiller.compact(theme, "fill_${id}_${grid.size}")
+                grid += DialogVillageFiller.narrow(theme, "fill_${id}_${grid.size}")
             }
         }
 
@@ -1196,26 +1196,32 @@ internal class HelpCenterController(
                 finish("status")
             } else {
                 warps.drop(current.page * WARPS_PAGE_SIZE).take(WARPS_PAGE_SIZE).forEachIndexed { index, warp ->
-                    grid += contextButton("warp_$index", text("warp-label", "warp" to warp.name),
-                        text("warp-tooltip", "owner" to warp.owner, "world" to destinationWorld(warp.world))) {
+                    val name = warpButtonName(warp.name, width)
+                    val details = text("warp-tooltip", "owner" to warp.owner, "world" to destinationWorld(warp.world))
+                    val hint = if (name == warp.name) details
+                        else text("warp-title", "warp" to warp.name).appendNewline().append(details)
+                    grid += contextButton("warp_$index", text("warp-label", "warp" to name), hint) {
                         openWarp(player, warp, current)
                         it.reportOutcome("succeeded", null, "warp:${warp.id}")
                     }
                 }
                 finish("warps")
-                if (current.page > 0) grid += contextButton("previous", text("page-previous-label")) {
-                    openWarps(player, current.copy(page = current.page - 1), it)
-                }
-                if (current.page + 1 < pages) grid += contextButton("next", text("page-next-label")) {
-                    openWarps(player, current.copy(page = current.page + 1), it)
+                // Two headings, five rows and this pager fit in the 174px minimum viewport.
+                if (pages > 1) {
+                    fun pageLink(direction: String, page: Int) =
+                        if (page in 0 until pages) contextButton("warps_$direction", text("warps-page-$direction-label")) {
+                            openWarps(player, current.copy(page = page), it)
+                        } else DialogVillageFiller.narrow(theme, "fill_$direction")
+                    grid += pageLink("previous", current.page - 1)
+                    grid += PaperDialogButton.decoration(PaperDialogActionId.of("warps_page"),
+                        text("warps-page", "page" to (current.page + 1).toString(), "pages" to pages.toString()), width)
+                    grid += pageLink("next", current.page + 1)
                 }
             }
         }
 
         val body = buildList {
             if (current.server && places.isEmpty()) add(PaperDialogBody(text("places-unavailable"), 288))
-            if (pages > 1) add(PaperDialogBody(text("warps-page",
-                "page" to (current.page + 1).toString(), "pages" to pages.toString()), 288))
         }
         present(player, PaperDialogScreen(
             id = "help.travel.warps", title = text("warps-menu-title"), body = body,
@@ -1227,6 +1233,24 @@ internal class HelpCenterController(
             warps == null -> context?.reportOutcome("failed", "catalog_load_failed", "help.travel.warps")
             else -> context?.reportOutcome("succeeded", null, "help.travel.warps")
         }
+    }
+
+    /** Only the grid caption is shortened. The tooltip and destination card keep the full player-supplied name. */
+    private fun warpButtonName(name: String, width: Int): String {
+        fun fits(value: String): Boolean {
+            val label = text("warp-label", "warp" to value)
+            val pixels = DialogTextLayout.naturalWidth(label) ?: (value.codePointCount(0, value.length) * 9 + 8)
+            return pixels <= width - 8
+        }
+        if (fits(name)) return name
+        fun shortened(count: Int) = name.substring(0, name.offsetByCodePoints(0, count)).trimEnd() + "…"
+        var low = 0
+        var high = name.codePointCount(0, name.length)
+        while (low + 1 < high) {
+            val middle = (low + high) ushr 1
+            if (fits(shortened(middle))) low = middle else high = middle
+        }
+        return shortened(low)
     }
 
     private fun travelToPlace(player: Player, place: ServerWarp, state: WarpSections, context: PaperDialogClickContext) {
