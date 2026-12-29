@@ -214,10 +214,16 @@ data class HelpCenterWarp(
     val priceLabel: String,
     val serverOwned: Boolean = false,
 ) {
-    // The legacy /mine and /wood shortcuts use these PlayerWarps keys, even on migrated accounts.
+    // Migrated /mine and /wood entries can have individual owners. Other names can lead to the same maps.
     val visibleInPlayerSection: Boolean
-        get() = !serverOwned && !name.equals("mineshaft", ignoreCase = true) && !name.equals("wood", ignoreCase = true)
+        get() = !serverOwned && !name.equals("mineshaft", ignoreCase = true) && !name.equals("wood", ignoreCase = true) &&
+            world.substringAfter(':').lowercase() !in unfinishedWarpWorlds
 }
+
+private val unfinishedWarpWorlds = setOf(
+    "rc_atelier_compact_mine", "rc_atelier_deepworks",
+    "rc_atelier_cedar_sawmill", "rc_atelier_lumberyard",
+)
 
 data class HelpCenterProfile(
     val playerName: String,

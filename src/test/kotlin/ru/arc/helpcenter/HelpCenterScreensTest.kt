@@ -4845,7 +4845,13 @@ class HelpCenterScreensTest {
             first.copy(id = 100, name = "Mineshaft"),
             first.copy(id = 101, name = "WOOD"),
             first.copy(id = 102, name = "spawn", serverOwned = true),
+            first.copy(id = 103, name = "mine1", server = "spawn", world = "rc_atelier_compact_mine"),
+            first.copy(id = 104, name = "Двор", server = "spawn", world = "minecraft:rc_atelier_cedar_sawmill"),
+            first.copy(id = 105, name = "Лифт", server = "spawn", world = "RC_ATELIER_DEEPWORKS"),
+            first.copy(id = 106, name = "Доски", server = "spawn", world = "rc_atelier_lumberyard"),
         ) + places
+        assertTrue(first.copy(name = "mine1", world = "mining").visibleInPlayerSection)
+        assertTrue(first.copy(name = "Лес", server = "spawn", world = "sp11").visibleInPlayerSection)
         open(HelpCenterPage.WARPS)
         click("player_warps")
         assertEquals(15, screen.buttons.count { it.id.value.startsWith("warp_") })
