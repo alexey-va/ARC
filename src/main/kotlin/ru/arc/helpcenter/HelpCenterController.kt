@@ -214,6 +214,8 @@ internal class HelpCenterController(
                 openWardrobe(player) { openRoot(player) }
             } ?: openRoot(player)
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
+            HelpCenterPage.DISKS -> openFeatureGuide(player, "drawer-disks", returnTo = null)
+            HelpCenterPage.BUILD_BOOKS -> openFeatureGuide(player, "build-books", returnTo = null)
             HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
             HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)
             HelpCenterPage.FISHING -> openFeatureGuide(player, "fishing", returnTo = null)

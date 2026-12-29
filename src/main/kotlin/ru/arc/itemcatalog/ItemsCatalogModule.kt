@@ -54,7 +54,12 @@ object ItemsCatalogModule : PluginModule {
         // Storage outlives recipe refreshes. An unavailable ItemsAdder registry must not unlock barrels.
         cabinets = CabinetStorage(ARC.instance) { player, cells ->
             homeLoom?.cabinetSpace(player, cells) == true
-        }.also { it.start() }
+        }.also { storage ->
+            storage.start { player, valid ->
+                homeLoom?.giveMuseumRod(player, valid)
+                    ?: player.sendActionBar(TextUtil.mm("<yellow>Удочка пока недоступна", true))
+            }
+        }
         start(
             ItemsCatalogModuleConfig.load(ARC.instance.dataPath).snapshot(),
             loadRewardCatalogOrDefault(),
@@ -333,7 +338,7 @@ object ItemsCatalogModule : PluginModule {
         furnitureForum?.close()
         furnitureForum = null
         homeLoom?.close()
-        val pendingFabric = homeLoom?.pendingFabric() ?: CompletableFuture.completedFuture(null)
+        val pendingMuseumRewards = homeLoom?.pendingMuseumRewards() ?: CompletableFuture.completedFuture(null)
         homeLoom = null
         furnitureVendor?.close()
         furnitureVendor = null
@@ -352,7 +357,7 @@ object ItemsCatalogModule : PluginModule {
         rewardLedger = null
         physicalArchiveRepository = null
         val drained = CompletableFuture.allOf(
-            closingRewards?.closeAndDrain() ?: CompletableFuture.completedFuture(null), pendingFabric,
+            closingRewards?.closeAndDrain() ?: CompletableFuture.completedFuture(null), pendingMuseumRewards,
         )
         val drainedWithinBound = drained.orTimeout(5, TimeUnit.SECONDS).handle { _, failure ->
             if (failure != null) warn("Physical reward shutdown retained unfinished claims for recovery")

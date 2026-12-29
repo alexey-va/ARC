@@ -25,6 +25,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
     private data class Entry(val key: ItemStack?, val count: Int, val writable: Boolean, val voiding: Boolean)
 
     private class Network(val controller: Block, var revision: Long) {
+        val museum = MuseumNetwork.owns(controller)
         val parents = LinkedHashMap<Block, Block>()
         val chunks = HashSet<ChunkPosition>()
         val racks = HashMap<Block, MutableMap<Int, DiskStorage.Mounted>>()
@@ -232,7 +233,14 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
             remove(controller)
             return null
         }
-        return networks[controller]?.takeUnless { it.dirty } ?: discover(controller)
+        val network = networks[controller]?.takeUnless { it.dirty || it.museum != MuseumNetwork.owns(controller) }
+            ?: discover(controller)
+        if (network.museum) {
+            val (block, mounted) = network.racks.entries.singleOrNull() ?: return null
+            val rack = store.disks.rack(block) ?: return null
+            if (!MuseumNetwork.complete(rack, mounted)) return null
+        }
+        return network
     }
 
     private fun choose(
@@ -266,7 +274,7 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
         var block = slot.block
         var target: Drawer? = null
         while (block != network.controller) {
-            if (!loaded(block)) return stale(network)
+            if (!loaded(block) || network.museum != MuseumNetwork.owns(block)) return stale(network)
             if (block in network.racks) {
                 val rack = store.disks.rack(block) ?: return stale(network)
                 if (block == slot.block) {
@@ -304,7 +312,8 @@ internal class DrawerControllers(private val store: DrawerStore, private val ref
                 if (!seen.add(next)) continue
                 // Watch the frontier too, including currently unloaded chunks.
                 network.chunks += chunkOf(next)
-                if (!loaded(next)) continue
+                // A public terminal must never see a neighbouring private container, or vice versa.
+                if (!loaded(next) || network.museum != MuseumNetwork.owns(next)) continue
                 fun index(drawer: Drawer, bay: Int?) {
                     slots += drawer.slots.size
                     occupied += drawer.slots.count { it.count > 0 }

@@ -75,12 +75,33 @@ internal class HomeLoom(
     private val inputs = mutableSetOf<UUID>()
     private val tasks = LifecycleTaskScope()
     private val work = BudgetedTaskQueue(tasks)
-    private val fabric = MuseumFabric(museumLedger, tasks, plugin.logger)
+    private val museumRewards = MuseumRewards(museumLedger, tasks, plugin.logger)
+    private val pendingRods = mutableSetOf<UUID>()
     private val display = LoomDisplay(plugin, work)
     private var pottery: PotteryStudio? = null
     private val sites = LoomSites(plugin, work, display, ::stop)
 
-    fun pendingFabric() = fabric.drained()
+    fun pendingMuseumRewards() = museumRewards.drained()
+
+    fun giveMuseumRod(player: Player, valid: () -> Boolean) {
+        val owner = player.uniqueId
+        if (!active || !valid() || !pendingRods.add(owner)) return
+        museumRewards.collectRod(player) { active && valid() }.whenComplete { result, _ ->
+            tasks.runSync {
+                pendingRods.remove(owner)
+                if (!active || !player.isOnline || result == MuseumRewards.Result.CANCELLED) return@runSync
+                when (result) {
+                    MuseumRewards.Result.RECEIVED -> {
+                        player.hint("Удочка получена · К пруду — Shift + ПКМ по ведру", NamedTextColor.GREEN)
+                        player.playSound(player.location, Sound.ENTITY_ITEM_PICKUP, .7f, 1.15f)
+                    }
+                    MuseumRewards.Result.FULL -> player.hint("Освободи место и нажми на удочку ещё раз")
+                    MuseumRewards.Result.PRACTICE -> player.hint("Удочка уже получена · К пруду — Shift + ПКМ по ведру")
+                    else -> player.hint("Не удалось подтвердить выдачу удочки")
+                }
+            }
+        }
+    }
 
     fun cabinetSpace(player: Player, cells: List<Block>) = sites.cabinetSpace(player, cells)
 
@@ -512,7 +533,7 @@ internal class HomeLoom(
 
     private fun complete(player: Player, base: Block, session: Session) {
         try {
-            if (session.demonstration) return collectSample(player, base, session)
+            if (session.demonstration) return collectChair(player, base, session)
             if (!finish(player, base, session)) return
             if (session.offer != null) stop(base)
             else tasks.runLater(16) { if (sessions[base] === session) stop(base) }
@@ -522,21 +543,22 @@ internal class HomeLoom(
     }
 
     /** Revalidate after the asynchronous reservation. A departed player leaves the sample unclaimed. */
-    private fun collectSample(player: Player, base: Block, session: Session) {
+    private fun collectChair(player: Player, base: Block, session: Session) {
         val chair = session.offer ?: return
         if (session.collecting || session.paid || !session.game.finished || session.owner != player.uniqueId) return
         session.collecting = true
         display.clearFocus(base)
-        fabric.collect(player) {
+        museumRewards.collectChair(player) {
             if (sessions[base] !== session || !sites.museum(base) || session.game.expired(plugin.server.currentTick) ||
                 session.creative != (player.gameMode == GameMode.CREATIVE) || !usable(player, base, LoomType.ASSEMBLY) ||
+                session.offer !== chair || session.pattern.id != MuseumBench.CHAIR ||
                 FurnitureSkills.read(player) == null || recipes()[session.pattern.id] != session.pattern.unit
-            ) null else registered(WorkshopProduct.RED.id)
+            ) null else output(session.pattern)?.takeIf { it.isSimilar(chair) }
         }.whenComplete { result, failure ->
             tasks.runSync {
                 if (sessions[base] !== session) return@runSync
                 session.collecting = false
-                if (failure == null && result == MuseumFabric.Result.FULL) {
+                if (failure == null && result == MuseumRewards.Result.FULL) {
                     session.lastRefusal = plugin.server.currentTick
                     display.pickup(base, session.owner, AssemblyBench.pickup, chair, session.pattern.id)
                     player.hint("Освободи место и нажми на стул ещё раз")
@@ -544,12 +566,12 @@ internal class HomeLoom(
                 }
                 stop(base)
                 when (result) {
-                    MuseumFabric.Result.RECEIVED -> {
-                        player.hint("Стул собран  ·  Красная ткань × 1", NamedTextColor.GREEN)
+                    MuseumRewards.Result.RECEIVED -> {
+                        player.hint("Красный деревянный стул × 1  ·  В инвентаре", NamedTextColor.GREEN)
                         player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, .9f, 1.15f)
                     }
-                    MuseumFabric.Result.PRACTICE -> player.hint("Стул собран  ·  Ткань уже получена")
-                    else -> player.hint("Не удалось подтвердить выдачу ткани")
+                    MuseumRewards.Result.PRACTICE -> player.hint("Стул собран  ·  Первый стул ты уже забрал")
+                    else -> player.hint("Не удалось подтвердить выдачу стула")
                 }
             }
         }

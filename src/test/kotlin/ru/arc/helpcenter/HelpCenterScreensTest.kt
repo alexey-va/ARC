@@ -2208,6 +2208,7 @@ class HelpCenterScreensTest {
             screen.buttons.map { it.id.value })
         every { gateway.canOpenFurnitureRecipes() } returns false
         for ((alias, topic) in mapOf("якоря" to "anchors", "рюкзаки" to "backpack", "шкафы" to "drawers",
+            "диски" to "drawer-disks", "книги" to "build-books",
             "мебель" to "furniture", "огород" to "crops", "рыбалка" to "fishing")) {
             open(requireNotNull(HelpCenterPage.from(alias)))
             assertEquals("help.guide.$topic", screen.id)

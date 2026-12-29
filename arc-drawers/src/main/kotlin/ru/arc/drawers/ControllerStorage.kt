@@ -42,6 +42,7 @@ internal class DrawerWithdrawal(private val inventory: PlayerInventory, private 
 /** Server-thread only. The menu holds examples, never items that can be transferred. */
 internal class ControllerStorage(
     private val controllers: DrawerControllers,
+    private val museum: MuseumDrawer? = null,
     private val allows: (Player, Block) -> Boolean,
 ) {
     fun revision(player: Player, block: Block): Long? =
@@ -75,7 +76,7 @@ internal class ControllerStorage(
     fun deposit(player: Player, block: Block, index: Int, single: Boolean) {
         if (!canUse(player, block) || index !in 0..35) return
         val moved = depositSlot(player, block, index, single, assign = true, access(player))
-        if (moved.consumed == 0) player.tell(if (moved.diskRejected) "disk_incompatible" else "controller_full")
+        if (moved.consumed == 0) player.tell(moved.failureMessage(block))
         else player.tell("controller_moved", "count" to Component.text(moved.consumed))
     }
 
@@ -84,8 +85,12 @@ internal class ControllerStorage(
         val stack = player.itemOnCursor.clone()
         if (stack.isEmpty || amount !in 1..stack.amount) return
         val moved = insert(block, stack, amount, assign = true, access(player), player::setItemOnCursor)
-        if (moved.consumed == 0) player.tell(if (moved.diskRejected) "disk_incompatible" else "controller_full")
+        if (moved.consumed == 0) player.tell(moved.failureMessage(block))
     }
+
+    private fun ControllerDeposit.failureMessage(block: Block) = if (MuseumNetwork.owns(block)) {
+        if (diskRejected) "museum_incompatible" else "museum_storage_full"
+    } else if (diskRejected) "disk_incompatible" else "controller_full"
 
     fun depositMatching(player: Player, block: Block) {
         if (!canUse(player, block)) return
@@ -118,14 +123,17 @@ internal class ControllerStorage(
         player.isOnline && !player.isDead && player.gameMode != GameMode.SPECTATOR &&
             player.world == block.world && player.location.distanceSquared(block.location.toCenterLocation()) <= 64.0 &&
             block.world.isChunkLoaded(block.x shr 4, block.z shr 4) && block.type == Material.BLAST_FURNACE &&
-            allows(player, block)
+            permitted(player, block)
+
+    private fun permitted(player: Player, block: Block): Boolean =
+        if (MuseumNetwork.owns(block)) museum?.ready(player) == true else allows(player, block)
 
     // Permissions are local to one snapshot or click, including a multi-stack deposit.
     private fun access(player: Player): (Block) -> Boolean {
         val decisions = HashMap<Block, Boolean>()
         return { block ->
             decisions.getOrPut(block) {
-                block.world.isChunkLoaded(block.x shr 4, block.z shr 4) && allows(player, block)
+                block.world.isChunkLoaded(block.x shr 4, block.z shr 4) && permitted(player, block)
             }
         }
     }

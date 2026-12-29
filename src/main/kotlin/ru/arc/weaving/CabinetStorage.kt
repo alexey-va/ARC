@@ -68,9 +68,9 @@ internal class CabinetStorage(
         seats.remove(base)
     }
 
-    fun start() {
+    fun start(giveRod: (Player, () -> Boolean) -> Unit) {
         seats.start()
-        views.exhibits.start()
+        views.exhibits.start(giveRod)
         tasks.runTimer(1, 1, views.exhibits::tick)
         plugin.server.servicesManager.register(ArcBlockProtectionService::class.java, areas, plugin, ServicePriority.Normal)
         plugin.server.pluginManager.registerEvents(this, plugin)

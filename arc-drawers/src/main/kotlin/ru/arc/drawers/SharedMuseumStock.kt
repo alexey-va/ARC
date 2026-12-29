@@ -11,36 +11,34 @@ import org.bukkit.plugin.Plugin
 import java.util.function.Supplier
 
 /** Register on BOTH inventory servers. Survival carries the opaque payload without installing a barrel. */
-internal class SharedMuseumStock(private val plugin: Plugin) {
+internal class SharedMuseumStock(private val plugin: Plugin) : MuseumAccounts {
     private val api: BukkitHuskSyncAPI = BukkitHuskSyncAPI.getInstance()
-    val serverName: String = api.plugin.serverName
+    override val serverName: String = api.plugin.serverName
 
     init {
         api.registerDataSerializer(key, Codec)
     }
 
-    fun read(player: Player): Drawer? {
+    override fun unlocked(player: Player): Boolean = plugin.isEnabled && !api.getUser(player).isLocked
+
+    override fun read(player: Player): Drawer? {
         val user = api.getUser(player)
         if (!plugin.isEnabled || user.isLocked) return null
         return MuseumStorage.read(user.customDataStore[key]?.let(Codec::serialize))
     }
 
     /** Paper thread only. Inventory and stock are part of the same HuskSync snapshot. */
-    fun transfer(player: Player, raw: String, exchange: () -> Unit): Boolean {
+    override fun withdraw(player: Player, raw: String, exchange: () -> Unit): Boolean {
         val user = api.getUser(player)
         if (!plugin.isEnabled || user.isLocked) return false
         val data = user.customDataStore
         val previous = data[key]
         if (previous != null) Codec.serialize(previous)
-        val inventory = player.inventory
-        val before = inventory.storageContents
-        data[key] = Payload(raw)
-        try {
+        exchangeMuseumItems(player.inventory, {
+            data[key] = Payload(raw)
             exchange()
-        } catch (failure: Exception) {
+        }) {
             if (previous == null) data.remove(key) else data[key] = previous
-            runCatching { inventory.storageContents = before }.exceptionOrNull()?.let(failure::addSuppressed)
-            throw failure
         }
         return true
     }

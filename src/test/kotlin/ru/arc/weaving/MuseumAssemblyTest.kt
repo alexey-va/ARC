@@ -22,7 +22,7 @@ import ru.arc.onetime.OneTimeUseCommitResult
 import ru.arc.onetime.OneTimeUseLedger
 import ru.arc.onetime.OneTimeUseReleaseResult
 import ru.arc.paper.testing.MockBukkitTestRuntime
-import ru.arc.weaving.MuseumFabric.Result
+import ru.arc.weaving.MuseumRewards.Result
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.logging.Logger
@@ -85,7 +85,7 @@ class MuseumAssemblyTest : FunSpec({
         }
     }
 
-    test("first assembly grants one exact sample, with no inputs, skill bonus or repeat after mode and controller changes") {
+    test("first assembly grants the exact chair, with no inputs, skill bonus or repeat after mode and controller changes") {
         MockBukkitTestRuntime.open().use { paper ->
             val owner = paper.addPlayer("Weaver")
             val visitor = paper.addPlayer("Guest")
@@ -97,9 +97,9 @@ class MuseumAssemblyTest : FunSpec({
             val ledger = SampleLedger()
             val clock = TestTaskScheduler()
             LifecycleTaskScope(clock).use { scope ->
-                val fabric = MuseumFabric(ledger, scope, Logger.getAnonymousLogger())
-                val first = fabric.collect(owner) { item }
-                val double = fabric.collect(owner) { error("Second click must not deliver") }
+                val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                val first = rewards.collectChair(owner) { item }
+                val double = rewards.collectChair(owner) { error("Second click must not deliver") }
                 clock.executeImmediate()
                 first.join() shouldBe Result.RECEIVED
                 double.join() shouldBe Result.UNAVAILABLE
@@ -111,13 +111,68 @@ class MuseumAssemblyTest : FunSpec({
             owner.gameMode = GameMode.SURVIVAL
             owner.inventory.clear()
             LifecycleTaskScope(clock).use { scope ->
-                val restarted = MuseumFabric(ledger, scope, Logger.getAnonymousLogger())
-                restarted.collect(owner) { error("No second sample") }.join() shouldBe Result.PRACTICE
+                val restarted = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                restarted.collectChair(owner) { error("No second sample") }.join() shouldBe Result.PRACTICE
                 owner.inventory.storageContents.all { it == null || it.isEmpty } shouldBe true
-                val next = restarted.collect(visitor) { item }
+                val next = restarted.collectChair(visitor) { item }
                 clock.executeImmediate()
                 next.join() shouldBe Result.RECEIVED
                 ledger.committed.size shouldBe 2
+            }
+        }
+    }
+
+    test("a past cloth claim never consumes the chair or the independent rod, even after reconnect") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val owner = paper.addPlayer("Visitor")
+            val ledger = SampleLedger()
+            val old = UUID.nameUUIDFromBytes("arc:museum-assembly:${owner.uniqueId}".toByteArray())
+            ledger.committed.add(old)
+            val clock = TestTaskScheduler()
+            val chair = sample()
+            LifecycleTaskScope(clock).use { scope ->
+                val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                val first = rewards.collectChair(owner) { chair.asQuantity(8) }
+                val rod = rewards.collectRod(owner) { true }
+                clock.executeImmediate()
+                first.join() shouldBe Result.RECEIVED
+                rod.join() shouldBe Result.RECEIVED
+                val contents = owner.inventory.storageContents.filterNotNull()
+                contents.single { chair.isSimilar(it) }.amount shouldBe 1
+                contents.single { it.type == Material.FISHING_ROD }.amount shouldBe 1
+                ledger.committed.size shouldBe 3
+            }
+            owner.inventory.clear()
+            LifecycleTaskScope(clock).use { scope ->
+                val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                rewards.collectChair(owner) { error("Repeated chair") }.join() shouldBe Result.PRACTICE
+                rewards.collectRod(owner) { error("Repeated rod") }.join() shouldBe Result.PRACTICE
+                ledger.committed.contains(old) shouldBe true
+            }
+        }
+    }
+
+    test("walking away or lacking a free slot lets the angler retry without a lost or duplicate rod") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val owner = paper.addPlayer("Angler")
+            val ledger = SampleLedger()
+            val clock = TestTaskScheduler()
+            LifecycleTaskScope(clock).use { scope ->
+                val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                val left = rewards.collectRod(owner) { false }
+                clock.executeImmediate()
+                left.join() shouldBe Result.CANCELLED
+                owner.inventory.storageContents = Array<ItemStack?>(36) { ItemStack(Material.FISHING_ROD) }
+                val full = rewards.collectRod(owner) { true }
+                clock.executeImmediate()
+                full.join() shouldBe Result.FULL
+                owner.inventory.setItem(20, null)
+                val retried = rewards.collectRod(owner) { true }
+                clock.executeImmediate()
+                retried.join() shouldBe Result.RECEIVED
+                owner.inventory.getItem(20)?.type shouldBe Material.FISHING_ROD
+                ledger.released shouldBe 2
+                ledger.committed.size shouldBe 1
             }
         }
     }
@@ -129,8 +184,8 @@ class MuseumAssemblyTest : FunSpec({
             val ledger = SampleLedger()
             val clock = TestTaskScheduler()
             LifecycleTaskScope(clock).use { scope ->
-                val fabric = MuseumFabric(ledger, scope, Logger.getAnonymousLogger())
-                val first = fabric.collect(player) { item }
+                val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                val first = rewards.collectChair(player) { item }
                 player.inventory.storageContents = Array<ItemStack?>(36) { ItemStack(Material.PAPER, 63) }
                 clock.executeImmediate()
                 first.join() shouldBe Result.FULL
@@ -138,7 +193,7 @@ class MuseumAssemblyTest : FunSpec({
                 ledger.committed.size shouldBe 0
                 player.inventory.storageContents.all { it?.amount == 63 } shouldBe true
                 player.inventory.setItem(18, item.clone().also { it.amount = 63 })
-                val again = fabric.collect(player) { item }
+                val again = rewards.collectChair(player) { item }
                 clock.executeImmediate()
                 again.join() shouldBe Result.RECEIVED
                 player.inventory.getItem(18)?.amount shouldBe 64
@@ -153,12 +208,12 @@ class MuseumAssemblyTest : FunSpec({
             val ledger = SampleLedger()
             val clock = TestTaskScheduler()
             val scope = LifecycleTaskScope(clock)
-            val fabric = MuseumFabric(ledger, scope, Logger.getAnonymousLogger())
-            val earlierSession = fabric.collect(player) { null }
+            val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+            val earlierSession = rewards.collectChair(player) { null }
             clock.executeImmediate()
             earlierSession.join() shouldBe Result.CANCELLED
-            val pending = fabric.collect(player) { error("Old scope cannot issue a sample") }
-            val drain = fabric.drained()
+            val pending = rewards.collectChair(player) { error("Old scope cannot issue a sample") }
+            val drain = rewards.drained()
             drain.isDone shouldBe false
             scope.close()
             clock.executeImmediate()
@@ -177,12 +232,12 @@ class MuseumAssemblyTest : FunSpec({
             val ledger = SampleLedger(failCommit = true)
             val clock = TestTaskScheduler()
             LifecycleTaskScope(clock).use { scope ->
-                val fabric = MuseumFabric(ledger, scope, Logger.getAnonymousLogger())
-                val first = fabric.collect(player) { item }
+                val rewards = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                val first = rewards.collectChair(player) { item }
                 clock.executeImmediate()
                 first.join() shouldBe Result.RECEIVED
-                val reconnect = MuseumFabric(ledger, scope, Logger.getAnonymousLogger())
-                reconnect.collect(player) { error("Recovery must not issue again") }.join() shouldBe Result.UNAVAILABLE
+                val reconnect = MuseumRewards(ledger, scope, Logger.getAnonymousLogger())
+                reconnect.collectChair(player) { error("Recovery must not issue again") }.join() shouldBe Result.UNAVAILABLE
                 ledger.released shouldBe 0
                 ledger.held.size shouldBe 1
                 player.inventory.storageContents.filterNotNull().filter { item.isSimilar(it) }.sumOf { it.amount } shouldBe 1
@@ -192,7 +247,7 @@ class MuseumAssemblyTest : FunSpec({
 })
 
 private fun sample() = ItemStack(Material.PAPER).apply {
-    editMeta { it.displayName(Component.text("Красная ткань")) }
+    editMeta { it.displayName(Component.text("Красный деревянный стул")) }
 }
 
 private class SampleLedger(private val failCommit: Boolean = false) : OneTimeUseLedger {

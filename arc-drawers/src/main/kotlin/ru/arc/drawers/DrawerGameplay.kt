@@ -1,5 +1,6 @@
 package ru.arc.drawers
 
+import io.papermc.paper.event.player.PlayerArmSwingEvent
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
@@ -86,16 +87,8 @@ internal class DrawerGameplay(
         val block = event.clickedBlock ?: return
         if (block.type != Material.BARREL) return
         if (MuseumDrawer.owns(block)) {
-            val index = museum.selectedSlot(event, block) ?: return
-            val player = event.player
-            val drawer = museum.read(player) ?: return player.tell("museum_busy")
-            val held = player.inventory.itemInMainHand
-            if (drawer.slots[index].count == 0 && (held.isEmpty || event.action == Action.LEFT_CLICK_BLOCK)) {
-                clicks.remove(player.uniqueId)
-                return player.tell("museum_try")
-            }
-            if (event.action == Action.LEFT_CLICK_BLOCK) return take(player, block, drawer, index, personal = true)
-            return depositOrInspect(player, block, drawer, index, held, personal = true)
+            clicks.remove(event.player.uniqueId)
+            return museum.interact(event, block)
         }
         if (event.useInteractedBlock() == Event.Result.DENY) return
         val record = store.find(block) ?: return
@@ -152,9 +145,14 @@ internal class DrawerGameplay(
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun swing(event: PlayerArmSwingEvent) {
+        if (event.hand == EquipmentSlot.HAND) museum.swing(event.player)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun open(event: InventoryOpenEvent) {
         val block = event.inventory.location?.block ?: return
-        if (isDrawer(block)) event.isCancelled = true
+        if (protectedBlock(block)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -212,14 +210,14 @@ internal class DrawerGameplay(
 
     // Keep full drawers intact under vanilla damage without spilling thousands of item entities.
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    fun explosion(event: EntityExplodeEvent) { event.blockList().removeIf(::isDrawer) }
+    fun explosion(event: EntityExplodeEvent) { event.blockList().removeIf(::protectedBlock) }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    fun explosion(event: BlockExplodeEvent) { event.blockList().removeIf(::isDrawer) }
+    fun explosion(event: BlockExplodeEvent) { event.blockList().removeIf(::protectedBlock) }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun burn(event: BlockBurnEvent) {
-        if (isDrawer(event.block)) event.isCancelled = true
+        if (protectedBlock(event.block)) event.isCancelled = true
     }
 
     @EventHandler
@@ -228,24 +226,15 @@ internal class DrawerGameplay(
         museum.leave(event.player.uniqueId)
     }
 
-    private fun isDrawer(block: Block): Boolean =
-        block.type == Material.BARREL && (MuseumDrawer.owns(block) || store.find(block) != null)
+    private fun protectedBlock(block: Block): Boolean =
+        MuseumNetwork.owns(block) || block.type == Material.BARREL && (MuseumDrawer.owns(block) || store.find(block) != null)
 
-    private fun take(player: Player, block: Block, drawer: Drawer, index: Int, personal: Boolean = false) {
+    private fun take(player: Player, block: Block, drawer: Drawer, index: Int) {
         clicks.remove(player.uniqueId)
         val slot = drawer.slots[index]
         val sample = slot.sample ?: return
         if (slot.count == 0) return
         val wanted = if (player.isSneaking) minOf(slot.count, sample.item.maxStackSize) else 1
-        if (personal) {
-            val transfer = DrawerWithdrawal(player.inventory, sample.item)
-            val amount = minOf(transfer.room, wanted)
-            if (amount <= 0) return player.tell("museum_full")
-            val next = drawer.take(index, amount)
-            if (!museum.transfer(player, next) { transfer.credit(amount) }) return
-            museum.refresh(player, block, next, index)
-            return playTransferSound(player, block, Sound.BLOCK_BARREL_OPEN)
-        }
         val remaining = player.inventory.addItem(sample.item.asQuantity(wanted)).values
         val refused = remaining.sumOf { stack ->
             if (player.world.dropItem(player.location, stack).isValid) 0 else stack.amount
@@ -258,7 +247,7 @@ internal class DrawerGameplay(
     }
 
     private fun depositOrInspect(
-        player: Player, block: Block, drawer: Drawer, index: Int, held: ItemStack, personal: Boolean = false,
+        player: Player, block: Block, drawer: Drawer, index: Int, held: ItemStack,
     ) {
         val slot = drawer.slots[index]
         val tick = Bukkit.getCurrentTick()
@@ -266,7 +255,7 @@ internal class DrawerGameplay(
         val sample = slot.sample
         val double = !player.isSneaking && previous?.block == block && previous.slot == index && tick - previous.tick in 0..7
         if (double && sample != null && (held.isEmpty || held.isSimilar(sample.item))) {
-            depositInventory(player, block, drawer, index, sample, personal)
+            depositInventory(player, block, drawer, index, sample)
             return
         }
         if (held.isEmpty) {
@@ -278,42 +267,28 @@ internal class DrawerGameplay(
             player.tell(if (sample != null && !sample.item.isSimilar(held)) "different" else "full")
             return
         }
-        if (personal) {
-            if (!museum.transfer(player, result.drawer) { debitHand(player, held, result.consumed) }) return
-            museum.refresh(player, block, result.drawer, index)
-            player.tell("museum_personal")
-        } else {
-            change(block, drawer, result.drawer, index)
-            debitHand(player, held, result.consumed)
-        }
+        change(block, drawer, result.drawer, index)
+        debitHand(player, held, result.consumed)
         clicks[player.uniqueId] = Click(block, index, tick)
         reportDeposit(player, block, result)
     }
 
     private fun depositInventory(
-        player: Player, block: Block, drawer: Drawer, index: Int, sample: DrawerSample, personal: Boolean,
+        player: Player, block: Block, drawer: Drawer, index: Int, sample: DrawerSample,
     ) {
         val contents = player.inventory.storageContents
         val matched = contents.indices.filter { contents[it]?.isSimilar(sample.item) == true }
         val available = matched.sumOf { contents[it]!!.amount }
         if (available == 0) return
         val result = drawer.insert(index, sample.item, available) ?: return player.tell("full")
-        fun debit() {
-            var remaining = result.consumed
-            for (inventorySlot in matched) {
-                if (remaining == 0) break
-                val item = contents[inventorySlot]!!
-                val consumed = minOf(remaining, item.amount)
-                player.inventory.setItem(inventorySlot, item.remainder(consumed))
-                remaining -= consumed
-            }
-        }
-        if (personal) {
-            if (!museum.transfer(player, result.drawer, ::debit)) return
-            museum.refresh(player, block, result.drawer, index)
-        } else {
-            change(block, drawer, result.drawer, index)
-            debit()
+        change(block, drawer, result.drawer, index)
+        var remaining = result.consumed
+        for (inventorySlot in matched) {
+            if (remaining == 0) break
+            val item = contents[inventorySlot]!!
+            val consumed = minOf(remaining, item.amount)
+            player.inventory.setItem(inventorySlot, item.remainder(consumed))
+            remaining -= consumed
         }
         reportDeposit(player, block, result)
     }

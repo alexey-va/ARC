@@ -22,7 +22,6 @@ import ru.arc.paper.scene.SceneFrame
 import ru.arc.paper.scene.ScenePart
 import ru.arc.paper.scene.ScenePose
 import ru.arc.paper.scene.SceneTextStyle
-import java.util.UUID
 
 internal const val DRAWER_CAPTION_DEPTH = 0.100f
 
@@ -34,8 +33,6 @@ internal class DrawerVisuals(
 ) {
     private val faces = mutableMapOf<Block, Face>()
     private var failureReported = false
-
-    fun forViewer(viewer: UUID) = DrawerVisuals(displays, SceneAudience.Private(viewer), onFailure)
 
     fun refresh(block: Block, drawer: Drawer, slot: Int? = null) = visualWork(block) {
         val front = (block.blockData as? Barrel)?.facing

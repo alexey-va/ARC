@@ -57,7 +57,8 @@ internal class ControllerMenu(
         require(Key.parseable(it)) { "ArcDrawers config.yml: invalid menu.panel-font '$it'" }
         Key.key(it)
     }
-    private val title = title()
+    private val title = title(museum = false)
+    private val museumTitle = title(museum = true)
     private val filler = if (panel != null) null else icon(ItemStack.of(Material.GRAY_STAINED_GLASS_PANE)) {
         model("background")?.let(::setCustomModelData)
         isHideTooltip = true
@@ -80,11 +81,17 @@ internal class ControllerMenu(
         line("Для хранения нужна бочка или"), line("дисковая стойка с диском."), GAP,
         line("Перенесите вещи в верхние ячейки."),
     )
+    private val museumEmpty = button(Material.PAPER, pageModel, "Склад пуст",
+        line("Перенесите вещи в верхние ячейки."), line("Их сможет забрать любой игрок."),
+    )
 
     fun open(player: Player, block: Block) {
         if (closed) return
+        val current = sessions[player.uniqueId]
+        if (current?.block == block && !current.invalid && current.active() && MuseumNetwork.owns(block)) return
         val session = Session(player, block)
-        if (!session.refresh(force = true)) return
+        session.transfer { session.invalid = !session.refresh(force = true) }
+        if (session.invalid) return
         player.openInventory(session.inventory) ?: return
         if (player.openInventory.topInventory.holder === session) sessions[player.uniqueId] = session
     }
@@ -96,7 +103,8 @@ internal class ControllerMenu(
     /** Called every five ticks. Recheck drawer access each second even if only permissions changed. */
     fun tick() {
         for (session in sessions.values.toList()) {
-            if (!session.active() || session.invalid || !session.refresh()) session.close()
+            if (!session.invalid && session.active()) session.transfer { session.invalid = !session.refresh() }
+            if (session.invalid || !session.active()) session.close()
         }
     }
 
@@ -198,7 +206,8 @@ internal class ControllerMenu(
     }
 
     private inner class Session(val player: Player, val block: Block) : InventoryHolder {
-        private val top = plugin.server.createInventory(this, SIZE, title)
+        private val museum = MuseumNetwork.owns(block)
+        private val top = plugin.server.createInventory(this, SIZE, if (museum) museumTitle else title)
         // A vacant cell remembers its last type until another type needs that space.
         private val cells = mutableListOf<ItemStack>()
         private val results = mutableListOf<ItemStack>()
@@ -227,7 +236,8 @@ internal class ControllerMenu(
 
         fun active() = sessions[player.uniqueId] === this && player.openInventory.topInventory.holder === this
 
-        fun accepts(view: InventoryView) = !closed && !invalid && active() && player.openInventory === view
+        fun accepts(view: InventoryView) = !closed && !invalid && active() && player.openInventory === view &&
+            museum == MuseumNetwork.owns(block)
 
         fun close() {
             invalid = true
@@ -344,6 +354,7 @@ internal class ControllerMenu(
         }
 
         fun refresh(force: Boolean = false, pageChanged: Boolean = false, queryChanged: Boolean = false): Boolean {
+            if (museum != MuseumNetwork.owns(block)) return false
             val current = storage.revision(player, block) ?: return false
             if (!force && current == revision && ++checks < 4) return true
             checks = 0
@@ -374,7 +385,9 @@ internal class ControllerMenu(
             top.setItem(PREVIOUS, if (page > 0) previous.first else previous.second)
             top.setItem(NEXT, if (page < lastPage) next.first else next.second)
             top.setItem(SEARCH, if (searching) searchButton(query, visible.size) else find)
-            val counter = if (!searching && fresh.isEmpty() && page == 0) empty else button(Material.PAPER, pageModel,
+            val counter = if (!searching && fresh.isEmpty() && page == 0) {
+                if (museum) museumEmpty else empty
+            } else button(Material.PAPER, pageModel,
                 "Страница ${page + 1} из ${lastPage + 1}",
                 value(if (searching) "Найдено видов" else "Видов на складе", visible.size.toLong()),
                 value("Всего предметов", visible.values.sumOf { it.count.toLong() }))
@@ -466,9 +479,9 @@ internal class ControllerMenu(
         }
     }
 
-    private fun title(): Component {
-        fun heading(color: TextColor, hint: TextColor) = line("Склад  ", color)
-            .append(quick.color(hint)).append(line(" перенос", hint))
+    private fun title(museum: Boolean): Component {
+        fun heading(color: TextColor, hint: TextColor) = if (museum) line("Общий склад", color)
+            else line("Склад  ", color).append(quick.color(hint)).append(line(" перенос", hint))
         val plain = heading(INK, INK)
         val font = panel ?: return plain
         // The font moves from the chest's x=8 to x=0, draws the panel and returns to x=8.

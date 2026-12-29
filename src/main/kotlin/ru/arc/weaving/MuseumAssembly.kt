@@ -40,11 +40,11 @@ internal object MuseumBench {
 }
 
 /**
- * A free chair assembly never runs the paid exchange or awards skill. The catalog's SQL ledger
- * fences one fabric sample per UUID. Only a fresh claim can publish inventory on the Paper thread.
- * A reservation found after a crash may already have delivered its sample. Keep it for inspection.
+ * Each exhibit uses its own one-time identity. Keep the retired fabric key (museum-assembly)
+ * separate so returning visitors can still collect their chair. Only a fresh SQL claim may
+ * publish on the Paper thread. A reservation found after a crash needs reconciliation.
  */
-internal class MuseumFabric(
+internal class MuseumRewards(
     private val ledger: OneTimeUseLedger,
     private val tasks: LifecycleTaskScope,
     private val logger: Logger,
@@ -56,11 +56,21 @@ internal class MuseumFabric(
     /** Called on Paper after closing the workshop's scope and before closing the shared ledger. */
     fun drained(): CompletableFuture<Void> = CompletableFuture.allOf(*pending.toTypedArray())
 
-    fun collect(player: Player, currentFabric: () -> ItemStack?): CompletableFuture<Result> {
+    fun collectChair(player: Player, currentChair: () -> ItemStack?) =
+        collect(player, "museum-chair", MuseumBench.CHAIR, currentChair)
+
+    fun collectRod(player: Player, valid: () -> Boolean) =
+        collect(player, "museum-rod", "minecraft:fishing_rod") {
+            if (valid()) ItemStack(Material.FISHING_ROD) else null
+        }
+
+    private fun collect(
+        player: Player, exhibit: String, itemId: String, currentItem: () -> ItemStack?,
+    ): CompletableFuture<Result> {
         if (!ledger.available) return done(Result.UNAVAILABLE)
         val owner = player.uniqueId
-        val id = UUID.nameUUIDFromBytes("arc:museum-assembly:$owner".toByteArray(Charsets.UTF_8))
-        val fingerprint = OneTimeUseFingerprint.sha256Fields("museum-assembly", owner.toString(), WorkshopProduct.RED.id, "1")
+        val id = UUID.nameUUIDFromBytes("arc:$exhibit:$owner".toByteArray(Charsets.UTF_8))
+        val fingerprint = OneTimeUseFingerprint.sha256Fields(exhibit, owner.toString(), itemId, "1")
         val request = OneTimeUseClaimRequest(OneTimeUseIdentity(id, fingerprint), id, owner, OneTimeUseScope.parse("museum"))
         val result = submit { ledger.claim(request) }.thenCompose { response ->
             when (response) {
@@ -68,18 +78,18 @@ internal class MuseumFabric(
                     val claim = response.claim
                     when {
                         claim.asRequest() != request -> {
-                            logger.warning("Museum fabric ledger returned a mismatched claim for $id")
+                            logger.warning("Museum reward ledger returned a mismatched claim for $id")
                             done(Result.UNAVAILABLE)
                         }
                         !claim.newlyCreated -> retain(claim, Result.UNAVAILABLE)
-                        else -> deliver(player, claim, currentFabric)
+                        else -> deliver(player, claim, currentItem)
                     }
                 }
                 OneTimeUseClaimResult.AlreadyConsumed -> done(Result.PRACTICE)
                 else -> done(Result.UNAVAILABLE)
             }
         }.exceptionally { failure ->
-            logger.warning("Museum fabric processing failed for claim $id (${failure.javaClass.simpleName})")
+            logger.warning("Museum reward processing failed for claim $id (${failure.javaClass.simpleName})")
             Result.UNAVAILABLE
         }
         pending.add(result)
@@ -88,13 +98,13 @@ internal class MuseumFabric(
     }
 
     private fun deliver(
-        player: Player, claim: OneTimeUseClaim, currentFabric: () -> ItemStack?,
+        player: Player, claim: OneTimeUseClaim, currentItem: () -> ItemStack?,
     ): CompletableFuture<Result> {
         val attempted = AtomicBoolean()
         return tasks.callSync {
-            val fabric = currentFabric() ?: return@callSync Result.CANCELLED
+            val item = currentItem()?.asQuantity(1) ?: return@callSync Result.CANCELLED
             val inventory = player.inventory
-            val plan = exchangeWorkshop(inventory.storageContents, fabric, emptyList(), 1, creative = false)
+            val plan = exchangeWorkshop(inventory.storageContents, item, emptyList(), 1, creative = false)
             if (plan !is LoomPattern.Exchange.Ready) return@callSync Result.FULL
             attempted.set(true)
             inventory.storageContents = plan.storage
@@ -117,7 +127,7 @@ internal class MuseumFabric(
     }
 
     private fun retain(claim: OneTimeUseClaim, result: Result): CompletableFuture<Result> {
-        logger.warning("Museum fabric claim ${claim.claimId} requires reconciliation")
+        logger.warning("Museum reward claim ${claim.claimId} requires reconciliation")
         return submit { ledger.abandon(claim) }.handle { _, _ -> result }
     }
 

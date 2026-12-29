@@ -49,12 +49,21 @@ internal class ExhibitRuntime(
     )
     private val selections = mutableMapOf<UUID, Selection>()
 
+    private var shelves: MuseumShelves? = null
+    private var garden: MuseumGarden? = null
+    private var fishing: MuseumFishing? = null
     private var foundry: MuseumFoundry? = null
     private var reloadListener: Listener? = null
 
-    fun start() {
+    fun start(giveRod: (Player, () -> Boolean) -> Unit) {
         plugin.server.pluginManager.registerEvents(this, plugin)
-        if (ARC.serverName == "spawn" && plugin.server.pluginManager.isPluginEnabled("Pylon") &&
+        if (ARC.serverName != "spawn") return
+        shelves = MuseumShelves(plugin, displays)
+        garden = MuseumGarden(plugin, displays)
+        fishing = MuseumFishing(plugin, displays) { player ->
+            giveRod(player) { fishing?.canReceiveRod(player) == true }
+        }
+        if (plugin.server.pluginManager.isPluginEnabled("Pylon") &&
             plugin.server.pluginManager.isPluginEnabled("Rebar")) {
             try {
                 reloadListener = FoundryReload().also { plugin.server.pluginManager.registerEvents(it, plugin) }
@@ -102,6 +111,9 @@ internal class ExhibitRuntime(
     }
 
     fun tick() {
+        shelves?.tick(plugin.server.currentTick)
+        garden?.tick(plugin.server.currentTick)
+        fishing?.tick(plugin.server.currentTick)
         foundry?.tick(plugin.server.currentTick)
         if (scenes.isEmpty()) return
         if (phase == 0) {
@@ -174,16 +186,22 @@ internal class ExhibitRuntime(
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = false)
     fun left(event: PrePlayerAttackEntityEvent) {
+        garden?.left(event)
+        fishing?.left(event)
         if (controls.isInitialized()) controls.value.left(event)
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     fun museum(event: PlayerInteractEvent) {
+        garden?.use(event)
+        fishing?.use(event)
         foundry?.use(event)
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
-    fun protectFoundry(event: BlockBreakEvent) {
+    fun protectMuseum(event: BlockBreakEvent) {
+        garden?.protect(event)
+        fishing?.protect(event)
         if (foundry != null && FoundryStand.at(event.block) && FoundryStand.present(event.block.world)) event.isCancelled = true
     }
 
@@ -250,6 +268,8 @@ internal class ExhibitRuntime(
 
     private fun leave(player: Player) {
         val id = player.uniqueId
+        garden?.leave(id)
+        fishing?.leave(id)
         selections.remove(id)
         clicks.remove(id)
         scenes.values.toList().forEach { settle(it, id) }
@@ -264,6 +284,12 @@ internal class ExhibitRuntime(
 
     override fun close() {
         HandlerList.unregisterAll(this)
+        shelves?.close()
+        shelves = null
+        garden?.close()
+        garden = null
+        fishing?.close()
+        fishing = null
         foundry?.close()
         foundry = null
         reloadListener?.let { HandlerList.unregisterAll(it) }

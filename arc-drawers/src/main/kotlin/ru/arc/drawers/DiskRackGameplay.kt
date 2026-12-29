@@ -51,11 +51,16 @@ internal class DiskRackGameplay(
     fun interact(event: PlayerInteractEvent) {
         if (event.action != Action.RIGHT_CLICK_BLOCK || event.useInteractedBlock() == Event.Result.DENY) return
         val block = event.clickedBlock ?: return
+        if (MuseumNetwork.owns(block)) return
         if (disks.rack(block) != null) placement.handle(event, block, isFront = true)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun pick(event: PlayerPickBlockEvent) {
+        if (MuseumNetwork.owns(event.block)) {
+            event.isCancelled = true
+            return
+        }
         if (event.player.gameMode == GameMode.SPECTATOR || disks.rack(event.block) == null) return
         pickDrawerItem(event, items.create(DrawerItem.RACK)) { items.identify(it) == DrawerItem.RACK }
     }
@@ -124,15 +129,19 @@ internal class DiskRackGameplay(
         }
     }
 
-    private fun canUse(player: Player?, block: Block) = player != null && player.isOnline && !player.isDead &&
+    private fun canUse(player: Player?, block: Block) = !MuseumNetwork.owns(block) &&
+        player != null && player.isOnline && !player.isDead &&
         player.gameMode != GameMode.SPECTATOR && player.world == block.world &&
         player.location.distanceSquared(block.location.toCenterLocation()) <= 64.0 && allows(player, block)
 
     private fun rackBlock(inventory: Inventory): Block? {
         if (inventory.type != InventoryType.DROPPER) return null
         val block = inventory.location?.block ?: return null
-        return block.takeIf { it.world.isChunkLoaded(it.x shr 4, it.z shr 4) && disks.rack(it) != null }
+        return block.takeIf { it.world.isChunkLoaded(it.x shr 4, it.z shr 4) && protectedRack(it) }
     }
+
+    // Keep service disks sealed even when the ordinary rack marker needs repair.
+    private fun protectedRack(block: Block) = MuseumNetwork.owns(block) || disks.rack(block) != null
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun automate(event: InventoryMoveItemEvent) {
@@ -141,12 +150,12 @@ internal class DiskRackGameplay(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun dispense(event: BlockPreDispenseEvent) {
-        if (disks.rack(event.block) != null) event.isCancelled = true
+        if (protectedRack(event.block)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun dispense(event: BlockDispenseEvent) {
-        if (disks.rack(event.block) != null) event.isCancelled = true
+        if (protectedRack(event.block)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

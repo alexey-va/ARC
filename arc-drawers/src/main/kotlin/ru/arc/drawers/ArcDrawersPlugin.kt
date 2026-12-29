@@ -56,7 +56,10 @@ class ArcDrawersPlugin : JavaPlugin() {
         items.register()
         server.pluginManager.registerEvents(items, this)
         server.onlinePlayers.forEach(items::discoverFor)
-        val museum = lifecycle.own(MuseumDrawer(this, store, visuals))
+        val accounts = server.pluginManager.getPlugin("HuskSync")?.takeIf { it.isEnabled }?.let(::SharedMuseumStock)
+        val museum = lifecycle.own(MuseumDrawer(this, store, items, accounts) { block, drawer ->
+            if (drawer == null) visuals.forget(block) else visuals.refresh(block, drawer)
+        })
         val discovery = DrawerDiscovery(store, visuals, work, controllers, museum)
         val controllerVisuals = lifecycle.own(ControllerVisuals(displays, work) {
             logger.log(Level.WARNING, "Could not show controller network", it)
@@ -70,7 +73,7 @@ class ArcDrawersPlugin : JavaPlugin() {
         val allows: (Player, Block) -> Boolean = { player, block ->
             protection.allows(player, block) && (block.getState(false) as? Lockable)?.isLocked == false
         }
-        val storage = ControllerStorage(controllers, allows)
+        val storage = ControllerStorage(controllers, museum, allows)
         server.pluginManager.registerEvents(DiskRackGameplay(store.disks, items, controllers, placement, allows), this)
         val menu = lifecycle.own(ControllerMenu(this, storage))
         server.pluginManager.registerEvents(menu, this)

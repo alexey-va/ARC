@@ -3,6 +3,7 @@ package ru.arc.drawers
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Directional
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -42,8 +43,20 @@ internal class ControllerGameplay(
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun interact(event: PlayerInteractEvent) {
-        if (event.action != Action.RIGHT_CLICK_BLOCK || event.useInteractedBlock() == Event.Result.DENY) return
         val block = event.clickedBlock ?: return
+        if (MuseumNetwork.owns(block)) {
+            event.isCancelled = true
+            val player = event.player
+            if (event.action != Action.RIGHT_CLICK_BLOCK || event.hand != EquipmentSlot.HAND ||
+                event.blockFace != BlockFace.SOUTH || MuseumDrawer.hit(player, block) == null) return
+            val controller = MuseumNetwork.controller(block)
+            if (!MuseumNetwork.owns(controller) || storage.revision(player, controller) == null) {
+                return player.tell("museum_unavailable")
+            }
+            menu.open(player, controller)
+            return
+        }
+        if (event.action != Action.RIGHT_CLICK_BLOCK || event.useInteractedBlock() == Event.Result.DENY) return
         if (block.type != Material.BLAST_FURNACE || !store.isController(block)) return
         val isFront = (block.blockData as Directional).facing == event.blockFace
         if (placement.handle(event, block, isFront)) return
@@ -58,6 +71,11 @@ internal class ControllerGameplay(
         } else {
             menu.open(player, block)
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun checkBreak(event: BlockBreakEvent) {
+        if (MuseumNetwork.owns(event.block)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
