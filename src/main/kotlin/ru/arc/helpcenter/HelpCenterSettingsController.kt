@@ -48,7 +48,7 @@ internal class HelpCenterSettingsController(
 ) : AutoCloseable {
     private enum class Section(val key: String, val entries: List<String>) {
         CONTROLS("controls", listOf("shortcut", "escape", "shift-sign-edit", "stairs-sit")),
-        INTERFACE("interface", listOf("scoreboard", "tablist", "quest-display", "item-info", "staff-hud", "container-preview", "particles", "totem", "resource-pack")),
+        INTERFACE("interface", listOf("scoreboard", "tablist", "quest-display", "item-info", "staff-hud", "container-preview", "particles", "totem")),
         SOCIAL("social", listOf("chat", "ignore", "notifications", "tpa", "join-messages")),
         WORLD("world", listOf("trails", "flight", "lands", "portal-style", "portal-by-other", "portal-for-other")),
     }

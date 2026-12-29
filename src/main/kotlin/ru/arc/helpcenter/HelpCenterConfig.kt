@@ -133,6 +133,21 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            val oldInterfaceBody = "<italic:false><#e8dfd2>Выберите панели и подсказки, которые хотите видеть.<newline>Ресурспак применяется при следующем входе."
+            val oldInterfaceTip = "<italic:false><#e8dfd2>Панель, Tab, информация о блоках и предпросмотр контейнеров.<newline>Посохи, частицы, ресурспак и полоса автототема."
+            replaceDefault("text.settings-interface-body", DEFAULT_TEXT.getValue("settings-interface-body"),
+                oldInterfaceBody, oldInterfaceBody.replace("<#", "<color:#"))
+            replaceDefault("text.settings-interface-tooltip", DEFAULT_TEXT.getValue("settings-interface-tooltip"),
+                oldInterfaceTip, oldInterfaceTip.replace("<#", "<color:#"))
+            replaceDefault("guides.interface.body", HelpCenterGuideCatalog.byId.getValue("interface").defaults.body,
+                """
+                <color:#f4bd6a>Что видно на экране</color>
+                Откройте настройки интерфейса. Здесь собраны боковая панель, список игроков, отображение квестов, подсказки о блоках, посохи и предпросмотр контейнеров.
+
+                <color:#f4bd6a>Дополнительные настройки</color>
+                Доступные переключатели частиц, автототема и ресурспака находятся там же. Меняйте нужный элемент и проверяйте результат в игре.
+                """.trimIndent(),
+            )
             val previousAnnouncements = "<#e6fff3>Системные объявления RusCrafting в чате.<newline><#e8dfd2>Отключите их, если хотите меньше<newline>информационных сообщений от сервера.<newline>Это отдельная настройка от режима чата.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить."
             replaceDefault("text.legacy-settings-notifications-tooltip", DEFAULT_TEXT.getValue("legacy-settings-notifications-tooltip"),
                 previousAnnouncements, previousAnnouncements.replace("<#", "<color:#"),
@@ -1005,7 +1020,7 @@ class HelpCenterConfig(private val config: Config) {
             "settings-social-body" to "<italic:false><#e8dfd2>Канал чата, объявления и входящие запросы.<newline>Фразы входа и выхода выбираются отдельно.",
             "settings-social-title" to "<italic:false><#e5ba73>Общение",
             "settings-interface-back-label" to "<#ffffff>‹ Назад",
-            "settings-interface-body" to "<italic:false><#e8dfd2>Выберите панели и подсказки, которые хотите видеть.<newline>Ресурспак применяется при следующем входе.",
+            "settings-interface-body" to "<italic:false><#e8dfd2>Выберите панели и подсказки, которые хотите видеть.",
             "settings-interface-title" to "<italic:false><#86dcf1>Интерфейс",
             "settings-controls-back-label" to "<#ffffff>‹ Назад",
             "settings-controls-body" to "<italic:false><#e8dfd2>Горячая клавиша открывает выбранное меню.<newline>Escape возвращает назад или закрывает всю цепочку.",
@@ -1319,8 +1334,6 @@ class HelpCenterConfig(private val config: Config) {
             "legacy-settings-flight-tooltip" to "<#e6fff3>Полёт с расходуемым запасом заряда.<newline><#e8dfd2>Заряд тратится при перемещении и зависании.<newline>Его можно пополнять за опыт или игровые деньги.<newline><newline><#d7b486>Нажмите, чтобы узнать правила расхода,<newline>выбрать автопополнение и управлять полётом.",
             "legacy-settings-shift-edit" to "<#d7b486>Правка табличек: <state>",
             "legacy-settings-shift-tooltip" to "<#e6fff3>Редактирование текста уже поставленных табличек.<newline><#e8dfd2>Нажмите ПКМ по доступной для правки табличке;<newline>при необходимости удерживайте Shift.<newline>Защита территории продолжает действовать.<newline><newline><#d7b486>Нажмите, чтобы переключить редактирование.",
-            "legacy-settings-resource-pack" to "<#d7b486>Ресурспак: <state>",
-            "legacy-settings-resource-pack-tooltip" to "<#e6fff3>Автоматическая загрузка ресурспака при входе.<newline><#e8dfd2>Он добавляет серверные модели, предметы<newline>и значки, которые используются в меню.<newline>Выбор будет учитываться при следующем входе.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить.",
             "legacy-settings-totem" to "<#d7b486>Полоса автототема: <state>",
             "legacy-settings-totem-tooltip" to "<#e6fff3>Полоса состояния автототема вверху экрана.<newline><#e8dfd2>Показывает его перезарядку, когда работает<newline>механика автоматического использования тотема.<newline>Настройка управляет отображением полосы.<newline><newline><#d7b486>Нажмите, чтобы показать или скрыть её.",
             "legacy-settings-stairs-sit" to "<#d7b486>Сидеть на ступеньках: <state>",

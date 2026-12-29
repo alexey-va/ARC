@@ -6,6 +6,36 @@ import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
 class HelpCenterGuideCatalogTest : StringSpec({
+    "mandatory pack guide upgrades stock settings while preserving custom labels" {
+        val root = Files.createTempDirectory("arc-help-pack")
+        try {
+            ConfigManager.clear()
+            val config = ConfigManager.ofModule(root, "help-center.yml")
+            config.setString("guides.interface.title", "Оформление игры")
+            config.setString("guides.interface.body", """
+                <color:#f4bd6a>Что видно на экране</color>
+                Откройте настройки интерфейса. Здесь собраны боковая панель, список игроков, отображение квестов, подсказки о блоках, посохи и предпросмотр контейнеров.
+
+                <color:#f4bd6a>Дополнительные настройки</color>
+                Доступные переключатели частиц, автототема и ресурспака находятся там же. Меняйте нужный элемент и проверяйте результат в игре.
+            """.trimIndent())
+            config.setString("text.settings-interface-body", "<italic:false><color:#e8dfd2>Выберите панели и подсказки, которые хотите видеть.<newline>Ресурспак применяется при следующем входе.")
+            config.setString("text.settings-interface-tooltip", "<italic:false><color:#e8dfd2>Панель, Tab, информация о блоках и предпросмотр контейнеров.<newline>Посохи, частицы, ресурспак и полоса автототема.")
+            config.saveStrict()
+            repeat(2) {
+                ConfigManager.clear()
+                val settings = HelpCenterConfig.load(root).snapshot()
+                settings.guide("interface").title shouldBe "Оформление игры"
+                settings.guide("interface").body.contains("Наборы ресурсов: Включены") shouldBe true
+                settings.text("settings-interface-body").contains("Ресурспак") shouldBe false
+                settings.text("settings-interface-tooltip").contains("ресурспак") shouldBe false
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "1.4.700 stock paragraphs update independently of local fields and survive a second load" {
         val root = Files.createTempDirectory("arc-help-stock-copy")
         try {

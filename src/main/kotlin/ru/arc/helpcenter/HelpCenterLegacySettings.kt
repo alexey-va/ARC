@@ -104,7 +104,6 @@ class HelpCenterLegacySettings(
         entry("notifications", "legacy-settings-notifications", onOff(player, CHAT_NOTIFY), "legacy-settings-notifications-tooltip"),
         entry("flight", "legacy-settings-flight", backend.flightState(player), "legacy-settings-flight-tooltip"),
         entry("shift-sign-edit", "legacy-settings-shift-edit", cmiOnOff(player, CmiOption.SHIFT_SIGN_EDIT), "legacy-settings-shift-tooltip"),
-        entry("resource-pack", "legacy-settings-resource-pack", onOff(player, RESOURCE_PACK), "legacy-settings-resource-pack-tooltip"),
         entry("totem", "legacy-settings-totem", cmiOnOff(player, CmiOption.TOTEM_BOSSBAR), "legacy-settings-totem-tooltip"),
         entry("stairs-sit", "legacy-settings-stairs-sit", onOff(player, STAIRS_SIT), "legacy-settings-stairs-tooltip"),
         entry("tpa", "legacy-settings-tpa", backend.tpaEnabled(player)?.let { if (it) "on" else "off" }, "legacy-settings-tpa-tooltip"),
@@ -224,7 +223,6 @@ class HelpCenterLegacySettings(
         "flight-enable" -> backend.command(player, PlayerCommand.FLIGHT_ENABLE)
         "flight-disable" -> backend.command(player, PlayerCommand.FLIGHT_DISABLE)
         "shift-sign-edit" -> toggleCmi(player, CmiOption.SHIFT_SIGN_EDIT, SHIFT_EDIT, PlayerCommand.SHIFT_ENABLE, PlayerCommand.SHIFT_DISABLE)
-        "resource-pack" -> togglePermission(player, RESOURCE_PACK)
         "totem" -> toggleCmi(player, CmiOption.TOTEM_BOSSBAR, TOTEM, PlayerCommand.TOTEM_ENABLE, PlayerCommand.TOTEM_DISABLE)
         "stairs-sit" -> togglePermission(player, STAIRS_SIT)
         "tpa" -> backend.command(player, PlayerCommand.TPA_TOGGLE)
@@ -399,7 +397,6 @@ class HelpCenterLegacySettings(
         private const val PORTAL_FOR_OTHER = "arc.portal.teleport.other"
         private const val CHAT_NOTIFY = "arc.chat.notify"
         private const val SHIFT_EDIT = "arc.settings.shiftedit"
-        private const val RESOURCE_PACK = "arc.apply-rp"
         private const val TOTEM = "arc.settings.totem"
         private const val STAIRS_SIT = "cmi.command.sit.stairs"
         private const val ADMIN = "tab.group.admin"

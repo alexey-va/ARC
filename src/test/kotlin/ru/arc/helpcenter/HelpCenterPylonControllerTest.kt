@@ -387,6 +387,7 @@ class HelpCenterPylonControllerTest {
         results().size shouldBe 2
         tip("result_0") shouldContain all[70].name
         (player as AtlasPlayer).pack = Status.DECLINED
+        player.pylonArtwork(true) shouldBe false
         click("result_0")
         plain(screen.title) shouldContain all[70].name
         click("back")
@@ -638,6 +639,9 @@ class HelpCenterPylonControllerTest {
 
     @Test
     fun `pending proxy pack has a complete text branch without custom glyphs`() = dialog(true) {
+        (player as AtlasPlayer).pack = null
+        player.pylonArtwork(false) shouldBe false
+        player.pylonArtwork(true) shouldBe true
         useArt = false
         fun readable() {
             val text = listOf(plain(screen.title), body()) + screen.buttons.map { plain(it.label) + plain(it.tooltip) }

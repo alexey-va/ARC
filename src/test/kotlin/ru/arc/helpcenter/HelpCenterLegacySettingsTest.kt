@@ -328,6 +328,19 @@ class HelpCenterLegacySettingsTest {
     }
 
     @Test
+    fun `retired resource pack action never changes permissions`() {
+        val player = mockPlayer()
+        val backend = FakeBackend()
+        val settings = HelpCenterLegacySettings(backend)
+        for (oldValue in listOf(false, true)) {
+            backend.permissions["arc.apply-rp"] = oldValue
+            assertFalse(settings.entries(player).any { it.id == "resource-pack" })
+            assertFalse(settings.execute(player, "resource-pack").join())
+            assertEquals(mapOf("arc.apply-rp" to oldValue), backend.permissions)
+        }
+    }
+
+    @Test
     fun `unknown ids cannot execute arbitrary commands`() {
         val player = mockPlayer()
         val backend = FakeBackend()

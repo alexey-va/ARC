@@ -3612,6 +3612,7 @@ class HelpCenterScreensTest {
         val display = screen.buttons.single { it.id.value == "settings_quest_display" }
         assertEquals("Отображение квестов ›", plain(display.label))
         assertEquals(0xc4abff, display.label.color()?.value())
+        val otherSettings = screen.buttons.map { it.id }.filterNot { it == display.id }
         assertFalse(display.closeDialogBeforeAction)
         val settingsScreenCount = screenCount
 
@@ -3624,8 +3625,7 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.RANKS
         open(HelpCenterPage.SETTINGS)
         click("settings_interface")
-        assertFalse(screen.buttons.any { it.id.value == "settings_quest_display" })
-        assertEquals(8, screen.buttons.size)
+        assertEquals(otherSettings, screen.buttons.map { it.id })
     }
 
     @Test
@@ -3869,10 +3869,10 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `settings retain every legacy control in four groups and options return to their group`() {
+    fun `settings group available controls and options return to their group`() {
         val expected = mapOf(
             "controls" to listOf("legacy_shortcut", "legacy_escape", "legacy_shift_sign_edit", "legacy_stairs_sit"),
-            "interface" to listOf("legacy_scoreboard", "legacy_tablist", "settings_quest_display", "legacy_item_info", "legacy_staff_hud", "legacy_container_preview", "setting_particles", "legacy_totem", "legacy_resource_pack"),
+            "interface" to listOf("legacy_scoreboard", "legacy_tablist", "settings_quest_display", "legacy_item_info", "legacy_staff_hud", "legacy_container_preview", "setting_particles", "legacy_totem"),
             "social" to listOf("setting_chat", "legacy_notifications", "legacy_tpa", "settings_join_messages"),
             "world" to listOf("setting_trails_on", "legacy_flight", "legacy_lands", "legacy_portal_style", "legacy_portal_by_other", "legacy_portal_for_other"),
         )

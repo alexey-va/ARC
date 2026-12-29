@@ -24,8 +24,7 @@ internal fun pylonPicture(fallback: Component, artwork: Component): Component =
     Component.translatable("arc.ui.pylon.atlas", "%s", fallback, artwork)
 
 internal fun Player.pylonArtwork(configured: Boolean): Boolean = configured && when (resourcePackStatus) {
-    Status.SUCCESSFULLY_LOADED -> true
-    null -> hasPermission("arc.apply-rp")
+    Status.SUCCESSFULLY_LOADED, null -> true
     else -> false
 }
 
