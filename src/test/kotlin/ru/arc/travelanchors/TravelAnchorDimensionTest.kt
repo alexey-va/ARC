@@ -1,5 +1,6 @@
 package ru.arc.travelanchors
 
+import com.jeff_media.customblockdata.CustomBlockData
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.doubles.plusOrMinus
@@ -7,8 +8,12 @@ import io.kotest.matchers.string.shouldContain
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.unmockkConstructor
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
@@ -20,23 +25,30 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
 import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerToggleSneakEvent
+import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.util.Vector
+import org.mockbukkit.mockbukkit.world.WorldMock
 import org.mockito.Mockito
 import ru.arc.ARC
 import ru.arc.config.ConfigManager
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
 import ru.arc.gui.ArcMenus
-import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 
 class TravelAnchorDimensionTest : FunSpec({
     test("Shift and staff reach a different overworld even outside local targeting range") {
-        withAnchors {
+        withClearSight {
             val source = addSimpleWorld("vanilla")
             val target = addSimpleWorld("world_iris_survival")
             val owner = addPlayer("PortalOwner")
@@ -146,6 +158,86 @@ class TravelAnchorDimensionTest : FunSpec({
         }
     }
 
+    test("museum floor pads use the real Shift route in both directions without claiming or indexing them") {
+        withMuseumPads { museum ->
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                for ((fromZ, toZ) in listOf(-46 to -55, -55 to -46)) {
+                    val visitor = addPlayer("Visitor${mode.ordinal}${-fromZ}")
+                    visitor.gameMode = mode
+                    val yaw = if (toZ < fromZ) 180f else 0f
+                    val pitch = if (mode == GameMode.SURVIVAL) 13f else 10f
+                    visitor.teleport(Location(museum, -3.5, 71.0, fromZ + 0.5, yaw, pitch))
+                    TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(visitor, true))
+                    visitor.location.toVector() shouldBe Vector(-3.5, 71.0, toZ + 0.5)
+                    visitor.gameMode shouldBe mode
+                    visitor.isFlying shouldBe false
+                    visitor.location.pitch shouldBe pitch
+                }
+            }
+            museum.persistentDataContainer.has(NamespacedKey("arc", "travel_anchor_index")) shouldBe false
+            for (z in listOf(-46, -55)) {
+                val block = museum.getBlockAt(-4, 70, z)
+                CustomBlockData(block, ARC.instance).has(NamespacedKey("arc", "travel_anchor")) shouldBe false
+                CustomBlockData(block, ARC.instance).has(NamespacedKey("arc", "travel_anchor_owner")) shouldBe false
+            }
+        }
+    }
+
+    test("a missed or blocked museum jump cannot select player anchors, a lower floor or the network picker") {
+        withMuseumPads { museum ->
+            val visitor = addPlayer("Visitor")
+            val start = Location(museum, -3.5, 71.0, -45.5, 90f, 13f)
+            place(museum.getBlockAt(-10, 70, -46), visitor)
+            place(museum.getBlockAt(-4, 60, -46), visitor)
+            val target = museum.getBlockAt(-4, 70, -55)
+            val screens = mutableListOf<PaperDialogScreen>()
+            mockkObject(ArcMenus) {
+                every { ArcMenus.openDialog(visitor, any(), any(), any(), any()) } answers { screens += secondArg<PaperDialogScreen>() }
+                fun stay() {
+                    visitor.teleport(start)
+                    TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(visitor, true))
+                    visitor.location.toVector() shouldBe start.toVector()
+                }
+                stay() // A personal anchor is directly under the crosshair.
+                start.yaw = 180f
+                target.type = Material.STONE
+                stay()
+                target.type = Material.LODESTONE
+                target.getRelative(BlockFace.UP).type = Material.STONE
+                stay()
+                screens.isEmpty() shouldBe true
+            }
+        }
+    }
+
+    test("museum lodestones resist edits and Creative picking, but matching blocks outside Spawn remain vanilla") {
+        for ((server, worldName) in listOf("spawn" to "rc_origin_spawn", "survival" to "rc_origin_spawn",
+            "spawn" to "vanilla")) {
+            withMuseumPads(server, worldName) { world ->
+                val expected = server == "spawn" && worldName == "rc_origin_spawn"
+                val visitor = addPlayer("Visitor")
+                visitor.gameMode = GameMode.CREATIVE
+                val block = world.getBlockAt(-4, 70, -46)
+                val neighbor = block.getRelative(BlockFace.EAST).also { it.type = Material.LODESTONE }
+                for (testBlock in listOf(block, neighbor)) {
+                    val protect = expected && testBlock == block
+                    val breakEvent = BlockBreakEvent(testBlock, visitor)
+                    TravelAnchorsModule.guardBreak(breakEvent)
+                    breakEvent.isCancelled shouldBe protect
+                    val pick = PlayerPickBlockEvent(visitor, testBlock, ItemStack.of(Material.LODESTONE), false, 0, -1)
+                    TravelAnchorsModule.onPick(pick)
+                    pick.isCancelled shouldBe protect
+                    visitor.inventory.contents.filterNotNull().isEmpty() shouldBe true
+                }
+                if (!expected) {
+                    visitor.teleport(Location(world, -3.5, 71.0, -45.5, 180f, 13f))
+                    TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(visitor, true))
+                    visitor.location.z shouldBe -45.5
+                }
+            }
+        }
+    }
+
     test("dimension rows keep their aim angles when the viewer walks or turns") {
         val eye = Location(null, 0.0, 64.0, 0.0)
         val moved = Location(null, -340.0, -16.0, 88.0, 96f, 32f)
@@ -169,14 +261,24 @@ private fun MockBukkitTestRuntime.place(block: Block, player: Player) {
         pair, player, true, EquipmentSlot.HAND)).isCancelled shouldBe false
 }
 
-private fun withAnchors(scenario: MockBukkitTestRuntime.() -> Unit) {
+private fun withAnchors(scenario: MockBukkitTestRuntime.() -> Unit) = failOnUnsupportedMockBukkitOperation {
     MockBukkitTestRuntime.open().use { paper ->
         val plugin = paper.loadSimplePlugin(TradeAnchorTestPlugin::class.java)
         val previousPlugin = ARC.plugin
         ARC.plugin = plugin
         try {
             Tasks.withScheduler(TestTaskScheduler()) {
-                Mockito.mockConstruction(PaperPacketDisplays::class.java).use {
+                Mockito.mockConstruction(PaperPacketDisplays::class.java, Mockito.withSettings().defaultAnswer { call ->
+                    when (call.method.returnType) {
+                        PacketBlockDisplay::class.java -> Mockito.mock(PacketBlockDisplay::class.java).also {
+                            Mockito.`when`(it.block).thenReturn(Material.LODESTONE.createBlockData())
+                        }
+                        PacketTextDisplay::class.java -> Mockito.mock(PacketTextDisplay::class.java).also {
+                            Mockito.`when`(it.text()).thenReturn(Component.empty())
+                        }
+                        else -> Mockito.RETURNS_DEFAULTS.answer(call)
+                    }
+                }).use {
                     try {
                         TravelAnchorsModule.init()
                         paper.scenario()
@@ -189,5 +291,46 @@ private fun withAnchors(scenario: MockBukkitTestRuntime.() -> Unit) {
             ARC.plugin = previousPlugin
             ConfigManager.clear()
         }
+    }
+}
+
+private fun withClearSight(scenario: MockBukkitTestRuntime.() -> Unit) {
+    // Paper checks for obstructions again when rendering the return marker after teleport.
+    // MockBukkit does not implement this ray trace. Test open sight lines with the real targeting code.
+    mockkConstructor(WorldMock::class)
+    try {
+        every {
+            anyConstructed<WorldMock>().rayTraceBlocks(
+                any<Location>(), any<Vector>(), any<Double>(), any<FluidCollisionMode>(), any<Boolean>(),
+            )
+        } returns null
+        withAnchors(scenario)
+    } finally {
+        unmockkConstructor(WorldMock::class)
+    }
+}
+
+private fun withMuseumPads(
+    serverName: String = "spawn",
+    worldName: String = "rc_origin_spawn",
+    scenario: MockBukkitTestRuntime.(World) -> Unit,
+) {
+    val previous = ARC.serverName
+    try {
+        ARC.serverName = serverName
+        withClearSight {
+            val world = addSimpleWorld(worldName)
+            TravelAnchorsModule.onWorldLoad(WorldLoadEvent(world))
+            for (z in listOf(-46, -55)) {
+                val block = world.getBlockAt(-4, 70, z)
+                block.chunk.load()
+                block.type = Material.LODESTONE
+                block.getRelative(0, 1, 0).type = Material.AIR
+                block.getRelative(0, 2, 0).type = Material.AIR
+            }
+            scenario(world)
+        }
+    } finally {
+        ARC.serverName = previous
     }
 }

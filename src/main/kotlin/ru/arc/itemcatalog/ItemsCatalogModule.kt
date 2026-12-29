@@ -309,6 +309,7 @@ object ItemsCatalogModule : PluginModule {
                 ARC.instance,
                 book = { FurnitureRecipeBook(loaded, activeService::currentSnapshot, gateway::itemStack, discussion = furnitureForum) },
                 take = catalog::giveFromBench,
+                museumLedger = ledger,
                 recipes = { activeService.currentSnapshot()?.furnitureRecipes.orEmpty() },
             )
             homeLoom?.start()
@@ -332,6 +333,7 @@ object ItemsCatalogModule : PluginModule {
         furnitureForum?.close()
         furnitureForum = null
         homeLoom?.close()
+        val pendingFabric = homeLoom?.pendingFabric() ?: CompletableFuture.completedFuture(null)
         homeLoom = null
         furnitureVendor?.close()
         furnitureVendor = null
@@ -349,7 +351,9 @@ object ItemsCatalogModule : PluginModule {
         physicalRewards = null
         rewardLedger = null
         physicalArchiveRepository = null
-        val drained = closingRewards?.closeAndDrain() ?: CompletableFuture.completedFuture(null)
+        val drained = CompletableFuture.allOf(
+            closingRewards?.closeAndDrain() ?: CompletableFuture.completedFuture(null), pendingFabric,
+        )
         val drainedWithinBound = drained.orTimeout(5, TimeUnit.SECONDS).handle { _, failure ->
             if (failure != null) warn("Physical reward shutdown retained unfinished claims for recovery")
             null

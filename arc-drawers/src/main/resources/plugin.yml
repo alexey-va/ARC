@@ -3,7 +3,7 @@ version: '${version}'
 main: ru.arc.drawers.ArcDrawersPlugin
 api-version: '1.21.11'
 depend: [ArcCore, packetevents]
-softdepend: [WorldGuard, Lands]
+softdepend: [WorldGuard, Lands, HuskSync]
 commands:
   arcdrawers:
     description: Справка по ящикам

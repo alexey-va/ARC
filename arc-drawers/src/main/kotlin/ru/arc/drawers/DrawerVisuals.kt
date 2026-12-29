@@ -22,16 +22,20 @@ import ru.arc.paper.scene.SceneFrame
 import ru.arc.paper.scene.ScenePart
 import ru.arc.paper.scene.ScenePose
 import ru.arc.paper.scene.SceneTextStyle
+import java.util.UUID
 
 internal const val DRAWER_CAPTION_DEPTH = 0.100f
 
 /** Main-thread views of loaded drawers. The plugin owns chunk discovery and the display service. */
 internal class DrawerVisuals(
     private val displays: PaperPacketDisplays,
+    private val audience: SceneAudience = SceneAudience.Public(),
     private val onFailure: (RuntimeException) -> Unit,
 ) {
     private val faces = mutableMapOf<Block, Face>()
     private var failureReported = false
+
+    fun forViewer(viewer: UUID) = DrawerVisuals(displays, SceneAudience.Private(viewer), onFailure)
 
     fun refresh(block: Block, drawer: Drawer, slot: Int? = null) = visualWork(block) {
         val front = (block.blockData as? Barrel)?.facing
@@ -43,7 +47,7 @@ internal class DrawerVisuals(
         if (current != null && (current.front != front || current.layout != drawer.layout)) {
             faces.remove(block)?.scene?.close()
         }
-        val face = faces.getOrPut(block) { Face(block, front, drawer.layout, displays) }
+        val face = faces.getOrPut(block) { Face(block, front, drawer.layout, displays, audience) }
         face.update(drawer, slot)
     }
 
@@ -69,7 +73,10 @@ internal class DrawerVisuals(
         }
     }
 
-    private class Face(block: Block, val front: BlockFace, val layout: DrawerLayout, displays: PaperPacketDisplays) {
+    private class Face(
+        block: Block, val front: BlockFace, val layout: DrawerLayout, displays: PaperPacketDisplays,
+        private val audience: SceneAudience,
+    ) {
         val scene = PacketDisplayScene<String>(displays)
         // Keep packet entities in the barrel's chunk, even when the lid lies on a chunk boundary.
         private val anchor = block.location.add(0.5, 0.0, 0.5).apply { direction = front.direction }
@@ -140,7 +147,7 @@ internal class DrawerVisuals(
                     changed = true
                 }
             }
-            if (changed) scene.apply(SceneFrame(parts.values.toList(), AUDIENCE))
+            if (changed) scene.apply(SceneFrame(parts.values.toList(), audience))
             previous = drawer
         }
 
@@ -164,7 +171,6 @@ internal class DrawerVisuals(
     }
 
     private companion object {
-        val AUDIENCE = SceneAudience.Public()
         val INK = TextColor.color(0xf5ead8)
         val LETTERING = SceneTextStyle(background = Color.fromARGB(0, 0, 0, 0), shadowed = true)
 

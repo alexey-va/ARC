@@ -1154,6 +1154,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     private val activeTeleportPortals = mutableSetOf<ActiveTravelAnchorTeleportPortal>()
     private var networkStore: TravelAnchorNetworkStore? = null
     private val anchors = linkedSetOf<TravelAnchorPosition>()
+    private var museum: MuseumAnchorPair? = null
     private val displays = mutableMapOf<UUID, MutableMap<TravelAnchorDisplayKey, PacketBlockDisplay>>()
     private val labels = mutableMapOf<UUID, PacketTextDisplay>()
     private val anchorNames = mutableMapOf<TravelAnchorPosition, String>()
@@ -1245,6 +1246,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         pendingAccessGrants.clear()
         anchorGroups = null
         anchors.clear()
+        museum = null
         cooldowns.clear()
         pendingTeleports.clear()
         settings = null
@@ -1334,6 +1336,10 @@ object TravelAnchorsModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPick(event: PlayerPickBlockEvent) {
+        if (isMuseumPad(event.block)) {
+            event.isCancelled = true
+            return
+        }
         val player = event.player
         if (player.gameMode == GameMode.SPECTATOR || !isAnchor(event.block)) return
         val current = settings ?: return
@@ -1367,6 +1373,10 @@ object TravelAnchorsModule : PluginModule, Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     fun guardBreak(event: BlockBreakEvent) {
+        if (isMuseumPad(event.block)) {
+            event.isCancelled = true
+            return
+        }
         if (!isAnchor(event.block)) return
         val position = TravelAnchorPosition.of(event.block)
         val ownsAnchor = ownsAnchor(event.player, position)
@@ -1397,6 +1407,13 @@ object TravelAnchorsModule : PluginModule, Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun onInteract(event: PlayerInteractEvent) {
         if (BoardManager.isSigning(event.player.uniqueId)) return
+        if (event.action == Action.RIGHT_CLICK_BLOCK && event.clickedBlock?.let(::isMuseumPad) == true) {
+            event.isCancelled = true
+            if (event.hand == EquipmentSlot.HAND) {
+                event.player.sendActionBar(ControlIcons.render("Встань на плиту, наведи прицел на вторую и нажми Shift"))
+            }
+            return
+        }
         if (event.hand != EquipmentSlot.HAND) return
         val clickedAnchor = event.clickedBlock?.takeIf(::isAnchor)
         if (clickedAnchor != null) {
@@ -1468,6 +1485,12 @@ object TravelAnchorsModule : PluginModule, Listener {
         if (!isFeatureAvailable(player)) return
         val source = anchorBelowOrDeny(player) ?: return
         val aimed = selectTarget(player, source)
+        // The exhibit has one destination. A miss must never open the personal picker or use a lift.
+        if (museumPeer(source) != null) {
+            if (aimed != null) teleport(player, aimed)
+            else player.sendActionBar(ControlIcons.render("Наведи прицел на вторую плиту и нажми Shift"))
+            return
+        }
         val elevatorTarget = findVerticalTarget(player, source, upward = false)
         val target = travelAnchorSneakTarget(aimed, elevatorTarget)
         if (target == null) {
@@ -1485,6 +1508,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val player = event.player
         if (!isFeatureAvailable(player)) return
         val source = anchorBelowOrDeny(player, event.from) ?: return
+        if (museumPeer(source) != null) return
         val target = findVerticalTarget(player, source, upward = true)
         if (target == null) {
             denyBlockedVerticalTarget(player, source, upward = true)
@@ -1533,22 +1557,22 @@ object TravelAnchorsModule : PluginModule, Listener {
 
     @EventHandler(ignoreCancelled = true)
     fun onBlockExplode(event: BlockExplodeEvent) {
-        event.blockList().removeIf(::isAnchor)
+        event.blockList().removeIf(::isProtectedAnchor)
     }
 
     @EventHandler(ignoreCancelled = true)
     fun onEntityExplode(event: EntityExplodeEvent) {
-        event.blockList().removeIf(::isAnchor)
+        event.blockList().removeIf(::isProtectedAnchor)
     }
 
     @EventHandler(ignoreCancelled = true)
     fun onPistonExtend(event: BlockPistonExtendEvent) {
-        if (event.blocks.any(::isAnchor)) event.isCancelled = true
+        if (event.blocks.any(::isProtectedAnchor)) event.isCancelled = true
     }
 
     @EventHandler(ignoreCancelled = true)
     fun onPistonRetract(event: BlockPistonRetractEvent) {
-        if (event.blocks.any(::isAnchor)) event.isCancelled = true
+        if (event.blocks.any(::isProtectedAnchor)) event.isCancelled = true
     }
 
     private fun refreshPlayers() {
@@ -1586,7 +1610,11 @@ object TravelAnchorsModule : PluginModule, Listener {
         val current = settings ?: return emptyList()
         val eye = player.eyeLocation
         val direction = eye.direction.normalize()
-        val groups = groups()
+        val peer = museumPeer(source)
+        val groups = if (peer == null) groups() else {
+            if (peer.block()?.let(::isMuseumPad) != true) return emptyList()
+            listOf(listOf(peer))
+        }
         val local = groups.asSequence()
             .filter { it.first().worldId == player.world.uid && !travelAnchorGroupContainsSource(it, source) }
             .mapNotNull { positions ->
@@ -2178,22 +2206,23 @@ object TravelAnchorsModule : PluginModule, Listener {
             }
             return
         }
-        val block = position.block()?.takeIf(::isAnchor) ?: run {
-            removeAnchor(position)
+        val sourcePad = museumPeer(position)
+        val block = position.block()?.takeIf {
+            if (sourcePad == null) isAnchor(it)
+            else isMuseumPad(it) && rawAnchorBelow(player.location) == sourcePad
+        } ?: run {
+            if (sourcePad == null) removeAnchor(position)
             player.sendActionBar(current.message("unavailable"))
             return
         }
-        if (ownsAnchor(player, position)) claimAnchor(block, player)
+        if (sourcePad == null && ownsAnchor(player, position)) claimAnchor(block, player)
         if (!isSafeDestination(block)) {
             player.sendActionBar(current.message("unsafe"))
             return
         }
         if (enforceCooldown) cooldowns[player.uniqueId] = now + TELEPORT_COOLDOWN_MILLIS
         val from = player.location.clone()
-        val destination = block.location.add(0.5, 1.0, 0.5).apply {
-            yaw = from.yaw
-            pitch = from.pitch
-        }
+        val destination = Location(world, position.x + 0.5, position.y + 1.0, position.z + 0.5, from.yaw, from.pitch)
         playEffectsSafely("departure") { playDepartureEffects(from) }
         if (!player.teleport(destination, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.PLUGIN)) {
             if (enforceCooldown) cooldowns.remove(player.uniqueId)
@@ -2410,7 +2439,15 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun rawAnchorBelow(location: Location): TravelAnchorPosition? =
-        travelAnchorBelow(location, anchors, ::isAnchor)
+        travelAnchorBelow(location, anchors, ::isAnchor) ?: museum?.below(location, ::isMuseumPad)
+
+    private fun museumPeer(position: TravelAnchorPosition?): TravelAnchorPosition? =
+        if (position == null || position in anchors) null else museum?.peer(position)
+
+    private fun isMuseumPad(block: Block): Boolean =
+        museum?.matches(block) == true && TravelAnchorPosition.of(block) !in anchors && !isAnchor(block)
+
+    private fun isProtectedAnchor(block: Block): Boolean = isMuseumPad(block) || isAnchor(block)
 
     private fun findVerticalTarget(player: Player, source: TravelAnchorPosition, upward: Boolean): TravelAnchorPosition? =
         findVerticalTarget(source, upward) { canAccess(player, it) }
@@ -2557,6 +2594,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun loadAnchorIndex(world: World) {
+        if (ARC.serverName == "spawn" && world.name == "rc_origin_spawn") museum = MuseumAnchorPair(world.uid)
         anchorGroups = null
         val coordinates = world.persistentDataContainer
             .get(ANCHOR_INDEX_KEY, PersistentDataType.INTEGER_ARRAY)

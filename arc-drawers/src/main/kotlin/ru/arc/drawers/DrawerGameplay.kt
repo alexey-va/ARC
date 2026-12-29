@@ -36,6 +36,7 @@ internal class DrawerGameplay(
     private val visuals: DrawerVisuals,
     private val guidance: DrawerGuidance,
     private val placement: DrawerPlacement,
+    private val museum: MuseumDrawer,
 ) : Listener {
     private data class Click(val block: Block, val slot: Int, val tick: Int)
     private val clicks = HashMap<UUID, Click>()
@@ -64,6 +65,10 @@ internal class DrawerGameplay(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun pick(event: PlayerPickBlockEvent) {
         if (event.block.type != Material.BARREL || event.player.gameMode == GameMode.SPECTATOR) return
+        if (MuseumDrawer.owns(event.block)) {
+            event.isCancelled = true
+            return
+        }
         val drawer = store.find(event.block)?.drawer ?: return
         guidance.recordClick(event.player)
         clicks.remove(event.player.uniqueId)
@@ -79,7 +84,20 @@ internal class DrawerGameplay(
     @EventHandler(priority = EventPriority.HIGHEST)
     fun interact(event: PlayerInteractEvent) {
         val block = event.clickedBlock ?: return
-        if (block.type != Material.BARREL || event.useInteractedBlock() == Event.Result.DENY) return
+        if (block.type != Material.BARREL) return
+        if (MuseumDrawer.owns(block)) {
+            val index = museum.selectedSlot(event, block) ?: return
+            val player = event.player
+            val drawer = museum.read(player) ?: return player.tell("museum_busy")
+            val held = player.inventory.itemInMainHand
+            if (drawer.slots[index].count == 0 && (held.isEmpty || event.action == Action.LEFT_CLICK_BLOCK)) {
+                clicks.remove(player.uniqueId)
+                return player.tell("museum_try")
+            }
+            if (event.action == Action.LEFT_CLICK_BLOCK) return take(player, block, drawer, index, personal = true)
+            return depositOrInspect(player, block, drawer, index, held, personal = true)
+        }
+        if (event.useInteractedBlock() == Event.Result.DENY) return
         val record = store.find(block) ?: return
         val front = (block.blockData as Barrel).facing
         val player = event.player
@@ -136,12 +154,16 @@ internal class DrawerGameplay(
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun open(event: InventoryOpenEvent) {
         val block = event.inventory.location?.block ?: return
-        if (block.type == Material.BARREL && store.find(block) != null) event.isCancelled = true
+        if (isDrawer(block)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun checkBreak(event: BlockBreakEvent) {
         if (event.block.type != Material.BARREL) return
+        if (MuseumDrawer.owns(event.block)) {
+            event.isCancelled = true
+            return
+        }
         val record = store.find(event.block) ?: return
         if (record.drawer == null) {
             event.isCancelled = true
@@ -201,16 +223,29 @@ internal class DrawerGameplay(
     }
 
     @EventHandler
-    fun quit(event: PlayerQuitEvent) { clicks.remove(event.player.uniqueId) }
+    fun quit(event: PlayerQuitEvent) {
+        clicks.remove(event.player.uniqueId)
+        museum.leave(event.player.uniqueId)
+    }
 
-    private fun isDrawer(block: Block): Boolean = block.type == Material.BARREL && store.find(block) != null
+    private fun isDrawer(block: Block): Boolean =
+        block.type == Material.BARREL && (MuseumDrawer.owns(block) || store.find(block) != null)
 
-    private fun take(player: Player, block: Block, drawer: Drawer, index: Int) {
+    private fun take(player: Player, block: Block, drawer: Drawer, index: Int, personal: Boolean = false) {
         clicks.remove(player.uniqueId)
         val slot = drawer.slots[index]
         val sample = slot.sample ?: return
         if (slot.count == 0) return
         val wanted = if (player.isSneaking) minOf(slot.count, sample.item.maxStackSize) else 1
+        if (personal) {
+            val transfer = DrawerWithdrawal(player.inventory, sample.item)
+            val amount = minOf(transfer.room, wanted)
+            if (amount <= 0) return player.tell("museum_full")
+            val next = drawer.take(index, amount)
+            if (!museum.transfer(player, next) { transfer.credit(amount) }) return
+            museum.refresh(player, block, next, index)
+            return playTransferSound(player, block, Sound.BLOCK_BARREL_OPEN)
+        }
         val remaining = player.inventory.addItem(sample.item.asQuantity(wanted)).values
         val refused = remaining.sumOf { stack ->
             if (player.world.dropItem(player.location, stack).isValid) 0 else stack.amount
@@ -222,14 +257,16 @@ internal class DrawerGameplay(
         playTransferSound(player, block, Sound.BLOCK_BARREL_OPEN)
     }
 
-    private fun depositOrInspect(player: Player, block: Block, drawer: Drawer, index: Int, held: ItemStack) {
+    private fun depositOrInspect(
+        player: Player, block: Block, drawer: Drawer, index: Int, held: ItemStack, personal: Boolean = false,
+    ) {
         val slot = drawer.slots[index]
         val tick = Bukkit.getCurrentTick()
         val previous = clicks.remove(player.uniqueId)
         val sample = slot.sample
         val double = !player.isSneaking && previous?.block == block && previous.slot == index && tick - previous.tick in 0..7
         if (double && sample != null && (held.isEmpty || held.isSimilar(sample.item))) {
-            depositInventory(player, block, drawer, index, sample)
+            depositInventory(player, block, drawer, index, sample, personal)
             return
         }
         if (held.isEmpty) {
@@ -241,26 +278,42 @@ internal class DrawerGameplay(
             player.tell(if (sample != null && !sample.item.isSimilar(held)) "different" else "full")
             return
         }
-        change(block, drawer, result.drawer, index)
-        debitHand(player, held, result.consumed)
+        if (personal) {
+            if (!museum.transfer(player, result.drawer) { debitHand(player, held, result.consumed) }) return
+            museum.refresh(player, block, result.drawer, index)
+            player.tell("museum_personal")
+        } else {
+            change(block, drawer, result.drawer, index)
+            debitHand(player, held, result.consumed)
+        }
         clicks[player.uniqueId] = Click(block, index, tick)
         reportDeposit(player, block, result)
     }
 
-    private fun depositInventory(player: Player, block: Block, drawer: Drawer, index: Int, sample: DrawerSample) {
+    private fun depositInventory(
+        player: Player, block: Block, drawer: Drawer, index: Int, sample: DrawerSample, personal: Boolean,
+    ) {
         val contents = player.inventory.storageContents
         val matched = contents.indices.filter { contents[it]?.isSimilar(sample.item) == true }
         val available = matched.sumOf { contents[it]!!.amount }
         if (available == 0) return
         val result = drawer.insert(index, sample.item, available) ?: return player.tell("full")
-        change(block, drawer, result.drawer, index)
-        var remaining = result.consumed
-        for (inventorySlot in matched) {
-            if (remaining == 0) break
-            val item = contents[inventorySlot]!!
-            val consumed = minOf(remaining, item.amount)
-            player.inventory.setItem(inventorySlot, item.remainder(consumed))
-            remaining -= consumed
+        fun debit() {
+            var remaining = result.consumed
+            for (inventorySlot in matched) {
+                if (remaining == 0) break
+                val item = contents[inventorySlot]!!
+                val consumed = minOf(remaining, item.amount)
+                player.inventory.setItem(inventorySlot, item.remainder(consumed))
+                remaining -= consumed
+            }
+        }
+        if (personal) {
+            if (!museum.transfer(player, result.drawer, ::debit)) return
+            museum.refresh(player, block, result.drawer, index)
+        } else {
+            change(block, drawer, result.drawer, index)
+            debit()
         }
         reportDeposit(player, block, result)
     }

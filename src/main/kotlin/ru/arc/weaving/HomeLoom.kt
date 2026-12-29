@@ -19,6 +19,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.block.BlockPistonRetractEvent
@@ -41,6 +42,8 @@ import ru.arc.gui.ArcMenus
 import ru.arc.itemcatalog.FurnitureRecipe
 import ru.arc.itemcatalog.FurnitureRecipeBook
 import ru.arc.itemcatalog.allowed
+import ru.arc.onetime.OneTimeUseLedger
+import ru.arc.onetime.UnavailableOneTimeUseLedger
 import java.util.UUID
 
 /** Main-thread gameplay. ItemsAdder alone owns the real block, placement cost and native drops. */
@@ -48,17 +51,19 @@ internal class HomeLoom(
     private val plugin: Plugin,
     private val book: () -> FurnitureRecipeBook,
     private val take: ((Player, String) -> Unit)? = null,
+    museumLedger: OneTimeUseLedger = UnavailableOneTimeUseLedger,
     private val recipes: () -> Map<String, FurnitureRecipe>,
 ) : Listener, AutoCloseable {
     private class Session(
         val owner: UUID, val pattern: WorkshopPattern, val game: WorkshopMotion, val creative: Boolean,
-        val skill: FurnitureSkill,
+        val skill: FurnitureSkill, val demonstration: Boolean,
     ) {
         val type get() = game.type
         var shown: WorkshopPose? = null
         var marked: WorkshopTarget? = null
         val glint = WorkshopGlint(workbench = true)
         var guidePoint: Location? = null
+        var collecting = false
         var paid = false
         var offer: ItemStack? = null
         var lastRefusal: Int? = null
@@ -70,9 +75,12 @@ internal class HomeLoom(
     private val inputs = mutableSetOf<UUID>()
     private val tasks = LifecycleTaskScope()
     private val work = BudgetedTaskQueue(tasks)
+    private val fabric = MuseumFabric(museumLedger, tasks, plugin.logger)
     private val display = LoomDisplay(plugin, work)
     private var pottery: PotteryStudio? = null
     private val sites = LoomSites(plugin, work, display, ::stop)
+
+    fun pendingFabric() = fabric.drained()
 
     fun cabinetSpace(player: Player, cells: List<Block>) = sites.cabinetSpace(player, cells)
 
@@ -176,10 +184,28 @@ internal class HomeLoom(
         interact(event.player, base, type)
     }
 
+    // A public practice control can sit inside the protected spawn. Never open the vanilla
+    // crafting inventory or let a Creative left click break its single world-scene anchor.
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun museum(event: PlayerInteractEvent) {
+        if (event.action != Action.RIGHT_CLICK_BLOCK && event.action != Action.LEFT_CLICK_BLOCK) return
+        val base = event.clickedBlock ?: return
+        if (!sites.restoreMuseum(base)) return
+        event.isCancelled = true
+        if (event.hand != EquipmentSlot.HAND) return
+        interact(event.player, base, LoomType.ASSEMBLY)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun protectMuseum(event: BlockBreakEvent) {
+        if (MuseumBench.matches(event.block)) event.isCancelled = true
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun interact(event: PlayerInteractEvent) {
         if (event.action != Action.RIGHT_CLICK_BLOCK) return
         val base = event.clickedBlock ?: return
+        if (sites.museum(base)) return
         // IA's REAL placement uses mushroom block states. Avoid an IA lookup on unrelated clicks.
         val type = sites.type(base) ?: when (base.type) {
             Material.BROWN_MUSHROOM_BLOCK, Material.RED_MUSHROOM_BLOCK, Material.MUSHROOM_STEM ->
@@ -196,7 +222,7 @@ internal class HomeLoom(
         if (!inputs.add(id)) return
         val session = sessions[base]
         if (session != null && session.owner != id) return player.hint("Станок занят")
-        if (session?.paid == true) return
+        if (session?.paid == true || session?.collecting == true) return
         if (player.isSneaking && session != null) {
             stop(base)
             return player.hint("Работа отменена. Материалы сохранены")
@@ -208,6 +234,13 @@ internal class HomeLoom(
         if (!usable(player, base, type)) return
         if (session == null) {
             if (sessions.values.any { it.owner == id }) return player.hint("Заверши работу за другим станком")
+            if (sites.museum(base)) {
+                val skill = FurnitureSkills.read(player) ?: return player.hint("Мебельное дело загружается")
+                val unit = recipes()[MuseumBench.CHAIR] ?: return player.hint("Чертёж загружается")
+                val pattern = AssemblyPattern.create(MuseumBench.CHAIR, unit, ::registered)
+                    ?: return player.hint("Чертёж пока недоступен")
+                return startGame(player, base, type, pattern, skill)
+            }
             return browse(player, base, type)
         }
         if (sessions[base] !== session) return
@@ -282,9 +315,11 @@ internal class HomeLoom(
         val id = player.uniqueId
         if (base in sessions || sessions.values.any { it.owner == id }) return player.hint("Станок уже занят")
         val item = output(pattern) ?: return player.hint("Изделие пока недоступно")
-        plan(player, pattern, item, skill) ?: return
+        val demonstration = sites.museum(base)
+        if (!demonstration) plan(player, pattern, item, skill) ?: return
+        else if (pattern !is AssemblyPattern || pattern.id != MuseumBench.CHAIR || !MuseumBench.matches(base)) return
         val motion = WorkshopMotion(type, plugin.server.currentTick, assemblyId = (pattern as? AssemblyPattern)?.id)
-        val session = Session(id, pattern, motion, player.gameMode == GameMode.CREATIVE, skill)
+        val session = Session(id, pattern, motion, player.gameMode == GameMode.CREATIVE, skill, demonstration)
         sessions[base] = session
         render(player, base, session, forceHint = true)
         player.playSound(base.location, Sound.UI_LOOM_SELECT_PATTERN, 0.6f, 0.9f)
@@ -292,7 +327,7 @@ internal class HomeLoom(
 
     private fun touch(player: Player, base: Block, point: WorkshopTarget) {
         val session = sessions[base] ?: return
-        if (session.owner != player.uniqueId || session.paid) return
+        if (session.owner != player.uniqueId || session.paid || session.collecting) return
         if (player.isSneaking || !usable(player, base, session.type)) {
             stop(base)
             return player.hint("Работа отменена. Материалы сохранены")
@@ -333,7 +368,7 @@ internal class HomeLoom(
 
     /** Recheck after the final move. The only inventory write in the whole production flow is here. */
     private fun finish(player: Player, base: Block, session: Session): Boolean {
-        if (sessions[base] !== session || session.paid || session.owner != player.uniqueId) return false
+        if (sessions[base] !== session || session.paid || session.demonstration || session.owner != player.uniqueId) return false
         val pattern = session.pattern
         val result = output(pattern)
         val sameMode = session.creative == (player.gameMode == GameMode.CREATIVE)
@@ -432,6 +467,7 @@ internal class HomeLoom(
                 player.hint("Время вышло. Материалы сохранены")
                 continue
             }
+            if (session.collecting) continue
             if (session.offer != null) {
                 // Paper clears viewer-scoped interactions even on a cancelled teleport.
                 // Keep the existing projection and only re-arm a missing click target.
@@ -469,17 +505,53 @@ internal class HomeLoom(
     private fun Player.pickupHint(base: Block) {
         val facing = display.facing(base) ?: return
         val message = if (AssemblyBench.pickup.outOfReach(this, base, facing)) "Подойди ближе к изделию"
+            else if (sessions[base]?.demonstration == true) "ЛКМ или ПКМ по стулу · завершить сборку"
             else "ЛКМ или ПКМ по изделию · забрать в руку"
         sendActionBar(ru.arc.ui.ControlIcons.render(Component.text(message, NamedTextColor.GOLD)))
     }
 
     private fun complete(player: Player, base: Block, session: Session) {
         try {
+            if (session.demonstration) return collectSample(player, base, session)
             if (!finish(player, base, session)) return
             if (session.offer != null) stop(base)
             else tasks.runLater(16) { if (sessions[base] === session) stop(base) }
         } catch (failure: Exception) {
             failed(player, base, session, failure)
+        }
+    }
+
+    /** Revalidate after the asynchronous reservation. A departed player leaves the sample unclaimed. */
+    private fun collectSample(player: Player, base: Block, session: Session) {
+        val chair = session.offer ?: return
+        if (session.collecting || session.paid || !session.game.finished || session.owner != player.uniqueId) return
+        session.collecting = true
+        display.clearFocus(base)
+        fabric.collect(player) {
+            if (sessions[base] !== session || !sites.museum(base) || session.game.expired(plugin.server.currentTick) ||
+                session.creative != (player.gameMode == GameMode.CREATIVE) || !usable(player, base, LoomType.ASSEMBLY) ||
+                FurnitureSkills.read(player) == null || recipes()[session.pattern.id] != session.pattern.unit
+            ) null else registered(WorkshopProduct.RED.id)
+        }.whenComplete { result, failure ->
+            tasks.runSync {
+                if (sessions[base] !== session) return@runSync
+                session.collecting = false
+                if (failure == null && result == MuseumFabric.Result.FULL) {
+                    session.lastRefusal = plugin.server.currentTick
+                    display.pickup(base, session.owner, AssemblyBench.pickup, chair, session.pattern.id)
+                    player.hint("Освободи место и нажми на стул ещё раз")
+                    return@runSync
+                }
+                stop(base)
+                when (result) {
+                    MuseumFabric.Result.RECEIVED -> {
+                        player.hint("Стул собран  ·  Красная ткань × 1", NamedTextColor.GREEN)
+                        player.playSound(base.location, Sound.UI_LOOM_TAKE_RESULT, .9f, 1.15f)
+                    }
+                    MuseumFabric.Result.PRACTICE -> player.hint("Стул собран  ·  Ткань уже получена")
+                    else -> player.hint("Не удалось подтвердить выдачу ткани")
+                }
+            }
         }
     }
 

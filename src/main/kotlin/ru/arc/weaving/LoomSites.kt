@@ -42,7 +42,7 @@ internal class LoomSites(
     }
 
     /** The anchor is the front row's centre. Compute bounds without looking up any neighbouring block. */
-    private class Site(val base: Block, val facing: BlockFace, val type: LoomType) {
+    private class Site(val base: Block, val facing: BlockFace, val type: LoomType, val museum: Boolean = false) {
         val x = axis(base.x, facing.modX)
         val z = axis(base.z, facing.modZ)
         val y = base.y until base.y + type.height
@@ -90,6 +90,14 @@ internal class LoomSites(
 
     operator fun contains(base: Block) = base in sites
     fun type(base: Block): LoomType? = sites[base]?.type
+    fun museum(base: Block) = sites[base]?.museum == true
+
+    /** A world scene may restore its block after the chunk was already loaded. */
+    fun restoreMuseum(base: Block): Boolean {
+        if (!MuseumBench.matches(base)) return false
+        if (base !in sites) register(Site(base, BlockFace.NORTH, LoomType.ASSEMBLY, museum = true))
+        return museum(base)
+    }
 
     /** A recipe card from a removed station cannot operate its replacement at the same coordinates. */
     fun visit(base: Block): () -> Boolean {
@@ -159,6 +167,8 @@ internal class LoomSites(
             val base = blockAt(chunk, entry) ?: continue
             if (base !in sites) register(base, entry)
         }
+        // This fixed exhibit is owned by a world scene. It never writes a player placement record.
+        MuseumBench.anchor(chunk)?.let(::restoreMuseum)
         val pending = byChunk[address]?.toList()?.iterator() ?: return
         work.submit({ chunk.isLoaded }) {
             val site = pending.next()
@@ -185,8 +195,11 @@ internal class LoomSites(
 
     private fun register(base: Block, entry: Int) {
         val type = entryType(entry) ?: return // Leave unknown records untouched for newer versions.
-        val site = Site(base, directions[entry and 3], type)
-        sites[base] = site
+        register(Site(base, directions[entry and 3], type))
+    }
+
+    private fun register(site: Site) {
+        sites[site.base] = site
         site.chunks.forEach { byChunk.getOrPut(it) { mutableSetOf() }.add(site) }
     }
 
@@ -216,7 +229,7 @@ internal class LoomSites(
     }
 
     fun usable(player: Player, base: Block) =
-        player.world == base.world && refresh(base) && allowed(player, sites.getValue(base).cells, placing = false)
+        player.world == base.world && refresh(base) && (museum(base) || allowed(player, sites.getValue(base).cells, placing = false))
 
     fun refresh(base: Block): Boolean {
         val site = sites[base] ?: return false
@@ -224,11 +237,15 @@ internal class LoomSites(
             if (site.chunks.none { it.loaded() }) forget(site) else hide(site)
             return false
         }
-        val matches = readAnchor(base) {
+        val matches = if (site.museum) MuseumBench.matches(base) else readAnchor(base) {
             if (CustomBlock.isInRegistry(site.type.id)) CustomBlock.byAlreadyPlaced(base)?.namespacedID == site.type.id
             else null
         }
         if (matches == false) {
+            if (site.museum) {
+                forget(site)
+                return false
+            }
             val data = base.chunk.persistentDataContainer
             val positions = data.get(key, PersistentDataType.INTEGER_ARRAY) ?: intArrayOf()
             val entry = encode(base, site.facing, site.type)

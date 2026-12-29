@@ -36,7 +36,7 @@ internal class DrawerHoppers(
     fun search(event: HopperInventorySearchEvent) {
         val backing = event.inventory ?: return
         val block = event.searchBlock
-        if (backing.type == InventoryType.DROPPER && store.disks.rack(block) != null) {
+        if (MuseumDrawer.owns(block) || backing.type == InventoryType.DROPPER && store.disks.rack(block) != null) {
             event.inventory = null
             return
         }
@@ -175,7 +175,8 @@ internal class DrawerHoppers(
 
     private fun isManaged(inventory: Inventory): Boolean {
         val block = backingBlock(inventory) ?: return false
-        return if (block.type == Material.BARREL) store.find(block) != null else store.isController(block)
+        return if (block.type == Material.BARREL) MuseumDrawer.owns(block) || store.find(block) != null
+            else store.isController(block)
     }
 
     private fun backingBlock(inventory: Inventory): Block? {

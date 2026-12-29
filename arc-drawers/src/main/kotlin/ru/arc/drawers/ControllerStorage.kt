@@ -6,10 +6,38 @@ import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.PlayerInventory
 
 // ChestMenu.quickMoveStack scans the player's visible slots backwards, for both merges and gaps.
 // Bukkit numbers the bottom row 0..8, followed by the three main rows 9..35.
 private val chestWithdrawalOrder = (8 downTo 0) + (35 downTo 9)
+
+/** Plan storage slots on the Paper thread. Credit only committed stock, without equipping or dropping. */
+internal class DrawerWithdrawal(private val inventory: PlayerInventory, private val item: ItemStack) {
+    val limit = minOf(item.maxStackSize, inventory.maxStackSize)
+    private val contents = inventory.storageContents
+    private val partial = chestWithdrawalOrder.filter { index ->
+        val stack = contents[index]
+        stack != null && !stack.isEmpty && stack.amount < limit && stack.isSimilar(item)
+    }
+    private val targets = partial + chestWithdrawalOrder.filter { contents[it].let { stack -> stack == null || stack.isEmpty } }
+    val room = targets.sumOf { limit - (contents[it]?.amount ?: 0) }
+    private var target = 0
+
+    fun credit(moved: Int) {
+        var remaining = moved
+        while (remaining > 0) {
+            val index = targets[target]
+            val count = contents[index]?.amount ?: 0
+            val added = minOf(remaining, limit - count)
+            val next = item.asQuantity(count + added)
+            inventory.setItem(index, next)
+            contents[index] = next
+            remaining -= added
+            if (next.amount == limit) target++
+        }
+    }
+}
 
 /** Server-thread only. The menu holds examples, never items that can be transferred. */
 internal class ControllerStorage(
@@ -37,31 +65,10 @@ internal class ControllerStorage(
 
     fun take(player: Player, block: Block, item: ItemStack, single: Boolean) {
         if (!canUse(player, block)) return
-        val inventory = player.inventory
-        val contents = inventory.storageContents
-        val limit = minOf(item.maxStackSize, inventory.maxStackSize)
-        // Plan space in the actual player inventory. Never equip armor or drop overflow.
-        val partial = chestWithdrawalOrder.filter { index ->
-            val stack = contents[index]
-            stack != null && !stack.isEmpty && stack.amount < limit && stack.isSimilar(item)
-        }
-        val targets = partial + chestWithdrawalOrder.filter { contents[it].let { it == null || it.isEmpty } }
-        if (targets.isEmpty()) return player.tell("controller_inventory_full")
-        val room = targets.sumOf { limit - (contents[it]?.amount ?: 0) }
-        var target = 0
-        val taken = controllers.take(block, item, minOf(room, if (single) 1 else limit), access(player)) { moved ->
-            var remaining = moved
-            while (remaining > 0) {
-                val index = targets[target]
-                val count = contents[index]?.amount ?: 0
-                val added = minOf(remaining, limit - count)
-                val next = item.asQuantity(count + added)
-                inventory.setItem(index, next)
-                contents[index] = next
-                remaining -= added
-                if (next.amount == limit) target++
-            }
-        }
+        val transfer = DrawerWithdrawal(player.inventory, item)
+        if (transfer.room == 0) return player.tell("controller_inventory_full")
+        val wanted = minOf(transfer.room, if (single) 1 else transfer.limit)
+        val taken = controllers.take(block, item, wanted, access(player), transfer::credit)
         if (taken == 0) player.tell("controller_changed")
     }
 

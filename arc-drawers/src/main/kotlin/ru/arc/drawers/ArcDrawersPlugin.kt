@@ -56,7 +56,8 @@ class ArcDrawersPlugin : JavaPlugin() {
         items.register()
         server.pluginManager.registerEvents(items, this)
         server.onlinePlayers.forEach(items::discoverFor)
-        val discovery = DrawerDiscovery(store, visuals, work, controllers)
+        val museum = lifecycle.own(MuseumDrawer(this, store, visuals))
+        val discovery = DrawerDiscovery(store, visuals, work, controllers, museum)
         val controllerVisuals = lifecycle.own(ControllerVisuals(displays, work) {
             logger.log(Level.WARNING, "Could not show controller network", it)
         })
@@ -64,7 +65,7 @@ class ArcDrawersPlugin : JavaPlugin() {
         val placement = DrawerPlacement(this, items)
         server.pluginManager.registerEvents(discovery, this)
         server.pluginManager.registerEvents(guidance, this)
-        server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, placement), this)
+        server.pluginManager.registerEvents(DrawerGameplay(store, items, visuals, guidance, placement, museum), this)
         val protection = ContainerProtection()
         val allows: (Player, Block) -> Boolean = { player, block ->
             protection.allows(player, block) && (block.getState(false) as? Lockable)?.isLocked == false
@@ -75,6 +76,7 @@ class ArcDrawersPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(menu, this)
         server.pluginManager.registerEvents(ControllerGameplay(store, items, controllers, placement, storage, menu), this)
         lifecycle.tasks.runTimer(5L, 5L) { menu.tick() }
+        lifecycle.tasks.runTimer(5L, 10L) { museum.refreshNearby() }
         server.pluginManager.registerEvents(DrawerHoppers(store, visuals, controllers), this)
         lifecycle.tasks.runSync { server.worlds.forEach { world -> world.loadedChunks.forEach(discovery::discover) } }
         lifecycle.tasks.runTimer(1L, 2L) { server.onlinePlayers.forEach(guidance::refresh) }
@@ -113,6 +115,7 @@ private class DrawerDiscovery(
     private val visuals: DrawerVisuals,
     private val work: BudgetedTaskQueue,
     private val controllers: DrawerControllers,
+    private val museum: MuseumDrawer,
 ) : Listener {
     private data class Address(val world: UUID, val chunk: Long)
     private val pending = HashMap<Address, Any>()
@@ -130,12 +133,14 @@ private class DrawerDiscovery(
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun unloaded(event: ChunkUnloadEvent) {
         val chunk = event.chunk
+        museum.unload(chunk)
         controllers.chunkChanged(chunk, unloading = true)
         pending.remove(Address(chunk.world.uid, chunk.chunkKey))
         store.cachedBlocks(chunk).forEach(visuals::forget)
     }
 
     fun discover(chunk: Chunk) {
+        museum.discover(chunk)
         val positions = store.positions(chunk).iterator()
         if (!positions.hasNext()) return
         val address = Address(chunk.world.uid, chunk.chunkKey)

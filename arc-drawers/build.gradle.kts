@@ -6,10 +6,11 @@ plugins {
 }
 
 group = "ru.ruscrafting"
-version = "0.1.15"
+version = "0.1.16"
 
 repositories {
     mavenCentral()
+    maven("https://repo.william278.net/releases/") { content { includeGroup("net.william278.husksync") } }
     maven("https://jitpack.io") { content { includeGroup("com.github.angeschossen") } }
     exclusiveContent {
         forRepository { maven("https://maven.enginehub.org/repo/") }
@@ -46,6 +47,9 @@ dependencies {
     compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly("com.github.angeschossen:LandsAPI:7.25.4")
+    // HuskSync embeds an older Audience. Resolve Paper dialog methods from the server API first.
+    compileOnly("net.kyori:adventure-api:4.26.1")
+    compileOnly("net.william278.husksync:husksync-bukkit:3.8.7+1.21.8") { isTransitive = false }
     compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.9")
     compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.0-SNAPSHOT")
     compileOnly(packetEvents) { exclude(group = "io.netty") }
