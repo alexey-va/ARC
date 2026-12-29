@@ -5,7 +5,9 @@ import java.math.RoundingMode
 
 /** A bounded, operator-selected source for one catalogue reward. */
 sealed interface RewardCatalogSource {
-    data class Treasure(val pool: String, val id: String) : RewardCatalogSource
+    data class Treasure(val pool: String, val id: String) : RewardCatalogSource {
+        val isJobTalisman: Boolean get() = pool == "lootbox_boosts" || pool == "lootbox_boosts_premium"
+    }
 
     /** A functional tier-I backpack containing the four items from an ArcDrawers starter bundle. */
     data class DrawerBackpack(val contents: Treasure) : RewardCatalogSource

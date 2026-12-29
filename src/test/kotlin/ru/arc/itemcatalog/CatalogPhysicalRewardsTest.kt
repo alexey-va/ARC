@@ -64,6 +64,27 @@ class CatalogPhysicalRewardsTest : StringSpec({
         }
     }
 
+    "sealed job talismans show one claim control before the actual booster exists" {
+        MockBukkitTestRuntime.open().use {
+            for ((pool, reward) in listOf("lootbox_boosts" to "focused_xp", "lootbox_boosts_premium" to "xp_20_3d")) {
+                val entry = RewardCatalogEntry(
+                    reward, "Талисман", listOf("Эффект", "Срок идёт и вне игры", "До активации можно передать"),
+                    null, emptyList(), RewardCatalogSource.Treasure(pool, reward), CatalogIconStyle("IRON_INGOT"),
+                )
+                val settings = RewardCatalogSettings(
+                    true, "Награды", listOf(RewardCatalogCategory(
+                        "rewards", "Награды", emptyList(), CatalogIconStyle("CHEST"), listOf(entry),
+                    )), RewardCatalogMessages.DEFAULT,
+                )
+                val lore = requireNotNull(CatalogPhysicalRewards(settings).visualPreview(entry).itemMeta.lore())
+                lore.map(PlainTextComponentSerializer.plainText()::serialize) shouldBe
+                    listOf("") + entry.description + listOf("", "ПКМ — получить талисман")
+                lore.forEach { it.decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE }
+                lore.last().toString().contains("arc.ui.control.rmb") shouldBe true
+            }
+        }
+    }
+
     "personal map preview uses short fallback lore only when the entry has no description" {
         MockBukkitTestRuntime.open().use {
             fun mapEntry(description: List<String>) = RewardCatalogEntry(

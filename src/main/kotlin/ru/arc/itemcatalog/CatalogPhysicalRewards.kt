@@ -1301,13 +1301,18 @@ internal class CatalogPhysicalRewards(
         return stack.also {
             it.editMeta { meta ->
                 meta.displayName(TextUtil.mm(entry.name ?: "<gold>Запечатанная награда", true))
-                if (entry.source is RewardCatalogSource.DungeonCase) {
+                val talisman = (entry.source as? RewardCatalogSource.Treasure)?.isJobTalisman == true
+                if (entry.source is RewardCatalogSource.DungeonCase || talisman) {
                     meta.lore(buildList {
                         add(TextUtil.mm("", true))
                         entry.description.forEach { add(TextUtil.mm(it, true)) }
                         add(TextUtil.mm("", true))
-                        add(ControlIcons.render(TextUtil.mm("<#a6ffce>ПКМ — открыть шкатулку", true)))
-                        add(TextUtil.mm("<#b8b8b8>До открытия можно передать другу", true))
+                        if (talisman) {
+                            add(ControlIcons.render(TextUtil.mm("<#a6ffce>ПКМ — получить талисман", true)))
+                        } else {
+                            add(ControlIcons.render(TextUtil.mm("<#a6ffce>ПКМ — открыть шкатулку", true)))
+                            add(TextUtil.mm("<#b8b8b8>До открытия можно передать другу", true))
+                        }
                     })
                     return@editMeta
                 }

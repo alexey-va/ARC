@@ -526,7 +526,8 @@ class RewardCatalogGuiController internal constructor(
             // The first stack of a kit and the redeemable box have their own in-hand controls.
             // Their preview describes the whole reward once, before the catalogue adds its action.
             val authoredPreview = entry.description.isNotEmpty() &&
-                (entry.source is RewardCatalogSource.Kit || entry.source is RewardCatalogSource.DungeonCase)
+                (entry.source is RewardCatalogSource.Kit || entry.source is RewardCatalogSource.DungeonCase ||
+                    (entry.source as? RewardCatalogSource.Treasure)?.isJobTalisman == true)
             val native = if (authoredPreview) emptyList() else preview.itemMeta?.lore().orEmpty()
             addAll(trimBlankEdges(native.take(MAX_INTRINSIC_LORE).map(::nonItalic).map(::contextualizeRewardCatalogNativeLore)))
             appendSection(entry.description.map(::descriptionComponent).filter { it !in native })
