@@ -12,6 +12,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerGameModeChangeEvent
@@ -22,6 +23,7 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.BoundingBox
+import ru.arc.ARC
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.protection.ContainerProtection
 import java.util.UUID
@@ -47,7 +49,23 @@ internal class ExhibitRuntime(
     )
     private val selections = mutableMapOf<UUID, Selection>()
 
-    fun start() = plugin.server.pluginManager.registerEvents(this, plugin)
+    private var foundry: MuseumFoundry? = null
+    private var reloadListener: Listener? = null
+
+    fun start() {
+        plugin.server.pluginManager.registerEvents(this, plugin)
+        if (ARC.serverName == "spawn" && plugin.server.pluginManager.isPluginEnabled("Pylon") &&
+            plugin.server.pluginManager.isPluginEnabled("Rebar")) {
+            try {
+                reloadListener = FoundryReload().also { plugin.server.pluginManager.registerEvents(it, plugin) }
+                foundry = MuseumFoundry(plugin, displays, blocks)
+            } catch (failure: LinkageError) {
+                plugin.logger.log(Level.WARNING, "Museum foundry needs compatible Pylon and Rebar APIs", failure)
+            } catch (failure: Exception) {
+                plugin.logger.log(Level.WARNING, "Museum foundry unavailable", failure)
+            }
+        }
+    }
 
     fun attach(base: Block, site: CabinetSite) {
         if (site.design.exhibit == null || scenes[base]?.context?.site == site) return
@@ -84,6 +102,7 @@ internal class ExhibitRuntime(
     }
 
     fun tick() {
+        foundry?.tick(plugin.server.currentTick)
         if (scenes.isEmpty()) return
         if (phase == 0) {
             val now = Bukkit.getCurrentTick().toLong()
@@ -156,6 +175,16 @@ internal class ExhibitRuntime(
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = false)
     fun left(event: PrePlayerAttackEntityEvent) {
         if (controls.isInitialized()) controls.value.left(event)
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    fun museum(event: PlayerInteractEvent) {
+        foundry?.use(event)
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    fun protectFoundry(event: BlockBreakEvent) {
+        if (foundry != null && FoundryStand.at(event.block) && FoundryStand.present(event.block.world)) event.isCancelled = true
     }
 
     fun select(c: ExhibitContext, player: Player, onSelect: (Block, Block) -> Unit) {
@@ -235,6 +264,10 @@ internal class ExhibitRuntime(
 
     override fun close() {
         HandlerList.unregisterAll(this)
+        foundry?.close()
+        foundry = null
+        reloadListener?.let { HandlerList.unregisterAll(it) }
+        reloadListener = null
         if (controls.isInitialized()) controls.value.close()
         scenes.values.forEach(ExhibitScene::close)
         scenes.clear()
