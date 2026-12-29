@@ -214,6 +214,7 @@ class BukkitHelpCenterGatewayTest : StringSpec({
 
                 val snapshot = BukkitHelpCenterGateway().loadWarps(player).single()
                 snapshot.owner shouldBe "MarketOwner"
+                snapshot.visibleInPlayerSection shouldBe true
                 snapshot.price shouldBe 37.5
                 snapshot.currencies shouldBe mapOf("Vault" to "37.50")
                 snapshot.priceLabel shouldBe "37.50 coins"
@@ -276,8 +277,9 @@ class BukkitHelpCenterGatewayTest : StringSpec({
                 every { price.currencyNames } returns emptyMap()
                 every { price.getPrefix(any()) } returns "0"
 
-                BukkitHelpCenterGateway().loadWarps(player).map { it.owner }
-                    .shouldContainExactly("Server console", "Server console")
+                val items = BukkitHelpCenterGateway().loadWarps(player)
+                items.map { it.owner }.shouldContainExactly("Server console", "Server console")
+                items.none { it.visibleInPlayerSection } shouldBe true
                 verify(exactly = 0) { api.getWarpPlayer(any()) }
                 verify(exactly = 0) { serverWarp.getWarpPlayer() }
                 verify(exactly = 0) { consoleWarp.getWarpPlayer() }

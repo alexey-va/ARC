@@ -4835,6 +4835,26 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `player section excludes legacy unfinished locations and server entries before counting pages`() {
+        val places = (1..15).map { index ->
+            HelpCenterWarp(index.toLong(), "Лавка $index", "Foll", "survival", "vanilla",
+                1.0, 70.0, 3.0, null, 0.0, emptyMap(), "0 монет")
+        }
+        val first = places.first()
+        every { gateway.loadWarps(player) } returns listOf(
+            first.copy(id = 100, name = "Mineshaft"),
+            first.copy(id = 101, name = "WOOD"),
+            first.copy(id = 102, name = "spawn", serverOwned = true),
+        ) + places
+        open(HelpCenterPage.WARPS)
+        click("player_warps")
+        assertEquals(15, screen.buttons.count { it.id.value.startsWith("warp_") })
+        assertFalse(screen.buttons.any { it.id.value == "warps_next" })
+        click("warp_0")
+        assertEquals(first.name, plain(screen.title))
+    }
+
+    @Test
     fun `warps use paginated native cards without opening inventory`() {
         every { gateway.loadWarps(player) } returns (1..16).map { index ->
             HelpCenterWarp(index.toLong(), "Место $index", "Foll", "survival", "vanilla",

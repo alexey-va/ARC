@@ -157,6 +157,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
                 priceLabel = org.bukkit.ChatColor.stripColor(org.bukkit.ChatColor.translateAlternateColorCodes(
                     '&', price.getPrefix(TextUtil.formatAmount(price.price)),
                 )).orEmpty(),
+                serverOwned = ownerId == null || ownerId == consoleId,
             )
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }

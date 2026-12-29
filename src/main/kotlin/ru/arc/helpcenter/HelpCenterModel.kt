@@ -212,7 +212,12 @@ data class HelpCenterWarp(
     val price: Double,
     val currencies: Map<String, String>,
     val priceLabel: String,
-)
+    val serverOwned: Boolean = false,
+) {
+    // The legacy /mine and /wood shortcuts use these PlayerWarps keys, even on migrated accounts.
+    val visibleInPlayerSection: Boolean
+        get() = !serverOwned && !name.equals("mineshaft", ignoreCase = true) && !name.equals("wood", ignoreCase = true)
+}
 
 data class HelpCenterProfile(
     val playerName: String,

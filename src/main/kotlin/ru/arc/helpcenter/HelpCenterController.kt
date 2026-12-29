@@ -1152,7 +1152,7 @@ internal class HelpCenterController(
         val state = if (allowed || !requested.players) requested else WarpSections()
         val places = if (state.server) gateway.serverWarps(player) else emptyList()
         val warps = if (!state.players) emptyList() else try {
-            gateway.loadWarps(player)
+            gateway.loadWarps(player).filter(HelpCenterWarp::visibleInPlayerSection)
         } catch (failure: Exception) {
             ru.arc.util.Logging.error("Could not load native player warps for {}", player.name, failure)
             null
