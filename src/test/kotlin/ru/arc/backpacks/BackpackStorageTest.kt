@@ -377,6 +377,157 @@ class BackpackStorageTest : FunSpec({
         }
     }
 
+    test("a recipe click saves the previous socket edit once and Back reads current contents in a new chest") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val clock = TestTaskScheduler()
+            Tasks.withScheduler(clock) {
+                val player = paper.addPlayer("PackReader")
+                val items = BackpackItems { ItemStack(Material.PAPER) }
+                val kind = BackpackKind(BackpackDesign.BEAR, BackpackTier.ONE)
+                val bag = checkNotNull(items.create(kind, arrayOfNulls<ItemStack>(9).apply { this[0] = ItemStack(Material.APPLE, 8) }))
+                val visits = mutableListOf<String>()
+                lateinit var back: () -> Unit
+                val storage = BackpackStorage(paper.createSimplePlugin("PackGuideTest")) { viewer, section, callback ->
+                    viewer shouldBe player
+                    viewer.itemOnCursor.isEmpty shouldBe true
+                    visits += section
+                    back = callback
+                }
+                storage.use {
+                    var writes = 0
+                    fun open(viewKind: BackpackView) {
+                        storage.open(player, TITLE, items.loadout(bag, kind), { true }, items::canDeposit,
+                            viewKind = viewKind, returnFromGuide = { open(viewKind) }) { edit ->
+                            edit.write(items, bag)
+                            writes++
+                        } shouldBe true
+                    }
+                    val before = player.inventory.contents.map { it?.clone() }
+                    open(BackpackView.CHARMS)
+                    val first = player.openInventory
+                    val socket = BackpackPanel.charmSlots.first()
+                    val charm = BackpackCharm.STEP.item()
+                    player.setItemOnCursor(charm)
+                    paper.click(first, InventoryAction.PLACE_ALL, socket).isCancelled shouldBe false
+                    first.topInventory.setItem(socket, charm)
+                    player.setItemOnCursor(null)
+                    repeat(2) {
+                        paper.click(first, InventoryAction.PICKUP_ALL, BackpackPanel.guideSlots.first()).isCancelled shouldBe true
+                    }
+                    visits shouldBe emptyList()
+                    writes shouldBe 0
+                    clock.tick()
+                    storage.isOpen(player) shouldBe false
+                    visits shouldBe listOf(BackpackCharm.STEP.key.key)
+                    writes shouldBe 1
+                    items.charms(bag).toList() shouldBe listOf(charm, null, null)
+                    val extra = BackpackCharm.WATER.item()
+                    items.saveCharms(bag, arrayOf(charm, null, extra))
+                    back()
+                    val current = player.openInventory
+                    (current === first) shouldBe false
+                    BackpackPanel.charmSlots.map(current.topInventory::getItem) shouldBe listOf(charm, null, extra)
+                    paper.click(first, InventoryAction.PICKUP_ALL, BackpackPanel.RECIPES).isCancelled shouldBe true
+                    clock.tick()
+                    visits.size shouldBe 1
+                    for (viewKind in listOf(BackpackView.CHARMS, BackpackView.MODULES)) {
+                        open(viewKind)
+                        repeat(3) {
+                            val old = player.openInventory
+                            paper.click(old, InventoryAction.PICKUP_ALL, BackpackPanel.RECIPES).isCancelled shouldBe true
+                            clock.tick()
+                            visits.last() shouldBe if (viewKind == BackpackView.CHARMS) "backpack-charms" else "backpack-modules"
+                            storage.isOpen(player) shouldBe false
+                            back()
+                            storage.isOpen(player) shouldBe true
+                            (player.openInventory === old) shouldBe false
+                        }
+                    }
+                    visits.size shouldBe 7
+                    writes shouldBe 1
+                    items.contents(bag, kind)[0] shouldBe ItemStack(Material.APPLE, 8)
+                    items.charms(bag).toList() shouldBe listOf(charm, null, extra)
+                    items.modules(bag).all { it == null } shouldBe true
+                    player.inventory.contents.toList() shouldBe before
+                    player.itemOnCursor.isEmpty shouldBe true
+                }
+            }
+        }
+    }
+
+    test("guide clicks cannot move icons, close a busy cursor, reopen a replaced view or overtake the filter") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val clock = TestTaskScheduler()
+            Tasks.withScheduler(clock) {
+                val player = paper.addPlayer("PackGuard")
+                val held = ItemStack(Material.DIAMOND, 3)
+                var allowed = true
+                val visits = mutableListOf<String>()
+                var returns = 0
+                lateinit var back: () -> Unit
+                val storage = BackpackStorage(paper.createSimplePlugin("PackGuideGuardTest")) { _, section, callback ->
+                    visits += section
+                    back = callback
+                }
+                storage.use {
+                    fun open(): InventoryView {
+                        storage.open(player, TITLE, BackpackLoadout(arrayOfNulls(9)), { allowed }, { true },
+                            viewKind = BackpackView.MODULES, returnFromGuide = { returns++ }) {
+                            error("A guide must not write the backpack")
+                        } shouldBe true
+                        return player.openInventory
+                    }
+                    val view = open()
+                    val slot = BackpackPanel.guideSlots.last()
+                    fun read(viewer: InventoryView) {
+                        paper.click(viewer, InventoryAction.PICKUP_ALL, slot).isCancelled shouldBe true
+                    }
+                    paper.click(view, InventoryAction.PICKUP_HALF, slot, ClickType.RIGHT).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.MOVE_TO_OTHER_INVENTORY, slot, ClickType.SHIFT_LEFT).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.HOTBAR_SWAP, slot, ClickType.NUMBER_KEY, 1).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.DROP_ALL_SLOT, slot, ClickType.CONTROL_DROP).isCancelled shouldBe true
+                    paper.callEvent(InventoryDragEvent(view, null, held, false, mapOf(slot to held))).isCancelled shouldBe true
+                    player.setItemOnCursor(held)
+                    paper.click(view, InventoryAction.SWAP_WITH_CURSOR, slot).isCancelled shouldBe true
+                    clock.tick()
+                    player.itemOnCursor shouldBe held
+                    player.setItemOnCursor(null)
+                    read(view)
+                    player.setItemOnCursor(held)
+                    clock.tick()
+                    player.itemOnCursor shouldBe held
+                    player.setItemOnCursor(null)
+                    read(view)
+                    allowed = false
+                    clock.tick()
+                    allowed = true
+                    read(view)
+                    paper.click(view, InventoryAction.PICKUP_ALL, BackpackPanel.FILTER).isCancelled shouldBe true
+                    paper.click(view, InventoryAction.PICKUP_ALL, BackpackPanel.BACK).isCancelled shouldBe true
+                    clock.tick()
+                    (player.openInventory === view) shouldBe true
+                    read(view)
+                    val replacement = open()
+                    clock.tick()
+                    (player.openInventory === replacement) shouldBe true
+                    visits shouldBe emptyList()
+                    read(replacement)
+                    clock.tick()
+                    visits shouldBe listOf(BackpackModuleType.UNLOADER.key.key)
+                    val other = open()
+                    back()
+                    returns shouldBe 0
+                    (player.openInventory === other) shouldBe true
+                    read(other)
+                }
+                clock.tick()
+                back()
+                returns shouldBe 0
+                visits.size shouldBe 1
+            }
+        }
+    }
+
     test("a filter edits nine virtual samples and three modes without taking, granting or depositing any item") {
         MockBukkitTestRuntime.open().use { paper ->
             val clock = TestTaskScheduler()

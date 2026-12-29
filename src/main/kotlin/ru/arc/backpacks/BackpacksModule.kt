@@ -139,12 +139,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         if (closed) return
         val starter = items.starter() ?: return
         plugin.server.removeRecipe(recipeKey)
-        plugin.server.addRecipe(ShapedRecipe(recipeKey, starter).apply {
-            shape("LSL", "LCL", "LLL")
-            setIngredient('L', RecipeChoice.ExactChoice(ItemStack(Material.LEATHER)))
-            setIngredient('S', RecipeChoice.ExactChoice(ItemStack(Material.STRING)))
-            setIngredient('C', RecipeChoice.ExactChoice(ItemStack(Material.CHEST)))
-        })
+        if (!plugin.server.addRecipe(backpackRecipe(recipeKey, starter))) {
+            plugin.logger.warning("Cannot register $recipeKey")
+        }
         for (charm in BackpackCharm.entries) {
             plugin.server.removeRecipe(charm.key)
             if (!plugin.server.addRecipe(charm.recipe())) plugin.logger.warning("Cannot register ${charm.key}")
@@ -551,8 +548,8 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     private fun title(kind: BackpackKind, view: BackpackView) = when (view) {
         BackpackView.CARGO -> items.inventoryTitle(kind)
-        BackpackView.CHARMS -> Component.text("Чармы рюкзака", TextColor.color(0x20252b))
-        else -> Component.text("Улучшения рюкзака", TextColor.color(0x20252b))
+        BackpackView.CHARMS -> Component.text("Чармы · рецепты сверху", TextColor.color(0x20252b))
+        else -> Component.text("Улучшения · рецепты сверху", TextColor.color(0x20252b))
     }
 
     private fun openStorage(
@@ -567,12 +564,18 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
             notice(player, "Не удалось прочитать данные рюкзака.")
             return true
         }
+        val wornId = if (!ground && viewKind != BackpackView.CARGO) wornIdentity.getOrPut(player.uniqueId, UUID::randomUUID) else null
         return try {
             storage.open(
                 player, title(kind, viewKind), items.loadout(stack, kind), viewKind = viewKind,
                 worn = !ground,
                 valid = { canUse(player) && (anchor == null || placed[player.uniqueId] === anchor && anchor.inReach(player)) },
                 canDeposit = items::canDeposit,
+                returnFromGuide = {
+                    // Closing can save the last socket edit or compact cargo. Resolve the same bag again, never replay its contents.
+                    val expected = if (wornId != null && wornIdentity[player.uniqueId] == wornId) slots.get(player)?.worn else null
+                    if (!openCompartment(player, viewKind, anchor = anchor, expected = expected)) openManagement(player)
+                },
                 onView = { open ->
                     if (!open && !ground && canUse(player)) automation.refresh(player, slots.get(player)?.worn)
                     if (kind.design == BackpackDesign.MIMIC) displays.showJaw(player, anchor, open)
@@ -605,6 +608,9 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
                 valid = { canUse(player) && inventory.getItem(slot) == saved },
                 canDeposit = items::canDeposit,
                 heldSlot = slot,
+                returnFromGuide = {
+                    if (!openCompartment(player, viewKind, heldSlot = slot, expected = saved)) openManagement(player)
+                },
             ) { edited ->
                 val backing = checkNotNull(inventory.getItem(slot)?.takeIf { it == saved }) {
                     "Held backpack changed during chest save"
@@ -923,3 +929,12 @@ internal fun Player.placedBackpackAction(owner: UUID, rightClick: Boolean): Plac
 
 internal fun Player.canCollectOtherBackpacks(): Boolean =
     gameMode != GameMode.SPECTATOR && hasPermission("arc.admin")
+
+internal fun backpackRecipe(key: NamespacedKey, starter: ItemStack) = ShapedRecipe(key, starter).apply {
+    shape("LGL", "ICI", "LBL")
+    setIngredient('L', RecipeChoice.ExactChoice(ItemStack(Material.LEATHER)))
+    setIngredient('G', RecipeChoice.ExactChoice(ItemStack(Material.GOLD_INGOT)))
+    setIngredient('I', RecipeChoice.ExactChoice(ItemStack(Material.IRON_INGOT)))
+    setIngredient('C', RecipeChoice.ExactChoice(ItemStack(Material.CHEST)))
+    setIngredient('B', RecipeChoice.ExactChoice(ItemStack(Material.IRON_BLOCK)))
+}

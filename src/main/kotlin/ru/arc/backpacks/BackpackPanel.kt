@@ -23,8 +23,9 @@ internal object BackpackPanel {
     const val PREVIOUS = PAGE_SIZE
     const val NUMBER = PREVIOUS + 4
     const val NEXT = MAX_CHEST - 1
-    val charmSlots = listOf(2, 4, 6)
-    val moduleSlots = listOf(1, 3, 5, 7)
+    val guideSlots = listOf(1, 3, 5, 7)
+    val charmSlots = listOf(11, 13, 15)
+    val moduleSlots = listOf(10, 12, 14, 16)
     const val RECIPES = 20
     const val STATUS = 22
     const val FILTER = 24
@@ -63,9 +64,21 @@ internal object BackpackPanel {
         chest.setItem(NEXT, arrow(page.displayPage + 1, previous = false, enabled = page.hasNext))
     }
 
+    fun guideSection(view: BackpackView, slot: Int): String? {
+        val index = guideSlots.indexOf(slot)
+        return when (view) {
+            BackpackView.CHARMS -> if (slot == RECIPES) "backpack-charms" else BackpackCharm.entries.getOrNull(index)?.key?.key
+            BackpackView.MODULES -> if (slot == RECIPES) "backpack-modules" else BackpackModuleType.entries.getOrNull(index)?.key?.key
+            else -> null
+        }
+    }
+
     fun drawCharms(chest: Inventory, worn: Boolean, equipped: Int) {
         frame(chest, charmSlots)
-        chest.setItem(RECIPES, control(Material.KNOWLEDGE_BOOK, line("Рецепты чармов", GOLD), charmRecipes))
+        BackpackCharm.entries.forEachIndexed { index, charm ->
+            chest.setItem(guideSlots[index], preview(charm.model, charm.label, charm.effect, "чарм"))
+        }
+        chest.setItem(RECIPES, recipes("Рецепты чармов", "Выберите до ${BackpackCharm.SLOTS} разных чармов."))
         val status = when {
             !worn -> line("Наденьте рюкзак для бонусов.", GOLD)
             equipped == 0 -> line("Рюкзак надет. Чармов пока нет.")
@@ -73,16 +86,20 @@ internal object BackpackPanel {
         }
         chest.setItem(CHARM_STATUS, control(
             Material.AMETHYST_SHARD, line("Чармы · $equipped/${BackpackCharm.SLOTS}", GOLD),
-            listOf(status, gap, line("Положите разные чармы в верхний ряд.")),
+            listOf(status, gap, line("Положите разные чармы в средний ряд.")),
         ))
     }
 
-    fun drawModules(chest: Inventory, equipped: Int, mode: BackpackFilterMode, sampleCount: Int) {
+    fun drawModules(chest: Inventory, equipped: Int, mode: BackpackFilterMode, sampleCount: Int, worn: Boolean) {
         frame(chest, moduleSlots)
-        chest.setItem(RECIPES, control(Material.KNOWLEDGE_BOOK, line("Рецепты улучшений", GOLD), moduleRecipes))
+        BackpackModuleType.entries.forEachIndexed { index, module ->
+            chest.setItem(guideSlots[index], preview(module.ingredient, module.label, module.effect, "модуль"))
+        }
+        chest.setItem(RECIPES, recipes("Рецепты улучшений", "По одному модулю каждого вида."))
         chest.setItem(STATUS, control(
             Material.NETHER_STAR, line("Улучшения · $equipped/${BackpackModuleType.SLOTS}", GOLD),
-            listOf(line("Положите модули в верхний ряд."), line("Каждый вид можно установить один раз.")),
+            listOf(if (worn) line("Рюкзак надет.", MINT) else line("Наденьте рюкзак для работы модулей.", GOLD),
+                gap, line("Положите разные модули в средний ряд.")),
         ))
         chest.setItem(FILTER, control(
             Material.SPYGLASS, line("Фильтр автосбора", MINT),
@@ -175,32 +192,21 @@ internal object BackpackPanel {
         return control(material, line(name, if (enabled) MINT else MUTED), listOf(hint), model)
     }
 
-    private val charmRecipes by lazy {
-        buildList {
-            add(line("Верх и низ — осколки аметиста"))
-            add(line("По бокам — золотые слитки"))
-            add(line("В центре — предмет из списка"))
-            for (charm in BackpackCharm.entries) {
-                add(gap)
-                add(line(charm.ingredientName, GOLD).append(line(" → ")).append(line(charm.label, MINT)))
-                add(line(charm.effect, 0xe8dfd2))
-            }
-        }
+    // Show only the item's silhouette. Previews never carry the identity or glint of installed equipment.
+    private fun preview(model: Material, label: String, effect: String, item: String): ItemStack {
+        val icon = control(Material.PAPER, line("Рецепт · $label", GOLD), listOf(
+            line(effect, MINT), gap,
+            line("Положите готовый $item в любую"), line("свободную ячейку среднего ряда."),
+            gap, action("открыть рецепт"),
+        ))
+        check(icon.editMeta { it.itemModel = model.key })
+        return icon
     }
 
-    private val moduleRecipes by lazy {
-        buildList {
-            add(line("По углам — железные слитки"))
-            add(line("Сверху и снизу — редстоун"))
-            add(line("По бокам — кожа"))
-            add(line("В центре — предмет из списка"))
-            for (module in BackpackModuleType.entries) {
-                add(gap)
-                add(line(module.ingredientName, GOLD).append(line(" → ")).append(line(module.label, MINT)))
-                add(line(module.effect, 0xe8dfd2))
-            }
-        }
-    }
+    private fun recipes(title: String, summary: String) = control(Material.KNOWLEDGE_BOOK, line(title, GOLD), listOf(
+        line(summary), line("Работают, пока рюкзак надет."),
+        gap, action("посмотреть все рецепты"),
+    ))
 
     private fun line(text: String, color: Int = MUTED) =
         Component.text(text, TextColor.color(color)).decoration(TextDecoration.ITALIC, false)

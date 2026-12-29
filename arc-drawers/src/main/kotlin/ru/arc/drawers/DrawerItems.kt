@@ -97,10 +97,12 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
     }
 
     fun register() {
-        add(DrawerItem.ONE, Material.BARREL, Material.IRON_NUGGET)
-        add(DrawerItem.TWO, Material.BARREL, Material.BARREL, Material.IRON_NUGGET)
-        add(DrawerItem.FOUR, Material.BARREL, Material.BARREL, Material.BARREL, Material.BARREL, Material.IRON_NUGGET)
-        add(DrawerItem.CONTROLLER, Material.BLAST_FURNACE, Material.COMPARATOR, Material.COPPER_INGOT)
+        val frame = arrayOf(Material.IRON_INGOT, Material.IRON_INGOT, Material.COPPER_BLOCK, Material.REDSTONE, Material.REDSTONE)
+        add(DrawerItem.ONE, Material.BARREL, *frame)
+        add(DrawerItem.TWO, Material.BARREL, Material.BARREL, *frame)
+        add(DrawerItem.FOUR, Material.BARREL, Material.BARREL, Material.BARREL, Material.BARREL, *frame)
+        add(DrawerItem.CONTROLLER, Material.BLAST_FURNACE, Material.COMPARATOR, Material.COPPER_BLOCK, Material.COPPER_BLOCK,
+            Material.GOLD_INGOT, Material.GOLD_INGOT, Material.REDSTONE, Material.REDSTONE, Material.DIAMOND)
         add(DrawerItem.RACK, Material.DROPPER, Material.COMPARATOR, Material.IRON_INGOT, Material.IRON_INGOT)
         add(DrawerItem.DISK, Material.DIAMOND, Material.AMETHYST_SHARD, Material.REDSTONE, Material.QUARTZ)
         add(DrawerItem.LOCK, Material.TRIPWIRE_HOOK, Material.COPPER_INGOT)
@@ -115,7 +117,8 @@ internal class DrawerItems(private val plugin: Plugin) : Listener, AutoCloseable
         val key = NamespacedKey(plugin, type.id)
         val recipe = ShapelessRecipe(key, create(type))
         recipe.group = "arcdrawers"
-        materials.forEach { recipe.addIngredient(it) }
+        // A placed drawer, controller or capacity upgrade can share a vanilla material.
+        materials.forEach { recipe.addIngredient(RecipeChoice.ExactChoice(ItemStack(it))) }
         previous?.let { recipe.addIngredient(RecipeChoice.ExactChoice(create(it))) }
         check(plugin.server.addRecipe(recipe)) { "Cannot register recipe $key" }
         registered += key
@@ -245,7 +248,7 @@ internal object DrawerText {
             Поставьте дисковую стойку рядом с печью или бочкой.
             ПКМ по стойке — открыть 9 гнёзд для дисков.
             На диске 16 ячеек по 64 стопки. Вещи остаются на диске.
-            Все рецепты есть в книге рецептов. Ищите «Шкафы» в /mm.</gray>
+            Рецепты доступны в книге верстака.</gray>
         """.trimIndent(),
         "denied" to "<#e58a88>Нет доступа к этой команде.",
         "admin.ready" to "<#9de2d2>Хранение доступно<gray> · Открыто терминалов <white><count>",

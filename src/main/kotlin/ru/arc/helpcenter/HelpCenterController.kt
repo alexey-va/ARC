@@ -736,7 +736,16 @@ internal class HelpCenterController(
         val quote = if (id == "board") boardQuote(player) else null
         val features = gateway.features()
         val here = if (id == "crops" || id == "fishing") gateway.context(player) else null
-        val buttons = topic.actions.mapNotNull { action ->
+        val recipes = CraftGuide.links(id).map { link ->
+            button(link.section.replace('-', '_') + "_recipes", PylonArt.text(link.label, PylonArt.CREAM),
+                PylonArt.text(link.hint)) {
+                CraftGuide(player, player.pylonArtwork(settings.decorationFont == "arc:dialog_ui")) { screen, refresh ->
+                    markNavigation(player, refresh)
+                    showDialog(player, screen)
+                }.open(link.section, reopen)
+            }
+        }
+        val buttons = recipes + topic.actions.mapNotNull { action ->
             when (action) {
                 is HelpCenterGuideAction.Command -> available[action.id]?.takeUnless {
                     action.id == "spawn" && here?.server == "spawn" && here.world == "rc_origin_spawn" ||

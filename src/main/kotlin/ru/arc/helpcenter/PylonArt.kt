@@ -168,7 +168,7 @@ internal object PylonArt {
     fun row(ref: String, name: String, status: String = "", learned: Boolean = false) = frame(ROW) {
         at(-1, glyph(BASE + if (learned) 5 else 4), 249)
         icon(6, ref)
-        val tail = fit(status, 58)
+        val tail = fit(status, (194 - width(name)).coerceIn(58, 84))
         val right = 232 - width(tail)
         val limit = right - 32 - if (tail.isEmpty()) 1 else 6
         write(32, shortName(ref, name, limit), if (learned) MINT else 0xFFFFFF)
@@ -394,7 +394,7 @@ internal object PylonArt {
         return cells.concatToString().chunked(3)
     }
 
-    fun recipe(recipe: PylonRecipe): PaperDialogBody {
+    fun recipe(recipe: PylonRecipe, purpose: String = ""): PaperDialogBody {
         val parts = recipe.ingredients
         val layout = displayGrid(recipe)
         val grid = layout.isNotEmpty()
@@ -408,12 +408,19 @@ internal object PylonArt {
             val labels = if (expanded) names[i] else listOf(shortName(part.id, part.name, limit))
             labels.mapIndexed { n, name -> Triple(part, name, n == 0) }
         }
-        val instruction = if (recipe.shapeless) anySlots else emptyList()
+        // A controller has six different inputs. Keep its placement rule above the grid.
+        val compact = recipe.shapeless && (purpose.isNotBlank() || legend.size > 4)
+        val heading = if (compact) "${recipe.station} · любые ячейки" else recipe.station
+        val instruction = when {
+            purpose.isNotBlank() -> purpose.lines().flatMap { wrap(it, 236 - left) }.takeIf { it.size + legend.size <= 6 }.orEmpty()
+            recipe.shapeless && !compact -> anySlots
+            else -> emptyList()
+        }
         val start = 2 + (6 - instruction.size - legend.size + 1) / 2
-        return panel(10, recipeText(recipe)) { line ->
+        return panel(10, recipeText(recipe, purpose = purpose)) { line ->
             if (line == 0) {
                 at(0, glyph(BASE + 8), 249)
-                center(124, fit(recipe.station, 202), CREAM)
+                center(124, fit(heading, 202), CREAM)
             }
             if (line == 1 && portrait) icon(16, recipe.result, LARGE)
             if (line in 2..6 && line % 2 == 0 && grid) {
@@ -448,10 +455,15 @@ internal object PylonArt {
         }
     }
 
-    fun recipeText(recipe: PylonRecipe, showExample: Boolean = true): Component = Component.join(JoinConfiguration.newlines(), buildList {
+    fun recipeText(recipe: PylonRecipe, showExample: Boolean = true, purpose: String = ""): Component = Component.join(JoinConfiguration.newlines(), buildList {
         val layout = if (showExample) displayGrid(recipe) else recipe.shape
         val example = recipe.shapeless && layout.isNotEmpty()
-        add(text(if (example) "${recipe.station} · Пример раскладки" else recipe.station, CREAM))
+        val inline = purpose.isNotBlank() && '\n' !in purpose && !example && width(purpose) + width(recipe.station) + 18 <= 252
+        add(text(when {
+            example -> "${recipe.station} · Пример раскладки"
+            inline -> "${recipe.station} · $purpose"
+            else -> recipe.station
+        }, CREAM))
         layout.forEach { cells ->
             add(text(cells.map { if (it == ' ') "·" else it.toString() }.joinToString("   "), CYAN))
         }
@@ -461,6 +473,7 @@ internal object PylonArt {
         }
         if (recipe.ingredients.isEmpty()) add(text(emptyInput(recipe)))
         if (recipe.shapeless) add(text(anySlots.joinToString(" "), CYAN))
+        if (purpose.isNotBlank() && !inline) add(text(purpose, CYAN))
         add(text(resultCaption(recipe, 252), MINT))
         recipe.chance?.let { add(text("Шанс около $it %", AMBER)) }
     })

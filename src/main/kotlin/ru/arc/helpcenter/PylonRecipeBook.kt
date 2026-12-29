@@ -4,7 +4,7 @@ import com.google.gson.Gson
 
 internal val PylonItem.isFluid get() = id.startsWith("fluid:")
 
-internal data class PylonIngredient(val id: String, val name: String, val amount: String) {
+internal data class PylonIngredient(val id: String, val name: String, val amount: String, val recipeKey: String? = null) {
     val quantity get() = if (amount.all(Char::isDigit)) "×$amount" else amount
     val label get() = if (amount.all(Char::isDigit)) "$name $quantity" else "$name · $quantity"
 }

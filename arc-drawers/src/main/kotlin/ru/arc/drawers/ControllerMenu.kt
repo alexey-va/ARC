@@ -65,12 +65,8 @@ internal class ControllerMenu(
     private val previous = arrow("previous", "Предыдущая страница", "Это первая страница")
     private val next = arrow("next", "Следующая страница", "Это последняя страница")
     private val pageModel = model("page")
-    private val help = button(Material.BOOK, model("help"), "Как пользоваться складом",
-        line("Число на значке — размер стопки."), line("Наведите курсор, чтобы узнать запас."), GAP,
-        action(left, "взять или положить стопку"),
-        action(right, "взять половину или положить 1"),
-        action(quick, "перенести стопку сразу"),
-    )
+    private val help = helpButton(guide = false)
+    private val helpWithGuide = helpButton(guide = true)
     private val matching = button(Material.HOPPER, model("matching"), "Сложить похожее",
         line("По образцам в бочках и на дисках."), line("Быстрая панель не изменится."), GAP,
         action(left, "сложить из 27 ячеек"),
@@ -210,6 +206,7 @@ internal class ControllerMenu(
         private var query = ""
         private var unfilteredPage = 0
         private var request = 0L
+        private var hasGuide = false
         private var stock: List<ControllerStock>? = null
         private val shown = arrayOfNulls<ControllerStock>(PAGE)
         private var page = 0
@@ -222,7 +219,7 @@ internal class ControllerMenu(
 
         init {
             if (filler != null) for (slot in PAGE until SIZE) top.setItem(slot, filler)
-            top.setItem(47, help)
+            top.setItem(HELP, help)
             top.setItem(MATCHING, matching)
         }
 
@@ -276,11 +273,14 @@ internal class ControllerMenu(
                             event.action == InventoryAction.PICKUP_ONE || event.action == InventoryAction.PICKUP_ALL)) {
                         applyQuery("")
                     } else if (!rightClick && event.action == InventoryAction.PICKUP_ALL) {
-                        prompt()
+                        requestDialog(::promptSearch)
                     }
                     return
                 }
                 rightClick || !event.cursor.isEmpty || event.action != InventoryAction.PICKUP_ALL -> return
+                slot == HELP && hasGuide -> return requestDialog {
+                    if (!player.openDrawerGuide()) updateHelp()
+                }
                 slot == MATCHING -> storage.depositMatching(player, block)
                 slot == PREVIOUS && page > 0 -> return showPage(page - 1)
                 slot == NEXT && page < lastPage -> return showPage(page + 1)
@@ -293,26 +293,35 @@ internal class ControllerMenu(
             (plugin.server.currentTick >= guardedUntil[slot] || it.item == retired[slot]) && !it.item.isPreview()
         }
 
-        private fun prompt() {
+        private fun updateHelp() {
+            val available = player.canOpenDrawerGuide()
+            if (available == hasGuide) return
+            hasGuide = available
+            top.setItem(HELP, if (available) helpWithGuide else help)
+        }
+
+        // Both dialogs sit over this inventory. Keep the same view, page and search on dismissal.
+        private fun requestDialog(show: (Long) -> Unit) {
             val id = ++request
             tasks.runLater(1L) {
-                if (!canSearch(id)) return@runLater
-                // Paper may keep the response callback after the player dismisses the dialog.
-                val owner = WeakReference(this)
-                transfer {
-                    search.prompt(player, query) { text -> owner.get()?.submit(id, text) }
-                }
+                if (canUseDialog(id)) transfer { show(id) }
             }
         }
 
-        private fun canSearch(id: Long): Boolean {
+        private fun promptSearch(id: Long) {
+            // Paper may keep the response callback after the player dismisses the dialog.
+            val owner = WeakReference(this)
+            search.prompt(player, query) { text -> owner.get()?.submit(id, text) }
+        }
+
+        private fun canUseDialog(id: Long): Boolean {
             if (id != request || invalid || !active() || !player.itemOnCursor.isEmpty) return false
             if (storage.revision(player, block) == null) invalid = true
             return !invalid
         }
 
         private fun submit(id: Long, text: String) {
-            if (canSearch(id)) transfer { applyQuery(text) }
+            if (canUseDialog(id)) transfer { applyQuery(text) }
         }
 
         private fun applyQuery(text: String) {
@@ -339,6 +348,7 @@ internal class ControllerMenu(
             if (!force && current == revision && ++checks < 4) return true
             checks = 0
             revision = current
+            updateHelp()
             val fresh = storage.stock(player, block) ?: return false
             if (!pageChanged && !queryChanged && fresh == stock) return true
             val byItem = fresh.associateBy { it.item }
@@ -397,6 +407,16 @@ internal class ControllerMenu(
             }
         }
     }
+
+    private fun helpButton(guide: Boolean) = button(Material.BOOK, model("help"), "Как пользоваться складом",
+        line("Склад объединяет бочки и диски."),
+        line("В бочке ").append(line("1, 2 или 4", ACCENT)).append(line(" отделения.")), GAP,
+        line("На значке — размер стопки.", MUTED), line("В подсказке — весь запас.", MUTED),
+        action(left, "взять или положить стопку"),
+        action(right, "взять половину или положить 1"),
+        action(quick, "перенести стопку сразу"), GAP,
+        if (guide) action(left, "открыть справку и рецепты") else line("Рецепты есть в книге верстака.", MUTED),
+    )
 
     private fun searchButton(query: String, count: Int) = icon(ItemStack.of(searchMaterial)) {
         searchModel?.let(::setCustomModelData)
@@ -495,6 +515,7 @@ internal class ControllerMenu(
         const val PAGE = 45
         const val SIZE = 54
         const val PREVIOUS = 45
+        const val HELP = 47
         const val MATCHING = 49
         const val SEARCH = 50
         const val NEXT = 53

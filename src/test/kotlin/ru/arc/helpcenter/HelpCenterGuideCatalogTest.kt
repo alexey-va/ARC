@@ -400,9 +400,10 @@ class HelpCenterGuideCatalogTest : StringSpec({
             val settings = HelpCenterConfig.load(root).snapshot()
             settings.guide("messages") shouldBe HelpCenterGuideCatalog.byId.getValue("messages").defaults
             settings.guide("backpack") shouldBe defaults.copy(title = "Походное снаряжение")
-            Files.readString(file).contains("остальное —") shouldBe true
 
+            ConfigManager.clear()
             val source = ConfigManager.ofModule(root, "help-center.yml")
+            source.string("guides.backpack.body") shouldBe defaults.body
             source.setString("guides.messages.body", "Местная памятка о чате.")
             source.setString("guides.backpack.body", "Местная памятка о рюкзаках.")
             source.saveStrict()

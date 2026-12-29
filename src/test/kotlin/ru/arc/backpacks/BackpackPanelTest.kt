@@ -82,24 +82,26 @@ class BackpackPanelTest : FunSpec({
         }
     }
 
-    test("only the three charm sockets are open and the book includes every recipe and effect") {
+    test("the top row links each charm silhouette to its own recipe above three real sockets") {
         MockBukkitTestRuntime.open().use { paper ->
             BackpackPanel.isControl(null) shouldBe false
             BackpackPanel.isControl(ItemStack(Material.AIR)) shouldBe false
             val chest = paper.server.createInventory(null, 27)
             BackpackPanel.drawCharms(chest, worn = true, equipped = 0)
-            BackpackPanel.charmSlots shouldBe listOf(2, 4, 6)
+            BackpackPanel.charmSlots shouldBe listOf(11, 13, 15)
+            BackpackPanel.guideSlots shouldBe listOf(1, 3, 5, 7)
             chest.contents.forEachIndexed { index, item ->
                 if (index in BackpackPanel.charmSlots) (item == null || item.isEmpty) shouldBe true
                 else checkControl(checkNotNull(item))
             }
-            chest.contents.filterNotNull().none { it.hasAction() } shouldBe true
-            val recipes = chest.contents.filterNotNull().single { it.type == Material.KNOWLEDGE_BOOK }.tooltip()
-            recipes shouldContain "Верх и низ — осколки аметиста"
-            recipes shouldContain "По бокам — золотые слитки"
-            recipes shouldContain "В центре"
-            for (charm in BackpackCharm.entries) {
-                recipes shouldContain "${charm.ingredientName} → ${charm.label}\n${charm.effect}"
+            chest.contents.indices.filter { chest.getItem(it)?.hasAction() == true } shouldBe
+                BackpackPanel.guideSlots + BackpackPanel.RECIPES
+            chest.button(BackpackPanel.RECIPES).tooltip() shouldContain "Рецепты чармов"
+            BackpackPanel.guideSection(BackpackView.CHARMS, BackpackPanel.RECIPES) shouldBe "backpack-charms"
+            BackpackCharm.entries.forEachIndexed { index, charm ->
+                val slot = BackpackPanel.guideSlots[index]
+                checkPreview(chest.button(slot), charm.item(), charm.label, charm.effect)
+                BackpackPanel.guideSection(BackpackView.CHARMS, slot) shouldBe charm.key.key
             }
         }
     }
@@ -126,21 +128,29 @@ class BackpackPanelTest : FunSpec({
         MockBukkitTestRuntime.open().use { paper ->
             val chest = paper.server.createInventory(null, 27)
             val modules = BackpackModuleType.entries.map { it.item() }
-            BackpackPanel.moduleSlots shouldBe listOf(1, 3, 5, 7)
+            BackpackPanel.moduleSlots shouldBe listOf(10, 12, 14, 16)
             BackpackPanel.moduleSlots.forEachIndexed { index, slot -> chest.setItem(slot, modules[index]) }
-            BackpackPanel.drawModules(chest, 4, BackpackFilterMode.ALLOW, 0)
+            BackpackPanel.drawModules(chest, 4, BackpackFilterMode.ALLOW, 0, worn = false)
             BackpackPanel.moduleSlots.map(chest::getItem) shouldBe modules
             val controls = chest.contents.indices.filter { it !in BackpackPanel.moduleSlots }
             controls.forEach { checkControl(chest.button(it)) }
-            controls.filter { chest.button(it).hasAction() } shouldBe listOf(BackpackPanel.FILTER)
+            controls.filter { chest.button(it).hasAction() } shouldBe
+                BackpackPanel.guideSlots + listOf(BackpackPanel.RECIPES, BackpackPanel.FILTER)
             chest.button(BackpackPanel.STATUS).tooltip() shouldContain "Улучшения · 4/4"
+            chest.button(BackpackPanel.STATUS).tooltip() shouldContain "Наденьте рюкзак"
             chest.button(BackpackPanel.FILTER).tooltip() shouldContain "Список пуст"
-            val recipes = chest.button(BackpackPanel.RECIPES).tooltip()
-            recipes shouldContain "По углам — железные слитки"
-            recipes shouldContain "Сверху и снизу — редстоун"
-            recipes shouldContain "По бокам — кожа"
-            for (module in BackpackModuleType.entries) {
-                recipes shouldContain "${module.ingredientName} → ${module.label}\n${module.effect}"
+            chest.button(BackpackPanel.RECIPES).tooltip() shouldContain "Рецепты улучшений"
+            BackpackPanel.guideSection(BackpackView.MODULES, BackpackPanel.RECIPES) shouldBe "backpack-modules"
+            BackpackModuleType.entries.forEachIndexed { index, module ->
+                val slot = BackpackPanel.guideSlots[index]
+                checkPreview(chest.button(slot), modules[index], module.label, module.effect)
+                BackpackPanel.guideSection(BackpackView.MODULES, slot) shouldBe module.key.key
+            }
+            BackpackPanel.drawModules(chest, 4, BackpackFilterMode.ALLOW, 0, worn = true)
+            chest.button(BackpackPanel.STATUS).tooltip() shouldContain "Рюкзак надет"
+            BackpackPanel.moduleSlots.map(chest::getItem) shouldBe modules
+            for (view in listOf(BackpackView.CARGO, BackpackView.FILTER)) {
+                chest.contents.indices.all { BackpackPanel.guideSection(view, it) == null } shouldBe true
             }
         }
     }
@@ -189,10 +199,21 @@ class BackpackPanelTest : FunSpec({
     }
 })
 
+private fun checkPreview(icon: ItemStack, real: ItemStack, label: String, effect: String) {
+    icon.type shouldBe Material.PAPER
+    icon.itemMeta.itemModel shouldBe real.itemMeta.itemModel
+    (icon.persistentDataContainer.keys intersect real.persistentDataContainer.keys).isEmpty() shouldBe true
+    icon.tooltip() shouldContain "Рецепт · $label\n\n$effect"
+    icon.tooltip() shouldContain "свободную ячейку среднего ряда."
+    icon.tooltip() shouldContain "открыть рецепт"
+    icon.hasAction() shouldBe true
+}
+
 private fun checkControl(item: ItemStack) {
     BackpackPanel.isControl(item.clone()) shouldBe true
     BackpackPanel.isControl(ItemStack(item.type)) shouldBe false
     BackpackCharm.of(item) shouldBe null
+    BackpackModuleType.of(item) shouldBe null
     item.amount shouldBe 1
     item.maxStackSize shouldBe 1
     val meta = item.itemMeta

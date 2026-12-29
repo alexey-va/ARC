@@ -10,6 +10,7 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.cosmetics.WardrobePreferences
 import ru.arc.cosmetics.WardrobeVisibility
 import ru.arc.gui.ArcMenus
+import ru.arc.helpcenter.CraftGuide
 import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
@@ -25,6 +26,7 @@ internal class BackpackScreens(
     private val openHotkeys: (Player, () -> Unit) -> Boolean = HelpCenterModule::openBackpackHotkeys,
     private val serverName: String? = null,
     private val worldNames: Map<String, String> = emptyMap(),
+    private val openGuide: (Player, String, () -> Unit) -> Unit = CraftGuide.Companion::open,
     private val show: (Player, PaperDialogScreen, () -> Unit, () -> Unit) -> Unit = { player, screen, reopen, dismiss ->
         ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss)
     },
@@ -52,7 +54,8 @@ internal class BackpackScreens(
         show(player, PaperDialogScreen(
             id = "backpacks.equipment", title = text("Рюкзак", GOLD),
             body = listOf(prose("Рюкзак ещё синхронизируется. Повторите через несколько секунд.")),
-            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, settingsButton(player)), columns = 2,
+            buttons = listOf(button("retry", "Повторить") { reopenEquipment(player) }, recipesButton(player),
+                settingsButton(player)), columns = 2,
         ), { runtime.openManagement(player) }, {})
     }
 
@@ -81,10 +84,8 @@ internal class BackpackScreens(
                     )))
                 }
                 state.ground == null -> {
-                    add(card("Рецепт рюкзака", listOf(
-                        fact("В центре", "Сундук"), fact("Над сундуком", "Нить"), fact("Остальные семь ячеек", "Кожа"),
-                    )))
-                    add(prose("Слот рюкзака свободен. Возьмите готовый рюкзак в руку, чтобы надеть."))
+                    add(prose("Слот рюкзака свободен. Соберите рюкзак по схеме в «Рецептах».\n" +
+                        "Возьмите его в руку и выберите «Надеть»."))
                 }
             }
             if (placement != null) add(card(if (placed) "Рюкзак на земле" else "Место рюкзака", locationFacts(player, placement)))
@@ -135,6 +136,7 @@ internal class BackpackScreens(
                     runtime.changeEquipment(player, equipped.item, other.heldSlot, other.item)
                 }
             })
+            add(recipesButton(player))
             add(settingsButton(player, Settings(listOfNotNull(equipped, hand), appearance, equipment)))
         }
         show(player, PaperDialogScreen(
@@ -190,6 +192,13 @@ internal class BackpackScreens(
     private fun reopenEquipment(player: Player) {
         if (!runtime.openManagement(player)) ArcMenus.closeDialog(player)
     }
+
+    private fun recipesButton(player: Player) = button("recipes", "Рецепты ›", color = MINT) {
+        openGuide(player, "backpack") { reopenEquipment(player) }
+    }.copy(tooltip = text("Как собрать рюкзак на верстаке.", WHITE)
+        .appendNewline().append(text("Чармы", VIOLET)).append(text(" помогают плавать и смягчают падение."))
+        .appendNewline().append(text("Улучшения", MINT)).append(text(" собирают и переносят вещи."))
+        .appendNewline().appendNewline().append(text("Установите их в «Настройках».\nОни работают, пока рюкзак надет.")))
 
     private fun compartmentButton(
         kind: BackpackKind, location: String, view: BackpackView, distinguish: Boolean = false, prefix: String = "",

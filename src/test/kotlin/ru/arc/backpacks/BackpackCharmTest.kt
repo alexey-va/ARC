@@ -23,11 +23,17 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 class BackpackCharmTest : FunSpec({
     test("the four crafting crosses accept only the exact vanilla ingredients and issue one passive charm") {
         MockBukkitTestRuntime.open().use {
-            val centers = mapOf(
+            val models = mapOf(
                 BackpackCharm.STEP to Material.RABBIT_FOOT,
                 BackpackCharm.FALL to Material.FEATHER,
                 BackpackCharm.WATER to Material.NAUTILUS_SHELL,
                 BackpackCharm.SNEAK to Material.RABBIT_HIDE,
+            )
+            val centers = mapOf(
+                BackpackCharm.STEP to Material.CARROT,
+                BackpackCharm.FALL to Material.FEATHER,
+                BackpackCharm.WATER to Material.KELP,
+                BackpackCharm.SNEAK to Material.LEATHER,
             )
             BackpackCharm.SLOTS shouldBe 3
             BackpackCharm.entries.toSet() shouldBe centers.keys
@@ -35,8 +41,8 @@ class BackpackCharmTest : FunSpec({
             for ((charm, center) in centers) {
                 val recipe = charm.recipe()
                 recipe.key shouldBe NamespacedKey("arc", "backpack_charm_${charm.name.lowercase()}")
-                recipe.shape.toList() shouldBe listOf(" A ", "GCG", " A ")
-                val ingredients = mapOf('A' to Material.AMETHYST_SHARD, 'G' to Material.GOLD_INGOT, 'C' to center)
+                recipe.shape.toList() shouldBe listOf(" S ", "GCG", " S ")
+                val ingredients = mapOf('S' to Material.STRING, 'G' to Material.GOLD_NUGGET, 'C' to center)
                 for ((symbol, material) in ingredients) {
                     val choice = recipe.choiceMap.getValue(symbol) as RecipeChoice.ExactChoice
                     choice.choices shouldBe listOf(ItemStack(material))
@@ -52,7 +58,7 @@ class BackpackCharmTest : FunSpec({
                 item.maxStackSize shouldBe 1
                 BackpackCharm.of(item.clone()) shouldBe charm
                 val meta = item.itemMeta
-                meta.itemModel shouldBe center.key
+                meta.itemModel shouldBe models.getValue(charm).key
                 meta.enchantmentGlintOverride shouldBe true
                 meta.hasAttributeModifiers() shouldBe false
                 val title = checkNotNull(meta.displayName())

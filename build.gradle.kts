@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.740"
+version = "1.4.741"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project

@@ -1,0 +1,461 @@
+{
+  "version": 1,
+  "title": "Classic · backpack, charms and ArcDrawers crafting · 2026-12-29",
+  "participants": [1, 10, 30],
+  "assumptions": [
+    "One successful craft produces one item on Spawn or Survival. Parkour help, creative copies, staff grants, trade and pre-existing stock are outside new crafts. Recipes have no fee, rank, random roll, cooldown or account quota. Upgrades replace the same backpack in place. No additional drops, XP, job, quest, token or research credit is assumed.",
+    "The low, base and high demand scenarios use hypothetical activity. Each day 1/10/30 new players (100% of that cohort) spend 1/2/3 active hours with previously collected stock. Count 2/12/21 successful crafts or upgrades per player, i.e. 2/6/7 per hour. This is 7/70/210 new adopters per network week. No recurring payment by the same owner is implied. At fixed volumes every output count is unchanged.",
+    "Each adopter crafts one backpack to I/III/VI, 0/3/4 distinct charms in STEP, FALL, WATER, SNEAK order, 0/2/4 modules in COLLECTOR, COMPACTOR, BUILDER, UNLOADER order, 1/3/6 drawers (one single, one mixed set, two mixed sets) and 0/1/1 controllers. An alternative reward replaces a craft. Counting both would duplicate the demand.",
+    "Input flows count units consumed. The output_* flows count items issued. Each material has its own unit. Each material event is one unit. Iron and copper blocks expand to nine ingots. Nuggets are separate items. A barrel, chest, comparator, blast furnace, hopper or piston is one prepared component, with no second charge for its ingredients. Unchanged common inputs and outputs are included.",
+    "The savings sensitivity uses a separate gathering day of 1/2/3 h with 4/12/24 spare iron ingots and leather each, 1/3/6 gold, 6/18/36 copper, 4/12/24 redstone and 0/1/2 diamonds after ordinary needs. These stock levels are illustrative. Wood, chest, string and crafted components are on hand. Time equals the largest component ratio because gathering hours overlap. A missing resource gives no finite estimate. Each price below is a material requirement.",
+    "At those rates the starter takes 1.75/0.58/0.29 gathering days before and 2.75/0.92/0.46 after. A player with no source of gold must obtain it first. If leather alone is scarce, four pieces of leather can be quicker to gather than seven. Through VI the limiting leather falls from 175 to 172 (43.75/14.58/7.29 to 43/14.33/7.17 days). Existing tier I costs exactly 168 leather and 84 iron to finish in either version.",
+    "The new drawer frame takes 1.5/0.5/0.25 gathering days with barrels on hand. With a furnace and comparator on hand, the low scenario lacks diamonds for a controller. The base and high scenarios take 1 and 0.5 days respectively. One ordinary chest uses eight planks for 27 slots, two use sixteen for 54. An unupgraded specialised drawer holds 32 stacks total (1×32, 2×16 or 4×8). The equal frame charges for capacity once. A controller serves multiple adjacent drawers or racks. A single disk already stores 16×64 stacks but requires a rack, diamond, amethyst, redstone and quartz.",
+    "Moving 108 full stacks with 27 spare inventory slots, no compaction and no shulkers takes 4 loads without a bag, 3 with I, 2 with III and 1 with VI both before and after. If each avoided return takes two minutes and another eight loose items could be gathered per minute, this frees time for 16/32/48 more items, conditional on gathering. One 15-second sorting stop avoided through a drawer or controller frees time for another two items at the same rate. Neither saving produces an automatic sale or job payout. A worn bag accepts three different charms, four modules and no duplicate effect. A second bag on the ground grants no additional effects. Compaction is reversible 9:1 and collection, building and unloading move existing stock.",
+    "Charge once for iron and gold on a carried bag without requiring a diamond. Keep all five upgrade steps, models, capacity and module costs. Each permanent removable charm needs a small gold fitting and common materials, without a rare drop. A central controller warrants a diamond. The three specialised barrel layouts share the same 32-stack total. Preserve legacy keys, old charm item models, contents, module filters, disks and transfers without conversion, salvage or back charges.",
+    "Direct mint and burn are zero per player-day and network-week in each monetary or progression unit. More accounts require more materials. Work rates, loot, token keys, permissions, transfers and budgets are unchanged. Extra savings or purchases by builders, P2P resale, faster movement and altered case demand are unknown. No cash refund, reverse recipe, new buyback or guaranteed income. EconomyShopGUI SELL and dependent auto-sale are off per the Classic inventory. Restricted BUY is not a public income source. SHADOW is excluded.",
+    "After delivery confirm enabled plugin versions and workstation recipes on Spawn and Survival. Exercise a valid single craft, missing ingredient, old grid, multiple crafts, marked component rejection and an existing equipped charm. Verify tier upgrade, removal, chest transfer, cross-server handoff, drawer break and redeploy, case single delivery and full inventory without duplicate or lost items. Compare new craft counts and a single ledger replica at the release boundary where covered. Activation and these acceptance checks remain to be verified."
+  ],
+  "evidence": {
+    "baseline": "ARC df2b38fe (1.4.739 source). No changes in src/main/kotlin/ru/arc/backpacks or arc-drawers from a5560d55 (.737) through .738 to this baseline. RCNet latest.log on 2026-12-29 shows ARC .738 on Spawn and .737 on Survival, ArcDrawers 0.1.16 on both. Startup lines are not a test of the registered recipes.",
+    "sources": [
+      "ARC BackpacksModule.reloadModels, BackpackTier, BackpackUpgrade, BackpackCharm, BackpackModuleType, BackpackSlotStore, BackpackTransfer",
+      "arc-drawers DrawerItems.register, DrawerLayout, Capacity, README.md",
+      "ruscrafting-ops 14f489fc0 docs/knowledge/economy-inventory.md, classic/plugins/ARC/modules/{reward-catalog,contracts}.yml and classic/plugins/ArcExcellentCrates/{crates/case_*.yml,key-shop.yml}"
+    ],
+    "coverage": "A fresh arc_ops_server query was unavailable in the assessment session. The published one-replica Spawn sample in docs/knowledge/economy-assessments/blokbank-portfolio-20261229.json covers 168 h through 1798552639362, limit 40, four operations, two players, one attempt, no unknown origins, only vault, legacy mixed aggregation. One deposit is 10000 of 10100 and there is QA turnover. This cannot measure crafts, income or demand. No sample was duplicated across nodes.",
+    "substitution": "2026-12-29 RCNet SHA-256 matched the three listed Spawn crate files, key-shop.yml, reward-catalog.yml and contracts.yml to ops source. Live opening and payout were outside this check. For each crate one mutually exclusive common outcome among 10000 weight units. Direct outcomes per opening below omit nested keys. The bundle gives a tier I bag containing one controller and one drawer of each layout. Styled packs are tier I. The disk kit includes a controller, rack and disk. No upgrades, charms or modules are bundled. Rates and key prices are unchanged.",
+    "case_order": ["case_daily", "case_weekly", "case_rank_artisan"],
+    "paid_key_tokens": [3, 9, 12],
+    "weights": {"drawer_backpack": [300, 350, 700], "three_styled_backpacks_combined": [700, 550, 1200], "disk_kit": [400, 400, 900]},
+    "direct_chance_percent": {"any_tier_I": [10, 9, 19], "any_controller": [7, "7.5", 16], "each_drawer_layout": [3, "3.5", 7]},
+    "alternative_week": "At seven daily and one weekly openings for an eligible user, direct expected counts are 0.79 bags including 0.245 drawer bundles, and 0.565 controllers including disk kits. Automatic keys require the Peasant rank or higher and 300–330 active seconds in one connection per eligible period, resetting by Moscow day or Monday. Quest keys and paid or nested keys are separate. No keys are purchased in the craft scenarios.",
+    "contracts": "Spawn contracts select 3 of 11 forge orders and 3 of 3 bank orders weekly from Monday 00:00 Moscow. The network envelope is 250000 Vault, with order budgets, player limits, dynamic pricing and ranks. Iron, gold and diamond base player limits are 1600, 300 and 24, with weekly order budgets of 30000, 16875 and 8000 Vault. At reference rates the new starter diverts 11 iron and one gold from other uses. Alone they do not reach minimum lots of 32 and 16. With other eligible stock they could displace up to those 11 and 1 items from a lot, worth 82.50 and 11.25 at base rates if open and funded. A controller diamond could displace one 66.25 base submission. No reward is assumed. The recipes do not return raw inputs or introduce a BUY-to-contract conversion."
+  },
+  "costs": {
+    "backpack_before": {"leather": 7, "string": 1, "chest": 1},
+    "backpack_after": {"leather": 4, "iron_ingot": 2, "iron_block": 1, "gold_ingot": 1, "chest": 1},
+    "tiers": ["I", "II", "III", "IV", "V", "VI"],
+    "slots": [9, 18, 27, 54, 81, 108],
+    "step_leather_II_to_VI": [8, 16, 32, 48, 64],
+    "step_iron_II_to_VI": [4, 8, 16, 24, 32],
+    "cumulative_before": {"leather": [7, 15, 31, 63, 111, 175], "iron_ingot": [0, 4, 12, 28, 52, 84], "string": 1, "chest": 1},
+    "cumulative_after": {"leather": [4, 12, 28, 60, 108, 172], "iron_ingot": [11, 15, 23, 39, 63, 95], "gold_ingot": 1, "chest": 1},
+    "charms": ["STEP +0.45 step height", "FALL +3 safe fall distance", "WATER +0.25 water movement efficiency", "SNEAK +0.15 sneaking speed"],
+    "charm_before": {"gold_ingot": 2, "amethyst_shard": 2, "one_center_by_type": ["rabbit_foot", "feather", "nautilus_shell", "rabbit_hide"]},
+    "charm_after": {"gold_nugget": 2, "string": 2, "one_center_by_type": ["carrot", "feather", "kelp", "leather"]},
+    "four_charms_after": "Eight nuggets (one ingot leaves one nugget), eight string, one carrot, feather, kelp and leather each. Previously eight ingots and eight shards plus the four original centers.",
+    "module_unchanged": {"iron_ingot": 4, "redstone": 2, "leather": 2, "one_center_by_type": ["hopper", "piston", "brick", "chest"]},
+    "equipped_and_spares": "Tier VI with all four modules and all four charms, one of them spare, takes 183 leather, 100 iron, 8 gold ingots, 8 amethyst, 1 string, a rabbit foot, feather, nautilus shell and rabbit hide before. After it takes 181 leather, 111 iron, 1 gold ingot, 8 nuggets, 8 string, a carrot, feather and kelp. In both cases also supply two chests, a hopper, piston, brick and 8 redstone.",
+    "drawer_before": {"barrels_by_layout": [1, 2, 4], "iron_nugget": 1},
+    "drawer_after": {"barrels_by_layout": [1, 2, 4], "iron_ingot": 2, "copper_block": 1, "redstone": 2},
+    "controller_before": {"blast_furnace": 1, "comparator": 1, "copper_ingot": 1},
+    "controller_after": {"blast_furnace": 1, "comparator": 1, "copper_block": 2, "gold_ingot": 2, "redstone": 2, "diamond": 1},
+    "one_drawer_bundle_before": {"chest": 1, "leather": 7, "string": 1, "barrel": 7, "iron_nugget": 3, "copper_ingot": 1, "blast_furnace": 1, "comparator": 1},
+    "one_drawer_bundle_after": {
+      "chest": 1,
+      "leather": 4,
+      "barrel": 7,
+      "iron_ingot": 17,
+      "gold_ingot": 3,
+      "copper_ingot": 45,
+      "redstone": 8,
+      "diamond": 1,
+      "blast_furnace": 1,
+      "comparator": 1
+    },
+    "unchanged_drawer_upgrades": "Capacity ×2 costs one chest and four iron ingots. ×4 adds four gold ingots to ×2. ×8 adds two diamonds to ×4. One upgrade at a time. Void, keys, rack and disk recipes do not change."
+  },
+  "currencies": {
+    "vault": {"minor_per_unit": 100, "flows": []},
+    "tokens": {"minor_per_unit": 100, "flows": []},
+    "elite_crystals": {"minor_per_unit": 1, "flows": []},
+    "xp": {"minor_per_unit": 1, "flows": []},
+    "job_points": {"minor_per_unit": 1, "flows": []},
+    "research_points": {"minor_per_unit": 1, "flows": []},
+    "amethyst_shard": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_amethyst_shard",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]}
+        }
+      ]
+    },
+    "barrel": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_barrel",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 7, 14]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 7, 14]}
+        }
+      ]
+    },
+    "blast_furnace": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_blast_furnace",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "brick": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_brick",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 1]}
+        }
+      ]
+    },
+    "carrot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_carrot",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "chest": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_chest",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 1, 2]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 1, 2]}
+        }
+      ]
+    },
+    "comparator": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_comparator",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "copper_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_copper_ingot",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [9, 45, 72]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [6, 18, 36], "after": [6, 18, 36]}
+    },
+    "diamond": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_diamond",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [0, 1, 2], "after": [0, 1, 2]}
+    },
+    "feather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_feather",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "gold_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_gold_ingot",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 3, 3]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [1, 3, 6], "after": [1, 3, 6]}
+    },
+    "gold_nugget": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_gold_nugget",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]}
+        }
+      ]
+    },
+    "hopper": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_hopper",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "iron_ingot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_iron_ingot",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 20, 100]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [13, 37, 123]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [4, 12, 24], "after": [4, 12, 24]}
+    },
+    "iron_nugget": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_iron_nugget",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 3, 6]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]}
+        }
+      ]
+    },
+    "kelp": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_kelp",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "leather": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_leather",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [7, 35, 183]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [4, 32, 181]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [4, 12, 24], "after": [4, 12, 24]}
+    },
+    "nautilus_shell": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_nautilus_shell",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]}
+        }
+      ]
+    },
+    "output_backpack": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_backpack",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One issued item",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 1, 1]}
+        }
+      ]
+    },
+    "output_charm": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_charm",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One issued item",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 3, 4]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 3, 4]}
+        }
+      ]
+    },
+    "output_controller": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_controller",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One issued item",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "output_drawer": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_drawer",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One issued item",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 3, 6]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 3, 6]}
+        }
+      ]
+    },
+    "output_module": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "output_module",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One issued item",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 2, 4]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 2, 4]}
+        }
+      ]
+    },
+    "piston": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_piston",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]}
+        }
+      ]
+    },
+    "rabbit_foot": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_rabbit_foot",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]}
+        }
+      ]
+    },
+    "rabbit_hide": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_rabbit_hide",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 0, 0]}
+        }
+      ]
+    },
+    "redstone": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_redstone",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 4, 8]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [2, 12, 22]}
+        }
+      ],
+      "disposable_per_player_day": {"before": [4, 12, 24], "after": [4, 12, 24]}
+    },
+    "string": {
+      "minor_per_unit": 1,
+      "flows": [
+        {
+          "id": "consume_string",
+          "kind": "item",
+          "source": "Backpack and ArcDrawers recipes in costs",
+          "basis": "One consumed unit",
+          "before": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [1, 1, 1]},
+          "after": {"enabled": true, "amount_per_event": {"value": "1", "unit": "major"}, "events_per_player_day": [0, 6, 8]}
+        }
+      ]
+    }
+  },
+  "prices": [
+    {"id": "starter_leather", "currency": "leather", "before": {"value": "7", "unit": "major"}, "after": {"value": "4", "unit": "major"}},
+    {"id": "starter_iron_ingot", "currency": "iron_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "11", "unit": "major"}},
+    {"id": "starter_gold_ingot", "currency": "gold_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "1", "unit": "major"}},
+    {"id": "tier_VI_leather", "currency": "leather", "before": {"value": "175", "unit": "major"}, "after": {"value": "172", "unit": "major"}},
+    {"id": "tier_VI_iron_ingot", "currency": "iron_ingot", "before": {"value": "84", "unit": "major"}, "after": {"value": "95", "unit": "major"}},
+    {"id": "tier_VI_gold_ingot", "currency": "gold_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "1", "unit": "major"}},
+    {"id": "drawer_iron_ingot", "currency": "iron_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "2", "unit": "major"}},
+    {"id": "drawer_copper_ingot", "currency": "copper_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "9", "unit": "major"}},
+    {"id": "drawer_redstone", "currency": "redstone", "before": {"value": "0", "unit": "major"}, "after": {"value": "2", "unit": "major"}},
+    {"id": "controller_copper_ingot", "currency": "copper_ingot", "before": {"value": "1", "unit": "major"}, "after": {"value": "18", "unit": "major"}},
+    {"id": "controller_gold_ingot", "currency": "gold_ingot", "before": {"value": "0", "unit": "major"}, "after": {"value": "2", "unit": "major"}},
+    {"id": "controller_redstone", "currency": "redstone", "before": {"value": "0", "unit": "major"}, "after": {"value": "2", "unit": "major"}},
+    {"id": "controller_diamond", "currency": "diamond", "before": {"value": "0", "unit": "major"}, "after": {"value": "1", "unit": "major"}}
+  ]
+}

@@ -204,6 +204,7 @@ internal class ArcDialogPresentation(font: String) {
     private companion object {
         const val BACKPACK_ICON = 0x10A01E
         val backpackIcons = mapOf(
+            "recipes" to 0x10A01C,
             "charms" to 0x10A010, "held_charms" to 0x10A010,
             "modules" to 0xE506, "held_modules" to 0xE506,
             "appearance" to 0x10A01B, "position" to BACKPACK_ICON, "show_own" to 0x10A000,

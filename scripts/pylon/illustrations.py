@@ -104,13 +104,21 @@ VANILLA = {
     "tall_grass": "tall_grass_top", "seagrass": "kelp", "sulfur": "yellow_concrete",
     "glass_pane": "pane", "barrel": "barrel", "tnt": "tnt", "chest": "chest", "ender_chest": "chest",
     "piston": "piston_top", "hopper": "hopper", "furnace": "furnace", "blast_furnace": "blast_furnace_front",
-    "dispenser": "dispenser_front", "daylight_detector": "daylight_detector_top", "hay_block": "hay_block_side",
+    "dispenser": "dispenser_front", "dropper": "dropper_front",
+    "daylight_detector": "daylight_detector_top", "hay_block": "hay_block_side",
     "quartz_block": "quartz_block_side", "chiseled_quartz_block": "chiseled_quartz_block",
     "lever": "lever", "stone_brick_wall": "stone_bricks", "smooth_stone_slab": "smooth_stone",
     "stone_slab": "stone", "magma_block": "magma_cream", "target": "target_side", "crafting_table": "workbench",
     "wither_skeleton_skull": "skull", "clock": "clock_00", "potion": "potion", "cactus": "cactus_side",
     "redstone_torch": "redstone_torch", "chest_minecart": "chest", "heavy_core": "heavy_core",
 }
+
+# Additional crafting guides share the Pylon font. Append new materials to keep published IDs stable.
+CRAFT_GUIDE = """leather gold_ingot iron_ingot chest iron_block string gold_nugget carrot feather kelp
+    redstone hopper piston brick barrel copper_block blast_furnace comparator diamond dropper amethyst_shard
+    quartz tripwire_hook lava_bucket obsidian blaze_powder music_disc_otherside rabbit_foot nautilus_shell
+    rabbit_hide bundle""".split()
+GUIDE_STYLES = (0, 1024, 1536)  # Button, crafting grid, ingredient list.
 
 
 def index(table):
@@ -228,6 +236,10 @@ def build(ops, clients, check):
         1536: {refs[key] for key in ingredients},
     }
 
+    catalogue = set(refs.values())
+    guide = [refs.setdefault("minecraft:" + name, VANILLA.get(name, name)) for name in CRAFT_GUIDE]
+    extra_providers = []
+
     def register(texture, names, image, columns):
         first = len(art)
         assert image.size == (columns * 16, len(names) // columns * 16), (texture, image.size)
@@ -237,7 +249,10 @@ def build(ops, clients, check):
             assert bbox and name not in art, name
             art[name] = (first + i, bbox[2])
         for offset, height, ascent in [(0, 16, 12), (512, 48, 0), (1024, 16, 8), (1536, 8, 8)]:
-            if columns == 1 and names[0] not in styles[offset]: continue
+            if columns == 1 and names[0] not in styles[offset]:
+                if offset in GUIDE_STYLES and names[0] in guide:
+                    extra_providers.append((texture, height, ascent, [chr(ICON + offset + first)]))
+                continue
             add(texture, height, ascent, [
                 "".join(chr(ICON + offset + first + i + j) for j in range(columns))
                 for i in range(0, len(names), columns)])
@@ -246,7 +261,9 @@ def build(ops, clients, check):
         register("arc:font/pylon/" + file, names.split(),
                  Image.open(source / f"textures/font/pylon/{file}.png").convert("RGBA"),
                  13 if file == "fluids" else 8)
-    for name in sorted(set(refs.values()) - art.keys()):
+    # Allocate the original sorted catalogue before any guide-only textures or variants.
+    for name in sorted(catalogue - art.keys()) + guide:
+        if name in art: continue
         filename = "crafting_table_top" if name == "workbench" else name
         texture = next((f"minecraft:{group}/{filename}" for group in ("item", "block")
                         if f"minecraft:{group}/{filename}" in supported), None)
@@ -256,8 +273,12 @@ def build(ops, clients, check):
         assert all(image.size == (16, 16) and image.getchannel("A").getbbox()[2] ==
                    native[0].getchannel("A").getbbox()[2] for image in native), (name, [i.size for i in native])
         register(texture, [name], native[0], 1)
+    for provider in extra_providers:
+        add(*provider)
     chars = "".join(row for entry in providers for row in entry["chars"])
     assert len(chars) == len(set(chars)), "Overlapping atlas glyph IDs"
+    for name in guide:
+        assert all(chr(ICON + offset + art[name][0]) in chars for offset in GUIDE_STYLES), name
     assert len(art) <= 512
     font = '{\n  "providers": [\n' + ",\n".join(
         "    " + json.dumps(provider, ensure_ascii=False) for provider in providers) + "\n  ]\n}\n"

@@ -2,12 +2,32 @@ package ru.arc.drawers
 
 import net.kyori.adventure.text.Component
 import org.bukkit.command.Command
+import org.bukkit.command.CommandException
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.command.TabExecutor
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
+import java.util.logging.Level
+
+private const val GUIDE_LABEL = "шкафы"
+
+/** ArcDrawers also runs without ARC. Never send a player to another plugin claiming this alias. */
+internal fun Player.canOpenDrawerGuide() = server.getPluginCommand(GUIDE_LABEL)?.let { command ->
+    command.plugin.name == "ARC" && command.plugin.isEnabled &&
+        command.executor !== command.plugin && command.testPermissionSilent(this)
+} == true
+
+internal fun Player.openDrawerGuide(): Boolean {
+    if (!canOpenDrawerGuide()) return false
+    return try {
+        performCommand(GUIDE_LABEL)
+    } catch (failure: CommandException) {
+        server.logger.log(Level.WARNING, "ArcDrawers could not open /$GUIDE_LABEL", failure)
+        false
+    }
+}
 
 internal class DrawerCommand(
     private val plugin: Plugin,
@@ -47,7 +67,11 @@ internal class DrawerCommand(
             "give" -> if (sender.hasPermission("arcdrawers.admin")) give(sender, args)
                 else sender.sendMessage(DrawerText.message("denied"))
             else -> {
-                if (sender is Player) items.discoverFor(sender)
+                if (sender is Player) {
+                    items.discoverFor(sender)
+                    val help = args.isEmpty() || args.singleOrNull().equals("help", ignoreCase = true)
+                    if (help && sender.openDrawerGuide()) return true
+                }
                 sender.sendMessage(DrawerText.message("help"))
             }
         }

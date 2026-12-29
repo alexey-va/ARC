@@ -57,22 +57,23 @@ class BackpackScreensTest {
             screens.syncing(player)
             screen.id shouldBe "backpacks.equipment"
             body() shouldContain "синхронизируется"
-            ids() shouldBe listOf("retry", "settings")
+            ids() shouldBe listOf("retry", "recipes", "settings")
             click("retry")
             verify(exactly = 1) { runtime.openManagement(player) }
             click("settings")
             ids() shouldBe listOf("position", "show_own", "controls")
 
             screens.open(player, BackpackSlots())
-            ids() shouldBe listOf("settings")
+            ids() shouldBe listOf("recipes", "settings")
             body() shouldContain "Слот рюкзака свободен"
-            body() shouldContain "семь ячеек"
+            body() shouldContain "по схеме в «Рецептах»"
+            body().contains("семь ячеек") shouldBe false
             click("settings")
             ids() shouldBe listOf("position", "show_own", "controls")
             held = BackpackKind(BackpackDesign.CAT, BackpackTier.ONE)
             player.inventory.setItemInMainHand(bag)
             screens.open(player, BackpackSlots())
-            ids() shouldBe listOf("equip", "settings")
+            ids() shouldBe listOf("equip", "recipes", "settings")
             plain.serialize(screen.buttons.first().label) shouldBe "Надеть"
             click("settings")
             ids() shouldBe listOf("held_charms", "held_modules", "appearance", "position", "show_own", "controls", "equip")
@@ -173,12 +174,53 @@ class BackpackScreensTest {
             val screens = BackpackScreens(runtime) { _, value, _, _ -> screen = value }
             fun click(id: String) = screen.buttons.single { it.id.value == id }.onClick.handle(mockk<PaperDialogClickContext>())
             screens.open(player, BackpackSlots(worn = occupied))
-            screen.buttons.map { it.id.value } shouldBe listOf("unequip", "settings")
+            screen.buttons.map { it.id.value } shouldBe listOf("unequip", "recipes", "settings")
             occupied.amount = 2
             click("unequip")
             verify(exactly = 1) { runtime.changeEquipment(player, snapshot, null, null) }
             click("settings")
             screen.buttons.map { it.id.value } shouldBe listOf("held_charms", "held_modules", "position", "show_own", "controls")
+        }
+    }
+
+    @Test
+    fun `recipes keep native history and return to current equipment without applying any action`() {
+        MockBukkitTestRuntime.open().use { paper ->
+            val player = paper.addPlayer("PackReader")
+            val runtime = mockk<BackpacksRuntime>(relaxed = true)
+            every { runtime.heldKind(player) } returns null
+            every { runtime.wornKind(any()) } answers {
+                firstArg<BackpackSlots>().worn?.let { BackpackKind(BackpackDesign.CAT, BackpackTier.ONE) }
+            }
+            lateinit var screen: PaperDialogScreen
+            lateinit var back: () -> Unit
+            val plain = PlainTextComponentSerializer.plainText()
+            val screens = BackpackScreens(runtime, openGuide = { viewer, section, callback ->
+                viewer shouldBe player
+                section shouldBe "backpack"
+                back = callback
+            }) { _, value, _, _ -> screen = value }
+            var current = BackpackSlots()
+            every { runtime.openManagement(player) } answers { screens.open(player, current); true }
+            screens.syncing(player)
+            repeat(3) { index ->
+                val button = screen.buttons.single { it.id.value == "recipes" }
+                button.closeDialogBeforeAction shouldBe false
+                plain.serialize(button.label) shouldBe "Рецепты ›"
+                plain.serialize(button.tooltip) shouldContain "Чармы"
+                plain.serialize(button.tooltip) shouldContain "Улучшения"
+                val decorated = ArcDialogPresentation("arc:dialog_ui").screen(screen, footerIsBack = false)
+                val recipe = decorated.buttons.single { it.id.value == "recipes" }
+                plain.serialize(recipe.label).codePoints().anyMatch { it >= 0xF0000 } shouldBe true
+                recipe.onClick.handle(mockk<PaperDialogClickContext>())
+                current = if (index == 1) BackpackSlots(worn = ItemStack(Material.PAPER)) else BackpackSlots()
+                back()
+                screen.id shouldBe "backpacks.equipment"
+                screen.buttons.any { it.id.value == "open" } shouldBe (current.worn != null)
+            }
+            verify(exactly = 3) { runtime.openManagement(player) }
+            verify(exactly = 0) { runtime.changeEquipment(any(), any(), any(), any()) }
+            verify(exactly = 0) { runtime.upgrade(any(), any()) }
         }
     }
 

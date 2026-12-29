@@ -4,14 +4,50 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.NamespacedKey
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.PluginCommandUtils
 import org.bukkit.command.RemoteConsoleCommandSender
+import org.bukkit.permissions.PermissionAttachment
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.net.InetSocketAddress
 
 class DrawerCommandTest : FunSpec({
+    test("player help discovers recipes, opens the ARC alias when available and keeps standalone help") {
+        withWarehouse {
+            DrawerItems(plugin).use { items ->
+                items.register()
+                ControllerMenu(plugin, storage).use { menu ->
+                    val executor = DrawerCommand(plugin, items, controllers, menu, { 0 }) { true }
+                    val command = PluginCommandUtils.createPluginCommand("arcdrawers", plugin)
+                    command.setExecutor(executor)
+                    fun help(vararg args: String) {
+                        command.execute(player, command.name, args) shouldBe true
+                    }
+                    fun fallback() {
+                        val chat = checkNotNull(player.nextComponentMessage())
+                        PlainTextComponentSerializer.plainText().serialize(chat) shouldContain "Бочки для хранения"
+                    }
+                    help()
+                    fallback()
+                    val calls = mutableListOf<String>()
+                    val grant = registerDrawerGuide { calls += it }
+                    val key = NamespacedKey(plugin, DrawerItem.ONE.id)
+                    player.undiscoverRecipe(key) shouldBe true
+                    help("help")
+                    player.hasDiscoveredRecipe(key) shouldBe true
+                    help()
+                    player.nextComponentMessage() shouldBe null
+                    grant.setPermission("arc.help.ui.use", false)
+                    help("help")
+                    fallback()
+                    calls shouldBe listOf("шкафы", "шкафы")
+                }
+            }
+        }
+    }
+
     test("only the local console gets a snapshot and rejected commands never inspect storage") {
         withWarehouse {
             failOnUnsupportedMockBukkitOperation {
@@ -99,3 +135,16 @@ class DrawerCommandTest : FunSpec({
         }
     }
 })
+
+internal fun Warehouse.registerDrawerGuide(owner: String = "ARC", opened: (String) -> Unit): PermissionAttachment {
+    val provider = paper.createSimplePlugin(owner)
+    val command = PluginCommandUtils.createPluginCommand("справка", provider)
+    command.setAliases(listOf("шкафы"))
+    command.permission = "arc.help.ui.use"
+    command.setExecutor { sender, _, label, args ->
+        if (sender === player && args.isEmpty()) opened(label)
+        true
+    }
+    paper.server.commandMap.register(owner.lowercase(), command) shouldBe true
+    return player.addAttachment(provider, "arc.help.ui.use", true)
+}

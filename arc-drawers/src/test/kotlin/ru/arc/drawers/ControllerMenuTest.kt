@@ -235,6 +235,101 @@ class ControllerMenuTest : FunSpec({
         }
     }
 
+    test("opening drawer recipes preserves the filtered stock, page and cursor and retires older search callbacks") {
+        withWarehouse {
+            theme()
+            val items = twoPages()
+            val before = stock()
+            val calls = mutableListOf<String>()
+            registerDrawerGuide { calls += it }
+            lateinit var submit: (String) -> Unit
+            val search = StockSearch(items.associate { it.type.name to "Ресурс" }) { _, _, reply -> submit = reply }
+            withMenu(search) { menu ->
+                val top = player.openInventory.topInventory
+                val help = top.getItem(47)!!
+                help.itemMeta.customModelData shouldBe 51814
+                help.tooltip() shouldContain "1, 2 или 4 отделения"
+                help.tooltip() shouldContain "открыть справку и рецепты"
+                GsonComponentSerializer.gson().serialize(help.itemMeta.lore()!!.last()) shouldContain "arc.ui.control.lmb"
+                inspect("guide", top)
+                click(50)
+                scheduler.tick()
+                submit("ресурс")
+                click(53)
+                click(50)
+                scheduler.tick()
+                repeat(2) { click(47) }
+                calls shouldBe emptyList()
+                scheduler.tick()
+                calls shouldBe listOf("шкафы")
+                submit("железо")
+                (player.openInventory.topInventory === top) shouldBe true
+                menu.viewers shouldBe 1
+                top.getItem(50)!!.tooltip() shouldContain "«ресурс»"
+                top.getItem(51)!!.tooltip() shouldContain "Страница 2 из 2"
+                stock() shouldBe before
+                player.itemOnCursor.isEmpty shouldBe true
+                click(0, ClickType.SHIFT_LEFT)
+                player.inventory.getItem(8) shouldBe items[45].asQuantity(3)
+            }
+        }
+    }
+
+    test("drawer help rechecks the empty cursor, command permission, view and controller access before dispatch") {
+        withWarehouse {
+            put(1, Drawer(DrawerLayout.ONE).insert(0, stone, 5)!!.drawer)
+            val calls = mutableListOf<String>()
+            val grant = registerDrawerGuide { calls += it }
+            withMenu { menu ->
+                val top = player.openInventory.topInventory
+                click(47, ClickType.RIGHT)
+                click(47, ClickType.SHIFT_LEFT)
+                player.setItemOnCursor(stone)
+                click(47, action = InventoryAction.SWAP_WITH_CURSOR)
+                player.setItemOnCursor(null)
+                scheduler.pendingCount() shouldBe 0
+                click(47)
+                player.setItemOnCursor(stone)
+                scheduler.tick()
+                player.itemOnCursor shouldBe stone
+                player.setItemOnCursor(null)
+                click(47)
+                grant.setPermission("arc.help.ui.use", false)
+                scheduler.tick()
+                top.getItem(47)!!.tooltip() shouldContain "в книге верстака"
+                inspect("guide-unavailable", top)
+                grant.setPermission("arc.help.ui.use", true)
+                repeat(4) { menu.tick() }
+                top.getItem(47)!!.tooltip() shouldContain "открыть справку и рецепты"
+                click(47)
+                player.closeInventory()
+                menu.open(player, controller)
+                scheduler.tick()
+                click(47)
+                denied += controller
+                scheduler.tick()
+                menu.tick()
+                menu.viewers shouldBe 0
+                denied.clear()
+                calls shouldBe emptyList()
+                stock() shouldBe mapOf(stone to 5)
+            }
+        }
+    }
+
+    test("a foreign plugin owning the guide label cannot intercept a warehouse click") {
+        withWarehouse {
+            val calls = mutableListOf<String>()
+            registerDrawerGuide("Other") { calls += it }
+            withMenu {
+                player.openInventory.topInventory.getItem(47)!!.tooltip() shouldContain "в книге верстака"
+                click(47)
+                scheduler.tick()
+                calls shouldBe emptyList()
+            }
+        }
+    }
+
     test("stale clicks cannot take a different item when applying or clearing a filter") {
         withWarehouse {
             val items = twoPages()

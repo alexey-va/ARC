@@ -779,7 +779,7 @@ class HelpCenterScreensTest {
             true
         }
         backpackScreens.open(player, groundOnly)
-        screen.buttons.map { it.id.value } shouldBe listOf("placed_settings", "settings")
+        screen.buttons.map { it.id.value } shouldBe listOf("placed_settings", "recipes", "settings")
         screens["backpack-ground-entry"] = screen
         click("placed_settings")
         screen.id shouldBe "backpacks.placed"
@@ -2207,7 +2207,7 @@ class HelpCenterScreensTest {
                 "backpack" -> assertFalse(screen.buttons.any { it.id.value == "command_backpack" })
                 "furniture" -> assertFalse(screen.buttons.any { it.id.value == "guide_furniture_recipes" })
                 "drawers" -> {
-                    assertTrue(body().contains("1, 2 или 4 бочки"))
+                    assertTrue(body().contains("1, 2 и 4 отделения"))
                     click("guide_drawer_recipes")
                     assertTrue(body().contains("32 стопки"))
                     assertFalse(body().contains("10 рецептов"))
@@ -2621,7 +2621,7 @@ class HelpCenterScreensTest {
             assertFalse(screen.buttons.any { it.id.value == "result_backpack" })
             click("result_guide_backpack")
             assertEquals("help.guide.backpack", screen.id)
-            listOf("Сундук в центр", "нить над ним", "остальное — кожа", "Shift + ПКМ — поставить на блок сверху",
+            listOf("Сделайте рюкзак I уровня", "Shift + ПКМ — поставить на блок сверху",
                 "Shift + ПКМ — надеть рюкзак с земли", "ЛКМ — открыть настройки", "мир и координаты",
                 "бесплатно сменить облик", "«Настройках» → «Управление»", "108 ячеек", "После 54", "/backpack",
                 "Shift + ЛКМ — пустой рукой открыть надетый", "Пустой рукой поставите надетый рюкзак")
@@ -2630,8 +2630,8 @@ class HelpCenterScreensTest {
             assertFalse(body().contains("/arc backpack"))
             val parts = screen.body.single().text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
             assertTrue(parts.any { it.color()?.value() == 0x85dfc4 && plain(it).startsWith("Shift + ПКМ") })
-            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "кожа" })
-            assertEquals(listOf("command_backpack", "guide_backpack_modules"), screen.buttons.map { it.id.value })
+            assertTrue(parts.any { it.color()?.value() == 0xf4bd6a && plain(it) == "I уровня" })
+            assertEquals(listOf("backpack_recipes", "command_backpack", "guide_backpack_modules"), screen.buttons.map { it.id.value })
             click("guide_backpack_modules")
             checkModules()
             click("back")
@@ -2659,7 +2659,7 @@ class HelpCenterScreensTest {
         click("search")
         val accents = mapOf(
             "drawers" to ("ПКМ" to 0x85dfc4),
-            "drawer-recipes" to ("кусочек железа" to 0xf4bd6a),
+            "drawer-recipes" to ("32 стопки" to 0xf4bd6a),
             "drawer-controller" to ("45 видов" to 0xf4bd6a),
             "drawer-disks" to ("64 стопки" to 0xf4bd6a),
             "drawer-upgrades" to ("Уничтожает излишки" to 0xff6b61),
@@ -2679,21 +2679,20 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$topic", screen.id)
             assertFalse(body().contains("<color:"), topic)
             if (topic == "drawers") {
-                assertTrue(body().contains("В креативе жмите с любой грани"))
+                assertTrue(body().contains("В креативе достаточно одного нажатия."))
                 assertTrue(body().contains("ПКМ ×2 — положить все такие вещи"))
-                assertTrue(body().contains("ПКМ — по фасаду открыть склад"))
+                assertTrue(screen.buttons.any { it.id.value == "drawers_recipes" })
                 assertTrue(body().contains("ЛКМ — взять предмет.\nShift + ЛКМ — взять стопку."))
             }
             if (topic == "drawer-controller") {
                 assertTrue(body().contains("ПКМ — открыть склад с фасада печи"))
                 assertTrue(body().contains("Shift + ПКМ — положить стопку из руки"))
-                assertTrue(body().contains("ЛКМ — взять стопку на курсор"))
-                assertTrue(body().contains("ПКМ — взять половину (из 5 берёте 3)"))
-                assertTrue(body().contains("ЛКМ — выложить всё с курсора.\nПКМ — выложить один предмет."))
-                assertTrue(body().contains("Shift + ЛКМ — перенести стопку.\nShift + ПКМ — перенести стопку."))
-                assertTrue(body().contains("перетащите в пустые ячейки сверху"))
-                assertTrue(body().contains("Порядок меняется при открытии"))
-                assertTrue(body().contains("от большего запаса к меньшему"))
+                assertTrue(body().contains("ЛКМ — взять или положить стопку."))
+                assertTrue(body().contains("ПКМ — взять половину или положить 1 предмет."))
+                assertTrue(body().contains("Shift + ЛКМ / ПКМ — перенести стопку."))
+                assertTrue(body().contains("перетащить в пустые ячейки сверху"))
+                assertTrue(body().contains("Поиск по складу"))
+                assertTrue(screen.buttons.any { it.id.value == "controller_recipes" })
                 assertTrue(body().contains("из 27 ячеек только по образцам"))
                 assertTrue(body().contains("Сложить похожее"))
                 assertFalse(body().contains("Двойной ПКМ"))
@@ -2712,9 +2711,7 @@ class HelpCenterScreensTest {
             }
             if (topic == "drawer-disks") {
                 for (detail in listOf(
-                    "выбрасыватель + редстоуновый компаратор + 2 железных слитка",
-                    "алмаз + осколок аметиста + редстоуновая пыль + незерский кварц",
-                    "9 гнёзд только для дисков хранения", "16 ячеек по 64 стопки",
+                    "9 гнёзд", "16 ячеек по 64 стопки",
                     "несколько ячеек", "мешки с вещами", "выньте все диски", "Вещи останутся на дисках",
                 )) assertTrue(body().contains(detail), detail)
                 assertTrue(screen.buttons.any { it.id.value == "guide_drawer_controller" })

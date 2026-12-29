@@ -62,6 +62,8 @@ class RecipeCatalogueTest(unittest.TestCase):
         ingredients = {key for row in ROWS for key in inputs(row)}
         necessary = ingredients - {row["result"] for row in ROWS}
         necessary |= {key for key in ingredients if key.startswith("minecraft:") and key != "minecraft:sulfur"}
+        # The same material cards are also linked by the storage and equipment guides.
+        necessary |= {"minecraft:feather", "minecraft:dropper", "minecraft:amethyst_shard", "minecraft:tripwire_hook"}
         self.assertSetEqual(set(methods), necessary)
         self.assertEqual({part["name"] for row in ROWS for part in row["ingredients"]
                           if part["id"] == "minecraft:potion"}, {"Зелье исцеления"})

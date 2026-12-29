@@ -15,6 +15,7 @@ import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
+import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
@@ -25,6 +26,7 @@ import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.plugin.Plugin
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.ScheduledTask
+import ru.arc.helpcenter.CraftGuide
 import java.util.Collections
 import java.util.UUID
 import java.util.WeakHashMap
@@ -51,7 +53,10 @@ internal class BackpackEdit(
 }
 
 /** Owns per-player native chest views and their synchronous item-store commits on the Paper thread. */
-internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoCloseable {
+internal class BackpackStorage(
+    private val plugin: Plugin,
+    private val openGuide: (Player, String, () -> Unit) -> Unit = CraftGuide.Companion::openFromInventory,
+) : Listener, AutoCloseable {
     private val tasks = LifecycleTaskScope()
     private val sessions = mutableMapOf<UUID, Session>()
     // Closed inventories remain identifiable for as long as a caller holds a reference to them.
@@ -73,6 +78,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         onView: ((Boolean) -> Unit)? = null,
         worn: Boolean = false,
         viewKind: BackpackView = BackpackView.CARGO,
+        returnFromGuide: (() -> Unit)? = null,
         save: (BackpackEdit) -> Unit,
     ): Boolean {
         if (closed || !player.canAccessBackpack() || !valid()) return false
@@ -83,7 +89,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         val size = if (viewKind == BackpackView.CARGO) minOf(contents.cargo.size, BackpackPanel.MAX_CHEST)
             else BackpackPanel.SETTINGS_SIZE
         val chest = plugin.server.createInventory(null, size, title)
-        val session = Session(player, chest, valid, canDeposit, heldSlot, onView, contents, worn, viewKind, save)
+        val session = Session(player, chest, valid, canDeposit, heldSlot, onView, contents, worn, viewKind, returnFromGuide, save)
         session.render()
         chests += chest
         sessions[player.uniqueId] = session
@@ -154,7 +160,13 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         }
         if (top && !session.isInput(event.rawSlot)) {
             event.isCancelled = true
-            if (event.click == ClickType.LEFT || event.click == ClickType.RIGHT) session.navigate(event.rawSlot)
+            val section = BackpackPanel.guideSection(session.kind, event.rawSlot)
+            if (section != null) {
+                if (event.click == ClickType.LEFT) {
+                    if (event.cursor.isEmpty) queueGuide(session, view, section)
+                    else session.player.sendActionBar(EMPTY_CURSOR)
+                }
+            } else if (event.click == ClickType.LEFT || event.click == ClickType.RIGHT) session.navigate(event.rawSlot)
             return
         }
         if (BackpackPanel.isControl(event.currentItem) || BackpackPanel.isControl(event.cursor) ||
@@ -252,11 +264,31 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         }
     }
 
+    private fun queueGuide(session: Session, view: InventoryView, section: String) {
+        val reopen = session.returnFromGuide ?: return
+        if (session.pendingGuide != null) return
+        val player = session.player
+        // Paper is still applying the inventory click. Leave through the normal, synchronous save path next tick.
+        session.pendingGuide = tasks.runLater(1L) {
+            session.pendingGuide = null
+            if (activeSession(view) !== session || session.filterOpen || !player.itemOnCursor.isEmpty) return@runLater
+            close(player)
+            val idle = player.openInventory
+            if (closed || !player.canAccessBackpack() || !session.valid() || !player.itemOnCursor.isEmpty ||
+                idle.type != InventoryType.CRAFTING && idle.type != InventoryType.CREATIVE) return@runLater
+            openGuide(player, section) {
+                if (!closed && player.canAccessBackpack() && player.openInventory === idle && player.itemOnCursor.isEmpty) reopen()
+            }
+        }
+    }
+
     private fun finish(session: Session) {
         session.flush()
         sessions.remove(session.player.uniqueId, session)
         session.pendingSave?.cancel()
         session.pendingSave = null
+        session.pendingGuide?.cancel()
+        session.pendingGuide = null
         session.notifyView(false)
     }
 
@@ -277,11 +309,13 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         val onView: ((Boolean) -> Unit)?,
         initial: BackpackLoadout,
         private val worn: Boolean,
-        private var kind: BackpackView,
+        var kind: BackpackView,
+        val returnFromGuide: (() -> Unit)?,
         val save: (BackpackEdit) -> Unit,
     ) {
         var view: InventoryView? = null
         var pendingSave: ScheduledTask? = null
+        var pendingGuide: ScheduledTask? = null
         private var page = BackpackPanel.firstPage(initial.cargo.size)
         private var inputs = emptyList<Int>()
         private val offset get() = page.pageIndex * page.pageSize
@@ -320,7 +354,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
                     hiddenBytes = BackpackItems.compartmentSize(hidden)
                 }
                 BackpackView.CHARMS -> BackpackPanel.drawCharms(chest, worn, stored.count { it != null })
-                BackpackView.MODULES -> BackpackPanel.drawModules(chest, stored.count { it != null }, mode, samples.count { it != null })
+                BackpackView.MODULES -> BackpackPanel.drawModules(chest, stored.count { it != null }, mode, samples.count { it != null }, worn)
                 BackpackView.FILTER -> BackpackPanel.drawFilter(chest, mode, samples)
             }
             // Legacy slots may contain a stack larger than the current deposit cap.
@@ -335,6 +369,8 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         fun navigate(slot: Int) {
             // The previous native click may already be committed while its next-tick save is pending.
             if (kind == BackpackView.MODULES && slot == BackpackPanel.FILTER) {
+                pendingGuide?.cancel()
+                pendingGuide = null
                 flush()
                 kind = BackpackView.FILTER
             } else {
@@ -505,6 +541,7 @@ internal class BackpackStorage(private val plugin: Plugin) : Listener, AutoClose
         isOnline && !isDead
 
     private companion object {
+        val EMPTY_CURSOR = Component.text("Сначала уберите предмет с курсора.", NamedTextColor.YELLOW)
         val CHARM_DENIED = Component.text("Положите в свободную ячейку один чарм другого вида.", NamedTextColor.RED)
         val MODULE_DENIED = Component.text("Положите в свободную ячейку один модуль другого вида.", NamedTextColor.RED)
         val SAMPLE_DENIED = Component.text("Этот предмет нельзя добавить в фильтр.", NamedTextColor.RED)

@@ -16,29 +16,30 @@ import org.bukkit.persistence.PersistentDataType
 internal enum class BackpackCharm(
     val label: String,
     val effect: String,
+    val model: Material,
     val ingredient: Material,
     val ingredientName: String,
     private val color: Int,
     private val attribute: () -> Attribute,
     bonus: Double,
 ) {
-    STEP("Высокий шаг", "Высота шага +0,45 блока", Material.RABBIT_FOOT, "Кроличья лапка",
+    STEP("Высокий шаг", "Высота шага +0,45 блока", Material.RABBIT_FOOT, Material.CARROT, "Морковь",
         0xffca77, { Attribute.STEP_HEIGHT }, 0.45),
-    FALL("Мягкая посадка", "Падение без урона +3 блока", Material.FEATHER, "Перо",
+    FALL("Мягкая посадка", "Падение без урона +3 блока", Material.FEATHER, Material.FEATHER, "Перо",
         0xd5baff, { Attribute.SAFE_FALL_DISTANCE }, 3.0),
-    WATER("Пловец", "Подвижность в воде +0,25", Material.NAUTILUS_SHELL, "Раковина наутилуса",
+    WATER("Пловец", "Подвижность в воде +0,25", Material.NAUTILUS_SHELL, Material.KELP, "Ламинария",
         0x84dcff, { Attribute.WATER_MOVEMENT_EFFICIENCY }, 0.25),
-    SNEAK("Тихий ход", "Скорость в присяде +0,15", Material.RABBIT_HIDE, "Кроличья шкурка",
+    SNEAK("Тихий ход", "Скорость в присяде +0,15", Material.RABBIT_HIDE, Material.LEATHER, "Кожа",
         0xffb49d, { Attribute.SNEAKING_SPEED }, 0.15),
     ;
 
     val key = NamespacedKey("arc", "backpack_charm_${name.lowercase()}")
     private val modifier = AttributeModifier(key, bonus, AttributeModifier.Operation.ADD_NUMBER)
 
-    // Keep the ingredient's silhouette without inheriting its uses, such as brewing with a rabbit's foot.
+    // The model also identifies charms already equipped before their ingredients changed.
     fun item(): ItemStack = ItemStack(Material.ECHO_SHARD).apply {
         check(editMeta { meta ->
-            meta.itemModel = ingredient.key
+            meta.itemModel = model.key
             meta.setMaxStackSize(1)
             meta.setEnchantmentGlintOverride(true)
             meta.displayName(line("Чарм «$label»", color))
@@ -54,9 +55,9 @@ internal enum class BackpackCharm(
     }
 
     fun recipe(): ShapedRecipe = ShapedRecipe(key, item()).apply {
-        shape(" A ", "GCG", " A ")
-        setIngredient('A', RecipeChoice.ExactChoice(ItemStack(Material.AMETHYST_SHARD)))
-        setIngredient('G', RecipeChoice.ExactChoice(ItemStack(Material.GOLD_INGOT)))
+        shape(" S ", "GCG", " S ")
+        setIngredient('S', RecipeChoice.ExactChoice(ItemStack(Material.STRING)))
+        setIngredient('G', RecipeChoice.ExactChoice(ItemStack(Material.GOLD_NUGGET)))
         setIngredient('C', RecipeChoice.ExactChoice(ItemStack(ingredient)))
     }
 
@@ -72,7 +73,7 @@ internal enum class BackpackCharm(
             val data = item.persistentDataContainer
             if (!data.has(MARKER, PersistentDataType.STRING)) return null
             val id = data.get(MARKER, PersistentDataType.STRING)
-            return entries.firstOrNull { it.key.key == id && item.itemMeta.itemModel == it.ingredient.key }
+            return entries.firstOrNull { it.key.key == id && item.itemMeta.itemModel == it.model.key }
         }
 
         fun applyTo(player: Player, equipped: Set<BackpackCharm>) {
