@@ -2,7 +2,9 @@ package ru.arc.hooks.citizens
 
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
+import ru.arc.util.Logging.warn
 import java.nio.file.Path
+import java.util.UUID
 
 internal data class ArcNpcHologramConfig(
     val enabled: Boolean,
@@ -16,8 +18,11 @@ internal data class ArcNpcHologramConfig(
     val lineWidth: Int,
     val backgroundAlpha: Int,
     val speechDurationTicks: Int,
+    val nameOffsetByUuid: Map<UUID, Double> = emptyMap(),
 ) {
     companion object {
+        private const val NAME_OFFSETS = "layout.name-offset-by-uuid"
+
         fun load(dataPath: Path): ArcNpcHologramConfig {
             val source: Config = ConfigManager.of(dataPath, "modules/npc-holograms.yml")
             return ArcNpcHologramConfig(
@@ -32,6 +37,18 @@ internal data class ArcNpcHologramConfig(
                 lineWidth = source.integer("display.line-width", 230).coerceIn(40, 1_024),
                 backgroundAlpha = source.integer("display.background-alpha", 112).coerceIn(0, 255),
                 speechDurationTicks = source.integer("speech.duration-ticks", 100).coerceIn(20, 600),
+                nameOffsetByUuid = buildMap {
+                    for (key in source.keys(NAME_OFFSETS)) {
+                        val uuid = runCatching { UUID.fromString(key) }.getOrNull()
+                        val offset = source.doubleOrNull("$NAME_OFFSETS.$key")
+                        if (uuid == null || !uuid.toString().equals(key, ignoreCase = true) ||
+                            offset == null || offset !in 0.0..2.0) {
+                            warn("ARC_NPC_HOLOGRAM phase=IGNORED_OFFSET key={} expected=Citizens-UUID-and-0..2-blocks", key)
+                            continue
+                        }
+                        put(uuid, offset)
+                    }
+                },
             )
         }
     }

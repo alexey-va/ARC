@@ -7,6 +7,9 @@ teleport-duration-ticks: 2
 
 layout:
   name-offset: 0.20
+  # Absolute distance above entity height in blocks (0..2), keyed by Citizens UUID.
+  # The role and temporary speech move with the name.
+  name-offset-by-uuid: {}
   body-gap: 0.26
 
 display:

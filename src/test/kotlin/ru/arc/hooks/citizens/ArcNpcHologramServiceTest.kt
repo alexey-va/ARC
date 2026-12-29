@@ -21,7 +21,9 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Entity
 import org.bukkit.entity.TextDisplay
+import ru.arc.config.ConfigManager
 import ru.arc.core.TestTaskScheduler
+import java.nio.file.Files
 import java.util.UUID
 import java.util.function.Consumer
 
@@ -179,6 +181,68 @@ class ArcNpcHologramServiceTest : StringSpec({
             f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(1, 1, 3, 0, 0)
             f.service.close()
             f.service.debugSnapshot() shouldBe NpcHologramDebugSnapshot(0, 0, 3, 0, 0)
+        }
+    }
+
+    "a Citizens UUID can raise a hat wearer's name and speech without lifting other NPCs" {
+        val root = Files.createTempDirectory("arc-hologram-layout")
+        try {
+            withHologram { f ->
+                val file = Files.createDirectories(root.resolve("modules")).resolve("npc-holograms.yml")
+                Files.writeString(file, """
+                    layout:
+                      name-offset: 0.20
+                      name-offset-by-uuid:
+                        ${f.uuid}: 0.60
+                """.trimIndent())
+                val scene = DisplayScene(f)
+                val ordinary = scene.displays.single()
+                ordinary.y shouldBe 66.0
+                f.service.reload(ArcNpcHologramConfig.load(root))
+                f.scheduler.tick()
+                val raised = scene.displays.last()
+                raised.y shouldBe 66.4
+                f.service.showTemporaryBubble(12, listOf("Доброе утро"), 40) shouldBe true
+                val bubble = scene.displays.last()
+                bubble.y shouldBe raised.y + 0.26
+                scene.position.y += 1.0
+                f.scheduler.tick(2)
+                raised.y shouldBe 67.4
+                bubble.y shouldBe raised.y + 0.26
+
+                Files.writeString(file, "layout:\n  name-offset-by-uuid:\n    ${UUID(0, 13)}: 0.60\n")
+                ConfigManager.clear()
+                f.service.reload(ArcNpcHologramConfig.load(root))
+                f.scheduler.tick()
+                scene.displays.takeLast(2).map { it.y } shouldBe listOf(67.0, 67.26)
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "a bad height or abbreviated UUID cannot lift another label or suppress a valid entry" {
+        val root = Files.createTempDirectory("arc-hologram-offsets")
+        try {
+            val jasper = UUID.fromString("f4484211-2f1f-4f93-84cc-02b496f518f7")
+            val file = Files.createDirectories(root.resolve("modules")).resolve("npc-holograms.yml")
+            Files.writeString(file, """
+                layout:
+                  name-offset-by-uuid:
+                    ${jasper.toString().uppercase()}: 1.10
+                    0-0-0-0-12: 1.15
+                    invalid: 0.30
+                    ${UUID(0, 14)}: NaN
+                    ${UUID(0, 15)}: 2.01
+                    ${UUID(0, 16)}: -0.01
+            """.trimIndent())
+            val config = ArcNpcHologramConfig.load(root)
+            config.nameOffset shouldBe 0.20
+            config.nameOffsetByUuid shouldBe mapOf(jasper to 1.10)
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
         }
     }
 

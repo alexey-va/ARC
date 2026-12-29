@@ -495,7 +495,8 @@ internal class ArcNpcHologramService(
             return
         }
         val source = stack.state.source() ?: return
-        val nameY = entity.y + (entity.height + config.nameOffset)
+        val offset = config.nameOffsetByUuid[stack.npcUuid] ?: config.nameOffset
+        val nameY = entity.y + (entity.height + offset)
         val bodyY = if (name == null || body == null) nameY else
             nameY + npcHologramBodyOffset(config.bodyGap, source.lineHeight, stack.state.visibleLines().size)
         val viewRange = npcHologramViewRange(source.viewRange, config.viewRange)
