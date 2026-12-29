@@ -8,53 +8,63 @@ import kotlin.random.Random
 
 internal const val BANK_DAY = 86_400_000L
 internal const val BANK_TERM = 7
+internal const val BANK_SLOTS = 6
+internal const val BANK_LIMIT = 20_000
 
-internal enum class BankPlan(val title: String, val minBps: Int, val maxBps: Int) {
-    SAFE("Надёжный", 10, 30),
-    TRADE("Предприниматель", 0, 70),
-    RISK("Рискованный", -50, 150);
+/** Daily basis points in BankMarket order. The first three schedules belong to existing deposits only. */
+internal enum class BankPlan(val title: String, vararg val rates: Int) {
+    SAFE("Надёжный",          10,  12,  16,  20,  24,  28,  30),
+    TRADE("Предприниматель",  0,   5,  20,  35,  50,  65,  70),
+    RISK("Рискованный",     -50, -30,   0,  50, 100, 130, 150),
+
+    FARM("Фермы",            10,  28,  16,  30,  12,  20,  24),
+    FOREST("Лесопилки",      20,  12,  28,  16,  30,  24,  10),
+    BUILD("Стройка",         20,   5,  70,   0,  65,  35,  50),
+    MARKET("Торговля",       65,  35,   0,  70,  20,   5,  50),
+    MINE("Шахты",             0,  50, -30, -50, 100, 150, 130),
+    PORT("Морские рейсы",    50, -50, 130, 100,   0, -30, 150);
+
+    val minBps = rates.min()
+    val maxBps = rates.max()
 
     companion object {
+        val offers = listOf(FARM, FOREST, BUILD, MARKET, MINE, PORT)
         val AMOUNTS = listOf(100, 500, 1000, 2500, 5000, 10000)
     }
 }
 
-internal enum class BankEvent { CALL, CARD, MISTAKE }
 internal enum class BankStatus { READY, OPENED, CLOSED, CHECK, CLEARED, BUSY, INSUFFICIENT, STALE, PENDING, UNAVAILABLE, LIMITED }
 internal sealed interface BankCommand {
     data object Read : BankCommand
     data class Open(val revision: Long, val plan: BankPlan, val coins: Int) : BankCommand
-    data class Close(val revision: Long, val payoutMinor: Long) : BankCommand
-    data class Explain(val revision: Long, val answer: Int) : BankCommand
-    data class Resolve(val revision: Long) : BankCommand
+    data class Close(val revision: Long, val id: UUID, val payoutMinor: Long) : BankCommand
+    data class Explain(val revision: Long, val id: UUID, val answer: Int) : BankCommand
 }
 
 internal data class BankReply(val status: BankStatus, val view: BankView? = null)
 internal data class BankView(
-    val revision: Long, val deposit: BankDepositView?, val news: String,
-    val reputation: Int, val checks: Int, val earnedMinor: Long,
-    val history: List<String>, val event: BankEvent?, val checkUntil: Long,
-)
+    val revision: Long, val deposits: List<BankDepositView>, val news: String,
+    val reputation: Int, val checks: Int, val earnedMinor: Long, val history: List<String>,
+) {
+    val remainingCoins: Int get() = BANK_LIMIT - deposits.sumOf { it.coins }
+    val canOpen: Boolean get() = deposits.size < BANK_SLOTS && remainingCoins >= BankPlan.AMOUNTS.first()
+}
 internal data class BankDepositView(
     val plan: BankPlan, val coins: Int, val payoutMinor: Long, val days: Int,
-    val nextAt: Long, val ratesBps: List<Int>,
+    val nextAt: Long, val ratesBps: List<Int>, val id: UUID, val openedAt: Long, val checkUntil: Long,
 )
 
-/** One fictional market bulletin for the whole server per Moscow day. No claim about actual shop turnover. */
-internal enum class BankMarket(val headline: String, val safe: Int, val trade: Int, val risk: Int) {
-    GLUT("Картофельный кризис. Склады полны, покупателей нет.", 10, 0, -50),
-    FOG("Туман в порту. Суда с пряностями встали на рейде.", 12, 5, -30),
-    REPAIRS("На мосту ремонт. Обозы идут в объезд.", 16, 20, 0),
-    FAIR("На ярмарке раскупили всю выпечку ещё до обеда.", 20, 35, 50),
-    BUILD("В городе стройка. Кирпич разбирают прямо с телег.", 24, 50, 100),
-    GOLD("Старатели нашли золотую жилу. Кирки подорожали вдвое.", 28, 65, 130),
-    HOLIDAY("Директор в отпуске. Банк побил рекорд по прибыли.", 30, 70, 150);
+/** One fictional market bulletin for the whole server per Moscow day. */
+internal enum class BankMarket(val headline: String) {
+    GLUT("Склады полны картошки. Купцы скупают урожай за полцены."),
+    FOG("Туман закрыл порт. Пекари скупают муку у местных фермеров."),
+    REPAIRS("Мост на ремонте. У строителей большой заказ, а купцы едут в объезд."),
+    FAIR("На ярмарке раскупили весь мёд. Даже шахтёры взяли выходной."),
+    BUILD("На верфи строят корабли. Лесопилки работают в две смены."),
+    GOLD("В шахте нашли золото. Руду везут по суше в обход порта."),
+    HOLIDAY("Корабли вернулись с пряностями и серебром. На пристани торги.");
 
-    fun rate(plan: BankPlan): Int = when (plan) {
-        BankPlan.SAFE -> safe
-        BankPlan.TRADE -> trade
-        BankPlan.RISK -> risk
-    }
+    fun rate(plan: BankPlan): Int = plan.rates[ordinal]
 
     companion object {
         fun at(time: Long): BankMarket {
@@ -73,13 +83,16 @@ internal data class BankDeposit(
         require(rates.size == BANK_TERM && rates.all { it in plan.minBps..plan.maxBps })
     }
 
-    fun view(now: Long): BankDepositView {
-        val days = ((now - openedAt).coerceAtLeast(0) / BANK_DAY).coerceAtMost(BANK_TERM.toLong()).toInt()
-        val matured = rates.take(days)
-        // Every denomination is a multiple of 100 coins, so the result is exact in hundredths.
-        val payout = coins * 100L + coins / 100L * matured.sum()
-        return BankDepositView(plan, coins, payout, days,
-            if (days < BANK_TERM) openedAt + (days + 1) * BANK_DAY else 0L, matured)
+    private fun days(now: Long) = ((now.coerceAtLeast(openedAt) - openedAt) / BANK_DAY).coerceAtMost(BANK_TERM.toLong()).toInt()
+
+    // All denominations are multiples of 100, so each daily change is exact in hundredths.
+    fun payout(now: Long) = coins * 100L + coins / 100L * rates.take(days(now)).sum()
+
+    fun view(now: Long, id: UUID, checkUntil: Long): BankDepositView {
+        val days = days(now)
+        return BankDepositView(plan, coins, payout(now), days,
+            if (days < BANK_TERM) openedAt + (days + 1) * BANK_DAY else 0L,
+            rates.take(days), id, openedAt, if (checkUntil > now) checkUntil else 0L)
     }
 
     companion object {
@@ -89,78 +102,86 @@ internal data class BankDeposit(
     }
 }
 
+/** The confirmed debit is the identity even for identical amounts accepted at exactly the same instant. */
+internal data class BankPosition(val term: BankDeposit, val receipt: BoardReceipt, val checkUntil: Long = 0) {
+    val id: UUID get() = receipt.operation
+
+    fun validate(owner: UUID) {
+        term.validate()
+        require(receipt.confirmed && receipt.startedAt == term.openedAt && checkUntil >= 0)
+        receipt.validate(BoardTransfer.BANK_DEPOSIT, owner, -term.coins * 100L)
+    }
+}
+
 internal data class BankAccount(
     val id: UUID,
     val revision: Long = 0,
-    val deposit: BankDeposit? = null,
-    val checkUntil: Long = 0,
+    val positions: List<BankPosition> = emptyList(),
     val checks: Int = 0,
     val reputation: Int = 0,
     val earnedMinor: Long = 0,
     val history: List<String> = emptyList(),
-    val event: BankEvent? = null,
-    val lastEventAt: Long = 0,
     val pending: BoardReceipt? = null,
+    val opening: BankDeposit? = null,
+    val withdrawing: UUID? = null,
     val lastReceipt: BoardReceipt? = null,
 ) {
     fun validate() {
         requireNotNull(id)
-        require(revision in 1..Long.MAX_VALUE - 4 && checkUntil >= 0 && checks >= 0 && reputation in 0..100)
-        require(history.size <= 6 && history.all { it.length <= 110 } && lastEventAt >= 0)
-        deposit?.validate()
-        require(deposit != null || checkUntil == 0L)
+        require(revision in 1..Long.MAX_VALUE - 4 && checks >= 0 && reputation in 0..100)
+        require(history.size <= 6 && history.all { it.length <= 110 })
+        positions.forEach { it.validate(id) }
+        require(positions.distinctBy { it.id }.size == positions.size)
+        opening?.validate()
+        require(positions.size + (if (opening == null) 0 else 1) <= BANK_SLOTS)
+        require(positions.sumOf { it.term.coins } + (opening?.coins ?: 0) <= BANK_LIMIT)
         lastReceipt?.let {
             require(it.confirmed)
-            val principal = it.kind == BoardTransfer.BANK_DEPOSIT
-            if (principal) require(-it.amountMinor in BankPlan.AMOUNTS.map { amount -> amount * 100L })
-            else require(it.amountMinor in 9_650L..1_105_000L)
-            it.validate(if (principal) BoardTransfer.BANK_DEPOSIT else BoardTransfer.BANK_RETURN, id, it.amountMinor)
-        }
-        pending?.let {
-            require(!it.confirmed)
-            val value = requireNotNull(deposit)
             if (it.kind == BoardTransfer.BANK_DEPOSIT) {
-                require(value.openedAt == it.startedAt && checkUntil == 0L)
-                it.validate(BoardTransfer.BANK_DEPOSIT, id, -value.coins * 100L)
+                require(positions.any { position -> position.receipt == it })
             } else {
-                require(it.startedAt >= value.openedAt)
-                it.validate(BoardTransfer.BANK_RETURN, id, value.view(it.startedAt).payoutMinor)
+                require(it.amountMinor in 9_650L..1_105_000L)
+                it.validate(BoardTransfer.BANK_RETURN, id, it.amountMinor)
+                require(positions.none { position -> position.id == it.operation })
             }
         }
-        if (deposit != null && pending?.kind != BoardTransfer.BANK_DEPOSIT) {
-            val receipt = requireNotNull(lastReceipt)
-            require(receipt.startedAt == deposit.openedAt)
-            receipt.validate(BoardTransfer.BANK_DEPOSIT, id, -deposit.coins * 100L)
+        require((opening != null) == (pending?.kind == BoardTransfer.BANK_DEPOSIT))
+        require((withdrawing != null) == (pending?.kind == BoardTransfer.BANK_RETURN))
+        pending?.let {
+            require(!it.confirmed && it.operation != lastReceipt?.operation && positions.none { p -> p.id == it.operation })
+            if (opening != null) {
+                require(opening.openedAt == it.startedAt)
+                it.validate(BoardTransfer.BANK_DEPOSIT, id, -opening.coins * 100L)
+            } else {
+                val position = positions.single { p -> p.id == withdrawing }
+                require(it.startedAt >= position.term.openedAt && it.startedAt >= position.checkUntil)
+                it.validate(BoardTransfer.BANK_RETURN, id, position.term.payout(it.startedAt))
+            }
         }
     }
 
     fun reply(status: BankStatus, now: Long): BankReply {
         if (pending != null) return BankReply(BankStatus.PENDING)
-        return BankReply(status, BankView(revision, deposit?.view(now), BankMarket.at(now).headline,
-            reputation, checks, earnedMinor, history, event, checkUntil.takeIf { it > now } ?: 0L))
+        return BankReply(status, BankView(revision, positions.map { it.term.view(now, it.id, it.checkUntil) },
+            BankMarket.at(now).headline, reputation, checks, earnedMinor, history))
     }
 
-    /** A single settlement path for the original provider reply and an independently reconciled operation. */
+    /** Both the provider and reconciliation settle only the saved operation, never the current selection. */
     fun settled(receipt: BoardReceipt?): BankAccount {
         val attempt = checkNotNull(pending)
-        val opening = attempt.kind == BoardTransfer.BANK_DEPOSIT
-        val base = copy(revision = revision + 1, pending = null)
-        if (receipt == null) return if (opening) base.copy(deposit = null) else base
+        val base = copy(revision = revision + 1, pending = null, opening = null, withdrawing = null)
+        if (receipt == null) return base
         require(receipt.operation == attempt.operation && receipt.amountMinor == attempt.amountMinor)
-        if (!receipt.confirmed) return base.copy(pending = receipt)
-        val term = checkNotNull(deposit)
-        val summary = if (opening) "Открыт «${term.plan.title}»" else "Возврат по вкладу"
-        val entry = "$summary · ${money(kotlin.math.abs(receipt.amountMinor))}"
+        if (!receipt.confirmed) return copy(revision = base.revision, pending = receipt)
+        val term = opening ?: positions.single { it.id == withdrawing }.term
+        val summary = if (opening != null) "Открыт вклад" else "Закрыт вклад"
+        val entry = "$summary «${term.plan.title}» · ${money(kotlin.math.abs(receipt.amountMinor))}"
         val updated = base.copy(history = (listOf(entry) + history).take(6), lastReceipt = receipt)
-        if (opening) {
-            if (event != null || lastEventAt > 0 && attempt.startedAt - lastEventAt < BANK_DAY) return updated
-            val scene = if (lastEventAt == 0L) BankEvent.CALL else BankEvent.entries.random(Random(attempt.operation.leastSignificantBits))
-            return updated.copy(event = scene, lastEventAt = attempt.startedAt)
-        }
+        if (opening != null) return updated.copy(positions = positions + BankPosition(opening, receipt))
         val gain = attempt.amountMinor - term.coins * 100L
         val earnedTrust = if (attempt.startedAt - term.openedAt >= BANK_DAY) 1 else 0
-        return updated.copy(deposit = null, checkUntil = 0L, earnedMinor = Math.addExact(earnedMinor, gain),
-            reputation = (reputation + earnedTrust).coerceAtMost(100))
+        return updated.copy(positions = positions.filterNot { it.id == withdrawing },
+            earnedMinor = Math.addExact(earnedMinor, gain), reputation = (reputation + earnedTrust).coerceAtMost(100))
     }
 }
 

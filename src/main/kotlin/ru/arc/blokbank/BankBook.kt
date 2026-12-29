@@ -7,33 +7,10 @@ import ru.arc.board.executeOnce
 import ru.arc.board.money.BoardTransfer
 import ru.arc.board.money.BoardWallet
 import ru.arc.board.money.TransferStatus
-import ru.arc.board.receiptFields
 import ru.arc.redis.RedisOperations
-import ru.arc.redis.safety.BoundedJsonCodec
-import ru.arc.redis.safety.JsonObjectContract
-import ru.arc.redis.safety.JsonResourceBounds
-import ru.arc.util.Common
 import ru.arc.util.Logging
 import java.util.UUID
 import kotlin.random.Random
-
-internal const val BANK_KEY = "arc.blokbank.accounts.v1"
-private val required = setOf("id", "revision", "checkUntil", "checks", "reputation", "earnedMinor", "history", "lastEventAt")
-internal val bankCodec = BoundedJsonCodec(
-    Common.gson,
-    BankAccount::class.java,
-    JsonObjectContract(
-        allowedFields = required + setOf("deposit", "event", "pending", "lastReceipt"),
-        requiredFields = required,
-        fieldContracts = mapOf(
-            "deposit" to JsonObjectContract(setOf("plan", "coins", "openedAt", "rates")),
-            "pending" to receiptFields,
-            "lastReceipt" to receiptFields,
-        ),
-    ),
-    JsonResourceBounds(maxCharacters = 8192, maxDepth = 5, maxContainerEntries = 24, maxTotalNodes = 100, maxStringCharacters = 128),
-    BankAccount::validate,
-)
 
 /** One CAS field per player, including the pending receipt. No balance mutation inside a retryable transform. */
 internal class BankBook(
@@ -54,41 +31,43 @@ internal class BankBook(
             is BankCommand.Open -> command.revision
             is BankCommand.Close -> command.revision
             is BankCommand.Explain -> command.revision
-            is BankCommand.Resolve -> command.revision
         }
         if (revision != current.revision) return BankReply(BankStatus.STALE)
         val next = current.copy(revision = revision + 1)
         return when (command) {
             is BankCommand.Open -> {
-                if (current.deposit != null || command.coins !in BankPlan.AMOUNTS) return BankReply(BankStatus.LIMITED)
+                if (command.plan !in BankPlan.offers || command.coins !in BankPlan.AMOUNTS ||
+                    current.positions.size >= BANK_SLOTS || current.positions.sumOf { it.term.coins } + command.coins > BANK_LIMIT
+                ) return BankReply(BankStatus.LIMITED)
                 val term = BankDeposit.open(command.plan, command.coins, now)
                 val receipt = BoardReceipt(UUID.randomUUID(), id, BoardTransfer.BANK_DEPOSIT, -command.coins * 100L, now)
-                pay(existing, next.copy(deposit = term, pending = receipt), valid)
+                pay(existing, next.copy(opening = term, pending = receipt), valid)
             }
             is BankCommand.Close -> {
-                val term = current.deposit ?: return BankReply(BankStatus.STALE)
-                if (now < term.openedAt || term.view(now).payoutMinor != command.payoutMinor) return BankReply(BankStatus.STALE)
-                if (current.checkUntil > now) return current.reply(BankStatus.CHECK, now)
-                // Never re-roll a check after a reconnect, an answer, expiry or a rejected wallet call.
-                if (current.checkUntil == 0L && draw() < 15 - current.reputation / 10) {
-                    update(current, next.copy(checkUntil = now + 120_000L, checks = current.checks + 1), BankStatus.CHECK)
+                val position = current.positions.singleOrNull { it.id == command.id } ?: return BankReply(BankStatus.STALE)
+                val term = position.term
+                if (now < term.openedAt || term.payout(now) != command.payoutMinor) return BankReply(BankStatus.STALE)
+                if (position.checkUntil > now) return current.reply(BankStatus.CHECK, now)
+                // A positive timestamp, even after expiry, means this deposit was already checked.
+                if (position.checkUntil == 0L && draw() < 15 - current.reputation / 10) {
+                    update(current, next.withCheck(command.id, now + 120_000L).copy(checks = current.checks + 1), BankStatus.CHECK)
                 } else {
                     val receipt = BoardReceipt(UUID.randomUUID(), id, BoardTransfer.BANK_RETURN, command.payoutMinor, now)
-                    pay(current, next.copy(pending = receipt), valid)
+                    pay(current, next.copy(pending = receipt, withdrawing = command.id), valid)
                 }
             }
             is BankCommand.Explain -> {
-                if (current.checkUntil <= now || command.answer !in 0..3) return BankReply(BankStatus.STALE)
-                // Answering is never consent to a money transfer. The player reviews the fresh total again.
-                update(current, next.copy(checkUntil = now), BankStatus.CLEARED)
-            }
-            is BankCommand.Resolve -> {
-                if (current.event == null) return BankReply(BankStatus.STALE)
-                update(current, next.copy(event = null), BankStatus.READY)
+                val position = current.positions.singleOrNull { it.id == command.id } ?: return BankReply(BankStatus.STALE)
+                if (position.checkUntil <= now || command.answer !in 0..3) return BankReply(BankStatus.STALE)
+                // Answering never transfers money. Only a fresh confirmation can release this deposit.
+                update(current, next.withCheck(command.id, now), BankStatus.CLEARED)
             }
             BankCommand.Read -> error("Read has no mutation")
         }
     }
+
+    private fun BankAccount.withCheck(id: UUID, until: Long) =
+        copy(positions = positions.map { if (it.id == id) it.copy(checkUntil = until) else it })
 
     private suspend fun update(current: BankAccount, after: BankAccount, status: BankStatus): BankReply =
         if (records.decide(current, after)) after.reply(status, clock()) else BankReply(BankStatus.STALE)
@@ -107,7 +86,7 @@ internal class BankBook(
                 when (evidence.status) {
                     TransferStatus.CONFIRMED -> {
                         val opening = attempt.kind == BoardTransfer.BANK_DEPOSIT
-                        val delta = if (opening) 0L else attempt.amountMinor - checkNotNull(intent.deposit).coins * 100L
+                        val delta = result.earnedMinor - intent.earnedMinor
                         Logging.info("BlokBank committed operation={} kind={} amountMinor={} netInterestMinor={}",
                             attempt.operation, attempt.kind, attempt.amountMinor, delta)
                         return result.reply(if (opening) BankStatus.OPENED else BankStatus.CLOSED, clock())

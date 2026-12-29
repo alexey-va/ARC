@@ -10,7 +10,7 @@ object BlokBankSubCommand : SubCommand {
     override val configKey = "blokbank"
     override val defaultName = "blokbank"
     override val defaultPermission = "arc.board"
-    override val defaultDescription = "Вклады, выписка и звонки БлокБанка"
+    override val defaultDescription = "Вклады по отраслям и выписка БлокБанка"
     override val defaultUsage = "/blokbank [demo]"
     override val defaultPlayerOnly = true
 

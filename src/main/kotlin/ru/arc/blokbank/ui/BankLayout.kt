@@ -40,7 +40,7 @@ internal fun coins(minor: Long, signed: Boolean = false): Component {
     val whole = String.format(Locale.US, "%,d", value.abs().toBigInteger()).replace(',', ' ')
     val tail = if (minor % 100 == 0L) "" else "," + value.toPlainString().takeLast(2)
     val sign = if (minor < 0) "−" else if (signed && minor > 0) "+" else ""
-    val color = if (minor < 0) RED else if (signed && minor > 0) GOOD else GOLD
+    val color = if (minor < 0) RED else if (signed && minor > 0) GOOD else if (signed) LIGHT else GOLD
     return text(sign + whole + tail, color).append(text("💰", WHITE))
 }
 
@@ -54,6 +54,17 @@ internal fun rate(bps: Int): Component {
 }
 
 internal fun BankPlan.range(): Component = rate(minBps).append(text(" … ")).append(rate(maxBps))
+
+internal val BankPlan.icon: Int
+    get() = when (this) {
+        BankPlan.FARM -> 0xE509
+        BankPlan.FOREST -> 0x1FA93
+        BankPlan.BUILD -> 0xE519
+        BankPlan.MARKET -> 0x10A013
+        BankPlan.MINE -> 0xE5C7
+        BankPlan.PORT -> 0xE504
+        else -> 0x10A01C
+    }
 
 /** Reuses the installed ARC pack. Without its font, keep the same text and native click targets. */
 internal class BankLayout(val theme: DialogDecoration?) {
@@ -92,23 +103,51 @@ internal class BankLayout(val theme: DialogDecoration?) {
         return PaperDialogButton(PaperDialogActionId.of(id), label, hint, width) { click() }
     }
 
-    fun plans(choose: (BankPlan) -> Unit): PaperDialogScreen {
-        val choices = BankPlan.entries.map { plan ->
-            val title = text(plan.title, WHITE)
-            val bounds = plan.range().append(text(" ›", WHITE))
-            val titleWidth = DialogTextLayout.naturalWidth(title)
-            val endWidth = DialogTextLayout.naturalWidth(bounds)
-            val label = if (theme != null && titleWidth != null && endWidth != null &&
-                DialogDecoration.BUTTON_TEXT_X + titleWidth + 8 <= 268 - endWidth) {
-                theme.buttonLabel(282) {
-                    buttonIcon(0x10A013)
-                    at(DialogDecoration.BUTTON_TEXT_X, title, titleWidth)
-                    at(268 - endWidth, bounds, endWidth)
-                }
-            } else title.append(text("  ")).append(bounds)
-            PaperDialogButton(PaperDialogActionId.of("plan_${plan.name.lowercase()}"), label, width = 282) { choose(plan) }
+    fun columnHeadings(): Component {
+        val title = text("Отрасль", TIME)
+        val amount = text("Внесено", TIME)
+        val change = text("Изменение", TIME)
+        val fallback = title.append(text("    ")).append(amount).append(text("    ")).append(change)
+        val t = DialogTextLayout.naturalWidth(title) ?: return fallback
+        val a = DialogTextLayout.naturalWidth(amount) ?: return fallback
+        val c = DialogTextLayout.naturalWidth(change) ?: return fallback
+        return theme?.buttonLabel(ROW_WIDTH) {
+            at(DialogDecoration.BUTTON_TEXT_X, title, t)
+            at(AMOUNT_END - a, amount, a)
+            at(ROW_END - c, change, c)
+        } ?: fallback
+    }
+
+    /** Amounts and daily changes share a right edge, even for repeated deposits in one industry. */
+    fun row(
+        id: String, icon: Int, title: Component, end: Component, amount: Component? = null,
+        hint: Component = Component.empty(), click: () -> Unit,
+    ): PaperDialogButton {
+        val width = ROW_WIDTH
+        val titleWidth = DialogTextLayout.naturalWidth(title)
+        val endWidth = DialogTextLayout.naturalWidth(end)
+        val amountWidth = amount?.let { DialogTextLayout.naturalWidth(it) }
+        val label = if (theme != null && titleWidth != null && endWidth != null &&
+            (amount == null || amountWidth != null)) {
+            theme.buttonLabel(width) {
+                buttonIcon(icon)
+                at(DialogDecoration.BUTTON_TEXT_X, title, titleWidth)
+                if (amount != null && amountWidth != null) at(AMOUNT_END - amountWidth, amount, amountWidth)
+                at(ROW_END - endWidth, end, endWidth)
+            }
+        } else {
+            val left = if (amount == null) title else title.append(text("  ")).append(amount)
+            left.append(text("  ")).append(end)
         }
-        return screen("plans", "Вклады", listOf(
+        return PaperDialogButton(PaperDialogActionId.of(id), label, hint, width) { click() }
+    }
+
+    fun plans(choose: (BankPlan) -> Unit): PaperDialogScreen {
+        val choices = BankPlan.offers.map { plan ->
+            row("plan_${plan.name.lowercase()}", plan.icon, text(plan.title, WHITE),
+                plan.range().append(text(" ›", WHITE))) { choose(plan) }
+        }
+        return screen("plans", "Куда вложить?", listOf(
             panel(text("Ставка за полные сутки", GOLD), text("Проценты считаем от суммы вклада.")),
             prose(text("Срок до $BANK_TERM суток. Забрать можно сразу.")),
         ), choices)
@@ -116,6 +155,9 @@ internal class BankLayout(val theme: DialogDecoration?) {
 
     companion object {
         const val WIDTH = 298
+        private const val ROW_WIDTH = 286
+        private const val AMOUNT_END = 194
+        private const val ROW_END = 272
         private val ACCEPT = DialogDecoration.ButtonFrame(
             DialogDecoration.Glyph(0xF9000, 16), DialogDecoration.Glyph(0xF9001, 17), DialogDecoration.Glyph(0xF9003, 15),
         )

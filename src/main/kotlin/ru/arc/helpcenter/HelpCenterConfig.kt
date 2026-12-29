@@ -1567,7 +1567,7 @@ class HelpCenterConfig(private val config: Config) {
 
         internal val COMMANDS = linkedMapOf(
             "board" to HelpCenterCommandText("Объявления игроков", "Найти предложения и услуги на доске", "объявления игроков доска услуги arc board"),
-            "blokbank" to HelpCenterCommandText("БлокБанк", "Открыть вклад или забрать монеты на Спавне", "банк банкир блокбанк касса вклад проценты выписка снять открыть аукцион 115 звонок blokbank"),
+            "blokbank" to HelpCenterCommandText("БлокБанк", "Вложить монеты в разные отрасли или забрать вклад", "банк банкир блокбанк касса вклад вклады проценты выписка снять открыть отрасли инвестиции аукцион 115 blokbank"),
             "board-deals" to HelpCenterCommandText("Мои договоры", "Договориться о работе, проверить результат или забрать монеты", "мои договоры игроки работа оплата спор arc board deals"),
             "board-mine" to HelpCenterCommandText("Мои объявления", "Открыть свои объявления на доске", "мои объявления arc board mine"),
             "board-new" to HelpCenterCommandText("Создать объявление", "Выбрать шаблон и проверить цену перед публикацией", "создать объявление опубликовать arc board new"),
