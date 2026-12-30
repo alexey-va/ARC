@@ -228,6 +228,9 @@ class ItemsCatalogGuiController(
                     fallback = fallbackAction,
                 )
             }
+        val workbench = if (liveStack != null && settings.recipeClicksEnabled && click == CatalogItemClick.Unavailable) {
+            ammoBoxIngredients(namespacedId, player.server::getRecipe)
+        } else null
         val meta = stack.itemMeta
         val name = meta?.displayName() ?: meta?.takeIf { it.hasItemName() }?.itemName() ?: Component.text(namespacedId)
         val cabinet = Cabinet.byId(namespacedId)
@@ -243,7 +246,7 @@ class ItemsCatalogGuiController(
                 CatalogItemClick.Give -> "Нажмите — получить 1 предмет"
                 CatalogItemClick.Recipe -> "Нажмите — открыть рецепт"
                 is CatalogItemClick.Action -> "Нажмите — ${click.value.hint}"
-                CatalogItemClick.Unavailable -> "Нет рецепта или действия"
+                CatalogItemClick.Unavailable -> workbench ?: "Нет рецепта или действия"
             }
             val rendered = ArcMenus.item(
                 "catalog-preview",
@@ -254,6 +257,8 @@ class ItemsCatalogGuiController(
             )
             applyPresentation(stack, rendered)
         }
+        // The full recipe is already visible. Do not send the unavailable message on a click.
+        if (workbench != null) return ArcMenus.entry(preview, enabled = false)
         val clicks = if (click == CatalogItemClick.Give && cabinet != null)
             setOf(ClickType.LEFT, ClickType.RIGHT) else ArcMenus.STANDARD_CLICKS
         return ArcMenus.entry(preview, acceptedClicks = clicks) {

@@ -7,6 +7,14 @@ available through the `/arc items rewards` direct shortcut, separate from the
 `/arc items` root menu. The shortcut stays available while the ItemsAdder index
 is loading; backend case reward issuance continues to use the same catalogue.
 
+## Ammunition
+
+ArcEvents owns the three shapeless workbench recipes. For the matching box
+cards, the catalog reads the registered iron ingredients on each visit.
+The recipe fits on the card. Clicking that preview does not grant anything
+or dispatch an ItemsAdder command. Staff grants and existing category actions
+keep their usual priority. No new recipe is registered by the catalog.
+
 ## Furniture and weaving
 
 `/arc furniture recipes` and the help article open the book for inspection and discussion.
