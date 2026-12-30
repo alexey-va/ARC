@@ -121,6 +121,29 @@ remain held for recovery and are never blindly paid again. Rewards do not send
 chat messages. Source, mocked provider checks, disk delivery and actual payment
 observations are separate evidence.
 
+## First Spawn inventory
+
+The lifetime starter grant runs independently of the public quest. On Spawn,
+leave CMI `Newbie.Kit` empty. The repeatable manual `/kit start` keeps its
+original low-tier gear, supplies and cooldown. Never put diamonds, iron armor
+or case keys in that CMI kit.
+
+After inventory sync, ARC places the diamond sword, pickaxe and axe in slots
+1–3, followed by 16 apples, a white bed, the player's claim block, a starter
+build book, personal anchors and a Five-seveN. Keys (3 daily and 2 weekly),
+one box of 24 rounds and any extra anchor stacks go into the main inventory.
+Four iron pieces equip into free armor slots. Existing gear stays equipped.
+The inventory is planned again after the ledger reservation and the offhand
+is untouched. If space is short, the entire parcel waits.
+
+ArcBuilder issues its own book synchronously into the reserved slot. A clean
+refusal restores both inventory sections and releases the reservation.
+Ambiguous writes stay held. The original entitlement ID and fingerprint
+continue to recognize saved receipts. Pending pre-upgrade grants and nodes
+with CMI auto-grants still enabled skip the basic supplies already issued
+by CMI. For rollback, restore the previous ARC and the previous CMI
+`Newbie.Kit: start` together before restarting Spawn.
+
 ## Optional Spawn introductions
 
 `OptionalOnboardingService` owns three independent opt-in journeys. They do not

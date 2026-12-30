@@ -1,5 +1,6 @@
 package ru.arc.onboarding
 
+import com.Zrips.CMI.CMI
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.william278.husksync.api.BukkitHuskSyncAPI
@@ -11,6 +12,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType.BYTE
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
+import ru.arc.landsui.LandsUiModule
 import ru.arc.onetime.OneTimeUseClaim
 import ru.arc.onetime.OneTimeUseClaimRequest
 import ru.arc.onetime.OneTimeUseClaimResult
@@ -36,14 +38,20 @@ internal class StarterBonus(
     private val ledger: OneTimeUseLedger,
     private val tasks: LifecycleTaskScope,
     private val available: (Player) -> Boolean,
-    private val prepare: (String, LifecycleTaskScope) -> CompletableFuture<List<ItemStack>?> = StarterBonusItems::prepare,
+    private val prepare: (String, LifecycleTaskScope) -> CompletableFuture<StarterParcel?> = StarterBonusItems::prepare,
+    private val claimBlock: (Player) -> ItemStack? = LandsUiModule::createClaimBlockItem,
+    private val issueBook: (Player) -> Unit = { player ->
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "arcbuilder:builder systembook ${player.name} random @starter")
+    },
     private val synchronizedInventory: (Player) -> Boolean = { player ->
         Bukkit.getPluginManager().isPluginEnabled("HuskSync") && !BukkitHuskSyncAPI.getInstance().getUser(player).isLocked
     },
     private val persist: (Player) -> Unit = NativePaperPlayerDataPersistence::persist,
 ) {
-    private class Visit(val player: Player, val receipt: Boolean) {
-        var items: List<ItemStack>? = null
+    private class Visit(val player: Player, val state: Byte) {
+        val receipt = state == APPLIED
+        var items: StarterParcel? = null
+        var block: ItemStack? = null
         var fullNotified = false
         var readinessChecks = 0
         var preparationFailures = 0
@@ -58,10 +66,10 @@ internal class StarterBonus(
         tasks.runLater(200L) {
             runCatching { prepare("Preview", tasks) }.getOrElse { CompletableFuture.failedFuture(it) }
                 .whenCompleteSync(tasks) { items, failure ->
-                    if (failure != null || items.isNullOrEmpty()) {
+                    if (failure != null || items == null) {
                         Logging.warn("Starter bonus templates unavailable: {}", failure?.javaClass?.simpleName ?: "missing_template")
                     } else {
-                        Logging.info("Starter bonus templates ready: {} stacks, {}", items.size, StarterBonusItems.fingerprint)
+                        Logging.info("Starter bonus templates ready: {}", StarterBonusItems.summary)
                     }
                 }
         }
@@ -71,12 +79,12 @@ internal class StarterBonus(
     fun attach(player: Player, reloaded: Boolean = false) {
         val data = player.persistentDataContainer
         if (!data.has(MARKER, BYTE)) return
-        val state = data.get(MARKER, BYTE)
-        if (state != PENDING && (state != APPLIED || reloaded)) return
-        val visit = Visit(player, state == APPLIED)
+        val state = data.get(MARKER, BYTE) ?: return
+        if (state != LEGACY_PENDING && state != PENDING && (state != APPLIED || reloaded)) return
+        val visit = Visit(player, state)
         visits[player.uniqueId] = visit
-        // CMI schedules the starter kit's native commands after its join handler.
-        tasks.runLater(10L) { attempt(visit) }
+        // Legacy CMI applies its kit on tick 20 and schedules its two commands for tick 21.
+        tasks.runLater(if (state == LEGACY_PENDING) 25L else 10L) { attempt(visit) }
     }
 
     fun leave(id: UUID) { visits.remove(id) }
@@ -106,11 +114,15 @@ internal class StarterBonus(
                 return retry(visit, if (++visit.readinessChecks <= 10) 10L else 100L)
             }
             if (visit.receipt) return claim(visit)
+            if (visit.state == PENDING && visit.block == null) {
+                visit.block = claimBlock(player)?.takeUnless(ItemStack::isEmpty)
+                    ?: return unavailable(visit, IllegalStateException("Claim block unavailable"))
+            }
             val items = visit.items
             if (items == null) {
                 prepare(player.name, tasks).whenCompleteSync(tasks) { built, failure ->
                     if (!current(visit)) return@whenCompleteSync
-                    if (failure != null || built.isNullOrEmpty()) unavailable(visit, failure)
+                    if (failure != null || built == null) unavailable(visit, failure)
                     else {
                         visit.items = built
                         attempt(visit)
@@ -118,7 +130,7 @@ internal class StarterBonus(
                 }
                 return
             }
-            if (StarterBonusItems.plan(player, items) == null) {
+            if (StarterLoadout.plan(player.inventory, items, visit.block) == null) {
                 if (!visit.fullNotified) {
                     visit.fullNotified = true
                     player.sendMessage("Освободите место в инвентаре. На Спавне вы получите подарок новичка автоматически.")
@@ -173,8 +185,8 @@ internal class StarterBonus(
             if (failure != null || outcome == Result.HELD) return@whenCompleteSync
             visit.player.persistentDataContainer.remove(MARKER)
             if (outcome == Result.GIVEN) {
-                visit.player.sendMessage(Component.text("13 ключей ", NamedTextColor.GOLD)
-                    .append(Component.text("от кейсов на Спавне. Чтобы зарядить пистолет, возьмите его в руку и нажмите ", NamedTextColor.GRAY))
+                visit.player.sendMessage(Component.text("3 ежедневных и 2 недельных ключа ", NamedTextColor.GOLD)
+                    .append(Component.text("в инвентаре. Чтобы зарядить пистолет, возьмите его в руку и нажмите ", NamedTextColor.GRAY))
                     .append(Component.keybind("key.swapOffhand").color(NamedTextColor.YELLOW))
                     .append(Component.text(".", NamedTextColor.GRAY)))
             }
@@ -185,17 +197,18 @@ internal class StarterBonus(
         val attempted = AtomicBoolean()
         return tasks.callSync {
             val player = visit.player
-            if (!current(visit) || !ready(player) || player.persistentDataContainer.get(MARKER, BYTE) != PENDING) return@callSync false
+            if (!current(visit) || !ready(player) || player.persistentDataContainer.get(MARKER, BYTE) != visit.state) return@callSync false
             // Replan after SQL against the latest slots. Never overwrite an item moved during the claim.
-            val after = StarterBonusItems.plan(player, checkNotNull(visit.items)) ?: return@callSync false
+            val plan = StarterLoadout.plan(player.inventory, checkNotNull(visit.items), visit.block) ?: return@callSync false
             attempted.set(true)
-            player.inventory.storageContents = after
-            val saved = player.inventory.storageContents
-            check(saved.size == after.size && after.indices.all { slot ->
-                saved[slot]?.takeUnless(ItemStack::isEmpty) == after[slot]?.takeUnless(ItemStack::isEmpty)
-            }) { "Starter inventory readback failed" }
+            if (!plan.apply(player, issueBook)) {
+                attempted.set(false)
+                unavailableBook(visit)
+                return@callSync false
+            }
             player.persistentDataContainer.set(MARKER, BYTE, APPLIED)
             persist(player)
+            Logging.info("Starter parcel saved: full={}, {}", visit.block != null, StarterBonusItems.summary)
             true
         }.handle { delivered, _ ->
             when {
@@ -209,6 +222,12 @@ internal class StarterBonus(
         }.thenCompose { it }
     }
 
+    private fun unavailableBook(visit: Visit) {
+        if (++visit.preparationFailures == 1) {
+            Logging.warn("Starter parcel rolled back: player={}, cause=missing_starter_book", visit.player.uniqueId)
+        }
+    }
+
     private fun commit(claim: OneTimeUseClaim) = async { ledger.commit(claim) }.handle { result, _ ->
         if (result == OneTimeUseCommitResult.COMMITTED || result == OneTimeUseCommitResult.ALREADY_COMMITTED)
             completed(Result.DONE) else hold(claim)
@@ -218,19 +237,29 @@ internal class StarterBonus(
 
     companion object {
         private val MARKER = NamespacedKey("arc", "starter_bonus")
-        private const val PENDING: Byte = 1
+        private const val LEGACY_PENDING: Byte = 1
         private const val APPLIED: Byte = 2
+        private const val PENDING: Byte = 3
+
+        // The existing one-per-UUID entitlement is immutable, even when its contents change.
+        // A saved APPLIED receipt must still match a pre-upgrade reservation.
+        private const val ENTITLEMENT_V1 = "case_daily=5,case_weekly=3,case_rank_artisan=1,case_rank_knight=1," +
+            "case_furniture=1,case_mounts=1,case_collections=1|personal-anchors=3|gold_guns:gold_five_seven=1|arc:firearm_ammo=24"
 
         /** Only the first Spawn join creates this right. Reconnects and reloads can only resume it. */
-        fun markFirstJoin(player: Player, server: String, firstJoin: Boolean) {
+        fun markFirstJoin(player: Player, server: String, firstJoin: Boolean, cmiAutoKit: Boolean = false) {
             if (firstJoin && server == "spawn" && !player.persistentDataContainer.has(MARKER)) {
-                player.persistentDataContainer.set(MARKER, BYTE, PENDING)
+                // A rolling rollback may temporarily restore the CMI auto-kit. Never duplicate its supplies.
+                player.persistentDataContainer.set(MARKER, BYTE, if (cmiAutoKit) LEGACY_PENDING else PENDING)
             }
         }
 
+        fun cmiAutoKitEnabled(): Boolean = Bukkit.getPluginManager().isPluginEnabled("CMI") &&
+            CMI.getInstance()?.kitsManager?.newbieKit != null
+
         private fun request(playerId: UUID): OneTimeUseClaimRequest {
             val id = UUID.nameUUIDFromBytes("arc:starter-bonus:$playerId".toByteArray())
-            val fingerprint = OneTimeUseFingerprint.sha256Fields("starter-bonus:v1", playerId.toString(), StarterBonusItems.fingerprint)
+            val fingerprint = OneTimeUseFingerprint.sha256Fields("starter-bonus:v1", playerId.toString(), ENTITLEMENT_V1)
             return OneTimeUseClaimRequest(OneTimeUseIdentity(id, fingerprint), id, playerId, OneTimeUseScope.parse("onboarding"))
         }
 

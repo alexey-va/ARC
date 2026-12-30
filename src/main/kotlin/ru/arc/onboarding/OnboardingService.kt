@@ -108,6 +108,9 @@ object OnboardingService : OnboardingBuildProgressService {
                     runtime === current && !current.starterInventory.isPending(player.uniqueId)
                 })
                 current.starterBonus = bonus
+                info("Starter providers: cmi_auto_kit={}, builder_command={}, lands={}",
+                    StarterBonus.cmiAutoKitEnabled(), Bukkit.getPluginCommand("arcbuilder:builder") != null,
+                    Bukkit.getPluginManager().isPluginEnabled("Lands"))
                 bonus.checkTemplates()
                 Bukkit.getOnlinePlayers().forEach { bonus.attach(it, reloaded = true) }
             }
@@ -233,7 +236,9 @@ object OnboardingService : OnboardingBuildProgressService {
     }
 
     internal fun starterJoin(player: Player, firstJoin: Boolean) {
-        StarterBonus.markFirstJoin(player, ARC.serverName.orEmpty(), firstJoin)
+        if (firstJoin && ARC.serverName == "spawn") {
+            StarterBonus.markFirstJoin(player, "spawn", true, StarterBonus.cmiAutoKitEnabled())
+        }
         runtime?.starterBonus?.attach(player)
     }
 
