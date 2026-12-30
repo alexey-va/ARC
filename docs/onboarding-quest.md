@@ -4,10 +4,11 @@
 claim-block guide. The previous delayed chat queue and local `onboarding-v2.json`
 reader are removed; old files are not imported into the new opt-in state.
 
-- `/quests` opens the ArcRanks journal. `/arc onboarding` opens First Home directly.
-- `/arc onboarding test` and `restart` require `arc.admin` or operator and target
-  only the sender. They create a fresh offer; the player explicitly accepts it.
-  `test` preserves inventory. `restart` durably backs up the sender inventory with
+- `/quests` opens the ArcRanks journal. Players with access to First Home can
+  open it directly with `/arc onboarding`.
+- `/arc onboarding test` is available to operators and holders of `arc.admin`
+  or `group.admin`. It offers First Home to the sender and preserves inventory.
+  `restart` requires operator or `arc.admin`. It backs up the sender's inventory with
   the Core player-state codec, clears all three optional introduction records and
   the tracked story, creates a fresh first-home offer, then replaces inventory
   with the native free CMI `start` kit. Restart never opens a pending or result
@@ -15,14 +16,19 @@ reader are removed; old files are not imported into the new opt-in state.
   commands scheduled on the next tick.
 - `/arc onboarding stop` stops only the sender. Administrator test controls
   stay in commands; the player screen shows only its current goal and action.
-- `quest.public-enabled` defaults to false in the JAR. The Classic Spawn and
-  Survival profiles enable it. The legacy `enabled` switch remains off.
-- Joining never creates a record, opens a dialog or sends the player away.
-  A new player's first Spawn visit offers one 20-second bar and personal
-  guide marker. Opening First Home, changing worlds or leaving dismisses it.
+- The JAR and both Classic profiles set `quest.public-enabled` to false.
+  Ordinary players cannot see, accept or resume First Home. Existing progress
+  stays saved. The [first Spawn inventory](#first-spawn-inventory) remains
+  available independently. Both Classic profiles keep the legacy `enabled`
+  switch off.
+- Joining never enrolls the player, opens a dialog or sends the player away.
+  When public access is enabled, a new player's first Spawn visit offers one
+  20-second bar and personal guide marker. Opening First Home, changing
+  worlds or leaving dismisses it.
   NPC 447 otherwise retains its ordinary travel route, except for an explicit
   admin offer or the tracked travel step.
-- The journal offers the first step and a separate trip without enrollment.
+- With public access enabled, the journal offers the first step and a
+  separate trip without enrollment.
   A public acceptance requires a missing record. An admin offer must match its
   run. Accepting in a permitted home world confirms arrival in the same write.
   A successful tracking receipt and the same open visit are required for onward
