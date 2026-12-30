@@ -245,6 +245,7 @@ class AdaptDialogTest : StringSpec({
     "the guide explains the choice, limits and next point without assuming a character level or access to the example" {
         val layout = AdaptDialogLayout(null)
         val guide = layout.guide(profile.copy(skills = listOf(kinetics))) {}
+        guide.bodyText() shouldContain "Уровни навыков дают опыт персонажа"
         guide.bodyText() shouldContain "Уровень навыка открывает способности"
         guide.bodyText() shouldContain "Цена — 1 очко"
         guide.bodyText() shouldContain "Уровень сохраняется."
@@ -276,17 +277,17 @@ class AdaptDialogTest : StringSpec({
         both shouldContain "Кинетика · Ранг 0 из 3"
         both shouldContain "Уровень навыка   1 / 8   ·   ещё 7"
         both shouldContain "Общие очки   0 / 1   ·   ещё 1"
-        both shouldContain "Бейте зомби булавой"
+        both shouldContain "Бейте врагов булавой"
         both shouldContain "До нового очка — 243 опыта персонажа."
         both shouldContain "Условия изменились."
         val pointsOnly = summary(kinetics.copy(level = 8), poor)
-        pointsOnly shouldNotContain "Бейте зомби булавой"
+        pointsOnly shouldNotContain "Бейте врагов булавой"
         pointsOnly shouldContain "Уровень навыка   8 / 8   ✔"
-        pointsOnly shouldContain "Развивайте любой навык"
+        pointsOnly shouldContain "Повышайте уровни любых навыков.\nДо нового очка — 243 опыта персонажа."
         summary() shouldNotContain "До нового очка"
-        summary(kinetics.copy(nextXp = null), poor.copy(xpToNextPower = null)) shouldNotContain "Развивайте"
+        summary(kinetics.copy(nextXp = null), poor.copy(xpToNextPower = null)) shouldNotContain "Повышайте"
         val ready = layout.skill(profile, kinetics.copy(level = 8), 0, null, {}, {})
-        ready.bodyText() shouldContain "Бейте зомби булавой"
+        ready.bodyText() shouldContain "Бейте врагов булавой"
         ready.bodyText() shouldContain "+ Можно изучить"
         ready.bodyText() shouldContain "Свободно 6 из 9"
         plain(ready.buttons.single().label) shouldContain "+ 0/3"

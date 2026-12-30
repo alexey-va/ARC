@@ -183,6 +183,11 @@ internal object AdaptArt {
         center(70, fit(label, 96), MUTED)
     }
 
+    private fun DialogDecoration.Row.background(first: Int) {
+        at(0, glyph(first), 145)
+        at(144, glyph(first + 1), 145)
+    }
+
     /** The inset uses one nine-pixel native line per slice, with the borders outside the text. */
     fun prose(value: Component): PaperDialogBody {
         val wrapped = DialogTextLayout.layout(value, TextAlignment.LEFT, 276) as? TextLayoutResult.Aligned
@@ -197,8 +202,7 @@ internal object AdaptArt {
                 else -> 15
             }
             rows.add(frame(293) {
-                at(0, glyph(image), 145)
-                at(144, glyph(image + 1), 145)
+                background(image)
                 at(10, ControlIcons.body(line.build()), 268)
             })
             line = Component.text()
@@ -214,10 +218,7 @@ internal object AdaptArt {
     private fun panel(lines: Int, fallback: Component, base: Int, draw: DialogDecoration.Row.(Int) -> Unit): PaperDialogBody {
         val rows = List(lines) { n ->
             frame(293) {
-                if (n == 0) {
-                    at(0, glyph(base), 145)
-                    at(144, glyph(base + 1), 145)
-                }
+                if (n == 0) background(base)
                 draw(n)
             }
         }
@@ -237,23 +238,60 @@ internal object AdaptArt {
             }
         }
 
+    private fun filled(ratio: Double, cells: Int, edge: Int = 1) = when {
+        ratio <= 0.0 -> 0
+        ratio >= 1.0 -> cells
+        else -> (ratio * cells).roundToInt().coerceIn(edge, cells - edge)
+    }
+
+    fun plainProgress(amount: String, ratio: Double?, available: Int): Component {
+        val label = text(amount, VIOLET)
+        if (ratio == null) return label
+        val cells = minOf(54, (available - width(amount) - 4) / width("|"))
+        if (cells < 2) return label
+        val fill = filled(ratio, cells)
+        return text("|".repeat(fill), VIOLET).append(text("|".repeat(cells - fill), 0x756195))
+            .appendSpace().append(label)
+    }
+
+    private fun DialogDecoration.Row.meter(
+        x: Int, end: Int, amount: String, ratio: Double?, hover: Component?,
+    ) {
+        val pixels = minOf(112, end - x - width(amount) - 6)
+        if (ratio == null || pixels < 16) return write(x, fit(amount, end - x), VIOLET, hover)
+        val fill = filled(ratio, pixels, edge = 2)
+        // Each tile has 8px of colour and a 1px right border. Overlap the last tile of
+        // each run to end at the measured pixel. The track masks fills shorter than one tile.
+        if (fill in 1..7) at(x, glyph(11), 10)
+        for (i in fill until pixels step 8) at(x + minOf(i, pixels - 8), glyph(10), 10)
+        if (fill >= 8) for (i in 0 until fill step 8) at(x + minOf(i, fill - 8), glyph(11), 10)
+        write(x + pixels + 6, amount, VIOLET, hover)
+    }
+
+    /** A sixth row of buttons leaves only two native text baselines above the grid. */
+    fun compactSkill(
+        fallback: Component, hint: String, points: String, amount: String, ratio: Double?,
+        status: Pair<String, Int>, hover: Component,
+    ) = panel(2, fallback, 13) { n ->
+        if (n == 0) {
+            write(8, hint, WHITE, hover)
+            write(281 - width(points), points, GOLD, hover)
+        } else {
+            background(17)
+            val right = 281 - width(status.first)
+            meter(8, right - 7, amount, ratio, hover)
+            write(right, status.first, status.second, hover)
+        }
+    }
+
     /** The middle baseline is reserved for the engraved rule. Rows 1–2 and 4–5 form separate text bands. */
     fun card(fallback: Component, skillId: String, lines: List<Pair<String, Int>>, progress: Double? = null,
              hover: Component? = null): PaperDialogBody = panel(5, fallback, 8) { n ->
         if (n == 0) icon(10, skillId, large = true, tip = hover)
         if (n != 2) {
             val (line, color) = lines[if (n < 2) n else n - 1]
-            if (n == 1 && progress != null) {
-                val cells = ((217 - width(line)) / 10).coerceIn(1, 11)
-                val fill = when {
-                    progress <= 0.0 -> 0
-                    progress >= 1.0 -> cells
-                    else -> (progress * cells).roundToInt().coerceIn(1, cells - 1)
-                }
-                for (i in 0 until cells) at(57 + i * 10, glyph(if (i < fill) 11 else 10), 10)
-                val x = 63 + cells * 10
-                write(x, fit(line, 280 - x), color, hover)
-            } else write(57, fit(line, 222), color, hover)
+            if (n == 1 && progress != null) meter(57, 279, line, progress, hover)
+            else write(57, fit(line, 222), color, hover)
         }
     }
 }

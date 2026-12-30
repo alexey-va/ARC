@@ -8,9 +8,11 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.mockk
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.PaperDialogClickContext
+import kotlin.math.abs
 
 class AdaptAtlasTest : StringSpec({
     val pickup = AdaptAbilityView("axe-drop-to-inventory", "Автосбор", "", 0, 1, 5)
@@ -43,6 +45,12 @@ class AdaptAtlasTest : StringSpec({
         var saved: String? = null
         val form = layout.find("старый запрос", { saved = it }) { request = it }
         form.inputs.single().initial shouldBe "старый запрос"
+        for (art in listOf(false, true)) {
+            val help = label(form.body.single().text, art)
+            help shouldContain "Уровни навыков дают опыт персонажа."
+            help shouldContain "За этот опыт вы получаете общие очки."
+            help.lines().size shouldBe 2
+        }
         fun press(id: String, query: String?) {
             form.buttons.single { it.id.value == id }.onClick.handle(input(query))
         }
@@ -80,16 +88,84 @@ class AdaptAtlasTest : StringSpec({
         message(poor.copy(xpToNextPower = null)) shouldNotContain "опыта"
         val beginner = axe.copy(level = 1, abilities = List(12) { pickup.copy(id = "a$it") })
         val low = profile.copy(skills = listOf(beginner))
-        message(low) shouldContain "Наведите на навык в списке"
+        message(low) shouldContain "Откройте навык"
         for (ui in listOf(layout, AdaptDialogLayout(null))) {
             val detail = ui.skill(low, beginner, 0, null, {}, {})
             val summary = skillText(detail.body.single().text)
+            label(summary) shouldContain AdaptArt.hint(beginner)
             label(summary.hoverEvent()!!.value() as Component) shouldContain AdaptArt.hint(beginner)
         }
         val learned = axe.copy(abilities = listOf(pickup.copy(level = 1, requiredLevel = null)))
         message(profile.copy(skills = listOf(learned))) shouldContain "Всё изучено"
         message(poor.copy(skills = listOf(learned, other), xpToNextPower = null)) shouldContain "вернуть"
         message(profile.copy(skills = listOf(other))) shouldContain "Не хватает уровня"
+    }
+
+    "Axes show the action, skill level, measured XP and distinct meter states without hovering" {
+        fun filledBlocks(node: Component): Int {
+            val own = if (node is TextComponent && node.color()?.value() == AdaptArt.VIOLET)
+                node.content().count { it == '|' } else 0
+            return own + node.children().sumOf(::filledBlocks)
+        }
+        for (size in listOf(8, 12)) {
+            val abilities = List(size) { pickup.copy(id = "a$it") }
+            for ((xp, counter) in listOf(0.0 to "0", 45.0 to "45", 720.0 to "720", 2299.99 to "2299,99", 2300.0 to "2300")) {
+                val skill = axe.copy(xp = xp, abilities = abilities)
+                val screen = layout.skill(profile, skill, 0, null, {}, {})
+                val fallback = AdaptDialogLayout(null).skill(profile, skill, 0, null, {}, {})
+                val panel = screen.body.single().text
+                skillText(panel) shouldBe fallback.body.single().text
+                for (art in listOf(false, true)) {
+                    val content = label(panel, art)
+                    val title = label(screen.title, art)
+                    (title + content) shouldContain "Уровень 5 → 6"
+                    content shouldContain "Рубите деревья топором"
+                    content shouldContain "$counter / 2300 опыта"
+                    content shouldContain "+ Можно изучить"
+                    content shouldNotContain "2040"
+                    content shouldNotContain "…"
+                    val pixels = if (art) meterPixels(content.lines()[1]) else emptyList()
+                    val total = if (art) pixels.size else content.count { it == '|' }
+                    val fill = if (art) pixels.count { it } else filledBlocks(skillText(panel))
+                    (total >= 32) shouldBe true
+                    if (art) pixels shouldBe List(total) { it < fill }
+                    when (xp) {
+                        0.0 -> fill shouldBe 0
+                        2300.0 -> fill shouldBe total
+                        else -> {
+                            (fill in 1 until total) shouldBe true
+                            (abs(fill - total * xp / 2300) <= if (art) 2.0 else 1.0) shouldBe true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    "no false bar, goal or level cap when XP is unavailable" {
+        val invalid = listOf(Double.NaN to 100.0, -1.0 to 100.0, 0.0 to Double.POSITIVE_INFINITY,
+            1.0 to 0.0, 1.0 to -1.0, 1.0 to Double.NaN, 0.0 to null)
+        for (size in listOf(8, 12)) {
+            val abilities = List(size) { pickup.copy(id = "a$it") }
+            for ((xp, goal) in invalid) {
+                val skill = axe.copy(level = 1, xp = xp, nextXp = goal, abilities = abilities)
+                val screen = layout.skill(profile, skill, 0, null, {}, {})
+                for (art in listOf(false, true)) {
+                    val content = label(screen.body.single().text, art)
+                    content shouldContain "Рубите деревья топором"
+                    if (goal == null) {
+                        content shouldContain "Максимальный уровень"
+                        content shouldContain "ур. 5"
+                        (label(screen.title, art) + content) shouldNotContain "→"
+                    } else {
+                        content shouldContain "Опыт пока неизвестен"
+                        content.lowercase() shouldNotContain "макс"
+                    }
+                    content shouldNotContain "|"
+                    content.codePoints().noneMatch { it in 0xF500A..0xF500B } shouldBe true
+                }
+            }
+        }
     }
 
     "each pair routes to the source skill page or exact ability, including the last result after a page turn" {
@@ -130,9 +206,12 @@ class AdaptAtlasTest : StringSpec({
             val pages = if (n <= 12) 1 else (n + 9) / 10
             for (p in 0 until pages) {
                 val screen = layout.skill(profile, skill, p, null, selected::add, {})
-                val lines = label(screen.body.single().text, true).lines().size
                 val rows = (screen.buttons.size + 1) / 2
-                (lines * 9 + 8 + 10 + rows * 22 - 2 <= 174) shouldBe true
+                for (art in listOf(false, true)) {
+                    val lines = label(screen.body.single().text, art).lines()
+                    (lines.size * 9 + 8 + 10 + rows * 22 - 2 <= 174) shouldBe true
+                    if (!art) lines.forEach { (AdaptArt.width(it) <= 290) shouldBe true }
+                }
                 screen.buttons.filter { it.id.value.startsWith("ability_") }.forEach {
                     AdaptHit(skill, selected.size).sourcePage shouldBe p
                     it.onClick.handle(input(null))
@@ -152,6 +231,22 @@ class AdaptAtlasTest : StringSpec({
         }
     }
 
+    "combat hints describe the target group and keep real mob restrictions" {
+        val abilities = List(12) { pickup.copy(id = "a$it") }
+        for (renderer in listOf(layout, AdaptDialogLayout(null))) {
+            fun panel(id: String): String {
+                val skill = axe.copy(id = id, abilities = abilities)
+                val screen = renderer.skill(profile, skill, 0, null, {}, {})
+                return label(screen.body.single().text, renderer === layout)
+            }
+            panel("ranged") shouldContain "Стреляйте по врагам из лука"
+            for (id in listOf("ranged", "swords", "blocking", "hunter", "stealth", "unarmed", "kinetics", "tragoul")) {
+                panel(id) shouldNotContain "зомби"
+            }
+            panel("nether") shouldContain "визер-скелетов"
+        }
+    }
+
     "all 23 skills and search fit in eight rows with the same targets with or without the pack" {
         val names = listOf("Горное дело", "Топоры", "Раскопки", "Травничество", "Ремесло", "Строительство",
             "Мечи", "Стрельба", "Щиты", "Охота", "Приручение", "Ловкость", "Зельеварение", "Чары",
@@ -160,6 +255,23 @@ class AdaptAtlasTest : StringSpec({
         val ids = requireNotNull(AdaptArt::class.java.getResourceAsStream("/adapt/skills.tsv"))
             .bufferedReader().useLines { rows -> rows.map { it.substringBefore('\t') }.toList() }
         val skills = names.mapIndexed { i, name -> axe.copy(id = ids[i], name = name) }
+        val expert = profile.copy(points = 195, maxPower = 195)
+        for (skill in skills) {
+            val dense = skill.copy(level = 299, xp = 61000.25, nextXp = 61100.0,
+                abilities = List(18) { pickup.copy(id = "a$it") })
+            val last = layout.skill(expert, dense, 1, null, {}, {})
+            for (art in listOf(false, true)) {
+                val title = label(last.title, art)
+                val panel = label(last.body.single().text, art)
+                (title + panel) shouldNotContain "…"
+                title shouldContain skill.name
+                title.replace(" ", "") shouldContain "299→3002/2"
+                panel shouldContain AdaptArt.hint(skill)
+                panel shouldContain "61000,25 / 61100 опыта"
+                panel.lines().size shouldBe 2
+                if (!art) panel.lines().forEach { (AdaptArt.width(it) <= 290) shouldBe true }
+            }
+        }
         val order = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11, 12, 13, 14, 15, 16, 19, 18, 17, 20, 22, 21)
         for (theme in listOf(null, DialogDecoration.library())) {
             val selected = mutableListOf<String>()
@@ -271,3 +383,21 @@ class AdaptAtlasTest : StringSpec({
         label(skill.body.single().text, true) shouldContain "61000,25 / 61100 опыта"
     }
 })
+
+/** Reconstruct the visible run, including overlaps, from the pack's 9px tiles and signed spacing. */
+private fun meterPixels(line: String): List<Boolean> {
+    val pixels = mutableMapOf<Int, Boolean>()
+    var cursor = 0
+    for (point in line.codePoints().toArray()) {
+        when (point) {
+            in 0xF9F00..0xF9F08 -> cursor += 1 shl (point - 0xF9F00)
+            in 0xF9F10..0xF9F18 -> cursor -= 1 shl (point - 0xF9F10)
+            0xF500A, 0xF500B -> {
+                repeat(9) { pixels[cursor + it] = point == 0xF500B && it < 8 }
+                cursor += 10
+            }
+            else -> if (pixels.isNotEmpty()) break
+        }
+    }
+    return (pixels.keys.min() until pixels.keys.max()).map(pixels::getValue)
+}

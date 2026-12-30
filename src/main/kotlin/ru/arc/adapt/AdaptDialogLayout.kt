@@ -95,11 +95,12 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         val next = skill.nextAbility(view.points)
         val current = skill.xp.takeIf { it.isFinite() && it >= 0 }
         val target = skill.nextXp?.takeIf { it.isFinite() && it > 0 }
-        val level = if (target == null) "Уровень ${skill.level}" else "Уровень ${skill.level} → ${skill.level + 1}"
+        val levels = if (target == null) "${skill.level}" else "${skill.level} → ${skill.level + 1}"
+        val level = "Уровень $levels"
         val balance = "Свободно ${view.points} из ${view.maxPower}"
         val amount = when {
-            current == null -> "Опыт пока неизвестен"
-            target == null -> "${number.format(current)} опыта"
+            skill.nextXp == null -> "Максимальный уровень"
+            current == null || target == null -> "Опыт пока неизвестен"
             else -> "${number.format(current)} / ${number.format(target)} опыта"
         }
         val tip = tooltip(skill.name, skill.description, skillStatus(skill, next, view.points))
@@ -107,20 +108,22 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             notice != null -> notice.message to GREEN
             skill.abilities.isEmpty() -> "Пока нет доступных способностей" to MUTED
             skill.fullyLearned -> "✔ Все способности на максимуме" to VIOLET
-            next == null -> "Наведите на способность, чтобы узнать условия" to MUTED
+            next == null -> "Наведите курсор, чтобы узнать условия" to MUTED
             next.canLearn(skill.level, view.points) -> {
                 val verb = if (next.level == 0) "изучить" else "улучшить"
                 "+ Можно $verb «${next.name}»" to GREEN
             }
-            skill.level < next.requiredLevel!! && target == null -> "Навык уже на максимальном уровне" to MUTED
+            skill.level < next.requiredLevel!! && skill.nextXp == null -> "${next.name} · нужен ур. ${next.requiredLevel}" to MUTED
             skill.level < next.requiredLevel -> "${next.name} · ещё ${next.requiredLevel - skill.level} ур." to GOLD
             else -> "${next.name} · нужно ${adaptPoints(next.power)}" to GOLD
         }
         val headline = "$level   ·   Очки ${view.points} из ${view.maxPower}"
-        val hint = AdaptArt.hint(skill)
-        val plain = text("$level   ·   $balance\n$amount\n$hint\n").append(text(action.first, action.second))
+        val hint = AdaptArt.hint(skill).lineSequence().first()
         val ratio = if (current != null && target != null) current / target else null
-        // Keep the same header on both pages. Six rows need the two-line overview.
+        val plain = text("$level   ·   $balance", GOLD).appendNewline()
+            .append(AdaptArt.plainProgress(amount, ratio, WIDTH - 8)).appendNewline()
+            .append(text(hint, WHITE)).appendNewline().append(text(action.first, action.second))
+        // Keep the same two-line panel even on the last page of a six-row grid.
         val compact = if (slice.pages == 1) skill.abilities.size > 10 else pageSize > 8
         val body = when {
             compact -> {
@@ -129,13 +132,18 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
                     skill.fullyLearned -> "✔ Всё изучено"
                     next == null -> "См. условия"
                     next.canLearn(skill.level, view.points) -> if (next.level == 0) "+ Можно изучить" else "+ Можно улучшить"
-                    skill.level < next.requiredLevel!! -> if (target == null) "Макс. уровень" else "Нужен ур. ${next.requiredLevel}"
+                    skill.level < next.requiredLevel!! -> "Нужен ур. ${next.requiredLevel}"
                     else -> "Нужно ${adaptPoints(next.power)}"
                 }
-                val points = "Очки ${view.points} из ${view.maxPower}"
-                val progress = if (AdaptArt.width(amount) <= 110) amount else amount.removeSuffix(" опыта")
-                val summary = text("$level · $points\n$progress · ").append(text(status, action.second)).hoverEvent(plain)
-                if (illustrated) AdaptArt.overview(summary, level to progress, points to status, action.second, plain)
+                val points = "Очки ${view.points} из ${view.maxPower}".takeIf {
+                    AdaptArt.width(hint) + AdaptArt.width(it) <= 267
+                } ?: "Очки ${view.points}/${view.maxPower}"
+                val instruction = fit(hint, 267 - AdaptArt.width(points))
+                val available = WIDTH - 8 - AdaptArt.width(" · $status")
+                val summary = text(instruction, WHITE).append(text(" · $points", GOLD)).appendNewline()
+                    .append(AdaptArt.plainProgress(amount, ratio, available)).append(text(" · $status", action.second))
+                    .hoverEvent(plain)
+                if (illustrated) AdaptArt.compactSkill(summary, instruction, points, amount, ratio, status to action.second, plain)
                 else PaperDialogBody(summary, WIDTH)
             }
             illustrated -> AdaptArt.card(plain, skill.id, listOf(headline to GOLD, amount to VIOLET,
@@ -149,7 +157,13 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             if (size % 2 == 1 && (slice.pages > 1 || size > 8)) add(total("Изучено", skill.abilities.count { it.level > 0 }))
             addAll(slice.turns(turn))
         }
-        return screen("adapt.skill", slice.title(skill.name), listOf(body), buttons, 2)
+        val title = if (!compact) slice.title(skill.name) else {
+            val heading = slice.title("${skill.name} · $level")
+            if (AdaptArt.width(heading) <= 180) heading
+            else "${skill.name} · ур. ${levels.replace(" ", "")}" +
+                if (slice.pages == 1) "" else "  ${slice.page + 1}/${slice.pages}"
+        }
+        return screen("adapt.skill", title, listOf(body), buttons, 2)
     }
 
     fun find(initial: String, guide: (String) -> Unit, search: (AdaptSearch) -> Unit): PaperDialogScreen {
@@ -158,8 +172,10 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         fun submit(filter: AdaptFilter): (PaperDialogClickContext) -> Unit = { context ->
             search(AdaptSearch(filter, draft(context)))
         }
-        val body = overview(text("Ищите навык или способность.\nМожно ввести часть названия."),
-            "Навык" to "Топоры", "Способность" to "Автосбор", VIOLET)
+        val body = prose(listOf(
+            text("Уровни навыков дают ").append(text("опыт персонажа.", VIOLET)),
+            text("За этот опыт вы получаете ").append(text("общие очки.", GOLD)),
+        ))
         val buttons = listOf(
             control("find", "Найти по названию", AdaptArt.GREEN_BUTTON, "discovery", click = submit(AdaptFilter.NAME)),
             control("ready", "Можно изучить", icon = "enchanting",
@@ -170,7 +186,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
                 tip = text("Как получить опыт и открыть способности.")) { guide(draft(it)) },
         )
         return screen("adapt.find", "Поиск и помощь", listOf(body), buttons).copy(inputs = listOf(
-            PaperDialogTextInput(SEARCH, text("Название навыка или способности"), initial = initial, width = WIDE,
+            PaperDialogTextInput(SEARCH, text("Например, «Топоры» или «Автосбор»"), initial = initial, width = WIDE,
                 maxLength = QUERY_LIMIT)))
     }
 
@@ -221,7 +237,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
                     "В разделе «Уже изучено» можно проверить, какие очки получится вернуть."
                 else -> "Очки общие для всех навыков."
             }
-            else -> "Не хватает уровня" to "Наведите на навык в списке, чтобы узнать, как получить опыт."
+            else -> "Не хватает уровня" to "Откройте навык, чтобы узнать, как получить опыт."
         }
     }
 
@@ -258,7 +274,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             if (reason == null && view.points < ability.power) {
                 val next = view.xpToNextPower
                 add(if (next == null) text("Очки общие для всех навыков.")
-                    else text("Развивайте любой навык. ", VIOLET).append(nextPoint(next)))
+                    else text("Повышайте уровни любых навыков.", VIOLET).appendNewline().append(nextPoint(next)))
             }
             if (ability.permanent && available) add(text("Эту способность нельзя будет забыть.", RED))
             if (failure != null && inlineError == null) add(text(failure, RED))
@@ -288,7 +304,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         val jump = skill?.abilities?.firstOrNull { it.id == "kinetics-moon-jump" }
         val body = buildList {
             add(card("enchanting", listOf(
-                "1. Получайте опыт в выживании" to GOLD,
+                "1. Уровни навыков дают опыт персонажа" to GOLD,
                 "Уровень навыка открывает способности" to WHITE,
                 "2. Выберите строку с плюсом" to GREEN,
                 "Цена — 1 очко. Уровень сохраняется." to WHITE,
