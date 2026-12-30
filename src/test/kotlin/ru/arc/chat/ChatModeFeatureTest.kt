@@ -186,9 +186,8 @@ class ChatModeFeatureTest : FreeSpec({
 
             val rendered = applyPalette(listener, player, renderedPrefix = Component.empty())
 
-            plainText.serialize(rendered).startsWith(" | GrocerMC") shouldBe true
+            plainText.serialize(rendered).startsWith(" GrocerMC") shouldBe true
             coloredText(rendered, "").single().color() shouldBe TextColor.color(0xFFFFFF)
-            coloredText(rendered, "|").single().color() shouldBe TextColor.color(0x555555)
         }
 
         "restores the local prefix when CMI expires its formatting package" {
@@ -201,7 +200,7 @@ class ChatModeFeatureTest : FreeSpec({
                     renderedPrefix = Component.empty(),
                 )
 
-            plainText.serialize(rendered).startsWith(" | GrocerMC") shouldBe true
+            plainText.serialize(rendered).startsWith(" GrocerMC") shouldBe true
         }
 
         "does not duplicate an intact CMI channel prefix" {
@@ -210,7 +209,7 @@ class ChatModeFeatureTest : FreeSpec({
                 Component.text()
                     .append(Component.text("", TextColor.color(0xFFFFFF)))
                     .append(Component.space())
-                    .append(Component.text("|", TextColor.color(0x555555)))
+                    .append(Component.text("Рыцарь"))
                     .append(Component.space())
                     .build()
 
@@ -218,10 +217,11 @@ class ChatModeFeatureTest : FreeSpec({
                 applyPalette(
                     ChatListener({ _, _ -> }, { ChatMode.GLOBAL }),
                     player,
+                    message = Component.text("а | б"),
                     renderedPrefix = cmiPrefix,
                 )
 
-            plainText.serialize(rendered).count { it == '' } shouldBe 1
+            plainText.serialize(rendered) shouldBe " Рыцарь GrocerMC [KXE] GrocerMC а | б"
         }
 
         "does not duplicate legacy-encoded CMI prefixes across sequential messages" {
@@ -229,8 +229,8 @@ class ChatModeFeatureTest : FreeSpec({
             val listener = ChatListener({ _, _ -> }, { currentChannel })
             val messages =
                 listOf(
-                    Triple(player(UUID.randomUUID(), "yarostuf"), ChatMode.GLOBAL, "§f §8| §x§7§2§B§8§E§6"),
-                    Triple(player(UUID.randomUUID(), "GrocerMC"), ChatMode.LOCAL, "§f §8| §x§D§6§A§8§5§F"),
+                    Triple(player(UUID.randomUUID(), "yarostuf"), ChatMode.GLOBAL, "§f §x§7§2§B§8§E§6"),
+                    Triple(player(UUID.randomUUID(), "GrocerMC"), ChatMode.LOCAL, "§f §x§D§6§A§8§5§F"),
                     Triple(player(UUID.randomUUID(), "yarostuf"), ChatMode.GLOBAL, "§f §8| §x§7§2§B§8§E§6"),
                 )
 
@@ -425,7 +425,7 @@ private fun applyPalette(
     listener: ChatListener,
     player: Player,
     message: Component = Component.text("Привет").color(TextColor.color(0xE8D7B7)),
-    renderedPrefix: Component = Component.text("icon | "),
+    renderedPrefix: Component = Component.text("icon "),
 ): Component {
     var renderer =
         ChatRenderer { source, _, renderedMessage, _ ->

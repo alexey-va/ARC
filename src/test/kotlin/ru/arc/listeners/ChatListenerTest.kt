@@ -114,7 +114,7 @@ class ChatListenerTest {
         val formatted = renderer.render(player, Component.text(player.name), Component.text(rawSticker), player)
         val plain = PlainTextComponentSerializer.plainText().serialize(formatted)
 
-        assertEquals(" | CMI header | GrocerMC \n${image.unicode}\n \n \n \n \n ", plain)
+        assertEquals(" CMI header | GrocerMC \n${image.unicode}\n \n \n \n \n ", plain)
         assertEquals(headerHover, findText(formatted, "CMI header | ")?.hoverEvent())
         assertEquals(nameHover, findText(formatted, "GrocerMC")?.hoverEvent())
         assertEquals(stickerHover, findText(formatted, image.unicode)?.hoverEvent())

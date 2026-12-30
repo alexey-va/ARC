@@ -207,10 +207,7 @@ class ChatListener internal constructor(
         val senderIndex = visible.indexOf(senderName)
         val prefixArea =
             if (senderIndex >= 0) visible.substring(0, senderIndex) else visible.take(64)
-        // CMI can leave legacy section color codes between the glyph and separator
-        // (for example: `§f<glyph> §8|`). The channel glyph itself is the stable
-        // part of the rendered prefix, regardless of whether CMI emitted native
-        // Adventure styling or legacy-encoded text.
+        // The channel glyph survives both legacy CMI colors and native Adventure styling.
         if (prefixArea.contains(CHAT_GLYPHS.getValue(channel))) return component
 
         val styledComponent =
@@ -285,8 +282,6 @@ class ChatListener internal constructor(
         fun channelPrefix(channel: ChatMode): Component =
             Component.text()
                 .append(Component.text(CHAT_GLYPHS.getValue(channel), TextColor.color(0xFFFFFF)))
-                .append(Component.space())
-                .append(Component.text("|", TextColor.color(0x555555)))
                 .append(Component.space())
                 .build()
     }
