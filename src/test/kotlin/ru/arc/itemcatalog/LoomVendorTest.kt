@@ -5,16 +5,28 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.event.NPCRightClickEvent
+import net.citizensnpcs.api.npc.MetadataStore
 import net.citizensnpcs.api.npc.NPC
+import net.citizensnpcs.api.npc.NPCRegistry
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import net.milkbowl.vault.economy.Economy
 import net.milkbowl.vault.economy.EconomyResponse
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.command.Command
+import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.ServicePriority
+import ru.arc.contracts.api.ArcContractsService
+import ru.arc.core.LifecycleTaskScope
+import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -32,6 +44,13 @@ class LoomVendorTest : FunSpec({
         shop.buttons.map { it.id.value } shouldBe listOf(
             "loom_table", "loom_home", "loom_broad", "loom_jacquard", "loom_carpenter", "loom_press", "loom_assembly",
         )
+        shop.buttons.last().width shouldBe 418
+        val shared = LoomShopDialogs.catalog(150_000L, submit = {}) { _, _ -> }
+        shared.body shouldBe shop.body
+        shared.buttons.map { it.id.value } shouldBe shop.buttons.map { it.id.value } + "loom_materials"
+        shared.buttons.map { it.width } shouldBe List(8) { 208 }
+        plain.serialize(shared.buttons.last().label) shouldContain "Сдать материалы"
+        plain.serialize(shared.buttons.last().tooltip) shouldBe "Брёвна, доски, нити, шерсть и кожа"
         LoomType.entries.map { it.price } shouldBe listOf(15_000, 25_000, 65_000, 125_000, 20_000, 30_000, 25_000)
         val rows = plain.serialize(shop.body.first().text).lines().filter { it.contains("💰") }
         rows.size shouldBe LoomType.entries.size
@@ -74,6 +93,128 @@ class LoomVendorTest : FunSpec({
                 listOf((type.depth - 1) * type.width + type.width / 2)
             card.buttons.single().id.value shouldBe "loom_buy"
             plain.serialize(card.buttons.single().label).filter(Char::isDigit) shouldBe type.price.toString()
+        }
+    }
+
+    test("Makar defers the exact grant click and only a current nearby visitor can open material orders") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val spawn = paper.addSimpleWorld("rc_origin_spawn")
+            val buyer = paper.addPlayer("Weaver").also { it.teleport(spawn.spawnLocation) }
+            val other = paper.addPlayer("Visitor").also { it.teleport(spawn.spawnLocation) }
+            val merchant = paper.addPlayer("Makar").also { it.teleport(spawn.spawnLocation) }
+            val marker = "arc-origin-contract-desk-click"
+            var marked: Any? = null
+            val data = mockk<MetadataStore> {
+                every { set(marker, any()) } answers { marked = secondArg<Any>() }
+                every { get<Any>(marker) } answers { marked }
+                every { remove(marker) } answers { marked = null }
+            }
+            val makar = mockk<NPC> {
+                every { id } returns 465
+                every { entity } returns merchant
+                every { isSpawned } returns true
+                every { data() } returns data
+            }
+            var currentNpc: NPC = makar
+            val registry = mockk<NPCRegistry> { every { getById(465) } answers { currentNpc } }
+            var granted = false
+            var legacy = false
+            val service = mockk<ArcContractsService> {
+                every { isAvailable } returns true
+                every { canSubmit(any(), "furniture_orders") } answers {
+                    if (legacy) throw AbstractMethodError("canSubmit")
+                    granted
+                }
+            }
+            paper.server.servicesManager.register(ArcContractsService::class.java, service,
+                paper.createSimplePlugin("ArcContracts"), ServicePriority.Normal)
+            val scheduler = TestTaskScheduler()
+            val commands = mutableListOf<String>()
+            paper.server.commandMap.register("fixture", object : Command("arc") {
+                override fun execute(sender: CommandSender, label: String, args: Array<String>): Boolean {
+                    sender shouldBe buyer
+                    commands += (listOf(label) + args).joinToString(" ")
+                    return true
+                }
+            })
+            val payments = mockk<ItemPayments>(relaxed = true)
+            val screens = mutableMapOf<Player, PaperDialogScreen>()
+            val dismiss = mutableMapOf<Player, () -> Unit>()
+            val vendor = LoomVendor(465, { error("A hand-in cannot issue an anchor") },
+                payments = payments, tasks = LifecycleTaskScope(scheduler),
+                begin = { dismiss.remove(it)?.invoke() },
+                show = { player, screen, _, leave -> screens[player] = screen; dismiss[player] = leave })
+            fun click(player: Player = buyer) = NPCRightClickEvent(makar, player).also(vendor::onClick)
+            fun context(who: Player) = mockk<PaperDialogClickContext> { every { player } returns who }
+            fun visit() = click().let { event ->
+                event.isCancelled shouldBe false
+                event.isDelayedCancellation shouldBe true
+                (marked === event) shouldBe true
+                scheduler.tick()
+                marked shouldBe null
+                screens.getValue(buyer).buttons.single { it.id.value == "loom_materials" }
+            }
+            mockkStatic(CitizensAPI::class)
+            try {
+                every { CitizensAPI.getNPCRegistry() } returns registry
+                click().isCancelled shouldBe true
+                screens.getValue(buyer).buttons.size shouldBe 7
+                legacy = true
+                click().isCancelled shouldBe true
+                screens.getValue(buyer).buttons.size shouldBe 7
+                legacy = false
+                granted = true
+                currentNpc = mockk()
+                click().isCancelled shouldBe true
+                screens.getValue(buyer).buttons.size shouldBe 7
+                currentNpc = makar
+                screens.clear()
+                val cancelled = click()
+                screens.isEmpty() shouldBe true
+                cancelled.isCancelled = true
+                scheduler.tick()
+                marked shouldBe null
+                screens.isEmpty() shouldBe true
+
+                click(buyer)
+                val second = click(other)
+                (marked === second) shouldBe true
+                scheduler.tick()
+                marked shouldBe null
+                screens.values.map { it.buttons.size } shouldBe listOf(8, 8)
+                val first = screens.getValue(buyer).buttons.last()
+                first.onClick.handle(context(other))
+                commands.isEmpty() shouldBe true
+                granted = false
+                first.onClick.handle(context(buyer))
+                screens.getValue(buyer).buttons.size shouldBe 7
+                granted = true
+                first.onClick.handle(context(buyer))
+                val stale = visit()
+                screens.getValue(buyer).buttons.first().onClick.handle(context(buyer))
+                stale.onClick.handle(context(buyer))
+                screens.getValue(buyer).id shouldBe "loom.detail"
+                val distant = visit()
+                buyer.teleport(spawn.spawnLocation.clone().add(7.0, 0.0, 0.0))
+                distant.onClick.handle(context(buyer))
+                buyer.teleport(spawn.spawnLocation)
+                distant.onClick.handle(context(buyer))
+                commands.isEmpty() shouldBe true
+                val live = visit()
+                repeat(2) { live.onClick.handle(context(buyer)) }
+                commands shouldBe listOf("arc contracts open furniture_orders")
+                verify(exactly = 0) { payments.submit(any(), any(), any(), any()) }
+                screens.clear()
+                click()
+                vendor.close()
+                marked shouldBe null
+                scheduler.tick()
+                screens.isEmpty() shouldBe true
+            } finally {
+                vendor.close()
+                unmockkStatic(CitizensAPI::class)
+                scheduler.close()
+            }
         }
     }
 
@@ -129,6 +270,7 @@ class LoomVendorTest : FunSpec({
                 registered = { registered },
                 identify = { item -> LoomType.entries[materials.indexOf(item.type)].id.takeIf { available } },
                 payments = payments,
+                tasks = LifecycleTaskScope(TestTaskScheduler()),
                 begin = { dismiss() },
                 show = { _, next, back, leave ->
                     screen = next

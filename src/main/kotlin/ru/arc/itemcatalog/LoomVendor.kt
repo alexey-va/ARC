@@ -3,6 +3,7 @@ package ru.arc.itemcatalog
 import dev.lone.itemsadder.api.CustomBlock
 import dev.lone.itemsadder.api.CustomStack
 import dev.lone.itemsadder.api.ItemsAdder
+import net.citizensnpcs.api.CitizensAPI
 import net.citizensnpcs.api.event.NPCRightClickEvent
 import net.citizensnpcs.api.npc.NPC
 import net.kyori.adventure.text.format.NamedTextColor
@@ -14,8 +15,10 @@ import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.inventory.ItemStack
 import ru.arc.ARC
+import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.modules.EconomyModule
 import ru.arc.gui.ArcMenus
+import ru.arc.integrations.contracts.contractsService
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.payments.FileItemPaymentJournal
 import ru.arc.payments.ItemPaymentOutcome
@@ -25,6 +28,10 @@ import ru.arc.weaving.LoomType
 import ru.arc.worldcontent.FurnitureDialogs
 import java.nio.file.Path
 import java.util.UUID
+
+private const val MAKAR = 465
+private const val MATERIALS = "furniture_orders"
+private const val DESK_CLICK = "arc-origin-contract-desk-click"
 
 /** Citizens owns the encounter. Only a live confirmation can issue a single ItemsAdder anchor. */
 internal class LoomVendor(
@@ -39,25 +46,71 @@ internal class LoomVendor(
     private val begin: (Player) -> Unit = ArcMenus::beginDialogFlow,
     private val show: (Player, PaperDialogScreen, (() -> Unit)?, () -> Unit) -> Unit =
         { player, screen, reopen, dismiss -> ArcMenus.openDialog(player, screen, reopen = reopen, onDismiss = dismiss) },
+    private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
 ) : Listener, AutoCloseable {
     private var active = true
+    private val pending = mutableMapOf<UUID, NPCRightClickEvent>()
 
     fun start() = payments.start()
 
     override fun close() {
         active = false
-        payments.close()
         HandlerList.unregisterAll(this)
+        tasks.close()
+        try {
+            pending.values.forEach(::clearMarker)
+        } finally {
+            pending.clear()
+            payments.close()
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onClick(event: NPCRightClickEvent) {
         val npc = event.npc
         val player = event.clicker
-        if (!active || npc.id != npcId || !near(player, npc)) return
+        if (!active || event.isCancelled || npc.id != npcId || !near(player, npc)) return
+        val id = player.uniqueId
+        pending.remove(id)?.let(::clearMarker)
+        if (canSubmit(player, npc)) {
+            // ArcContracts grants at LOWEST and checks this exact uncancelled click at MONITOR.
+            tasks.runLater(1) {
+                if (!pending.remove(id, event)) return@runLater
+                clearMarker(event)
+                if (!event.isCancelled && active && near(player, npc) && currentMakar(npc)) {
+                    begin(player)
+                    Visit(player, npc, sharedDesk = true).catalog()
+                }
+            } ?: return
+            pending[id] = event
+            npc.data().set(DESK_CLICK, event)
+            event.setDelayedCancellation(true)
+            return
+        }
         event.isCancelled = true
         begin(player)
-        Visit(player, npc).catalog()
+        Visit(player, npc, sharedDesk = false).catalog()
+    }
+
+    private fun clearMarker(event: NPCRightClickEvent) {
+        val data = event.npc.data()
+        if (data.get<Any>(DESK_CLICK) === event) data.remove(DESK_CLICK)
+    }
+
+    private fun currentMakar(npc: NPC) = npc.id == MAKAR && CitizensAPI.getNPCRegistry().getById(MAKAR) === npc
+
+    private fun canSubmit(player: Player, npc: NPC): Boolean {
+        if (npc.id != MAKAR) return false
+        val granted = try {
+            val contracts = contractsService() ?: return false
+            contracts.isAvailable && contracts.canSubmit(player, MATERIALS)
+        } catch (_: LinkageError) {
+            // Older service implementations may not expose the submission gate.
+            false
+        } catch (_: IllegalStateException) {
+            false
+        }
+        return granted && currentMakar(npc)
     }
 
     private fun near(player: Player, npc: NPC): Boolean {
@@ -72,7 +125,7 @@ internal class LoomVendor(
         materialize(type.id)?.takeIf { !it.type.isAir && it.amount == 1 && identify(it) == type.id }
     }.getOrNull()
 
-    private inner class Visit(val player: Player, val npc: NPC) {
+    private inner class Visit(val player: Player, val npc: NPC, val sharedDesk: Boolean) {
         // Core restores the parent via reopen on Back. A retired button never becomes current again.
         private var current: UUID? = null
 
@@ -81,14 +134,27 @@ internal class LoomVendor(
         private fun dismiss(id: UUID) { if (current == id) current = null }
 
         fun catalog() {
-            if (!active || !player.isOnline || player.isDead) return
+            if (!active || !near(player, npc)) return
             val id = next()
             val balance = runCatching { EconomyModule.getEconomy()?.getBalance(player) }.getOrNull()
                 ?.takeIf { it.isFinite() && it >= 0.0 }?.toLong()
-            val screen = LoomShopDialogs.catalog(balance) { clicker, type ->
+            val submit: ((Player) -> Unit)? = if (sharedDesk && canSubmit(player, npc)) {
+                { clicker -> materials(clicker, id) }
+            } else null
+            val screen = LoomShopDialogs.catalog(balance, submit) { clicker, type ->
                 if (clicker === player && valid(id)) detail(type)
             }
             show(player, screen, ::catalog) { dismiss(id) }
+        }
+
+        private fun materials(clicker: Player, id: UUID) {
+            if (clicker !== player || !active || current != id) return
+            val nearby = near(player, npc)
+            if (nearby && !canSubmit(player, npc)) return catalog()
+            // Core dismisses the visit on close. Validate and retire this button before handing off.
+            dismiss(id)
+            ArcMenus.closeDialog(player)
+            if (nearby) player.performCommand("arc contracts open $MATERIALS")
         }
 
         private fun detail(type: LoomType) {

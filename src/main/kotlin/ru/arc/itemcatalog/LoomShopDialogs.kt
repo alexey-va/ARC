@@ -30,7 +30,11 @@ internal object LoomShopDialogs {
     private val LoomType.size get() = "${width}×${depth}×${height}"
     private val LoomType.output get() = Component.text("$product ×$batch", thread)
 
-    fun catalog(balance: Long?, choose: (Player, LoomType) -> Unit): PaperDialogScreen =
+    fun catalog(
+        balance: Long?,
+        submit: ((Player) -> Unit)? = null,
+        choose: (Player, LoomType) -> Unit,
+    ): PaperDialogScreen =
         PaperDialogScreen(
             id = "loom.shop",
             title = Component.text("Станки Макара", linen),
@@ -49,15 +53,22 @@ internal object LoomShopDialogs {
                 ))
                 if (balance != null) add(PaperDialogBody(Component.text("Баланс  ", linen).append(money(balance)), WIDTH))
             },
-            buttons = LoomType.entries.map { type ->
-                PaperDialogButton(
+            buttons = buildList {
+                for (type in LoomType.entries) add(PaperDialogButton(
                     id = PaperDialogActionId.of("loom_${type.name.lowercase()}"),
                     label = Component.text(type.label, linen).append(Component.text("  ›", gold)),
                     tooltip = Component.text("${type.title}  ·  ", linen).append(money(type.price.toLong()))
                         .appendNewline().append(Component.text(type.instruction, thread)),
-                    width = if (type == LoomType.ASSEMBLY) CHOICE_WIDTH * 2 + 2 else CHOICE_WIDTH,
+                    width = if (type == LoomType.ASSEMBLY && submit == null) CHOICE_WIDTH * 2 + 2 else CHOICE_WIDTH,
                     onClick = { choose(it.player, type) },
-                )
+                ))
+                if (submit != null) add(PaperDialogButton(
+                    id = PaperDialogActionId.of("loom_materials"),
+                    label = Component.text("Сдать материалы", thread).append(Component.text("  ›", gold)),
+                    tooltip = Component.text("Брёвна, доски, нити, шерсть и кожа", linen),
+                    width = CHOICE_WIDTH,
+                    onClick = { submit(it.player) },
+                ))
             },
             columns = 2,
         )

@@ -2905,7 +2905,8 @@ class HelpCenterScreensTest {
         click("guide_resource_contracts")
         screen.buttons.first().id.value shouldBe "command_contracts_inventory"
         listOf("Что я могу продать?", "На спавн", "Показать путь", "У аукциона", "Сдать ресурсы", "Положить всё подходящее",
-            "Сдать продукты", "у Григория", "Продать ресурсы", "выручку", "продадутся только вещи справа", "Забрать всё").forEach { body() shouldContain it }
+            "Сдать продукты", "у Григория", "Продать ресурсы", "у Макара", "Сдать материалы", "Мила в кузнице", "незерит положите сами",
+            "выручку", "продадутся только вещи справа", "Забрать всё").forEach { body() shouldContain it }
         assertFalse(body().contains("«Продать»"))
         body() shouldContain "Урожай с грядок"
         body() shouldContain "Свежие яблоки"

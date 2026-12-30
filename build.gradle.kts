@@ -83,7 +83,7 @@ plugins {
 }
 
 group = "ARC"
-version = "1.4.760"
+version = "1.4.761"
 description = "ARC"
 val pluginVersion = version.toString()
 val arcCoreVersion: String by project
@@ -760,7 +760,7 @@ val extractedArtifactVersions = mapOf(
     "ArcCore" to arcCorePluginVersion,
     "ArcMounts" to "0.1.20",
     "ArcOrigin" to "0.1.167",
-    "ArcContracts" to "0.1.51",
+    "ArcContracts" to "0.1.54",
     "ArcContractsContractTestFixture" to "0.1.4",
     "ArcContractsContractCrashFixture" to "0.1.4",
 )
