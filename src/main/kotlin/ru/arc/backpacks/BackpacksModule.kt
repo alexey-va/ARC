@@ -40,6 +40,7 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.RecipeChoice
 import org.bukkit.inventory.ShapedRecipe
+import org.bukkit.plugin.Plugin
 import ru.arc.ARC
 import ru.arc.board.BoardManager
 import ru.arc.config.ArcRedisConfig
@@ -138,18 +139,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     fun reloadModels() {
         if (closed) return
         val starter = items.starter() ?: return
-        plugin.server.removeRecipe(recipeKey)
-        if (!plugin.server.addRecipe(backpackRecipe(recipeKey, starter))) {
-            plugin.logger.warning("Cannot register $recipeKey")
-        }
-        for (charm in BackpackCharm.entries) {
-            plugin.server.removeRecipe(charm.key)
-            if (!plugin.server.addRecipe(charm.recipe())) plugin.logger.warning("Cannot register ${charm.key}")
-        }
-        for (module in BackpackModuleType.entries) {
-            plugin.server.removeRecipe(module.key)
-            if (!plugin.server.addRecipe(module.recipe())) plugin.logger.warning("Cannot register ${module.key}")
-        }
+        installBackpackRecipes(plugin, recipeKey, starter)
         plugin.server.onlinePlayers.forEach { player ->
             player.discoverRecipes(recipes)
             refreshEquipment(player)
@@ -929,6 +919,30 @@ internal fun Player.placedBackpackAction(owner: UUID, rightClick: Boolean): Plac
 
 internal fun Player.canCollectOtherBackpacks(): Boolean =
     gameMode != GameMode.SPECTATOR && hasPermission("arc.admin")
+
+/** Paper rebuilds the global recipe index after each successful removal or addition. */
+internal fun installBackpackRecipes(plugin: Plugin, key: NamespacedKey, starter: ItemStack) {
+    val server = plugin.server
+    fun install(recipe: ShapedRecipe) {
+        val current = server.getRecipe(recipe.key)
+        if (current is ShapedRecipe && current.result == recipe.result &&
+            current.group == recipe.group && current.category == recipe.category &&
+            current.craftingGrid() == recipe.craftingGrid()
+        ) return
+        if (current != null) server.removeRecipe(recipe.key)
+        if (!server.addRecipe(recipe)) plugin.logger.warning("Cannot register ${recipe.key}")
+    }
+
+    install(backpackRecipe(key, starter))
+    for (charm in BackpackCharm.entries) install(charm.recipe())
+    for (module in BackpackModuleType.entries) install(module.recipe())
+}
+
+// Paper gives each slot its own letter on readback, including empty slots.
+private fun ShapedRecipe.craftingGrid(): List<List<RecipeChoice?>> {
+    val choices = choiceMap
+    return shape.map { row -> row.map { choices[it] } }
+}
 
 internal fun backpackRecipe(key: NamespacedKey, starter: ItemStack) = ShapedRecipe(key, starter).apply {
     shape("LGL", "ICI", "LBL")
