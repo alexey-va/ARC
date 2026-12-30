@@ -17,6 +17,7 @@ import net.citizensnpcs.api.npc.NPCRegistry
 import net.citizensnpcs.trait.HologramTrait
 import net.citizensnpcs.trait.text.Text
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.ComponentIteratorType
 import org.bukkit.Location
@@ -217,6 +218,78 @@ class ArcNpcHologramServiceTest : StringSpec({
                 f.service.reload(ArcNpcHologramConfig.load(root))
                 f.scheduler.tick()
                 scene.displays.takeLast(2).map { it.y } shouldBe listOf(67.0, 67.26)
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    "service labels keep the role below the name, speech above it and other Citizens unchanged" {
+        val root = Files.createTempDirectory("arc-service-label")
+        try {
+            withHologram(listOf("Подработка · ПКМ")) { f ->
+                val file = Files.createDirectories(root.resolve("modules")).resolve("npc-holograms.yml")
+                Files.writeString(file, """
+                    layout:
+                      service-label-uuids:
+                        - ${f.uuid}
+                        - 0-0-0-0-13
+                        - malformed
+                """.trimIndent())
+                val config = ArcNpcHologramConfig.load(root)
+                config.serviceLabelUuids shouldBe setOf(f.uuid)
+                val scene = DisplayScene(f)
+                scene.displays.map { it.y } shouldBe listOf(66.0, 66.26)
+                verify { scene.displays.last().text(match<Component> { line ->
+                    line.iterable(ComponentIteratorType.DEPTH_FIRST).none { it is TranslatableComponent }
+                }) }
+
+                f.service.reload(config)
+                f.scheduler.tick()
+                val (name, body) = scene.displays.takeLast(2)
+                name.y shouldBe 66.26
+                body.y shouldBe 66.0
+                fun oneMouse(role: String) {
+                    verify { body.text(match<Component> { line ->
+                        val parts = line.iterable(ComponentIteratorType.DEPTH_FIRST)
+                        val key = parts.filterIsInstance<TranslatableComponent>().singleOrNull()
+                        parts.filterIsInstance<TextComponent>().joinToString("") { it.content() } == role &&
+                            key?.key() == "arc.ui.control.rmb" && key.fallback() == "ПКМ" &&
+                            (key.arguments().single().value() as TextComponent).content() == "\uE53C"
+                    }) }
+                }
+                oneMouse("Подработка · ")
+                f.service.patchHologram(f.npc, listOf("&7Кланы · &fПКМ")) shouldBe true
+                oneMouse("Кланы · ")
+                f.service.showTemporaryBubble(12, listOf("Обычная речь · ПКМ"), 2) shouldBe true
+                name.y shouldBe 66.0
+                body.y shouldBe 66.26
+                verify { body.text(match<Component> { line ->
+                    line.iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TextComponent>()
+                        .any { it.content() == "Обычная речь · ПКМ" }
+                }) }
+                f.scheduler.tick(2)
+                name.y shouldBe 66.26
+                body.y shouldBe 66.0
+                for (layer in listOf(name, body)) verify(exactly = 2) { layer.teleportDuration = 0 }
+                scene.position.y += 1.0
+                f.scheduler.tick(2)
+                name.y shouldBe 67.26
+                body.y shouldBe 67.0
+                for (layer in listOf(name, body)) verify(exactly = 2) { layer.teleportDuration = 2 }
+                f.service.patchHologram(f.npc, listOf("&f\uE53C &eОткрыть")) shouldBe true
+                oneMouse(" Открыть")
+                f.service.setNameHiddenTemporarily(12, "sleep", true) shouldBe true
+                verify(exactly = 1) { name.remove() }
+                body.y shouldBe 67.0
+                f.service.setNameHiddenTemporarily(12, "sleep", false) shouldBe true
+                val restored = scene.displays.last()
+                restored.y shouldBe 67.26
+                f.service.patchHologram(f.npc, listOf("Мастер", "Подработка · ПКМ")) shouldBe true
+                restored.y shouldBe 67.52
+                f.service.clearHologram(f.npc) shouldBe true
+                restored.y shouldBe 67.0
             }
         } finally {
             ConfigManager.clear()

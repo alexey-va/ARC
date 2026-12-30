@@ -21,13 +21,20 @@ internal data class ArcNpcHologramConfig(
     val nameOffsetByUuid: Map<UUID, Double> = emptyMap(),
     val scaleByUuid: Map<UUID, Double> = emptyMap(),
     val headingScaleByUuid: Map<UUID, Double> = emptyMap(),
+    val serviceLabelUuids: Set<UUID> = emptySet(),
 ) {
     companion object {
+        private fun citizensUuid(key: String): UUID? = try {
+            UUID.fromString(key).takeIf { it.toString().equals(key, ignoreCase = true) }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+
         private fun overrides(source: Config, path: String, range: ClosedFloatingPointRange<Double>) = buildMap {
             for (key in source.keys(path)) {
-                val uuid = runCatching { UUID.fromString(key) }.getOrNull()
+                val uuid = citizensUuid(key)
                 val value = source.doubleOrNull("$path.$key")
-                if (uuid == null || !uuid.toString().equals(key, ignoreCase = true) || value == null || value !in range) {
+                if (uuid == null || value == null || value !in range) {
                     warn("ARC_NPC_HOLOGRAM phase=IGNORED_OVERRIDE path={} key={} expected=Citizens-UUID-and-{}", path, key, range)
                     continue
                 }
@@ -52,6 +59,11 @@ internal data class ArcNpcHologramConfig(
                 nameOffsetByUuid = overrides(source, "layout.name-offset-by-uuid", 0.0..2.0),
                 scaleByUuid = overrides(source, "display.scale-by-uuid", 0.25..2.0),
                 headingScaleByUuid = overrides(source, "display.heading-scale-by-uuid", 0.25..2.0),
+                serviceLabelUuids = source.stringList("layout.service-label-uuids").mapNotNullTo(mutableSetOf()) { key ->
+                    val uuid = citizensUuid(key)
+                    if (uuid == null) warn("ARC_NPC_HOLOGRAM phase=IGNORED_OVERRIDE path=layout.service-label-uuids key={} expected=Citizens-UUID", key)
+                    uuid
+                },
             )
         }
     }

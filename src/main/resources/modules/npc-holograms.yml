@@ -10,6 +10,9 @@ layout:
   # Absolute distance above entity height in blocks (0..2), keyed by Citizens UUID.
   # The role and temporary speech move with the name.
   name-offset-by-uuid: {}
+  # Citizens UUIDs with the name above a permanent service prompt and pack control icons.
+  # Speech still replaces the prompt above the name. The lower line keeps the configured offset.
+  service-label-uuids: []
   body-gap: 0.26
 
 display:

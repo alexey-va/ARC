@@ -528,7 +528,7 @@ class BoardGuiTest : FunSpec({
             text("all_orders").contains("NPC") shouldBe false
             val tip = screen.buttons.first().tooltip
             val content = PlainTextComponentSerializer.plainText().serialize(tip)
-            content shouldContain "Староста Григорий"
+            content shouldContain "Скупщик Григорий"
             content shouldContain "Базовая цена  2💰"
             content shouldContain "2,5💰  +25%"
             active = order(2_000L)
@@ -546,7 +546,7 @@ private fun order(start: Long, id: String = "road_stone", name: String = "Кам
         id, name, "minecraft:cobblestone", "server_envelope", "open",
         start, start + 3600000, price, 50000L, 12500L, 1250L, 200L, 50L, 5L, 145L, 3,
         "guild_orders", 200L, 1, price,
-    ), true, "Староста Григорий")
+    ), true, "Скупщик Григорий")
 
 internal open class BoardMenuTestPlugin : ARC() {
     override fun onLoad() { ARC.plugin = this }

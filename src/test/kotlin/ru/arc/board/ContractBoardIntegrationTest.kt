@@ -94,7 +94,7 @@ class ContractBoardIntegrationTest : StringSpec({
 
     "shows the origin desk action outside the origin world" {
         val card = ContractBoardCard.Order(view(group = "guild_orders"), submissionsEnabled = true)
-        card.action(originAllowed = false) shouldBe TextUtil.mm("<yellow>Сдача у NPC: <white>Староста Григорий <gray>· спавн", true)
+        card.action(originAllowed = false) shouldBe TextUtil.mm("<yellow>Сдача у NPC: <white>Скупщик Григорий <gray>· спавн", true)
     }
 
     "delegates material resolution to ArcContracts and falls back when it is unavailable" {
@@ -147,7 +147,7 @@ class ContractBoardIntegrationTest : StringSpec({
         val names = listOf("food_orders", "forge_orders", "bank_orders", "guild_orders").map { group ->
             ContractBoardCard.Order(view(group = group), true).advertiser
         }
-        names shouldContainExactly listOf("Матео", "Мила", "Делопроизводитель Артур", "Староста Григорий")
+        names shouldContainExactly listOf("Матео", "Мила", "Делопроизводитель Артур", "Скупщик Григорий")
     }
 
     "shares the rotation with player adverts and drops stale windows" {

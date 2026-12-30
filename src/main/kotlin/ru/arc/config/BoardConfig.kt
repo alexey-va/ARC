@@ -25,6 +25,6 @@ internal fun contractAdvertiserName(group: String): String = when (group) {
     "food_orders" -> "Матео"
     "forge_orders" -> "Мила"
     "bank_orders" -> "Делопроизводитель Артур"
-    "guild_orders" -> "Староста Григорий"
+    "guild_orders" -> "Скупщик Григорий"
     else -> "Городские заказы"
 }

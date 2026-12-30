@@ -2905,7 +2905,7 @@ class HelpCenterScreensTest {
         click("guide_resource_contracts")
         screen.buttons.first().id.value shouldBe "command_contracts_inventory"
         listOf("Что я могу продать?", "На спавн", "Показать путь", "У аукциона", "Сдать ресурсы", "Положить всё подходящее",
-            "Сдать продукты", "у Григория", "выручку", "продадутся только вещи справа", "Забрать всё").forEach { body() shouldContain it }
+            "Сдать продукты", "у Григория", "Продать ресурсы", "выручку", "продадутся только вещи справа", "Забрать всё").forEach { body() shouldContain it }
         assertFalse(body().contains("«Продать»"))
         body() shouldContain "Урожай с грядок"
         body() shouldContain "Свежие яблоки"
@@ -3367,6 +3367,8 @@ class HelpCenterScreensTest {
         assertEquals("help.guide.odd-jobs", screen.id)
         assertTrue(body().contains("Эдгару"))
         assertTrue(body().contains("Крис"))
+        assertTrue(body().contains("Стелла"))
+        assertTrue(body().contains("три товара"))
         assertTrue(body().contains("Ирис"))
         assertFalse(body().contains("Shift + ПКМ"))
         click("back")

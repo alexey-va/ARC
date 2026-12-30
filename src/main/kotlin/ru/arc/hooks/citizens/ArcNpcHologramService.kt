@@ -491,7 +491,7 @@ internal class ArcNpcHologramService(
             }
         stack.sourceBodyComponent = source.lines
             .takeIf { it.isNotEmpty() }
-            ?.let(::parsePermanentLines)
+            ?.let { parsePermanentLines(it, stack.npcUuid in config.serviceLabelUuids) }
         if (!stack.state.bubbleActive()) stack.bubbleBodyComponent = null
     }
 
@@ -515,12 +515,18 @@ internal class ArcNpcHologramService(
         // TextDisplay uses 0.025 blocks per pixel. Leave one extra pixel above a full heading.
         val gap = maxOf(config.bodyGap, 0.275 * (customScale ?: 0.0),
             0.025 * (DialogHeading.H2.height + 1) * (headingScale ?: 0.0))
-        val nameY = entity.y + (entity.height + offset)
-        val bodyY = if (name == null || body == null) nameY else
-            nameY + npcHologramBodyOffset(gap, source.lineHeight, stack.state.visibleLines().size)
+        val baseY = entity.y + (entity.height + offset)
+        val serviceLabel = stack.npcUuid in config.serviceLabelUuids
+        val nameAbove = serviceLabel && stack.bubbleBodyComponent == null && name != null && body != null
+        // TextDisplay grows upward. Reserve every permanent row below the name, including during a content patch.
+        val nameY = if (nameAbove) baseY + maxOf(gap, source.lineHeight.coerceIn(0.05, 2.0)) * source.lines.size else baseY
+        val bodyY = if (nameAbove || name == null || body == null) baseY else
+            baseY + npcHologramBodyOffset(gap, source.lineHeight, stack.state.visibleLines().size)
         val viewRange = npcHologramViewRange(source.viewRange, config.viewRange)
-        updateLayer(stack.name, entity, nameY, name, 0, viewRange, headingScale?.toFloat() ?: scale, refreshText)
-        updateLayer(stack.body, entity, bodyY, body, config.backgroundAlpha, viewRange, scale, refreshText)
+        // When speech replaces a prompt, the two layers must not interpolate through one another.
+        val snap = serviceLabel && refreshText
+        updateLayer(stack.name, entity, nameY, name, 0, viewRange, headingScale?.toFloat() ?: scale, refreshText, snap)
+        updateLayer(stack.body, entity, bodyY, body, config.backgroundAlpha, viewRange, scale, refreshText, snap)
     }
 
     private fun updateLayer(
@@ -532,6 +538,7 @@ internal class ArcNpcHologramService(
         viewRange: Float,
         scale: Float,
         refreshText: Boolean,
+        snap: Boolean,
     ) {
         if (component == null) {
             removeLayer(layer)
@@ -550,7 +557,7 @@ internal class ArcNpcHologramService(
                 current.text(component)
                 current.viewRange = viewRange
             }
-            follow(current, entity, targetY)
+            follow(current, entity, targetY, snap)
             return
         }
 
@@ -604,14 +611,14 @@ internal class ArcNpcHologramService(
             it.addScoreboardTag(tag)
         }
 
-    private fun follow(display: TextDisplay, entity: Entity, targetY: Double) {
+    private fun follow(display: TextDisplay, entity: Entity, targetY: Double, snap: Boolean = false) {
         // Materialize a Location (including the NPC's yaw and pitch) only for an actual move.
         val dx = display.x - entity.x
         val dy = display.y - targetY
         val dz = display.z - entity.z
         val distanceSquared = dx * dx + dy * dy + dz * dz
         if (distanceSquared <= 0.0001) return
-        display.teleportDuration = if (distanceSquared > 64.0) 0 else config.teleportDurationTicks
+        display.teleportDuration = if (snap || distanceSquared > 64.0) 0 else config.teleportDurationTicks
         display.teleport(entity.location.apply { y = targetY })
     }
 
@@ -686,9 +693,12 @@ internal class ArcNpcHologramService(
         npc.scheduleUpdate(NPCUpdate.PACKET)
     }
 
-    private fun parsePermanentLines(lines: List<String>): Component =
+    private fun parsePermanentLines(lines: List<String>, serviceLabel: Boolean): Component =
         lines.mapIndexed { index, raw ->
-            ControlIcons.bindMouseHint(parseRaw(raw)).colorIfAbsent(if (index == 0) LABEL_COLOR else VALUE_COLOR)
+            val line = parseRaw(raw)
+            val rendered = if (serviceLabel && !ControlIcons.hasRawMouseHint(line)) ControlIcons.render(line)
+                else ControlIcons.bindMouseHint(line)
+            rendered.colorIfAbsent(if (index == 0) LABEL_COLOR else VALUE_COLOR)
         }.joinLines()
 
     private fun List<Component>.joinLines(): Component =
