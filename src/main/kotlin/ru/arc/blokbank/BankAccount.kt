@@ -76,10 +76,7 @@ internal data class BankAccount(
         require(positions.distinctBy { it.id }.size == positions.size)
         require(positions.size <= BANK_SLOTS && positions.sumOf { it.term.coins } <= BANK_LIMIT)
         require(nextCallAt >= 0)
-        call?.let {
-            require(positions.isNotEmpty())
-            it.validate()
-        }
+        call?.validate()
         loan?.let { debt ->
             debt.validate(id)
             require(positions.none { it.id == debt.receipt.operation })
@@ -177,7 +174,7 @@ internal data class BankAccount(
         }
         val updated = if (opening == null) positions.filterNot { it.id == withdrawing }
         else positions.map { if (it.id == withdrawing) BankPosition(opening, receipt, reinvestedMinor = value) else it }
-        return record(entry).copy(positions = updated, call = call.takeIf { updated.isNotEmpty() },
+        return record(entry).copy(positions = updated,
             earnedMinor = Math.addExact(earnedMinor, gain), reputation = (reputation + earnedTrust).coerceAtMost(100))
     }
 }

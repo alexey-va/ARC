@@ -66,7 +66,7 @@ internal enum class BankPlan(val title: String, vararg val rates: Int) {
 
 internal enum class BankStatus {
     READY, OPENED, RESIZED, CLOSED, BORROWED, REPAID, CHECK, CLEARED,
-    BUSY, INSUFFICIENT, STALE, PENDING, UNAVAILABLE, LIMITED, INELIGIBLE, OVERDUE, ANSWERED, BLOCKED,
+    BUSY, INSUFFICIENT, STALE, PENDING, UNAVAILABLE, LIMITED, INELIGIBLE, OVERDUE, ANSWERED, WRONG_ANSWER, BLOCKED,
 }
 internal sealed interface BankCommand {
     val revision: Long

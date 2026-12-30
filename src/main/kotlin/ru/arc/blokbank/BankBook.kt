@@ -48,7 +48,13 @@ internal class BankBook(
         fun receipt(kind: BoardTransfer, minor: Long) = BoardReceipt(UUID.randomUUID(), id, kind, minor, now)
         return when (command) {
             is BankCommand.Answer -> {
-                val after = current.answer(command, now) ?: return BankReply(BankStatus.STALE)
+                val call = current.call ?: return BankReply(BankStatus.STALE)
+                if (command.step != call.step || command.answer !in 0 until BANK_CALL_ANSWERS) {
+                    return BankReply(BankStatus.STALE)
+                }
+                if (command.answer == BANK_CALL_WRONG_ANSWER) return current.reply(BankStatus.WRONG_ANSWER, now)
+                val after = if (call.step + 1 == BANK_CALL_STEPS) next.copy(call = null, nextCallAt = now + BANK_DAY)
+                else next.copy(call = call.copy(step = call.step + 1))
                 update(current, after, BankStatus.ANSWERED)
             }
             is BankCommand.Borrow -> {

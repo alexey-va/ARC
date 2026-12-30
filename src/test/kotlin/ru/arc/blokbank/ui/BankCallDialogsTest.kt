@@ -10,6 +10,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import ru.arc.blokbank.BANK_CALL_ANSWERS
 import ru.arc.blokbank.BANK_CALL_SCENES
 import ru.arc.blokbank.BANK_CALL_STEPS
+import ru.arc.blokbank.BANK_CALL_WRONG_ANSWER
 import ru.arc.blokbank.BankCall
 import ru.arc.blokbank.BankCommand
 import ru.arc.blokbank.BankReply
@@ -29,17 +30,45 @@ class BankCallDialogsTest : FreeSpec({
     fun body(screen: PaperDialogScreen) = screen.body.joinToString("\n") { string(it.text) }
     fun width(line: String) = requireNotNull(DialogTextLayout.naturalWidth(text(line))) { line }
     fun click(screen: PaperDialogScreen, index: Int) = screen.buttons[index].onClick.handle(context)
+    fun labels(screen: PaperDialogScreen) = screen.buttons.map { string(it.label) }
+    fun assertWrong(screen: PaperDialogScreen, before: PaperDialogScreen, question: BankCallQuestion, step: Int) {
+        val reaction = question.replies[BANK_CALL_WRONG_ANSWER].second
+        screen.id shouldBe before.id
+        labels(screen) shouldBe labels(before)
+        body(screen) shouldContain "${step + 1} из $BANK_CALL_STEPS"
+        body(screen) shouldContain question.line
+        body(screen).contains("Счёт доступен") shouldBe false
+        body(screen).contains("Репетиция окончена") shouldBe false
+        screen.body.single().text.iterable(ComponentIteratorType.DEPTH_FIRST).any {
+            it.color()?.value() == WARN && string(it) == reaction
+        } shouldBe true
+    }
 
-    "four stories each have five distinct questions and three distinct replies per question" {
+    "four stories each have five distinct questions and four distinct replies per question" {
+        BANK_CALL_ANSWERS shouldBe 4
+        BANK_CALL_WRONG_ANSWER shouldBe 3
         bankCallScripts.size shouldBe BANK_CALL_SCENES
         bankCallScripts.map { it.size } shouldBe List(4) { BANK_CALL_STEPS }
         val questions = bankCallScripts.flatten()
         questions.map { it.line }.distinct().size shouldBe 20
         questions.all { it.line.endsWith('?') && it.replies.size == BANK_CALL_ANSWERS } shouldBe true
         val choices = questions.flatMap { it.replies }
-        choices.map { it.first }.distinct().size shouldBe 60
-        choices.map { it.second }.distinct().size shouldBe 60
+        choices.map { it.first }.distinct().size shouldBe 80
+        choices.map { it.second }.distinct().size shouldBe 80
         choices.all { (caption, line) -> caption.isNotBlank() && line.isNotBlank() } shouldBe true
+    }
+
+    "the wrong reply can occupy any slot and a reopened question keeps the same order" {
+        val question = bankCallScripts.first().first()
+        val wrong = question.replies[BANK_CALL_WRONG_ANSWER].first
+        val positions = (1L..64L).map { seed ->
+            val view = account.copy(call = BankCall(seed, 0, 0))
+            val current = plain.callReply(BankReply(BankStatus.READY, view), null, {}) { _, _ -> }
+            val reopened = plain.callReply(BankReply(BankStatus.READY, view.copy(revision = 92L)), null, {}) { _, _ -> }
+            labels(reopened) shouldBe labels(current)
+            labels(current).indexOf(wrong)
+        }
+        positions.toSet() shouldBe (0 until BANK_CALL_ANSWERS).toSet()
     }
 
     "each stored step resumes directly and each selected reply waits for the server acknowledgement" {
@@ -55,12 +84,24 @@ class BankCallDialogsTest : FreeSpec({
             body(current) shouldContain "${step + 1} из 5"
             body(current) shouldContain question.line
             body(current).contains("Старая реплика") shouldBe false
-            current.buttons.map { string(it.label) } shouldBe question.replies.map { it.first }
+            labels(current).sorted() shouldBe question.replies.map { it.first }.sorted()
+            current.buttons.map { it.id.value } shouldBe List(BANK_CALL_ANSWERS) { "call_answer_$it" }
             current.inputs.isEmpty() shouldBe true
             current.numberInputs.isEmpty() shouldBe true
-            for ((index, choice) in question.replies.withIndex()) {
-                click(current, index)
+            for ((slot, label) in labels(current).withIndex()) {
+                val index = question.replies.indexOfFirst { it.first == label }
+                val choice = question.replies[index]
+                click(current, slot)
                 sent.last() shouldBe (BankCommand.Answer(view.revision, step, index) to choice.second)
+                if (index == BANK_CALL_WRONG_ANSWER) {
+                    val again = plain.callReply(BankReply(BankStatus.WRONG_ANSWER, view), choice.second, {}) { answer, line ->
+                        sent += answer to line
+                    }
+                    assertWrong(again, current, question, step)
+                    click(again, labels(again).indexOf(question.replies.first().first))
+                    sent.last() shouldBe (BankCommand.Answer(view.revision, step, 0) to question.replies.first().second)
+                    continue
+                }
                 val next = if (step < story.lastIndex) call.copy(step = step + 1) else null
                 val fresh = view.copy(revision = view.revision + 1, call = next)
                 val shown = plain.callReply(BankReply(BankStatus.ANSWERED, fresh), choice.second, {}) { _, _ -> }
@@ -74,14 +115,15 @@ class BankCallDialogsTest : FreeSpec({
                     shown.buttons.isEmpty() shouldBe true
                 }
             }
-            sent.size shouldBe BANK_CALL_ANSWERS
+            sent.size shouldBe BANK_CALL_ANSWERS + 1
         }
     }
 
     "an old link or a failed answer cannot advance, claim success or resubmit a previous choice" {
         val stale = account.copy(call = BankCall(42L, 3, 4))
         val replies = listOf(BankReply(BankStatus.STALE, stale), BankReply(BankStatus.BUSY),
-            BankReply(BankStatus.PENDING), BankReply(BankStatus.UNAVAILABLE), BankReply(BankStatus.ANSWERED))
+            BankReply(BankStatus.PENDING), BankReply(BankStatus.UNAVAILABLE), BankReply(BankStatus.ANSWERED),
+            BankReply(BankStatus.WRONG_ANSWER))
         val reaction = bankCallScripts.last().last().replies.first().second
         for (reply in replies) {
             var reads = 0
@@ -97,16 +139,26 @@ class BankCallDialogsTest : FreeSpec({
         idle.buttons.isEmpty() shouldBe true
     }
 
-    "the rehearsal plays through locally with each response and only the native footer at the end" {
-        for ((scene, story) in bankCallScripts.withIndex()) for (choice in 0 until BANK_CALL_ANSWERS) {
+    "the rehearsal repeats each rejected question and finishes after five correct replies" {
+        for ((scene, story) in bankCallScripts.withIndex()) for (choice in 0 until BANK_CALL_WRONG_ANSWER) {
             lateinit var shown: PaperDialogScreen
-            plain.demoCall(scene) { shown = it }
-            for (question in story) {
+            plain.demoCall(scene, seed = 42L) { shown = it }
+            for ((step, question) in story.withIndex()) {
                 shown.id shouldBe "blokbank.call"
                 string(shown.title) shouldContain "репетиция"
                 body(shown) shouldContain question.line
-                click(shown, choice)
+                val live = plain.callReply(BankReply(BankStatus.READY,
+                    account.copy(call = BankCall(42L, scene, step))), null, {}) { _, _ -> }
+                labels(shown) shouldBe labels(live)
+                val before = shown
+                val wrong = labels(shown).indexOf(question.replies[BANK_CALL_WRONG_ANSWER].first)
+                repeat(2) {
+                    click(shown, wrong)
+                    assertWrong(shown, before, question, step)
+                }
+                click(shown, labels(shown).indexOf(question.replies[choice].first))
                 body(shown) shouldContain question.replies[choice].second
+                body(shown).contains("Счёт доступен") shouldBe false
             }
             body(shown) shouldContain "Репетиция окончена. Счёт не изменился."
             shown.buttons.isEmpty() shouldBe true
@@ -119,10 +171,11 @@ class BankCallDialogsTest : FreeSpec({
             val reply = BankReply(BankStatus.READY, account.copy(call = BankCall(42L, scene, step)))
             val screen = decorated.callReply(reply, null, {}) { _, _ -> }
             (width("— ${question.line}") <= panelRoom) shouldBe true
-            screen.buttons.forEachIndexed { index, button ->
-                val (label, reaction) = question.replies[index]
+            question.replies.forEach { (label, reaction) ->
                 (width("— $reaction") <= panelRoom) shouldBe true
-                (width(label) <= button.width - 4 - DialogDecoration.BUTTON_TEXT_X) shouldBe true
+                (width(label) <= screen.buttons.first().width - 4 - DialogDecoration.BUTTON_TEXT_X) shouldBe true
+            }
+            screen.buttons.forEach { button ->
                 button.closeDialogBeforeAction shouldBe false
                 button.label.iterable(ComponentIteratorType.DEPTH_FIRST).count {
                     it.font()?.asString() == "arc:dialog_button_icons"

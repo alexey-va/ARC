@@ -3,6 +3,7 @@ package ru.arc.blokbank.ui
 import org.bukkit.entity.Player
 import ru.arc.blokbank.BANK_CALL_SCENES
 import ru.arc.blokbank.BANK_CALL_STEPS
+import ru.arc.blokbank.BANK_CALL_WRONG_ANSWER
 import ru.arc.blokbank.BankActions
 import ru.arc.blokbank.BankCommand
 import ru.arc.blokbank.BankReply
@@ -48,8 +49,11 @@ internal object BankCallDialogs {
 internal fun BankLayout.callReply(
     reply: BankReply, reaction: String?, retry: () -> Unit, send: (BankCommand.Answer, String) -> Unit,
 ): PaperDialogScreen {
-    val view = reply.view
-    if (view == null || reply.status != BankStatus.READY && reply.status != BankStatus.ANSWERED) {
+    val view = when (reply.status) {
+        BankStatus.READY, BankStatus.ANSWERED, BankStatus.WRONG_ANSWER -> reply.view
+        else -> null
+    }
+    if (view == null) {
         val message = when (reply.status) {
             BankStatus.STALE -> "Уточним, на чём мы остановились."
             BankStatus.BUSY, BankStatus.PENDING -> "Линия занята. Перезвоните чуть позже."
@@ -65,31 +69,37 @@ internal fun BankLayout.callReply(
         if (reply.status == BankStatus.ANSWERED) return callEnd(accepted, demo = false)
         return screen(CALL, TITLE, listOf(prose(text("Сейчас вам никто не звонит."))))
     }
-    return question(call.scene, call.step, accepted, demo = false) { index, line ->
+    val wrong = reply.status == BankStatus.WRONG_ANSWER
+    return question(call.scene, call.step, call.startedAt, accepted, demo = false, wrong = wrong) { index, line ->
         send(BankCommand.Answer(view.revision, call.step, index), line)
     }
 }
 
-internal fun BankLayout.demoCall(scene: Int, show: (PaperDialogScreen) -> Unit) {
-    fun ask(step: Int, reaction: String?) {
+internal fun BankLayout.demoCall(scene: Int, seed: Long = Random.nextLong(), show: (PaperDialogScreen) -> Unit) {
+    fun ask(step: Int, reaction: String?, wrong: Boolean = false) {
         if (step == BANK_CALL_STEPS) return show(callEnd(reaction, demo = true))
-        show(question(scene, step, reaction, demo = true) { _, line -> ask(step + 1, line) })
+        show(question(scene, step, seed, reaction, demo = true, wrong = wrong) { index, line ->
+            if (index == BANK_CALL_WRONG_ANSWER) ask(step, null, wrong = true) else ask(step + 1, line)
+        })
     }
     ask(0, null)
 }
 
 private fun BankLayout.question(
-    scene: Int, step: Int, reaction: String?, demo: Boolean, choose: (Int, String) -> Unit,
+    scene: Int, step: Int, seed: Long, reaction: String?, demo: Boolean, wrong: Boolean, choose: (Int, String) -> Unit,
 ): PaperDialogScreen {
     val question = bankCallScripts[scene][step]
     val lines = listOfNotNull(
         text("Проверка по 115-ФЗ", GOLD).append(text("  ·  ${step + 1} из $BANK_CALL_STEPS", TIME)),
-        reaction?.let { text(it) },
+        if (wrong) text(question.replies[BANK_CALL_WRONG_ANSWER].second, WARN) else reaction?.let { text(it) },
         text("— ${question.line}", WHITE),
     )
+    // A resumed question keeps its visible slots. Only the script index goes to the server.
+    val order = question.replies.indices.shuffled(Random(seed + step))
     return screen(CALL, if (demo) DEMO_TITLE else TITLE, listOf(panel(*lines.toTypedArray())),
-        question.replies.mapIndexed { index, (caption, line) ->
-            button("call_answer_$index", text(caption, WHITE), 0x10A006, 218) { choose(index, line) }
+        order.mapIndexed { slot, index ->
+            val (caption, line) = question.replies[index]
+            button("call_answer_$slot", text(caption, WHITE), 0x10A006, 218) { choose(index, line) }
         })
 }
 

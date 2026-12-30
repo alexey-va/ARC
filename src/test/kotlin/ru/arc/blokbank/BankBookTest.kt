@@ -295,23 +295,113 @@ class BankBookTest : StringSpec({
         }
     }
 
-    "only online depositors are called and only five fresh answers clear an account hold with no wallet effect" {
-        val f = BankFixture().also { it.eligible = true }
+    "short visits do not create an account, and the first call needs neither money nor a deposit" {
+        val f = BankFixture()
         val calls = BankCalls(f.redis, f.backend()) { f.now }
         val invalid = UUID.randomUUID()
-        val ids = listOf(invalid, f.id, UUID.randomUUID())
+        val ids = listOf(invalid, f.id, f.id)
         f.redis.saveMapEntries(BANK_KEY, invalid.toString(), "{}").join()
+        calls.due(ids) { true } shouldBe emptyList()
+        f.now += 299_999
+        calls.due(ids) { true } shouldBe emptyList()
+        calls.due(emptyList()) { true } shouldBe emptyList()
+        f.now++
+        calls.due(ids) { true } shouldBe emptyList()
+        f.now += 300_000
+        calls.due(ids) { false } shouldBe emptyList()
+        f.backend().records.read(f.id) shouldBe null
+        val (id, call) = calls.due(ids) { true }.single()
+        id shouldBe f.id
+        call.startedAt shouldBe f.now
+        call.message(f.now) shouldBe "Проверка счёта. Осталось 48 ч."
+        f.view().call shouldBe call
+        f.view().deposits shouldBe emptyList()
+        f.calls shouldBe emptyList()
+        // The second server and the original worker share the same five-minute deadline.
+        val next = BankCalls(f.redis, f.backend()) { f.now }
+        val revision = f.view().revision
+        f.now += 299_999
+        next.due(ids) { true } shouldBe emptyList()
+        calls.due(ids) { true } shouldBe emptyList()
+        f.now++
+        next.due(ids) { true }.single() shouldBe (id to call)
+        calls.due(ids) { true } shouldBe emptyList()
+        f.view().revision shouldBe revision
+        f.run(BankCommand.Answer(revision, 0, 0)).status shouldBe BankStatus.ANSWERED
+        f.now += 300_000
+        val resumed = calls.due(ids) { true }.single().second
+        resumed shouldBe call.copy(step = 1)
+        resumed.message(f.now) shouldBe "Вопрос 2 из 5. Осталось 47 ч 50 мин."
+        f.calls shouldBe emptyList()
+    }
+
+    "two workers reading the same empty account reserve just one call and never race a payment" {
+        val f = BankFixture()
+        val left = BankCalls(f.redis, f.backend()) { f.now }
+        val right = BankCalls(f.redis, f.backend()) { f.now }
+        val ids = listOf(f.id)
+        left.due(ids) { true } shouldBe emptyList()
+        right.due(ids) { true } shouldBe emptyList()
+        f.now += 300_000
+        coroutineScope {
+            val read = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val first = async { left.due(ids) { read.complete(Unit); resume.await(); true } }
+            read.await()
+            val winner = right.due(ids) { true }.single()
+            resume.complete(Unit)
+            first.await() shouldBe emptyList()
+            f.view().call shouldBe winner.second
+        }
+        f.now += 300_000
+        f.status = TransferStatus.UNKNOWN
+        val attempt = BankCommand.Open(f.view().revision, BankPlan.FARM, 100)
+        f.run(attempt).status shouldBe BankStatus.PENDING
+        val pending = f.backend().records.read(f.id)
+        left.due(ids) { true } shouldBe emptyList()
+        right.due(ids) { true } shouldBe emptyList()
+        f.backend().records.read(f.id) shouldBe pending
+        f.calls shouldBe listOf(-10_000L)
+    }
+
+    "a loan alone is enough and resuming a legacy call does not move its original deadline" {
+        val f = BankFixture().also { it.eligible = true }
+        f.run(BankCommand.Borrow(0, 1000)).status shouldBe BankStatus.BORROWED
+        val calls = BankCalls(f.redis, f.backend()) { f.now }
+        calls.due(listOf(f.id)) { true } shouldBe emptyList()
+        f.now += 300_000
+        val call = calls.due(listOf(f.id)) { true }.single().second
+        f.open()
+        f.run(f.view().close()).status shouldBe BankStatus.CLOSED
+        f.view().call shouldBe call
+        f.view().deposits shouldBe emptyList()
+        val current = f.backend().records.read(f.id)!!
+        f.save(bankCodec.encode(current.copy(nextCallAt = 0)))
+        val restarted = BankCalls(f.redis, f.backend()) { f.now }
+        f.now += 120_000L
+        restarted.due(listOf(f.id)) { true } shouldBe emptyList()
+        f.view().blocked shouldBe false
+        f.now = call.startedAt + 2 * BANK_DAY - 1
+        restarted.due(listOf(f.id)) { true }.single().second shouldBe call
+        call.message(f.now) shouldBe "Проверка счёта. Осталось 1 мин."
+        f.view().blocked shouldBe false
+        f.now++
+        call.message(f.now) shouldBe "Операции по счёту приостановлены."
+        f.view().blocked shouldBe true
+        f.run(BankCommand.Open(f.view().revision, BankPlan.FARM, 100)).status shouldBe BankStatus.BLOCKED
+    }
+
+    "after 48 hours only five valid answers lift the hold, without a payment or an immediate new call" {
+        val f = BankFixture().also { it.eligible = true }
+        val calls = BankCalls(f.redis, f.backend()) { f.now }
+        val ids = listOf(f.id)
         f.run(BankCommand.Borrow(0, 1000))
         f.open()
         calls.due(ids) { true } shouldBe emptyList()
-        f.now += 480_000
-        calls.due(ids) { false } shouldBe emptyList()
-        val (id, call) = calls.due(ids) { true }.single()
-        id shouldBe f.id
+        f.now += 300_000
+        val call = calls.due(ids) { true }.single().second
         val revision = f.view().revision
-        calls.due(ids) { true }.single().second shouldBe call
-        f.view().revision shouldBe revision
-        f.now += 119_999
+        f.now += 2 * BANK_DAY - 1
         f.view().blocked shouldBe false
         f.now++
         val locked = f.view()
@@ -320,12 +410,17 @@ class BankBookTest : StringSpec({
         f.run(BankCommand.Open(revision, BankPlan.FARM, 100)).status shouldBe BankStatus.BLOCKED
         f.run(BankCommand.Repay(revision, 105000L)).status shouldBe BankStatus.REPAID
         val count = f.calls.size
-        for (step in 0 until 5) {
+        for (step in 0 until BANK_CALL_STEPS) {
             val resume = f.view()
-            resume.call!!.step shouldBe step
+            resume.call shouldBe call.copy(step = step)
             val answer = BankCommand.Answer(resume.revision, step, step % 3)
-            f.run(answer.copy(answer = 3)).status shouldBe BankStatus.STALE
+            f.run(answer.copy(answer = 4)).status shouldBe BankStatus.STALE
+            f.run(answer.copy(answer = -1)).status shouldBe BankStatus.STALE
             f.run(answer.copy(step = step + 1)).status shouldBe BankStatus.STALE
+            val mistake = f.run(answer.copy(answer = 3))
+            mistake.status shouldBe BankStatus.WRONG_ANSWER
+            mistake.view shouldBe resume
+            f.view() shouldBe resume
             f.run(answer).status shouldBe BankStatus.ANSWERED
             f.run(answer).status shouldBe BankStatus.STALE
         }
@@ -335,17 +430,19 @@ class BankBookTest : StringSpec({
         f.now += BANK_DAY - 1
         calls.due(ids) { true } shouldBe emptyList()
         f.now++
-        calls.due(ids) { true }.size shouldBe 1
+        val again = calls.due(ids) { true }.single().second
         f.run(f.view().close()).status shouldBe BankStatus.CLOSED
-        f.view().call shouldBe null
+        f.view().call shouldBe again
     }
 
     "the largest account recovers a pending resize without losing the outstanding loan or call" {
         val f = BankFixture().also { it.eligible = true }
         f.run(BankCommand.Borrow(0, 10000))
         repeat(6) { f.open(BankPlan.CRYPTO, 800000) }
-        f.now += 480_000L
-        BankCalls(f.redis, f.backend()) { f.now }.due(listOf(f.id)) { true }.size shouldBe 1
+        val calls = BankCalls(f.redis, f.backend()) { f.now }
+        calls.due(listOf(f.id)) { true } shouldBe emptyList()
+        f.now += 300_000L
+        calls.due(listOf(f.id)) { true }.size shouldBe 1
         val before = f.view()
         f.status = TransferStatus.UNKNOWN
         val last = before.deposits.last()
@@ -372,14 +469,15 @@ class BankBookTest : StringSpec({
     "a call completed before the deadline never holds the account" {
         val f = BankFixture()
         f.open()
-        f.now += 8 * 60_000
         val messages = BankCalls(f.redis, f.backend()) { f.now }
+        messages.due(listOf(f.id)) { true } shouldBe emptyList()
+        f.now += 300_000
         messages.due(listOf(f.id)) { true }.single()
         repeat(BANK_CALL_STEPS) { n ->
             val view = f.view()
             f.run(BankCommand.Answer(view.revision, n, 2)).status shouldBe BankStatus.ANSWERED
         }
-        f.now += 120_000L
+        f.now += 300_000L
         messages.due(listOf(f.id)) { true } shouldBe emptyList()
         f.view().blocked shouldBe false
         f.run(f.view().close()).status shouldBe BankStatus.CLOSED
