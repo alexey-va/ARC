@@ -72,9 +72,34 @@ replacement and IDs referenced by effective non-atlas JSON keys or values
 Unsupported atlas sources or an unparseable consumer disable this omission.
 A sprite-map check permits only the proved-unused removals. This omission leaves
 custom namespaces, image files, models and the items atlas unchanged. The manifest records
-`unusedVanillaBlockSourcesRemoved`; the universal archive retains its imports.
+`unusedVanillaBlockSourcesRemoved`. The universal archive retains its original
+imports in the base pack and every ItemsAdder overlay.
 When updating the pinned client catalogue, recheck its official blocks atlas
 declaration before extending this rule to that client.
+
+### Minecraft 26.4 and 26.4.1
+
+These clients share resource format **104.0**. The official 26.4 client
+(`4c2bf9e253762186ec9d85a4583ace96caa2a82e`) and the 26.4.1 client recorded
+in the catalogue have identical lists of 4,010 PNG paths and identical vanilla
+block, item and GUI atlas definitions. The latter inventory is used for one
+additional layer in the universal ZIP. The five object keys and six Velocity
+routes stay the same. Both format bounds are exactly `[104, 0]`.
+
+The layer `arc_format_104` overrides only `minecraft:atlases/blocks.json`.
+Resolve the original layers first. Preserve native block resources, explicit
+references, pack replacements and directly used textures. Omit unused vanilla
+GUI and entity directory imports, proven item-only aliases and identical
+ItemsAdder scroll sprites used by generated item models in the items atlas.
+References from block models, conflicting aliases or unknown atlas source
+types prevent the corresponding removal. The manifest records the counts
+under `stats.format104`. Every other format keeps its original resource stack.
+
+When checking a release, read the *effective* atlas through the client's
+ResourceManager. Compare retained sprite IDs, frame data, animation and pixels
+and test the scroll controls in GUI context, including fast and standard
+offsets and the previous, next, back, get and search buttons. Check one older
+format as well. A smaller download alone does not demonstrate lower atlas use.
 
 The same default production flow then calls the bundled `resourcepack_fonts.py`
 for each catalogued client variant. It groups compatible single-glyph bitmap
@@ -164,8 +189,9 @@ must target the generated font definition or sheet. External vanilla references
 are deliberately not copied, so each supported client retains its own fallback
 assets and glyphs.
 
-`resourcepack_clients.json` records protocols 774/775/776/777 and resource
-formats 75.0/84.0/88.0/97.1. Its texture IDs come from the corresponding official
+`resourcepack_clients.json` records the four separate protocols 774/775/776/777
+and resource formats 75.0/84.0/88.0/97.1, plus the 779 inventory used for
+the 104.0 overlay only. Its texture IDs come from the corresponding official
 client JARs; each entry retains the download URL and verified client SHA-1.
 Updating a client requires regenerating its inventory from that exact client,
 checking the version/protocol/format in `version.json`, and updating the proxy

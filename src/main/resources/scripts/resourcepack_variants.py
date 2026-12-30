@@ -21,6 +21,8 @@ from resourcepack_fonts import FontOptimizationError, optimize_fonts
 
 
 SUPPORTED_TARGETS = ("1.21.11", "26.1", "26.2", "26.3")
+OVERLAY_CLIENT = "26.4.1"
+CATALOG_TARGETS = (*SUPPORTED_TARGETS, OVERLAY_CLIENT)
 MODERN_FORMAT_MAJOR = 75
 MAX_ARCHIVE_ENTRIES = 100_000
 MAX_ENTRY_BYTES = 128 * 1024 * 1024
@@ -33,7 +35,7 @@ PORTAL_ITEM_SPRITES = frozenset(
     f"arc:item/merged/origin_gate_portals/portal_{gate}_{size}"
     for gate in ("astral", "origin", "void") for size in ("big", "middle", "small")
 )
-# The blocks declarations in all four pinned clients import only these entity
+# The blocks declarations in the pinned clients import only these entity
 # textures. GUI and other entity textures have separate native consumers.
 VANILLA_BLOCK_ENTITY_TEXTURES = frozenset({
     "minecraft:entity/bell/bell_body", "minecraft:entity/enchanting_table_book",
@@ -161,7 +163,7 @@ def _load_catalog(path: Path) -> tuple[list[Client], set[str]]:
         if not isinstance(row, dict):
             raise PackError("catalog clients must be objects")
         version = row.get("version")
-        if version not in SUPPORTED_TARGETS:
+        if version not in CATALOG_TARGETS:
             continue
         if version in clients_by_version:
             raise PackError(f"duplicate catalog client version: {version}")
@@ -178,7 +180,7 @@ def _load_catalog(path: Path) -> tuple[list[Client], set[str]]:
         client = Client(version, protocol, format_value, _format_key(format_value), textures)
         clients_by_version[version] = client
         all_textures.update(textures)
-    return [clients_by_version[v] for v in SUPPORTED_TARGETS if v in clients_by_version], all_textures
+    return [clients_by_version[v] for v in CATALOG_TARGETS if v in clients_by_version], all_textures
 
 
 def _safe_zip_path(name: str) -> bool:
@@ -681,18 +683,9 @@ def _merge_namespaces(files: dict[str, bytes], vanilla: frozenset[str]) -> tuple
     return result, sorted(candidates)
 
 
-def _variant_files(
-    files: dict[str, bytes],
-    metadata: dict[str, Any],
-    client: Client,
-) -> tuple[dict[str, bytes], dict[str, Any]]:
-    source_pack = metadata.get("pack")
-    if not isinstance(source_pack, dict):
-        raise PackError("pack.mcmeta must contain a pack object")
-    _validate_declared_pack_range(source_pack, client.format_key)
-    effective, active_overlays, layers_before = _active_layers(files, metadata, client.format_key)
-    optimized_atlases = set()
-    files_before = len(effective)
+def _resolve_atlases(effective: dict[str, bytes], client: Client) -> tuple[set[str], dict[str, int]]:
+    """Resolve sources in a private, already flattened view of the selected client."""
+    optimized_atlases: set[str] = set()
     textures = set(client.textures)
     textures.update(_texture_ids(effective))
     totals = {"directoriesExpanded": 0, "emptyDirectories": 0, "duplicateSourcesRemoved": 0, "atlasesOptimized": 0, "atlasesSkipped": 0}
@@ -710,6 +703,21 @@ def _variant_files(
             totals[key] += stats[key]
         if rewritten != data:
             optimized_atlases.add(name)
+    return optimized_atlases, totals
+
+
+def _variant_files(
+    files: dict[str, bytes],
+    metadata: dict[str, Any],
+    client: Client,
+) -> tuple[dict[str, bytes], dict[str, Any]]:
+    source_pack = metadata.get("pack")
+    if not isinstance(source_pack, dict):
+        raise PackError("pack.mcmeta must contain a pack object")
+    _validate_declared_pack_range(source_pack, client.format_key)
+    effective, active_overlays, layers_before = _active_layers(files, metadata, client.format_key)
+    files_before = len(effective)
+    optimized_atlases, totals = _resolve_atlases(effective, client)
     # Expand atlas directories first so generated font sheets cannot enter them.
     resolved = not totals["atlasesSkipped"] and "filter" not in metadata
     try:
@@ -821,7 +829,7 @@ def _omit_unused_item_alias_sprites(
         "unusedItemAliasBlockSourcesRemoved": 0,
         "unusedPortalItemSpritesRemoved": 0,
     }
-    if client.version not in SUPPORTED_TARGETS or not {BLOCKS_ATLAS, ITEMS_ATLAS, "pack.mcmeta"}.issubset(files):
+    if client.version not in CATALOG_TARGETS or not {BLOCKS_ATLAS, ITEMS_ATLAS, "pack.mcmeta"}.issubset(files):
         return files, stats
     pngs = _texture_ids(files)
     candidates = {texture for texture in pngs if texture.startswith(ITEM_ONLY_TEXTURES) or texture in PORTAL_ITEM_SPRITES}
@@ -963,6 +971,97 @@ def _omit_unused_directory_sprites(
     return (json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"), len(sources) - len(kept)
 
 
+def _omit_scroll_copies(files: dict[str, bytes], textures: set[str], original_blocks: bytes) -> int:
+    """Keep IA's scroll sprites in the items atlas used by its generated GUI models."""
+    blocks = _load_json(files[BLOCKS_ATLAS], BLOCKS_ATLAS)
+    items = _load_json(files[ITEMS_ATLAS], ITEMS_ATLAS)
+    before = _evaluate_sources(blocks["sources"], textures)
+    item_map = _evaluate_sources(items["sources"], textures)
+    candidates = {
+        key for key, texture in before.items()
+        if texture == key == item_map.get(key)
+        and key.startswith(("_iainternal:gui/scroll_track/", "_iainternal:gui/scrollable/buttons/"))
+    }
+    if not candidates:
+        return 0
+    for source in _load_json(original_blocks, BLOCKS_ATLAS)["sources"]:
+        if _source_kind(source) == "single":
+            candidates.discard(_validate_resource_id(source["resource"]))
+            candidates.discard(_validate_resource_id(source.get("sprite", source["resource"])))
+    # Aliased or overridden entries are not proven duplicates.
+    for source in blocks["sources"] + items["sources"]:
+        if _source_kind(source) == "single" and source.get("sprite", source["resource"]) != source["resource"]:
+            candidates.discard(_validate_resource_id(source["resource"]))
+            candidates.discard(_validate_resource_id(source["sprite"]))
+    generated = set()
+    for path, data in files.items():
+        if not path.endswith(".json") or _atlas_path(path, []):
+            continue
+        if path.startswith("assets/minecraft/font/") or path == "assets/_iainternal/scrollable_gui_v1.json":
+            continue  # These read the PNG directly.
+        doc = _load_json(data, path)
+        if path.startswith("assets/_iainternal/models/item/") and isinstance(doc, dict):
+            layers = doc.get("textures")
+            if doc.get("parent") == "minecraft:item/generated" and isinstance(layers, dict):
+                key = layers.get("layer0")
+                if isinstance(key, str) and layers == {"layer0": key, "particle": "#layer0"}:
+                    generated.add(key)
+                    doc = {k: v for k, v in doc.items() if k != "textures"}
+        _discard_texture_references(doc, candidates)
+    removable = candidates & generated
+    if not removable:
+        return 0
+    blocks["sources"] = [s for s in blocks["sources"] if s.get("resource") not in removable]
+    if _evaluate_sources(blocks["sources"], textures) != {k: v for k, v in before.items() if k not in removable}:
+        raise PackError("omitting scroll copies changed another block sprite")
+    files[BLOCKS_ATLAS] = json.dumps(blocks, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return len(removable)
+
+
+def _block_overlay_104(
+    files: dict[str, bytes], metadata: dict[str, Any], client: Client,
+) -> tuple[dict[str, bytes], dict[str, int]]:
+    """Narrow only the block atlas on 26.4 / 26.4.1. Older and future formats use the original layers."""
+    directory = "arc_format_104"
+    if (client.version != OVERLAY_CLIENT or client.protocol != 779 or client.format_key != (104, 0)
+            or not client.textures or "filter" in metadata or not isinstance(metadata.get("overlays"), dict)
+            or any(path == directory or path.startswith(directory + "/") for path in files)):
+        return files, {}
+    entries = _overlay_entries(metadata)
+    if any(_overlay_directory(e).split("/")[0] == directory for e in entries):
+        return files, {}
+    try:
+        _validate_declared_pack_range(metadata["pack"], client.format_key)
+        view, _, _ = _active_layers(files, metadata, client.format_key)
+        if not {BLOCKS_ATLAS, ITEMS_ATLAS}.issubset(view):
+            return files, {}
+        original_blocks = view[BLOCKS_ATLAS]
+        _, counts = _resolve_atlases(view, client)
+        if counts["atlasesSkipped"] or not counts["unusedVanillaBlockSourcesRemoved"]:
+            return files, {}
+        scroll = _omit_scroll_copies(view, set(client.textures) | _texture_ids(view), original_blocks)
+    except (PackError, UnsupportedAtlas, RecursionError):
+        return files, {}  # This optional overlay must not narrow an unknown stack.
+
+    # Check aliases against every resolved atlas and non-atlas consumer. Only
+    # the block atlas goes into the ZIP. Leave all the other assets untouched.
+    version = list(client.format_key)
+    view["pack.mcmeta"] = json.dumps({"pack": {"min_format": version, "max_format": version}}).encode()
+    view, aliases = _omit_unused_item_alias_sprites(view, client)
+    layer = {"directory": directory, "formats": [104, 104], "min_format": version, "max_format": version}
+    header = {**metadata, "overlays": {**metadata["overlays"], "entries": [*entries, layer]}}
+    result = {
+        **files,
+        "pack.mcmeta": json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        directory + "/" + BLOCKS_ATLAS: view[BLOCKS_ATLAS],
+    }
+    return result, {
+        "unusedVanillaBlockSourcesRemoved": counts["unusedVanillaBlockSourcesRemoved"],
+        "unusedItemAliasBlockSpritesRemoved": aliases["unusedItemAliasBlockSpritesRemoved"],
+        "duplicateScrollSpritesRemoved": scroll,
+    }
+
+
 def _validate_declared_pack_range(pack: dict[str, Any], target: tuple[int, int]) -> None:
     if "min_format" in pack or "max_format" in pack:
         lower = _format_key(pack["min_format"]) if pack.get("min_format") is not None else None
@@ -1027,6 +1126,13 @@ def build_variants(input_path: Path, output_dir: Path, catalog_path: Path, uploa
     universal_textures = set(catalog_textures)
     universal_textures.update(_texture_ids(files))
     universal_files, universal_stats = _universal_files(files, metadata, universal_textures)
+    overlay_client = next((c for c in catalog_clients if c.version == OVERLAY_CLIENT), None)
+    universal_entries = overlay_entries
+    if overlay_client is not None:
+        universal_files, overlay_stats = _block_overlay_104(universal_files, metadata, overlay_client)
+        if overlay_stats:
+            universal_stats["format104"] = overlay_stats
+            universal_entries = _overlay_entries(_load_json(universal_files["pack.mcmeta"], "pack.mcmeta"))
 
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".resourcepack-variants-", dir=output_dir) as temporary:
@@ -1034,16 +1140,18 @@ def build_variants(input_path: Path, output_dir: Path, catalog_path: Path, uploa
         pack_specs: list[tuple[str, str | None, int | None, dict[str, bytes], dict[str, Any]]] = [
             (upload_name, None, None, universal_files, {
                 "overlayDirectories": [
-                    _overlay_directory(entry) for entry in overlay_entries
+                    _overlay_directory(entry) for entry in universal_entries
                 ],
                 "layersBefore": len(overlay_entries) + 1,
-                "layersAfter": len(overlay_entries) + 1,
+                "layersAfter": len(universal_entries) + 1,
                 "filesBefore": len(files),
                 "filesAfter": len(universal_files),
                 **universal_stats,
             })
         ]
         for client in catalog_clients:
+            if client.version == OVERLAY_CLIENT:
+                continue
             variant_name = f"{Path(upload_name).stem}-{client.version}.zip"
             variant_files, stats = _variant_files(files, metadata, client)
             pack_specs.append((variant_name, client.version, client.protocol, variant_files, stats))

@@ -228,6 +228,131 @@ class ItemAliasSpritesTest(unittest.TestCase):
         self.assertEqual(set(stats.values()), {0})
 
 
+class UniversalBlockOverlayTest(unittest.TestCase):
+    def setUp(self):
+        self.target = variants.Client("26.4.1", 779, [104, 0], (104, 0), frozenset({
+            "minecraft:gui/title/background/panorama_0", "minecraft:entity/conduit/base",
+            "minecraft:entity/bell/bell_body", "minecraft:gui/used", "minecraft:gui/replaced",
+        }))
+        self.meta = {"pack": {"min_format": 32, "max_format": 9999, "description": "retained"},
+                     "overlays": {"entries": [{"directory": "ia", "min_format": 84, "max_format": 9999}]}}
+        self.sources = [{"type": "directory", "prefix": key + "/", "source": key} for key in ("gui", "entity")]
+        self.files = {
+            "pack.mcmeta": json.dumps(self.meta).encode(),
+            variants.BLOCKS_ATLAS: make_atlas([]),
+            "ia/" + variants.BLOCKS_ATLAS: make_atlas(self.sources),
+            "ia/" + variants.ITEMS_ATLAS: make_atlas([]),
+            "assets/demo/models/block/box.json": b'{"textures":{"front":"gui/used"}}',
+            "assets/minecraft/textures/gui/replaced.png": b"replacement",
+            "assets/demo/textures/entity/pet.png": b"pet",
+        }
+
+    def run_overlay(self, files=None, client=None):
+        data = self.files if files is None else files
+        return variants._block_overlay_104(data, json.loads(data["pack.mcmeta"]), client or self.target)
+
+    def test_selects_only_104_0_preserving_pack_files_and_existing_priority(self):
+        result, stats = self.run_overlay()
+        overlay = "arc_format_104/" + variants.BLOCKS_ATLAS
+        self.assertEqual(set(result) - set(self.files), {overlay})
+        for name in self.files.keys() - {"pack.mcmeta"}:
+            self.assertEqual(self.files[name], result[name])
+        meta = json.loads(result["pack.mcmeta"])
+        self.assertEqual(meta["pack"], self.meta["pack"])
+        self.assertEqual(meta["overlays"]["entries"][:-1], self.meta["overlays"]["entries"])
+        self.assertEqual(stats["unusedVanillaBlockSourcesRemoved"], 1)
+        for key in ((75, 0), (97, 1), (103, 1), (104, 1), (105, 0)):
+            new, _, _ = variants._active_layers(result, meta, key)
+            old, _, _ = variants._active_layers(self.files, self.meta, key)
+            self.assertEqual(new | {"pack.mcmeta": old["pack.mcmeta"]}, old)
+        view, _, _ = variants._active_layers(result, meta, (104, 0))
+        self.assertEqual(view[variants.BLOCKS_ATLAS], result[overlay])
+        atlas = json.loads(result[overlay])
+        self.assertIn("future_root_field", atlas)
+        self.assertEqual({s["resource"] for s in atlas["sources"]}, {
+            "minecraft:entity/conduit/base", "minecraft:entity/bell/bell_body",
+            "minecraft:gui/used", "minecraft:gui/replaced", "demo:entity/pet",
+        })
+        self.assertEqual(self.run_overlay(result)[0], result)
+
+    def test_missing_or_unproven_effective_stack_keeps_the_universal_pack_unchanged(self):
+        for patch in (
+            {"pack.mcmeta": json.dumps(self.meta | {"filter": {}}).encode()},
+            {"pack.mcmeta": json.dumps(self.meta | {"pack": {"min_format": 32, "max_format": 102}}).encode()},
+            {"ia/" + variants.BLOCKS_ATLAS: make_atlas([{"type": "demo:unknown"}])},
+            {"assets/demo/atlases/gui.json": make_atlas([{"type": "other"}])},
+            {"assets/demo/models/block/broken.json": b"{"},
+            {"arc_format_104/any": b"other content"},
+        ):
+            with self.subTest(patch=list(patch)):
+                files = self.files | patch
+                self.assertEqual(self.run_overlay(files), (files, {}))
+        for client in (variants.Client("future", 780, [104, 0], (104, 0), self.target.textures),
+                       variants.Client("26.4.1", 779, [104, 1], (104, 1), self.target.textures)):
+            self.assertEqual(self.run_overlay(client=client), (self.files, {}))
+
+    def test_removes_matching_scroll_copies_only_when_the_item_and_its_png_are_proven(self):
+        def texture(button):
+            return "_iainternal:gui/scrollable/buttons/" + button
+
+        buttons = ("back", "previous", "search", "next", "get", "changed")
+        generated = {"parent": "minecraft:item/generated", "textures": {"layer0": texture("back"), "particle": "#layer0"}}
+        files = dict(self.files)
+        items = []
+        for button in buttons:
+            png = "assets/_iainternal/textures/gui/scrollable/buttons/" + button + ".png"
+            files[png] = b"button"
+            if button != "search":
+                files[f"assets/_iainternal/models/item/{button}.json"] = json.dumps(generated | {
+                    "textures": {"layer0": texture(button), "particle": "#layer0"}
+                }).encode()
+            if button != "get":
+                items.append({"type": "single", "resource": texture(button)})
+        items.append({"type": "single", "resource": texture("back"), "sprite": texture("changed")})
+        files["ia/" + variants.ITEMS_ATLAS] = make_atlas(items)
+        files["assets/demo/models/block/panel.json"] = json.dumps({"textures": {"panel": texture("next")}}).encode()
+        result, stats = self.run_overlay(files)
+        self.assertEqual(stats["duplicateScrollSpritesRemoved"], 1)
+        view, _, _ = variants._active_layers(result, json.loads(result["pack.mcmeta"]), (104, 0))
+        declarations = {s["resource"] for s in json.loads(view[variants.BLOCKS_ATLAS])["sources"]}
+        self.assertEqual({texture(b) for b in buttons} - declarations, {texture("previous")})
+        self.assertEqual(view[variants.ITEMS_ATLAS], files["ia/" + variants.ITEMS_ATLAS])
+        files["ia/" + variants.BLOCKS_ATLAS] = make_atlas([
+            *self.sources, {"type": "single", "resource": texture("previous")}
+        ])
+        _, stats = self.run_overlay(files)
+        self.assertEqual(stats["duplicateScrollSpritesRemoved"], 0)
+
+    def test_block_aliases_need_reachable_items_and_must_not_be_requested_directly(self):
+        alias = ItemAliasSpritesTest()
+        alias.setUp()
+        files = {**alias.files, **self.files, "ia/" + variants.ITEMS_ATLAS: make_atlas([alias.alias])}
+        result, stats = self.run_overlay(files)
+        self.assertEqual(stats["unusedItemAliasBlockSpritesRemoved"], 1)
+        for key in (alias.model, alias.item, alias.png):
+            self.assertEqual(result[key], files[key])
+        files["assets/test/models/block/test.json"] = b'{"textures":{"back":"freeminecraftmodels:entity/wolf"}}'
+        _, stats = self.run_overlay(files)
+        self.assertEqual(stats["unusedItemAliasBlockSpritesRemoved"], 0)
+
+    def test_pinned_inventory_adds_a_layer_without_another_download(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            catalog = path / "clients.json"
+            catalog.write_text(json.dumps({"clients": [
+                {"version": "26.4.1", "protocol": 779, "format": [104, 0], "textures": sorted(self.target.textures)},
+                {"version": "26.3", "protocol": 777, "format": [97, 1], "textures": []},
+            ]}))
+            variants._write_reproducible_zip(path / "input.zip", self.files)
+            manifest = variants.build_variants(path / "input.zip", path / "packs", catalog, "global.zip")
+            self.assertEqual([p["file"] for p in manifest["packs"]], ["global.zip", "global-26.3.zip"])
+            self.assertEqual(manifest["packs"][0]["stats"]["overlayDirectories"], ["ia", "arc_format_104"])
+            self.assertEqual(manifest["packs"][0]["stats"]["layersAfter"], 3)
+            with zipfile.ZipFile(path / "packs/global-26.3.zip") as archive:
+                self.assertNotIn("overlays", json.loads(archive.read("pack.mcmeta")))
+                self.assertFalse(any(n.startswith("arc_format_104/") for n in archive.namelist()))
+
+
 class ResourcePackVariantsTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
