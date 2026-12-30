@@ -895,7 +895,79 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
         }
     }
 
-    "unavailable wardrobe never claims an empty equipped state or exposes mutation controls" {
+    "without CosmeticsCore the wardrobe keeps effects, packs, skins and ready looks without exposing personal slots" {
+        cosmeticsJourney { f ->
+            val saved = f.current().wornLook()
+            f.slots[0] = saved
+            f.wardrobe = CosmeticsSnapshot(false)
+            every { f.cosmetics.canOpen(f.player) } returns false
+            f.skinAccess = true
+            f.open()
+            f.ids() shouldBe listOf("effects", "backpacks", "skins", "looks", "collection", "visibility")
+            f.body().contains("Открыто эффектов") shouldBe true
+            f.body().contains("6 / 9") shouldBe true
+            f.body().contains("украшени", ignoreCase = true) shouldBe false
+            f.body().contains("Не удалось") shouldBe false
+            f.plain(f.screen.buttons.single { it.id.value == "looks" }.tooltip).contains("Сохран") shouldBe false
+            f.export("wardrobe-no-cosmetics")
+            f.click("collection")
+            f.checkProgressPanel("Открыто эффектов", "6 / 9")
+            f.body().contains("Выберите эффект") shouldBe true
+            f.body().contains("Не удалось") shouldBe false
+            f.ids() shouldBe listOf("effect_0", "effect_1", "effect_2", "backpacks")
+            f.export("collection-no-cosmetics")
+            f.click("effect_0")
+            f.body().contains("сертификат") shouldBe true
+            f.click("back")
+            f.click("back")
+            repeat(3) { round ->
+                f.click("looks")
+                f.screen.id shouldBe "help.cosmetics.looks.themes"
+                f.ids() shouldBe (0..5).map { "theme_$it" }
+                f.body().contains("украшени", ignoreCase = true) shouldBe false
+                if (round == 0) f.export("themes-no-cosmetics")
+                f.click("theme_0")
+                f.ids() shouldBe listOf("apply_look")
+                f.body().contains("Украшения") shouldBe false
+                f.complete("apply_look")
+                f.appliedLook?.cosmetics shouldBe emptySet()
+                f.screen.id shouldBe "help.cosmetics.looks.themes"
+                f.body().contains("Образ надет") shouldBe true
+                f.click("back")
+                f.screen.id shouldBe "help.cosmetics"
+            }
+            f.slots[0] shouldBe saved
+            f.closes shouldBe 0
+            f.changeCalls shouldBe 0
+        }
+    }
+
+    "without CosmeticsCore a complete effect collection and removal confirmations do not advertise saved looks" {
+        cosmeticsJourney { f ->
+            f.wardrobe = CosmeticsSnapshot(false)
+            every { f.cosmetics.canOpen(f.player) } returns false
+            val presets = WardrobeCollection.effects.map { (id, name) -> ParticlePresetOption(id, name, false) }
+            f.particleSnapshot = f.particleSnapshot.copy(presets = presets)
+            f.open()
+            f.click("collection")
+            f.body().contains("Коллекция собрана") shouldBe true
+            f.ids() shouldBe listOf("backpacks")
+            f.click("back")
+            for (count in 1..2) {
+                f.particleSnapshot = f.particleSnapshot.copy(limit = 2, activeCount = count,
+                    presets = presets.mapIndexed { i, preset -> preset.copy(active = i < count) })
+                f.click("effects")
+                f.click("reset")
+                f.body().contains("Всплеск") shouldBe true
+                f.body().contains("Сохранённые образы") shouldBe false
+                f.complete("remove_effect")
+                f.particleSnapshot.activeCount shouldBe 0
+                f.click("back")
+            }
+        }
+    }
+
+    "a failed read of the enabled wardrobe still allows retry without exposing mutation controls" {
         cosmeticsJourney { f ->
             f.wardrobe = CosmeticsSnapshot(false)
             f.open()
@@ -904,6 +976,8 @@ class HelpCenterCosmeticsControllerTest : FreeSpec({
             f.ids().contains("effects") shouldBe true
             f.ids().contains("retry") shouldBe true
             f.export("unavailable-wardrobe")
+            f.click("collection")
+            f.ids().contains("retry") shouldBe true
         }
     }
 })

@@ -14,6 +14,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.spyk
 import io.mockk.verify
+import ru.arc.cosmetics.CosmeticsCoreGateway
 import ru.arc.cosmetics.ParticlePresetChange
 import ru.arc.cosmetics.ParticlePresetsSnapshot
 import ru.arc.cosmetics.WardrobeParticlesGateway
@@ -230,7 +231,7 @@ class HelpCenterScreensTest {
     }
 
     private fun newController(plugin: Plugin, font: String = "", closeEscape: Boolean = false, ai: Boolean = true,
-        runtime: PaperDialogRuntime? = null): HelpCenterController {
+        runtime: PaperDialogRuntime? = null, cosmetics: CosmeticsCoreGateway? = null): HelpCenterController {
         val inventoryReturn = HelpCenterInventoryReturnRuntime(plugin, returnOnClose = { true })
         val navigation = HelpCenterNavigation(plugin, inventoryReturn::cancel)
         val settings = HelpCenterConfig.load(directory).snapshot().copy(decorationFont = font)
@@ -244,6 +245,7 @@ class HelpCenterScreensTest {
                 runtime?.openInFlow(viewer, screen, navigation.returnTarget(viewer), { navigation.visit(viewer) })
             }, legacy,
             closeDialog = { dialogCloses++ },
+            cosmeticsGateway = cosmetics,
             particlesGateway = particleGateway,
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
@@ -2322,6 +2324,32 @@ class HelpCenterScreensTest {
         assertFalse(screen.buttons.single { it.id.value == "guide_page_rules" }.closeDialogBeforeAction)
         click("guide_page_rules")
         assertEquals("help.rules", screen.id)
+    }
+
+    @Test
+    fun `wardrobe entry and search follow the available sections without CosmeticsCore`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("WardrobeGuide")
+        every { particleGateway.close() } returns Unit
+        controller = newController(plugin, ai = false, cosmetics = CosmeticsCoreGateway(plugin))
+        open(HelpCenterPage.ROOT)
+        plain(screen.buttons.single { it.id.value == "cosmetics" }.tooltip) shouldContain "Сменить скин"
+        click("cosmetics")
+        screen.id shouldBe "help.cosmetics"
+        screen.buttons.any { it.id.value == "effects" } shouldBe true
+        screen.buttons.any { it.id.value == "retry" } shouldBe false
+
+        controller.search(player, "гардероб")
+        paper.performTicks(2)
+        click("result_guide_particles")
+        screen.id shouldBe "help.guide.particles"
+        body() shouldContain "Готовые образы"
+        body().contains("яче") shouldBe false
+        click("guide_page_wardrobe")
+        screen.id shouldBe "help.cosmetics"
+        controller.search(player, "спутники")
+        paper.performTicks(2)
+        screen.buttons.any { it.id.value == "result_guide_particles" } shouldBe false
     }
 
     @Test

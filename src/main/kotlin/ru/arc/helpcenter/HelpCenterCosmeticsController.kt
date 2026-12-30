@@ -78,11 +78,12 @@ internal class HelpCenterCosmeticsController(
             val current = wardrobe.snapshot(player)
             val index = WardrobeIndex(current)
             val clothes = current.cosmetics
+            val readFailed = !clothes.available && cosmetics.canOpen(player)
             val body = buildList {
                 if (clothes.available || current.backpack.available || current.particles.available) add(summary(current))
-                if (index.total > 0) add(view.progress("Открыто украшений и эффектов", index.unlocked, index.total))
-                if (!clothes.available) add(panel("unavailable"))
-                else if (!clothes.worldAllowed) add(panel("world"))
+                if (index.total > 0) add(view.progress(index.progressLabel, index.unlocked, index.total))
+                if (readFailed) add(panel("unavailable"))
+                if (clothes.available && !clothes.worldAllowed) add(panel("world"))
             }
             fun destination(id: String, name: String, symbol: String, tip: String, color: Int = WHITE, action: () -> Unit) =
                 button(id, "$name ›", tip, color, action).let { it.copy(label = view.marker(symbol, it.label)) }
@@ -96,14 +97,16 @@ internal class HelpCenterCosmeticsController(
                 if (current.particles.available) add(destination("effects", "Эффекты", "amethyst_shard", "Выберите эффект и настройте видимость частиц.") { effects() })
                 if (current.backpack.available) add(destination("backpacks", "Рюкзаки", "bundle", "Модель, положение и видимость рюкзака.") { backpacks() })
                 if (skins.allowed(player)) add(button("skins", "Скины ›", "Выбрать готовый скин или найти игрока по нику.") { skinCatalog() })
-                if (current.canSave || current.slots.any { it != null } || current.themes.isNotEmpty())
+                if (clothes.available && (current.canSave || current.slots.any { it != null } || current.themes.isNotEmpty()))
                     add(destination("looks", "Образы", "armor_stand", "Сохраните свой образ или подберите готовый.", VIOLET) { looks() })
+                else if (current.particles.available && current.themes.isNotEmpty())
+                    add(destination("looks", "Образы", "armor_stand", "Выберите готовый образ.", VIOLET) { looks() })
                 if (index.total > 0) add(destination("collection", "Коллекция", "book", "Что уже открыто и как получить остальное.", VIOLET) { collection() })
                 if (current.backpack.available && current.storageReady || current.particles.available)
                     add(destination("visibility", "Видимость", "ender_eye", "Выберите, что видеть в игре.") { visibility() })
                 if (clothes.available && clothes.entries.any { it.equipped })
                     add(destination("equipped", "Сейчас надето", "leather_chestplate", "Выберите предмет, чтобы снять его.") { catalog(null) })
-                if (!clothes.available) add(retry { root() })
+                if (readFailed) add(retry { root() })
             }
             display("", configured("title"), body, buttons, columns = if (buttons.size >= 6) 3 else 2) { root() }
         }
@@ -366,17 +369,20 @@ internal class HelpCenterCosmeticsController(
         private fun collection(requested: Int = 0) {
             val current = wardrobe.snapshot(player)
             val index = WardrobeIndex(current)
+            val readFailed = !current.cosmetics.available && cosmetics.canOpen(player)
             val missing = index.missingEffects.entries.toList()
             val page = Page(requested, missing.size + index.missingItems.size, 8)
             val body = buildList {
                 if (index.total > 0) {
-                    add(view.progress("Открыто украшений и эффектов", index.unlocked, index.total))
-                    add(view.facts(*index.rows.map { it.caption to "${it.owned} / ${it.total}" }.toTypedArray()))
+                    add(view.progress(index.progressLabel, index.unlocked, index.total))
+                    if (index.rows.size > 1) add(view.facts(*index.rows.map { it.caption to "${it.owned} / ${it.total}" }.toTypedArray()))
                 }
-                if (!current.cosmetics.available) add(panel("unavailable"))
+                if (readFailed) add(panel("unavailable"))
                 if (!current.particles.available) add(panel("effects-unavailable"))
-                if (index.total > index.unlocked) add(line("Выберите предмет или эффект, чтобы узнать, как его открыть."))
-                else if (index.total > 0 && current.cosmetics.available && current.particles.available)
+                if (index.total > index.unlocked) add(line(if (current.cosmetics.available)
+                    "Выберите предмет или эффект, чтобы узнать, как его открыть."
+                else "Выберите эффект, чтобы узнать, как его открыть."))
+                else if (index.total > 0 && !readFailed && current.particles.available)
                     add(line("Коллекция собрана", GREEN))
             }
             val actions = buildList {
@@ -394,7 +400,7 @@ internal class HelpCenterCosmeticsController(
                 if (current.backpack.available && current.backpack.designs.isNotEmpty())
                     add(button("backpacks", "Модели рюкзака  ·  ${current.backpack.designs.size} ›",
                         "Все модели доступны с любым надетым рюкзаком. В счётчик коллекции они не входят.", GOLD) { backpacks() })
-                if (!current.cosmetics.available || !current.particles.available) add(retry { collection(page.number) })
+                if (readFailed || !current.particles.available) add(retry { collection(page.number) })
             }
             display("collection", title("Коллекция"), body, actions, page) { collection(it) }
         }
@@ -506,11 +512,14 @@ internal class HelpCenterCosmeticsController(
         private fun resetEffects(page: Int) {
             val snapshot = particles.snapshot(player)
             val multiple = snapshot.activeCount > 1
+            val personalLooks = cosmetics.canOpen(player)
             val body = when {
                 !snapshot.available -> panel("effects-unavailable")
                 snapshot.activeCount == 0 -> panel("changed")
                 snapshot.legacyId != null -> panel("effects-legacy-reset")
-                multiple -> view.prose("Снимутся все выбранные эффекты — ${snapshot.selectedNames().joinToString(", ")}. Сохранённые образы останутся доступны.")
+                multiple -> view.prose("Снимутся все выбранные эффекты — ${snapshot.selectedNames().joinToString(", ")}." +
+                    if (personalLooks) " Сохранённые образы останутся доступны." else "")
+                !personalLooks -> view.prose("Снять эффект «${activeEffects(snapshot)}»?")
                 else -> panel("effects-reset-body", "effect" to activeEffects(snapshot), "count" to snapshot.activeCount.toString())
             }
             val actions = buildList {
@@ -652,13 +661,15 @@ internal class HelpCenterCosmeticsController(
 
         private fun looks(notice: Component? = null) {
             val current = wardrobe.snapshot(player)
+            // Personal slots require a complete selection. Themes can still apply an effect and a pack design.
+            if (!current.cosmetics.available) return themes(current, notice)
             val body = buildList {
                 if (current.storageReady) {
                     add(view.facts(*current.slots.mapIndexed { slot, look ->
                         "Образ ${slot + 1}" to (look?.name ?: if (current.slotValues[slot] == null) "Свободно" else "Не удалось прочитать")
                     }.toTypedArray()))
                     if (!current.canSave) add(view.prose(when {
-                        !current.cosmetics.available || !current.particles.available || !current.backpack.available ->
+                        !current.particles.available || !current.backpack.available ->
                             "Чтобы сохранить образ, дождитесь загрузки всех разделов гардероба."
                         current.particles.activeCount > 1 ->
                             "В образе можно сохранить только один эффект. Оставьте один или снимите все."
@@ -681,11 +692,12 @@ internal class HelpCenterCosmeticsController(
             display("looks", title("Образы"), body, actions) { looks() }
         }
 
-        private fun themes() {
-            val current = wardrobe.snapshot(player)
-            val body = listOf(view.prose(if (current.backpack.design == null)
-                "Наденьте рюкзак, и к каждому образу добавится своя модель. Уже сейчас можно выбрать эффект и доступные украшения."
-            else "В каждом образе есть эффект и модель рюкзака. Украшения добавятся, если они у вас открыты."))
+        private fun themes(current: WardrobeSnapshot = wardrobe.snapshot(player), notice: Component? = null) {
+            val description = if (current.backpack.design == null)
+                "Выберите эффект. Наденьте рюкзак, чтобы добавить к образу тематическую модель."
+            else "В каждом образе есть эффект и модель рюкзака."
+            val extras = if (current.cosmetics.available) " Украшения добавятся, если они у вас открыты." else ""
+            val body = listOfNotNull(view.prose(description + extras), notice?.let(view::panel))
             val actions = current.themes.mapIndexed { index, look ->
                 val details = listOfNotNull(WardrobeCollection.effects[look.particle], look.design?.label).joinToString(" · ")
                 val entry = button("theme_$index", "${look.name} ›", details) { look(look, null) }

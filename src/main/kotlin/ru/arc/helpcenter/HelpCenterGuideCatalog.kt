@@ -1535,6 +1535,20 @@ internal object HelpCenterGuideCatalog {
         ),
     )
     val byId: Map<String, HelpCenterGuideTopic> = topics.associateBy { it.id }
+    val wardrobeWithoutAccessories = byId.getValue("particles").defaults.copy(
+        description = "Сменить скин, выбрать эффект и настроить рюкзак.",
+        body = """
+            <color:#f4bd6a>Скины</color>
+            В «Гардеробе» откройте «Скины» или введите /skin. Выберите готовый скин, укажите ник или загрузите свой PNG.
+
+            <color:#f4bd6a>Готовые образы</color>
+            В «Образах» выберите эффект с подходящей моделью рюкзака. Если рюкзак не надет, изменится только эффект. Вещи останутся внутри.
+
+            <color:#f4bd6a>Видимость</color>
+            В «Видимости» можно скрыть свой рюкзак, чужие рюкзаки или частицы. Выбор сохранится. Снять эффект для всех можно в разделе «Эффекты».
+        """.trimIndent(),
+        keywords = "гардероб скин скины skin skins png ник образ образы модель рюкзака частицы эффекты партиклы скрыть отключить",
+    )
     val homesFromSpawn = byId.getValue("homes").defaults.copy(
         description = "Как вернуться домой со спавна.",
         body = """

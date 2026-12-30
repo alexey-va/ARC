@@ -377,9 +377,11 @@ internal class HelpCenterController(
                             add(contextButton(id, text("main-$id-label"), commandTooltip(id)) { executeCatalog(player, id, it) })
                         }
                     }
-                    if (cosmetics?.canOpen(player) == true) add(button("cosmetics", text("main-cosmetics-label"), text("cosmetics-tooltip")) {
-                        openWardrobe(player) { openRoot(player) }
-                    })
+                    if (cosmetics?.canOpen(player) == true) {
+                        val tip = if (cosmeticsGateway?.canOpen(player) == true) text("cosmetics-tooltip")
+                            else WardrobeView.text(HelpCenterGuideCatalog.wardrobeWithoutAccessories.description)
+                        add(button("cosmetics", text("main-cosmetics-label"), tip) { openWardrobe(player) { openRoot(player) } })
+                    }
                     add(button("help", text("main-help-label"), text("main-help-tooltip")) { openHelp(player) })
                     add(button("search", text("commands-label"), text("commands-tooltip")) { openCommands(player) })
                     add(button("settings", text("category-settings-label"), text("category-settings-tooltip")) { openSettings(player) })
@@ -734,6 +736,9 @@ internal class HelpCenterController(
         }
         if (id == "homes" && !gateway.canPlaceHome) {
             return HelpCenterGuideCatalog.homesFromSpawn.copy(title = guide.title)
+        }
+        if (id == "particles" && cosmeticsGateway?.canOpen(player) != true) {
+            return HelpCenterGuideCatalog.wardrobeWithoutAccessories.copy(title = guide.title)
         }
         if (id != "messages" || ignores.available(player)) return guide
         val full = HelpCenterGuideCatalog.byId.getValue(id).defaults
@@ -1643,7 +1648,7 @@ internal class HelpCenterController(
                 entry.command != null && entry.id !in availableIds -> null
                 entry.action == HelpCenterSearchAction.CreateHome && !homes.canSetHome(player) -> null
                 !canPlace && entry.id == "home-move" -> null
-                entry.id in setOf("guide-messages", "guide-homes", "guide-worlds", "guide-crops") -> guideText(player, entry.id.removePrefix("guide-")).let {
+                entry.id in setOf("guide-messages", "guide-homes", "guide-worlds", "guide-crops", "guide-particles") -> guideText(player, entry.id.removePrefix("guide-")).let {
                     entry.copy(description = it.description, keywords = it.keywords)
                 }
                 else -> entry

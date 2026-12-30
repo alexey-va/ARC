@@ -71,6 +71,20 @@ class WardrobeServiceTest : StringSpec({
         }
     }
 
+    "without CosmeticsCore a theme applies its effect and worn pack while personal slots stay intact" {
+        wardrobeFixture {
+            cosmeticsEnabled = false
+            metadata[WardrobeLook.key(0)] = COMPLETE_LOOK
+            val current = snapshot()
+            current.canSave shouldBe false
+            val theme = current.themes.single { it.particle == "arc_wayfarer" }
+            theme.cosmetics shouldBe emptySet()
+            complete(service.apply(player, current, theme)) shouldBe "Образ «${theme.name}» надет."
+            mutations shouldBe listOf("meta:arc-wardrobe-effect=arc_wayfarer", "design:portal", "position:trail")
+            metadata[WardrobeLook.key(0)] shouldBe COMPLETE_LOOK
+        }
+    }
+
     "a retired-only outfit stays replaceable and cannot clear unrelated clothes or particles" {
         wardrobeFixture {
             equipped.add(hat.id)
@@ -341,10 +355,11 @@ private class WardrobeFixture(paper: MockBukkitTestRuntime, val scheduler: TestT
         }
     }
 
+    var cosmeticsEnabled = true
     private val cosmetics = CosmeticsCoreGateway(
         CosmeticCatalog(catalog, CosmeticCategory.entries.associateWith { 1 }, listOf(player.world.name),
             catalog.mapTo(mutableSetOf()) { it.id }),
-        { true },
+        { cosmeticsEnabled },
         { _, token ->
             val id = token.removePrefix("%cosmetics_has_equipped_").removeSuffix("%")
             val category = CosmeticCategory.entries.firstOrNull { id == "category_${it.key}" }

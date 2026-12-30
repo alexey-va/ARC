@@ -23,6 +23,11 @@ internal class WardrobeIndex(snapshot: WardrobeSnapshot) {
     }
     val unlocked = rows.sumOf { it.owned }
     val total = rows.sumOf { it.total }
+    val progressLabel = when {
+        !cosmetics.available -> "Открыто эффектов"
+        !particles.available -> "Открыто украшений"
+        else -> "Открыто украшений и эффектов"
+    }
 
     data class Count(val caption: String, val owned: Int, val total: Int)
 }
