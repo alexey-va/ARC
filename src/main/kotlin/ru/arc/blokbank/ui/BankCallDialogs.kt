@@ -1,5 +1,6 @@
 package ru.arc.blokbank.ui
 
+import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
 import ru.arc.blokbank.BANK_CALL_SCENES
 import ru.arc.blokbank.BANK_CALL_STEPS
@@ -14,8 +15,8 @@ import kotlin.random.Random
 
 // Loading, questions and the result replace the same visit. Back never replays an answer.
 private const val CALL = "call"
-private const val TITLE = "Звонок из БлокБанка"
-private const val DEMO_TITLE = "Звонок · репетиция"
+private const val TITLE = "ЗВОНОК ИЗ БЛОКБАНКА"
+private const val DEMO_TITLE = "ЗВОНОК · РЕПЕТИЦИЯ"
 
 internal object BankCallDialogs {
     fun open(player: Player, demo: Boolean = false) {
@@ -89,11 +90,16 @@ private fun BankLayout.question(
     scene: Int, step: Int, seed: Long, reaction: String?, demo: Boolean, wrong: Boolean, choose: (Int, String) -> Unit,
 ): PaperDialogScreen {
     val question = bankCallScripts[scene][step]
-    val lines = listOfNotNull(
-        text("Проверка по 115-ФЗ", GOLD).append(text("  ·  ${step + 1} из $BANK_CALL_STEPS", TIME)),
-        if (wrong) text(question.replies[BANK_CALL_WRONG_ANSWER].second, WARN) else reaction?.let { text(it) },
-        text("— ${question.line}", WHITE),
-    )
+    val feedback = if (wrong) text(question.replies[BANK_CALL_WRONG_ANSWER].second, WARN) else reaction?.let { text(it) }
+    val lines = buildList {
+        add(text("Проверка по 115-ФЗ", GOLD).append(text("  ·  ${step + 1} из $BANK_CALL_STEPS", TIME)))
+        add(Component.empty())
+        if (feedback != null) {
+            add(feedback)
+            add(Component.empty())
+        }
+        add(text("— ${question.line}", WHITE))
+    }
     // A resumed question keeps its visible slots. Only the script index goes to the server.
     val order = question.replies.indices.shuffled(Random(seed + step))
     return screen(CALL, if (demo) DEMO_TITLE else TITLE, listOf(panel(*lines.toTypedArray())),

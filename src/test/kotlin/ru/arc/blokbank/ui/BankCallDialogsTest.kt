@@ -58,6 +58,43 @@ class BankCallDialogsTest : FreeSpec({
         choices.all { (caption, line) -> caption.isNotBlank() && line.isNotBlank() } shouldBe true
     }
 
+    "the call title stays readable and a full blank row separates each part of the question" {
+        val story = bankCallScripts.first()
+        val title = "ЗВОНОК ИЗ БЛОКБАНКА"
+        val blank = listOf(16, BankLayout.WIDTH - 42, 16).joinToString("") {
+            string(DialogTextLayout.spacing.padding(it))
+        }
+        for (ui in listOf(plain, decorated)) {
+            fun checkQuestion(status: BankStatus, step: Int, feedback: String?) {
+                val view = account.copy(call = BankCall(42L, 0, step))
+                val screen = ui.callReply(BankReply(status, view), feedback, {}) { _, _ -> }
+                string(requireNotNull(screen.externalTitle)) shouldBe title
+                string(screen.title) shouldContain title
+                val panel = screen.body.single().text
+                val rows = string(panel).lines()
+                val inset = if (ui == plain) 0 else 1
+                if (ui == decorated) panel.children().first().font()?.asString() shouldBe "arc:dialog_panel_evergreen"
+                rows.size shouldBe 2 * inset + if (feedback == null) 3 else 5
+                rows[inset] shouldContain "Проверка по 115-ФЗ  ·  ${step + 1} из 5"
+                rows[inset + 1] shouldBe if (ui == plain) "" else blank
+                if (feedback != null) {
+                    rows[inset + 2] shouldContain feedback
+                    rows[inset + 3] shouldBe rows[inset + 1]
+                }
+                rows[rows.lastIndex - inset] shouldContain "— ${story[step].line}"
+            }
+            checkQuestion(BankStatus.READY, 0, null)
+            checkQuestion(BankStatus.WRONG_ANSWER, 0, story[0].replies[BANK_CALL_WRONG_ANSWER].second)
+            checkQuestion(BankStatus.ANSWERED, 1, story[0].replies.first().second)
+            lateinit var demo: PaperDialogScreen
+            ui.demoCall(0, seed = 42L) { demo = it }
+            string(requireNotNull(demo.externalTitle)) shouldBe "ЗВОНОК · РЕПЕТИЦИЯ"
+            string(demo.title) shouldContain "ЗВОНОК · РЕПЕТИЦИЯ"
+            val first = ui.callReply(BankReply(BankStatus.READY, account.copy(call = BankCall(42L, 0, 0))), null, {}) { _, _ -> }
+            demo.body shouldBe first.body
+        }
+    }
+
     "the wrong reply can occupy any slot and a reopened question keeps the same order" {
         val question = bankCallScripts.first().first()
         val wrong = question.replies[BANK_CALL_WRONG_ANSWER].first
@@ -145,7 +182,7 @@ class BankCallDialogsTest : FreeSpec({
             plain.demoCall(scene, seed = 42L) { shown = it }
             for ((step, question) in story.withIndex()) {
                 shown.id shouldBe "blokbank.call"
-                string(shown.title) shouldContain "репетиция"
+                string(shown.title) shouldBe "ЗВОНОК · РЕПЕТИЦИЯ"
                 body(shown) shouldContain question.line
                 val live = plain.callReply(BankReply(BankStatus.READY,
                     account.copy(call = BankCall(42L, scene, step))), null, {}) { _, _ -> }
