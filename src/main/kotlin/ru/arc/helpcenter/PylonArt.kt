@@ -18,6 +18,11 @@ internal object PylonArt {
     const val ROW = 250
     const val HALF = 143
     const val NAME_WIDTH = 94
+    // At x=-1 the row and entry skins end their dividers just before x=30 and x=34.
+    private const val NAME_GAP = 4 // One space in the default Minecraft font.
+    private const val ROW_NAME_X = 30 + NAME_GAP
+    private const val ENTRY_NAME_X = 34 + NAME_GAP
+    private const val ENTRY_ARROW_X = ENTRY_NAME_X + NAME_WIDTH + 2
     const val GREEN = 0xE164
     const val BOOK = 0xE165
     const val GOLD = 0xE166
@@ -168,10 +173,12 @@ internal object PylonArt {
     fun row(ref: String, name: String, status: String = "", learned: Boolean = false) = frame(ROW) {
         at(-1, glyph(BASE + if (learned) 5 else 4), 249)
         icon(6, ref)
-        val tail = fit(status, (194 - width(name)).coerceIn(58, 84))
-        val right = 232 - width(tail)
-        val limit = right - 32 - if (tail.isEmpty()) 1 else 6
-        write(32, shortName(ref, name, limit), if (learned) MINT else 0xFFFFFF)
+        val statusEnd = 232
+        val statusGap = 6
+        val tail = fit(status, (statusEnd - ROW_NAME_X - statusGap - width(name)).coerceIn(58, 84))
+        val right = statusEnd - width(tail)
+        val limit = right - ROW_NAME_X - if (tail.isEmpty()) 1 else statusGap
+        write(ROW_NAME_X, shortName(ref, name, limit), if (learned) MINT else 0xFFFFFF)
         write(right, tail, if (learned) MINT else AMBER)
         write(238, "›", MINT)
     }
@@ -198,8 +205,8 @@ internal object PylonArt {
             price != null && sumWidth(price) <= 25 -> sum((31 - sumWidth(price)) / 2, price)
             else -> icon(8, ref)
         }
-        write(34, listName(ref, name), if (learned) MINT else 0xFFFFFF)
-        write(131, "›", MINT)
+        write(ENTRY_NAME_X, listName(ref, name), if (learned) MINT else 0xFFFFFF)
+        write(ENTRY_ARROW_X, "›", MINT)
     }
 
     fun halfControl(label: String, background: Int, ref: String?) = frame(HALF) {

@@ -9,9 +9,83 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Test
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
 
 class PylonRecipeArtTest {
+    private val packGlyphs = Regex("""\p{Co}""")
+
+    @Test
+    fun `compact recipes leave one space after the divider without cutting off the name or arrow`() {
+        fun entry(ref: String, name: String, caption: String = name, learned: Boolean = false, price: Long? = null): String {
+            val button = PylonPage(true).entry("item", ref, name, Component.empty(), learned, price) {}
+            val (plain, art) = branches(button.label)
+            plain shouldBe if (learned) "✔ $name ›" else "$name ›"
+            val marker = if (learned) "✔" else price?.toString().orEmpty()
+            art.replace(packGlyphs, "") shouldBe "$marker$caption›"
+            val start = art.xOf(caption)
+            start - 34 shouldBe PylonArt.width(" ")
+            val arrow = art.xOf("›")
+            arrow shouldBe 134
+            (start + PylonArt.width(caption) + 2 <= arrow) shouldBe true
+            (arrow + PylonArt.width("›") < 139) shouldBe true
+            advance(art) shouldBe button.width - 4
+            return art
+        }
+        val barrel = entry("minecraft:barrel", "1 отделение")
+        barrel.xOf(Character.toString(0xF3011)) shouldBe 9
+        val priced = entry("tech/pylon:vacuum_hoppers_2", "Вакуумные воронки II", "Вакуумный сбор II", price = 15)
+        priced.xOf("15") shouldBe 4
+        priced.xOf(Character.toString(0xF3628)) shouldBe 18
+        val learned = entry("tech/pylon:hydraulic_combat", "Боевая гидравлика", "Гидравлика в бою", learned = true)
+        learned.xOf("✔") shouldBe 12
+    }
+
+    @Test
+    fun `full recipes leave one space after the divider and keep the status and distinct purifier tiers`() {
+        fun row(ref: String, name: String, caption: String = name, status: String = ""): String {
+            val button = PylonPage(true).row("part", ref, name, status, Component.empty()) {}
+            val (plain, art) = branches(button.label)
+            plain shouldBe if (status.isEmpty()) "$name ›" else "$name · $status ›"
+            art.replace(packGlyphs, "") shouldBe "$caption$status›"
+            val start = art.xOf(caption)
+            start - 30 shouldBe PylonArt.width(" ")
+            val right = if (status.isEmpty()) 232 else art.xOf(status) - 6
+            (start + PylonArt.width(caption) <= right) shouldBe true
+            art.xOf("›") shouldBe 238
+            advance(art) shouldBe button.width - 4
+            return art
+        }
+        val short = row("book", "Чармы и модули", status = "Рецепт")
+        short.xOf(Character.toString(0xF301B)) shouldBe 6
+        short.xOf("Рецепт") + PylonArt.width("Рецепт") shouldBe 232
+        row("pylon:hydraulic_breaker", "Гидравлический разрушитель блоков")
+        for ((tier, numeral) in listOf(2 to "II", 3 to "III")) {
+            row("pylon:solar_hydraulic_purifier_$tier", "Солнечный очиститель гидрожидкости $numeral",
+                "Солнечный очиститель $numeral")
+        }
+    }
+
+    private fun String.xOf(label: String): Int {
+        this shouldContain label
+        return advance(substringBefore(label))
+    }
+
+    // Measure the actual serialized label. The default font table omits these pack bitmaps and signed spacers.
+    private fun advance(value: String) = value.codePoints().map { point ->
+        when (point) {
+            in 0xF9F00..0xF9F09 -> 1 shl (point - 0xF9F00)
+            in 0xF9F10..0xF9F19 -> -(1 shl (point - 0xF9F10))
+            0xE1D0, 0xE1D1 -> 142
+            0xF2004, 0xF2005 -> 249
+            0xF3011 -> 15 // Barrel
+            0xF301B -> 17 // Book
+            0xF304D, 0xF300D -> 16 // Hydraulic breaker and solar purifier
+            0xF3628 -> 9 // Research point
+            else -> DialogTextLayout.glyphWidth(point.toChar())
+        }
+    }.sum()
+
     @Test
     fun `shapeless examples fill individual slots and keep the original ingredient totals`() {
         val recipes = requireNotNull(javaClass.getResourceAsStream("/pylon/recipes.json"))
@@ -125,8 +199,10 @@ class PylonRecipeArtTest {
         }
     }
 
-    private fun branches(body: PaperDialogBody): List<String> {
-        val text = body.text as TranslatableComponent
+    private fun branches(body: PaperDialogBody) = branches(body.text)
+
+    private fun branches(label: Component): List<String> {
+        val text = label as TranslatableComponent
         text.key() shouldBe "arc.ui.pylon.atlas"
         return text.arguments().map { PlainTextComponentSerializer.plainText().serialize(it.value() as Component) }
     }
