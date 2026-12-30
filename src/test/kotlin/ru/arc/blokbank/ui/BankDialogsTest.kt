@@ -53,19 +53,38 @@ class BankDialogsTest : FreeSpec({
         click(s, "review_amount")
     }
 
-    "the vault emblem belongs to the decorated cashier only, never the narration or buttons" {
-        val mark = Character.toString(0xF9340)
-        for (view in listOf(empty, full, ringing.copy(blocked = true))) {
-            val screen = home(view)
-            val glyph = screen.title.iterable(ComponentIteratorType.DEPTH_FIRST).single { it.font()?.asString() == "arc:bank" }
+    "the large vault emblem sits above the cashier even after closing the last deposit" {
+        val mark = Character.toString(0xF9341)
+        fun emblems(c: Component) = c.iterable(ComponentIteratorType.DEPTH_FIRST).filter { it.font()?.asString() == "arc:bank" }
+        val closed = ui.home(empty, text("Вклад закрыт."), {}, {}, {}, {}, {}, {})
+        for (screen in listOf(home(empty), closed)) {
+            val greeting = screen.body.first().text
+            val glyph = emblems(greeting).single()
             string(glyph) shouldBe mark
             glyph.color()?.value() shouldBe WHITE
+            val rows = string(greeting).lines()
+            rows.first().startsWith(mark) shouldBe true
+            rows.indexOfFirst { "Кассир" in it } shouldBe 10
+            screen.body.flatMap { emblems(it.text) }.size shouldBe 1
+        }
+        body(closed) shouldContain "Вклад закрыт."
+        val heading = ui.screen("other", "БлокБанк").title
+        val hidden = listOf(pair, full, empty.copy(call = ringing.call, blocked = true), empty.copy(loan = debt, overdue = true))
+        for (view in hidden + empty) {
+            val screen = home(view)
+            screen.title shouldBe heading
             string(requireNotNull(screen.externalTitle)) shouldBe "БлокБанк"
+            screen.buttons.flatMap { emblems(it.label) }.isEmpty() shouldBe true
+            if (view != empty) screen.body.flatMap { emblems(it.text) }.isEmpty() shouldBe true
             val fallback = plain.home(view, null, {}, {}, {}, {}, {}, {})
             string(fallback.title) shouldBe "БлокБанк"
+            fallback.body.flatMap { emblems(it.text) }.isEmpty() shouldBe true
+            body(fallback).lines().first().isNotBlank() shouldBe true
             ids(fallback) shouldBe ids(screen)
         }
-        string(ui.plans {}.title).contains(mark) shouldBe false
+        val pending = ui.problem(BankStatus.PENDING) {}
+        pending.title shouldBe heading
+        pending.body.flatMap { emblems(it.text) }.isEmpty() shouldBe true
     }
 
     "six industries and crypto lead to a separate confirmation with the exact debit and risk" {

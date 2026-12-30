@@ -40,7 +40,7 @@ internal fun BankLayout.home(
     return screen("home", "БлокБанк", buildList {
         if (count == 0) {
             if (view.overdue) add(panel(text("Кредит просрочен.", RED), capacity))
-            else add(panel(text("Кассир", GOLD), text("— Можно открыть до $BANK_SLOTS вкладов сразу."),
+            else add(cashierPanel(text("Кассир", GOLD), text("— Можно открыть до $BANK_SLOTS вкладов сразу."),
                 text("Общий лимит  ").append(coins(BANK_LIMIT * 100L))))
             notice?.let { add(prose(it)) }
         } else {

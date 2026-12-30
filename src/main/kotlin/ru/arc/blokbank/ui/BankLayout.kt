@@ -77,11 +77,7 @@ internal class BankLayout(val theme: DialogDecoration?) {
         buttons: List<PaperDialogButton> = emptyList(), columns: Int = 1,
     ): PaperDialogScreen {
         val label = text(title, GOLD)
-        val heading = when {
-            theme == null -> null
-            key == "home" -> cashierHeading(label)
-            else -> theme.headingBody(label, 248, DialogDecoration.HeadingStyle.DIAMOND).text
-        }
+        val heading = theme?.headingBody(label, 248, DialogDecoration.HeadingStyle.DIAMOND)?.text
         return PaperDialogScreen(
             id = "blokbank.$key", externalTitle = label,
             title = if (heading == null) label else DialogTextLayout.spacing.padding(30).append(heading),
@@ -89,15 +85,15 @@ internal class BankLayout(val theme: DialogDecoration?) {
         )
     }
 
-    // Let Minecraft center the emblem and the name as a unit. The external title stays plain.
-    private fun cashierHeading(label: Component): Component {
-        val emblem = text(Character.toString(0xF9340), WHITE).font(Key.key("arc:bank"))
+    fun cashierPanel(vararg lines: Component): PaperDialogBody {
+        val greeting = panel(*lines)
+        if (theme == null) return greeting
+        val emblem = text(Character.toString(0xF9341), WHITE).font(Key.key("arc:bank"))
             .decoration(TextDecoration.BOLD, false).shadowColor(ShadowColor.none())
-        val arm = text("─── ◆ ───", 0xD5B58C).shadowColor(ShadowColor.none())
-        val gap = DialogTextLayout.spacing.padding(12)
-        return Component.empty().append(arm).append(gap)
-            .append(emblem).append(DialogTextLayout.spacing.padding(5)).append(label)
-            .append(gap).append(arm)
+        // The 72px bitmap advances 70px. Reserve eight native 9px rows and a gap above the panel.
+        val block = Component.text().append(emblem, DialogTextLayout.spacing.padding(2))
+        repeat(8) { block.appendNewline().append(DialogTextLayout.spacing.padding(1)) }
+        return greeting.copy(text = block.appendNewline().append(greeting.text).build())
     }
 
     fun prose(vararg lines: Component) = PaperDialogBody(lines.reduce { a, b -> a.appendNewline().append(b) }, WIDTH)
