@@ -4,6 +4,7 @@ import dev.lone.itemsadder.api.CustomStack
 import me.clip.placeholderapi.PlaceholderAPI
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.GameMode
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
@@ -195,7 +196,7 @@ internal class CosmeticsCoreGateway(
             if (!before.worldAllowed) return CosmeticChange.WORLD
             if (!before.hasSlot(entry)) return CosmeticChange.LIMIT
         }
-        val result = select(player, before, replacing, entry, equip)
+        var result = select(player, before, replacing, entry, equip)
         if (result != CosmeticChange.APPLIED && oldHat != null) {
             // A rejected command can still have changed state. Never replace a new hat or undo another edit.
             val now = snapshot(player)
@@ -203,9 +204,10 @@ internal class CosmeticsCoreGateway(
                 now.limits == before.limits && now.equippedIds() == before.equippedIds() - oldHat.entry.id &&
                 now.entries.any { it.entry == oldHat.entry && it.owned } && now.hasSlot(oldHat.entry)) {
                 if (select(player, now, emptyList(), oldHat.entry, true) != CosmeticChange.APPLIED)
-                    return CosmeticChange.UNCONFIRMED
+                    result = CosmeticChange.UNCONFIRMED
             }
         }
+        if (entry.category == CosmeticCategory.HAT) refreshHatIfChanged(player, before)
         return result
     }
 
@@ -274,7 +276,14 @@ internal class CosmeticsCoreGateway(
             val changes = (expectedEquipped - target) + (target - expectedEquipped)
             for (id in changes) {
                 val equip = id in target
-                if (!dispatchSelection(player, id, equip)) return CosmeticChange.UNCONFIRMED
+                // Hat swaps went through change() above. For a single add/remove, the command may
+                // have taken effect even when the vendor failed after dispatching it.
+                val isHat = before.entries.any { it.entry.id == id && it.entry.category == CosmeticCategory.HAT }
+                try {
+                    if (!dispatchSelection(player, id, equip)) return CosmeticChange.UNCONFIRMED
+                } finally {
+                    if (isHat) refreshHatIfChanged(player, before)
+                }
                 if (equip) expectedEquipped.add(id) else expectedEquipped.remove(id)
                 val after = snapshot(player)
                 // Vendor commands are separate operations. Stop at the first discrepancy and let the caller reread.
@@ -285,6 +294,19 @@ internal class CosmeticsCoreGateway(
             }
             CosmeticChange.APPLIED
         }.getOrDefault(CosmeticChange.UNCONFIRMED)
+    }
+
+    // CosmeticsCore 1.3.17 updates tracking players on add/remove but leaves the wearer stale until
+    // the next vanilla inventory packet. Refresh once after a confirmed change, never while browsing.
+    private fun refreshHatIfChanged(player: Player, before: CosmeticsSnapshot) {
+        if (!player.isOnline || player.isDead || player.gameMode == GameMode.CREATIVE) return
+        val after = snapshot(player)
+        if (!after.available) return
+        val old = before.equipped(CosmeticCategory.HAT)
+        val current = after.equipped(CosmeticCategory.HAT)
+        if (old.size <= 1 && current.size <= 1 && old.firstOrNull()?.entry?.id != current.firstOrNull()?.entry?.id) {
+            player.updateInventory()
+        }
     }
 
     private fun dispatchSelection(player: Player, id: String, equip: Boolean): Boolean {

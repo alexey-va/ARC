@@ -157,6 +157,7 @@ class HelpCenterScreensTest {
             it.setPermission("arcgiveaways.use", true)
             it.setPermission("arcvotes.use", true)
             it.setPermission("pw.warp", true)
+            it.setPermission("pw.open", true)
             listOf("home", "homelist", "phome", "phomelist", "delhome", "edithome.rename", "edithome.description",
                 "edithome.relocate").forEach { command -> it.setPermission("huskhomes.command.$command", true) }
             it.setPermission("huskhomes.command.sethome", true)
@@ -197,6 +198,7 @@ class HelpCenterScreensTest {
         every { gateway.loadPublicHomes(player, any()) } returns CompletableFuture.completedFuture(emptyList())
         every { gateway.canReturnToRtp(player, any(), any()) } returns CompletableFuture.completedFuture(true)
         every { gateway.loadWarps(player) } returns emptyList()
+        every { gateway.loadShopWarps(player) } returns emptyList()
         every { gateway.serverWarps(player) } returns ServerWarp.entries
         every { gateway.travelTo(player, any()) } returns true
         every { gateway.teleportWarp(player, any()) } returns true
@@ -286,6 +288,27 @@ class HelpCenterScreensTest {
     }
     private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
     private fun body() = screen.body.joinToString("\n") { plain(it.text) }
+    private fun PaperDialogScreen.actionButtons() = buttons.filterNot { it.id.value == "fill_end" }
+
+    private fun checkCompactGrid(view: PaperDialogScreen, art: Boolean) {
+        withClue(view.id) {
+            view.columns shouldBe 2
+            view.buttons.map { it.width }.distinct() shouldBe listOf(143)
+            val actions = view.actionButtons()
+            val needsFiller = actions.size % 2 == 1
+            view.buttons.drop(actions.size).map { it.id.value } shouldBe if (needsFiller) listOf("fill_end") else emptyList()
+            if (needsFiller) {
+                val landscape = plain(view.buttons.last().label)
+                if (art) landscape.codePoints().anyMatch { it == 0xF9091 } shouldBe true else landscape shouldBe ""
+            }
+            actions.forEach { button ->
+                withClue(button.id.value) {
+                    button.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                        .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe (if (art) 1 else 0)
+                }
+            }
+        }
+    }
 
     private fun withPilloryCommand(block: (PluginCommand) -> Unit) {
         val arc = paper.createSimplePlugin("ARC")
@@ -318,6 +341,7 @@ class HelpCenterScreensTest {
         fun capture(key: String, art: Boolean, into: MutableMap<String, Any> = models) {
             hasHeading(screen.externalTitle) shouldBe false
             hasHeading(screen.title) shouldBe art
+            if (key == "catalog" || key.startsWith("dungeon-")) checkCompactGrid(screen, art)
             screen.body.forEach { block ->
                 if (!art) hasHeading(block.text) shouldBe false
                 block.width shouldBe 300
@@ -430,6 +454,36 @@ class HelpCenterScreensTest {
         val json = GsonBuilder().disableHtmlEscaping().create()
         Files.writeString(output, json.toJson(models))
         Files.writeString(output.resolveSibling("guide-lists.json"), json.toJson(lists))
+    }
+
+    private fun captureShopScreens(screens: MutableMap<String, PaperDialogScreen>) {
+        val shops = listOf("Цветочная лавка", "Кузница", "Всё для стройки", "Маяк",
+            "Книжная лавка", "Дары моря", "Склад красного камня").mapIndexed { index, name ->
+            HelpCenterWarp(index + 1L, name, "Trader${index + 1}", "spawn", "world", 1.0, 2.0, 3.0,
+                null, 0.0, emptyMap(), "Бесплатно", shopOwnerId = UUID(0L, index + 1L))
+        }
+        every { gateway.loadShopWarps(player) } returns shops
+        click("command_shops")
+        screen.id shouldBe "help.trade.shops"
+        screen.buttons.count { it.id.value.startsWith("shop_") } shouldBe 4
+        screens["shops"] = screen
+        click("shops_next")
+        screen.buttons.count { it.id.value.startsWith("shop_") } shouldBe 3
+        screens["shops-next"] = screen
+        click("search_submit", "лавка")
+        screen.inputs.single().initial shouldBe "лавка"
+        screen.buttons.count { it.id.value.startsWith("shop_") } shouldBe 2
+        screens["shops-search"] = screen
+        click("search_submit", "Янтарь")
+        screen.buttons.none { it.id.value.startsWith("shop_") } shouldBe true
+        screens["shops-no-results"] = screen
+        every { gateway.loadShopWarps(player) } returns emptyList()
+        click("clear")
+        screen.inputs shouldBe emptyList()
+        screen.buttons.single().id.value shouldBe "retry"
+        screens["shops-empty"] = screen
+        click("back")
+        screen.id shouldBe "help.category.trade"
     }
 
     private fun captureWarpScreens(screens: MutableMap<String, PaperDialogScreen>) {
@@ -662,15 +716,12 @@ class HelpCenterScreensTest {
         every { gateway.loadProfile(player, any()) } returns CompletableFuture.completedFuture(ordinaryProfile)
         open(HelpCenterPage.NOW)
         screens["profile"] = screen
-        // Fit the actual content while ordinary buttons retain their existing widgets and callbacks.
-        screen.columns shouldBe 2
-        screen.buttons.map { it.width }.distinct() shouldBe listOf(230)
-        screen.body.all { it.width <= 468 } shouldBe true
-        (screen.body[0].width < 468) shouldBe true
+        checkCompactGrid(screen, art = true)
+        (screen.body.single().width <= 298) shouldBe true
         for (value in listOf("Viewer", "Игрок", "67.7M", "3", "1 / 3", "124", "Другой мир", "1, 65, 2", "локальный")) {
             withClue("All nine profile fields remain visible: $value") { body().contains(value) shouldBe true }
         }
-        screen.buttons.map { it.id.value } shouldBe listOf("now_homes", "now_lands", "now_backpack")
+        screen.buttons.map { it.id.value } shouldBe listOf("now_homes", "now_lands", "now_backpack", "fill_end")
         val profileFooter = requireNotNull(screen.exitButton)
         profileFooter.id.value shouldBe "root"
         profileFooter.width shouldBe 200
@@ -721,11 +772,24 @@ class HelpCenterScreensTest {
         body().contains("закрыть всё") shouldBe true
         click("settings_interface")
         screens["interface"] = screen
+        for ((key, action) in mapOf(
+            "scoreboard" to "legacy_scoreboard", "tablist" to "legacy_tablist",
+            "item-info" to "legacy_item_info", "staff-hud" to "legacy_staff_hud",
+            "container-preview" to "legacy_container_preview",
+        )) {
+            click(action)
+            screens[key] = screen
+            click("back")
+            screen.id shouldBe "help.settings.section.interface"
+        }
         open(HelpCenterPage.SETTINGS)
         click("settings_world")
         screens["world"] = screen
         click("legacy_flight")
         screens["flight"] = screen
+        click("flight_auto")
+        screens["flight-recharge"] = screen
+        click("back")
         // The ordinary action still dispatches the same player command.
         click("legacy_flight_recharge")
         executed.last() shouldBe "cmi flightcharge recharge"
@@ -749,12 +813,10 @@ class HelpCenterScreensTest {
             buttons.map { it.id.value } shouldBe listOf("search", "search_catalog", "search_main")
             buttons.sumOf { it.width } + 2 * (columns - 1) shouldBe inputs.single().width
             (inputs.single().width + 20 <= 320) shouldBe true
-            val search = buttons.first()
-            search.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
-                .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe 1
-            plain(search.label) shouldContain "Найти"
-            for (button in buttons.drop(1)) {
-                (requireNotNull(DialogTextLayout.naturalWidth(button.label)) <= button.width - 8) shouldBe true
+            plain(buttons.first().label) shouldContain "Найти"
+            for (button in buttons) {
+                button.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                    .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe 1
             }
             exitButton?.id?.value shouldBe "root"
         }
@@ -800,6 +862,15 @@ class HelpCenterScreensTest {
         screens["controls"] = screen
         open(HelpCenterPage.HOTKEYS)
         screens["hotkeys"] = screen
+        fun keysOf(part: Component) = part.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+            .filterIsInstance<TranslatableComponent>().map { it.key() }.filter { it.startsWith("arc.ui.control.") }
+        val bindings = MenuControls.decorate(screen)
+        bindings.buttons.take(3).zip(listOf("shift", "space", "ctrl")).forEach { (binding, key) ->
+            val caps = listOf("arc.ui.control.$key", "arc.ui.control.f")
+            keysOf(binding.label) shouldBe caps
+            keysOf(binding.tooltip) shouldBe caps
+        }
+        keysOf(bindings.buttons.single { it.id.value == "hotkey_slot_9" }.label) shouldBe listOf("arc.ui.control.shift")
         click("hotkey_slot_9")
         screens["hotkey-slot"] = screen
         val backpacks = mockk<BackpacksRuntime>(relaxed = true)
@@ -984,6 +1055,11 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         click("root_trade")
         screens["trade"] = screen
+        captureShopScreens(screens)
+        open(HelpCenterPage.DUNGEONS_GUIDE)
+        screens["dungeons-guide"] = screen
+        click("dungeons_guide_start")
+        screens["dungeons-guide-start"] = screen
         open(HelpCenterPage.RECOVERY)
         screens["recovery"] = screen
         click("problem_cannot_teleport")
@@ -996,7 +1072,15 @@ class HelpCenterScreensTest {
         // The empty-font runtime retains native readable text and all of the same controls.
         controller.close()
         controller = newController(plugin, "", closeEscape = true)
+        for (page in listOf(HelpCenterPage.HELP, HelpCenterPage.ACTIVITIES, HelpCenterPage.SETTINGS)) {
+            open(page)
+            screens["${page.name.lowercase()}-plain"] = screen
+        }
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        screens["trade-plain"] = screen
         open(HelpCenterPage.FEATURES)
+        screens["catalog-plain"] = screen
         click("category_progress")
         click("guide_skills")
         screens["guide-skills-plain"] = screen
@@ -1052,6 +1136,10 @@ class HelpCenterScreensTest {
         every { gateway.loadProfile(player, any()) } returns CompletableFuture.completedFuture(ordinaryProfile)
         open(HelpCenterPage.COMMANDS)
         screens["commands-plain"] = screen
+        // The themed frame contains negative advances. Measure raw captions in the identical native grid.
+        for (button in screen.buttons) {
+            (requireNotNull(DialogTextLayout.naturalWidth(button.label)) <= button.width - 34) shouldBe true
+        }
         open(HelpCenterPage.WARPS)
         screens["warps-plain"] = screen
         open(HelpCenterPage.RECOVERY)
@@ -1079,6 +1167,25 @@ class HelpCenterScreensTest {
         }
         sectionIcons("root-plain") shouldBe emptyList()
         sectionIcons("highlights-plain") shouldBe emptyList()
+        val tradeIcons = sectionIcons("trade").toMap()
+        tradeIcons["command_blokbank"] shouldBe 0x10A01F
+        tradeIcons["command_shops"] shouldBe 0x10A013
+        val close = requireNotNull(screens.getValue("help").exitButton)
+        close.id.value shouldBe "close_menu"
+        close.closeDialogBeforeAction shouldBe true
+        plain(close.label).codePoints().anyMatch { it == 0xF9064 } shouldBe true
+        for (name in listOf("settings", "help", "activities", "trade", "catalog", "profile")) {
+            val view = screens.getValue(name)
+            val fallback = screens.getValue("$name-plain")
+            checkCompactGrid(view, art = true)
+            checkCompactGrid(fallback, art = false)
+            fallback.buttons.map { it.id } shouldBe view.buttons.map { it.id }
+        }
+        for (name in listOf("profile-long", "profile-loading", "profile-failure", "controls", "interface", "social",
+            "ignore-social", "world", "chat", "flight", "flight-recharge", "scoreboard", "tablist",
+            "item-info", "staff-hud", "container-preview", "hotkeys", "hotkey-slot", "dungeons-guide", "dungeons-guide-start")) {
+            checkCompactGrid(screens.getValue(name), art = true)
+        }
         for ((name, view) in screens.filterKeys { it == "rtp" || it.startsWith("rtp-") }) {
             val art = !name.endsWith("-plain")
             withClue(name) {
@@ -1131,7 +1238,13 @@ class HelpCenterScreensTest {
             .mapper(KeybindComponent::class.java) { key -> defaultKeys.getValue(key.keybind()) }.build()
         val serializer = LegacyComponentSerializer.builder().character('&').hexColors().flattener(previewFlattener).build()
         fun serialize(component: Component) = serializer.serialize(component)
-        val export = screens.mapValues { (_, view) -> mapOf(
+        // Both preview encodings must use the same controls and compensated spacing as the native dialog.
+        val previews = screens.mapValues { (name, source) ->
+            if (name.endsWith("-plain")) source else MenuControls.decorate(source)
+        }
+        val summary = serialize(previews.getValue("settings").body.single().text)
+        for (glyph in listOf('\uE53D', '\uE5B5', '\uE5B6')) summary.contains(glyph) shouldBe true
+        val export = previews.mapValues { (_, view) -> mapOf(
             "title" to serialize(view.title), "columns" to view.columns,
             "body" to view.body.map { mapOf("text" to serialize(it.text), "width" to it.width) },
             "inputs" to view.inputs.map { mapOf("id" to it.id.value, "label" to serialize(it.label),
@@ -1154,14 +1267,17 @@ class HelpCenterScreensTest {
         Files.writeString(output, GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(export))
         val gson = GsonComponentSerializer.gson()
         fun component(value: Component) = JsonParser.parseString(gson.serialize(value))
-        val components = screens.mapValues { (_, view) -> mapOf(
-            "title" to component(view.title), "columns" to view.columns,
-            "body" to view.body.map { mapOf("text" to component(it.text), "width" to it.width) },
-            "inputs" to view.inputs.map { mapOf("id" to it.id.value, "label" to component(it.label),
-                "initial" to it.initial, "width" to it.width) },
-            "buttons" to view.buttons.map { mapOf("id" to it.id.value, "text" to component(it.label), "tooltip" to component(it.tooltip), "width" to it.width) },
-            "exit" to view.exitButton?.let { mapOf("text" to component(it.label), "width" to it.width) },
-        ) }
+        val components = previews.mapValues { (_, view) ->
+            mapOf(
+                "title" to component(view.title), "columns" to view.columns,
+                "body" to view.body.map { mapOf("text" to component(it.text), "width" to it.width) },
+                "inputs" to view.inputs.map { mapOf("id" to it.id.value, "label" to component(it.label),
+                    "initial" to it.initial, "width" to it.width) },
+                "buttons" to view.buttons.map { mapOf("id" to it.id.value, "text" to component(it.label),
+                    "tooltip" to component(it.tooltip), "width" to it.width) },
+                "exit" to view.exitButton?.let { mapOf("text" to component(it.label), "width" to it.width) },
+            )
+        }
         Files.writeString(output.parent.resolve("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(components))
         val checkedScreens = screens.filterKeys { !it.endsWith("-plain") }
         val highlightedActions = setOf("graves", "placed_backpack", "search", "settings", "relocate_confirm") + HelpCenterStaffGuide.all.map { it.id }
@@ -1257,14 +1373,162 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `dungeons entry opens a hub and guide chapters before any EliteMobs command`() {
+    fun `activities join native duels and the same dungeon menu as root without an intermediate screen`() {
+        open(HelpCenterPage.ACTIVITIES)
+        assertFalse(screen.buttons.single { it.id.value == "command_dungeons" }.closeDialogBeforeAction)
+        click("command_dungeons")
+        assertEquals(1, dungeonOpenCalls)
+        assertTrue(executed.isEmpty())
+        open(HelpCenterPage.ACTIVITIES)
+        assertFalse(screen.buttons.single { it.id.value == "command_duels" }.closeDialogBeforeAction)
+        click("command_duels")
+        assertEquals(listOf("duel"), executed)
+    }
+
+    @Test
+    fun `shops alias opens the same catalog without a synthetic parent and checks both permissions`() {
+        HelpCenterPage.from("shops") shouldBe HelpCenterPage.SHOPS
+        HelpCenterPage.from("магазины") shouldBe HelpCenterPage.SHOPS
+        every { gateway.loadShopWarps(player) } returns emptyList()
+        open(HelpCenterPage.SHOPS)
+        screen.id shouldBe "help.trade.shops"
+        screen.exitButton shouldBe null
+        open(HelpCenterPage.ROOT)
+        val permissions = player.addAttachment(paper.createSimplePlugin("NoDirectShops"))
+        for (missing in listOf("pw.open", "pw.warp")) {
+            permissions.setPermission(missing, false)
+            open(HelpCenterPage.SHOPS)
+            screen.id shouldBe "help.root"
+            permissions.unsetPermission(missing)
+        }
+        executed shouldBe emptyList()
+    }
+
+    @Test
+    fun `shops open in trade and retain the shop list after a rejected quote`() {
+        val shop = HelpCenterWarp(123, "Лавка", "Купец", "spawn", "world", 1.0, 2.0, 3.0,
+            "Цветы", 0.0, emptyMap(), "Бесплатно", shopOwnerId = player.uniqueId)
+        every { gateway.loadShopWarps(player) } returns listOf(shop)
+        every { gateway.teleportWarp(player, shop) } returns false
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        click("command_shops")
+        assertEquals("help.trade.shops", screen.id)
+        click("shop_0")
+        assertEquals("help.travel.warp", screen.id)
+        click("teleport")
+        click("refresh")
+        assertEquals("help.trade.shops", screen.id)
+        click("back")
+        assertEquals("help.category.trade", screen.id)
+        assertTrue(executed.isEmpty())
+        player.addAttachment(paper.createSimplePlugin("NoShops")).setPermission("pw.open", false)
+        open(HelpCenterPage.ROOT)
+        click("root_trade")
+        assertFalse(screen.buttons.any { it.id.value == "command_shops" })
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Exercise Core's consumed registrations, including stale keys.
+    fun `native refusals renew the actual root category and search without replaying the action`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("NativeRefusals")
+        val profile = gateway.loadProfile(player, 3)
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        val access = player.addAttachment(plugin)
+        access.setPermission("pw.open", true)
+        access.setPermission("pw.warp", true)
+        access.setPermission("arcduels.use", true)
+        every { gateway.loadProfile(player, any()) } returns profile
+        every { gateway.openDungeons(player) } returns false
+        every { gateway.execute(player, "duel") } returns false
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        lateinit var actionKey: (PaperDialogActionId) -> String
+        PaperDialogRuntime(plugin) { _, shown, session ->
+            screen = shown
+            actionKey = { session.key(it) }
+        }.use { dialogs ->
+            controller = newController(plugin, ai = false, runtime = dialogs)
+            fun submit(key: Key, input: String? = null) {
+                val response = input?.let { value -> mockk<DialogResponseView> { every { getText(any()) } returns value } }
+                dialogs.onCustomClick(mockk {
+                    every { commonConnection } returns connection
+                    every { identifier } returns key
+                    every { dialogResponseView } returns response
+                })
+                paper.performTicks(2)
+            }
+            fun press(id: String? = null, input: String? = null): Key {
+                val button = if (id == null) requireNotNull(screen.exitButton) else screen.buttons.single { it.id.value == id }
+                button.closeDialogBeforeAction shouldBe false
+                return Key.key(actionKey(button.id)).also { submit(it, input) }
+            }
+            dialogs.beginFlow(player)
+            open(HelpCenterPage.ROOT)
+            val before = screenCount
+            val dungeonKey = press("dungeons")
+            screen.id shouldBe "help.root"
+            submit(dungeonKey)
+            screenCount shouldBe before + 1
+            verify(exactly = 1) { gateway.openDungeons(player) }
+
+            press("root_activities")
+            val duelKey = press("command_duels")
+            screen.id shouldBe "help.category.activities"
+            submit(duelKey)
+            every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.DUELS
+            press("command_duels")
+            screen.buttons.none { it.id.value == "command_duels" } shouldBe true
+            verify(exactly = 1) { gateway.execute(player, "duel") }
+            press()
+            screen.id shouldBe "help.root"
+
+            press("search")
+            press("search", "/shops")
+            press("result_shops")
+            screen.id shouldBe "help.action"
+            access.setPermission("pw.open", false)
+            val beforeRejection = screenCount
+            val stale = press("run_action")
+            screen.id shouldBe "help.search"
+            screen.inputs.single().initial shouldBe "/shops"
+            screen.buttons.none { it.id.value == "result_shops" } shouldBe true
+            submit(stale)
+            screenCount shouldBe beforeRejection + 1
+            verify(exactly = 0) { gateway.loadShopWarps(any()) }
+            verify(exactly = 0) { gateway.execute(any(), "shops") }
+            press()
+            screen.id shouldBe "help.commands"
+            press()
+            screen.id shouldBe "help.root"
+            dialogCloses shouldBe 0
+        }
+    }
+
+    @Test
+    fun `a failed legacy skills dispatch restores the root once and leaves no inventory return armed`() {
+        every { gateway.openSkillsDialog(player) } returns false
+        every { gateway.execute(player, "skills") } returns false
+        open(HelpCenterPage.ROOT)
+        val before = screenCount
+        click("skills")
+        screen.id shouldBe "help.root"
+        screenCount shouldBe before + 1
+        player.openInventory(Bukkit.createInventory(null, 9))
+        player.closeInventory()
+        paper.performTicks(3)
+        screenCount shouldBe before + 1
+        verify(exactly = 1) { gateway.execute(player, "skills") }
+    }
+
+    @Test
+    fun `dungeon chapters remain directly available and return to the calling section`() {
         val settings = HelpCenterConfig.load(directory).snapshot()
         open(HelpCenterPage.ACTIVITIES)
-        click("command_dungeons")
-        assertEquals("help.dungeons", screen.id)
-        assertEquals(listOf("dungeons_portals", "dungeons_guide", "dungeons_menu"), screen.buttons.map { it.id.value })
-        assertTrue(executed.isEmpty())
-        click("dungeons_guide")
+        open(HelpCenterPage.DUNGEONS_GUIDE)
         assertEquals("help.dungeons.guide", screen.id)
         for (topic in HelpCenterDungeonsController.TOPICS) {
             click("dungeons_guide_$topic")
@@ -1278,21 +1542,18 @@ class HelpCenterScreensTest {
             assertEquals("help.dungeons.guide", screen.id)
         }
         click("back")
-        assertEquals("help.dungeons", screen.id)
-        click("back")
         assertEquals("help.category.activities", screen.id)
         assertTrue(executed.isEmpty())
     }
 
     @Test
-    fun `direct dungeon guide preserves current dungeon hub`() {
-        open(HelpCenterPage.ACTIVITIES)
-        click("command_dungeons")
+    fun `direct dungeon guide preserves the actual caller`() {
+        open(HelpCenterPage.ROOT)
         open(HelpCenterPage.DUNGEONS_GUIDE)
         assertEquals("help.dungeons.guide", screen.id)
         assertTrue(screen.buttons.any { it.id.value == "dungeons_guide_start" })
         click("back")
-        assertEquals("help.dungeons", screen.id)
+        assertEquals("help.root", screen.id)
     }
 
     @Test
@@ -1306,8 +1567,7 @@ class HelpCenterScreensTest {
     @Test
     fun `dungeon guide opens the custom provider without arming an inventory return`() {
         open(HelpCenterPage.ACTIVITIES)
-        click("command_dungeons")
-        click("dungeons_guide")
+        open(HelpCenterPage.DUNGEONS_GUIDE)
         click("dungeons_guide_start")
         assertFalse(screen.buttons.single { it.id.value == "dungeons_menu" }.closeDialogBeforeAction)
         click("dungeons_menu")
@@ -1321,7 +1581,8 @@ class HelpCenterScreensTest {
     @Test
     fun `dungeon portals close the menu and use the existing guild warp`() {
         open(HelpCenterPage.ACTIVITIES)
-        click("command_dungeons")
+        open(HelpCenterPage.DUNGEONS_GUIDE)
+        click("dungeons_guide_start")
         assertTrue(screen.buttons.single { it.id.value == "dungeons_portals" }.closeDialogBeforeAction)
         click("dungeons_portals")
         assertEquals(listOf("pw aguild"), executed)
@@ -1955,13 +2216,16 @@ class HelpCenterScreensTest {
     fun `a grave module that becomes unavailable gives feedback without closing the main menu`() {
         gravesCount = 1
         open(HelpCenterPage.ROOT)
-        val root = screen
+        val before = screenCount
+        gravesCount = 0
         gravesOpenResult = false
 
         click("graves")
 
         gravesOpenCalls shouldBe 1
-        screen shouldBe root
+        screen.id shouldBe "help.root"
+        screenCount shouldBe before + 1
+        screen.buttons.none { it.id.value == "graves" } shouldBe true
         dialogCloses shouldBe 0
         plain(requireNotNull((player as PlayerMock).nextComponentMessage())) shouldContain "Могилы сейчас недоступны"
     }
@@ -2007,7 +2271,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.HELP)
         assertEquals("help.help", screen.id)
         assertEquals(listOf("help_features", "help_commands", "help_recovery", "help_guide", "help_rules", "help_goals",
-            "help_players", "help_requests", "help_context"), screen.buttons.map { it.id.value })
+            "help_players", "help_requests", "help_context", "fill_end"), screen.buttons.map { it.id.value })
         click("help_guide")
         assertFalse(screen.buttons.any { it.id.value in setOf("vanilla", "mining", "biomes") })
         click("back")
@@ -2971,7 +3235,7 @@ class HelpCenterScreensTest {
         val permission = player.addAttachment(paper.createSimplePlugin("CivsAccess"), "arccivs.use", true)
         open(HelpCenterPage.ACTIVITIES)
         val destination = screen.buttons.single { it.id.value == "command_civs" }
-        assertEquals("Города с жителями", plain(destination.label))
+        assertEquals("Поселения ›", plain(destination.label))
         assertFalse(destination.closeDialogBeforeAction)
         click("command_civs")
         assertEquals("civs", executed.last())
@@ -3116,12 +3380,17 @@ class HelpCenterScreensTest {
     fun `trade uses a dedicated guide and varied action accents`() {
         open(HelpCenterPage.ROOT)
         click("root_trade")
-        assertTrue(body().contains("итоговую сумму"))
+        assertTrue(body().contains("Книга заказов"))
+        assertTrue(body().contains("По предмету"))
+        checkCompactGrid(screen, art = false)
+        val inventory = screen.buttons.single { it.id.value == "command_contracts_inventory" }
+        plain(inventory.label) shouldBe "Что я могу продать?"
+        (requireNotNull(DialogTextLayout.naturalWidth(inventory.label)) <= inventory.width - 34) shouldBe true
         assertEquals(
             listOf("command_contracts_inventory", "command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot"),
             screen.buttons.map { it.id.value },
         )
-        assertTrue(screen.buttons.map { it.label.color() }.distinct().size >= 4)
+        assertTrue(screen.actionButtons().map { it.label.color() }.distinct().size >= 4)
     }
 
     @Test
@@ -3748,7 +4017,7 @@ class HelpCenterScreensTest {
             assertEquals(screen.buttons.size, screen.buttons.map { it.label.color() }.distinct().size)
             click("settings_social")
             val join = screen.buttons.single { it.id.value == "settings_join_messages" }
-            assertEquals("Сообщения при входе ›", plain(join.label))
+            assertEquals("Фразы входа ›", plain(join.label))
             assertFalse(join.closeDialogBeforeAction)
             click("settings_join_messages")
             io.mockk.verify(exactly = 1) { ru.arc.misc.JoinMessageGuiFactory.show(player, true, 0) }
@@ -3763,9 +4032,9 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.SETTINGS)
         click("settings_interface")
         val display = screen.buttons.single { it.id.value == "settings_quest_display" }
-        assertEquals("Отображение квестов ›", plain(display.label))
+        assertEquals("Трекер квестов ›", plain(display.label))
         assertEquals(0xc4abff, display.label.color()?.value())
-        val otherSettings = screen.buttons.map { it.id }.filterNot { it == display.id }
+        val otherSettings = screen.actionButtons().map { it.id }.filterNot { it == display.id }
         assertFalse(display.closeDialogBeforeAction)
         val settingsScreenCount = screenCount
 
@@ -3778,7 +4047,7 @@ class HelpCenterScreensTest {
         every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.RANKS
         open(HelpCenterPage.SETTINGS)
         click("settings_interface")
-        assertEquals(otherSettings, screen.buttons.map { it.id })
+        assertEquals(otherSettings, screen.actionButtons().map { it.id })
     }
 
     @Test
@@ -3801,14 +4070,14 @@ class HelpCenterScreensTest {
     fun `settings update the explicit chat choice without an extra menu command`() {
         open(HelpCenterPage.SETTINGS)
         click("settings_social")
-        assertEquals("Канал чата: локальный ›", plain(screen.buttons.first().label))
+        assertEquals("Чат: локальный ›", plain(screen.buttons.first().label))
         click("setting_chat")
-        assertEquals("Локальный чат (выбрано)", plain(screen.buttons.first().label))
+        assertEquals("✔ Локальный чат", plain(screen.buttons.first().label))
         click("setting_chat_global")
         assertEquals("help.settings.chat", screen.id)
-        assertEquals("Глобальный чат (выбрано)", plain(screen.buttons[1].label))
+        assertEquals("✔ Глобальный чат", plain(screen.buttons[1].label))
         click("setting_chat_local")
-        assertEquals("Локальный чат (выбрано)", plain(screen.buttons.first().label))
+        assertEquals("✔ Локальный чат", plain(screen.buttons.first().label))
         click("back")
         assertEquals("help.settings.section.social", screen.id)
         assertEquals(emptyList<String>(), executed)
@@ -3834,8 +4103,10 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.SETTINGS)
         click("settings_hotkeys")
         val gestures = MenuShortcutGesture.entries.map { "hotkey_${it.id.replace('-', '_')}" }
-        assertEquals(gestures + "hotkeys_toggle", screen.buttons.map { it.id.value })
-        assertTrue(plain(screen.buttons.first().label).contains("главное меню"))
+        assertEquals(gestures + "hotkeys_toggle", screen.actionButtons().map { it.id.value })
+        checkCompactGrid(screen, art = false)
+        assertEquals("Shift+F Меню", plain(screen.buttons.first().label))
+        assertTrue(plain(screen.buttons.first().tooltip).contains("Открыть главное меню"))
         assertTrue(body().contains("колесо"))
         click("hotkey_slot_9")
         assertTrue(body().contains("уже выбрана"))
@@ -3843,9 +4114,12 @@ class HelpCenterScreensTest {
         assertTrue(instructions.contains("\"keybind\":\"key.sneak\""))
         assertTrue(instructions.contains("\"keybind\":\"key.hotbar.9\""))
         assertEquals(MenuShortcutAction.entries.filter { it != MenuShortcutAction.BACKPACK }.map { "assign_${it.id}" },
-            screen.buttons.map { it.id.value })
+            screen.actionButtons().map { it.id.value })
+        checkCompactGrid(screen, art = false)
+        val mount = screen.buttons.single { it.id.value == "assign_mount" }
+        plain(mount.tooltip) shouldContain "Призвать любимого маунта"
         click("assign_mount")
-        assertTrue(plain(screen.buttons.single { it.id.value == "assign_mount" }.label).contains("выбрано"))
+        assertTrue(plain(screen.buttons.single { it.id.value == "assign_mount" }.label).startsWith("✔ "))
         click("back")
         assertEquals(MenuShortcutAction.MOUNT, saved[MenuShortcutGesture.SNEAK_SLOT_9])
         click("hotkeys_toggle")
@@ -3857,7 +4131,7 @@ class HelpCenterScreensTest {
         click("hotkey_slot_9")
         click("assign_disabled")
         click("back")
-        assertTrue(plain(screen.buttons.single { it.id.value == "hotkey_slot_9" }.label).contains("свободно"))
+        assertEquals("Shift+9 Свободно", plain(screen.buttons.single { it.id.value == "hotkey_slot_9" }.label))
         click("back")
         assertEquals("help.category.settings", screen.id)
         click("settings_controls")
@@ -3885,7 +4159,7 @@ class HelpCenterScreensTest {
         var returned = false
         controller.openBackpackHotkeys(player) { returned = true }
         assertEquals("backpacks.controls.hotkeys", screen.id)
-        assertTrue(plain(screen.buttons.single { it.id.value == "backpack_hotkey_slot_4" }.label).contains("выбрано"))
+        assertTrue(plain(screen.buttons.single { it.id.value == "backpack_hotkey_slot_4" }.label).startsWith("✔ "))
         assertTrue(plain(screen.buttons.single { it.id.value == "backpack_hotkey_slot_5" }.tooltip).contains("Заменить"))
         click("backpack_hotkey_slot_9")
         assertEquals(MenuShortcutAction.BACKPACK, saved[MenuShortcutGesture.SNEAK_SLOT_9])
@@ -3943,11 +4217,11 @@ class HelpCenterScreensTest {
         click("settings_social")
         click("setting_chat")
         click("setting_chat_global")
-        assertEquals("Локальный чат (выбрано)", plain(screen.buttons.first().label))
+        assertEquals("✔ Локальный чат", plain(screen.buttons.first().label))
         chatMode = HelpCenterChatMode.GLOBAL
         pending.complete(Unit)
         paper.performTicks(2)
-        assertEquals("Глобальный чат (выбрано)", plain(screen.buttons[1].label))
+        assertEquals("✔ Глобальный чат", plain(screen.buttons[1].label))
         val later = CompletableFuture<Unit>()
         every { gateway.selectChatMode(player, HelpCenterChatMode.LOCAL) } returns later
         click("setting_chat_local")
@@ -3975,18 +4249,18 @@ class HelpCenterScreensTest {
         click("settings_interface")
         click("legacy_scoreboard")
         assertEquals("help.settings.scoreboard", screen.id)
-        assertEquals(listOf("scoreboard_toggle") + SidebarSection.entries.map { "scoreboard_section_${it.id.replace('-', '_')}" } + "scoreboard_skills_choose", screen.buttons.map { it.id.value })
+        assertEquals(listOf("scoreboard_toggle") + SidebarSection.entries.map { "scoreboard_section_${it.id.replace('-', '_')}" } + "scoreboard_skills_choose", screen.actionButtons().map { it.id.value })
         SidebarSection.entries.forEach { part ->
-            assertTrue(plain(screen.buttons.single { it.id.value == "scoreboard_section_${part.id.replace('-', '_')}" }.label).endsWith(if (part.defaultEnabled) ": включено" else ": выключено"))
+            assertTrue(plain(screen.buttons.single { it.id.value == "scoreboard_section_${part.id.replace('-', '_')}" }.label).startsWith(if (part.defaultEnabled) "✔ " else "○ "))
         }
         click("scoreboard_section_quests")
-        assertTrue(plain(screen.buttons.single { it.id.value == "scoreboard_section_quests" }.label).endsWith(": включено"))
+        assertTrue(plain(screen.buttons.single { it.id.value == "scoreboard_section_quests" }.label).startsWith("✔ "))
         quests = false
         save.complete(true)
         paper.performTicks(2)
-        assertEquals("Квесты: выключено", plain(screen.buttons.single { it.id.value == "scoreboard_section_quests" }.label))
+        assertEquals("○ Квесты", plain(screen.buttons.single { it.id.value == "scoreboard_section_quests" }.label))
         click("scoreboard_toggle")
-        assertEquals("Показывать панель: выключено", plain(screen.buttons.first().label))
+        assertEquals("○ Боковая панель", plain(screen.buttons.first().label))
         click("back")
         assertEquals("help.settings.section.interface", screen.id)
     }
@@ -4033,8 +4307,13 @@ class HelpCenterScreensTest {
             open(HelpCenterPage.SETTINGS)
             assertEquals(6, screen.buttons.size)
             click("settings_$group")
-            assertEquals(ids, screen.buttons.map { it.id.value })
-            assertTrue(screen.buttons.all { it.width == 230 && !it.closeDialogBeforeAction })
+            assertEquals(ids, screen.actionButtons().map { it.id.value })
+            checkCompactGrid(screen, art = false)
+            assertTrue(screen.actionButtons().none { it.closeDialogBeforeAction })
+            for (button in screen.actionButtons().filter { it.id.value in setOf("legacy_shift_sign_edit", "legacy_totem", "legacy_tpa") }) {
+                assertTrue(plain(button.label).endsWith("н/д"))
+                assertTrue(plain(button.tooltip).contains("нет данных"))
+            }
         }
         open(HelpCenterPage.SETTINGS)
         click("settings_interface")
@@ -4044,8 +4323,8 @@ class HelpCenterScreensTest {
             "tablist_section_location", "tablist_section_coordinates", "tablist_section_rank_progress",
             "tablist_section_quests", "tablist_section_activity", "tablist_section_profession",
             "tablist_section_skills", "tablist_section_online", "tablist_section_technical", "tablist_skills_choose"),
-            screen.buttons.map { it.id.value })
-        assertTrue(plain(screen.buttons.first().label).endsWith(": выключено"))
+            screen.actionButtons().map { it.id.value })
+        assertEquals("○ Строки TAB", plain(screen.buttons.first().label))
         click("tablist_skills_choose")
         assertEquals("help.settings.tablist.skills", screen.id)
         click("back")
@@ -4056,11 +4335,11 @@ class HelpCenterScreensTest {
         assertEquals("help.settings.item-info", screen.id)
         assertEquals(
             listOf("legacy_item_info_hologram", "legacy_item_info_bossbar", "legacy_item_info_off", "item_info_id_toggle", "item_info_hologram_layout"),
-            screen.buttons.map { it.id.value },
+            screen.actionButtons().map { it.id.value },
         )
-        assertTrue(plain(screen.buttons.first().label).endsWith("(выбрано)"))
+        assertTrue(plain(screen.buttons.first().label).startsWith("✔ "))
         assertTrue(plain(screen.buttons[1].label).contains("Сверху экрана"))
-        assertTrue(plain(screen.buttons[3].label).contains("Технический ID"))
+        assertTrue(plain(screen.buttons[3].label).startsWith("ID: "))
         click("item_info_hologram_layout")
         assertEquals("help.settings.item-info.hologram", screen.id)
         assertEquals(3, screen.numberInputs.size)
@@ -4129,17 +4408,17 @@ class HelpCenterScreensTest {
         assertEquals(listOf(
             "staff_hud_mode_hologram", "staff_hud_mode_bossbar", "staff_hud_mode_off",
             "staff_hud_placement_top", "staff_hud_placement_bottom",
-        ), screen.buttons.map { it.id.value })
-        assertTrue(plain(screen.buttons[0].label).endsWith("(выбрано)"))
-        assertTrue(plain(screen.buttons[1].label).endsWith("(выбрано)").not())
-        assertTrue(plain(screen.buttons[4].label).endsWith("(выбрано)"))
+        ), screen.actionButtons().map { it.id.value })
+        assertTrue(plain(screen.buttons[0].label).startsWith("✔ "))
+        assertTrue(plain(screen.buttons[1].label).startsWith("✔ ").not())
+        assertTrue(plain(screen.buttons[4].label).startsWith("✔ "))
 
         click("staff_hud_mode_bossbar")
-        assertTrue(plain(screen.buttons[1].label).endsWith("(выбрано)"))
-        assertTrue(plain(screen.buttons[0].label).endsWith("(выбрано)").not())
+        assertTrue(plain(screen.buttons[1].label).startsWith("✔ "))
+        assertTrue(plain(screen.buttons[0].label).startsWith("✔ ").not())
         click("staff_hud_placement_top")
-        assertTrue(plain(screen.buttons[3].label).endsWith("(выбрано)"))
-        assertTrue(plain(screen.buttons[4].label).endsWith("(выбрано)").not())
+        assertTrue(plain(screen.buttons[3].label).startsWith("✔ "))
+        assertTrue(plain(screen.buttons[4].label).startsWith("✔ ").not())
         click("back")
         assertEquals("help.settings.section.interface", screen.id)
     }
@@ -4185,7 +4464,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.SETTINGS)
         click("settings_world")
         assertFalse(screen.buttons.any { it.id.value.startsWith("setting_trails") })
-        assertEquals(5, screen.buttons.size)
+        assertEquals(5, screen.actionButtons().size)
         click("back")
         click("settings_interface")
         assertFalse(screen.buttons.any { it.id.value == "setting_particles" })
@@ -4203,12 +4482,12 @@ class HelpCenterScreensTest {
         assertTrue(body().contains("50%"))
         assertTrue(body().contains("■■■■■■■■□□□□□□□□"))
         assertEquals("Включить полёт", plain(screen.buttons.first().label))
-        assertEquals(listOf("legacy_flight_toggle", "legacy_flight_recharge", "flight_auto"), screen.buttons.map { it.id.value })
+        assertEquals(listOf("legacy_flight_toggle", "legacy_flight_recharge", "flight_auto"), screen.actionButtons().map { it.id.value })
         click("flight_auto")
         assertEquals("help.settings.flight.recharge", screen.id)
-        assertEquals(3, screen.buttons.size)
+        assertEquals(3, screen.actionButtons().size)
         assertTrue(body().contains("автоматически"))
-        assertEquals(3, screen.buttons.map { plain(requireNotNull(it.tooltip)) }.distinct().size)
+        assertEquals(3, screen.actionButtons().map { plain(requireNotNull(it.tooltip)) }.distinct().size)
         click("back")
         assertEquals("help.settings.flight", screen.id)
         click("back")

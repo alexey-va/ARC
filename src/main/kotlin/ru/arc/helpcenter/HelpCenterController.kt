@@ -163,6 +163,12 @@ internal class HelpCenterController(
         )
     }
 
+    private val shops by lazy {
+        HelpCenterShopsController(settings, gateway, navigation, present, ::destinationWorld, ::warpButtonName) {
+            player, warp, back -> openWarp(player, warp, back)
+        }
+    }
+
     private val dungeons by lazy {
         HelpCenterDungeonsController(settings, navigation, present, ::openDungeonMenu, ::execute)
     }
@@ -248,6 +254,9 @@ internal class HelpCenterController(
             HelpCenterPage.HOMES -> homes.openMine(player)
             HelpCenterPage.PUBLIC_HOMES -> homes.openPublic(player)
             HelpCenterPage.WARPS -> openWarps(player)
+            HelpCenterPage.SHOPS -> if (availableCatalog(player).any { it.id == "shops" }) {
+                shops.open(player, context = null, returnTo = null)
+            } else player.sendMessage(text("action-unavailable"))
             HelpCenterPage.PRIVAT -> {
                 markNavigation(player)
                 openLands(player)
@@ -325,7 +334,10 @@ internal class HelpCenterController(
                     val available = availableCatalog(player).associateBy { it.id }
                     if (activeGraves > 0) {
                         add(button("graves", text("main-graves-label", "count" to activeGraves.toString()), text("graves-tooltip")) {
-                            if (!openGraves(player)) player.sendMessage(text("graves-unavailable"))
+                            if (!openGraves(player)) {
+                                player.sendMessage(text("graves-unavailable"))
+                                openRoot(player)
+                            }
                         })
                     }
                     if ("backpack" in available) placedBackpack(player)?.let { point ->
@@ -356,7 +368,9 @@ internal class HelpCenterController(
                         if ("board" in available) "category-trade-board-tooltip" else "category-trade-tooltip"))
                     add(rootCategoryButton(player, HelpCenterCategory.ACTIVITIES))
                     if ("dungeons" in available) {
-                        add(button("dungeons", text("main-dungeons-label"), text("dungeons-menu-tooltip")) { openDungeonMenu(player) })
+                        add(contextButton("dungeons", text("main-dungeons-label"), text("dungeons-menu-tooltip")) {
+                            executeCatalog(player, "dungeons", it)
+                        })
                     }
                     for (id in listOf("jobs", "rank", "quests", "skills")) {
                         if (id in available) {
@@ -474,10 +488,10 @@ internal class HelpCenterController(
         markNavigation(player) { openHelp(player) }
         present(
             player,
-            PaperDialogScreen(
+            presentation.compactScreen(
                 id = "help.help",
                 title = text("help-title"),
-                body = listOf(presentation.panel(text("help-body"), 468)),
+                body = listOf(presentation.panel(text("help-body"), HelpCenterPresentation.PANEL_WIDTH)),
                 buttons = listOf(
                     button("help_features", text("guide-catalog-label"), text("guide-catalog-tooltip")) { openSearchCatalog(player) },
                     button("help_commands", text("help-commands-label"), text("commands-tooltip")) { openCommands(player) },
@@ -498,8 +512,7 @@ internal class HelpCenterController(
                     button("help_context", text("help-context-label"), text("context-tooltip")) {
                         hub.openContext(player, HelpCenterPage.HELP)
                     },
-                ).map { it.copy(width = 230) },
-                columns = 2,
+                ),
             ),
         )
     }
@@ -516,7 +529,7 @@ internal class HelpCenterController(
 
     private fun openDungeonsGuide(player: Player) {
         val returnTo = navigation.returnTarget(player) ?: { open(player, HelpCenterPage.ACTIVITIES) }
-        dungeons.openGuide(player) { dungeons.open(player, returnTo) }
+        dungeons.openGuide(player, returnTo)
     }
 
     internal fun openDungeonsGuide(player: Player, returnTo: () -> Unit) {
@@ -530,13 +543,12 @@ internal class HelpCenterController(
         val token = markNavigation(player) { openNow(player) }
         present(
             player,
-            PaperDialogScreen(
+            presentation.compactScreen(
                 id = "help.now",
                 title = text("now-title"),
-                body = listOf(PaperDialogBody(text("my-loading"), width = 500)),
+                body = listOf(presentation.panel(text("my-loading"), HelpCenterPresentation.PANEL_WIDTH)),
                 buttons = nowButtons(player),
                 exitButton = rootButton(player),
-                columns = 2,
             ),
         )
         gateway.loadProfile(player, settings.loadTimeoutSeconds).whenCompleteSync(tasks) { profile, failure ->
@@ -565,22 +577,12 @@ internal class HelpCenterController(
         )
         present(
             player,
-            PaperDialogScreen(
+            presentation.compactScreen(
                 id = "help.now",
                 title = text("now-title"),
-                body = buildList {
-                    add(presentation.compactFacts(rows.take(2), 468, DialogTables.PanelSkin.ORNATE))
-                    add(presentation.section(text("my-resources-heading"), 468, DialogDecoration.HeadingStyle.DIAMOND))
-                    add(presentation.groupedFacts(listOf(
-                        DialogTables.FactsGroup(text("my-wallet-heading"), rows.slice(2..3)),
-                        DialogTables.FactsGroup(text("my-territory-heading"), rows.slice(4..5)),
-                    ), 468, DialogTables.PanelSkin.ORNATE))
-                    add(presentation.section(text("my-location-heading"), 468))
-                    add(presentation.compactFacts(rows.drop(6), 468, DialogTables.PanelSkin.NAVY))
-                },
+                body = listOf(presentation.compactFacts(rows, HelpCenterPresentation.PANEL_WIDTH, DialogTables.PanelSkin.NAVY)),
                 buttons = nowButtons(player),
                 exitButton = rootButton(player),
-                columns = 2,
             ),
         )
     }
@@ -600,13 +602,12 @@ internal class HelpCenterController(
     private fun showMyFailure(player: Player) {
         present(
             player,
-            PaperDialogScreen(
+            presentation.compactScreen(
                 id = "help.now.failure",
                 title = text("now-title"),
-                body = listOf(PaperDialogBody(text("my-error"), width = 500)),
+                body = listOf(presentation.panel(text("my-error"), HelpCenterPresentation.PANEL_WIDTH)),
                 buttons = nowButtons(player),
                 exitButton = rootButton(player),
-                columns = 2,
             ),
         )
     }
@@ -617,7 +618,7 @@ internal class HelpCenterController(
         if (HelpCenterFeature.BACKPACKS in gateway.features()) contextButton("now_backpack", text("my-backpack-label"), commandTooltip("backpack")) {
             executeCatalog(player, "backpack", it)
         } else null,
-    ).map { it.copy(width = 230) }
+    )
 
     private fun openGuide(player: Player, returnTo: () -> Unit = { openRoot(player) }) {
         markNavigation(player) { openGuide(player, returnTo) }
@@ -641,16 +642,16 @@ internal class HelpCenterController(
 
     private fun openCommands(player: Player) {
         markNavigation(player) { openCommands(player) }
-        val table = presentation.commandTable(text("commands-body"), 468)
-        // The panel body includes 5px of invisible padding on each side.
+        val table = presentation.commandTable(text("commands-body"), HelpCenterPresentation.PANEL_WIDTH, fitContent = false)
         val hint = text("search-input")
         val controls = searchControls(player) + button("search_main", text("search-main-label"), text("search-main-tooltip")) {
             openRoot(player)
         }
-        // Keep the search lens and leave room for both Russian captions and their chevrons.
-        val minimumWidths = intArrayOf(64, 76, 88)
-        val minimum = minimumWidths.sum() + 2 * (controls.size - 1)
-        val width = maxOf(table.width - 10, DialogTextLayout.naturalWidth(hint) ?: 260).coerceIn(minimum, 296)
+        val width = HelpCenterPresentation.GRID_WIDTH
+        val minimumWidths = controls.map {
+            ((DialogTextLayout.naturalWidth(it.label) ?: width) + HelpCenterPresentation.ICON_INSET).coerceAtLeast(64)
+        }
+        val free = width - minimumWidths.sum() - 2 * (controls.size - 1)
         present(
             player,
             PaperDialogScreen(
@@ -659,10 +660,10 @@ internal class HelpCenterController(
                 body = listOf(table),
                 inputs = listOf(PaperDialogTextInput(SEARCH_INPUT, hint, maxLength = 120, width = width)),
                 buttons = controls.mapIndexed { index, button ->
-                    button.copy(width = minimumWidths[index] + (width - minimum + index) / controls.size)
+                    button.copy(width = if (free < 0) width else minimumWidths[index] + (free + index) / controls.size)
                 },
                 exitButton = rootButton(player),
-                columns = controls.size,
+                columns = if (free < 0) 1 else controls.size,
             ),
         )
     }
@@ -679,7 +680,9 @@ internal class HelpCenterController(
             id = "help.catalog",
             title = text("search-catalog-title"),
             body = listOf(text("guide-catalog-body", "count" to guides.size.toString())),
-            buttons = listOf(highlightsButton(player) { openSearchCatalog(player) }) +
+            buttons = listOf(button("highlights", text("catalog-highlights-label"), text("highlights-tooltip")) {
+                openHighlights(player) { openSearchCatalog(player) }
+            }) +
                 HelpCenterCategory.entries.map { category ->
                     val topics = guides.filter { it.category == category }
                     button("category_${category.configId}", text("category-${category.configId}-label"),
@@ -1056,6 +1059,8 @@ internal class HelpCenterController(
     ).map { it.copy(width = 230) }
 
     private fun showSearchResults(player: Player, query: String, result: HelpCenterSearchResult) {
+        // Returning from a revoked action should refresh these results without submitting the search again.
+        markNavigation(player) { showSearchResults(player, query, result) }
         val available = availableSearchCatalog(player).associateBy { it.id }
         val entries = result.entries.mapNotNull { available[it.id] }
         val summary = text("search-body", "query" to query.ifEmpty { plainText("search-all-query") }, "count" to entries.size.toString())
@@ -1096,32 +1101,32 @@ internal class HelpCenterController(
                 "category-${category.configId}-body"
             else -> "category-body"
         }
-        present(
-            player,
-            PaperDialogScreen(
-                id = "help.category.${category.configId}",
-                title = text("category-${category.configId}-title"),
-                body = listOf(presentation.panel(
-                    text(if (entries.isEmpty() && !showFarmGuide) "category-empty" else bodyKey), 468,
-                    when (category) {
-                        HelpCenterCategory.TRADE -> DialogTables.PanelSkin.ORNATE
-                        HelpCenterCategory.ACTIVITIES -> DialogTables.PanelSkin.COCOA
-                        HelpCenterCategory.TECHNOLOGY -> DialogTables.PanelSkin.EVERGREEN
-                        else -> DialogTables.PanelSkin.NAVY
-                    },
-                )),
-                buttons = buildList {
-                    if (category == HelpCenterCategory.TECHNOLOGY) {
-                        add(button("held_item", text("context-item-label"), text("item-tooltip")) { hub.openItem(player) })
-                    }
-                    addAll(entries.map { commandButton(player, it) })
-                    if (showFarmGuide) add(guideButton(player, "farms") { openCategory(player, category, returnToRoot) })
-                }.ifEmpty { listOf(button("empty_search", text("commands-label")) { openCommands(player) }) }
-                    .map { presentation.sizeAction(it, 230) },
-                exitButton = backButton("back", player, if (returnToRoot) ::openRoot else ::openSearchCatalog),
-                columns = 2,
-            ),
-        )
+        val compact = category == HelpCenterCategory.ACTIVITIES || category == HelpCenterCategory.TRADE
+        val id = "help.category.${category.configId}"
+        val title = text("category-${category.configId}-title")
+        val body = listOf(presentation.panel(
+            text(if (entries.isEmpty() && !showFarmGuide) "category-empty" else bodyKey),
+            if (compact) HelpCenterPresentation.PANEL_WIDTH else 468,
+            when (category) {
+                HelpCenterCategory.TRADE -> DialogTables.PanelSkin.ORNATE
+                HelpCenterCategory.ACTIVITIES -> DialogTables.PanelSkin.COCOA
+                HelpCenterCategory.TECHNOLOGY -> DialogTables.PanelSkin.EVERGREEN
+                else -> DialogTables.PanelSkin.NAVY
+            },
+        ))
+        val buttons = buildList {
+            if (category == HelpCenterCategory.TECHNOLOGY) {
+                add(button("held_item", text("context-item-label"), text("item-tooltip")) { hub.openItem(player) })
+            }
+            addAll(entries.map { commandButton(player, it) })
+            if (showFarmGuide) add(guideButton(player, "farms") {
+                openCategory(player, category, returnToRoot)
+            }.copy(label = text("command-farms-label")))
+        }.ifEmpty { listOf(button("empty_search", text("commands-label")) { openCommands(player) }) }
+        val exit = backButton("back", player, if (returnToRoot) ::openRoot else ::openSearchCatalog)
+        present(player, if (compact) presentation.compactScreen(id, title, body, buttons, exit)
+        else PaperDialogScreen(id = id, title = title, body = body, buttons = buttons.map { presentation.sizeAction(it, 230) },
+            exitButton = exit, columns = 2))
     }
 
     internal fun openCreateHome(player: Player) = homes.openMine(player, create = true)
@@ -1226,7 +1231,7 @@ internal class HelpCenterController(
                     val hint = if (name == warp.name) details
                         else text("warp-title", "warp" to warp.name).appendNewline().append(details)
                     grid += contextButton("warp_$index", text("warp-label", "warp" to name), hint) {
-                        openWarp(player, warp, current)
+                        openWarp(player, warp, { ctx -> openWarps(player, current, ctx) })
                         it.reportOutcome("succeeded", null, "warp:${warp.id}")
                     }
                 }
@@ -1294,8 +1299,10 @@ internal class HelpCenterController(
         openWarps(player, state)
     }
 
-    private fun openWarp(player: Player, warp: HelpCenterWarp, state: WarpSections, changed: Boolean = false) {
-        markNavigation(player) { openWarps(player, state) }
+    private fun openWarp(
+        player: Player, warp: HelpCenterWarp, back: (PaperDialogClickContext?) -> Unit, changed: Boolean = false,
+    ) {
+        markNavigation(player) { back(null) }
         val body = mutableListOf(
             DialogTables.body(rows = listOf(
                 text("warp-owner-label") to text("warp-value", "value" to warp.owner),
@@ -1310,7 +1317,7 @@ internal class HelpCenterController(
             id = "help.travel.warp",
             title = text("warp-title", "warp" to warp.name),
             body = body,
-            buttons = if (changed) listOf(contextButton("refresh", text("warps-refresh-label")) { openWarps(player, state, it) }) else listOf(
+            buttons = if (changed) listOf(contextButton("refresh", text("warps-refresh-label")) { back(it) }) else listOf(
                 contextButton("teleport", text("warp-teleport-label"), text("warp-teleport-tooltip")) { context ->
                     val sent = runCatching { gateway.teleportWarp(player, warp) }.onFailure { failure ->
                         ru.arc.util.Logging.error("Could not request warp {} for {}", warp.id, player.name, failure)
@@ -1321,10 +1328,10 @@ internal class HelpCenterController(
                         false -> context.reportOutcome("rejected", "revalidation_failed", target)
                         null -> context.reportOutcome("failed", "warp_request_failed", target)
                     }
-                    if (sent == true) closeDialog(player) else openWarp(player, warp, state, changed = true)
+                    if (sent == true) closeDialog(player) else openWarp(player, warp, back, changed = true)
                 },
             ),
-            exitButton = contextButton("back", text("back-label")) { openWarps(player, state, it) },
+            exitButton = contextButton("back", text("back-label")) { back(it) },
         ))
     }
 
@@ -1461,8 +1468,8 @@ internal class HelpCenterController(
 
     private fun commandButton(player: Player, command: HelpCenterCommand): PaperDialogButton {
         val label = when (command.id) {
-            "events", "duels", "giveaways", "dungeons", "farms", "vote", "parkour",
-            "shops", "loot", "auction",
+            "events", "duels", "giveaways", "dungeons", "farms", "vote", "parkour", "civs",
+            "blokbank", "board", "board-deals", "resource-contracts", "contracts-hand", "shops", "loot", "auction",
             "enchants", "enchanter", "builder", "mounts",
             "chat-global", "chat-local", "lands-borders", "trails-on", "trails-off", "particles", "tpa-ignore" ->
                 text("command-${command.id}-label")
@@ -1506,18 +1513,20 @@ internal class HelpCenterController(
         return result
     }
 
-    private fun execute(player: Player, command: String): Boolean {
-        markNavigation(player)
-        return gateway.execute(player, command).also { executed ->
-            if (!executed) player.sendMessage(text("action-failed"))
-        }
-    }
+    private fun execute(player: Player, command: String, native: Boolean = false): Boolean =
+        dispatch(player, "action-failed", native) { gateway.execute(player, command) }
 
-    private fun openDungeonMenu(player: Player): Boolean {
-        markNavigation(player)
-        return gateway.openDungeons(player).also { opened ->
-            if (!opened) player.sendMessage(text("action-unavailable"))
-        }
+    private fun openDungeonMenu(player: Player): Boolean =
+        dispatch(player, "action-unavailable", native = true) { gateway.openDungeons(player) }
+
+    private inline fun dispatch(player: Player, failureKey: String, native: Boolean, action: () -> Boolean): Boolean {
+        // Core consumed this visit's actions before invoking us. A refused native handoff needs fresh buttons.
+        val origin = if (native) navigation.returnTarget(player) else null
+        val token = markNavigation(player)
+        if (action()) return true
+        player.sendMessage(text(failureKey))
+        if (navigation.isCurrent(player, token)) origin?.invoke()
+        return false
     }
 
     private fun executeCommand(player: Player, command: HelpCenterCommand): Boolean = when {
@@ -1529,25 +1538,28 @@ internal class HelpCenterController(
             executeInventory(player, command.command)
         }
         command.opensInventory -> executeInventory(player, command.command)
-        else -> execute(player, command.command)
+        else -> execute(player, command.command, native = command.opensDialog)
     }
 
     private fun executeCatalog(player: Player, id: String, context: PaperDialogClickContext) {
         val target = when (id) {
             "warps", "places" -> "help.travel.warps"
+            "shops" -> "help.trade.shops"
             else -> "command:$id"
         }
         val command = availableCatalog(player).firstOrNull { it.id == id }
         if (command == null) {
             context.reportOutcome("rejected", "catalog_unavailable", target)
             player.sendMessage(text("action-unavailable"))
-            if (id == "backpack" || id == "skills" || catalogById[id]?.requiredFeature == HelpCenterFeature.BOARD) {
+            if (catalogById[id]?.let { it.opensDialog || it.opensInventory } == true) {
                 navigation.returnTarget(player)?.invoke()
             }
             return
         }
         if (id == "rules") {
             openRules(player)
+        } else if (id == "shops") {
+            shops.open(player, context, navigation.returnTarget(player) ?: { openCategory(player, HelpCenterCategory.TRADE, true) })
         } else if (id == "places" || id == "warps") {
             openWarps(player, WarpSections(server = id == "places", players = id == "warps"), context)
         } else if (id == "rtp") {
@@ -1567,8 +1579,8 @@ internal class HelpCenterController(
         } else if (id == "builder") {
             openBuilder(player)
         } else if (id == "dungeons") {
-            val returnTo = navigation.returnTarget(player) ?: { open(player, HelpCenterPage.ACTIVITIES) }
-            dungeons.open(player, returnTo)
+            if (openDungeonMenu(player)) context.reportOutcome("requested", null, target)
+            else context.reportOutcome("rejected", "dungeons_unavailable", target)
         } else if (id == "enchants") {
             val returnTo = navigation.returnTarget(player) ?: { openRoot(player) }
             enchantments.open(player, returnTo)
@@ -1683,7 +1695,7 @@ internal class HelpCenterController(
     companion object {
         // These commands join Core's shared history while this callback is active.
         private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "enchanter", "contracts-inventory", "resource-contracts", "contracts-hand", "backpack", "particles",
-            "places", "blokbank", "board", "board-deals", "board-mine", "board-new")
+            "places", "blokbank", "board", "board-deals", "board-mine", "board-new", "duels", "dungeons", "shops")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
         private const val WARP_COLUMNS = 3
@@ -1718,7 +1730,6 @@ internal class HelpCenterController(
                 "duel",
                 HelpCenterFeature.DUELS,
                 "arcduels.use",
-                opensInventory = true,
             ),
             CommandDefinition("giveaways", HelpCenterCategory.ACTIVITIES, "giveaway", HelpCenterFeature.GIVEAWAYS, "arcgiveaways.use"),
             CommandDefinition(
@@ -1726,7 +1737,6 @@ internal class HelpCenterController(
                 HelpCenterCategory.ACTIVITIES,
                 "em",
                 HelpCenterFeature.DUNGEONS,
-                opensInventory = true,
             ),
             CommandDefinition(
                 "farms",
@@ -1748,7 +1758,8 @@ internal class HelpCenterController(
             CommandDefinition("contracts-inventory", HelpCenterCategory.TRADE, "arc contracts inventory", HelpCenterFeature.CONTRACTS),
             CommandDefinition("resource-contracts", HelpCenterCategory.TRADE, "arc contracts", HelpCenterFeature.CONTRACTS),
             CommandDefinition("contracts-hand", HelpCenterCategory.TRADE, "arc contracts hand", HelpCenterFeature.CONTRACTS),
-            CommandDefinition("shops", HelpCenterCategory.TRADE, "shops", opensInventory = true),
+            CommandDefinition("shops", HelpCenterCategory.TRADE, "shops", HelpCenterFeature.PLAYER_WARPS,
+                "pw.open", anyPermissions = setOf("pw.warp")),
             CommandDefinition("auction", HelpCenterCategory.TRADE, "ah", opensInventory = true),
             CommandDefinition("loot", HelpCenterCategory.TRADE, "loot", opensInventory = true),
             CommandDefinition("rank", HelpCenterCategory.PROGRESS, "rank dialog", HelpCenterFeature.RANKS, "arcranks.use"),

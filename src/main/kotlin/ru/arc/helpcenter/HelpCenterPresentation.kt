@@ -14,6 +14,7 @@ import ru.arc.board.BoardQuote
 import ru.arc.board.guis.BoardIcon
 import ru.arc.board.guis.coins
 import ru.arc.board.guis.duration
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.gui.settlementPanorama
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogHeading
@@ -21,6 +22,7 @@ import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogNumberRangeInput
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.text.TextAlignment
 import ru.arc.text.TextLayoutResult
@@ -243,6 +245,27 @@ internal class HelpCenterPresentation(fontKey: String) {
 
     fun callout(text: Component, width: Int): PaperDialogBody = panel(text, width)
 
+    /** Match the /privat cell at 320px. Reserve the icon inset in both font modes so actions never move. */
+    fun compactScreen(
+        id: String,
+        title: Component,
+        body: List<PaperDialogBody>,
+        buttons: List<PaperDialogButton>,
+        exitButton: PaperDialogButton? = null,
+        numberInputs: List<PaperDialogNumberRangeInput> = emptyList(),
+    ): PaperDialogScreen {
+        val paired = buttons.all {
+            (DialogTextLayout.naturalWidth(it.label) ?: Int.MAX_VALUE) <= DialogVillageFiller.COMPACT - ICON_INSET
+        }
+        val width = if (paired) DialogVillageFiller.COMPACT else GRID_WIDTH
+        val grid = buttons.mapTo(mutableListOf()) { sizeAction(it, width) }
+        if (paired && grid.size % 2 != 0) grid.add(DialogVillageFiller.compact(decoration, "fill_end"))
+        return PaperDialogScreen(
+            id = id, title = title, body = body, numberInputs = numberInputs,
+            buttons = grid, columns = if (paired) 2 else 1, exitButton = exitButton,
+        )
+    }
+
     /** Apply the same width and type hierarchy in the directory, individual articles and chapter views. */
     fun guideScreen(
         id: String,
@@ -252,6 +275,9 @@ internal class HelpCenterPresentation(fontKey: String) {
         exitButton: PaperDialogButton? = null,
         skin: DialogTables.PanelSkin = DialogTables.PanelSkin.NAVY,
     ): PaperDialogScreen {
+        if (id == "help.catalog" || id == "help.dungeons.guide" || id.startsWith("help.dungeons.guide.")) {
+            return compactScreen(id, title, body.map { guidePanel(it, skin) }, buttons, exitButton)
+        }
         // Leave four pixels on each side so Minecraft never scrolls an ordinary label on hover.
         val paired = buttons.size >= 2 && buttons.all {
             (DialogTextLayout.naturalWidth(it.label) ?: Int.MAX_VALUE) <= COLUMN_WIDTH - 8
@@ -268,15 +294,15 @@ internal class HelpCenterPresentation(fontKey: String) {
     }
 
     fun sizeAction(button: PaperDialogButton, width: Int): PaperDialogButton {
-        val icon = when (button.id.value) {
-            "command_blokbank", "result_blokbank" -> BoardIcon.MARKET
-            "command_board", "guide_board", "result_guide_board" -> BoardIcon.MESSAGE
-            "command_board_deals", "guide_board_deals", "result_guide_board_deals" -> BoardIcon.CONTRACT
-            "command_board_mine" -> BoardIcon.PLAYER
-            "command_board_new" -> BoardIcon.ADD
+        val point = when (button.id.value) {
+            "command_blokbank", "result_blokbank" -> 0x10A01F // A lockbox, distinct from the shop awning.
+            "command_board", "guide_board", "result_guide_board" -> BoardIcon.MESSAGE.point
+            "command_board_deals", "guide_board_deals", "result_guide_board_deals" -> BoardIcon.CONTRACT.point
+            "command_board_mine" -> BoardIcon.PLAYER.point
+            "command_board_new" -> BoardIcon.ADD.point
             else -> null
         }
-        val label = icon?.let { decoration?.iconButtonLabel(button.label, width, it.point) } ?: button.label
+        val label = point?.let { decoration?.iconButtonLabel(button.label, width, it) } ?: button.label
         return button.copy(width = width, label = label)
     }
 
@@ -359,11 +385,14 @@ internal class HelpCenterPresentation(fontKey: String) {
         return if (changed) lines(result) else text
     }
 
-    private companion object {
-        const val GUIDE_WIDTH = 300
-        const val GUIDE_CONTENT_WIDTH = GUIDE_WIDTH - 42
-        const val COLUMN_WIDTH = (GUIDE_WIDTH - 2) / 2
-        val guideFormat = MiniMessage.builder().tags(StandardTags.color()).build()
+    companion object {
+        const val GRID_WIDTH = DialogVillageFiller.COMPACT * 2 + 2
+        const val PANEL_WIDTH = GRID_WIDTH + 10 // Five invisible pixels on each edge of the filled panel.
+        const val ICON_INSET = DialogDecoration.BUTTON_TEXT_X + 4
+        private const val GUIDE_WIDTH = 300
+        private const val GUIDE_CONTENT_WIDTH = GUIDE_WIDTH - 42
+        private const val COLUMN_WIDTH = (GUIDE_WIDTH - 2) / 2
+        private val guideFormat = MiniMessage.builder().tags(StandardTags.color()).build()
     }
 
     /** Marks only the diagnostic facts supplied by the planner; no inferred player progress. */

@@ -54,6 +54,8 @@ interface HelpCenterGateway {
 
     fun loadWarps(player: Player): List<HelpCenterWarp>
 
+    fun loadShopWarps(player: Player): List<HelpCenterWarp>
+
     fun serverWarps(player: Player): List<ServerWarp>
 
     fun travelTo(player: Player, place: ServerWarp): Boolean
@@ -130,19 +132,37 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
     override fun travelTo(player: Player, place: ServerWarp): Boolean =
         HookRegistry.huskHomesHook?.teleport(player, place.destination) == true
 
-    override fun loadWarps(player: Player): List<HelpCenterWarp> {
+    override fun loadWarps(player: Player) = loadWarps(player, shopsOnly = false)
+
+    override fun loadShopWarps(player: Player) = loadWarps(player, shopsOnly = true)
+
+    private fun loadWarps(player: Player, shopsOnly: Boolean): List<HelpCenterWarp> {
+        if (shopsOnly && (!player.hasPermission("pw.open") || !player.hasPermission("pw.warp"))) return emptyList()
         check(Bukkit.getPluginManager().isPluginEnabled("PlayerWarps")) { "PlayerWarps is unavailable" }
         val api = playerWarps.readyApi()
+        val shops = if (shopsOnly) {
+            val category = checkNotNull(api.getWarpCategory("shops")) { "PlayerWarps shops category is unavailable" }
+            check(!category.isAll) { "PlayerWarps shops category includes all warps" }
+            if (!category.hasPermission(player)) return emptyList()
+            category
+        } else null
         val owners = playerWarps.playersById(api)
         val viewer = checkNotNull(owners[player.uniqueId]) { "PlayerWarps viewer is not ready" }
         val consoleId = api.consoleUUID
-        return api.getPlayerWarps(false, player).map { warp ->
-            val location = warp.warpLocation
+        // WCategory uses the same cached, viewer-specific list and adds its own membership filter.
+        val warps = if (shops != null) shops.getWarps(false, player) else api.getPlayerWarps(false, player)
+        return warps.mapNotNull { warp ->
             // Warp.getWarpPlayer() can hydrate an offline owner; getName retains its native fallback.
             val ownerId = warp.uuid
-            val ownerName = if (ownerId == null || ownerId == consoleId) api.consoleName else {
-                checkNotNull(owners[ownerId]) { "PlayerWarps warp owner is not ready" }.name ?: api.consoleName
+            val serverOwned = ownerId == null || ownerId == consoleId
+            if (shopsOnly && serverOwned) return@mapNotNull null
+            val ownerName = when {
+                serverOwned -> api.consoleName
+                // A missing shopkeeper must not hide the rest of the catalog or appear as the console.
+                shopsOnly -> owners[ownerId]?.name ?: return@mapNotNull null
+                else -> checkNotNull(owners[ownerId]) { "PlayerWarps warp owner is not ready" }.name ?: api.consoleName
             }
+            val location = warp.warpLocation
             val price = warp.getTeleportPrice(viewer, java.util.function.Function.identity())
             HelpCenterWarp(
                 id = warp.id,
@@ -157,15 +177,17 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
                 priceLabel = org.bukkit.ChatColor.stripColor(org.bukkit.ChatColor.translateAlternateColorCodes(
                     '&', price.getPrefix(TextUtil.formatAmount(price.price)),
                 )).orEmpty(),
-                serverOwned = ownerId == null || ownerId == consoleId,
-            )
+                serverOwned = serverOwned,
+                shopOwnerId = if (shopsOnly) ownerId else null,
+            ).takeIf { !shopsOnly || it.visibleInPlayerSection }
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }
 
     override fun teleportWarp(player: Player, expected: HelpCenterWarp): Boolean {
         // Keep the confirmed destination and quote; PlayerWarps owns the normal
         // access, cooldown, safety, payment and network-transfer checks.
-        val current = loadWarps(player).firstOrNull { it.id == expected.id } ?: return false
+        val current = loadWarps(player, shopsOnly = expected.shopOwnerId != null)
+            .firstOrNull { it.id == expected.id } ?: return false
         if (current != expected || !player.hasPermission("pw.warp")) return false
         val warp = PlayerWarpsAPI.getInstance().getPlayerWarp(current.name, player) ?: return false
         if (warp.id != expected.id) return false

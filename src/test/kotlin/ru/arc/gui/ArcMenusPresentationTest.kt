@@ -85,7 +85,12 @@ class ArcMenusPresentationTest : FreeSpec({
                 buttons = listOf(button("now_homes"), button("now_lands")), exitButton = back,
                 columns = 2, id = "help.now")
             val prepared = ArcMenus.prepareDialog(original, false, close(), preferBackFooter = true)
-            prepared.buttons shouldBe original.buttons
+            prepared.buttons.map { it.id } shouldBe original.buttons.map { it.id }
+            prepared.buttons.zip(original.buttons).forEach { (shown, action) ->
+                shown.copy(label = action.label) shouldBe action
+                shown.label.children().count { it.font()?.asString() == "arc:dialog_button_icons" } shouldBe
+                    if (font.isEmpty()) 0 else 1
+            }
             val footer = requireNotNull(prepared.exitButton)
             footer.id shouldBe back.id
             footer.width shouldBe 200
@@ -94,7 +99,7 @@ class ArcMenusPresentationTest : FreeSpec({
             footer.onClick.handle(mockk<PaperDialogClickContext>())
             returned shouldBe 1
             val ordinary = ArcMenus.prepareDialog(original, false, close())
-            ordinary.buttons shouldBe original.buttons
+            ordinary.buttons shouldBe prepared.buttons
             ordinary.exitButton!!.id shouldBe back.id
             ordinary.exitButton!!.width shouldBe 200
         }

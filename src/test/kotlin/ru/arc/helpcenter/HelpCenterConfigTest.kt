@@ -183,7 +183,7 @@ class HelpCenterConfigTest : StringSpec({
             settings.action("quest-display") shouldBe "rank quest-display"
             PlainTextComponentSerializer.plainText().serialize(
                 MiniMessage.miniMessage().deserialize(settings.text("settings-quest-display-label")),
-            ) shouldBe "Отображение квестов ›"
+            ) shouldBe "Трекер квестов ›"
             settings.text("travel-title").contains("Дома и телепорты") shouldBe true
             settings.text("guide-body").contains("Мир строительства") shouldBe false
             settings.command("privat").label.contains("Приват") shouldBe true

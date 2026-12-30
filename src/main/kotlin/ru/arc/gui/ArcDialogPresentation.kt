@@ -7,6 +7,7 @@ import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextDecoration
+import ru.arc.board.guis.withBoardHeading
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogDecoration.HeadingStyle
 import ru.arc.paper.menu.DialogHeading
@@ -15,6 +16,7 @@ import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogNavigation
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.ui.ControlIcons
 
 /** Opt-in headings, section icons, selected actions and the history footer. Native paging stays quiet. */
 internal class ArcDialogPresentation(font: String) {
@@ -47,24 +49,36 @@ internal class ArcDialogPresentation(font: String) {
             ordered.buttons + List(missing) { DialogVillageFiller.inCell(decoration, "fill_end_$it", ordered.buttons.last().width) }
         } else ordered.buttons
         if (decoration == null) return if (grid === ordered.buttons) ordered else ordered.copy(buttons = grid)
-        val icons = when (ordered.id) {
+        val icons = when (val id = ordered.id) {
             "help.root" -> rootIcons
             "help.guide.resource-contracts" -> buyerGuideIcons
             "help.travel.warps" -> placeIcons
             in homeScreens -> homeIcons
             "help.highlights" -> highlightIcons
+            "help.help", "help.catalog", "help.commands", "help.now", "help.now.failure",
+            "help.category.activities", "help.category.trade" -> directoryIcons
+            "help.category.settings", "backpacks.controls.hotkeys" -> settingsIcons
             "backpacks.equipment", "backpacks.settings", "backpacks.placed",
             "backpacks.position", "backpacks.controls" -> backpackIcons
-            else -> emptyMap()
+            else -> when {
+                id.startsWith("help.settings.") && !id.startsWith("help.settings.ignore") &&
+                    !id.startsWith("help.settings.grave") -> settingsIcons
+                id == "help.dungeons.guide" || id.startsWith("help.dungeons.guide.") -> dungeonIcons
+                else -> emptyMap()
+            }
         }
+        val compact = icons === directoryIcons || icons === settingsIcons || icons === dungeonIcons
         return ordered.copy(
-            title = heading(ordered, decoration),
+            title = if (compact && useHeadings) ordered.withBoardHeading(decoration).title else heading(ordered, decoration),
             body = if (ordered.id == "help.highlights") listOf(highlightArt) + ordered.body else ordered.body,
             buttons = grid.map { item ->
                 val point = icons[item.id.value] ?: orderIcons[item.id.value]
+                    ?: if (icons === settingsIcons) settingChoiceIcon(item.id.value) else null
                 when {
                     enchantments -> enchantmentButton(item)
                     point == null -> button(item)
+                    icons === settingsIcons && useHeadings && isBinding(item.id.value) -> bindingButton(item, point, decoration)
+                    compact -> libraryButton(item, point)
                     ordered.id.startsWith("backpacks.") -> backpackButton(ordered, item, point)
                     icons === homeIcons -> homeButton(ordered, item, point)
                     else -> sectionButton(item, point)
@@ -74,6 +88,7 @@ internal class ArcDialogPresentation(font: String) {
             exitButton = ordered.exitButton?.let {
                 when {
                     footerIsBack -> decorateButton(it, 24, back = true)
+                    compact && it.id.value == "close_menu" -> libraryButton(it, 0xF9064)
                     icons === homeIcons -> sectionButton(it, 0xF9060)
                     else -> it
                 }
@@ -84,7 +99,8 @@ internal class ArcDialogPresentation(font: String) {
     // Only authored screen families. Player names, custom phrases and unknown screens keep their native titles.
     private fun heading(screen: PaperDialogScreen, theme: DialogDecoration): Component {
         val style = when (val id = screen.id) {
-            "help.category.settings", "help.commands", "help.search", "help.travel", "help.travel.warps", "help.players", "help.homes", "help.homes.players",
+            "help.category.settings", "help.commands", "help.search", "help.now", "help.now.failure",
+            "help.travel", "help.travel.warps", "help.players", "help.homes", "help.homes.players",
             "help.travel.public-homes", "help.home.create", "help.home.rename", "help.home.description" -> HeadingStyle.PLAIN
             "help.travel.rtp", "help.travel.rtp.mode" -> return worldHeading(screen.title, theme)
             "help.root", "help.highlights", "help.help", "help.catalog", "help.guide", "help.rules",
@@ -158,8 +174,7 @@ internal class ArcDialogPresentation(font: String) {
             "enchanter", "purchase_book" -> 0xF9020
             else -> null
         }
-        val label = decoration?.iconButtonLabel(button.label, button.width, point, base?.let(::frame)) ?: return button
-        return button.copy(label = label)
+        return libraryButton(button, point, base)
     }
 
     private fun homeButton(screen: PaperDialogScreen, button: PaperDialogButton, point: Int): PaperDialogButton {
@@ -184,8 +199,37 @@ internal class ArcDialogPresentation(font: String) {
             "open" -> if (screen.id == "backpacks.placed" && screen.buttons.first() === button) 0xF9080 else null
             else -> null
         }
+        return libraryButton(button, point, base)
+    }
+
+    private fun libraryButton(button: PaperDialogButton, point: Int, base: Int? = null): PaperDialogButton {
         val label = decoration?.iconButtonLabel(button.label, button.width, point, base?.let(::frame)) ?: return button
-        return button.copy(label = label)
+        return if (label === button.label) button else button.copy(label = label)
+    }
+
+    private fun isBinding(id: String) = id == "legacy_shortcut" || id == "legacy_escape" ||
+        id.startsWith("hotkey_") || id.startsWith("backpack_hotkey_")
+
+    /** Give translated keycaps their own trailing space, just as in an aligned guide cell. */
+    private fun bindingButton(button: PaperDialogButton, point: Int, theme: DialogDecoration): PaperDialogButton {
+        val room = button.width - 4 - DialogDecoration.BUTTON_TEXT_X
+        val width = DialogTextLayout.naturalWidth(button.label) ?: return libraryButton(button, point)
+        if (width !in 1 until room) return libraryButton(button, point)
+        val cell = Component.empty().append(button.label).append(DialogTextLayout.spacing.padding(room - width))
+        val binding = ControlIcons.body(cell)
+        if (binding === cell) return libraryButton(button, point)
+        return button.copy(label = theme.buttonLabel(button.width) {
+            buttonIcon(point)
+            at(DialogDecoration.BUTTON_TEXT_X, binding, room)
+        })
+    }
+
+    private fun settingChoiceIcon(id: String): Int? = when {
+        id.startsWith("scoreboard_section_") || id.startsWith("tablist_section_") -> sectionIcons[id.substringAfter("_section_")]
+        id.startsWith("skill_") || id.startsWith("tablist_skill_") -> 0x10A019
+        id.startsWith("legacy_portal_style_") -> 0x10A01D
+        id.startsWith("hotkey_") || id.startsWith("backpack_hotkey_") -> 0xF9069
+        else -> null
     }
 
     private fun frame(base: Int) = DialogDecoration.ButtonFrame(glyph(base, 16), glyph(base + 1, 17), glyph(base + 3, 15))
@@ -266,6 +310,73 @@ internal class ArcDialogPresentation(font: String) {
 
     private companion object {
         const val BACKPACK_ICON = 0x10A01E
+        // The Board shortcuts already receive their icon in HelpCenterPresentation.sizeAction.
+        val directoryIcons = mapOf(
+            "help_features" to 0x10A01C, "help_commands" to 0xF9066, "help_recovery" to 0xE5C6,
+            "help_guide" to 0xE5C5, "help_rules" to 0xE5B3, "help_goals" to 0x10A014,
+            "help_players" to 0x10A000, "help_requests" to 0x10A006, "help_context" to 0xE500,
+            "search_catalog" to 0x10A01C, "search_main" to 0x10A002,
+            "highlights" to 0x10A010, "category_start" to 0xE5C5, "category_travel" to 0x10A011,
+            "category_protection" to 0x10A003, "category_activities" to 0x10A014, "category_trade" to 0x10A013,
+            "category_progress" to 0x10A001, "category_social" to 0x10A006, "category_technology" to 0xE506,
+            "category_settings" to 0xF9069,
+            "now_homes" to 0x10A002, "now_lands" to 0x10A003, "now_backpack" to BACKPACK_ICON,
+            "command_events" to 0xE521, "command_duels" to 0xE50B, "command_giveaways" to 0xF9068,
+            "command_dungeons" to 0x10A015, "command_farms" to 0x10A017, "guide_farms" to 0x10A017,
+            "command_civs" to 0x10A002, "command_vote" to 0xF9060, "command_parkour" to 0xE5C5,
+            "command_resource_contracts" to 0x10A023, "command_contracts_hand" to 0xF9066,
+            "command_shops" to 0x10A013, "command_auction" to 0xE51B, "command_loot" to 0xE510,
+        )
+        val dungeonIcons = mapOf(
+            "dungeons_guide_start" to 0xE500, "dungeons_guide_equipment" to 0x10A01B,
+            "dungeons_guide_combat" to 0xE18B, "dungeons_guide_dungeons" to 0x10A015,
+            "dungeons_guide_rewards" to 0xF9068, "dungeons_guide_guild" to 0x10A019,
+            "dungeons_guide_crafting" to 0xE506, "dungeons_guide_quests" to 0x10A018,
+            "dungeons_guide_groups" to 0x10A012, "dungeons_guide_commands" to 0xF9069,
+            "dungeons_portals" to 0x10A011, "dungeons_menu" to 0x10A015,
+        )
+        val settingsIcons = mapOf(
+            "settings_controls" to 0xF9069, "settings_interface" to 0x10A023, "settings_social" to 0x10A006,
+            "settings_world" to 0x10A004, "settings_hotkeys" to 0xF9073, "settings_grave" to 0xF906C,
+            "legacy_admin" to 0x10A001, "legacy_shortcut" to 0xF9069, "legacy_escape" to 0xF9063,
+            "legacy_shift_sign_edit" to 0x10A018, "legacy_stairs_sit" to 0x10A021,
+            "legacy_scoreboard" to 0x10A023, "legacy_tablist" to 0x10A012, "settings_quest_display" to 0x10A018,
+            "legacy_item_info" to 0x10A01C, "legacy_staff_hud" to 0x10A022, "legacy_container_preview" to 0x10A01F,
+            "setting_particles" to 0x10A010, "legacy_totem" to 0xE5C6, "setting_chat" to 0x10A006,
+            "settings_ignore" to 0xE5B3, "legacy_notifications" to 0x10A023, "legacy_tpa" to 0x10A011,
+            "settings_join_messages" to 0x10A018, "setting_trails_on" to 0xE5C5, "setting_trails_off" to 0xE5C5,
+            "legacy_flight" to 0xE5C5, "legacy_lands" to 0x10A003, "legacy_portal_style" to 0x10A011,
+            "legacy_portal_by_other" to 0xE501, "legacy_portal_for_other" to 0x10A012,
+            "setting_chat_local" to 0x10A006, "setting_chat_global" to 0x10A004,
+            "legacy_escape_close" to 0xF9064, "legacy_escape_back" to 0xF9063,
+            "legacy_lands_show" to 0x10A003, "legacy_lands_hide" to 0x10A004,
+            "legacy_flight_toggle" to 0xE5C5, "legacy_flight_recharge" to 0xF9062, "flight_auto" to 0xF9072,
+            "legacy_flight_exp" to 0x10A019, "legacy_flight_money" to 0x10A013, "legacy_flight_off" to 0xF9072,
+            "hotkeys_toggle" to 0xF9069, "assign_main" to 0x10A002, "assign_mount" to 0x10A016,
+            "assign_travel" to 0x10A011, "assign_profile" to 0x10A000, "assign_players" to 0x10A012,
+            "assign_requests" to 0x10A006, "assign_activities" to 0x10A014, "assign_search" to 0xF9066,
+            "assign_guide" to 0x10A01C, "assign_settings" to 0xF9069, "assign_disabled" to 0xF9072,
+            "scoreboard_toggle" to 0x10A023, "tablist_toggle" to 0x10A012,
+            "scoreboard_skills_choose" to 0x10A019, "tablist_skills_choose" to 0x10A019,
+            "skills_auto" to 0xF9068, "tablist_skills_auto" to 0xF9068,
+            "legacy_item_info_hologram" to 0x10A010, "legacy_item_info_bossbar" to 0x10A023,
+            "legacy_item_info_off" to 0xF9072, "item_info_id_toggle" to 0x10A01C,
+            "item_info_hologram_layout" to 0x10A005, "item_info_layout_apply" to 0xF9060, "item_info_layout_reset" to 0xF9072,
+            "staff_hud_mode_hologram" to 0x10A010, "staff_hud_mode_bossbar" to 0x10A023,
+            "staff_hud_mode_off" to 0xF9072, "staff_hud_placement_top" to 0x10A005, "staff_hud_placement_bottom" to 0x10A005,
+            "container_preview_enabled" to 0x10A01F, "container_preview_layout" to 0x10A005,
+            "container_preview_appearance" to 0x10A01B, "container_preview_reset_all" to 0xF9072,
+            "container_preview_layout_apply" to 0xF9060, "container_preview_layout_reset" to 0xF9072,
+            "container_preview_appearance_apply" to 0xF9060, "container_preview_appearance_reset" to 0xF9072,
+            "container_preview_show_counts" to 0x10A018, "container_preview_item_transform" to 0xE506,
+        )
+        val sectionIcons = mapOf(
+            "rank" to 0x10A001, "rank_progress" to 0x10A001, "profile" to 0x10A000,
+            "balance" to 0x10A013, "location" to 0x10A004, "coordinates" to 0x10A005,
+            "quests" to 0x10A018, "rewards" to 0xF9068, "activity" to 0x10A014,
+            "profession" to 0x10A017, "skills" to 0x10A019, "online" to 0x10A012,
+            "technical" to 0xE506, "footer" to 0x10A012,
+        )
         val backpackIcons = mapOf(
             "recipes" to 0x10A01C,
             "charms" to 0x10A010, "held_charms" to 0x10A010,

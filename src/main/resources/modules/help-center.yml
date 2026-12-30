@@ -33,15 +33,15 @@ text:
   hotkeys-body: "<#e8dfd2>Выберите сочетание и назначьте действие. Ячейки панели можно выбирать клавишей или колесом мыши. Срабатывает только переход на другую ячейку."
   hotkeys-server-off: "<#f4bd6a>На этом сервере личные сочетания выключены. Здесь можно изменить назначения для других серверов."
   hotkeys-paused: "<#f4bd6a>Ваши сочетания приостановлены. Все назначения сохранены."
-  hotkeys-pause: "<#ffffff>Приостановить все сочетания"
-  hotkeys-resume: "<#9bd48d>Включить мои сочетания"
+  hotkeys-pause: '<#ffffff>Приостановить'
+  hotkeys-resume: '<#9bd48d>Возобновить'
   hotkeys-toggle-tooltip: "<#e8dfd2>Назначения сохранятся. Управление в данжах и специальные действия предметов останутся доступны."
-  hotkey-sneak-swap: "Приседание + смена рук"
-  hotkey-jump-swap: "Прыжок + смена рук"
-  hotkey-sprint-swap: "Бег + смена рук"
-  hotkey-slot: "Shift + <slot>"
-  hotkey-free: "<#ffffff><gesture> <#e8dfd2>· свободно"
-  hotkey-bound: "<#ffffff><gesture> <#b1aa9e>· <#9bd48d><action>"
+  hotkey-sneak-swap: 'Shift+F'
+  hotkey-jump-swap: 'Пробел+F'
+  hotkey-sprint-swap: 'Ctrl+F'
+  hotkey-slot: 'Shift+<slot>'
+  hotkey-free: '<#ffffff><gesture> <#e8dfd2>Свободно'
+  hotkey-bound: '<#ffffff><gesture> <#9bd48d><action>'
   hotkey-travel-summary: "путешествия"
   hotkey-sneak-swap-help: "<#e8dfd2>Зажмите приседание (<key:key.sneak>) и нажмите смену рук (<key:key.swapOffhand>). В данжах, с блоком привата, с огнестрельным оружием или в редакторе действует их собственное управление."
   hotkey-jump-swap-help: "<#e8dfd2>Удерживайте прыжок (<key:key.jump>) и нажмите смену рук (<key:key.swapOffhand>). Клавиши бега и приседания должны быть отпущены."
@@ -72,9 +72,9 @@ text:
   shortcut-state-search: "поиск"
   shortcut-state-guide: "справочник"
   search-guide-label: "<#f4bd6a><label> · справка"
-  guide-catalog-label: "<#f4bd6a>Справочник возможностей ›"
+  guide-catalog-label: '<#f4bd6a>Справочник ›'
   guide-catalog-tooltip: "<#e8dfd2>Что есть на сервере, как начать и где найти нужные действия."
-  guide-catalog-body: "<#e8dfd2>Здесь <count> тем об игровых возможностях сети. Выберите раздел: каждая тема объясняет, как начать, и ведёт к доступным действиям."
+  guide-catalog-body: '<#e8dfd2>Выберите раздел. В справочнике <#f4bd6a><count> <#e8dfd2>тем.<newline>В темах есть подсказки и быстрые действия.'
   guide-category-tooltip: "<#e8dfd2><topics>"
   guide-category-body: "<#e8dfd2>Тем в разделе: <#ffffff><count><#e8dfd2> · страница <page>/<pages><newline>Выберите возможность, чтобы узнать, как ей пользоваться."
   guide-topic-label: "<#f4bd6a><label>"
@@ -92,8 +92,8 @@ text:
   guide-mateo-orders-tooltip: "<#e8dfd2>Проверьте цены и лимиты. Продать товар можно у Матео в баре на спавне."
   guide-furniture-recipes-label: "<#85dfc4>Рецепты мебели ›"
   action-open-label: "<italic:false><#ffffff>Открыть ›"
-  settings-toggle-off: "<italic:false><#ffffff><label>: выключено"
-  settings-toggle-on: "<italic:false><#9bd48d><label>: включено"
+  settings-toggle-off: '<italic:false><#d3cbbb>○ <label>'
+  settings-toggle-on: '<italic:false><#9bd48d>✔ <label>'
   settings-chat-global-label: "<italic:false><#ffffff>Глобальный чат"
   settings-chat-local-label: "<italic:false><#ffffff>Локальный чат"
   settings-chat-body: "<italic:false><#e5ba73>Локальный чат <#e8dfd2>— для игроков рядом.<newline><#e5ba73>Глобальный чат <#e8dfd2>— для всей сети.<newline><newline>Выбор определяет, куда отправляются ваши обычные сообщения."
@@ -106,7 +106,7 @@ text:
   rules-body: "<italic:false><#86dcf1><bold>Честная игра</bold><newline><#e8dfd2>Не используйте читы и не злоупотребляйте багами.<newline><newline><#86dcf1><bold>Общение</bold><newline><#e8dfd2>Без спама, чрезмерного мата и оскорблений игроков или их близких.<newline><newline><#86dcf1><bold>Обращения к администрации</bold><newline><#e8dfd2>Опишите проблему сразу. Не просите выдать предметы.<newline><newline><#86dcf1><bold>PvP и защита</bold><newline><#e8dfd2>В поселениях соблюдайте установленный режим PvP. Защиту территории и клана нельзя обходить.<newline><newline><#e8dfd2>Незнание правил не освобождает от ответственности."
   rules-title: "<italic:false><#86dcf1>Правила сервера"
   rules-tooltip: "<italic:false><#e8dfd2>Прочитать правила, не выходя из меню."
-  search-catalog-title: "<italic:false><#86dcf1>Разделы справочника"
+  search-catalog-title: '<italic:false><#86dcf1>Справочник'
   search-catalog-tooltip: "<italic:false><#e8dfd2>Просмотреть игровые возможности и руководства по темам."
   search-catalog-label: "<italic:false><#ffffff>Справочник ›"
   search-main-label: "<italic:false><#ffffff>Главное меню ›"
@@ -229,6 +229,32 @@ text:
   place-guild-tooltip: '<#ffffff>Гильдия работ<newline><#e8dfd2>За заданиями и контрактами.'
   place-casino-label: '<#ffffff>Казино'
   place-casino-tooltip: '<#e8dfd2>К игровым столам казино.'
+  shops-title: '<#f4d87a>Магазины игроков'
+  shops-hint: '<#e8dfd2>В карточке магазина указана <#f4d87a>цена перехода<#e8dfd2>.'
+  shops-input: '<#e8dfd2>Название или ник владельца'
+  shops-empty: '<#e8dfd2>Сейчас нет доступных магазинов.'
+  shops-no-results: '<#e8dfd2>Магазины не найдены. Измените запрос.'
+  shops-error: '<#ff6b61>Не удалось загрузить магазины.'
+  catalog-highlights-label: '<#86dcf1>Особенности ›'
+  command-blokbank-label: '<#f4d87a>БлокБанк ›'
+  command-board-label: '<#ffb277>Объявления ›'
+  command-board-deals-label: '<#86dcf1>Мои договоры ›'
+  command-resource-contracts-label: '<#9bd48d>Книга заказов ›'
+  command-contracts-hand-label: '<#85dfc4>По предмету ›'
+  command-civs-label: '<#f4d87a>Поселения ›'
+  legacy-state-unknown-short: '<italic:false><#e8dfd2>н/д'
+  hotkey-short-main: 'Меню'
+  hotkey-short-mount: 'Маунт'
+  hotkey-short-backpack: 'Рюкзак'
+  hotkey-short-travel: 'Переходы'
+  hotkey-short-profile: 'Профиль'
+  hotkey-short-players: 'Игроки'
+  hotkey-short-requests: 'Запросы'
+  hotkey-short-activities: 'Занятия'
+  hotkey-short-search: 'Поиск'
+  hotkey-short-guide: 'Справка'
+  hotkey-short-settings: 'Настройки'
+  hotkey-short-disabled: 'Свободно'
   warps-title: '<#92bed8>Варпы игроков'
   warps-body: '<#92bed8>Места игроков <#e8dfd2>— магазины, фермы и постройки, куда можно заглянуть.<newline><#e8dfd2>Доступно: <#ffffff><count><#e8dfd2> · страница <page>/<pages><newline><#e8dfd2>Откройте карточку места и проверьте стоимость перед переходом.'
   warps-empty: '<#e8dfd2>Сейчас нет доступных вам варпов. Закрытые точки в этом списке не показываются.'
@@ -294,7 +320,7 @@ text:
   dungeons-menu-label: "<#86dcf1>Меню данжей ›"
   dungeons-menu-tooltip: '<#86dcf1>Данжи и приключения<newline><#e8dfd2>Личное снаряжение, навыки и задания доступны на любом сервере. Действия похода открываются внутри данжа.<newline><newline><#e8dfd2>Общий вход: /mm → «Данжи». Внутри данжа быстрые действия открывает Shift + F.'
   dungeons-guide-title: "<#f4bd6a>Гайд по данжам"
-  dungeons-guide-body: "<#e8dfd2>Походы начинаются на спавне. С Выживания выберите <#85dfc4>«Порталы»<#e8dfd2>.<newline><newline>Новичкам — <#f4d87a>«С чего начать»<#e8dfd2>. Идёте с друзьями — <#f4d87a>«Группа»<#e8dfd2>."
+  dungeons-guide-body: '<#e8dfd2>В первый поход? Откройте <#f4d87a>«С чего начать»<#e8dfd2>.<newline>Для игры с друзьями выберите <#85dfc4>«Группа»<#e8dfd2>.'
   dungeons-guide-start-label: "<#d7b486>С чего начать"
   dungeons-guide-start-tooltip: '<#e6fff3>Первые шаги для входа в данж.'
   dungeons-guide-start-intro: "<#f4bd6a>Первый поход<newline><#e8dfd2>Нажмите <#85dfc4>«Порталы»<#e8dfd2>. Войдите в появившийся портал или дождитесь переноса в Гильдию.<newline>Выберите вход по уровню и размеру группы. Для первого раза подойдёт обычная сложность."
@@ -325,7 +351,7 @@ text:
   dungeons-guide-guild-intro: "<#f4bd6a>Как попасть в Гильдию<newline><#e8dfd2><#85dfc4>«Меню данжей»<#e8dfd2> → <#85dfc4>«Телепорты»<#e8dfd2> → <#85dfc4>«Гильдия»<#e8dfd2>.<newline>Здесь есть порталы, задания, магазины и мастера. Разборщик даёт материалы, Ремонтник чинит вещи. У других мастеров можно применить свиток или снять привязку."
   dungeons-guide-guild-mechanics: "<#f4bd6a>Как развить навык<newline><#e8dfd2>Побеждайте элитных мобов нужным оружием. Навык брони растёт медленнее.<newline>Виды оружия — мечи, топоры, луки, арбалеты, трезубцы, мотыги, булавы и копья."
   dungeons-guide-guild-commands: "<#f4bd6a>Как выбрать бонусы<newline><#e8dfd2>В <#85dfc4>«Меню данжей»<#e8dfd2> откройте <#85dfc4>«Развитие навыков»<#e8dfd2>.<newline>Новые бонусы открываются на уровнях <#f4d87a>10, 25, 50 и 75<#e8dfd2>. Выберите до трёх на навык."
-  dungeons-guide-crafting-label: "<#d7b486>Предметы и улучшения"
+  dungeons-guide-crafting-label: '<#d7b486>Крафт и заточка'
   dungeons-guide-crafting-tooltip: '<#e6fff3>Как обслуживать добычу.'
   dungeons-guide-crafting-intro: "<#f4bd6a>Разбор и ремонт<newline><#e8dfd2>Разборщик заберёт элитную вещь. При успехе вы получите материалы для Ремонтника.<newline>Ремонт вернёт прочность. Уровень, чары и привязка сохранятся."
   dungeons-guide-crafting-mechanics: "<#f4bd6a>Как применить книгу<newline><#e8dfd2>Книгу EliteMobs перетащите на подходящую элитную вещь в инвентаре. Попытка бесплатная и сработает сразу. Проверьте оба шанса на книге.<newline>При неудаче книга исчезнет. Риск потерять и вещь — <#f4d87a>до 1%<#e8dfd2> от неудачных попыток."
@@ -348,7 +374,7 @@ text:
   settings-flight-back-label: "<#ffffff>‹ Назад"
   settings-flight-auto-off-help: "<#e8dfd2>Отключение сохранит накопленный заряд.<newline><#e8dfd2>Режим полёта включается на предыдущем экране."
   settings-flight-auto-current: "<#e8dfd2>Настройки / Полёт / Автопополнение<newline><#e8dfd2>Выбран способ: <state>"
-  settings-flight-auto-label: "<#d7b486>Автопополнение: <state><#d7b486> ›"
+  settings-flight-auto-label: '<#d7b486>Авто: <state><#d7b486> ›'
   settings-flight-unavailable: "<#e8dfd2>Запас заряда и состояние полёта недоступны.<newline>Откройте раздел позже, чтобы обновить данные."
   settings-flight-status: "<#e4b878>Запас заряда<newline><#9bd48d><filled><#e8dfd2><empty>  <#e8dfd2><percent>%<newline><#e8dfd2><charge> / <maximum><#e8dfd2>    Полёт: <state>"
   settings-flight-unavailable-label: "<#ffffff>Полёт: неизвестно"
@@ -373,7 +399,7 @@ text:
   settings-tablist-capacity-rejected: "<#f4bd6a>Не хватает места (<used>/<maximum> строк). Отключите другой раздел."
   settings-options-tablist-title: "<#86dcf1>Список игроков"
   settings-tablist-skills-back-label: "<#ffffff>‹ Назад"
-  settings-tablist-skills-auto-label: "<#86dcf1>Автоматически: два лучших навыка"
+  settings-tablist-skills-auto-label: '<#d7b486>Два лучших навыка'
   settings-tablist-skills-unavailable: "<#e8dfd2>Сейчас нет доступных навыков для выбора."
   settings-tablist-skills-choose-body: "<#e8dfd2>Выберите до двух навыков.<newline>Третий выбор заменит первый; повторное нажатие снимает выбор.<newline>Без выбора показываются два наиболее развитых навыка."
   settings-tablist-skills-choose-tooltip: "<#e8dfd2>Выберите до двух навыков для списка игроков."
@@ -402,13 +428,13 @@ text:
   settings-tablist-profile-tooltip: "<#e8dfd2>Имя игрока и текущий ранг."
   settings-tablist-profile-label: "Профиль"
   settings-tablist-visible-tooltip: "<#e8dfd2>Показывать дополнительные строки над и под таблицей игроков.<newline>Выбор разделов и навыков сохраняется."
-  settings-tablist-visible-label: "Дополнительные строки"
+  settings-tablist-visible-label: '<#d7b486>Строки TAB'
   settings-scoreboard-rewards-label: 'Итог наград'
   settings-scoreboard-rewards-tooltip: '<#e8dfd2>Итог под квестами: получено сегодня / всего.<newline>Показывается вместе с секцией квестов.'
-  settings-options-scoreboard-body: "<#e8dfd2>Включайте нужные секции панели справа на экране.<newline>Новые секции выключены по умолчанию; выбор сохраняется для вашего игрока.<newline>Панель вмещает 15 строк. При нехватке места целые секции временно скрываются: сначала онлайн, итог наград, навыки и профессии.<newline>Квесты, занятие и координаты имеют приоритет."
-  settings-scoreboard-selected: "<italic:false><#9bd48d><label> (выбрано)"
+  settings-options-scoreboard-body: '<#e8dfd2>Выберите, что показывать справа. Лимит — <#f4d87a>15 строк<#e8dfd2>.<newline>Первыми скрываются онлайн, итог наград, навыки и профессии.'
+  settings-scoreboard-selected: '<italic:false><#9bd48d>✔ <label>'
   settings-scoreboard-unselected: "<italic:false><#ffffff><label>"
-  settings-scoreboard-visible-label: 'Показывать панель'
+  settings-scoreboard-visible-label: '<#d7b486>Боковая панель'
   settings-scoreboard-visible-tooltip: '<#e8dfd2>Показывать основную панель справа.<newline>Выбор секций сохраняется и при отключённой панели.<newline>Панели активных занятий управляются отдельно.'
   settings-scoreboard-rank-label: 'Ранг и профиль'
   settings-scoreboard-rank-tooltip: '<#e8dfd2>Ваш текущий ранг и переход к его прогрессу.'
@@ -434,7 +460,7 @@ text:
   settings-scoreboard-skills-choose-tooltip: "<#e8dfd2>Выберите до двух навыков для панели."
   settings-scoreboard-skills-choose-body: "<#e8dfd2>Выберите до двух навыков.<newline>Третий выбор заменит первый. Повторное нажатие снимает выбор.<newline>Без выбора показываются два наиболее развитых навыка."
   settings-scoreboard-skills-unavailable: "<#e8dfd2>В этом режиме навыки недоступны."
-  settings-scoreboard-skills-auto-label: "<#86dcf1>Автоматически: два лучших навыка"
+  settings-scoreboard-skills-auto-label: '<#d7b486>Два лучших навыка'
   settings-scoreboard-skills-back-label: "<#ffffff>‹ Назад"
   settings-options-scoreboard-title: "<#86dcf1>Информационная панель"
   settings-options-item-info-body: "<#e8dfd2>Показывать название блока или мебели ItemsAdder, на которые вы смотрите.<newline>Технический ID можно включить отдельно. Обычные блоки Minecraft не отображаются."
@@ -451,9 +477,9 @@ text:
   settings-staff-hud-placement-top-tooltip: "<#e8dfd2>Размещать голограмму в верхней части поля зрения."
   settings-staff-hud-placement-bottom: "<#d7b486>Внизу экрана"
   settings-staff-hud-placement-bottom-tooltip: "<#e8dfd2>Размещать голограмму в нижней части поля зрения."
-  settings-item-info-id-label: "<#d7b486>Технический ID: <state>"
+  settings-item-info-id-label: '<#d7b486>ID: <state>'
   settings-item-info-id-tooltip: "<#e8dfd2>Добавлять внутренний ID второй строкой.<newline>По умолчанию показывается только название."
-  settings-item-info-layout-label: "<#d7b486>Настроить голограмму ›"
+  settings-item-info-layout-label: '<#d7b486>Голограмма ›'
   settings-item-info-layout-tooltip: "<#e8dfd2>Точно изменить размер и положение подсказки на экране."
   settings-item-info-layout-title: "<#86dcf1>Положение голограммы"
   settings-item-info-layout-body: "<#e8dfd2>Настройте размер и смещение относительно удобного положения Lands.<newline>Положительное значение двигает подсказку вверх или вправо, отрицательное — вниз или влево."
@@ -461,9 +487,9 @@ text:
   settings-item-info-vertical-label: "<#d7b486>Смещение вверх"
   settings-item-info-horizontal-label: "<#d7b486>Смещение вправо"
   settings-item-info-layout-apply: "<#9bd48d>Применить"
-  settings-item-info-layout-reset: "<#e8dfd2>Вернуть положение Lands"
+  settings-item-info-layout-reset: '<#e8dfd2>Как у Lands'
   settings-item-info-layout-reset-tooltip: "<#e8dfd2>Размер 0.90, высота +0.50, по горизонтали 0.00."
-  legacy-settings-container-preview: "<italic:false><#86dcf1>Предпросмотр контейнера: <state> ›"
+  legacy-settings-container-preview: '<italic:false><#86dcf1>Контейнеры ›'
   legacy-settings-container-preview-tooltip: "<#e6fff3>Личный предпросмотр содержимого сундуков и других контейнеров.<newline><#e8dfd2>Размер, раскладку и вид можно настроить отдельно."
   settings-container-preview-title: "<#86dcf1>Предпросмотр контейнера"
   settings-container-preview-body: "<#e8dfd2>Сейчас: <state>.<newline>Источник параметров: <source>.<newline>Эта настройка независима от режима «Информация о блоке»."
@@ -491,7 +517,7 @@ text:
   settings-container-preview-depth-scale-label: "<#d7b486>Объём иконок"
   settings-container-preview-block-pitch-label: "<#d7b486>Наклон блоков"
   settings-container-preview-block-yaw-label: "<#d7b486>Поворот блоков"
-  settings-container-preview-show-counts-label: "<#d7b486>Показывать количество: <state>"
+  settings-container-preview-show-counts-label: '<#d7b486>Счётчик: <state>'
   settings-container-preview-show-counts-tooltip: "<#e8dfd2>Включить или скрыть общее количество одинаковых предметов в контейнере."
   settings-container-preview-count-scale-label: "<#d7b486>Размер количества"
   settings-container-preview-count-offset-y-label: "<#d7b486>Высота количества"
@@ -503,16 +529,16 @@ text:
   settings-container-preview-transform-fixed: "фиксированная"
   settings-container-preview-transform-none: "без поворота"
   settings-container-preview-apply: "<#9bd48d>Применить"
-  settings-container-preview-reset-page: "<#e8dfd2>Использовать настройки сервера"
+  settings-container-preview-reset-page: '<#e8dfd2>Как на сервере'
   settings-container-preview-reset-page-tooltip: "<#e8dfd2>Сбросить личные значения на этой странице."
-  settings-container-preview-reset-all: "<#e8dfd2>Сбросить личные параметры"
+  settings-container-preview-reset-all: '<#e8dfd2>Сбросить всё'
   settings-container-preview-reset-all-tooltip: "<#e8dfd2>Все значения снова будут следовать настройкам сервера."
   settings-options-escape-body: "<#e8dfd2>Назад — к предыдущему экрану; без него — выход. Закрыть — выйти из меню.<newline>Кнопка «Назад» или «Закрыть», заданная меню, определяет и действие Escape. Настройка применяется только в меню без своей кнопки выхода."
   settings-options-escape-title: "<#f3a2c9>Поведение Escape"
   settings-options-shortcut-body: "<#e8dfd2>Выберите действие для сочетания Shift + F.<newline>Обычная клавиша F продолжит менять предметы в руках."
   settings-options-shortcut-title: "<#f3a2c9>Горячая клавиша Shift + F"
   settings-options-body: "<#e8dfd2>Сейчас: <#e8dfd2><state>"
-  settings-selected-option: "<italic:false><#9bd48d><label> (выбрано)"
+  settings-selected-option: '<italic:false><#9bd48d>✔ <label>'
   settings-trails-unavailable-tooltip: "<#e8dfd2>Состояние тропинок на этом сервере недоступно.<newline><#e8dfd2>Кнопка не меняет настройки.<newline>Попробуйте открыть раздел позже или на другом сервере."
   settings-unavailable-state: "<#e8dfd2>недоступно"
   settings-grave-label: "<#c4a7e7>Моя могила ›"
@@ -598,9 +624,9 @@ text:
   ignore-all-body: "<color:#f4bd6a>Сейчас вы игнорируете всех игроков.<newline><color:#e8dfd2>Они по-прежнему видят вас.<newline><color:#f4bd6a>PvP со всеми выключено в обе стороны.<newline><color:#e8dfd2>Отключите общий игнор, чтобы снова действовали<newline>настройки для отдельных игроков."
   ignore-unblock-all: "<#ffffff>Отключить общий игнор"
   ignore-failed: "<#ff6b61>Не удалось сохранить настройки. Попробуйте ещё раз."
-  settings-join-messages-label: "<#c4a7e7>Сообщения при входе ›"
+  settings-join-messages-label: '<#c4a7e7>Фразы входа ›'
   settings-join-messages-tooltip: "<#e8dfd2>Выберите приветственные фразы или отредактируйте свою целиком.<newline><#e8dfd2>Внутри также доступны сообщения при выходе.<newline>Доступ зависит от вашей привилегии."
-  settings-quest-display-label: "<#c4abff>Отображение квестов ›"
+  settings-quest-display-label: '<#c4abff>Трекер квестов ›'
   settings-quest-display-tooltip: "<#e8dfd2>Выберите способ отображения прогресса квестов."
   settings-world-tooltip: "<italic:false><#e8dfd2>Тропинки, границы земель и полёт.<newline>Доступ к порталам и их оформление."
   settings-world-label: "<italic:false><#9bd48d>Мир и перемещение ›"
@@ -637,9 +663,9 @@ text:
   setting-chat-global-tooltip: '<#e6fff3>Глобальный чат для общего общения.<newline><#e8dfd2>Сообщения отправляются в общий канал,<newline>даже если собеседник далеко от вас.<newline><newline><#d7b486>Нажмите, чтобы писать в глобальный чат.'
   legacy-settings-portal-for-other-tooltip: '<#e6fff3>Доступ других игроков к вашим порталам.<newline><#e8dfd2>Включено — разрешаете гостям использовать<newline>ваши порталы. Выключено — закрываете доступ.<newline>У гостя также должны быть включены чужие порталы.<newline><newline><#d7b486>Нажмите, чтобы переключить разрешение.'
   legacy-settings-portal-by-other-tooltip: '<#e6fff3>Использование порталов других игроков.<newline><#e8dfd2>Включено — вы разрешаете перемещать себя<newline>через чужие порталы, если владелец их открыл.<newline>Выключено — такие переходы запрещены.<newline><newline><#d7b486>Нажмите, чтобы переключить разрешение.'
-  legacy-settings-shortcut: "<#d7b486>Shift + F: <state><#d7b486> ›"
+  legacy-settings-shortcut: '<#d7b486>Shift + F ›'
   legacy-settings-shortcut-tooltip: '<#e6fff3>Выберите действие для Shift + F.<newline><#e8dfd2>Если вы сменили клавиши управления: приседание + смена рук.<newline>Выбор сохраняется между серверами. Обычная F не меняется.'
-  legacy-settings-escape: "<#d7b486>Escape: <state><#d7b486> ›"
+  legacy-settings-escape: '<#d7b486>Escape ›'
   legacy-settings-escape-tooltip: '<#e6fff3>Закрыть все меню или вернуться на предыдущий экран.<newline><#e8dfd2>По умолчанию — предыдущий открытый экран. Если его не было, меню закрывается.'
   setting-selected: '<#9cdb67>✔ '
   shortcut-unavailable: '<#ff6b61>Назначенное действие сейчас недоступно. Выберите другое в настройках меню.'
@@ -736,16 +762,16 @@ text:
   back-label: "<#ffffff>‹ Назад"
   root-label: "<#ffffff>‹ Назад"
   not-available: '—'
-  help-title: "<italic:false><#86dcf1>Справка по серверу"
-  help-body: "<#e8dfd2>Справочник объясняет игровые возможности сети: заработок, развитие, технологии, общение и путешествия. Поиск найдёт тему или доступное действие. Здесь же — первые шаги, правила и помощь с проблемами."
+  help-title: '<italic:false><#86dcf1>Помощь'
+  help-body: '<#e8dfd2>Впервые здесь? Откройте <#9bd48d>«Первые шаги»<#e8dfd2>.<newline><#e8dfd2>В <#f4bd6a>справочнике <#e8dfd2>выберите тему или найдите её через <#86dcf1>поиск<#e8dfd2>.'
   help-guide-label: "<#f4bd6a>Первые шаги ›"
-  help-goals-label: "<#ffb277>Подобрать занятие ›"
+  help-goals-label: '<#ffb277>Чем заняться ›'
   help-recovery-label: "<#ff8b82>Решить проблему ›"
   help-commands-label: "<#f3a2c9>Найти действие ›"
   help-now-label: "<#86dcf1>Моё состояние ›"
   help-context-label: "<#85dfc4>Что вокруг меня ›"
   help-players-label: "<#f3a2c9>Игроки онлайн ›"
-  help-requests-label: "<#c4abff>Входящие запросы ›"
+  help-requests-label: '<#c4abff>Запросы ›'
   help-menu-label: "<#9bd48d>Главное меню ›"
   now-title: "<#86dcf1>Мой профиль"
   world-alias-vanilla: 'Ванильный мир'
@@ -896,12 +922,12 @@ text:
   search-body: "<italic:false><#e8dfd2>Ваш запрос: <#ffffff><query><newline><#86dcf1>Подходящих действий: <#ffffff><count>"
   search-empty: "<italic:false><#e8dfd2>Подходящих действий не нашлось.<newline>Уточните задачу или откройте справочник."
   search-result-tooltip: '<#e6fff3><description><newline><#e8dfd2>Открыть нужный раздел'
-  category-start-label: '<#d7b486>Начало игры'
-  category-travel-label: '<#d7b486>Телепортация'
-  category-protection-label: '<#d7b486>Защита'
+  category-start-label: '<#d7b486>Начало игры ›'
+  category-travel-label: '<#d7b486>Телепортация ›'
+  category-protection-label: '<#d7b486>Защита ›'
   category-trade-label: "<italic:false><#f4d87a>Торговля ›"
   category-progress-label: "<italic:false><#c4abff>Развитие ›"
-  category-social-label: '<#d7b486>Общение и сервер'
+  category-social-label: '<#d7b486>Общение и сервер ›'
   category-activities-label: "<italic:false><#ffb277>Активности ›"
   category-technology-label: "<italic:false><#85dfc4>Технологии ›"
   category-settings-label: "<#86dcf1>Настройки ›"
@@ -909,7 +935,7 @@ text:
   category-technology-tooltip: '<#e6fff3>Зачарования, инструменты строителя и маунты.'
   category-settings-tooltip: '<#e6fff3>Личные настройки игры и интерфейса.<newline><#e8dfd2>Чат, тропинки, полёт, порталы и управление.<newline>В названии кнопки — текущий режим,<newline>в подсказке — его назначение.'
   category-trade-board-tooltip: "<#e6fff3>Объявления игроков, договоры, магазины и аукцион."
-  category-trade-board-body: "<#f4d87a>Объявления игроков <#e8dfd2>помогут найти покупателя или исполнителя.<newline><#c4abff>Мои договоры <#e8dfd2>— условия работы, приёмка и оплата.<newline>Перед сделкой проверьте срок и итоговую сумму."
+  category-trade-board-body: '<#f4d87a>Объявления <#e8dfd2>помогут найти товар или заказ.<newline><#86dcf1>Мои договоры <#e8dfd2>— сроки, приёмка и оплата.<newline>Перед оплатой проверьте <#9bd48d>итоговую сумму<#e8dfd2>.'
   category-trade-tooltip: '<#e6fff3>Заказы на ресурсы, магазины и аукцион.'
   category-progress-tooltip: '<#e6fff3>Ранг, работы, задания и навыки.'
   category-social-tooltip: '<#e6fff3>Голосование и выбор режима чата.'
@@ -921,57 +947,57 @@ text:
   category-social-title: '<#f4bd6a>Общение и сервер'
   category-activities-title: '<#f4bd6a>Активности'
   category-technology-title: '<#f4bd6a>Технологии'
-  category-trade-body: '<#f4d87a>Заказы <#e8dfd2>покажут, какие ресурсы сейчас принимают на спавне.<newline>В магазинах можно купить товары, на аукционе — торговать с игроками.<newline><#86dcf1>Перед сделкой <#e8dfd2>проверьте предмет, количество и итоговую сумму.'
+  category-trade-body: '<#9bd48d>Книга заказов <#e8dfd2>покажет, какие ресурсы нужны.<newline><#e8dfd2>Взяли предмет в руку? Нажмите <#85dfc4>«По предмету»<#e8dfd2>.<newline>Сверьте товар, количество и <#f4d87a>итоговую сумму<#e8dfd2>.'
   category-progress-body: '<#c4abff>Развивайте персонажа в удобном темпе.<newline><#e8dfd2>Ранг показывает общий путь, задания дают короткие цели, работы и навыки растут от привычных действий.'
-  category-activities-body: '<#ffb277>Выберите занятие.<newline><#e8dfd2>Для короткой игры подойдут события, дуэли или паркур. На ферму ведёт портал на спавне.<newline><#f4d87a>Розыгрыши и голосование <#e8dfd2>можно проверить между делом.'
+  category-activities-body: '<#e8dfd2>На один раунд — <#ffb277>события <#e8dfd2>или <#ff8b82>дуэли<#e8dfd2>.<newline><#e8dfd2>Для похода с друзьями выберите <#c4abff>данжи<#e8dfd2>.'
   category-technology-body: '<#85dfc4>Технологии расширяют возможности базы и персонажа.<newline><#e8dfd2>Улучшайте снаряжение, стройте быстрее специальными инструментами и открывайте маунтов.'
   command-events-label: "<#ffb277>События ›"
   command-duels-label: "<#ff8b82>Дуэли ›"
   command-giveaways-label: "<#f4d87a>Розыгрыши ›"
   command-dungeons-label: "<#c4abff>Данжи ›"
-  command-farms-label: '<#9bd48d>Ферма, шахта и лесопилка ›'
+  command-farms-label: '<#9bd48d>Рабочие смены ›'
   command-parkour-label: "<#85dfc4>Паркур ›"
   command-shops-label: "<#9bd48d>Магазины ›"
-  command-loot-label: "<#f4d87a>Потерянная добыча ›"
+  command-loot-label: '<#f4d87a>Потерянный лут ›'
   command-auction-label: "<#c4abff>Аукцион ›"
   command-enchants-label: "<#c4abff>Зачарования ›"
   command-enchanter-label: "<color:#f4d87a>Случайная книга ›"
   command-builder-label: "<#9bd48d>Инструменты строителя ›"
   command-mounts-label: "<#86dcf1>Маунты ›"
   category-settings-title: "<italic:false><#f4bd6a>Настройки"
-  setting-chat-current: "<italic:false><#e5ba73>Канал чата: <state> ›"
+  setting-chat-current: '<italic:false><#e5ba73>Чат: <state> ›'
   setting-particles-current: "<#d7b486>Частицы: <state>"
   setting-trails-current: "<#d7b486>Тропинки: <state>"
   chat-global-state: 'глобальный'
   chat-local-state: 'локальный'
-  legacy-settings-scoreboard: "<italic:false><#86dcf1>Боковая панель: <state> ›"
+  legacy-settings-scoreboard: '<italic:false><#86dcf1>Боковая панель ›'
   legacy-settings-scoreboard-tooltip: '<#e8dfd2>Настройте секции панели справа на экране:<newline>ранг, баланс, место, квесты и онлайн.<newline>Каждую секцию можно скрыть отдельно.'
-  legacy-settings-tablist: "<italic:false><#86dcf1>Список игроков: <state> ›"
+  legacy-settings-tablist: '<italic:false><#86dcf1>Список игроков ›'
   legacy-settings-tablist-tooltip: "<#e6fff3>Личное оформление списка игроков по клавише Tab.<newline><#e8dfd2>Настройте разделы информации и выбор навыков.<newline>Они сохраняются, даже когда оформление выключено.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить оформление<newline>и открыть настройки разделов."
-  legacy-settings-item-info: "<italic:false><#86dcf1>Подсказки о блоках: <state> ›"
+  legacy-settings-item-info: '<italic:false><#86dcf1>О блоках ›'
   legacy-settings-item-info-tooltip: '<#e6fff3>Название блока или мебели ItemsAdder,<newline><#e8dfd2>на которые вы смотрите. Обычные блоки не показываются.<newline><newline><#d7b486>Выберите место отображения, показ ID<newline>и точное положение голограммы.'
-  legacy-settings-staff-hud: "<#d7b486>Посохи: <state><#d7b486> ›"
+  legacy-settings-staff-hud: '<#d7b486>Посохи ›'
   legacy-settings-staff-hud-tooltip: '<#e6fff3>Интерфейс способностей боевого посоха.<newline><#e8dfd2>Выберите голограмму, боссбар<newline>или выключите отображение.<newline>Для голограммы можно выбрать положение.<newline><newline><#d7b486>Настройки сохраняются для вашего игрока.'
   legacy-settings-lands: "<#d7b486>Границы земель ›"
   legacy-settings-lands-tooltip: '<#e6fff3>Подсветка границ территории Lands.<newline><#e8dfd2>Помогает понять, где заканчивается участок<newline>и какие блоки входят в поселение.<newline><newline><#d7b486>Нажмите, чтобы показать границы рядом<newline>или убрать их отображение.'
   legacy-settings-portal-by-other: "<#d7b486>Чужие порталы: <state>"
-  legacy-settings-portal-for-other: "<#d7b486>Мои порталы для гостей: <state>"
+  legacy-settings-portal-for-other: '<#d7b486>Вход гостям: <state>'
   legacy-settings-portal-tooltip: '<#e8dfd2>Разрешить телепортацию через порталы игроков.'
-  legacy-settings-notifications: "<italic:false><#e5ba73>Объявления сервера: <state>"
+  legacy-settings-notifications: '<italic:false><#e5ba73>Анонсы: <state>'
   legacy-settings-notifications-tooltip: "<#e6fff3>Объявления сервера в чате и сообщения<newline>с доски вверху экрана (боссбар).<newline><#e8dfd2>Отключаются вместе."
-  legacy-settings-flight: "<#d7b486>Полёт и подзарядка ›"
+  legacy-settings-flight: '<#d7b486>Полёт ›'
   legacy-settings-flight-tooltip: '<#e6fff3>Полёт с расходуемым запасом заряда.<newline><#e8dfd2>Заряд тратится при перемещении и зависании.<newline>Его можно пополнять за опыт или игровые деньги.<newline><newline><#d7b486>Нажмите, чтобы узнать правила расхода,<newline>выбрать автопополнение и управлять полётом.'
-  legacy-settings-shift-edit: "<#d7b486>Правка табличек: <state>"
+  legacy-settings-shift-edit: '<#d7b486>Таблички: <state>'
   legacy-settings-shift-tooltip: '<#e6fff3>Редактирование текста уже поставленных табличек.<newline><#e8dfd2>Нажмите ПКМ по доступной для правки табличке;<newline>при необходимости удерживайте Shift.<newline>Защита территории продолжает действовать.<newline><newline><#d7b486>Нажмите, чтобы переключить редактирование.'
-  legacy-settings-totem: "<#d7b486>Полоса автототема: <state>"
+  legacy-settings-totem: '<#d7b486>Шкала тотема: <state>'
   legacy-settings-totem-tooltip: '<#e6fff3>Полоса состояния автототема вверху экрана.<newline><#e8dfd2>Показывает его перезарядку, когда работает<newline>механика автоматического использования тотема.<newline>Настройка управляет отображением полосы.<newline><newline><#d7b486>Нажмите, чтобы показать или скрыть её.'
-  legacy-settings-stairs-sit: "<#d7b486>Сидеть на ступеньках: <state>"
+  legacy-settings-stairs-sit: '<#d7b486>На ступеньках: <state>'
   legacy-settings-stairs-tooltip: '<#e6fff3>Посадка на ступеньки по правой кнопке мыши.<newline><#e8dfd2>Включите, чтобы использовать их как сиденье.<newline>Отключите, если случайно садитесь при стройке.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить.'
-  legacy-settings-tpa: "<italic:false><#e5ba73>Запросы телепортации: <state>"
+  legacy-settings-tpa: '<italic:false><#e5ba73>Запросы ТП: <state>'
   legacy-settings-tpa-tooltip: '<#e6fff3>Входящие запросы на телепортацию от игроков.<newline><#e8dfd2>Включено — вы можете получать запросы /tpa.<newline>Выключено — запросы будут игнорироваться.<newline>Разрешение запроса не означает его принятие.<newline><newline><#d7b486>Нажмите, чтобы переключить приём запросов.'
-  legacy-settings-portal-style: "<#d7b486>Вид портала: <state><#d7b486> ›"
+  legacy-settings-portal-style: '<#d7b486>Стиль портала ›'
   legacy-settings-portal-style-tooltip: "<#e8dfd2>Внешний вид создаваемого вами портала.<newline><#e8dfd2>Можно выбрать классическое, обычное, астральное<newline>или пустотное оформление. Текущий вид указан на кнопке.<newline><newline><#d7b486>Нажмите, чтобы открыть выбор оформления."
-  legacy-settings-admin: "<italic:false><#c4a7e7>Настройки администратора ›"
+  legacy-settings-admin: '<italic:false><#c4a7e7>Админ-меню ›'
   legacy-settings-admin-tooltip: '<#e6fff3>Личные служебные режимы администратора.<newline><#e8dfd2>Откроется отдельное меню со Spy, CSpy<newline>и другими доступными настройками.<newline><newline><#d7b486>Нажмите, чтобы открыть меню.'
   legacy-state-on: "<italic:false><#9bd48d>вкл."
   legacy-state-off: "<italic:false><#ffffff>выкл."
@@ -997,7 +1023,7 @@ text:
   legacy-action-lands-show: '<#d7b486>Показать границы'
   legacy-action-lands-hide: '<#e8dfd2>Скрыть границы'
   legacy-action-flight-exp: "<#d7b486>За очки опыта"
-  legacy-action-flight-money: "<#d7b486>За игровые деньги"
+  legacy-action-flight-money: '<#d7b486>За монеты'
   legacy-action-flight-off: "<#e8dfd2>Отключить"
   legacy-action-flight-recharge: "<italic:false><#d7b486>Пополнить заряд ›"
   legacy-action-flight-toggle: '<#d7b486>Переключить полёт'
@@ -1238,7 +1264,7 @@ commands:
   dungeons: { label: 'Данжи', description: 'Порталы, подробный гайд и журнал EliteMobs', keywords: 'данж подземелье боссы элитные мобы' }
   farms: {"label": "Ферма, шахта и лесопилка", "description": "Выбрать площадку и проверить печати общего наряда", "keywords": "ферма фермы урожай шахта руда добыча лесопилка кедровый двор бревно доски общий наряд печати общие заказы"}
   civs: { label: 'Города с жителями', description: 'Основать город, строить здания и назначать жителей', keywords: 'город жители поселение строительство рабочие civs city' }
-  shops: { label: 'Магазины', description: 'Магазины игроков и сервера', keywords: 'рынок купить продать' }
+  shops: { label: 'Магазины', description: 'Поиск магазина по названию или нику владельца', keywords: 'рынок купить продать' }
   loot: { label: 'Потерянная добыча', description: 'Забрать сохранённые вещи и продать ненужное', keywords: 'добыча лут потерял сундук продать' }
   auction: { label: 'Аукцион', description: 'Торговля предметами между игроками', keywords: 'ah рынок купить продать' }
   rank: { label: 'Ранги', description: 'Ранг, пути, контракты, усиления и награды', keywords: 'уровень развитие контракт пути усиления' }
@@ -1617,7 +1643,7 @@ guides:
     description: "Выбрать товар и проверить стоимость перед покупкой."
     body: |-
       <color:#f4bd6a>Перед покупкой</color>
-      Откройте магазины и выберите нужный раздел. Проверьте предмет, количество и итоговую цену перед подтверждением. У торговых жителей и магазинов игроков ассортимент может отличаться.
+      В <color:#9bd48d>«Магазинах»</color> введите название или ник владельца. В карточке проверьте цену перехода. На месте сверьте товар, количество и цену покупки.
 
       <color:#f4bd6a>Покупка по коду</color>
       Для точной покупки по известному пути товара существует /buy <путь> <количество>. Путь берётся из конкретного каталога; он не является названием предмета наугад.

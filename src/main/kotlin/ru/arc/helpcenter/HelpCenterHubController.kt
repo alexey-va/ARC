@@ -33,6 +33,7 @@ internal class HelpCenterHubController(
     private val tasks = LifecycleTaskScope()
 
     fun openCatalogAction(player: Player, command: HelpCenterCommand, returnTo: () -> Unit = { openPage(player, HelpCenterPage.COMMANDS) }) {
+        if (availableCatalog(player).none { it.id == command.id }) return returnTo()
         navigation.visit(player) { openCatalogAction(player, command, returnTo) }
         showDialog(
             player,

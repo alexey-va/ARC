@@ -1,6 +1,7 @@
 package ru.arc.helpcenter
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
@@ -11,6 +12,8 @@ import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.gui.MenuShortcutAction
 import ru.arc.gui.MenuShortcutGesture
+import ru.arc.helpcenter.HelpCenterPresentation.Companion.GRID_WIDTH
+import ru.arc.helpcenter.HelpCenterPresentation.Companion.PANEL_WIDTH
 import ru.arc.misc.JoinMessageGuiFactory
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
@@ -78,15 +81,15 @@ internal class HelpCenterSettingsController(
                 legacy.execute(player, "admin")
             })
         }
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.category.settings", title = text("category-settings-title"),
             body = listOf(presentation.compactFacts(listOf(
                 text("settings-shortcut-label") to if (settings.personalHotkeysEnabled && legacy.personalHotkeysEnabled(player))
                     state(entries.getValue("shortcut")) else text("legacy-state-off"),
                 text("settings-escape-label") to state(entries.getValue("escape")),
                 text("table-chat-label") to text(if (gateway.settings(player).chatMode == HelpCenterChatMode.GLOBAL) "chat-global-state" else "chat-local-state"),
-            ), 380, DialogTables.PanelSkin.NAVY)),
-            buttons = buttons, exitButton = button("root", text("root-label")) { openRoot(player) }, columns = 2,
+            ), PANEL_WIDTH, DialogTables.PanelSkin.NAVY)),
+            buttons = buttons, exitButton = button("root", text("root-label")) { openRoot(player) },
         ))
     }
 
@@ -133,24 +136,23 @@ internal class HelpCenterSettingsController(
                 else -> legacyButton(player, entries.getValue(id), section)
             }
         }
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.section.${section.key}", title = text("settings-${section.key}-title"),
-            body = listOf(presentation.panel(text("settings-${section.key}-body"), 468)), buttons = buttons,
-            exitButton = button("back", text("settings-back-label")) { open(player) }, columns = 2,
+            body = listOf(panel(text("settings-${section.key}-body"))), buttons = buttons,
+            exitButton = button("back", text("settings-back-label")) { open(player) },
         ))
     }
 
     private fun openChat(player: Player, notice: String? = null) {
         navigation.visit(player) { openChat(player) }
         val current = gateway.settings(player).chatMode
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.chat", title = text("settings-chat-title"),
-            body = listOf(presentation.panel(text("settings-chat-body"), 468)) +
-                listOfNotNull(notice?.let { PaperDialogBody(text(it), 468) }),
+            body = listOf(panel(text("settings-chat-body"), notice?.let { text(it) })),
             buttons = listOf(HelpCenterChatMode.LOCAL, HelpCenterChatMode.GLOBAL).map { mode ->
                 val name = if (mode == HelpCenterChatMode.GLOBAL) "global" else "local"
                 val label = text("settings-chat-$name-label")
-                button("setting_chat_$name", if (current == mode) text("settings-selected-option", "label" to label) else label,
+                button("setting_chat_$name", if (current == mode) selectedOption(label) else label,
                     text("setting-chat-$name-tooltip")) {
                     if (current != mode) {
                         val token = navigation.visit(player) { openChat(player) }
@@ -160,12 +162,21 @@ internal class HelpCenterSettingsController(
                     }
                 }
             },
-            exitButton = button("back", text("settings-back-label")) { openSection(player, Section.SOCIAL) }, columns = 2,
+            exitButton = button("back", text("settings-back-label")) { openSection(player, Section.SOCIAL) },
         ))
     }
 
-    private fun legacyButton(player: Player, entry: HelpCenterLegacySettingEntry, section: Section): PaperDialogButton =
-        button("legacy_${entry.id}", text(entry.labelKey, "state" to state(entry)), text(entry.tooltipKey)) {
+    private fun legacyButton(player: Player, entry: HelpCenterLegacySettingEntry, section: Section): PaperDialogButton {
+        val value = state(entry)
+        val stateInLabel = "<state>" in settings.text(entry.labelKey)
+        val shortUnknown = entry.state == null && stateInLabel
+        val label = text(entry.labelKey, "state" to if (shortUnknown) text("legacy-state-unknown-short") else value)
+        val description = text(entry.tooltipKey)
+        // Flight's stored preference describes automatic recharge, not whether the player is flying.
+        val tooltip = if (shortUnknown || (!stateInLabel && entry.state != null && entry.id != "flight")) {
+            text("settings-options-body", "state" to value).appendNewline().append(description)
+        } else description
+        return button("legacy_${entry.id}", label, tooltip) {
             when (entry.id) {
                 "shortcut" -> openShortcut(player, MenuShortcutGesture.SNEAK_SWAP) { openSection(player, section) }
                 "escape" -> openOptions(player, entry.id, listOf("escape-close", "escape-back"), section)
@@ -180,27 +191,27 @@ internal class HelpCenterSettingsController(
                 else -> apply(player, entry.id) { openSection(player, section) }
             }
         }
+    }
 
     private fun openOptions(player: Player, group: String, actions: List<String>, section: Section) {
         navigation.visit(player) { openOptions(player, group, actions, section) }
         val entry = legacy.entries(player).first { it.id == group }
         val recharge = group == "flight"
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = if (recharge) "help.settings.flight.recharge" else "help.settings.$group",
             title = text("settings-options-$group-title"),
-            body = if (recharge) listOf(
-                PaperDialogBody(text("settings-flight-auto-current", "state" to state(entry)), 468),
-                PaperDialogBody(text("flight-body-recharge"), 468),
-                PaperDialogBody(text("settings-flight-auto-off-help"), 468),
-            ) else if (group == "lands") listOf(PaperDialogBody(text("settings-options-lands-body"), 468))
-            else listOf(PaperDialogBody(text("settings-options-body", "state" to state(entry)), 468),
-                PaperDialogBody(text("settings-options-$group-body"), 468)),
+            body = listOf(when {
+                recharge -> panel(text("settings-flight-auto-current", "state" to state(entry)),
+                    text("flight-body-recharge"), text("settings-flight-auto-off-help"))
+                group == "lands" -> panel(text("settings-options-lands-body"))
+                else -> panel(text("settings-options-body", "state" to state(entry)), text("settings-options-$group-body"))
+            }),
             buttons = actions.map { id ->
                 val mode = id.substringAfterLast('-').toIntOrNull()
                 val name = if (mode != null) text("legacy-settings-$group-mode-$mode")
                     else if (group == "portal-style") text("legacy-state-${id.removePrefix("portal-style-")}")
                     else text("legacy-action-$id")
-                val label = if (id == "$group-${entry.state}") text("settings-selected-option", "label" to Component.text(plain.serialize(name))) else name
+                val label = if (id == "$group-${entry.state}") selectedOption(name) else name
                 val tooltip = when {
                     group in setOf("escape", "flight") -> text("legacy-action-$id-tooltip")
                     group == "portal-style" -> text("settings-portal-style-option-tooltip", "state" to name)
@@ -212,59 +223,52 @@ internal class HelpCenterSettingsController(
             },
             exitButton = button("back", text(if (recharge) "settings-flight-back-label" else "settings-${section.key}-back-label")) {
                 if (recharge) openFlight(player) else openSection(player, section)
-            }, columns = 2,
+            },
         ))
     }
 
     fun openHotkeys(player: Player) {
         navigation.visit(player) { openHotkeys(player) }
         val enabled = legacy.personalHotkeysEnabled(player)
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.hotkeys", title = text("hotkeys-title"),
-            body = listOfNotNull(
-                PaperDialogBody(text("hotkeys-body"), 468),
-                if (!settings.personalHotkeysEnabled) PaperDialogBody(text("hotkeys-server-off"), 468)
-                else if (!enabled) PaperDialogBody(text("hotkeys-paused"), 468) else null,
-            ),
+            body = listOf(panel(text("hotkeys-body"), when {
+                !settings.personalHotkeysEnabled -> text("hotkeys-server-off")
+                !enabled -> text("hotkeys-paused")
+                else -> null
+            })),
             buttons = MenuShortcutGesture.entries.map { gesture ->
                 val action = legacy.shortcut(player, gesture)
-                val summary = text(if (action == MenuShortcutAction.TRAVEL) "hotkey-travel-summary" else "shortcut-state-${action.id}")
-                val label = text(if (action == MenuShortcutAction.DISABLED) "hotkey-free" else "hotkey-bound",
-                    "gesture" to gestureName(gesture), "action" to summary)
-                button("hotkey_${gesture.id}", label, gestureInstructions(gesture)) {
+                button("hotkey_${gesture.id}", hotkeyLabel(gesture, action), hotkeyTooltip(gesture, action)) {
                     openShortcut(player, gesture) { openHotkeys(player) }
                 }
             } + button("hotkeys_toggle", text(if (enabled) "hotkeys-pause" else "hotkeys-resume"), text("hotkeys-toggle-tooltip")) {
                 update(player, { legacy.setPersonalHotkeysEnabled(player, !enabled) }) { openHotkeys(player) }
             },
-            exitButton = button("back", text("settings-back-label")) { open(player) }, columns = 2,
+            exitButton = button("back", text("settings-back-label")) { open(player) },
         ))
     }
 
     fun openBackpackHotkeys(player: Player, returnTo: () -> Unit) {
         navigation.visit(player) { openBackpackHotkeys(player, returnTo) }
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "backpacks.controls.hotkeys", title = text("hotkey-action-backpack"),
             body = listOfNotNull(when {
-                !settings.personalHotkeysEnabled -> PaperDialogBody(text("hotkeys-server-off"), 468)
-                !legacy.personalHotkeysEnabled(player) -> PaperDialogBody(text("hotkeys-paused"), 468)
+                !settings.personalHotkeysEnabled -> panel(text("hotkeys-server-off"))
+                !legacy.personalHotkeysEnabled(player) -> panel(text("hotkeys-paused"))
                 else -> null
             }),
             buttons = MenuShortcutGesture.entries.map { gesture ->
                 val current = legacy.shortcut(player, gesture)
-                val name = gestureName(gesture)
-                val label = when (current) {
-                    MenuShortcutAction.BACKPACK -> text("settings-selected-option", "label" to name)
-                    MenuShortcutAction.DISABLED -> text("hotkey-free", "gesture" to name)
-                    else -> text("hotkey-bound", "gesture" to name, "action" to text("shortcut-state-${current.id}"))
-                }
+                val label = if (current == MenuShortcutAction.BACKPACK) selectedOption(gestureName(gesture))
+                    else hotkeyLabel(gesture, current)
                 val hint = when (current) {
                     MenuShortcutAction.BACKPACK -> text("backpack-hotkey-remove")
                     MenuShortcutAction.DISABLED -> text("backpack-hotkey-assign")
                     else -> text("backpack-hotkey-replace", "action" to text("hotkey-action-${current.id}"))
                 }
                 val next = if (current == MenuShortcutAction.BACKPACK) MenuShortcutAction.DISABLED else MenuShortcutAction.BACKPACK
-                button("backpack_hotkey_${gesture.id}", label, hint.append(Component.newline()).append(gestureInstructions(gesture))) {
+                button("backpack_hotkey_${gesture.id}", label, hotkeyTooltip(gesture, current, hint)) {
                     if (legacy.shortcut(player, gesture) == current) {
                         update(player, { legacy.setShortcut(player, gesture, next) }) { openBackpackHotkeys(player, returnTo) }
                     } else {
@@ -275,7 +279,7 @@ internal class HelpCenterSettingsController(
             exitButton = button("back", text("settings-back-label")) {
                 navigation.visit(player)
                 returnTo()
-            }, columns = 2,
+            },
         ))
     }
 
@@ -283,26 +287,33 @@ internal class HelpCenterSettingsController(
         navigation.visit(player) { openShortcut(player, gesture, back) }
         val current = legacy.shortcut(player, gesture)
         val ownedByBackpack = current == MenuShortcutAction.BACKPACK
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.hotkeys.${gesture.id}", title = gestureName(gesture),
-            body = listOf(PaperDialogBody(if (ownedByBackpack) text("backpack-hotkey-local") else gestureInstructions(gesture), 468)),
+            body = listOf(panel(if (ownedByBackpack) text("backpack-hotkey-local") else gestureInstructions(gesture))),
             buttons = if (ownedByBackpack) emptyList() else MenuShortcutAction.entries.filter { it != MenuShortcutAction.BACKPACK }.map { action ->
-                val name = text("hotkey-action-${action.id}")
-                val label = if (action == current) text("settings-selected-option",
-                    "label" to Component.text(plain.serialize(name))) else name
-                button("assign_${action.id}", label) {
+                val name = text("hotkey-short-${action.id}")
+                val label = if (action == current) selectedOption(name) else name
+                button("assign_${action.id}", label, hotkeyTooltip(gesture, action)) {
                     if (action == current || legacy.shortcut(player, gesture) == MenuShortcutAction.BACKPACK) openShortcut(player, gesture, back)
                     else update(player, { legacy.setShortcut(player, gesture, action) }) {
                         openShortcut(player, gesture, back)
                     }
                 }
             },
-            exitButton = button("back", text("settings-back-label"), action = back), columns = 2,
+            exitButton = button("back", text("settings-back-label"), action = back),
         ))
     }
 
     private fun gestureName(gesture: MenuShortcutGesture): Component =
         gesture.slot?.let { text("hotkey-slot", "slot" to Component.text(it + 1)) } ?: text("hotkey-${gesture.id}")
+
+    private fun hotkeyLabel(gesture: MenuShortcutGesture, action: MenuShortcutAction): Component =
+        text(if (action == MenuShortcutAction.DISABLED) "hotkey-free" else "hotkey-bound",
+            "gesture" to gestureName(gesture), "action" to text("hotkey-short-${action.id}"))
+
+    private fun hotkeyTooltip(gesture: MenuShortcutGesture, action: MenuShortcutAction, hint: Component? = null): Component =
+        gestureName(gesture).append(Component.text(" · ")).append(hint ?: text("hotkey-action-${action.id}"))
+            .appendNewline().append(gestureInstructions(gesture))
 
     private fun gestureInstructions(gesture: MenuShortcutGesture): Component =
         gesture.slot?.let { slot ->
@@ -315,9 +326,9 @@ internal class HelpCenterSettingsController(
             if (enabled) "settings-toggle-on" else "settings-toggle-off",
             "label" to text(key),
         )
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.scoreboard", title = text("settings-options-scoreboard-title"),
-            body = listOf(PaperDialogBody(text("settings-options-scoreboard-body"), 468)),
+            body = listOf(panel(text("settings-options-scoreboard-body"))),
             buttons = listOf(button(
                 "scoreboard_toggle", toggleLabel("settings-scoreboard-visible-label", legacy.scoreboardEnabled(player)),
                 text("settings-scoreboard-visible-tooltip"),
@@ -330,7 +341,7 @@ internal class HelpCenterSettingsController(
             } + button("scoreboard_skills_choose", text("settings-scoreboard-skills-choose-label"), text("settings-scoreboard-skills-choose-tooltip")) {
                 openScoreboardSkills(player, section)
             },
-            exitButton = button("back", text("settings-${section.key}-back-label")) { openSection(player, section) }, columns = 2,
+            exitButton = button("back", text("settings-${section.key}-back-label")) { openSection(player, section) },
         ))
     }
 
@@ -338,9 +349,9 @@ internal class HelpCenterSettingsController(
         navigation.visit(player) { openScoreboardSkills(player, section) }
         val selected = legacy.scoreboardSkills(player)
         val choices = sidebarSkillChoices()
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.scoreboard.skills", title = text("settings-scoreboard-skills-choose-label"),
-            body = listOf(PaperDialogBody(text(if (choices.isEmpty()) "settings-scoreboard-skills-unavailable" else "settings-scoreboard-skills-choose-body"), 468)),
+            body = listOf(panel(text(if (choices.isEmpty()) "settings-scoreboard-skills-unavailable" else "settings-scoreboard-skills-choose-body"))),
             buttons = listOf(button("skills_auto", text("settings-scoreboard-skills-auto-label")) {
                 apply(player, "scoreboard-skills-auto") { openScoreboardSkills(player, section) }
             }) + choices.mapIndexed { index, skill ->
@@ -348,7 +359,7 @@ internal class HelpCenterSettingsController(
                     apply(player, "scoreboard-skill:${skill.id}") { openScoreboardSkills(player, section) }
                 }
             },
-            exitButton = button("back", text("settings-scoreboard-skills-back-label")) { openScoreboard(player, section) }, columns = 2,
+            exitButton = button("back", text("settings-scoreboard-skills-back-label")) { openScoreboard(player, section) },
         ))
     }
 
@@ -375,9 +386,9 @@ internal class HelpCenterSettingsController(
             if (enabled) "settings-toggle-on" else "settings-toggle-off",
             "label" to text(key),
         )
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.tablist", title = text("settings-options-tablist-title"),
-            body = listOf(PaperDialogBody(body, 468)),
+            body = listOf(panel(body)),
             buttons = listOf(button(
                 "tablist_toggle", toggleLabel("settings-tablist-visible-label", legacy.tablistEnabled(player)),
                 text("settings-tablist-visible-tooltip"),
@@ -406,7 +417,7 @@ internal class HelpCenterSettingsController(
             } + button("tablist_skills_choose", text("settings-tablist-skills-choose-label"), text("settings-tablist-skills-choose-tooltip")) {
                 openTablistSkills(player, section)
             },
-            exitButton = button("back", text("settings-${section.key}-back-label")) { openSection(player, section) }, columns = 2,
+            exitButton = button("back", text("settings-${section.key}-back-label")) { openSection(player, section) },
         ))
     }
 
@@ -414,9 +425,9 @@ internal class HelpCenterSettingsController(
         navigation.visit(player) { openTablistSkills(player, section) }
         val selected = legacy.tablistSkills(player)
         val choices = sidebarSkillChoices()
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.tablist.skills", title = text("settings-tablist-skills-title"),
-            body = listOf(PaperDialogBody(text(if (choices.isEmpty()) "settings-tablist-skills-unavailable" else "settings-tablist-skills-choose-body"), 468)),
+            body = listOf(panel(text(if (choices.isEmpty()) "settings-tablist-skills-unavailable" else "settings-tablist-skills-choose-body"))),
             buttons = listOf(button("tablist_skills_auto", text("settings-tablist-skills-auto-label")) {
                 apply(player, "tablist-skills-auto") { openTablistSkills(player, section) }
             }) + choices.mapIndexed { index, skill ->
@@ -427,7 +438,7 @@ internal class HelpCenterSettingsController(
                     apply(player, "tablist-skill:${skill.id}") { openTablistSkills(player, section) }
                 }
             },
-            exitButton = button("back", text("settings-tablist-skills-back-label")) { openTablist(player, section) }, columns = 2,
+            exitButton = button("back", text("settings-tablist-skills-back-label")) { openTablist(player, section) },
         ))
     }
 
@@ -438,9 +449,7 @@ internal class HelpCenterSettingsController(
         val modeActions = listOf("item-info-hologram", "item-info-bossbar", "item-info-off")
         val buttons = modeActions.map { id ->
             val name = text("legacy-action-$id")
-            val label = if (id == "item-info-${entry.state}") {
-                text("settings-selected-option", "label" to Component.text(plain.serialize(name)))
-            } else name
+            val label = if (id == "item-info-${entry.state}") selectedOption(name) else name
             button("legacy_$id", label, text("settings-options-item-info-body")) {
                 apply(player, id) { openItemInfo(player, section) }
             }
@@ -454,16 +463,12 @@ internal class HelpCenterSettingsController(
                 openItemInfoHologram(player, section)
             },
         )
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.item-info",
             title = text("settings-options-item-info-title"),
-            body = listOf(
-                PaperDialogBody(text("settings-options-body", "state" to state(entry)), 468),
-                PaperDialogBody(text("settings-options-item-info-body"), 468),
-            ),
+            body = listOf(panel(text("settings-options-body", "state" to state(entry)), text("settings-options-item-info-body"))),
             buttons = buttons,
             exitButton = button("back", text("settings-${section.key}-back-label")) { openSection(player, section) },
-            columns = 2,
         ))
     }
 
@@ -474,7 +479,7 @@ internal class HelpCenterSettingsController(
         val modeButtons = StaffHudMode.values().map { choice ->
             val label = text(
                 if (choice == mode) "settings-scoreboard-selected" else "settings-scoreboard-unselected",
-                "label" to text("settings-staff-hud-mode-${choice.id()}"),
+                "label" to Component.text(plain.serialize(text("settings-staff-hud-mode-${choice.id()}"))),
             )
             button("staff_hud_mode_${choice.id()}", label,
                 text("settings-staff-hud-mode-${choice.id()}-tooltip")) {
@@ -484,41 +489,40 @@ internal class HelpCenterSettingsController(
         val placementButtons = StaffHudPlacement.values().map { choice ->
             val label = text(
                 if (choice == placement) "settings-scoreboard-selected" else "settings-scoreboard-unselected",
-                "label" to text("settings-staff-hud-placement-${choice.id()}"),
+                "label" to Component.text(plain.serialize(text("settings-staff-hud-placement-${choice.id()}"))),
             )
             button("staff_hud_placement_${choice.id()}", label,
                 text("settings-staff-hud-placement-${choice.id()}-tooltip")) {
                 apply(player, "staff-hud-placement-${choice.id()}") { openStaffHud(player, section) }
             }
         }
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.staff-hud",
             title = text("settings-staff-hud-title"),
-            body = listOf(PaperDialogBody(text("settings-staff-hud-body",
+            body = listOf(panel(text("settings-staff-hud-body",
                 "mode" to text("settings-staff-hud-mode-${mode.id()}"),
-                "placement" to text("settings-staff-hud-placement-${placement.id()}")), 468)),
+                "placement" to text("settings-staff-hud-placement-${placement.id()}")))),
             buttons = modeButtons + placementButtons,
             exitButton = button("back", text("settings-interface-back-label")) { openSection(player, section) },
-            columns = 2,
         ))
     }
 
     private fun openItemInfoHologram(player: Player, section: Section) {
         navigation.visit(player) { openItemInfoHologram(player, section) }
         val preferences = legacy.itemInfoPreferences(player)
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.item-info.hologram",
             title = text("settings-item-info-layout-title"),
-            body = listOf(PaperDialogBody(text("settings-item-info-layout-body"), 468)),
+            body = listOf(panel(text("settings-item-info-layout-body"))),
             numberInputs = listOf(
                 PaperDialogNumberRangeInput(itemInfoScaleInput, text("settings-item-info-scale-label"),
-                    ItemInfoPreferences.MIN_SCALE, ItemInfoPreferences.MAX_SCALE, preferences.hologramScale, 0.05f, width = 420),
+                    ItemInfoPreferences.MIN_SCALE, ItemInfoPreferences.MAX_SCALE, preferences.hologramScale, 0.05f, width = GRID_WIDTH),
                 PaperDialogNumberRangeInput(itemInfoVerticalInput, text("settings-item-info-vertical-label"),
                     ItemInfoPreferences.MIN_VERTICAL_OFFSET.toFloat(), ItemInfoPreferences.MAX_VERTICAL_OFFSET.toFloat(),
-                    preferences.verticalOffset.toFloat(), 0.05f, width = 420),
+                    preferences.verticalOffset.toFloat(), 0.05f, width = GRID_WIDTH),
                 PaperDialogNumberRangeInput(itemInfoHorizontalInput, text("settings-item-info-horizontal-label"),
                     ItemInfoPreferences.MIN_HORIZONTAL_OFFSET.toFloat(), ItemInfoPreferences.MAX_HORIZONTAL_OFFSET.toFloat(),
-                    preferences.horizontalOffset.toFloat(), 0.05f, width = 420),
+                    preferences.horizontalOffset.toFloat(), 0.05f, width = GRID_WIDTH),
             ),
             buttons = listOf(
                 contextButton("item_info_layout_apply", text("settings-item-info-layout-apply")) { context ->
@@ -534,7 +538,6 @@ internal class HelpCenterSettingsController(
                 },
             ),
             exitButton = button("back", text("settings-interface-back-label")) { openItemInfo(player, section) },
-            columns = 2,
         ))
     }
 
@@ -547,10 +550,10 @@ internal class HelpCenterSettingsController(
         } else {
             text("settings-container-preview-permission-missing")
         }
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.container-preview",
             title = text("settings-container-preview-title"),
-            body = listOf(PaperDialogBody(text(
+            body = listOf(panel(text(
                 "settings-container-preview-body",
                 "state" to booleanState(current.enabled),
                 "source" to text(if (preferences == ChestPreviewPreferences()) {
@@ -558,7 +561,7 @@ internal class HelpCenterSettingsController(
                 } else {
                     "settings-container-preview-source-personal"
                 }),
-            ), 468), PaperDialogBody(permission, 468)),
+            ), permission)),
             buttons = listOf(
                 button(
                     "container_preview_enabled",
@@ -585,7 +588,6 @@ internal class HelpCenterSettingsController(
                 },
             ),
             exitButton = button("back", text("settings-interface-back-label")) { openSection(player, section) },
-            columns = 2,
         ))
     }
 
@@ -593,10 +595,10 @@ internal class HelpCenterSettingsController(
         navigation.visit(player) { openContainerPreviewLayout(player, section) }
         val preferences = legacy.containerPreviewPreferences(player)
         val current = legacy.containerPreviewSettings(player)
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.container-preview.layout",
             title = text("settings-container-preview-layout-title"),
-            body = listOf(PaperDialogBody(text("settings-container-preview-layout-body"), 468)),
+            body = listOf(panel(text("settings-container-preview-layout-body"))),
             numberInputs = listOf(
                 previewInput("scale", "settings-container-preview-scale-label", 0.5f, 2.0f, current.scale, 0.05f),
                 previewInput("max_items", "settings-container-preview-max-items-label", 1f, ChestPreviewSettings.MAX_ITEMS.toFloat(), current.maxItems.toFloat(), 1f),
@@ -625,7 +627,6 @@ internal class HelpCenterSettingsController(
                 },
             ),
             exitButton = button("back", text("settings-interface-back-label")) { openContainerPreview(player, section) },
-            columns = 2,
         ))
     }
 
@@ -633,10 +634,10 @@ internal class HelpCenterSettingsController(
         navigation.visit(player) { openContainerPreviewAppearance(player, section) }
         val preferences = legacy.containerPreviewPreferences(player)
         val current = legacy.containerPreviewSettings(player)
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.container-preview.appearance",
             title = text("settings-container-preview-appearance-title"),
-            body = listOf(PaperDialogBody(text("settings-container-preview-appearance-body"), 468)),
+            body = listOf(panel(text("settings-container-preview-appearance-body"))),
             numberInputs = listOf(
                 previewInput("icon_scale", "settings-container-preview-icon-scale-label", 0.2f, 0.7f, current.iconScale, 0.025f),
                 previewInput("depth_scale", "settings-container-preview-depth-scale-label", 0.05f, 1.0f, current.depthScale, 0.05f),
@@ -689,7 +690,6 @@ internal class HelpCenterSettingsController(
                 },
             ),
             exitButton = button("back", text("settings-interface-back-label")) { openContainerPreview(player, section) },
-            columns = 2,
         ))
     }
 
@@ -716,7 +716,7 @@ internal class HelpCenterSettingsController(
         value: Float,
         step: Float,
     ) = PaperDialogNumberRangeInput(
-        previewInputId(id), text(labelKey), minimum, maximum, value, step, width = 420,
+        previewInputId(id), text(labelKey), minimum, maximum, value, step, width = GRID_WIDTH,
     )
 
     private fun previewInputId(id: String) = PaperDialogInputId.of("cp_$id")
@@ -769,12 +769,12 @@ internal class HelpCenterSettingsController(
         val snapshot = legacy.flightSnapshot(player)
         val entry = legacy.entries(player).first { it.id == "flight" }
         val valid = snapshot?.takeIf { it.charge.isFinite() && it.maximum > 0 && it.charge >= 0 }
-        val data = if (valid == null) PaperDialogBody(text("settings-flight-unavailable"), 468) else {
+        val data = if (valid == null) panel(text("settings-flight-unavailable")) else {
             val ratio = (valid.charge / valid.maximum).coerceIn(0.0, 1.0)
             val filled = (ratio * 16).toInt()
             val numbers = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ru-RU"))
-            presentation.filledFacts(
-                rows = listOf(
+            presentation.compactFacts(
+                facts = listOf(
                     text("table-flight-charge-label") to text("table-slots-value",
                         "used" to Component.text(numbers.format(valid.charge.toLong())),
                         "maximum" to Component.text(numbers.format(valid.maximum))),
@@ -782,14 +782,14 @@ internal class HelpCenterSettingsController(
                         "percent" to Component.text((ratio * 100).toInt()),
                         "filled" to Component.text("■".repeat(filled)), "empty" to Component.text("□".repeat(16 - filled))),
                     text("table-flight-state-label") to booleanState(valid.enabled),
-                ).map { listOf(it) },
-                width = 468,
+                ),
+                width = PANEL_WIDTH, skin = DialogTables.PanelSkin.NAVY,
             )
         }
-        showDialog(player, PaperDialogScreen(
+        showDialog(player, presentation.compactScreen(
             id = "help.settings.flight", title = text("settings-flight-title"),
-            body = listOf(PaperDialogBody(text("settings-flight-breadcrumb"), 468), data,
-                PaperDialogBody(text("settings-flight-how"), 468)),
+            body = listOf(PaperDialogBody(text("settings-flight-breadcrumb"), PANEL_WIDTH), data,
+                panel(text("settings-flight-how"))),
             buttons = listOf(
                 button("legacy_flight_toggle", text(when (valid?.enabled) {
                     true -> "settings-flight-disable-label"
@@ -804,7 +804,7 @@ internal class HelpCenterSettingsController(
                 button("flight_auto", text("settings-flight-auto-label", "state" to state(entry)), text("legacy-settings-flight-tooltip")) {
                     openOptions(player, "flight", listOf("flight-exp", "flight-money", "flight-off"), Section.WORLD)
                 },
-            ), exitButton = button("back", text("settings-world-back-label")) { openSection(player, Section.WORLD) }, columns = 2,
+            ), exitButton = button("back", text("settings-world-back-label")) { openSection(player, Section.WORLD) },
         ))
     }
 
@@ -853,6 +853,14 @@ internal class HelpCenterSettingsController(
         ))
     }
 
+    private fun panel(vararg lines: Component?) = presentation.panel(
+        Component.join(JoinConfiguration.newlines(), lines.filterNotNull()), PANEL_WIDTH,
+    )
+
+    // Let the selected-state template color the entire caption, including labels that normally own an accent.
+    private fun selectedOption(name: Component) =
+        text("settings-selected-option", "label" to Component.text(plain.serialize(name)))
+
     private fun state(entry: HelpCenterLegacySettingEntry): Component = when {
         entry.id in setOf("shortcut", "escape") -> text("${entry.id}-state-${entry.state}")
         entry.id == "staff-hud" -> text("settings-staff-hud-mode-${entry.state}")
@@ -865,9 +873,9 @@ internal class HelpCenterSettingsController(
         null -> "legacy-state-unknown"
     })
     private fun button(id: String, label: Component, tooltip: Component = Component.empty(), action: () -> Unit) =
-        PaperDialogButton(PaperDialogActionId.of(id.replace('-', '_')), label, tooltip, width = 230, onClick = { action() })
+        PaperDialogButton(PaperDialogActionId.of(id.replace('-', '_')), label, tooltip, onClick = { action() })
     private fun contextButton(id: String, label: Component, tooltip: Component = Component.empty(), action: (PaperDialogClickContext) -> Unit) =
-        PaperDialogButton(PaperDialogActionId.of(id.replace('-', '_')), label, tooltip, width = 230, onClick = action)
+        PaperDialogButton(PaperDialogActionId.of(id.replace('-', '_')), label, tooltip, onClick = action)
     private fun text(key: String, vararg values: Pair<String, Component>): Component = miniMessage.deserialize(
         settings.text(key), *values.map { (key, value) -> Placeholder.component(key, value) }.toTypedArray(),
     ).decoration(TextDecoration.ITALIC, false)

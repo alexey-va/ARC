@@ -20,20 +20,6 @@ internal class HelpCenterDungeonsController(
     private val miniMessage = MiniMessage.miniMessage()
     private val presentation = HelpCenterPresentation(settings)
 
-    fun open(player: Player, returnTo: () -> Unit) {
-        navigation.visit(player) { open(player, returnTo) }
-        show(player, presentation.guideScreen(
-            id = "help.dungeons", title = text("dungeons-title"),
-            body = listOf(text("dungeons-body")),
-            buttons = listOf(
-                portals(player),
-                button("dungeons_guide", "dungeons-guide-label", "dungeons-guide-tooltip") { openGuide(player) { open(player, returnTo) } },
-                eliteMenu(player),
-            ),
-            exitButton = back(returnTo),
-        ))
-    }
-
     internal fun openGuide(player: Player, returnTo: () -> Unit) {
         navigation.visit(player) { openGuide(player, returnTo) }
         show(player, presentation.guideScreen(

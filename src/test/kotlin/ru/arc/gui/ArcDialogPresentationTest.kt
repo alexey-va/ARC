@@ -1,15 +1,19 @@
 package ru.arc.gui
 
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import ru.arc.helpcenter.HelpCenterCategory
+import ru.arc.helpcenter.HelpCenterDungeonsController
 import ru.arc.helpcenter.HelpCenterPresentation
 import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTextLayout
@@ -17,6 +21,8 @@ import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.sidebar.SidebarSection
+import ru.arc.tablist.TablistSection
 
 class ArcDialogPresentationTest : FreeSpec({
     fun presentation(font: String) = ArcDialogPresentation(font)
@@ -72,14 +78,14 @@ class ArcDialogPresentationTest : FreeSpec({
         val title = Component.text("Мой ", NamedTextColor.AQUA).append(Component.text("раздел", NamedTextColor.GOLD))
         val original = screen.copy(title = title, externalTitle = Component.text("Открыть"),
             body = listOf(PaperDialogBody(Component.text("Строка игрока"))), buttons = listOf(button("item", 150)))
-        for (id in listOf("help.root", "help.guide.earning", "help.category.trade", "lands.home",
-            "help.category.settings", "help.settings.section.world", "backpacks.equipment", "travel-anchors.network")) {
+        for (id in listOf("help.root", "help.guide.earning", "help.category.technology", "lands.home",
+            "help.settings.grave", "help.settings.ignore", "backpacks.equipment", "travel-anchors.network")) {
             val source = original.copy(id = id)
             val shown = theme.screen(source, false)
             shown.copy(title = title) shouldBe source
             shown.title.children().contains(title) shouldBe true
             val points = PlainTextComponentSerializer.plainText().serialize(shown.title).codePoints().toArray()
-            val diamond = id in listOf("help.root", "help.guide.earning", "help.category.trade", "lands.home")
+            val diamond = id in listOf("help.root", "help.guide.earning", "help.category.technology", "lands.home")
             points.count { it == '◆'.code } shouldBe if (diamond) 2 else 0
             points.count { it == 0xF9104 } shouldBe if (diamond) 0 else 2
             points.count { it == 0xF9105 } shouldBe if (diamond) 0 else 2
@@ -232,6 +238,87 @@ class ArcDialogPresentationTest : FreeSpec({
         theme.homeOwnerRow("Player", Component.text("●"), Component.text("12"), 148, fallback) shouldBe fallback
         val view = screen.copy(id = "help.homes", buttons = listOf(button("create_home", 296), button("next", 296)))
         presentation("").screen(view, true) shouldBe view
+    }
+
+    "help grids reserve the same caption inset, including Board actions and conditional settings" {
+        val groups = mapOf(
+            "help.category.activities" to listOf("command_events", "command_duels", "command_giveaways",
+                "command_dungeons", "command_farms", "guide_farms", "command_vote", "command_civs", "command_parkour"),
+            "help.category.trade" to listOf("command_blokbank", "command_board", "command_board_deals", "command_contracts_inventory",
+                "command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot"),
+            "help.help" to listOf("help_features", "help_commands", "help_recovery", "help_guide", "help_rules",
+                "help_goals", "help_players", "help_requests", "help_context"),
+            "help.catalog" to listOf("highlights") + HelpCenterCategory.entries.map { "category_${it.configId}" },
+            "help.now" to listOf("now_homes", "now_lands", "now_backpack"),
+            "help.now.failure" to listOf("now_homes", "now_lands"),
+            "help.dungeons.guide" to HelpCenterDungeonsController.TOPICS.map { "dungeons_guide_$it" },
+            "help.dungeons.guide.start" to listOf("dungeons_portals", "dungeons_menu"),
+            "help.category.settings" to listOf("settings_controls", "settings_interface", "settings_world",
+                "settings_social", "settings_hotkeys", "settings_grave", "legacy_admin"),
+            "help.settings.section.controls" to listOf("legacy_shortcut", "legacy_escape", "legacy_shift_sign_edit", "legacy_stairs_sit"),
+            "help.settings.section.world" to listOf("legacy_flight", "legacy_lands", "legacy_portal_style",
+                "legacy_portal_by_other", "legacy_portal_for_other", "setting_trails_on", "setting_trails_off"),
+            "help.settings.section.interface" to listOf("legacy_tablist", "legacy_scoreboard", "settings_quest_display",
+                "legacy_item_info", "legacy_staff_hud", "legacy_container_preview", "setting_particles", "legacy_totem"),
+            "help.settings.section.social" to listOf("setting_chat", "settings_ignore", "legacy_notifications", "legacy_tpa", "settings_join_messages"),
+            "help.settings.hotkeys" to MenuShortcutGesture.entries.map { "hotkey_${it.id.replace('-', '_')}" } + "hotkeys_toggle",
+            "help.settings.hotkeys.sneak-swap" to MenuShortcutAction.entries.filterNot { it == MenuShortcutAction.BACKPACK }.map { "assign_${it.id}" },
+            "help.settings.scoreboard" to SidebarSection.entries.map { "scoreboard_section_${it.id.replace('-', '_')}" },
+            "help.settings.tablist" to TablistSection.entries.map { "tablist_section_${it.id.replace('-', '_')}" },
+        )
+        for ((id, actions) in groups) withClue(id) {
+            val originals = actions.map { button(it, 230).copy(label = Component.text("Мир и перемещение ›")) }
+            for (font in listOf("", "arc:dialog_ui")) {
+                val source = HelpCenterPresentation(font).compactScreen(id, screen.title, emptyList(), originals)
+                val shown = presentation(font).screen(source, false)
+                shown.externalTitle shouldBe screen.title
+                if (font.isEmpty()) shown.title shouldBe screen.title else {
+                    shown.title.children(emptyList()) shouldBe DialogTextLayout.spacing.padding(30)
+                    shown.title.iterable(ComponentIteratorType.DEPTH_FIRST).any { it.font() == DialogHeading.H2.font } shouldBe true
+                }
+                shown.columns shouldBe 2
+                shown.buttons.size shouldBe actions.size + actions.size % 2
+                shown.buttons.all { it.width == 143 } shouldBe true
+                shown.buttons.zip(originals).forEach { (item, original) -> withClue(item.id.value) {
+                    item.copy(label = original.label, width = original.width) shouldBe original
+                    if (font.isEmpty()) item.label shouldBe original.label
+                    else {
+                        item.label.iterable(ComponentIteratorType.DEPTH_FIRST).count { it.font() == iconFont } shouldBe 1
+                        item.label.children().takeWhile { it != original.label }.sumOf(::advance) + 2 shouldBe 32
+                        item.label.children().sumOf(::advance) shouldBe item.width - 4
+                    }
+                } }
+                if (actions.size % 2 == 1) {
+                    val filler = shown.buttons.last()
+                    filler.id.value shouldBe "fill_end"
+                    filler.tooltip shouldBe Component.empty()
+                    if (font.isEmpty()) filler.label shouldBe Component.empty()
+                    else PlainTextComponentSerializer.plainText().serialize(filler.label).codePoints()
+                        .filter { it == 0xF9091 }.count() shouldBe 1L
+                }
+            }
+        }
+    }
+
+    "a long localized setting expands its row without losing its state, icon or action" {
+        val caption = Component.text("Предпросмотр контейнера: выключено ›")
+        val first = button("legacy_container_preview", 230).copy(label = caption)
+        val second = button("legacy_scoreboard", 230)
+        for (font in listOf("", "arc:dialog_ui")) {
+            val screenWithState = HelpCenterPresentation(font).compactScreen("help.settings.section.interface",
+                screen.title, emptyList(), listOf(first, second))
+            val view = presentation(font).screen(screenWithState, true)
+            view.columns shouldBe 1
+            view.buttons.map { it.width } shouldBe listOf(288, 288)
+            val actual = view.buttons.first()
+            actual.copy(label = caption, width = 230) shouldBe first
+            if (font.isEmpty()) actual.label shouldBe caption
+            else {
+                val icon = actual.label.children().single { it.font() == iconFont } as TextComponent
+                icon.content() shouldBe Character.toString(0x10A01F)
+                actual.label.children().contains(caption) shouldBe true
+            }
+        }
     }
 
     "backpack settings keep one measured pack icon per action and leave unrelated screens alone" {

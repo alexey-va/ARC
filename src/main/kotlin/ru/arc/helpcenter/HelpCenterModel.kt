@@ -37,6 +37,7 @@ enum class HelpCenterPage(vararg val aliases: String) {
     HOMES("homes", "дома", "мои дома"),
     PUBLIC_HOMES("phomes", "public-homes", "публичные дома", "публичныедома"),
     WARPS("warps", "варпы", "варп", "warby"),
+    SHOPS("shops", "магазины"),
     PRIVAT("privat", "приват", "lands", "земли"),
     ACTIVITIES("activities", "активности", "играть"),
     PLAYERS("players", "игроки", "друзья"),
@@ -213,6 +214,8 @@ data class HelpCenterWarp(
     val currencies: Map<String, String>,
     val priceLabel: String,
     val serverOwned: Boolean = false,
+    /** A shop quote is valid only for this owner and while still listed in PlayerWarps' shops category. */
+    val shopOwnerId: UUID? = null,
 ) {
     // Migrated /mine and /wood entries can have individual owners. Other names can lead to the same maps.
     val visibleInPlayerSection: Boolean

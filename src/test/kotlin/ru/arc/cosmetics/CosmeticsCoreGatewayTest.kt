@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import ru.arc.backwings.BackWing
+import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import java.nio.file.Files
 
@@ -71,6 +72,35 @@ class CosmeticsCoreGatewayTest : FreeSpec({
             """.trimIndent())
             shouldThrow<IllegalArgumentException> { CosmeticCatalog.load(root) }
         } finally { root.toFile().deleteRecursively() }
+    }
+
+    "only a confirmed hat change refreshes the wearer once even when swapping hats or loading a set" {
+        val f = CosmeticsFixture()
+        f.gateway.snapshot(f.player)
+        f.gateway.change(f.player, f.parrot, true) shouldBe CosmeticChange.APPLIED
+        verify(exactly = 0) { f.player.updateInventory() }
+        f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.APPLIED
+        f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.CHANGED
+        verify(exactly = 1) { f.player.updateInventory() }
+        f.gateway.applySet(f.player, setOf(f.fox.id), f.gateway.snapshot(f.player)) shouldBe CosmeticChange.APPLIED
+        verify(exactly = 2) { f.player.updateInventory() }
+        f.gateway.applySet(f.player, emptySet(), f.gateway.snapshot(f.player)) shouldBe CosmeticChange.APPLIED
+        verify(exactly = 3) { f.player.updateInventory() }
+        f.applyCommand = false
+        f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.UNCONFIRMED
+        verify(exactly = 3) { f.player.updateInventory() }
+        f.applyCommand = true
+        every { f.player.gameMode } returns GameMode.CREATIVE
+        f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.APPLIED
+        verify(exactly = 3) { f.player.updateInventory() }
+    }
+
+    "a saved outfit whose hat is applied before a vendor error still syncs exactly once" {
+        val f = CosmeticsFixture()
+        f.extraChange = { error("failed after add") }
+        f.gateway.applySet(f.player, setOf(f.fox.id), f.gateway.snapshot(f.player)) shouldBe CosmeticChange.UNCONFIRMED
+        f.wearing shouldBe setOf(f.fox.id)
+        verify(exactly = 1) { f.player.updateInventory() }
     }
 
     "the Creative mirror follows the provider and never guesses an unavailable or ambiguous hat" {
@@ -188,6 +218,7 @@ class CosmeticsCoreGatewayTest : FreeSpec({
             f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat", "cosmetics Viewer add snow_fox_sleeping",
                 "cosmetics Viewer add cowboy_hat")
             f.wearing shouldBe setOf(f.otherHat.id, f.parrot.id)
+            verify(exactly = 0) { f.player.updateInventory() }
         }
     }
 
@@ -209,6 +240,7 @@ class CosmeticsCoreGatewayTest : FreeSpec({
         f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.NOT_OWNED
         f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat")
         f.wearing shouldBe emptySet()
+        verify(exactly = 2) { f.player.updateInventory() }
     }
 
     "an uncertain command is reconciled before recovery without replay or removal of the new hat" {
@@ -218,6 +250,7 @@ class CosmeticsCoreGatewayTest : FreeSpec({
         f.gateway.change(f.player, f.fox, true) shouldBe CosmeticChange.UNCONFIRMED
         f.commands shouldBe listOf("cosmetics Viewer remove cowboy_hat", "cosmetics Viewer add snow_fox_sleeping")
         f.wearing shouldBe setOf(f.fox.id)
+        verify(exactly = 1) { f.player.updateInventory() }
     }
 
     "retired decorative backpacks can be removed but never equipped by a card or a saved outfit" {
@@ -300,6 +333,7 @@ class CosmeticsCoreGatewayTest : FreeSpec({
         f.extraChange = { f.wearing += f.wing.id }
         f.gateway.change(f.player, f.hat, true) shouldBe CosmeticChange.UNCONFIRMED
         f.wearing shouldBe setOf(f.hat.id, f.wing.id)
+        verify(exactly = 1) { f.player.updateInventory() }
     }
 
     "switching item-backed wings frees their slot and preserves the unrelated backpack and inventory" {
@@ -434,6 +468,8 @@ private class CosmeticsFixture(bodyLimit: Int = 3) {
     val player = mockk<Player> {
         every { name } returns "Viewer"
         every { isOnline } returns true
+        every { gameMode } returns GameMode.SURVIVAL
+        every { updateInventory() } returns Unit
         every { isDead } returns false
         every { hasPermission(any<String>()) } answers { firstArg<String>() !in denied }
         every { this@mockk.world.name } answers { this@CosmeticsFixture.world }
