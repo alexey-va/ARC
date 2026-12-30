@@ -52,11 +52,27 @@ object GravesModule : PluginModule {
                 return@whenCompleteOnMain
             }
             val settings = GravesConfig.load(ARC.instance.dataPath).snapshot()
-            runtime = GravesRuntime(settings, sql).also(GravesRuntime::start)
+            val candidate = GravesRuntime(settings, sql, GraveEpitaphs.bundled)
+            try {
+                candidate.start()
+                runtime = candidate
+            } catch (failure: Throwable) {
+                retire(candidate)
+                throw failure
+            }
         }
     }
     override fun reload() { shutdown(); init() }
-    override fun shutdown() { ++generation; runtime?.let { drain = it.closeAsync(); storageDrain = it.storageDrained() }; runtime = null }
+    override fun shutdown() {
+        ++generation
+        runtime?.let(::retire)
+        runtime = null
+    }
+
+    private fun retire(owner: GravesRuntime) {
+        drain = owner.closeAsync()
+        storageDrain = owner.storageDrained()
+    }
     fun drained(): CompletableFuture<Void> = drain.copy()
     fun storageDrained(): CompletableFuture<Void> = storageDrain.copy()
     internal fun diagnostics(): String = runtime?.diagnostics() ?: "graves=off"
@@ -68,15 +84,23 @@ object GravesModule : PluginModule {
 }
 
 /** All Bukkit and domain state is confined to the owning Paper thread. */
-internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConnectionConfig) : Listener, AutoCloseable {
+internal class GravesRuntime(
+    private val settings: GravesSettings,
+    sql: SqlConnectionConfig,
+    private val epitaphs: GraveEpitaphs,
+) : Listener, AutoCloseable {
     private val plugin = ARC.instance
     private val server = requireNotNull(ARC.serverName) { "Graves requires the configured network server name" }
     private val tasks = LifecycleTaskScope()
-    private val graveStore = plugin.submitBackground { MySqlNativeGraveRepository.open(sql) }
+    // Open only after startup succeeds. A failed constructor must never orphan a SQL
+    // repository and its JVM shutdown hook. Once submitted, NativeGraves owns the drain.
+    private val started = CompletableFuture<Unit>()
+    private val graveStore = started.thenCompose {
+        plugin.submitBackground<NativeGraveRepository> { MySqlNativeGraveRepository.open(sql) }
+    }
     private val playerPersistence = if (plugin.server.pluginManager.isPluginEnabled("HuskSync")) HuskSyncGravePersistence(plugin.backgroundOwner()) else LocalGravePersistence
-    private val epitaphs = GraveEpitaphs.load(plugin::getResource)
     private val owned = NativeGraves(server, settings, ::feedback, ::refreshPlayers, plugin,
-        graveStore.thenApply { it },
+        graveStore,
         playerPersistence,
         Tasks.scheduler, { event, id ->
             GravePreferences.fromStored(HookRegistry.luckPermsHook?.getCachedMeta(event.entity.uniqueId, GravePreferences.META_KEY))
@@ -144,6 +168,7 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
         tasks.runTimer(40, 40, ::refresh)
         initializeEngravings()
         info("ARC graves initialized on {}: native=true, network={}", server, network != null)
+        started.complete(Unit)
     }
 
     private fun initializeEngravings() {
@@ -512,6 +537,8 @@ internal class GravesRuntime(private val settings: GravesSettings, sql: SqlConne
     fun closeAsync(): CompletableFuture<Void> {
         drain?.let { return it }
         closed = true
+        // Cancel only the unopened gate. An accepted open must finish and close normally.
+        started.cancel(false)
         adminRequests.close()
         HandlerList.unregisterAll(this)
         syncListener?.let(HandlerList::unregisterAll)

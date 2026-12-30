@@ -604,6 +604,34 @@ class NativeGravesRuntimeTest : FunSpec({
         }
     }
 
+    test("close waits for a late repository open and retires it exactly once without another server tick") {
+        val opening = CompletableFuture<NativeGraveRepository>()
+        withGraveRuntime(opening = opening) { f ->
+            f.start()
+            val closed = f.engine.closeAsync()
+            closed.isDone shouldBe false
+            opening.complete(f.store)
+            closed.isDone shouldBe true
+            closed.join()
+            f.engine.closeAsync().join()
+            f.store.closeCalls shouldBe 1
+            f.engine.ready shouldBe false
+        }
+    }
+
+    test("startup aborted before SQL submission leaves no repository to drain") {
+        val opening = CompletableFuture<NativeGraveRepository>()
+        withGraveRuntime(opening = opening) { f ->
+            f.start()
+            opening.cancel(false)
+            val closed = f.engine.closeAsync()
+            closed.isDone shouldBe true
+            closed.join()
+            f.store.closeCalls shouldBe 0
+            f.scheduler.timerCount() shouldBe 0
+        }
+    }
+
     test("repeated close returns one drain through accepted reads and repository shutdown") {
         withGraveRuntime { f ->
             val read = CompletableFuture<List<NativeGraveRecord>>().also { f.store.nextCurrent = it }
@@ -634,6 +662,7 @@ private fun withGraveRuntime(
     creationMessage: Boolean = false,
     unstableItemEncoding: Boolean = false,
     creationEnabled: Boolean = true,
+    opening: CompletableFuture<NativeGraveRepository>? = null,
     body: (GraveRuntimeFixture) -> Unit,
 ) = failOnUnsupportedMockBukkitOperation {
     MockBukkitTestRuntime.open().use { paper ->
@@ -655,14 +684,19 @@ private fun withGraveRuntime(
                 creationEnabled = creationEnabled,
                 creationMessageEnabled = creationMessage,
             )
-            GraveRuntimeFixture(paper, sharedInventory, settings).use(body)
+            GraveRuntimeFixture(paper, sharedInventory, settings, opening).use(body)
         } finally {
             unmockkObject(NativePaperItemStackBinaryCodec)
         }
     }
 }
 
-private class GraveRuntimeFixture(val paper: MockBukkitTestRuntime, sharedInventory: Boolean, settings: GravesSettings) : AutoCloseable {
+private class GraveRuntimeFixture(
+    val paper: MockBukkitTestRuntime,
+    sharedInventory: Boolean,
+    settings: GravesSettings,
+    opening: CompletableFuture<NativeGraveRepository>?,
+) : AutoCloseable {
     val world = paper.addSimpleWorld("graves")
     val player = paper.addPlayer("GraveOwner")
     val scheduler = TestTaskScheduler()
@@ -672,7 +706,7 @@ private class GraveRuntimeFixture(val paper: MockBukkitTestRuntime, sharedInvent
     var deathAppearance: GraveAppearanceChoice? = null
     val engine = NativeGraves("survival", settings,
         { _, key -> feedback += key }, {}, paper.createSimplePlugin("NativeGravesTest"),
-        CompletableFuture.completedFuture(store), persistence, scheduler, appearanceForDeath = { _, _ -> deathAppearance })
+        opening ?: CompletableFuture.completedFuture(store), persistence, scheduler, appearanceForDeath = { _, _ -> deathAppearance })
 
     init {
         player.gameMode = GameMode.SURVIVAL

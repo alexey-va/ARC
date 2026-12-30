@@ -48,8 +48,14 @@ class GraveCustomizationTest : FunSpec({
         shouldThrow<IllegalArgumentException> { GravePreferences(textMode = GraveTextMode.CUSTOM, customText = " ") }
     }
 
+    test("a module reload reuses the validated bundled catalog and missing resources still fail on first load") {
+        val catalog = GraveEpitaphs.bundled
+        shouldThrow<IllegalArgumentException> { GraveEpitaphs.load { null } }
+        (GraveEpitaphs.bundled === catalog) shouldBe true
+    }
+
     test("the bundled catalog provides hundreds of unique supported short phrases and stable cause-specific selection") {
-        val catalog = GraveEpitaphs.load { javaClass.classLoader.getResourceAsStream(it) }
+        val catalog = GraveEpitaphs.bundled
         val all = GraveDeathKind.entries.flatMap { cause ->
             (0L until 2048L).map { catalog.choose(UUID(11L, it), cause) }.toSet().also {
                 it.size shouldBeGreaterThanOrEqual 9

@@ -51,7 +51,7 @@ internal enum class GraveDeathKind {
     }
 }
 
-/** Bundled, validated once at runtime construction; death selection does no I/O or parsing. */
+/** Bundled, validated once per plugin class loader; death selection does no I/O or parsing. */
 internal class GraveEpitaphs private constructor(private val pools: Map<GraveDeathKind, List<String>>) {
     fun choose(id: UUID, cause: GraveDeathKind): String {
         val pool = pools.getValue(cause)
@@ -60,6 +60,10 @@ internal class GraveEpitaphs private constructor(private val pools: Map<GraveDea
     }
 
     companion object {
+        // A staged JAR can replace the original path before a module reload.
+        // Keep the validated catalog for the lifetime of the loaded plugin.
+        val bundled by lazy { load(GraveEpitaphs::class.java.classLoader::getResourceAsStream) }
+
         fun load(resource: (String) -> InputStream?): GraveEpitaphs {
             val raw = requireNotNull(resource("graves/epitaphs.yml")) { "Grave epitaph catalog is missing" }.use {
                 Load(LoadSettings.builder().setCodePointLimit(64_000).build()).loadFromInputStream(it) as Map<*, *>
