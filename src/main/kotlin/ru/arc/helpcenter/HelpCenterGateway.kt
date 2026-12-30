@@ -3,6 +3,8 @@ package ru.arc.helpcenter
 import com.Zrips.CMI.CMI
 import com.olziedev.playerwarps.api.PlayerWarpsAPI
 import com.olziedev.playerwarps.api.events.warp.PlayerWarpTeleportEvent
+import com.olziedev.playerwarps.api.player.WPlayer
+import com.olziedev.playerwarps.api.warp.Warp
 import dev.lone.itemsadder.api.CustomStack
 import me.angeschossen.lands.api.LandsIntegration
 import net.william278.huskhomes.BukkitHuskHomes
@@ -61,6 +63,10 @@ interface HelpCenterGateway {
     fun travelTo(player: Player, place: ServerWarp): Boolean
 
     fun teleportWarp(player: Player, expected: HelpCenterWarp): Boolean
+
+    fun loadWarpReviews(player: Player, expected: HelpCenterWarp): HelpCenterWarpReviews?
+
+    fun submitWarpReview(player: Player, expected: HelpCenterWarp, rating: Int, comment: String): Boolean
 
     fun loadProfile(player: Player, timeoutSeconds: Long): CompletableFuture<HelpCenterProfile>
 
@@ -137,34 +143,49 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
     override fun loadShopWarps(player: Player) = loadWarps(player, shopsOnly = true)
 
     private fun loadWarps(player: Player, shopsOnly: Boolean): List<HelpCenterWarp> {
-        if (shopsOnly && (!player.hasPermission("pw.open") || !player.hasPermission("pw.warp"))) return emptyList()
+        val directory = warpDirectory(player, shopsOnly) ?: return emptyList()
+        return directory.warps.mapNotNull(directory::card).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+    }
+
+    private fun warpDirectory(player: Player, shopsOnly: Boolean): WarpDirectory? {
+        if (shopsOnly && (!player.hasPermission("pw.open") || !player.hasPermission("pw.warp"))) return null
         check(Bukkit.getPluginManager().isPluginEnabled("PlayerWarps")) { "PlayerWarps is unavailable" }
         val api = playerWarps.readyApi()
         val shops = if (shopsOnly) {
             val category = checkNotNull(api.getWarpCategory("shops")) { "PlayerWarps shops category is unavailable" }
             check(!category.isAll) { "PlayerWarps shops category includes all warps" }
-            if (!category.hasPermission(player)) return emptyList()
+            if (!category.hasPermission(player)) return null
             category
         } else null
         val owners = playerWarps.playersById(api)
-        val viewer = checkNotNull(owners[player.uniqueId]) { "PlayerWarps viewer is not ready" }
-        val consoleId = api.consoleUUID
+        check(player.uniqueId in owners) { "PlayerWarps viewer is not ready" }
         // WCategory uses the same cached, viewer-specific list and adds its own membership filter.
         val warps = if (shops != null) shops.getWarps(false, player) else api.getPlayerWarps(false, player)
-        return warps.mapNotNull { warp ->
+        return WarpDirectory(api, owners, warps, shopsOnly)
+    }
+
+    // One cache snapshot per interaction. Revalidating a single destination must not rebuild the whole menu.
+    private class WarpDirectory(
+        val api: PlayerWarpsAPI,
+        val players: Map<UUID, WPlayer>,
+        val warps: List<Warp>,
+        val shopsOnly: Boolean,
+    ) {
+        private val consoleId = api.consoleUUID
+
+        fun card(warp: Warp): HelpCenterWarp? {
             // Warp.getWarpPlayer() can hydrate an offline owner; getName retains its native fallback.
             val ownerId = warp.uuid
             val serverOwned = ownerId == null || ownerId == consoleId
-            if (shopsOnly && serverOwned) return@mapNotNull null
+            if (shopsOnly && serverOwned) return null
             val ownerName = when {
                 serverOwned -> api.consoleName
                 // A missing shopkeeper must not hide the rest of the catalog or appear as the console.
-                shopsOnly -> owners[ownerId]?.name ?: return@mapNotNull null
-                else -> checkNotNull(owners[ownerId]) { "PlayerWarps warp owner is not ready" }.name ?: api.consoleName
+                shopsOnly -> players[ownerId]?.name ?: return null
+                else -> checkNotNull(players[ownerId]) { "PlayerWarps warp owner is not ready" }.name ?: api.consoleName
             }
             val location = warp.warpLocation
-            val price = warp.getTeleportPrice(viewer, java.util.function.Function.identity())
-            HelpCenterWarp(
+            return HelpCenterWarp(
                 id = warp.id,
                 name = warp.warpName,
                 owner = ownerName,
@@ -172,27 +193,56 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
                 world = location.world,
                 x = location.x, y = location.y, z = location.z,
                 description = warp.getWarpDescription(false)?.trim()?.takeIf(String::isNotEmpty),
-                price = price.price,
-                currencies = price.currencyNames.toMap(),
-                priceLabel = org.bukkit.ChatColor.stripColor(org.bukkit.ChatColor.translateAlternateColorCodes(
-                    '&', price.getPrefix(TextUtil.formatAmount(price.price)),
-                )).orEmpty(),
+                ownerId = ownerId,
                 serverOwned = serverOwned,
-                shopOwnerId = if (shopsOnly) ownerId else null,
+                fromShops = shopsOnly,
             ).takeIf { !shopsOnly || it.visibleInPlayerSection }
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        }
+    }
+
+    private fun currentWarp(player: Player, expected: HelpCenterWarp): Pair<Warp, WarpDirectory>? {
+        if (!player.hasPermission("pw.warp") || !expected.visibleInPlayerSection) return null
+        val directory = warpDirectory(player, expected.fromShops) ?: return null
+        if (directory.warps.none { it.id == expected.id }) return null
+        val warp = directory.api.getPlayerWarp(expected.name, player) ?: return null
+        if (directory.card(warp) != expected) return null
+        return warp to directory
     }
 
     override fun teleportWarp(player: Player, expected: HelpCenterWarp): Boolean {
-        // Keep the confirmed destination and quote; PlayerWarps owns the normal
-        // access, cooldown, safety, payment and network-transfer checks.
-        val current = loadWarps(player, shopsOnly = expected.shopOwnerId != null)
-            .firstOrNull { it.id == expected.id } ?: return false
-        if (current != expected || !player.hasPermission("pw.warp")) return false
-        val warp = PlayerWarpsAPI.getInstance().getPlayerWarp(current.name, player) ?: return false
-        if (warp.id != expected.id) return false
+        val (warp, directory) = currentWarp(player, expected) ?: return false
+        // Never dispatch an unexpected paid travel request, even if the price listener is unavailable.
+        val viewer = directory.players[player.uniqueId] ?: return false
+        if (warp.getTeleportPrice(viewer, java.util.function.Function.identity()).price != 0.0) return false
         warp.warpLocation.teleportWarp(player, PlayerWarpTeleportEvent.Cause.TELEPORT_COMMAND)
         return true
+    }
+
+    override fun loadWarpReviews(player: Player, expected: HelpCenterWarp): HelpCenterWarpReviews? {
+        val (warp, directory) = currentWarp(player, expected) ?: return null
+        val reviews = warp.warpRate.rates.mapNotNull { (id, entry) ->
+            val rating = entry.rate.takeIf { it in 1..5 } ?: return@mapNotNull null
+            val comment = entry.description?.lineSequence()?.joinToString(" ")?.trim()?.takeIf(String::isNotEmpty)
+            HelpCenterWarpReview(directory.players[id]?.name ?: "Игрок", rating, comment, id == player.uniqueId)
+        }.sortedWith(compareByDescending<HelpCenterWarpReview> { it.mine }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.author })
+        return HelpCenterWarpReviews(reviews, canReview(player, warp))
+    }
+
+    private fun canReview(player: Player, warp: Warp): Boolean =
+        player.hasPermission("pw.rate") && warp.uuid != player.uniqueId
+
+    override fun submitWarpReview(player: Player, expected: HelpCenterWarp, rating: Int, comment: String): Boolean {
+        val body = comment.trim()
+        if (rating !in 1..5 || body.length !in 1..HelpCenterWarpReview.MAX_COMMENT_LENGTH ||
+            comment.any(Char::isISOControl)) return false
+        val (warp, directory) = currentWarp(player, expected) ?: return false
+        if (!canReview(player, warp)) return false
+        // PlayerWarps uses underscores for spaces. Check its actual one-argument lookup before dispatch.
+        val name = warp.warpName.replace(' ', '_')
+        if (name.isBlank() || name.any { it.isWhitespace() || it.isISOControl() }) return false
+        if (name != expected.name && directory.api.getPlayerWarp(name, player)?.id != expected.id) return false
+        // The player's own command enforces bans, filters and rate limits. A dispatch is not a storage receipt.
+        return player.performCommand("pwarp rate $name $rating $body")
     }
 
     override fun loadHomes(player: Player, timeoutSeconds: Long): CompletableFuture<HelpCenterHomes> {

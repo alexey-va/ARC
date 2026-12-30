@@ -24,6 +24,7 @@ softdepend:
   - EliteMobs
   - FreeMinecraftModels
   - HuskHomes
+  - PlayerWarps
   - HuskSync
   - ProtectionStones
   - Denizen

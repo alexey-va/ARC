@@ -38,7 +38,7 @@ class HelpCenterShopsControllerTest : StringSpec({
             val gateway = mockk<HelpCenterGateway>()
             val shops = (1..5).map { id ->
                 HelpCenterWarp(id.toLong(), "Лавка $id", "Fox$id", "survival", "world",
-                    1.0, 70.0, 2.0, null, 12.5, mapOf("Vault" to "12.5"), "12.5")
+                    1.0, 70.0, 2.0, null)
             }
             every { gateway.loadShopWarps(player) } returns shops
             HelpCenterNavigation(plugin).use { navigation ->
@@ -162,7 +162,7 @@ class HelpCenterShopsControllerTest : StringSpec({
         }
     }
 
-    "only the viewer's PlayerWarps category supplies shops and confirmation rechecks membership access owner and price" {
+    "only the viewer's PlayerWarps category supplies shops and confirmation rechecks membership access owner and free travel" {
         MockBukkitTestRuntime.open().use { paper ->
             val plugin = paper.createSimplePlugin("PlayerWarps")
             val player = paper.addPlayer("Buyer")
@@ -187,9 +187,7 @@ class HelpCenterShopsControllerTest : StringSpec({
                 every { getZ() } returns 2.0
             }
             val quote = mockk<WCurrency.CurrencySection>()
-            every { quote.price } returns 12.5
-            every { quote.currencyNames } returns mapOf("Vault" to "12.50")
-            every { quote.getPrefix(any()) } returns "12.50"
+            every { quote.price } returns 0.0
             fun warp(number: Long, name: String, owner: UUID?) = mockk<Warp> {
                 every { getID() } returns number
                 every { getWarpName() } returns name
@@ -217,9 +215,8 @@ class HelpCenterShopsControllerTest : StringSpec({
                 every { category.getWarps(false, player) } returns all
                 BukkitHelpCenterGateway().use { gateway ->
                     val card = gateway.loadShopWarps(player).single()
-                    card.shopOwnerId shouldBe ownerId
-                    card.price shouldBe 12.5
-                    card.currencies shouldBe mapOf("Vault" to "12.50")
+                    card.fromShops shouldBe true
+                    card.ownerId shouldBe ownerId
                     gateway.teleportWarp(player, card) shouldBe true
                     every { category.getWarps(false, player) } returns emptyList()
                     gateway.teleportWarp(player, card) shouldBe false

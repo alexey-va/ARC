@@ -133,6 +133,44 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            val warps = HelpCenterGuideCatalog.byId.getValue("player-warps").defaults
+            replaceDefault("guides.player-warps.description", warps.description, "Найти место на сервере или посетить постройку игрока.")
+            replaceDefault("guides.player-warps.keywords", warps.keywords, "варпы варп warp warps warby pw точки посетить магазин телепорт энд край end")
+            replaceDefault("guides.player-warps.body", warps.body,
+                """
+                <color:#f4bd6a>Варпы сервера</color>
+                Введите /варпы и выберите место. В Энд можно попасть и по команде <color:#85dfc4>/warp end</color>. Если появился портал, войдите в него.
+
+                <color:#f4bd6a>Варпы игроков</color>
+                Разверните «Варпы игроков» и выберите место. В карточке проверьте владельца, мир и цену. Для перехода нажмите «Телепортироваться».
+                """.trimIndent(),
+            )
+            replaceDefault("guides.shops.body", HelpCenterGuideCatalog.byId.getValue("shops").defaults.body,
+                """
+                <color:#f4bd6a>Перед покупкой</color>
+                В <color:#9bd48d>«Магазинах»</color> введите название или ник владельца. В карточке проверьте цену перехода. На месте сверьте товар, количество и цену покупки.
+
+                <color:#f4bd6a>Покупка по коду</color>
+                Для точной покупки по известному пути товара существует /buy <путь> <количество>. Путь берётся из конкретного каталога; он не является названием предмета наугад.
+                """.trimIndent(),
+            )
+            // Spawn and Survival intentionally omit the separate /buy instructions.
+            replaceDefault("guides.shops.body",
+                """
+                В <color:#9bd48d>«Магазинах»</color> введите название или ник владельца.
+                В карточке магазина откройте <color:#c4a7e7>«Отзывы»</color>. На месте сверьте товар, количество и цену покупки.
+                """.trimIndent(),
+                """
+                В <color:#9bd48d>«Магазинах»</color> введите название или ник владельца.
+                В карточке проверьте цену перехода. На месте сверьте товар, количество и цену покупки.
+                """.trimIndent(),
+            )
+            replaceDefault("text.shops-hint", DEFAULT_TEXT.getValue("shops-hint"),
+                "<#e8dfd2>В карточке магазина указана <#f4d87a>цена перехода<#e8dfd2>.",
+                "<color:#e8dfd2>В карточке магазина указана <color:#f4d87a>цена перехода<color:#e8dfd2>.")
+            replaceDefault("text.warp-teleport-tooltip", DEFAULT_TEXT.getValue("warp-teleport-tooltip"),
+                "<#e8dfd2>Перейти к этому варпу с обычными условиями сервера.",
+                "<color:#e8dfd2>Перейти к этому варпу с обычными условиями сервера.")
             val oldInterfaceBody = "<italic:false><#e8dfd2>Выберите панели и подсказки, которые хотите видеть.<newline>Ресурспак применяется при следующем входе."
             val oldInterfaceTip = "<italic:false><#e8dfd2>Панель, Tab, информация о блоках и предпросмотр контейнеров.<newline>Посохи, частицы, ресурспак и полоса автототема."
             replaceDefault("text.settings-interface-body", DEFAULT_TEXT.getValue("settings-interface-body"),
@@ -672,7 +710,7 @@ class HelpCenterConfig(private val config: Config) {
             "place-end-label" to "<#ffffff>Энд",
             "place-end-tooltip" to "<#e8dfd2>На главный остров Энда.<newline><#85dfc4>/warp end",
             "shops-title" to "<#f4d87a>Магазины игроков",
-            "shops-hint" to "<#e8dfd2>В карточке магазина указана <#f4d87a>цена перехода<#e8dfd2>.",
+            "shops-hint" to "<#e8dfd2>В карточке магазина можно прочитать <#f4d87a>отзывы<#e8dfd2>.",
             "shops-input" to "<#e8dfd2>Название или ник владельца",
             "shops-empty" to "<#e8dfd2>Сейчас нет доступных магазинов.",
             "shops-no-results" to "<#e8dfd2>Магазины не найдены. Измените запрос.",
@@ -698,7 +736,6 @@ class HelpCenterConfig(private val config: Config) {
             "hotkey-short-settings" to "Настройки",
             "hotkey-short-disabled" to "Свободно",
             "warps-title" to "<#92bed8>Варпы игроков",
-            "warps-body" to "<#92bed8>Места игроков <#e8dfd2>— магазины, фермы и постройки, куда можно заглянуть.<newline><#e8dfd2>Доступно: <#ffffff><count><#e8dfd2> · страница <page>/<pages><newline><#e8dfd2>Откройте карточку места и проверьте стоимость перед переходом.",
             "warps-empty" to "<#e8dfd2>Сейчас нет доступных вам варпов. Закрытые точки в этом списке не показываются.",
             "warps-error" to "<#ff6b61>Не удалось загрузить варпы.<newline><#e8dfd2>Попробуйте ещё раз или вернитесь к другим телепортациям.",
             "warps-retry-label" to "<#92bed8>Обновить",
@@ -708,14 +745,31 @@ class HelpCenterConfig(private val config: Config) {
             "warp-title" to "<#92bed8><warp>",
             "warp-owner-label" to "<#c4a7e7>Владелец",
             "warp-world-label" to "<#9bd48d>Мир",
-            "warp-price-label" to "<#f4d87a>Стоимость",
             "warp-value" to "<#ffffff><value>",
             "warp-description" to "<#e8dfd2><description>",
-            "warp-no-description" to "Владелец ещё не добавил описание этого места.",
-            "warp-conditions" to "<#e8dfd2>Доступ, стоимость и безопасность проверяются перед переходом.<newline><#e8dfd2>После нажатия не двигайтесь, пока не закончится отсчёт телепортации.",
             "warp-changed" to "<#ff6b61>Варп или условия доступа изменились. Обновите список и выберите точку заново.",
             "warp-teleport-label" to "<#92bed8>Телепортироваться",
-            "warp-teleport-tooltip" to "<#e8dfd2>Перейти к этому варпу с обычными условиями сервера.",
+            "warp-teleport-tooltip" to "<#e8dfd2>Не двигайтесь до конца отсчёта.",
+            "warp-reviews-label" to "<white>Отзывы ›",
+            "warp-reviews-title" to "<#92bed8>Отзывы · <white><warp>",
+            "warp-reviews-empty" to "<#e8dfd2>Отзывов пока нет.",
+            "warp-reviews-error" to "<#ff6b61>Не удалось загрузить отзывы.",
+            "warp-reviews-summary" to "<#f4d87a>★ <rating> из 5<#e8dfd2>   ·   Отзывов <white><count>",
+            "warp-review-author" to "<#85dfc4><author>",
+            "warp-review-me" to "<#9bd48d>Вы",
+            "warp-review-stars" to "<#f4d87a><filled><#8c929e><empty>",
+            "warp-review-comment" to "<#e8dfd2><comment>",
+            "warp-review-write" to "<#c4a7e7>Оставить отзыв ›",
+            "warp-review-edit" to "<#c4a7e7>Изменить отзыв ›",
+            "warp-review-title" to "<#c4a7e7>Отзыв · <white><warp>",
+            "warp-review-input" to "<#e8dfd2>Отзыв · до <limit> знаков",
+            "warp-review-rating" to "<#f4d87a>★ Оценка",
+            "warp-review-submit" to "<#9bd48d>Отправить отзыв",
+            "warp-review-invalid-comment" to "<#ff6b61>Напишите отзыв от 1 до <limit> знаков в одну строку.",
+            "warp-review-invalid-rating" to "<#ff6b61>Выберите оценку от 1 до 5.",
+            "warp-review-rejected" to "<#ff6b61>Отзыв отклонён. Проверьте доступ к варпу и отзывам.",
+            "warp-review-failed" to "<#ff6b61>Не удалось отправить отзыв. Проверьте список отзывов.",
+            "warp-review-unconfirmed" to "<#f4d87a>Публикация пока не подтверждена. Проверьте ответ в чате.",
             "table-item-label" to "Предмет",
             "table-amount-label" to "Количество",
             "table-item-kind-label" to "Тип",

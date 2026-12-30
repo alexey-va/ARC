@@ -413,7 +413,7 @@ class HookRegistry(
         }
         register("ViaVersion", true) { viaVersionHook = ViaVersionHook() }
         register("packetevents", true) { packetEventsHook = PacketEventsHook() }
-        register("PlayerWarps", true) { playerWarpsHook = PlayerWarpsHook() }
+        register("PlayerWarps", true) { playerWarpsHook = registerListener(PlayerWarpsHook()) }
         register("YamipaPlugin", true) { yamipaHook = YamipaHook() }
         register("ItemsAdder", true) {
             val itemsAdder = checkNotNull(Bukkit.getPluginManager().getPlugin("ItemsAdder"))

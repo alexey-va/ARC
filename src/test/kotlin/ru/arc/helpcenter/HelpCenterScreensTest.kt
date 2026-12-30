@@ -281,9 +281,10 @@ class HelpCenterScreensTest {
     }
 
     private fun open(page: HelpCenterPage) { controller.open(player, page); paper.performTicks(2) }
-    private fun click(id: String, input: String = ""): PaperDialogClickContext {
+    private fun click(id: String, input: String = "", rating: Float? = null): PaperDialogClickContext {
         val context = mockk<PaperDialogClickContext>(relaxUnitFun = true)
         every { context.text(any()) } returns input
+        if (id == "submit_review") every { context.number(any()) } returns rating
         (screen.buttons + listOfNotNull(screen.exitButton)).single { it.id.value == id }.onClick.handle(context)
         paper.performTicks(2)
         return context
@@ -462,7 +463,7 @@ class HelpCenterScreensTest {
         val shops = listOf("Цветочная лавка", "Кузница", "Всё для стройки", "Маяк",
             "Книжная лавка", "Дары моря", "Склад красного камня").mapIndexed { index, name ->
             HelpCenterWarp(index + 1L, name, "Trader${index + 1}", "spawn", "world", 1.0, 2.0, 3.0,
-                null, 0.0, emptyMap(), "Бесплатно", shopOwnerId = UUID(0L, index + 1L))
+                null, fromShops = true, ownerId = UUID(0L, index + 1L))
         }
         every { gateway.loadShopWarps(player) } returns shops
         click("command_shops")
@@ -527,7 +528,7 @@ class HelpCenterScreensTest {
             "Рыбацкая бухта", "Цветочный луг", "Дальняя станция горной железной дороги",
         )
         every { gateway.loadWarps(player) } returns names.mapIndexed { index, name ->
-            HelpCenterWarp(index + 1L, name, "Foll", "survival", "vanilla", 1.0, 70.0, 3.0, null, 0.0, emptyMap(), "0 монет")
+            HelpCenterWarp(index + 1L, name, "Foll", "survival", "vanilla", 1.0, 70.0, 3.0, null)
         }
         click("retry")
         capture("warps-players-first")
@@ -546,6 +547,29 @@ class HelpCenterScreensTest {
         plain(last.tooltip) shouldContain names.last()
         click("warp_0")
         plain(screen.title) shouldBe names.last()
+        screens["warp-card"] = screen
+        every { gateway.loadWarpReviews(player, any()) } returns HelpCenterWarpReviews(listOf(
+            HelpCenterWarpReview("Viewer", 4, "Удобная пересадка на ветку к маяку.", mine = true),
+            HelpCenterWarpReview("StarTraveller_42", 5, "Рядом есть склад и указатели к главной площади.", mine = false),
+            HelpCenterWarpReview("Foll", 3, null, mine = false),
+        ), canReview = true)
+        click("reviews")
+        screens["warp-reviews"] = screen
+        click("reviews_next")
+        screens["warp-reviews-last"] = screen
+        click("write_review")
+        screens["warp-review-edit"] = screen
+        click("back")
+        click("back")
+        every { gateway.loadWarpReviews(player, any()) } returns HelpCenterWarpReviews(emptyList(), canReview = true)
+        click("reviews")
+        screens["warp-reviews-empty"] = screen
+        for ((key, view) in screens.filterKeys { it.startsWith("warp-") }) {
+            for (button in view.buttons) withClue("$key/${button.id.value}") {
+                button.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                    .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe 1
+            }
+        }
         every { gateway.loadWarps(player) } returns emptyList()
         every { gateway.serverWarps(player) } returns emptyList()
         open(HelpCenterPage.WARPS)
@@ -1407,9 +1431,9 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `shops open in trade and retain the shop list after a rejected quote`() {
+    fun `shops open in trade and retain the shop list after a rejected teleport`() {
         val shop = HelpCenterWarp(123, "Лавка", "Купец", "spawn", "world", 1.0, 2.0, 3.0,
-            "Цветы", 0.0, emptyMap(), "Бесплатно", shopOwnerId = player.uniqueId)
+            "Цветы", fromShops = true, ownerId = player.uniqueId)
         every { gateway.loadShopWarps(player) } returns listOf(shop)
         every { gateway.teleportWarp(player, shop) } returns false
         open(HelpCenterPage.ROOT)
@@ -5272,7 +5296,7 @@ class HelpCenterScreensTest {
     fun `player section excludes legacy unfinished locations and server entries before counting pages`() {
         val places = (1..15).map { index ->
             HelpCenterWarp(index.toLong(), "Лавка $index", "Foll", "survival", "vanilla",
-                1.0, 70.0, 3.0, null, 0.0, emptyMap(), "0 монет")
+                1.0, 70.0, 3.0, null)
         }
         val first = places.first()
         every { gateway.loadWarps(player) } returns listOf(
@@ -5298,7 +5322,7 @@ class HelpCenterScreensTest {
     fun `warps use paginated native cards without opening inventory`() {
         every { gateway.loadWarps(player) } returns (1..16).map { index ->
             HelpCenterWarp(index.toLong(), "Место $index", "Foll", "survival", "vanilla",
-                1.0, 70.0, 3.0, "<red>Буквальное описание", 25.0, mapOf("vault" to "coins"), "25 монет")
+                1.0, 70.0, 3.0, "<red>Буквальное описание")
         }
         open(HelpCenterPage.TRAVEL)
         click("warps")
@@ -5315,8 +5339,17 @@ class HelpCenterScreensTest {
         click("warp_0")
         assertEquals("help.travel.warp", screen.id)
         assertTrue(body().contains("Foll"))
-        assertTrue(body().contains("25 монет"))
+        body().contains("Стоимость") shouldBe false
+        body().contains("монет") shouldBe false
+        screen.buttons.map { it.id.value } shouldBe listOf("teleport", "reviews")
+        verify(exactly = 0) { gateway.loadWarpReviews(any(), any()) }
         assertTrue(body().contains("<red>Буквальное описание"))
+        every { gateway.loadWarpReviews(player, any()) } returns HelpCenterWarpReviews(emptyList(), canReview = false)
+        click("reviews")
+        body() shouldContain "Отзывов пока нет"
+        screen.buttons.isEmpty() shouldBe true
+        click("back")
+        screen.id shouldBe "help.travel.warp"
         click("back")
         assertEquals("2/2", page())
         assertFalse(screen.buttons.any { it.id.value == "place_farm" })
@@ -5327,10 +5360,183 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `warp reviews keep literal comments and ratings on their own pages and recover from a failed read`() {
+        val warp = HelpCenterWarp(1, "Маяк", "Foll", "survival", "vanilla", 1.0, 70.0, 3.0, null)
+        every { gateway.loadWarps(player) } returns listOf(warp)
+        every { gateway.loadWarpReviews(player, warp) } returns null
+        open(HelpCenterPage.WARPS)
+        click("player_warps")
+        click("warp_0")
+        click("reviews")
+        screen.id shouldBe "help.travel.warp.reviews"
+        body() shouldContain "Не удалось загрузить"
+        screen.buttons.map { it.id.value } shouldBe listOf("retry")
+        every { gateway.loadWarpReviews(player, warp) } returns HelpCenterWarpReviews(listOf(
+            HelpCenterWarpReview("Frost", 5, "<red>Вид на море", mine = false),
+            HelpCenterWarpReview("Rain", 3, null, mine = false),
+            HelpCenterWarpReview("Last", 4, "Есть маяк", mine = false),
+        ), canReview = false)
+        click("retry")
+        body() shouldContain "<red>Вид на море"
+        body() shouldContain "4,0 из 5"
+        body() shouldContain "Rain"
+        body().contains("Last") shouldBe false
+        screen.buttons.map { it.id.value } shouldBe listOf("reviews_next")
+        click("reviews_next")
+        body() shouldContain "Last"
+        screen.buttons.map { it.id.value } shouldBe listOf("reviews_previous")
+        every { gateway.loadWarpReviews(player, warp) } throws IllegalStateException("cache not ready")
+        click("reviews_previous")
+        body() shouldContain "Не удалось загрузить"
+        click("back")
+        screen.id shouldBe "help.travel.warp"
+        click("teleport")
+        verify(exactly = 1) { gateway.teleportWarp(player, warp) }
+        dialogCloses shouldBe 1
+    }
+
+    @Test
+    fun `rejected warp reviews retain the draft and never submit an invalid score or comment`() {
+        val warp = HelpCenterWarp(27, "Порт", "Foll", "survival", "vanilla", 1.0, 70.0, 3.0, null)
+        every { gateway.loadWarps(player) } returns listOf(warp)
+        every { gateway.loadWarpReviews(player, warp) } returns HelpCenterWarpReviews(emptyList(), canReview = true)
+        open(HelpCenterPage.WARPS)
+        click("player_warps")
+        click("warp_0")
+        click("reviews")
+        plain(screen.buttons.single().label) shouldContain "Оставить отзыв"
+        click("write_review")
+        screen.inputs.single().maxLength shouldBe 50
+        screen.numberInputs.single().let { listOf(it.start, it.end, it.step) shouldBe listOf(1f, 5f, 1f) }
+        for (rating in listOf(null, 0f, 2.5f, 6f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            click("submit_review", "Отзыв", rating)
+            screen.id shouldBe "help.travel.warp.review"
+            screen.inputs.single().initial shouldBe "Отзыв"
+            body() shouldContain "от 1 до 5"
+        }
+        for (comment in listOf("  ", "д".repeat(51), "две\nстроки")) {
+            click("submit_review", comment, 5f)
+            screen.numberInputs.single().initial shouldBe 5f
+            body() shouldContain "до 50"
+        }
+        verify(exactly = 0) { gateway.submitWarpReview(any(), any(), any(), any()) }
+        val text = "д".repeat(50)
+        every { gateway.submitWarpReview(player, warp, 1, text) } returns false
+        val rejected = click("submit_review", text, 1f)
+        verify(exactly = 1) { rejected.reportOutcome("rejected", "review_rejected", "warp:27") }
+        body() shouldContain "отклонён"
+        screen.inputs.single().initial shouldBe text
+        screen.numberInputs.single().initial shouldBe 1f
+        every { gateway.submitWarpReview(player, warp, 1, text) } throws IllegalStateException("offline")
+        val failed = click("submit_review", text, 1f)
+        verify(exactly = 1) { failed.reportOutcome("failed", "review_request_failed", "warp:27") }
+        body() shouldContain "Не удалось отправить"
+        screen.inputs.single().initial shouldBe text
+        click("back")
+        screen.id shouldBe "help.travel.warp.reviews"
+        dialogCloses shouldBe 0
+    }
+
+    @Test
+    fun `dispatch alone does not confirm a warp review when the cached comment or rating differs`() {
+        val warp = HelpCenterWarp(13, "Маяк", "Foll", "survival", "vanilla", 1.0, 70.0, 3.0, null)
+        every { gateway.loadWarps(player) } returns listOf(warp)
+        var old = HelpCenterWarpReview("Viewer", 4, "Море", mine = true)
+        every { gateway.loadWarpReviews(player, warp) } answers { HelpCenterWarpReviews(listOf(old), canReview = true) }
+        every { gateway.submitWarpReview(player, warp, any(), any()) } returns true
+        open(HelpCenterPage.WARPS)
+        click("player_warps")
+        click("warp_0")
+        click("reviews")
+        for (next in listOf(old.copy(rating = 5), old.copy(rating = 5, comment = "Порт"))) {
+            click("write_review")
+            val sent = click("submit_review", requireNotNull(next.comment), next.rating.toFloat())
+            verify(exactly = 1) { sent.reportOutcome("requested", null, "warp:13") }
+            body() shouldContain "не подтверждена"
+            screen.buttons.map { it.id.value } shouldBe listOf("retry")
+            old = next
+            click("retry")
+            screen.buttons.map { it.id.value } shouldBe listOf("write_review")
+            body().contains("не подтверждена") shouldBe false
+        }
+        verify(exactly = 2) { gateway.submitWarpReview(player, warp, any(), any()) }
+    }
+
+    @Test
+    @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Real one-use actions and history footer, with Core's headless presenter.
+    fun `native warp reviews return to the same shop card and search after repeated edits`() {
+        controller.close()
+        val plugin = paper.createSimplePlugin("ShopReviews")
+        player = spyk<Player>(player)
+        every { player.isOnline } returns true
+        every { player invokeNoArgs "closeDialog" } answers { dialogCloses++; Unit }
+        val shop = HelpCenterWarp(9, "Маяк", "Sailor", "spawn", "world", 1.0, 2.0, 3.0,
+            "Корабли", fromShops = true, ownerId = UUID(1, 2))
+        every { gateway.loadShopWarps(player) } returns listOf(shop)
+        var entries = emptyList<HelpCenterWarpReview>()
+        every { gateway.loadWarpReviews(player, shop) } answers { HelpCenterWarpReviews(entries, canReview = true) }
+        every { gateway.submitWarpReview(player, shop, any(), any()) } answers {
+            entries = listOf(HelpCenterWarpReview("Viewer", thirdArg(), arg(3), mine = true))
+            true
+        }
+        val connection = mockk<PlayerGameConnection>()
+        every { connection.player } returns player
+        lateinit var actionKey: (PaperDialogActionId) -> String
+        PaperDialogRuntime(plugin) { _, shown, session ->
+            screen = shown
+            actionKey = { session.key(it) }
+        }.use { dialogs ->
+            controller = newController(plugin, runtime = dialogs)
+            fun press(id: String, input: String? = null, rating: Float? = null) {
+                val button = (screen.buttons + listOfNotNull(screen.exitButton)).single { it.id.value == id }
+                button.closeDialogBeforeAction shouldBe false
+                val key = Key.key(actionKey(button.id))
+                val response = input?.let { value -> mockk<DialogResponseView> {
+                    every { getText(any()) } returns value
+                    every { getFloat(any()) } returns rating
+                } }
+                dialogs.onCustomClick(mockk {
+                    every { commonConnection } returns connection
+                    every { identifier } returns key
+                    every { dialogResponseView } returns response
+                })
+                paper.performTicks(2)
+            }
+            dialogs.beginFlow(player)
+            open(HelpCenterPage.SHOPS)
+            press("search_submit", "Маяк")
+            press("shop_0", "Маяк")
+            press("reviews")
+            repeat(3) { index ->
+                press("write_review")
+                if (index > 0) {
+                    screen.inputs.single().initial shouldBe "Отзыв $index"
+                    screen.numberInputs.single().initial shouldBe index.toFloat()
+                }
+                press("submit_review", "  ", 2f)
+                press("submit_review", "Отзыв", 2.5f)
+                press("submit_review", "  Отзыв ${index + 1}  ", (index + 1).toFloat())
+                screen.id shouldBe "help.travel.warp.reviews"
+                body().contains("подтверждена") shouldBe false
+                body() shouldContain "Отзыв ${index + 1}"
+                plain(screen.buttons.single().label) shouldContain "Изменить отзыв"
+            }
+            verify(exactly = 3) { gateway.submitWarpReview(player, shop, any(), any()) }
+            press("back")
+            screen.id shouldBe "help.travel.warp"
+            press("back")
+            screen.id shouldBe "help.trade.shops"
+            screen.inputs.single().initial shouldBe "Маяк"
+            dialogCloses shouldBe 0
+            executed.isEmpty() shouldBe true
+        }
+    }
+
+    @Test
     fun `changed warp does not dispatch a stale teleport and remains a native error`() {
         every { gateway.loadWarps(player) } returns listOf(
             HelpCenterWarp(1, "Farm", "Foll", "survival", "vanilla", 1.0, 70.0, 3.0,
-                null, 0.0, emptyMap(), "0 монет"),
+                null),
         )
         every { gateway.teleportWarp(player, any()) } returns false
         open(HelpCenterPage.WARPS)
@@ -5425,7 +5631,7 @@ class HelpCenterScreensTest {
     fun `warp dispatch closes the dialog only after accepting the current destination`() {
         every { gateway.loadWarps(player) } returns listOf(
             HelpCenterWarp(1, "Farm", "Foll", "survival", "vanilla", 1.0, 70.0, 3.0,
-                null, 0.0, emptyMap(), "0 монет"),
+                null),
         )
         every { gateway.teleportWarp(player, any()) } answers { assertEquals(0, dialogCloses); true }
         open(HelpCenterPage.WARPS)

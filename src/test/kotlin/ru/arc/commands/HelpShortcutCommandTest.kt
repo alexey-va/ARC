@@ -41,9 +41,20 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
             MockBukkit.createMockPlugin("HuskHomes")
             HookRegistry.huskHomesHook = hook
             ARC.serverName = "survival"
-            for (input in listOf("/warp", "/warp Shop", "/warp ender", "/warp end Alex", "/warp set end",
+            for (input in listOf("/warp Shop", "/warp ender", "/warp end Alex", "/warp set end",
                 "/pw end", "/playerwarps:warp end", "/cmi warp end", "/warps")) {
                 preprocess(input) shouldBe input
+            }
+            preprocess("/warp", cancelled = true) shouldBe "/warp"
+            mockkObject(HelpCenterModule) {
+                every { HelpCenterModule.open(player, any()) } returns true
+                for (input in listOf("/warp", "/WaRp   ")) {
+                    val menu = preprocess(input)
+                    menu shouldBe "/arc:варпы"
+                    server.dispatchCommand(player, menu.removePrefix("/")) shouldBe true
+                }
+                server.dispatchCommand(player, "варпы") shouldBe true
+                verify(exactly = 3) { HelpCenterModule.open(player, HelpCenterPage.WARPS) }
             }
             preprocess("/warp end", cancelled = true) shouldBe "/warp end"
             val target = preprocess("/warp end")

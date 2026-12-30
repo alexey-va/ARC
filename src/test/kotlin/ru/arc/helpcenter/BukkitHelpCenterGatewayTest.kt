@@ -1,7 +1,7 @@
 package ru.arc.helpcenter
 
 import com.olziedev.playerwarps.api.PlayerWarpsAPI
-import com.olziedev.playerwarps.api.expansion.WCurrency
+import com.olziedev.playerwarps.api.warp.WRate
 import com.olziedev.playerwarps.api.player.WPlayer
 import com.olziedev.playerwarps.api.warp.WLocation
 import com.olziedev.playerwarps.api.warp.Warp
@@ -20,6 +20,8 @@ import net.william278.huskhomes.position.World
 import net.william278.huskhomes.user.OnlineUser
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
+import org.bukkit.command.Command
+import org.bukkit.command.CommandSender
 import org.bukkit.plugin.ServicePriority
 import ru.arc.ARC
 import ru.arc.common.ServerLocation
@@ -31,7 +33,6 @@ import ru.arc.xserver.playerlist.PlayerManager
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.function.Consumer
-import java.util.function.Function
 
 class BukkitHelpCenterGatewayTest : StringSpec({
     afterTest { PlayerManager.readMessage("[]") }
@@ -170,11 +171,10 @@ class BukkitHelpCenterGatewayTest : StringSpec({
             val player = paper.addPlayer("WarpViewer")
             val api = mockk<PlayerWarpsAPI>()
             val viewer = cachedWarpPlayer(player.uniqueId, "WarpViewer")
-            val price = mockk<WCurrency.CurrencySection>()
             val warps = listOf(
-                testWarp(1L, "Null description", null, price),
-                testWarp(2L, "Blank description", "   ", price),
-                testWarp(3L, "Filled description", "  A useful place  ", price),
+                testWarp(1L, "Null description", null),
+                testWarp(2L, "Blank description", "   "),
+                testWarp(3L, "Filled description", "  A useful place  "),
             )
             mockkStatic(PlayerWarpsAPI::class)
             try {
@@ -182,9 +182,6 @@ class BukkitHelpCenterGatewayTest : StringSpec({
                 every { api.getWarpPlayers() } returns listOf(viewer)
                 every { api.getPlayerWarps(false, player) } returns warps
                 every { api.getConsoleName() } returns "Console"
-                every { price.price } returns 0.0
-                every { price.currencyNames } returns emptyMap()
-                every { price.getPrefix(any()) } returns "0"
 
                 BukkitHelpCenterGateway().loadWarps(player).associate { it.name to it.description } shouldBe mapOf(
                     "Blank description" to null,
@@ -197,7 +194,7 @@ class BukkitHelpCenterGatewayTest : StringSpec({
         }
     }
 
-    "preserves the native viewer quote, currencies and cached owner's name without hydrating players" {
+    "reads the cached owner and skips price lookups for the entire free catalog" {
         MockBukkitTestRuntime.open().use { paper ->
             paper.createSimplePlugin("PlayerWarps")
             val player = paper.addPlayer("WarpViewer")
@@ -205,29 +202,17 @@ class BukkitHelpCenterGatewayTest : StringSpec({
             val viewer = cachedWarpPlayer(player.uniqueId, "WarpViewer")
             val owner = cachedWarpPlayer(ownerId, "MarketOwner")
             val api = mockk<PlayerWarpsAPI>()
-            val price = mockk<WCurrency.CurrencySection>()
-            val warp = testWarp(7L, "Market", "Goods", price, ownerId)
+            val warp = testWarp(7L, "Market", "Goods", ownerId)
             mockkStatic(PlayerWarpsAPI::class)
             try {
                 readyPlayerWarpsApi(api)
                 every { api.getWarpPlayers() } returns listOf(owner, viewer)
                 every { api.getPlayerWarps(false, player) } returns listOf(warp)
-                every { warp.getTeleportPrice(any(), any()) } answers {
-                    firstArg<WPlayer>() shouldBe viewer
-                    secondArg<Function<Double, Double>>().apply(37.5) shouldBe 37.5
-                    Bukkit.isPrimaryThread() shouldBe true
-                    price
-                }
-                every { price.price } returns 37.5
-                every { price.currencyNames } returns mapOf("Vault" to "37.50")
-                every { price.getPrefix(any()) } returns "37.50 coins"
-
                 val snapshot = BukkitHelpCenterGateway().loadWarps(player).single()
                 snapshot.owner shouldBe "MarketOwner"
                 snapshot.visibleInPlayerSection shouldBe true
-                snapshot.price shouldBe 37.5
-                snapshot.currencies shouldBe mapOf("Vault" to "37.50")
-                snapshot.priceLabel shouldBe "37.50 coins"
+                snapshot.ownerId shouldBe ownerId
+                verify(exactly = 0) { warp.getTeleportPrice(any(), any()) }
                 verify(exactly = 0) { api.getWarpPlayer(any()) }
                 verify(exactly = 0) { warp.getWarpPlayer() }
             } finally {
@@ -236,14 +221,13 @@ class BukkitHelpCenterGatewayTest : StringSpec({
         }
     }
 
-    "reports uncached viewers and warp owners instead of hydrating them or inventing a quote" {
+    "reports uncached viewers and warp owners instead of hydrating them or inventing an owner" {
         MockBukkitTestRuntime.open().use { paper ->
             paper.createSimplePlugin("PlayerWarps")
             val player = paper.addPlayer("WarpViewer")
             val viewer = cachedWarpPlayer(player.uniqueId, "WarpViewer")
             val api = mockk<PlayerWarpsAPI>()
-            val price = mockk<WCurrency.CurrencySection>()
-            val warp = testWarp(7L, "Market", null, price, UUID.randomUUID())
+            val warp = testWarp(7L, "Market", null, UUID.randomUUID())
             mockkStatic(PlayerWarpsAPI::class)
             try {
                 readyPlayerWarpsApi(api)
@@ -272,10 +256,9 @@ class BukkitHelpCenterGatewayTest : StringSpec({
             val player = paper.addPlayer("WarpViewer")
             val viewer = cachedWarpPlayer(player.uniqueId, "WarpViewer")
             val api = mockk<PlayerWarpsAPI>()
-            val price = mockk<WCurrency.CurrencySection>()
             val consoleId = UUID.fromString("00000000-0000-0000-0000-000000000088")
-            val serverWarp = testWarp(1L, "Server", null, price)
-            val consoleWarp = testWarp(2L, "Console", null, price, consoleId)
+            val serverWarp = testWarp(1L, "Server", null)
+            val consoleWarp = testWarp(2L, "Console", null, consoleId)
             mockkStatic(PlayerWarpsAPI::class)
             try {
                 readyPlayerWarpsApi(api)
@@ -283,9 +266,6 @@ class BukkitHelpCenterGatewayTest : StringSpec({
                 every { api.consoleName } returns "Server console"
                 every { api.getWarpPlayers() } returns listOf(viewer)
                 every { api.getPlayerWarps(false, player) } returns listOf(serverWarp, consoleWarp)
-                every { price.price } returns 0.0
-                every { price.currencyNames } returns emptyMap()
-                every { price.getPrefix(any()) } returns "0"
 
                 val items = BukkitHelpCenterGateway().loadWarps(player)
                 items.map { it.owner }.shouldContainExactly("Server console", "Server console")
@@ -293,6 +273,90 @@ class BukkitHelpCenterGatewayTest : StringSpec({
                 verify(exactly = 0) { api.getWarpPlayer(any()) }
                 verify(exactly = 0) { serverWarp.getWarpPlayer() }
                 verify(exactly = 0) { consoleWarp.getWarpPlayer() }
+            } finally {
+                unmockkStatic(PlayerWarpsAPI::class)
+            }
+        }
+    }
+
+    "reviews use public cached entries and the actual player command, rechecking access and identity" {
+        MockBukkitTestRuntime.open().use { paper ->
+            val plugin = paper.createSimplePlugin("PlayerWarps")
+            val player = paper.addPlayer("Visitor")
+            val access = player.addAttachment(plugin)
+            access.setPermission("pw.warp", true)
+            access.setPermission("pw.rate", true)
+            val api = mockk<PlayerWarpsAPI>()
+            val owner = UUID.randomUUID()
+            val viewer = player.uniqueId
+            val other = UUID.randomUUID()
+            val warp = testWarp(7, "Старый порт", "Маяк", owner)
+            val rating = mockk<WRate>()
+            every { warp.warpRate } returns rating
+            fun review(stars: Int, text: String?) = mockk<WRate.RateEntry> {
+                every { rate } returns stars
+                every { description } returns text
+            }
+            every { rating.rates } returns hashMapOf(
+                viewer to review(4, "Маяк\nсветит"),
+                other to review(3, null),
+                UUID.randomUUID() to review(7, "invalid"),
+            )
+            val calls = mutableListOf<List<String>>()
+            Bukkit.getCommandMap().register("playerwarps", object : Command("pwarp") {
+                override fun execute(sender: CommandSender, label: String, args: Array<out String>): Boolean {
+                    (sender === player) shouldBe true
+                    calls += args.toList()
+                    return true
+                }
+            })
+            mockkStatic(PlayerWarpsAPI::class)
+            try {
+                readyPlayerWarpsApi(api)
+                every { api.warpPlayers } returns listOf(cachedWarpPlayer(viewer, "Visitor"), cachedWarpPlayer(owner, "Keeper"))
+                every { api.getPlayerWarps(false, player) } returns listOf(warp)
+                every { api.getPlayerWarp("Старый порт", player) } returns warp
+                every { api.getPlayerWarp("Старый_порт", player) } returns warp
+                BukkitHelpCenterGateway().use { gateway ->
+                    val card = gateway.loadWarps(player).single()
+                    gateway.loadWarpReviews(player, card) shouldBe HelpCenterWarpReviews(listOf(
+                        HelpCenterWarpReview("Visitor", 4, "Маяк светит", true),
+                        HelpCenterWarpReview("Игрок", 3, null, false),
+                    ), true)
+                    verify(exactly = 2) { api.getWarpPlayers() } // One snapshot for the card, one for its reviews.
+                    fun submit(score: Int, text: String) = gateway.submitWarpReview(player, card, score, text)
+                    submit(5, "  Красиво у воды  ") shouldBe true
+                    calls.single() shouldBe listOf("rate", "Старый_порт", "5", "Красиво", "у", "воды")
+                    submit(1, "я".repeat(50)) shouldBe true
+                    submit(0, "test") shouldBe false
+                    submit(6, "test") shouldBe false
+                    submit(1, "я".repeat(51)) shouldBe false
+                    submit(5, "   ") shouldBe false
+                    submit(5, "a\n/cmd") shouldBe false
+                    access.setPermission("pw.rate", false)
+                    gateway.loadWarpReviews(player, card)?.canReview shouldBe false
+                    submit(4, "test") shouldBe false
+                    access.setPermission("pw.rate", true)
+                    every { api.getPlayerWarp("Старый_порт", player) } returns testWarp(8, "Старый_порт", null, owner)
+                    submit(5, "test") shouldBe false
+                    every { api.getPlayerWarp("Старый_порт", player) } returns warp
+                    every { warp.getUUID() } returns viewer
+                    gateway.loadWarpReviews(player, card) shouldBe null
+                    val mine = gateway.loadWarps(player).single()
+                    gateway.loadWarpReviews(player, mine)?.canReview shouldBe false
+                    gateway.submitWarpReview(player, mine, 5, "test") shouldBe false
+                    every { warp.getUUID() } returns owner
+                    access.setPermission("pw.warp", false)
+                    gateway.loadWarpReviews(player, card) shouldBe null
+                    submit(5, "test") shouldBe false
+                    access.setPermission("pw.warp", true)
+                    every { api.getPlayerWarps(false, player) } returns emptyList()
+                    gateway.loadWarpReviews(player, card) shouldBe null
+                    submit(5, "test") shouldBe false
+                    calls.size shouldBe 2
+                    verify(exactly = 0) { rating.setWarpRate(any(), any(), any()) }
+                    verify(exactly = 0) { api.getWarpPlayer(any()) }
+                }
             } finally {
                 unmockkStatic(PlayerWarpsAPI::class)
             }
@@ -402,7 +466,6 @@ private fun testWarp(
     id: Long,
     name: String,
     description: String?,
-    price: WCurrency.CurrencySection,
     ownerId: UUID? = null,
 ): Warp {
     val location = mockk<WLocation>()
@@ -418,6 +481,5 @@ private fun testWarp(
     every { warp.getWarpPlayer() } throws AssertionError("The help center must not hydrate a warp owner")
     every { warp.getWarpLocation() } returns location
     every { warp.getWarpDescription(false) } returns description
-    every { warp.getTeleportPrice(any(), any()) } returns price
     return warp
 }

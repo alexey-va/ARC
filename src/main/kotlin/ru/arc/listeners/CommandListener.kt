@@ -60,11 +60,14 @@ class CommandListener internal constructor(
         scheduleCanonicalSetAudit(args, ev.player.name)
     }
 
-    // Let command restrictions run first. PlayerWarps still owns /warp and every other argument.
+    // Let restrictions run first. Named warps and subcommands still belong to PlayerWarps.
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    fun redirectEndWarp(event: PlayerCommandPreprocessEvent) {
-        if (event.message.startsWith("/warp", ignoreCase = true) && isEndWarp(tokenizeCommand(event.message))) {
-            event.message = "/arc:варп ${ServerWarp.END.id}"
+    fun redirectWarpShortcut(event: PlayerCommandPreprocessEvent) {
+        if (!event.message.startsWith("/warp", ignoreCase = true)) return
+        val args = tokenizeCommand(event.message)
+        when {
+            args.singleOrNull().equals("/warp", ignoreCase = true) -> event.message = "/arc:варпы"
+            isEndWarp(args) -> event.message = "/arc:варп ${ServerWarp.END.id}"
         }
     }
 

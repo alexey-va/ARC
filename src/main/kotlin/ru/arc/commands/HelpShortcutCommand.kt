@@ -29,7 +29,7 @@ object HelpShortcutCommand : CommandExecutor {
             if (args.singleOrNull().equals(ServerWarp.END.id, ignoreCase = true)) {
                 HelpCenterModule.travelToPlace(sender, ServerWarp.END)
             } else {
-                // Preserve PlayerWarps' permissions, prices and subcommands for every other name.
+                // Preserve PlayerWarps' permissions and subcommands for every other name.
                 sender.performCommand("warp " + args.joinToString(" "))
             }
             return true

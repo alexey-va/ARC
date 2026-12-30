@@ -163,10 +163,12 @@ internal class HelpCenterController(
         )
     }
 
+    private val warpCards by lazy {
+        HelpCenterWarpReviewsController(settings, gateway, navigation, present, closeDialog, ::destinationWorld)
+    }
+
     private val shops by lazy {
-        HelpCenterShopsController(settings, gateway, navigation, present, ::destinationWorld, ::warpButtonName) {
-            player, warp, back -> openWarp(player, warp, back)
-        }
+        HelpCenterShopsController(settings, gateway, navigation, present, ::destinationWorld, ::warpButtonName, warpCards::open)
     }
 
     private val dungeons by lazy {
@@ -1241,7 +1243,7 @@ internal class HelpCenterController(
                     val hint = if (name == warp.name) details
                         else text("warp-title", "warp" to warp.name).appendNewline().append(details)
                     grid += contextButton("warp_$index", text("warp-label", "warp" to name), hint) {
-                        openWarp(player, warp, { ctx -> openWarps(player, current, ctx) })
+                        warpCards.open(player, warp) { ctx -> openWarps(player, current, ctx) }
                         it.reportOutcome("succeeded", null, "warp:${warp.id}")
                     }
                 }
@@ -1307,42 +1309,6 @@ internal class HelpCenterController(
         }
         context?.reportOutcome("requested", null, target)
         return true
-    }
-
-    private fun openWarp(
-        player: Player, warp: HelpCenterWarp, back: (PaperDialogClickContext?) -> Unit, changed: Boolean = false,
-    ) {
-        markNavigation(player) { back(null) }
-        val body = mutableListOf(
-            DialogTables.body(rows = listOf(
-                text("warp-owner-label") to text("warp-value", "value" to warp.owner),
-                text("warp-world-label") to text("warp-value", "value" to destinationWorld(warp.world)),
-                text("warp-price-label") to text("warp-value", "value" to warp.priceLabel),
-            ), frame = DialogTables.Frame.RARE, width = 320),
-            PaperDialogBody(text("warp-description", "description" to (warp.description ?: settings.text("warp-no-description"))), width = 500),
-            PaperDialogBody(text("warp-conditions"), width = 500),
-        )
-        if (changed) body += PaperDialogBody(text("warp-changed"), width = 500)
-        present(player, PaperDialogScreen(
-            id = "help.travel.warp",
-            title = text("warp-title", "warp" to warp.name),
-            body = body,
-            buttons = if (changed) listOf(contextButton("refresh", text("warps-refresh-label")) { back(it) }) else listOf(
-                contextButton("teleport", text("warp-teleport-label"), text("warp-teleport-tooltip")) { context ->
-                    val sent = runCatching { gateway.teleportWarp(player, warp) }.onFailure { failure ->
-                        ru.arc.util.Logging.error("Could not request warp {} for {}", warp.id, player.name, failure)
-                    }.getOrNull()
-                    val target = "warp:${warp.id}"
-                    when (sent) {
-                        true -> context.reportOutcome("requested", null, target)
-                        false -> context.reportOutcome("rejected", "revalidation_failed", target)
-                        null -> context.reportOutcome("failed", "warp_request_failed", target)
-                    }
-                    if (sent == true) closeDialog(player) else openWarp(player, warp, back, changed = true)
-                },
-            ),
-            exitButton = contextButton("back", text("back-label")) { back(it) },
-        ))
     }
 
     private fun rtpKey(selector: String) = if (selector == SURVIVAL_SELECTOR) "biomes" else selector

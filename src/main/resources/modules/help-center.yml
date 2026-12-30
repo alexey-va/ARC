@@ -232,7 +232,7 @@ text:
   place-end-label: '<#ffffff>Энд'
   place-end-tooltip: '<#e8dfd2>На главный остров Энда.<newline><#85dfc4>/warp end'
   shops-title: '<#f4d87a>Магазины игроков'
-  shops-hint: '<#e8dfd2>В карточке магазина указана <#f4d87a>цена перехода<#e8dfd2>.'
+  shops-hint: '<#e8dfd2>В карточке магазина можно прочитать <#f4d87a>отзывы<#e8dfd2>.'
   shops-input: '<#e8dfd2>Название или ник владельца'
   shops-empty: '<#e8dfd2>Сейчас нет доступных магазинов.'
   shops-no-results: '<#e8dfd2>Магазины не найдены. Измените запрос.'
@@ -258,7 +258,6 @@ text:
   hotkey-short-settings: 'Настройки'
   hotkey-short-disabled: 'Свободно'
   warps-title: '<#92bed8>Варпы игроков'
-  warps-body: '<#92bed8>Места игроков <#e8dfd2>— магазины, фермы и постройки, куда можно заглянуть.<newline><#e8dfd2>Доступно: <#ffffff><count><#e8dfd2> · страница <page>/<pages><newline><#e8dfd2>Откройте карточку места и проверьте стоимость перед переходом.'
   warps-empty: '<#e8dfd2>Сейчас нет доступных вам варпов. Закрытые точки в этом списке не показываются.'
   warps-error: '<#ff6b61>Не удалось загрузить варпы.<newline><#e8dfd2>Попробуйте ещё раз или вернитесь к другим телепортациям.'
   warps-retry-label: '<#92bed8>Обновить'
@@ -268,14 +267,31 @@ text:
   warp-title: '<#92bed8><warp>'
   warp-owner-label: '<#c4a7e7>Владелец'
   warp-world-label: '<#9bd48d>Мир'
-  warp-price-label: '<#f4d87a>Стоимость'
   warp-value: '<#ffffff><value>'
   warp-description: '<#e8dfd2><description>'
-  warp-no-description: 'Владелец ещё не добавил описание этого места.'
-  warp-conditions: '<#e8dfd2>Доступ, стоимость и безопасность проверяются перед переходом.<newline><#e8dfd2>После нажатия не двигайтесь, пока не закончится отсчёт телепортации.'
   warp-changed: '<#ff6b61>Варп или условия доступа изменились. Обновите список и выберите точку заново.'
   warp-teleport-label: '<#92bed8>Телепортироваться'
-  warp-teleport-tooltip: '<#e8dfd2>Перейти к этому варпу с обычными условиями сервера.'
+  warp-teleport-tooltip: '<#e8dfd2>Не двигайтесь до конца отсчёта.'
+  warp-reviews-label: '<white>Отзывы ›'
+  warp-reviews-title: '<#92bed8>Отзывы · <white><warp>'
+  warp-reviews-empty: '<#e8dfd2>Отзывов пока нет.'
+  warp-reviews-error: '<#ff6b61>Не удалось загрузить отзывы.'
+  warp-reviews-summary: '<#f4d87a>★ <rating> из 5<#e8dfd2>   ·   Отзывов <white><count>'
+  warp-review-author: '<#85dfc4><author>'
+  warp-review-me: '<#9bd48d>Вы'
+  warp-review-stars: '<#f4d87a><filled><#8c929e><empty>'
+  warp-review-comment: '<#e8dfd2><comment>'
+  warp-review-write: '<#c4a7e7>Оставить отзыв ›'
+  warp-review-edit: '<#c4a7e7>Изменить отзыв ›'
+  warp-review-title: '<#c4a7e7>Отзыв · <white><warp>'
+  warp-review-input: '<#e8dfd2>Отзыв · до <limit> знаков'
+  warp-review-rating: '<#f4d87a>★ Оценка'
+  warp-review-submit: '<#9bd48d>Отправить отзыв'
+  warp-review-invalid-comment: '<#ff6b61>Напишите отзыв от 1 до <limit> знаков в одну строку.'
+  warp-review-invalid-rating: '<#ff6b61>Выберите оценку от 1 до 5.'
+  warp-review-rejected: '<#ff6b61>Отзыв отклонён. Проверьте доступ к варпу и отзывам.'
+  warp-review-failed: '<#ff6b61>Не удалось отправить отзыв. Проверьте список отзывов.'
+  warp-review-unconfirmed: '<#f4d87a>Публикация пока не подтверждена. Проверьте ответ в чате.'
   table-item-label: "Предмет"
   table-amount-label: "Количество"
   table-item-kind-label: "Тип"
@@ -1449,14 +1465,14 @@ guides:
     keywords: "публичный дом личный открытый гости посетить public privacy"
   player-warps:
     title: "Варпы сервера и игроков"
-    description: "Найти место на сервере или посетить постройку игрока."
+    description: "Найти место, прочитать отзывы и оставить свой."
     body: |-
       <color:#f4bd6a>Варпы сервера</color>
-      Введите /варпы и выберите место. В Энд можно попасть и по команде <color:#85dfc4>/warp end</color>. Если появился портал, войдите в него.
+      Введите <color:#85dfc4>/warp</color> или <color:#85dfc4>/варпы</color> и выберите место. Для перехода в Энд есть команда <color:#85dfc4>/warp end</color>. Если появился портал, войдите в него.
 
       <color:#f4bd6a>Варпы игроков</color>
-      Разверните «Варпы игроков» и выберите место. В карточке проверьте владельца, мир и цену. Для перехода нажмите «Телепортироваться».
-    keywords: "варпы варп warp warps warby pw точки посетить магазин телепорт энд край end"
+      В разделе «Варпы игроков» выберите место. Переход бесплатный. Откройте <color:#c4a7e7>«Отзывы»</color>, чтобы узнать мнение игроков или поставить оценку с комментарием.
+    keywords: "варпы варп warp warps warby pw точки посетить магазин телепорт энд край end отзыв отзывы оценка рейтинг звёзды"
   player-teleport:
     title: "Телепортация к игроку"
     description: "Отправить запрос другу и ответить на входящий запрос."
@@ -1649,7 +1665,7 @@ guides:
     description: "Выбрать товар и проверить стоимость перед покупкой."
     body: |-
       <color:#f4bd6a>Перед покупкой</color>
-      В <color:#9bd48d>«Магазинах»</color> введите название или ник владельца. В карточке проверьте цену перехода. На месте сверьте товар, количество и цену покупки.
+      В <color:#9bd48d>«Магазинах»</color> введите название или ник владельца. В карточке магазина откройте <color:#c4a7e7>«Отзывы»</color>. На месте сверьте товар, количество и цену покупки.
 
       <color:#f4bd6a>Покупка по коду</color>
       Для точной покупки по известному пути товара существует /buy <путь> <количество>. Путь берётся из конкретного каталога; он не является названием предмета наугад.

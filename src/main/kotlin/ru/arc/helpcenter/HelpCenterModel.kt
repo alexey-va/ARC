@@ -200,6 +200,14 @@ data class HelpCenterHomes(
     val maxWarps: Long? = null,
 )
 
+data class HelpCenterWarpReview(val author: String, val rating: Int, val comment: String?, val mine: Boolean) {
+    companion object {
+        const val MAX_COMMENT_LENGTH = 50
+    }
+}
+
+data class HelpCenterWarpReviews(val reviews: List<HelpCenterWarpReview>, val canReview: Boolean)
+
 data class HelpCenterWarp(
     val id: Long,
     val name: String,
@@ -210,12 +218,10 @@ data class HelpCenterWarp(
     val y: Double,
     val z: Double,
     val description: String?,
-    val price: Double,
-    val currencies: Map<String, String>,
-    val priceLabel: String,
     val serverOwned: Boolean = false,
-    /** A shop quote is valid only for this owner and while still listed in PlayerWarps' shops category. */
-    val shopOwnerId: UUID? = null,
+    val ownerId: UUID? = null,
+    /** Recheck category membership for cards opened through the shop directory. */
+    val fromShops: Boolean = false,
 ) {
     // Migrated /mine and /wood entries can have individual owners. Other names can lead to the same maps.
     val visibleInPlayerSection: Boolean
