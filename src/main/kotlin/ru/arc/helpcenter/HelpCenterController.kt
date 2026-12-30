@@ -16,6 +16,7 @@ import ru.arc.board.BoardQuote
 import ru.arc.board.boardPublicationPermissions
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
+import ru.arc.enchanting.EnchantingModule
 import ru.arc.graves.GravesModule
 import ru.arc.gui.ArcMenus
 import ru.arc.gui.DialogSectionHeader
@@ -60,6 +61,7 @@ internal class HelpCenterController(
     private val enchantmentsGuide: HelpCenterEnchantmentsGuideSettings,
     private val enchantmentsCatalog: () -> HelpCenterEnchantmentsCatalog = HelpCenterEnchantmentsCatalog::fromAeApi,
     private val enchantmentAcquisition: (String) -> java.util.concurrent.CompletableFuture<HelpCenterEnchantmentAcquisition> = HelpCenterEnchantmentSources::describeAsync,
+    private val openRandomShop: (Player, () -> Unit) -> Boolean = EnchantingModule::openRandomShop,
     private val activeGraveCount: (Player) -> Int = { player -> GravesModule.activeCount(player) },
     private val openGraves: (Player) -> Boolean = { player -> GravesModule.open(player) },
     private val placedBackpack: (Player) -> BackpackPlacement? = BackpacksModule::placedLocation,
@@ -167,7 +169,7 @@ internal class HelpCenterController(
 
     private val enchantments by lazy {
         HelpCenterEnchantmentsController(settings, enchantmentsGuide, navigation, present, ::executeInventory, enchantmentsCatalog,
-            acquisition = enchantmentAcquisition)
+            acquisition = enchantmentAcquisition, openRandomShop = openRandomShop)
     }
 
     private val pylon = HelpCenterPylonController(settings, navigation, present, PylonAccess())
@@ -194,6 +196,23 @@ internal class HelpCenterController(
         skins.close()
         hub.close()
         inventoryReturn.close()
+    }
+
+    fun openEnchantment(player: Player, id: String) {
+        ArcMenus.beginDialogFlow(player)
+        enchantments.openEntry(player, id) { openRoot(player) }
+    }
+
+    fun openEnchanter(player: Player) {
+        ArcMenus.beginDialogFlow(player)
+        showBookShop(player) { openRoot(player) }
+    }
+
+    private fun showBookShop(player: Player, returnTo: () -> Unit) {
+        // The shop's explicit catalogue button always opens the guide. The shared Back action
+        // belongs to the actual caller, including a category or search result.
+        val overview = { enchantments.open(player, returnTo) }
+        if (!openRandomShop(player, overview)) overview()
     }
 
     fun open(player: Player, page: HelpCenterPage = HelpCenterPage.ROOT) {
@@ -1548,6 +1567,9 @@ internal class HelpCenterController(
         } else if (id == "enchants") {
             val returnTo = navigation.returnTarget(player) ?: { openRoot(player) }
             enchantments.open(player, returnTo)
+        } else if (id == "enchanter") {
+            val returnTo = navigation.returnTarget(player) ?: { openRoot(player) }
+            showBookShop(player, returnTo)
         } else if (executeCommand(player, command)) {
             context.reportOutcome("requested", null, target)
         } else {
@@ -1655,7 +1677,7 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "resource-contracts", "contracts-hand", "backpack", "particles",
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "enchanter", "resource-contracts", "contracts-hand", "backpack", "particles",
             "places", "blokbank", "board", "board-deals", "board-mine", "board-new")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
@@ -1747,7 +1769,6 @@ internal class HelpCenterController(
                 HelpCenterCategory.TECHNOLOGY,
                 "enchanter",
                 HelpCenterFeature.ENCHANTMENTS,
-                opensInventory = true,
             ),
             CommandDefinition(
                 "builder", HelpCenterCategory.TECHNOLOGY, "builder", HelpCenterFeature.BUILDER,

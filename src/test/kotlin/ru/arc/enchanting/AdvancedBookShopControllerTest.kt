@@ -108,7 +108,6 @@ class AdvancedBookShopControllerTest {
             serverName = { "spawn" },
             taskScope = LifecycleTaskScope(TestTaskScheduler()),
             openDialog = { _, screen, _, _ -> screens += screen },
-            beginDialogFlow = {},
         )
         shop.start()
     }

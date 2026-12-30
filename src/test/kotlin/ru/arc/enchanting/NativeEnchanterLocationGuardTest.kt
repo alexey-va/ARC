@@ -6,7 +6,6 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
@@ -15,54 +14,53 @@ import org.bukkit.inventory.InventoryHolder
 import java.util.UUID
 
 class NativeEnchanterLocationGuardTest : StringSpec({
-    "native seller cannot open outside spawn, including the same world name on another backend" {
-        for ((server, world) in listOf("survival" to "rc_origin_spawn", "spawn" to "world")) {
-            val (config, player, inventory) = sellerFixture(world)
-            val guard = NativeEnchanterLocationGuard(config, sellerHolders(setOf(SellerHolder::class.java))) { server }
-            val event = mockk<InventoryOpenEvent>(relaxed = true)
-            every { event.player } returns player
-            every { event.inventory } returns inventory
-            guard.onOpen(event)
-            verify { event.isCancelled = true }
-        }
+    "direct opens redirect even at spawn, but real item workstations stay intact" {
+        val player = mockk<Player>()
+        val inventory = mockk<Inventory>()
+        val holder = SellerHolder()
+        val event = mockk<InventoryOpenEvent>(relaxed = true)
+        every { event.player } returns player
+        every { event.inventory } returns inventory
+        val redirects = mutableListOf<Player>()
+        val guard = NativeEnchanterLocationGuard(sellerHolders(setOf(SellerHolder::class.java))) { redirects += it }
+        every { inventory.getHolder(false) } returns holder
+        guard.onOpen(event)
+        every { inventory.getHolder(false) } returns null
+        guard.onOpen(event)
+        redirects shouldBe listOf(player)
+        verify(exactly = 1) { event.isCancelled = true }
     }
 
-    "native confirmation rechecks the world at the purchase click" {
-        val (config, player, inventory) = sellerFixture("world")
-        val guard = NativeEnchanterLocationGuard(config, sellerHolders(setOf(SellerHolder::class.java))) { "spawn" }
-        val event = mockk<InventoryClickEvent>(relaxed = true)
-        every { event.whoClicked } returns player
-        every { event.view.topInventory } returns inventory
-        guard.onClick(event)
-        verify { event.isCancelled = true }
-    }
-
-    "9.25.1 guards only the actual seller and confirmation registered for this player" {
-        val (config, player, unrelated) = sellerFixture("world")
+    "cancelled native opens clean only their own marker, stale confirmation clicks cannot charge" {
+        val player = mockk<Player>()
         val id = UUID.randomUUID()
         every { player.uniqueId } returns id
         val seller = mockk<Inventory>()
         val confirmation = mockk<Inventory>()
-        val shops = mutableMapOf(id to seller, UUID.randomUUID() to unrelated)
-        val confirmations = mutableMapOf<UUID, Inventory>()
-        val matches = sellerMaps(shops, confirmations)
-        val guard = NativeEnchanterLocationGuard(config, matches) { "survival" }
+        val unrelated = mockk<Inventory>()
+        val otherId = UUID.randomUUID()
+        val shops = mutableMapOf(id to seller, otherId to unrelated)
+        val confirmations = mutableMapOf(id to confirmation)
+        val markers = sellerMaps(shops, confirmations)
+        val guard = NativeEnchanterLocationGuard(markers) {}
         val open = mockk<InventoryOpenEvent>(relaxed = true)
         every { open.player } returns player
         every { open.inventory } returns seller
         guard.onOpen(open)
         verify(exactly = 1) { open.isCancelled = true }
-        matches(player, unrelated) shouldBe false
-        shops.remove(id)
-        confirmations[id] = confirmation
-        matches(player, seller) shouldBe false
+        shops shouldBe mapOf(otherId to unrelated)
+        markers.matches(player, unrelated) shouldBe false
+        markers.matches(player, confirmation) shouldBe true
         val click = mockk<InventoryClickEvent>(relaxed = true)
         every { click.whoClicked } returns player
         every { click.view.topInventory } returns confirmation
         guard.onClick(click)
+        every { click.view.topInventory } returns unrelated
+        guard.onClick(click)
         verify(exactly = 1) { click.isCancelled = true }
-        confirmations.remove(id)
-        matches(player, confirmation) shouldBe false
+        every { open.inventory } returns confirmation
+        guard.onOpen(open)
+        confirmations.isEmpty() shouldBe true
     }
 
     "unrecognised AE versions cannot borrow the seller or book contract" {
@@ -73,32 +71,8 @@ class NativeEnchanterLocationGuardTest : StringSpec({
         isVerifiedAdvancedEnchantments("9.24.15") shouldBe true
         isVerifiedAdvancedEnchantments("9.25.1") shouldBe true
     }
-
-    "spawn purchases and unrelated inventories retain their handlers" {
-        for ((world, guarded) in listOf("rc_origin_spawn" to true, "world" to false)) {
-            val (config, player, inventory) = sellerFixture(world)
-            val guard = NativeEnchanterLocationGuard(config, sellerHolders(if (guarded) setOf(SellerHolder::class.java) else emptySet())) { "spawn" }
-            val event = mockk<InventoryOpenEvent>(relaxed = true)
-            every { event.player } returns player
-            every { event.inventory } returns inventory
-            guard.onOpen(event)
-            verify(exactly = 0) { event.isCancelled = any() }
-        }
-    }
 })
 
 private class SellerHolder : InventoryHolder {
     override fun getInventory(): Inventory = error("No holder inventory access expected")
-}
-
-private fun sellerFixture(world: String): Triple<EnchantingConfig, Player, Inventory> {
-    val config = mockk<EnchantingConfig>()
-    every { config.shopServerName } returns "spawn"
-    every { config.shopWorldName } returns "rc_origin_spawn"
-    every { config.text("shop.messages.spawn-only") } returns Component.text("Only at spawn")
-    val player = mockk<Player>(relaxed = true)
-    every { player.world.name } returns world
-    val inventory = mockk<Inventory>()
-    every { inventory.getHolder(false) } returns SellerHolder()
-    return Triple(config, player, inventory)
 }

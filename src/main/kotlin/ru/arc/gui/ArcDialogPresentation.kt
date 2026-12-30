@@ -31,7 +31,17 @@ internal class ArcDialogPresentation(font: String) {
                 current.buttons.firstOrNull { it.id.value == previous },
                 current.buttons.firstOrNull { it.id.value == next })
         }
-        if (decoration == null) return ordered
+        val enchantments = ordered.id == "help.enchantments" || ordered.id.startsWith("help.enchantments.")
+        val grid = if (enchantments && ordered.columns == 2 && ordered.buttons.size % 2 == 1) {
+            val gap = when {
+                ordered.id == "help.enchantments" -> 1 // The random book is only sold at the enchanter.
+                ordered.buttons.last().id.value == "next" ->
+                    ordered.buttons.indexOfFirst { it.id.value == "previous" || it.id.value == "next" }
+                else -> ordered.buttons.size
+            }
+            ordered.buttons.toMutableList().apply { add(gap, DialogVillageFiller.compact(decoration, "fill_end")) }
+        } else ordered.buttons
+        if (decoration == null) return if (grid === ordered.buttons) ordered else ordered.copy(buttons = grid)
         val icons = when (ordered.id) {
             "help.root" -> rootIcons
             "help.travel.warps" -> placeIcons
@@ -44,9 +54,10 @@ internal class ArcDialogPresentation(font: String) {
         return ordered.copy(
             title = heading(ordered, decoration),
             body = if (ordered.id == "help.highlights") listOf(highlightArt) + ordered.body else ordered.body,
-            buttons = ordered.buttons.map { item ->
+            buttons = grid.map { item ->
                 val point = icons[item.id.value]
                 when {
+                    enchantments -> enchantmentButton(item)
                     point == null -> button(item)
                     ordered.id.startsWith("backpacks.") -> backpackButton(ordered, item, point)
                     icons === homeIcons -> homeButton(ordered, item, point)
@@ -98,6 +109,51 @@ internal class ArcDialogPresentation(font: String) {
             return DialogTextLayout.spacing.padding(30).append(frame)
         }
         return title
+    }
+
+    private fun enchantmentButton(button: PaperDialogButton): PaperDialogButton {
+        val point = when (val id = button.id.value) {
+            "equipment", "equip_2" -> 0x10A01B
+            "search", "search_submit" -> 0xF9066
+            "special" -> 0x10A010
+            "acquisition", "sources" -> 0xE510
+            "enchanter" -> 0x10A01A
+            "purchase_book" -> 0x10A013
+            "boxes", "item_enchant_supply", "item_enchant_boss_supply" -> 0x10A01F
+            "tinkerer", "recycle", "item_randomizer" -> 0xF9072
+            "alchemy" -> 0xE508
+            "previous" -> 0xF9063
+            "next" -> 0xF9064
+            "catalog", "equip_0" -> 0x10A01C
+            "equip_1", "equip_3", "equip_16", "item_orb_armor", "item_whitescroll", "item_holywhitescroll" -> 0xE5B3
+            "equip_4", "equip_17" -> 0xE5C5
+            "equip_5", "item_orb_weapon" -> 0xE18B
+            "equip_6" -> 0x1FA93
+            "equip_7", "equip_9", "item_stattrak" -> 0xE50B
+            "equip_8", "equip_14", "equip_15" -> 0xE5C0
+            "equip_10", "equip_11", "item_orb_tool", "item_blocktrak" -> 0xE5C7
+            "equip_12" -> 0xE509
+            "equip_13", "item_fishtrak" -> 0xE504
+            "equip_18" -> 0xE506
+            "item_secret", "item_magic", "item_mystery" -> 0xF9068
+            "item_soulgem", "item_soultracker" -> 0xE5B2
+            "item_slotincreaser" -> 0xF9062
+            "item_mobtrak" -> 0xE5B1
+            "item_itemnametag", "item_blackscroll", "item_transmog" -> 0x10A018
+            else -> when {
+                id.startsWith("enchant_") -> 0xE507
+                id.startsWith("item_ae_lootbox") -> 0x10A01F
+                else -> return button
+            }
+        }
+        val base = when (button.id.value) {
+            "equipment" -> 0xF901C
+            "search", "search_submit" -> 0xF9018
+            "enchanter", "purchase_book" -> 0xF9020
+            else -> null
+        }
+        val label = decoration?.iconButtonLabel(button.label, button.width, point, base?.let(::frame)) ?: return button
+        return button.copy(label = label)
     }
 
     private fun homeButton(screen: PaperDialogScreen, button: PaperDialogButton, point: Int): PaperDialogButton {

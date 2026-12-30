@@ -79,6 +79,21 @@ object HelpCenterModule : PluginModule {
             .isSuccess
     }
 
+    internal fun openEnchantment(player: Player, id: String?): Boolean {
+        if (id == null) return open(player, HelpCenterPage.ENCHANTMENTS)
+        val current = controller ?: return false
+        return runCatching { current.openEnchantment(player, id) }
+            .onFailure { failure -> error("Could not open enchantment for {}", player.name, failure) }
+            .isSuccess
+    }
+
+    internal fun openEnchanter(player: Player): Boolean {
+        val current = controller ?: return false
+        return runCatching { current.openEnchanter(player) }
+            .onFailure { failure -> error("Could not open enchanter for {}", player.name, failure) }
+            .isSuccess
+    }
+
     fun search(player: Player, query: String): Boolean {
         val current = controller ?: return false
         return runCatching { current.search(player, query) }

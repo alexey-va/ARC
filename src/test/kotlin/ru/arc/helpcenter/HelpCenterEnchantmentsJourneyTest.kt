@@ -5,6 +5,7 @@ import com.google.gson.JsonParser
 import io.mockk.every
 import io.mockk.mockk
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.ComponentIteratorType
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.Test
 import ru.arc.config.ConfigManager
 import ru.arc.core.BukkitTaskScheduler
 import ru.arc.core.Tasks
+import ru.arc.gui.ArcDialogPresentation
+import ru.arc.ui.MenuControls
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -36,6 +39,9 @@ class HelpCenterEnchantmentsJourneyTest {
     private var canPurchase = true
     private var fixtureGroup = "UNIQUE"
     private var purchaseReturn: (() -> Unit)? = null
+    private var randomReturn: (() -> Unit)? = null
+    private var randomOpens = 0
+    private var randomAvailable = true
     private val executed = mutableListOf<String>()
     private val purchases = mutableListOf<String>()
 
@@ -59,6 +65,7 @@ class HelpCenterEnchantmentsJourneyTest {
             catalog = { fixtureCatalog(fixtureGroup) },
             canPurchase = { _, _ -> canPurchase },
             openPurchase = { _, id, returnTo -> purchases += id; purchaseReturn = returnTo; true },
+            openRandomShop = { _, returnTo -> randomOpens++; randomReturn = returnTo; randomAvailable },
             acquisition = { CompletableFuture.completedFuture(HelpCenterEnchantmentAcquisition(listOf(
                 HelpCenterEnchantmentSourceFact("natural-books", mapOf("kill" to "0,2", "fishing" to "0,5", "worlds" to "Survival")),
                 HelpCenterEnchantmentSourceFact("natural-dust", mapOf("kill" to "0,8", "fishing" to "1,5", "worlds" to "Survival", "min" to "1", "max" to "15")),
@@ -81,13 +88,15 @@ class HelpCenterEnchantmentsJourneyTest {
         open()
 
         assertEquals(
-            listOf("equipment", "search", "special", "acquisition", "enchanter", "recycle", "alchemy"),
+            listOf("search", "enchanter", "special", "acquisition", "recycle", "alchemy"),
             screen.buttons.map { it.id.value },
         )
         assertEquals(2, screen.columns)
-        assertTrue(body().contains("AE"))
-        assertTrue(body().contains("Успех и риск разрушения указаны на книге"))
-        assertTrue(body().contains("Белый свиток защищает предмет при неудаче"))
+        assertEquals(5, body().lines().size)
+        assertTrue(body().contains("Шанс успеха и риск разрушения — на книге"))
+        assertTrue(body().contains("Белый свиток защищает вещь при неудаче"))
+        assertTrue(body().contains("Книга расходуется"))
+        assertEquals("Случайная книга ›", plain(screen.buttons.single { it.id.value == "enchanter" }.label))
 
         click("recycle")
         click("alchemy")
@@ -142,7 +151,48 @@ class HelpCenterEnchantmentsJourneyTest {
         canPurchase = true
         open()
         click("enchanter")
-        assertEquals(listOf("enchanter"), executed)
+        assertEquals(1, randomOpens)
+        assertTrue(executed.isEmpty())
+        val original = screen
+        randomReturn!!.invoke()
+        assertTrue(original !== screen)
+        assertEquals("help.enchantments", screen.id)
+        randomAvailable = false
+        val beforeFailure = screen
+        click("enchanter")
+        assertTrue(beforeFailure !== screen)
+        assertEquals("help.enchantments", screen.id)
+        assertEquals(2, randomOpens)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `direct book entry resolves the AE id without case sensitivity and links to the catalogue`() {
+        controller.openEntry(player, "AQUATIC_GRIP") {}
+        assertEquals("help.enchantments.details.direct", screen.id)
+        assertEquals("Акватический хват", plain(screen.title))
+        click("catalog")
+        assertEquals("help.enchantments", screen.id)
+        click("search")
+        click("enchant_0")
+        assertEquals("help.enchantments.details", screen.id)
+        assertFalse(screen.buttons.any { it.id.value == "catalog" })
+        click("back")
+        assertEquals("help.enchantments.results", screen.id)
+        controller.openEntry(player, "missing") {}
+        assertEquals("help.enchantments", screen.id)
+    }
+
+    @Test
+    fun `filter cancellation through the registered reopener restores pending text`() {
+        open()
+        click("search")
+        val resumeSearch = requireNotNull(navigation.returnTarget(player))
+        click("equipment", "дыхание")
+        assertEquals("help.enchantments.equipment", screen.id)
+        resumeSearch()
+        assertEquals("дыхание", screen.inputs.single().initial)
+        assertTrue(screen.buttons.any { it.id.value == "enchant_0" })
     }
 
     @Test
@@ -197,7 +247,7 @@ class HelpCenterEnchantmentsJourneyTest {
             navigation = navigation,
             show = { _, value -> screen = value },
             executeInventory = { _, _ -> true },
-            catalog = { fixtureCatalog() },
+            catalog = { previewCatalog() },
             canPurchase = { _, _ -> canPurchase },
             acquisition = { topicId -> CompletableFuture.completedFuture(if (topicId == "ae_lootbox_enchanted") HelpCenterEnchantmentAcquisition(listOf(
                 HelpCenterEnchantmentSourceFact("scope", mapOf("server" to "survival")),
@@ -227,7 +277,7 @@ class HelpCenterEnchantmentsJourneyTest {
         controller.openTopic(player, HelpCenterEnchantmentGuideTopic.ENCHANTED_BOX) {}
         click("sources")
         screens["ae-enchanted-box-synthetic-source"] = screen
-        val boxSources = body()
+        val boxSources = flattenedBody()
         assertTrue(boxSources.contains("Ежедневный тайник"), boxSources)
         assertTrue(boxSources.contains("Шанс одного розыгрыша этой награды: 5,7%"), boxSources)
         assertTrue(boxSources.indexOf("Кейс") < boxSources.indexOf("Содержимое и параметры"), boxSources)
@@ -245,7 +295,7 @@ class HelpCenterEnchantmentsJourneyTest {
         screens["ae-enchanted-box-source-unavailable"] = screen
         assertTrue(body().contains("Способы получения пока не удалось загрузить."), body())
         assertTrue(body().indexOf("не удалось загрузить") < body().indexOf("Содержимое и параметры"), body())
-        assertTrue(body().contains("2–3 независимых наград"), body())
+        assertTrue(flattenedBody().contains("2–3 независимых наград"), body())
         assertTrue(body().contains("Шанс за одну награду: 50%"), body())
         assertTrue(body().contains("Редкость: Обычная"), body())
         assertFalse(body().contains("Тайники с ключами"), body())
@@ -273,6 +323,34 @@ class HelpCenterEnchantmentsJourneyTest {
 
         controller.open(player) {}
         screens["ae-overview"] = screen
+        click("search")
+        screens["ae-search"] = screen
+        click("next")
+        screens["ae-search-page-2"] = screen
+        click("equipment", "Вечный")
+        screens["ae-equipment"] = screen
+        click("next")
+        screens["ae-equipment-page-2"] = screen
+        click("previous")
+        click("equip_0")
+        screens["ae-search-eternal"] = screen
+        click("enchant_0")
+        screens["ae-details"] = screen
+        click("back")
+        click("equipment", "Вечный")
+        click("equip_5")
+        screens["ae-search-filtered"] = screen
+        click("search_submit", "Только для лука")
+        screens["ae-search-empty"] = screen
+        controller.open(player) {}
+        click("special")
+        screens["ae-special"] = screen
+        click("next")
+        screens["ae-special-page-2"] = screen
+        canPurchase = false
+        controller.open(player) {}
+        screens["ae-overview-survival"] = screen
+        canPurchase = true
         click("acquisition")
         screens["ae-acquisition"] = screen
         assertTrue(body().contains("Ищите лут в данжах."), body())
@@ -308,10 +386,39 @@ class HelpCenterEnchantmentsJourneyTest {
 
         val legacy = LegacyComponentSerializer.builder().character('&').hexColors().build()
         val gson = GsonComponentSerializer.gson()
-        fun export(serialize: (Component) -> Any): Map<String, Any> = screens.mapValues { (_, view) -> mapOf(
+        val presentation = ArcDialogPresentation("arc:dialog_ui")
+        val prepared = screens.mapValues { (_, raw) -> MenuControls.decorate(presentation.screen(raw, footerIsBack = true)) }
+        val eternal = prepared.getValue("ae-search-eternal")
+        assertEquals(2, eternal.columns)
+        assertEquals(
+            listOf("search_submit", "equipment", "enchant_0", "enchant_1", "enchant_2", "fill_end"),
+            eternal.buttons.map { it.id.value },
+        )
+        prepared.forEach { (key, view) ->
+            assertTrue(view.body.all { it.width <= 300 } && view.inputs.all { it.width <= 300 }, key)
+            assertEquals(0, view.buttons.size % view.columns, key)
+            view.buttons.forEach { action ->
+                val id = action.id.value
+                assertTrue(action.width * view.columns + (view.columns - 1) * 2 <= 300, "$key $id")
+                if (id == "fill_end") {
+                    assertTrue(plain(action.label).contains(Character.toString(0xF9091)), key)
+                    assertEquals(Component.empty(), action.tooltip, key)
+                } else {
+                    val icons = action.label.iterable(ComponentIteratorType.DEPTH_FIRST)
+                        .count { it.font()?.asString() == "arc:dialog_button_icons" }
+                    assertEquals(1, icons, "$key $id")
+                }
+            }
+            // The native 320×240 GUI reserves 33px for the title and another 33px for its footer.
+            val rows = view.buttons.size / view.columns
+            val used = view.body.sumOf { plain(it.text).lines().size * 9 + 8 + 10 } +
+                view.inputs.size * (33 + 10) + if (rows == 0) -10 else rows * 22 - 2
+            assertTrue(used <= 174, "$key uses $used GUI px")
+        }
+        fun export(serialize: (Component) -> Any): Map<String, Any> = prepared.mapValues { (_, view) -> mapOf(
             "title" to serialize(view.title), "columns" to view.columns,
             "body" to view.body.map { mapOf("text" to serialize(it.text), "width" to it.width) },
-            "inputs" to emptyList<Any>(),
+            "inputs" to view.inputs.map { mapOf("id" to it.id.value, "label" to serialize(it.label), "initial" to it.initial, "width" to it.width) },
             "buttons" to view.buttons.map { mapOf("id" to it.id.value, "text" to serialize(it.label), "tooltip" to serialize(it.tooltip), "width" to it.width) },
             "exit" to view.exitButton?.let { mapOf("text" to serialize(it.label), "width" to it.width) },
         ) }
@@ -326,6 +433,7 @@ class HelpCenterEnchantmentsJourneyTest {
 
     private fun openDetail() {
         open()
+        click("search")
         click("equipment")
         click("equip_${HelpCenterEnchantmentsEquipment.SWORD.ordinal}")
         click("enchant_0")
@@ -340,7 +448,26 @@ class HelpCenterEnchantmentsJourneyTest {
 
     private fun body() = screen.body.joinToString("\n") { plain(it.text) }
 
+    private fun flattenedBody() = body().replace(Regex("\\p{Co}"), "").replace(Regex("\\s+"), " ")
+
     private fun plain(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
+
+    private fun previewCatalog(): HelpCenterEnchantmentsCatalog {
+        fun book(id: String, name: String, materials: Set<String>, description: String, group: String = "FABLED", level: Int = 1) =
+            HelpCenterEnchantmentsCatalog.fromApiData(id, listOf(name), description, description, materials, group, level,
+                baseDisplayName = "&f\uE184 %group-color%$name")
+        val armor = setOf("DIAMOND_HELMET", "DIAMOND_CHESTPLATE", "DIAMOND_LEGGINGS", "DIAMOND_BOOTS")
+        val tools = setOf("DIAMOND_AXE", "DIAMOND_PICKAXE", "DIAMOND_SHOVEL", "DIAMOND_HOE")
+        val names = listOf("Автоплавка", "Ангельский", "Бегун", "Бессмертие", "Благословение", "Блок", "Броня", "Буря",
+            "Вакуум", "Вампир", "Взрыв", "Водяное дыхание", "Возмездие", "Воронка", "Защита", "Зоркость", "Исцеление")
+        return HelpCenterEnchantmentsCatalog(true, names.mapIndexed { index, name ->
+            book("fixture_$index", name, armor, "Описание эффекта.")
+        } + listOf(
+            book("immortal", "Вечный", armor, "Шанс восстановить прочность брони при получении урона.", level = 4),
+            book("abiding", "Вечный", setOf("DIAMOND_SWORD", "BOW"), "Делает предмет неломаемым.", "LEGENDARY"),
+            book("unbreakable", "Вечный", tools, "Делает предмет неломаемым."),
+        ))
+    }
 
     private fun fixtureCatalog(group: String = "UNIQUE"): HelpCenterEnchantmentsCatalog {
         val entry = HelpCenterEnchantmentsCatalog.fromApiData(

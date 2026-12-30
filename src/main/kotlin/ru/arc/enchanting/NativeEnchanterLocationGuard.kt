@@ -8,19 +8,32 @@ import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.plugin.Plugin
-import ru.arc.ARC
 import java.lang.reflect.Modifier
+import java.util.UUID
 
 /** Both verified seller and confirmation handlers ignore cancelled clicks. */
-internal typealias SellerInventory = (Player, Inventory) -> Boolean
+internal fun interface SellerInventory {
+    fun matches(player: Player, inventory: Inventory): Boolean
+    fun forgetCancelledOpen(player: Player, inventory: Inventory) {}
+}
 
-internal fun sellerHolders(holders: Set<Class<*>>): SellerInventory = { _, inventory ->
+internal fun sellerHolders(holders: Set<Class<*>>): SellerInventory = SellerInventory { _, inventory ->
     inventory.getHolder(false)?.let { it.javaClass in holders } == true
 }
 
-internal fun sellerMaps(seller: Map<*, *>, confirmation: Map<*, *>): SellerInventory = { player, inventory ->
+internal fun sellerMaps(
+    seller: MutableMap<UUID, Inventory>,
+    confirmation: MutableMap<UUID, Inventory>,
+): SellerInventory = object : SellerInventory {
     // Paper can wrap the same inventory twice. Match the native handlers' equals check.
-    inventory == seller[player.uniqueId] || inventory == confirmation[player.uniqueId]
+    override fun matches(player: Player, inventory: Inventory): Boolean =
+        inventory == seller[player.uniqueId] || inventory == confirmation[player.uniqueId]
+
+    override fun forgetCancelledOpen(player: Player, inventory: Inventory) {
+        // AE stores the view before openInventory. A cancelled open has no matching close event.
+        seller.remove(player.uniqueId, inventory)
+        confirmation.remove(player.uniqueId, inventory)
+    }
 }
 
 internal fun nativeSellerInventory(loader: ClassLoader, version: String): SellerInventory {
@@ -36,36 +49,30 @@ internal fun nativeSellerInventory(loader: ClassLoader, version: String): Seller
     check(Modifier.isStatic(shops.modifiers) && shops.returnType == Map::class.java)
     check(Modifier.isStatic(confirmations.modifiers) && Modifier.isFinal(confirmations.modifiers) &&
         confirmations.type == Map::class.java && confirmations.trySetAccessible())
-    return sellerMaps(shops.invoke(null) as Map<*, *>, confirmations.get(null) as Map<*, *>)
+    @Suppress("UNCHECKED_CAST")
+    return sellerMaps(shops.invoke(null) as MutableMap<UUID, Inventory>, confirmations.get(null) as MutableMap<UUID, Inventory>)
 }
 
+/** Also catches direct AE calls (e.g. admin open-for-player) which bypass the command map. */
 internal class NativeEnchanterLocationGuard(
-    private val config: EnchantingConfig,
-    private val matches: SellerInventory,
-    private val serverName: () -> String = { ARC.serverName.orEmpty() },
+    private val seller: SellerInventory,
+    private val redirect: (Player) -> Unit,
 ) : Listener {
-    constructor(provider: Plugin, config: EnchantingConfig) :
-        this(config, nativeSellerInventory(provider.javaClass.classLoader, provider.description.version))
+    constructor(provider: Plugin, redirect: (Player) -> Unit) :
+        this(nativeSellerInventory(provider.javaClass.classLoader, provider.description.version), redirect)
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     fun onOpen(event: InventoryOpenEvent) {
         val player = event.player as? Player ?: return
-        if (blocked(player, event.inventory)) {
-            event.isCancelled = true
-            player.sendMessage(config.text("shop.messages.spawn-only"))
-        }
+        if (!seller.matches(player, event.inventory)) return
+        event.isCancelled = true
+        seller.forgetCancelledOpen(player, event.inventory)
+        redirect(player)
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     fun onClick(event: InventoryClickEvent) {
         val player = event.whoClicked as? Player ?: return
-        if (blocked(player, event.view.topInventory)) {
-            event.isCancelled = true
-            player.sendMessage(config.text("shop.messages.spawn-only"))
-        }
+        if (seller.matches(player, event.view.topInventory)) event.isCancelled = true
     }
-
-    private fun blocked(player: Player, inventory: Inventory): Boolean =
-        matches(player, inventory) &&
-            (serverName() != config.shopServerName || player.world.name != config.shopWorldName)
 }

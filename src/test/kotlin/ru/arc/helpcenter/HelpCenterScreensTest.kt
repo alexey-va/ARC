@@ -132,6 +132,8 @@ class HelpCenterScreensTest {
     private var dungeonOpenCalls = 0
     private var publication = BoardQuote(500_000L, 259_200, false, "Барон")
     private var gravesOpenResult = true
+    private var shopReturn: (() -> Unit)? = null
+    private var shopAvailable = true
     private val executed = mutableListOf<String>()
     private var searchCompletion: (String, Int, String, String) -> CompletableFuture<String?> = { _, _, _, _ -> CompletableFuture.completedFuture(null) }
 
@@ -205,7 +207,7 @@ class HelpCenterScreensTest {
             executed += command
             if (command == "g") chatMode = HelpCenterChatMode.GLOBAL
             if (command == "l") chatMode = HelpCenterChatMode.LOCAL
-            if (command in setOf("enchanter", "cmi flightcharge recharge", "elitemobs:em", "skills", "mount", "shop Farming")) player.openInventory(Bukkit.createInventory(null, 9))
+            if (command in setOf("cmi flightcharge recharge", "elitemobs:em", "skills", "mount", "shop Farming")) player.openInventory(Bukkit.createInventory(null, 9))
             true
         }
         ConfigManager.clear()
@@ -242,6 +244,7 @@ class HelpCenterScreensTest {
             particlesGateway = particleGateway,
             enchantmentsGuide = HelpCenterEnchantmentsGuideConfig.load(directory).snapshot(),
             enchantmentsCatalog = { HelpCenterEnchantmentsCatalog.unavailable() },
+            openRandomShop = { _, back -> shopReturn = back; shopAvailable },
             permissions = { permissions },
             rtpWorlds = { rtpWorlds },
             boardQuote = { publication.copy(allowed = boardPublicationPermissions.any(it::hasPermission)) },
@@ -4267,10 +4270,30 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `external inventory returns to the originating technology section once`() {
+    fun `book shop opens a dialog or the guide without dispatching a vendor command`() {
         open(HelpCenterPage.TECHNOLOGY)
         assertFalse(screen.buttons.single { it.id.value == "command_enchanter" }.closeDialogBeforeAction)
         click("command_enchanter")
+        checkNotNull(shopReturn).invoke()
+        assertEquals("help.enchantments", screen.id)
+        click("back")
+        assertEquals("help.category.technology", screen.id)
+        shopAvailable = false
+        click("command_enchanter")
+        assertEquals("help.enchantments", screen.id)
+        click("back")
+        assertEquals("help.category.technology", screen.id)
+        controller.openEnchanter(player)
+        assertEquals("help.enchantments", screen.id)
+        assertTrue(executed.isEmpty())
+    }
+
+    @Test
+    fun `external inventory returns to the originating technology section once`() {
+        player.addAttachment(paper.createSimplePlugin("MountsPermission"), "arc.mounts.use", true)
+        open(HelpCenterPage.TECHNOLOGY)
+        assertFalse(screen.buttons.single { it.id.value == "command_mounts" }.closeDialogBeforeAction)
+        click("command_mounts")
         player.closeInventory()
         paper.performTicks(2)
         assertEquals("Технологии", plain(screen.title))
@@ -4421,8 +4444,9 @@ class HelpCenterScreensTest {
 
     @Test
     fun `explicit navigation cancels a pending external inventory return`() {
+        player.addAttachment(paper.createSimplePlugin("MountsPermission"), "arc.mounts.use", true)
         open(HelpCenterPage.TECHNOLOGY)
-        click("command_enchanter")
+        click("command_mounts")
         controller.open(player, HelpCenterPage.PLAYERS)
         player.closeInventory()
         paper.performTicks(2)

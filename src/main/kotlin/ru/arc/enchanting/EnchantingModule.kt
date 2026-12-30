@@ -10,6 +10,7 @@ import ru.arc.core.PluginModule
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.Tasks
 import ru.arc.core.whenCompleteSync
+import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.ops.ItemDefinition
 import ru.arc.ops.ItemPresets
 import java.util.Locale
@@ -25,6 +26,7 @@ object EnchantingModule : PluginModule {
     private var creativeWhiteScrollGuard: CreativeWhiteScrollGuard? = null
     private var irisTreeBreakGuard: IrisTreeBreakGuard? = null
     private var bookShop: AdvancedBookShop? = null
+    private var menuCommands: AutoCloseable? = null
     private var nativeShopGuard: NativeEnchanterLocationGuard? = null
     private var landsProtection: AutoCloseable? = null
     private var advancedLoot: AdvancedEnchantmentLoot? = null
@@ -63,9 +65,14 @@ object EnchantingModule : PluginModule {
                 Bukkit.getPluginManager().registerEvents(it, ARC.instance)
             }
             bookShop = AdvancedBookShop(config).also { it.start() }
-            nativeShopGuard = NativeEnchanterLocationGuard(provider, config).also {
+            nativeShopGuard = NativeEnchanterLocationGuard(provider) { player ->
+                startup.runLater(startupToken, 1) {
+                    if (player.isOnline) HelpCenterModule.openEnchanter(player)
+                }
+            }.also {
                 Bukkit.getPluginManager().registerEvents(it, ARC.instance)
             }
+            menuCommands = EnchantmentMenuCommands.bind(provider, HelpCenterModule::openEnchantment, HelpCenterModule::openEnchanter)
             try {
                 advancedLoot = AdvancedEnchantmentLoot(config.lootSettings).also {
                     Bukkit.getPluginManager().registerEvents(it, ARC.instance)
@@ -88,6 +95,9 @@ object EnchantingModule : PluginModule {
 
     fun canPurchase(player: Player, enchantmentId: String): Boolean =
         bookShop?.canPurchase(player, enchantmentId) == true
+
+    fun openRandomShop(player: Player, returnTo: () -> Unit): Boolean =
+        bookShop?.openRandomShop(player, returnTo) == true
 
     fun openPurchase(player: Player, enchantmentId: String, returnTo: () -> Unit): Boolean =
         bookShop?.openPurchase(player, enchantmentId, returnTo) == true
@@ -230,6 +240,8 @@ object EnchantingModule : PluginModule {
         worldCaches = null
         creativeWhiteScrollGuard?.close()
         creativeWhiteScrollGuard = null
+        menuCommands?.close()
+        menuCommands = null
         bookShop?.close()
         bookShop = null
         nativeShopGuard?.let { HandlerList.unregisterAll(it) }

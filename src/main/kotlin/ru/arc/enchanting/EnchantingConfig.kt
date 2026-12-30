@@ -12,15 +12,19 @@ internal class EnchantingConfig(private val config: Config) {
     val shopServerName get() = config.string("shop.server", "spawn")
     val shopWorldName get() = config.string("shop.world", "rc_origin_spawn")
 
-    fun shopPriceMinor(group: String, level: Int): Long? {
+    fun randomBookPriceMinor(group: String): Long? {
         val key = group.uppercase(Locale.ROOT)
-        if (key !in PUBLIC_GROUPS || level <= 0) return null
+        if (key !in AdvancedBookShop.PUBLIC_GROUPS) return null
         val base = config.long("shop.base-prices.$key", 0L)
+        if (base !in 1..Long.MAX_VALUE / 100L) return null
+        return base * 100L
+    }
+
+    fun shopPriceMinor(group: String, level: Int): Long? {
+        val base = randomBookPriceMinor(group) ?: return null
         val multiplier = config.long("shop.level-multiplier", 0L)
-        if (base <= 0 || multiplier <= 0) return null
-        return runCatching {
-            Math.multiplyExact(Math.multiplyExact(Math.multiplyExact(base, multiplier), level.toLong()), 100L)
-        }.getOrNull()
+        if (level <= 0 || multiplier <= 0) return null
+        return runCatching { Math.multiplyExact(Math.multiplyExact(base, multiplier), level.toLong()) }.getOrNull()
     }
 
     val lootSettings get() = AdvancedEnchantmentLootSettings(
@@ -88,8 +92,6 @@ internal class EnchantingConfig(private val config: Config) {
     fun text(key: String, vararg resolvers: TagResolver): Component =
         config.component(key, TagResolver.resolver(*resolvers)).decoration(TextDecoration.ITALIC, false)
     companion object {
-        private val PUBLIC_GROUPS = setOf("SIMPLE", "UNIQUE", "ELITE", "ULTIMATE", "LEGENDARY", "FABLED")
-
         fun load(dataPath: Path): EnchantingConfig {
             val source = ru.arc.config.ConfigManager.ofModule(dataPath, "enchanting.yml")
             source.mergeMissingFromBundled("modules/enchanting.yml")

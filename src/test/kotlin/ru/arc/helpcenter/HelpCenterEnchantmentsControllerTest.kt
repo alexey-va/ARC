@@ -124,9 +124,10 @@ class HelpCenterEnchantmentsControllerTest {
         )
 
         open()
+        click("search")
         click("equipment")
         val equipmentButtons = screen.buttons.map { it.id.value }
-        val spearButton = screen.buttons.single { plain(it.label) == "Копья" }
+        val spearButton = screen.buttons.single { plain(it.label) == "Копья ›" }
         spearButton.label.color()?.value() shouldBe 0xffb277
         assertEquals(2, screen.columns)
         assertEquals(10, equipmentButtons.count { it.startsWith("equip_") })
@@ -134,46 +135,47 @@ class HelpCenterEnchantmentsControllerTest {
         assertTrue(body().contains("Страница 2/2"))
         assertEquals(
             listOf("Кирки", "Лопаты", "Мотыги", "Удочки", "Луки", "Арбалеты", "Щиты", "Элитры", "Прочие предметы"),
-            screen.buttons.filter { it.id.value.startsWith("equip_") }.map { plain(it.label) },
+            screen.buttons.filter { it.id.value.startsWith("equip_") }.map { plain(it.label).removeSuffix(" ›") },
         )
         click("previous")
         assertEquals(equipmentButtons, screen.buttons.map { it.id.value })
         click(spearButton.id.value)
 
         assertEquals("help.enchantments.results", screen.id)
-        assertTrue(body().contains("Найдено зачарований: 13"))
-        assertTrue(body().contains("страница 1/2"))
-        assertEquals(ids.take(8), screen.buttons.filter { it.id.value.startsWith("enchant_") }.map { plain(it.label) })
+        assertTrue(searchSummary().contains("Найдено 13"))
+        assertTrue(searchSummary().contains("Страница 1/2"))
+        assertEquals(ids.take(8), results())
         click("next")
-        assertTrue(body().contains("страница 2/2"))
-        assertEquals(ids.drop(8), screen.buttons.filter { it.id.value.startsWith("enchant_") }.map { plain(it.label) })
+        assertTrue(searchSummary().contains("Страница 2/2"))
+        assertEquals(ids.drop(8), results())
         assertFalse(screen.buttons.any { it.id.value == "next" })
         click("enchant_4")
         assertEquals("help.enchantments.details", screen.id)
         assertEquals(ids.last(), plain(screen.title))
         listOf("Мечи", "Топоры", "Трезубцы", "Копья").forEach { assertTrue(body().contains(it), body()) }
         click("back")
-        assertTrue(body().contains("страница 2/2"))
-        assertEquals(ids.drop(8), screen.buttons.filter { it.id.value.startsWith("enchant_") }.map { plain(it.label) })
+        assertTrue(searchSummary().contains("Страница 2/2"))
+        assertEquals(ids.drop(8), results())
         click("previous")
-        assertEquals(ids.take(8), screen.buttons.filter { it.id.value.startsWith("enchant_") }.map { plain(it.label) })
+        assertEquals(ids.take(8), results())
         click("back")
-        assertEquals("help.enchantments.equipment", screen.id)
-        assertEquals(equipmentButtons, screen.buttons.map { it.id.value })
+        assertEquals("help.enchantments", screen.id)
+        assertFalse(screen.buttons.any { it.id.value == "equipment" })
     }
 
     @Test
     fun `equipment filter keeps its page when returning from enchantment details`() {
         open()
+        click("search")
         click("equipment")
         click("equip_${HelpCenterEnchantmentsEquipment.SWORD.ordinal}")
         assertEquals("help.enchantments.results", screen.id)
-        assertTrue(body().contains("Найдено зачарований: 9"))
+        assertTrue(searchSummary().contains("Найдено 9"))
 
         click("next")
-        assertTrue(body().contains("страница 2/2"))
-        assertEquals(listOf("search_submit", "enchant_0", "previous"), screen.buttons.map { it.id.value })
-        assertEquals("Меч 09", plain(screen.buttons.single { it.id.value == "enchant_0" }.label))
+        assertTrue(searchSummary().contains("Страница 2/2"))
+        assertEquals(listOf("search_submit", "equipment", "enchant_0", "previous"), screen.buttons.map { it.id.value })
+        assertEquals("Меч 09 ›", plain(screen.buttons.single { it.id.value == "enchant_0" }.label))
 
         click("enchant_0")
         assertEquals("help.enchantments.details", screen.id)
@@ -181,10 +183,10 @@ class HelpCenterEnchantmentsControllerTest {
         click("back")
 
         assertEquals("help.enchantments.results", screen.id)
-        assertTrue(body().contains("Найдено зачарований: 9"))
-        assertTrue(body().contains("страница 2/2"))
-        assertEquals(listOf("search_submit", "enchant_0", "previous"), screen.buttons.map { it.id.value })
-        assertEquals("Меч 09", plain(screen.buttons.single { it.id.value == "enchant_0" }.label))
+        assertTrue(searchSummary().contains("Найдено 9"))
+        assertTrue(searchSummary().contains("Страница 2/2"))
+        assertEquals(listOf("search_submit", "equipment", "enchant_0", "previous"), screen.buttons.map { it.id.value })
+        assertEquals("Меч 09 ›", plain(screen.buttons.single { it.id.value == "enchant_0" }.label))
     }
 
     @Test
@@ -196,10 +198,104 @@ class HelpCenterEnchantmentsControllerTest {
 
         click("search_submit", "Поджигает")
 
-        assertTrue(body().contains("Найдено зачарований: 1"))
-        assertEquals(listOf("search_submit", "enchant_0"), screen.buttons.map { it.id.value })
-        assertEquals("Топор", plain(screen.buttons.single { it.id.value == "enchant_0" }.label))
+        assertTrue(searchSummary().contains("Найдено 1"))
+        assertEquals(listOf("search_submit", "equipment", "enchant_0"), screen.buttons.map { it.id.value })
+        assertEquals("Топор ›", plain(screen.buttons.single { it.id.value == "enchant_0" }.label))
         assertFalse(screen.buttons.any { it.id.value == "enchant_1" })
+    }
+
+    @Test
+    fun `equipment keeps unsubmitted search text and resetting it preserves the query`() {
+        open()
+        assertFalse(screen.buttons.any { it.id.value == "equipment" })
+        click("search")
+        click("equipment", "Поджигает")
+        click("equip_5")
+        assertEquals("Мечи", plain(screen.title))
+        assertEquals("Поджигает", screen.inputs.single().initial)
+        assertTrue(results().isEmpty())
+        assertTrue(body().contains("Все предметы"))
+        click("equipment", "Поджигает")
+        assertEquals("✔ Мечи", plain(screen.buttons.single { it.id.value == "equip_5" }.label))
+        click("next")
+        click("previous")
+        click("equip_0")
+        assertEquals("Поджигает", screen.inputs.single().initial)
+        assertEquals(listOf("Топор"), results())
+        click("equipment", "Меч 06")
+        click("back")
+        assertEquals("Меч 06", screen.inputs.single().initial)
+        assertEquals(listOf("Меч 06"), results())
+    }
+
+    @Test
+    fun `all three Eternal books keep distinct labels after filtering and open their own detail`() {
+        fun book(id: String, vararg materials: String) = HelpCenterEnchantmentsCatalog.fromApiData(
+            id, listOf("Вечный"), "Эффект $id", "Эффект $id", materials.toSet(), "FABLED", 1,
+            baseDisplayName = "&f\uE184 %group-color%Вечный",
+        )
+        fixtureCatalog = HelpCenterEnchantmentsCatalog(true, listOf(
+            book("immortal", "IRON_HELMET", "DIAMOND_BOOTS"),
+            book("abiding", "DIAMOND_SWORD", "BOW"),
+            book("unbreakable", "STONE_PICKAXE", "IRON_AXE"),
+        ))
+        open()
+        click("search")
+        click("search_submit", "Вечный")
+        val expected = listOf("Вечный · мечи, луки", "Вечный · броня", "Вечный · инструмент")
+        assertEquals(expected, results())
+        assertEquals(2, screen.columns)
+        listOf("abiding", "immortal", "unbreakable").forEachIndexed { index, id ->
+            click("enchant_$index")
+            assertEquals("Вечный", plain(screen.title))
+            assertTrue(body().contains("Эффект $id"))
+            click("back")
+            assertEquals("Вечный", screen.inputs.single().initial)
+            assertEquals(expected, results())
+        }
+        click("equipment", "Вечный")
+        click("equip_5")
+        assertEquals(listOf(expected.first()), results())
+        assertTrue(fixtureCatalog.entries.all { it.name == "\uE184 Вечный" })
+    }
+
+    @Test
+    fun `long homonyms across pages keep the equipment and expose the full name on hover and click`() {
+        val name = "Кровопускание"
+        fixtureCatalog = HelpCenterEnchantmentsCatalog(true, (1..7).map {
+            enchantment("short_$it", "Аура $it", "BOW", "Описание $it")
+        } + listOf(
+            enchantment("first", name, "TRIDENT", "При метании"),
+            enchantment("second", name, "DIAMOND_CHESTPLATE", "При получении урона"),
+        ))
+        open()
+        click("search")
+        assertEquals(8, results().size)
+        assertTrue(results().last().endsWith("… · трезубцы"), results().toString())
+        assertTrue(plain(screen.buttons.single { it.id.value == "enchant_7" }.tooltip).contains(name))
+        click("next")
+        assertEquals(2, screen.columns)
+        assertTrue(results().single().endsWith("… · нагрудники"), results().toString())
+        click("enchant_0")
+        assertEquals(name, plain(screen.title))
+        assertTrue(body().contains("При получении урона"))
+        click("back")
+        assertTrue(searchSummary().contains("Страница 2/2"))
+        click("previous")
+        assertEquals(8, results().size)
+    }
+
+    @Test
+    fun `an axe filter still distinguishes player and mob triggers with the same name`() {
+        fixtureCatalog = HelpCenterEnchantmentsCatalog(true, listOf(
+            enchantment("cleave", "Рассечение", "IRON_AXE", "По игроку"),
+            enchantment("ambit", "Рассечение", "IRON_AXE", "По мобу"),
+        ))
+        open()
+        click("search")
+        click("equipment", "Рассечение")
+        click("equip_6")
+        assertEquals(listOf("Рассечение · мобы", "Рассечение · игрок"), results())
     }
 
     @Test
@@ -211,7 +307,7 @@ class HelpCenterEnchantmentsControllerTest {
 
         click("item_whitescroll")
         assertEquals("help.enchantments.topic.whitescroll", screen.id)
-        assertTrue(body().contains("Назначение"))
+        assertTrue(body().contains("защитит вещь от разрушения"))
         assertTrue(body().contains("Как использовать"))
         assertTrue(body().contains("ЛКМ"))
 
@@ -275,7 +371,7 @@ class HelpCenterEnchantmentsControllerTest {
         click("acquisition")
 
         assertEquals(listOf("boxes"), screen.buttons.map { it.id.value })
-        assertEquals("Шкатулки", plain(screen.buttons.single { it.id.value == "boxes" }.label))
+        assertEquals("Шкатулки ›", plain(screen.buttons.single { it.id.value == "boxes" }.label))
         assertFalse(screen.buttons.single { it.id.value == "boxes" }.closeDialogBeforeAction)
         val originalBody = body()
         val originalButtons = screen.buttons.map { it.id.value }
@@ -292,7 +388,7 @@ class HelpCenterEnchantmentsControllerTest {
         // The longest box label is 152 px, wider than half of a 300 px guide.
         assertEquals(1, screen.columns)
         screen.buttons.forEach { button ->
-            assertEquals(290, button.width)
+            assertEquals(288, button.width)
             val labelWidth = requireNotNull(ru.arc.paper.menu.DialogTextLayout.naturalWidth(button.label))
             assertTrue(labelWidth <= button.width - 8)
         }
@@ -485,6 +581,11 @@ class HelpCenterEnchantmentsControllerTest {
         (screen.buttons + listOfNotNull(screen.exitButton)).single { it.id.value == id }.onClick.handle(context)
         paper.performTicks(2)
     }
+
+    private fun searchSummary() = plain(screen.inputs.single().label)
+
+    private fun results() = screen.buttons.filter { it.id.value.startsWith("enchant_") }
+        .map { plain(it.label).removeSuffix(" ›") }
 
     private fun body() = screen.body.joinToString("\n") { plain(it.text) }
 

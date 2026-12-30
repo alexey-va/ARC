@@ -233,7 +233,7 @@ messages:
 shop:
   server: spawn
   world: rc_origin_spawn
-  # Vault coins. Exact enchant + chosen configured level costs base × multiplier × level.
+  # A sealed random book costs the base in Vault coins. Exact books cost base × multiplier × level.
   level-multiplier: 3
   base-prices:
     SIMPLE: 1000
@@ -242,46 +242,53 @@ shop:
     ULTIMATE: 12500
     LEGENDARY: 20000
     FABLED: 50000
-  title: '<#d6a5ff>Книга на заказ'
-  select-body: '<#e8dfd2>Выберите уровень нужных чар. Вы получите одну книгу; она применяется перетаскиванием на совместимый предмет.'
-  confirm-body: '<#e8dfd2>Проверьте зачарование и уровень. Монеты спишутся при покупке, книга появится в свободной ячейке инвентаря.'
-  chances: '<#e8dfd2>Успех новой книги: <#70e0a0>40–80%</#70e0a0>. Разрушение предмета при неудаче: <#ff6b72>1%</#ff6b72>. Точный шанс определяется при покупке. Магическая пыль своей группы повышает успех до 100% и снимает риск разрушения.'
-  table:
-    enchantment: '<#fff0d8>Зачарование'
-    group: '<#fff0d8>Группа'
-    level: '<#fff0d8>Уровень'
-    price: '<#fff0d8>Цена'
+  title: '<#c4abff>Книга на заказ'
+  select-body: '<#e8dfd2>Чары <#c4abff><name></#c4abff> · <group><newline>Выберите <#f4d87a>уровень</#f4d87a> и подтвердите покупку.'
+  confirm-title: '<#f4d87a>Покупка книги'
+  confirm-body: '<#e8dfd2><#c4abff><name></#c4abff> · уровень <#ffffff><level></#ffffff><newline>Группа <group> · Цена <#f4d87a><price></#f4d87a><white>💰</white><newline>'
+  chances: '<#e8dfd2>Шанс наложить чары <#9bd48d>40–80%</#9bd48d>.<newline>При неудаче есть <#ff8982>1% риска потерять вещь</#ff8982>.'
+  price: '<#f4d87a><price></#f4d87a><white>💰</white>'
   groups:
-    SIMPLE: 'Обычная'
-    UNIQUE: 'Необычная'
-    ELITE: 'Редкая'
-    ULTIMATE: 'Эпическая'
-    LEGENDARY: 'Легендарная'
-    FABLED: 'Мифическая'
+    SIMPLE: '<#ffffff>Обычная'
+    UNIQUE: '<#9bd48d>Необычная'
+    ELITE: '<#86dcf1>Редкая'
+    ULTIMATE: '<#c4abff>Эпическая'
+    LEGENDARY: '<#ffb277>Легендарная'
+    FABLED: '<#f3a2c9>Мифическая'
+  random:
+    title: '<#c4abff>Случайная книга'
+    guide: '<#e8dfd2>Выберите <#f4d87a>группу</#f4d87a> и купите одну книгу.<newline>Возьмите её в руку и нажмите ПКМ.<newline><#c4abff>Чары и уровень</#c4abff> выпадут случайно.'
+    tooltip: '<#e8dfd2>Одна закрытая книга за <#f4d87a><price></#f4d87a><white>💰</white>.<newline>Дальше вы сможете подтвердить покупку.'
+    confirm: '<#e8dfd2>Группа <group> · Цена <#f4d87a><price></#f4d87a><white>💰</white><newline>Внутри <#c4abff>случайные чары и уровень</#c4abff>.<newline>'
+    buy-tooltip: '<#e8dfd2>Получить одну закрытую книгу этой группы.'
+    catalog: '<#ffffff>Каталог чар'
+    return: '<#c4a7e7>К выбору группы ›'
+    success: '<#9bd48d>Книга в инвентаре!<newline><#e8dfd2>Группа <group> · Списано <#f4d87a><price></#f4d87a><white>💰</white><newline><newline>Возьмите книгу в руку и нажмите ПКМ.<newline>Для стопки нужна свободная ячейка.'
   level:
-    label: '<#d6a5ff>Уровень <level>'
-    tooltip: '<#e8dfd2>Цена: <price><white>💰</white>. Посмотреть перед покупкой.'
-    previous: '<#92bed8>‹ Предыдущая страница'
-    next: '<#92bed8>Следующая страница ›'
+    label: '<#c4abff>Ур. <level>'
+    tooltip: '<#e8dfd2>Книга выбранного уровня за <#f4d87a><price></#f4d87a><white>💰</white>.<newline>Дальше вы сможете подтвердить покупку.'
+    previous: '<#92bed8>‹ Предыдущая'
+    next: '<#92bed8>Следующая ›'
   buy:
-    label: '<#70e0a0>Купить за <price><white>💰</white>'
-    tooltip: '<#e8dfd2>Получить одну книгу выбранного зачарования и уровня.'
+    label: '<#9bd48d>Купить за <price><white>💰</white>'
+    tooltip: '<#e8dfd2>Получить одну книгу выбранного уровня.'
   back:
     label: '<#ffffff>‹ Назад'
   return:
     label: '<#c4a7e7>К зачарованию ›'
-  processing-title: '<#d6a5ff>Покупка книги'
-  processing-body: '<#e8dfd2>Покупка обрабатывается. Повторно нажимать кнопку не нужно.'
-  result-title: '<#d6a5ff>Покупка книги'
+  processing-title: '<#c4abff>Покупка книги'
+  processing-body: '<#e8dfd2>Проверяем оплату и место в инвентаре…'
+  result-title: '<#c4abff>Покупка книги'
   result:
-    success: '<#70e0a0>Книга в инвентаре!<newline><#e8dfd2><name>, уровень <level>.<newline>Потрачено: <price><white>💰</white>.<newline>Успех: <success>%. Разрушение при неудаче: <failure>%.<newline>Перетащите книгу на подходящий предмет, когда будете готовы.'
-    insufficient: '<#f4bd6a>Недостаточно монет. Нужно <price><white>💰</white>. Деньги не списаны.'
-    no-space: '<#f4bd6a>Освободите одну ячейку в основном инвентаре. Деньги не списаны.'
-    stale: '<#f4bd6a>Условия покупки изменились. Снова выберите книгу на спавне. Деньги не списаны.'
-    failed: '<#f4bd6a>Магазин сейчас не может завершить покупку. Деньги за эту попытку не списаны.'
-    unknown: '<#ff6b72>Не удалось подтвердить результат покупки. Не покупайте книгу повторно; сообщите администрации время покупки.'
+    success: '<#9bd48d>Книга в инвентаре!<newline><#e8dfd2><#c4abff><name></#c4abff> · уровень <level><newline>Списано <#f4d87a><price></#f4d87a><white>💰</white><newline><newline>Шанс наложить чары <#9bd48d><success>%</#9bd48d>.<newline>Риск потерять вещь при неудаче <#ff8982><failure>%</#ff8982>.<newline>Перетащите книгу на подходящую вещь.'
+    insufficient: '<#ffb277>Недостаточно монет. Нужно <price><white>💰</white>.<newline><#e8dfd2>Деньги не списаны.'
+    no-space: '<#ffb277>Освободите ячейку в инвентаре.<newline><#e8dfd2>Деньги не списаны.'
+    stale: '<#ffb277>Условия изменились. Выберите книгу заново. Деньги не списаны.'
+    failed: '<#ffb277>Магазин временно недоступен. Деньги не списаны.'
+    unknown: '<#ff8982>Не удалось проверить оплату.<newline><#e8dfd2>Не повторяйте покупку. Сообщите администрации время покупки.'
   messages:
     spawn-only: '<#f4bd6a>Книги продаются в Палате чар на спавне. Каталог доступен в любом мире.'
+    unavailable: '<#ffb277>Случайные книги сейчас недоступны.'
 loot:
   server: survival
   worlds: [survival, vanilla, mining, survival_nether, vanilla_nether, world, world_nether, world_the_end]

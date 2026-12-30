@@ -7,10 +7,14 @@ import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
-import ru.arc.enchanting.EnchantingModule
+import ru.arc.board.guis.withBoardHeading
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
+import ru.arc.enchanting.EnchantingModule
+import ru.arc.gui.DialogVillageFiller
+import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTables
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -31,15 +35,24 @@ internal class HelpCenterEnchantmentsController(
     private val catalog: () -> HelpCenterEnchantmentsCatalog = HelpCenterEnchantmentsCatalog::fromAeApi,
     private val canPurchase: (Player, String) -> Boolean = EnchantingModule::canPurchase,
     private val openPurchase: (Player, String, () -> Unit) -> Boolean = EnchantingModule::openPurchase,
+    private val openRandomShop: (Player, () -> Unit) -> Boolean = EnchantingModule::openRandomShop,
     private val acquisition: (String) -> CompletableFuture<HelpCenterEnchantmentAcquisition> = HelpCenterEnchantmentSources::describeAsync,
 ) : AutoCloseable {
     private val miniMessage = MiniMessage.miniMessage()
     private val plainText = PlainTextComponentSerializer.plainText()
     private val presentation = HelpCenterPresentation(settings)
+    private val theme = if (settings.decorationFont == "arc:dialog_ui") DialogDecoration.library() else null
     private val tasks = LifecycleTaskScope()
 
     fun open(player: Player, returnTo: () -> Unit) {
         openOverview(player, returnTo, catalog())
+    }
+
+    fun openEntry(player: Player, id: String, returnTo: () -> Unit) {
+        val snapshot = catalog()
+        val entry = snapshot.entries.firstOrNull { it.id.equals(id, ignoreCase = true) }
+        if (!snapshot.available || entry == null) return openOverview(player, returnTo, snapshot)
+        openDetails(player, snapshot, returnTo, entry, direct = true) { openOverview(player, returnTo, snapshot) }
     }
 
     private fun openOverview(player: Player, returnTo: () -> Unit, snapshot: HelpCenterEnchantmentsCatalog) {
@@ -51,24 +64,19 @@ internal class HelpCenterEnchantmentsController(
         }
         val buttons = buildList {
             if (snapshot.available && snapshot.entries.isNotEmpty()) {
-                add(button("equipment", "ui.catalog-label", "ui.catalog-tooltip") {
-                    openEquipment(player, snapshot, returnTo)
-                })
                 add(button("search", "ui.search-label", "ui.search-tooltip") {
-                    openResults(player, snapshot, returnTo, HelpCenterEnchantmentsEquipment.ALL, "", 0) {
-                        openOverview(player, returnTo, snapshot)
-                    }
+                    openResults(player, snapshot, returnTo, HelpCenterEnchantmentsEquipment.ALL, "", 0)
                 })
             }
+            if (canOpenEnchanter(player, snapshot)) add(button("enchanter", "ui.enchanter-label", "ui.enchanter-tooltip") {
+                val overview = { openOverview(player, returnTo, snapshot) }
+                if (!canOpenEnchanter(player, snapshot) || !openRandomShop(player, overview)) overview()
+            })
             add(button("special", "ui.special-label", "ui.special-tooltip") {
                 openSpecialItems(player, snapshot, returnTo)
             })
             add(button("acquisition", "ui.acquisition-label", "ui.acquisition-tooltip") {
                 openAcquisition(player, snapshot, returnTo)
-            })
-            if (canOpenEnchanter(player, snapshot)) add(button("enchanter", "ui.enchanter-label", "ui.enchanter-tooltip") {
-                if (canOpenEnchanter(player, snapshot)) executeInventory(player, "enchanter")
-                else openOverview(player, returnTo, snapshot)
             })
             add(button("recycle", "ui.recycle-label", "ui.recycle-tooltip") {
                 executeInventory(player, "tinkerer")
@@ -79,14 +87,14 @@ internal class HelpCenterEnchantmentsController(
         }
         show(
             player,
-            presentation.guideScreen(
+            PaperDialogScreen(
                 id = "help.enchantments",
                 title = text(if (snapshot.available) "ui.title" else "ui.unavailable-title"),
-                body = listOf(text(overview)),
-                skin = DialogTables.PanelSkin.PLUM,
+                body = listOf(presentation.panel(text(overview), WIDTH, DialogTables.PanelSkin.ORNATE)),
                 buttons = buttons,
+                columns = 2,
                 exitButton = back(returnTo),
-            ),
+            ).withBoardHeading(theme),
         )
     }
 
@@ -94,34 +102,38 @@ internal class HelpCenterEnchantmentsController(
         player: Player,
         snapshot: HelpCenterEnchantmentsCatalog,
         returnTo: () -> Unit,
+        query: String,
+        selected: HelpCenterEnchantmentsEquipment,
+        returnPage: Int,
         requestedPage: Int = 0,
     ) {
         val categories = HelpCenterEnchantmentsEquipment.entries
-        val pages = ((categories.size + EQUIPMENT_PAGE_SIZE - 1) / EQUIPMENT_PAGE_SIZE).coerceAtLeast(1)
+        val pages = (categories.size + EQUIPMENT_PAGE_SIZE - 1) / EQUIPMENT_PAGE_SIZE
         val page = requestedPage.coerceIn(0, pages - 1)
-        val pageCategories = categories.drop(page * EQUIPMENT_PAGE_SIZE).take(EQUIPMENT_PAGE_SIZE)
-        navigation.visit(player) { openEquipment(player, snapshot, returnTo, page) }
-        val buttons = pageCategories.map { equipment ->
-            button("equip_${equipment.ordinal}", "ui.${equipment.configKey}") {
-                openResults(player, snapshot, returnTo, equipment, "", 0) {
-                    openEquipment(player, snapshot, returnTo, page)
-                }
+        fun visit(target: Int) = openEquipment(player, snapshot, returnTo, query, selected, returnPage, target)
+        navigation.visit(player) { visit(page) }
+        val buttons = buildList {
+            categories.drop(page * EQUIPMENT_PAGE_SIZE).take(EQUIPMENT_PAGE_SIZE).forEach { category ->
+                val label = text("ui.${category.configKey}")
+                val name = if (category == selected) text("ui.equipment-selected", "name" to plainText.serialize(label))
+                    else label.append(Component.text(" ›"))
+                add(PaperDialogButton(PaperDialogActionId.of("equip_${category.ordinal}"), name, width = COLUMN) {
+                    openResults(player, snapshot, returnTo, category, query, 0)
+                })
             }
-        } + buildList {
-            if (page > 0) add(button("previous", "ui.page-previous") { openEquipment(player, snapshot, returnTo, page - 1) })
-            if (page + 1 < pages) add(button("next", "ui.page-next") { openEquipment(player, snapshot, returnTo, page + 1) })
+            if (page > 0) add(button("previous", "ui.page-previous") { visit(page - 1) })
+            if (page + 1 < pages) add(button("next", "ui.page-next") { visit(page + 1) })
         }
-        show(
-            player,
-            PaperDialogScreen(
-                id = "help.enchantments.equipment",
-                title = text("ui.equipment-title"),
-                body = listOf(PaperDialogBody(text("ui.equipment-summary", "page" to (page + 1).toString(), "pages" to pages.toString()), 468)),
-                buttons = buttons,
-                exitButton = back { openOverview(player, returnTo, snapshot) },
-                columns = 2,
-            ),
-        )
+        show(player, PaperDialogScreen(
+            id = "help.enchantments.equipment",
+            title = text("ui.equipment-title"),
+            body = listOf(PaperDialogBody(text("ui.equipment-summary",
+                "equipment" to plainText.serialize(text("ui.${selected.configKey}")),
+                "page" to (page + 1).toString(), "pages" to pages.toString()), WIDTH)),
+            buttons = buttons,
+            exitButton = back { openResults(player, snapshot, returnTo, selected, query, returnPage) },
+            columns = 2,
+        ).withBoardHeading(theme))
     }
 
     private fun openResults(
@@ -131,66 +143,105 @@ internal class HelpCenterEnchantmentsController(
         equipment: HelpCenterEnchantmentsEquipment,
         query: String,
         requestedPage: Int,
-        backTo: () -> Unit,
     ) {
         val normalizedQuery = query.trim().take(MAX_QUERY_LENGTH)
         val results = snapshot.search(normalizedQuery, equipment)
+        // A field and six rows of two buttons fit at 320×240, including both navigation buttons.
         val pages = ((results.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
-        val from = page * PAGE_SIZE
-        val pageEntries = results.drop(from).take(PAGE_SIZE)
-        navigation.visit(player) {
-            openResults(player, snapshot, returnTo, equipment, normalizedQuery, page, backTo)
-        }
+        val entries = results.drop(page * PAGE_SIZE).take(PAGE_SIZE)
+        fun refresh(value: String, target: Int) = openResults(player, snapshot, returnTo, equipment, value, target)
+        fun current(context: PaperDialogClickContext) =
+            context.text(SEARCH_INPUT)?.trim()?.take(MAX_QUERY_LENGTH) ?: normalizedQuery
+        // Core reopens this visit on Back from the filter, including text typed before pressing Find.
+        var returnQuery = normalizedQuery
+        fun returnPage() = if (returnQuery == normalizedQuery) page else 0
+        navigation.visit(player) { refresh(returnQuery, returnPage()) }
         val buttons = buildList {
-            add(contextButton("search_submit", "ui.search-submit") { context ->
-                openResults(player, snapshot, returnTo, equipment, context.text(SEARCH_INPUT).orEmpty(), 0, backTo)
+            add(contextButton("search_submit", "ui.search-submit") { refresh(current(it), 0) })
+            add(contextButton("equipment", "ui.catalog-label", "ui.catalog-tooltip") {
+                returnQuery = current(it)
+                openEquipment(player, snapshot, returnTo, returnQuery, equipment, returnPage())
             })
-            pageEntries.forEachIndexed { index, enchantment ->
-                add(button(
-                    "enchant_$index",
-                    "ui.entry-label",
-                    "ui.entry-tooltip",
-                    "name" to enchantment.name,
-                    "group" to groupLabel(enchantment.group),
-                    "level" to enchantment.maxLevel.toString(),
-                    "materials" to materialSummary(enchantment),
+            entries.forEachIndexed { index, enchantment ->
+                add(PaperDialogButton(
+                    PaperDialogActionId.of("enchant_$index"),
+                    resultLabel(snapshot, enchantment),
+                    text("ui.entry-tooltip",
+                        "name" to enchantment.catalogName,
+                        "group" to groupLabel(enchantment.group),
+                        "level" to enchantment.maxLevel.toString(),
+                        "materials" to materialSummary(enchantment),
+                        "effect" to enchantment.description,
+                    ),
+                    width = COLUMN,
                 ) {
-                    openDetails(player, snapshot, returnTo, enchantment) {
-                        openResults(player, snapshot, returnTo, equipment, normalizedQuery, page, backTo)
-                    }
+                    openDetails(player, snapshot, returnTo, enchantment) { refresh(normalizedQuery, page) }
                 })
             }
-            if (page > 0) {
-                add(button("previous", "ui.page-previous") {
-                    openResults(player, snapshot, returnTo, equipment, normalizedQuery, page - 1, backTo)
-                })
-            }
-            if (page + 1 < pages) {
-                add(button("next", "ui.page-next") {
-                    openResults(player, snapshot, returnTo, equipment, normalizedQuery, page + 1, backTo)
-                })
-            }
+            if (page > 0) add(button("previous", "ui.page-previous") { refresh(normalizedQuery, page - 1) })
+            if (page + 1 < pages) add(button("next", "ui.page-next") { refresh(normalizedQuery, page + 1) })
         }
-        val summary = if (results.isEmpty()) "ui.search-empty" else "ui.search-summary"
-        show(
-            player,
-            PaperDialogScreen(
-                id = "help.enchantments.results",
-                title = text("ui.title"),
-                body = listOf(PaperDialogBody(text(summary, "count" to results.size.toString(), "page" to (page + 1).toString(), "pages" to pages.toString()), 468)),
-                inputs = listOf(PaperDialogTextInput(
-                    SEARCH_INPUT,
-                    text("ui.search-input"),
-                    initial = normalizedQuery,
-                    maxLength = MAX_QUERY_LENGTH,
-                    width = 360,
-                )),
-                buttons = buttons,
-                exitButton = back(backTo),
-                columns = 2,
-            ),
-        )
+        val summary = text("ui.search-summary", "count" to results.size.toString(),
+            "page" to (page + 1).toString(), "pages" to pages.toString())
+        show(player, PaperDialogScreen(
+            id = "help.enchantments.results",
+            title = text(if (equipment == HelpCenterEnchantmentsEquipment.ALL) "ui.search-title" else "ui.${equipment.configKey}"),
+            body = if (results.isEmpty()) listOf(presentation.panel(text("ui.search-empty"), WIDTH)) else emptyList(),
+            inputs = listOf(PaperDialogTextInput(
+                SEARCH_INPUT,
+                text("ui.search-input").append(Component.space()).append(summary),
+                initial = normalizedQuery,
+                maxLength = MAX_QUERY_LENGTH,
+                width = GRID,
+            )),
+            buttons = buttons,
+            exitButton = back { openOverview(player, returnTo, snapshot) },
+            columns = 2,
+        ).withBoardHeading(theme))
+    }
+
+    /** Keep the distinguishing equipment visible. Hover and details always show the complete AE name. */
+    private fun resultLabel(snapshot: HelpCenterEnchantmentsCatalog, item: HelpCenterEnchantment): Component {
+        val max = COLUMN - 4 - DialogDecoration.BUTTON_TEXT_X
+        fun fits(label: Component) = (DialogTextLayout.naturalWidth(label) ?: Int.MAX_VALUE) <= max
+        val peers = snapshot.homonyms[item.catalogName.lowercase(Locale.ROOT)]
+        val hint = if (peers == null) {
+            val standard = text("ui.entry-label", "name" to item.catalogName)
+            if (fits(standard)) return standard
+            null // Drop the arrow before shortening the name itself.
+        } else {
+            val category = variant(item)
+            val same = peers.filter { variant(it) == category }
+            if (same.size == 1) category else "$category ${same.indexOf(item) + 1}"
+        }
+        fun label(name: String) = if (hint == null) text("ui.entry-plain", "name" to name)
+            else text("ui.entry-variant", "name" to name, "variant" to hint)
+        val full = label(item.catalogName)
+        if (fits(full)) return full
+        var end = item.catalogName.length
+        while (end > 0) {
+            end = item.catalogName.offsetByCodePoints(end, -1)
+            val shorter = label(item.catalogName.take(end).trimEnd() + "…")
+            if (fits(shorter)) return shorter
+        }
+        return full
+    }
+
+    private fun variant(item: HelpCenterEnchantment): String {
+        val types = item.equipment
+        val key = when {
+            // Both apply to axes. The trigger target distinguishes them even with that filter selected.
+            item.id == "ambit" -> "variant-mobs"
+            item.id == "cleave" -> "variant-player"
+            types.size == 1 -> types.single().configKey
+            HelpCenterEnchantmentsEquipment.HELMET in types -> "variant-armor"
+            HelpCenterEnchantmentsEquipment.PICKAXE in types -> "variant-tools"
+            HelpCenterEnchantmentsEquipment.SWORD in types && HelpCenterEnchantmentsEquipment.BOW in types -> "variant-sword-bow"
+            HelpCenterEnchantmentsEquipment.TRIDENT in types -> "variant-projectiles"
+            else -> return groupLabel(item.group).lowercase(Locale.ROOT)
+        }
+        return plainText.serialize(text("ui.$key")).lowercase(Locale.ROOT)
     }
 
     private fun openDetails(
@@ -198,53 +249,49 @@ internal class HelpCenterEnchantmentsController(
         snapshot: HelpCenterEnchantmentsCatalog,
         returnTo: () -> Unit,
         enchantment: HelpCenterEnchantment,
+        direct: Boolean = false,
         backTo: () -> Unit,
     ) {
-        navigation.visit(player) { openDetails(player, snapshot, returnTo, enchantment, backTo) }
+        navigation.visit(player) { openDetails(player, snapshot, returnTo, enchantment, direct, backTo) }
         val soldByEnchanter = isSoldByEnchanter(enchantment)
         val purchaseAvailable = soldByEnchanter && canPurchase(player, enchantment.id)
-        val body = buildList {
-            add(presentation.filledFacts(
-                rows = listOf(
-                    text("ui.details-group-label") to Component.text(groupLabel(enchantment.group)),
-                    text("ui.details-level-label") to Component.text(enchantment.maxLevel.toString()),
-                    text("ui.details-compatible-label") to Component.text(materialSummary(enchantment)),
-                ).map { listOf(it) },
-                width = 400,
-            ))
-            add(PaperDialogBody(text("ui.description", "description" to enchantment.description), 468))
+        val facts = presentation.compactFacts(listOf(
+            text("ui.details-group-label") to Component.text(groupLabel(enchantment.group)),
+            text("ui.details-level-label") to Component.text(enchantment.maxLevel.toString()),
+            text("ui.details-compatible-label") to Component.text(materialSummary(enchantment)),
+        ), WIDTH, DialogTables.PanelSkin.ORNATE)
+        val description = buildList {
+            add(text("ui.description", "description" to enchantment.description))
             if (enchantment.maxLevelDescription != enchantment.description) {
-                add(PaperDialogBody(text(
-                    "ui.level-description",
+                add(text("ui.level-description",
                     "level" to enchantment.maxLevel.toString(),
-                    "description" to enchantment.maxLevelDescription,
-                ), 468))
+                    "description" to enchantment.maxLevelDescription))
             }
-            add(PaperDialogBody(text("ui.details-application"), 468))
-            if (soldByEnchanter && !purchaseAvailable) {
-                add(PaperDialogBody(text("ui.details-purchase-spawn-only"), 468))
-            }
-        }
+            add(text("ui.details-application"))
+            if (soldByEnchanter && !purchaseAvailable) add(text("ui.details-purchase-spawn-only"))
+        }.reduce { left, right -> left.appendNewline().append(right) }
         show(
             player,
             PaperDialogScreen(
-                id = "help.enchantments.details",
-                title = text("ui.details-title", "name" to enchantment.name),
-                body = body,
+                // A command card can itself lead into the catalogue. It is not the selected result.
+                id = if (direct) "help.enchantments.details.direct" else "help.enchantments.details",
+                title = text("ui.details-title", "name" to enchantment.catalogName),
+                body = listOf(facts, presentation.panel(description, WIDTH, DialogTables.PanelSkin.PLUM)),
                 buttons = buildList {
                     if (purchaseAvailable) add(button("purchase_book", "ui.purchase-label", "ui.purchase-tooltip") {
                         val opened = openPurchase(player, enchantment.id) {
-                            openDetails(player, snapshot, returnTo, enchantment, backTo)
+                            openDetails(player, snapshot, returnTo, enchantment, direct, backTo)
                         }
-                        if (!opened) openDetails(player, snapshot, returnTo, enchantment, backTo)
+                        if (!opened) openDetails(player, snapshot, returnTo, enchantment, direct, backTo)
                     })
+                    if (direct) add(button("catalog", "ui.direct-catalog") { backTo() })
                     add(button("acquisition", "ui.acquisition-label", "ui.acquisition-tooltip") {
-                        openAcquisition(player, snapshot, returnTo) { openDetails(player, snapshot, returnTo, enchantment, backTo) }
+                        openAcquisition(player, snapshot, returnTo) { openDetails(player, snapshot, returnTo, enchantment, direct, backTo) }
                     })
                 },
                 exitButton = back(backTo),
                 columns = 2,
-            ),
+            ).withBoardHeading(theme),
         )
     }
 
@@ -267,11 +314,12 @@ internal class HelpCenterEnchantmentsController(
         val pages = ((topics.size + SPECIAL_PAGE_SIZE - 1) / SPECIAL_PAGE_SIZE).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
         navigation.visit(player) { openSpecialItems(player, snapshot, returnTo, page) }
-        show(player, presentation.guideScreen(
+        show(player, PaperDialogScreen(
             id = "help.enchantments.special",
             title = text("ui.special-title"),
-            body = listOf(text("ui.special-body",
-                "page" to (page + 1).toString(), "pages" to pages.toString())),
+            columns = 2,
+            body = listOf(PaperDialogBody(text("ui.special-body",
+                "page" to (page + 1).toString(), "pages" to pages.toString()), WIDTH)),
             buttons = buildList {
                 topics.drop(page * SPECIAL_PAGE_SIZE).take(SPECIAL_PAGE_SIZE).forEach { topic ->
                     add(topicButton(player, topic) { openSpecialItems(player, snapshot, returnTo, page) })
@@ -284,20 +332,20 @@ internal class HelpCenterEnchantmentsController(
                 })
             },
             exitButton = back { openOverview(player, returnTo, snapshot) },
-        ))
+        ).withBoardHeading(theme))
     }
 
     private fun openBoxes(player: Player, returnTo: () -> Unit) {
         navigation.visit(player) { openBoxes(player, returnTo) }
-        show(player, presentation.guideScreen(
+        show(player, PaperDialogScreen(
             id = "help.enchantments.boxes",
             title = text("ui.boxes-title"),
-            body = listOf(text("ui.boxes-body")),
+            body = listOf(presentation.panel(text("ui.boxes-body"), WIDTH, DialogTables.PanelSkin.ORNATE)),
             buttons = HelpCenterEnchantmentGuideTopic.entries.filter { it.container }.map { topic ->
-                topicButton(player, topic) { openBoxes(player, returnTo) }
+                topicButton(player, topic, fullName = true) { openBoxes(player, returnTo) }.copy(width = GRID)
             },
             exitButton = back(returnTo),
-        ))
+        ).withBoardHeading(theme))
     }
 
     fun openTopic(player: Player, topic: HelpCenterEnchantmentGuideTopic, returnTo: () -> Unit) {
@@ -309,19 +357,20 @@ internal class HelpCenterEnchantmentsController(
             HelpCenterEnchantmentGuideTopic.MYSTERY_DUST -> listOf(HelpCenterEnchantmentGuideTopic.SECRET_DUST)
             else -> emptyList()
         }
-        show(player, presentation.guideScreen(
+        show(player, PaperDialogScreen(
             id = "help.enchantments.topic.${topic.id}",
             title = text(topic.labelKey),
-            body = listOf(text(topic.bodyKey)),
-            skin = DialogTables.PanelSkin.PLUM,
+            columns = if (related.isEmpty()) 1 else 2,
+            body = listOf(presentation.guidePanel(text(topic.bodyKey), DialogTables.PanelSkin.PLUM)),
             buttons = listOf(button("sources",
                 if (topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) "ui.acquisition-label" else "ui.sources-label",
                 if (topic == HelpCenterEnchantmentGuideTopic.BASE_BOX) "ui.box-sources-tooltip" else "ui.sources-tooltip",
             ) {
                 openSources(player, topic, { openTopic(player, topic, returnTo) })
-            }) + related.map { target -> topicButton(player, target) { openTopic(player, topic, returnTo) } },
+            }.copy(width = if (related.isEmpty()) GRID else COLUMN)) +
+                related.map { target -> topicButton(player, target) { openTopic(player, topic, returnTo) } },
             exitButton = back(returnTo),
-        ))
+        ).withBoardHeading(theme))
     }
 
     private fun openSources(
@@ -337,27 +386,26 @@ internal class HelpCenterEnchantmentsController(
             val first = text(if (topic == null) "ui.acquisition-summary" else "ui.source-world-cache")
             val summary = first.append(Component.newline()).append(Component.newline())
                 .append(text("ui.acquisition-activities"))
-            show(player, presentation.guideScreen(
+            show(player, PaperDialogScreen(
                 id = screenId,
                 title = title,
-                body = listOf(summary),
-                skin = DialogTables.PanelSkin.PLUM,
+                body = listOf(presentation.panel(summary, WIDTH, DialogTables.PanelSkin.PLUM)),
                 buttons = if (topic != null) emptyList() else listOf(
                     button("boxes", "ui.boxes-label", "ui.boxes-tooltip") {
                         openBoxes(player) { openSources(player, null, returnTo) }
-                    },
+                    }.copy(width = GRID),
                 ),
                 exitButton = back(returnTo),
-            ))
+            ).withBoardHeading(theme))
             return
         }
         show(player, PaperDialogScreen(
             id = screenId,
             title = title,
-            body = listOf(presentation.panel(text("ui.sources-loading"), 468)),
+            body = listOf(presentation.panel(text("ui.sources-loading"), WIDTH)),
             buttons = emptyList(),
             exitButton = back(returnTo),
-        ))
+        ).withBoardHeading(theme))
         acquisition(topic.id).whenCompleteSync(tasks) { result, failure ->
             if (!player.isOnline || !navigation.isCurrent(player, token)) return@whenCompleteSync
             val sources = if (failure == null && result != null) result else HelpCenterEnchantmentAcquisition(
@@ -392,11 +440,7 @@ internal class HelpCenterEnchantmentsController(
             show(player, PaperDialogScreen(
                 id = screenId,
                 title = title,
-                body = buildList {
-                    add(sourcePanel(pageFacts))
-                    if (pages > 1) add(PaperDialogBody(text("ui.sources-page",
-                        "page" to (page + 1).toString(), "pages" to pages.toString()), 468))
-                },
+                body = listOf(sourcePanel(pageFacts, page, pages)),
                 buttons = buildList {
                     if (topic.id in setOf("secret", "magic", "mystery") && facts.any { it.key == "tinkerer-source" }) {
                         add(button("tinkerer", "ui.tinkerer-label", "ui.tinkerer-tooltip") { executeInventory(player, "tinkerer") })
@@ -413,15 +457,28 @@ internal class HelpCenterEnchantmentsController(
                 },
                 exitButton = back(returnTo),
                 columns = 2,
-            ))
+            ).withBoardHeading(theme))
         }
     }
 
-    private fun topicButton(player: Player, topic: HelpCenterEnchantmentGuideTopic, returnTo: () -> Unit): PaperDialogButton =
-        button("item_${topic.id}", topic.labelKey, topic.summaryKey) { openTopic(player, topic, returnTo) }
-            .let { it.copy(label = it.label.append(Component.text(" ›"))) }
+    private fun topicButton(
+        player: Player,
+        topic: HelpCenterEnchantmentGuideTopic,
+        fullName: Boolean = false,
+        returnTo: () -> Unit,
+    ): PaperDialogButton {
+        val short = topic.labelKey.removeSuffix("-label") + "-short"
+        val compact = !fullName && guide.optionalText(short) != null
+        val label = text(if (compact) short else topic.labelKey).append(Component.text(" ›"))
+        val summary = text(topic.summaryKey)
+        val tip = if (compact) Component.newline().append(text(topic.labelKey)).appendNewline()
+            .append(summary).appendNewline() else summary
+        return PaperDialogButton(PaperDialogActionId.of("item_${topic.id}"), label, tip, COLUMN) {
+            openTopic(player, topic, returnTo)
+        }
+    }
 
-    private fun sourcePanel(facts: List<HelpCenterEnchantmentSourceFact>): PaperDialogBody {
+    private fun sourcePanel(facts: List<HelpCenterEnchantmentSourceFact>, page: Int, pages: Int): PaperDialogBody {
         val rows = buildList {
             var previousHeading: String? = null
             facts.forEach { fact ->
@@ -429,13 +486,15 @@ internal class HelpCenterEnchantmentsController(
                 if (heading != previousHeading) {
                     if (isNotEmpty()) add(Component.newline().append(Component.newline()))
                     add(text(heading))
+                    if (previousHeading == null && pages > 1) add(Component.space().append(text("ui.sources-page",
+                        "page" to (page + 1).toString(), "pages" to pages.toString())))
                     previousHeading = heading
                 }
                 add(Component.newline().append(Component.newline()))
                 add(sourceFact(fact))
             }
         }
-        return presentation.panel(Component.empty().children(rows), 468)
+        return presentation.panel(Component.empty().children(rows), WIDTH, DialogTables.PanelSkin.PLUM)
     }
 
     private fun sourceFact(fact: HelpCenterEnchantmentSourceFact): Component {
@@ -483,16 +542,8 @@ internal class HelpCenterEnchantmentsController(
     }
 
     private fun materialSummary(enchantment: HelpCenterEnchantment): String {
-        val specific = HelpCenterEnchantmentsEquipment.entries
-            .filter { it != HelpCenterEnchantmentsEquipment.ALL && it != HelpCenterEnchantmentsEquipment.OTHER }
-            .filter { it.matches(enchantment.materials) }
-            .map { plainText.serialize(text("ui.${it.configKey}")) }
-            .distinct()
-        return specific.ifEmpty {
-            if (HelpCenterEnchantmentsEquipment.OTHER.matches(enchantment.materials)) {
-                listOf(plainText.serialize(text("ui.equipment-other")))
-            } else emptyList()
-        }.joinToString(", ").ifBlank { guide.text("ui.unknown-materials") }
+        return enchantment.equipment.joinToString(", ") { plainText.serialize(text("ui.${it.configKey}")) }
+            .ifBlank { guide.text("ui.unknown-materials") }
     }
 
     private fun groupLabel(group: String): String {
@@ -529,16 +580,18 @@ internal class HelpCenterEnchantmentsController(
         PaperDialogActionId.of(id.replace('-', '_')),
         text(labelKey, *placeholders),
         tooltipKey?.let { text(it, *placeholders) } ?: Component.empty(),
-        width = 230,
+        width = COLUMN,
         onClick = { action() },
     )
 
     private fun contextButton(
         id: String,
         labelKey: String,
+        tooltipKey: String? = null,
         action: (PaperDialogClickContext) -> Unit,
     ) = PaperDialogButton(
-        PaperDialogActionId.of(id), text(labelKey), width = 230, onClick = action,
+        PaperDialogActionId.of(id), text(labelKey), tooltipKey?.let { text(it) } ?: Component.empty(),
+        width = COLUMN, onClick = action,
     )
 
     private fun text(key: String, vararg placeholders: Pair<String, String>): Component = miniMessage.deserialize(
@@ -553,6 +606,9 @@ internal class HelpCenterEnchantmentsController(
     companion object {
         private val SEARCH_INPUT = PaperDialogInputId.of("enchant_search")
         private const val MAX_QUERY_LENGTH = 48
+        private const val WIDTH = 300
+        private const val COLUMN = DialogVillageFiller.COMPACT
+        private const val GRID = COLUMN * 2 + 2
         private const val PAGE_SIZE = 8
         private const val SPECIAL_PAGE_SIZE = 10
         private const val SOURCE_PAGE_SIZE = 3
