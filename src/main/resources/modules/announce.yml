@@ -3,15 +3,15 @@
 # U+E532: arc:announce_bell_large, height 27 / ascent 26, advance 25.
 # Пиксельные пробелы U+F0F01..05: колонка значка 28 px, текста 31 px; глифа по центру (1 + 25 + 5 px).
 # Глифа находится на третьей строке и занимает всю высоту блока.
-# Клик по двум строкам текста открывает соответствующее меню/справку.
-# Нижняя строка показывает прямую команду темы; все три строки открывают её.
+# В третьей строке название раздела и команда открывают одну и ту же страницу.
+# Подчёркивание выделяет название. Подсказка описывает действие до клика.
 # Глифа и отступы некликабельны.
 # Все темы имеют одинаковый вес 1; parkour исключён из получателей.
 config:
   delay-seconds: 1800
 messages:
   '1':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#F28E85>Исследуйте данжи</#F28E85></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Откройте «Данжи» в главном меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#FFB2A8>/mm</#FFB2A8></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#FFB4A7>Отправляйтесь за добычей</#FFB4A7><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Выберите данж по своему уровню.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/данж"><hover:show_text:"Открыть меню данжей"><#FF8077><underlined>Данжи</underlined></#FF8077></hover></click><#817F88>  ·  </#817F88><click:run_command:"/данж"><hover:show_text:"Открыть меню данжей"><#B7C7D3>/данж</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -23,7 +23,7 @@ messages:
     weight: 1
     personal: false
   '4':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#F0CE75>Выполняйте квесты</#F0CE75></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Откройте «Квесты» в главном меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#FFE3A1>/mm</#FFE3A1></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#FFE2A0>Выберите задание на сегодня</#FFE2A0><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>В журнале видны цели и награды.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/quests"><hover:show_text:"Открыть журнал квестов"><#FFE052><underlined>Квесты</underlined></#FFE052></hover></click><#817F88>  ·  </#817F88><click:run_command:"/quests"><hover:show_text:"Открыть журнал квестов"><#B7C7D3>/quests</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -35,7 +35,7 @@ messages:
     weight: 1
     personal: false
   '6':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/маунты"><hover:show_text:"Нажмите, чтобы открыть раздел «Маунты»."><#75D3C6>Путешествуйте на маунтах</#75D3C6></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/маунты"><hover:show_text:"Нажмите, чтобы открыть раздел «Маунты»."><#E8DFD2>Как получить и вызвать маунта.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/маунты"><hover:show_text:"Нажмите, чтобы открыть раздел «Маунты»."><#E8DFD2>Открыть — </#E8DFD2><#A0E7DB>/маунты</#A0E7DB></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#93E5CB>В путь верхом</#93E5CB><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Выберите маунта из своей коллекции.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mount"><hover:show_text:"Открыть коллекцию маунтов"><#50F5C4><underlined>Маунты</underlined></#50F5C4></hover></click><#817F88>  ·  </#817F88><click:run_command:"/mount"><hover:show_text:"Открыть коллекцию маунтов"><#B7C7D3>/mount</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -47,7 +47,7 @@ messages:
     weight: 1
     personal: false
   '7':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#B9D881>Торгуйте с другими игроками</#B9D881></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Торговля → Аукцион.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#D1EBA6>/mm</#D1EBA6></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#B7E69B>Торгуйте с другими игроками</#B7E69B><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Продайте лишнее или найдите нужную вещь.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/ah"><hover:show_text:"Открыть аукцион"><#9CF951><underlined>Аукцион</underlined></#9CF951></hover></click><#817F88>  ·  </#817F88><click:run_command:"/ah"><hover:show_text:"Открыть аукцион"><#B7C7D3>/ah</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -59,7 +59,7 @@ messages:
     weight: 1
     personal: false
   '9':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#91BDF5>Не знаете, с чего начать?</#91BDF5></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Поиск: опишите, что хотите сделать.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#B9D6FF>/mm</#B9D6FF></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#9AD9FF>Не знаете, с чего начать?</#9AD9FF><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Опишите, что хотите сделать.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/команды"><hover:show_text:"Открыть поиск по серверу"><#4EE9FF><underlined>Команды и поиск</underlined></#4EE9FF></hover></click><#817F88>  ·  </#817F88><click:run_command:"/команды"><hover:show_text:"Открыть поиск по серверу"><#B7C7D3>/команды</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -71,7 +71,7 @@ messages:
     weight: 1
     personal: false
   '11':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#8ED18B>Помогайте на общей ферме</#8ED18B></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Активности → Фермы.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#B5E7AC>/mm</#B5E7AC></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#B7E69B>Соберите урожай на общей ферме</#B7E69B><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>На спавне ищите портал «Ферма».</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/фермы"><hover:show_text:"Открыть справку о ферме, шахте и лесопилке"><#9CF951><underlined>Фермы</underlined></#9CF951></hover></click><#817F88>  ·  </#817F88><click:run_command:"/фермы"><hover:show_text:"Открыть справку о ферме, шахте и лесопилке"><#B7C7D3>/фермы</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -83,7 +83,7 @@ messages:
     weight: 1
     personal: false
   '12':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#C4A3ED>Повышайте свой ранг</#C4A3ED></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Откройте «Ранги» в главном меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#DDC4FF>/mm</#DDC4FF></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#D6BBFF>Ранг за активные часы и монеты</#D6BBFF><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>С достижением из списка нужно меньше часов.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/rank"><hover:show_text:"Посмотреть условия следующего ранга"><#CF94FF><underlined>Условия повышения</underlined></#CF94FF></hover></click><#817F88>  ·  </#817F88><click:run_command:"/rank"><hover:show_text:"Посмотреть условия следующего ранга"><#B7C7D3>/rank</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -95,7 +95,7 @@ messages:
     weight: 1
     personal: false
   '13':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#78CFC3>Найдите место для нового дома</#78CFC3></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Телепортация → Случайное место.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#A7E6DB>/mm</#A7E6DB></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#93E5CB>Ищете место для дома?</#93E5CB><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Выберите мир для случайной телепортации.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/ртп"><hover:show_text:"Открыть выбор мира для телепортации"><#50F5C4><underlined>Случайное место</underlined></#50F5C4></hover></click><#817F88>  ·  </#817F88><click:run_command:"/ртп"><hover:show_text:"Открыть выбор мира для телепортации"><#B7C7D3>/ртп</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -107,7 +107,7 @@ messages:
     weight: 1
     personal: false
   '14':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/privat"><hover:show_text:"Нажмите, чтобы открыть меню приватов."><#9BD5B0>Создайте своё поселение</#9BD5B0></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/privat"><hover:show_text:"Нажмите, чтобы открыть меню приватов."><#E8DFD2>Создание, территория и участники — в меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/privat"><hover:show_text:"Нажмите, чтобы открыть меню приватов."><#E8DFD2>Меню приватов — </#E8DFD2><#C0EAD0>/privat</#C0EAD0></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#93E5CB>Защитите свой дом</#93E5CB><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Создайте поселение и пригласите друзей.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/privat"><hover:show_text:"Открыть меню приватов"><#50F5C4><underlined>Приваты</underlined></#50F5C4></hover></click><#817F88>  ·  </#817F88><click:run_command:"/privat"><hover:show_text:"Открыть меню приватов"><#B7C7D3>/privat</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -119,7 +119,7 @@ messages:
     weight: 1
     personal: false
   '15':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E9B17F>Зарабатывайте привычными делами</#E9B17F></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Откройте «Работы» в главном меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#FFD2A8>/mm</#FFD2A8></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#FFCC94>Рыбак или кузнец?</#FFCC94><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Выберите профессию и зарабатывайте.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/arcjobs"><hover:show_text:"Открыть меню работ"><#FFAD44><underlined>Работы</underlined></#FFAD44></hover></click><#817F88>  ·  </#817F88><click:run_command:"/arcjobs"><hover:show_text:"Открыть меню работ"><#B7C7D3>/arcjobs</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -131,7 +131,7 @@ messages:
     weight: 1
     personal: false
   '16':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#83C9E8>Развивайте навыки персонажа</#83C9E8></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Откройте «Навыки» в главном меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#B0E1F4>/mm</#B0E1F4></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#9AD9FF>Развивайте персонажа</#9AD9FF><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Навык с зелёным </#E8DFD2><#8DF567>+</#8DF567><#E8DFD2> можно улучшить.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/skills"><hover:show_text:"Открыть меню навыков"><#4EE9FF><underlined>Навыки</underlined></#4EE9FF></hover></click><#817F88>  ·  </#817F88><click:run_command:"/skills"><hover:show_text:"Открыть меню навыков"><#B7C7D3>/skills</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -143,7 +143,7 @@ messages:
     weight: 1
     personal: false
   '17':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/зачарования"><hover:show_text:"Нажмите, чтобы открыть раздел «Зачарования»."><#C69BED>Улучшайте своё снаряжение</#C69BED></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/зачарования"><hover:show_text:"Нажмите, чтобы открыть раздел «Зачарования»."><#E8DFD2>Список зачарований и их свойства.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/зачарования"><hover:show_text:"Нажмите, чтобы открыть раздел «Зачарования»."><#E8DFD2>Открыть — </#E8DFD2><#E1BCFF>/зачарования</#E1BCFF></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#D6BBFF>Улучшите снаряжение</#D6BBFF><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Узнайте, какие чары подходят вашим вещам.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/зачарования"><hover:show_text:"Открыть справочник зачарований"><#CF94FF><underlined>Зачарования</underlined></#CF94FF></hover></click><#817F88>  ·  </#817F88><click:run_command:"/зачарования"><hover:show_text:"Открыть справочник зачарований"><#B7C7D3>/зачарования</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -155,7 +155,7 @@ messages:
     weight: 1
     personal: false
   '18':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8A1C5>Соберите друзей в свой клан</#E8A1C5></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Откройте «Кланы» в главном меню.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#F4C0DD>/mm</#F4C0DD></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#FFBBD8>Соберите свою команду</#FFBBD8><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Создайте клан и пригласите друзей.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/clans"><hover:show_text:"Открыть меню кланов"><#FF87BF><underlined>Кланы</underlined></#FF87BF></hover></click><#817F88>  ·  </#817F88><click:run_command:"/clans"><hover:show_text:"Открыть меню кланов"><#B7C7D3>/clans</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -167,7 +167,7 @@ messages:
     weight: 1
     personal: false
   '19':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#F08E99>Испытайте себя в поединке</#F08E99></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Активности → Дуэли.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#FFB8C0>/mm</#FFB8C0></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#FFB4A7>Вызовите друга на поединок</#FFB4A7><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Выберите соперника и арену.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/duel"><hover:show_text:"Открыть меню дуэлей"><#FF8077><underlined>Дуэли</underlined></#FF8077></hover></click><#817F88>  ·  </#817F88><click:run_command:"/duel"><hover:show_text:"Открыть меню дуэлей"><#B7C7D3>/duel</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
@@ -179,7 +179,43 @@ messages:
     weight: 1
     personal: false
   '20':
-    message: '<newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#A1D878>Проверьте ловкость на паркуре</#A1D878></hover></click><newline>󰼅󰼄󰼃󰼂󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Активности → Паркур.</#E8DFD2></hover></click><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/mm"><hover:show_text:"Нажмите, чтобы открыть главное меню сервера."><#E8DFD2>Меню сервера — </#E8DFD2><#C9EDA6>/mm</#C9EDA6></hover></click><newline>'
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#B7E69B>Проверьте свою ловкость</#B7E69B><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Не пропускайте контрольные точки.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/справка паркур"><hover:show_text:"Найти паркур в справке"><#9CF951><underlined>Паркур</underlined></#9CF951></hover></click><#817F88>  ·  </#817F88><click:run_command:"/справка паркур"><hover:show_text:"Найти паркур в справке"><#B7C7D3>/справка паркур</#B7C7D3></hover></click><newline>'
+    servers: [spawn, survival]
+    player-specific: false
+    cache: true
+    conditions:
+      - type: permission
+        permission: arc.chat.notify
+    type: chat
+    serialization-type: mini_message
+    weight: 1
+    personal: false
+  '21':
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#9AD9FF>Лифт из двух путевых якорей</#9AD9FF><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Один над другим. Прыгните на нижнем.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/якоря"><hover:show_text:"Узнать, где взять якоря и как ими пользоваться"><#4EE9FF><underlined>Путевые якоря</underlined></#4EE9FF></hover></click><#817F88>  ·  </#817F88><click:run_command:"/якоря"><hover:show_text:"Узнать, где взять якоря и как ими пользоваться"><#B7C7D3>/якоря</#B7C7D3></hover></click><newline>'
+    servers: [spawn, survival]
+    player-specific: false
+    cache: true
+    conditions:
+      - type: permission
+        permission: arc.chat.notify
+    type: chat
+    serialization-type: mini_message
+    weight: 1
+    personal: false
+  '22':
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#93E5CB>Ещё 9 ячеек за спиной</#93E5CB><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Сделайте первый рюкзак на верстаке.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/рюкзаки"><hover:show_text:"Открыть справку о рюкзаках и рецептах"><#50F5C4><underlined>Рюкзаки</underlined></#50F5C4></hover></click><#817F88>  ·  </#817F88><click:run_command:"/рюкзаки"><hover:show_text:"Открыть справку о рюкзаках и рецептах"><#B7C7D3>/рюкзаки</#B7C7D3></hover></click><newline>'
+    servers: [spawn, survival]
+    player-specific: false
+    cache: true
+    conditions:
+      - type: permission
+        permission: arc.chat.notify
+    type: chat
+    serialization-type: mini_message
+    weight: 1
+    personal: false
+  '23':
+    message: '<newline>󰼅󰼄󰼃󰼂󰼁<#FFE2A0>Шкаф с одним отделением</#FFE2A0><newline>󰼅󰼄󰼃󰼂󰼁<#E8DFD2>Вмещает 32 стопки одного ресурса.</#E8DFD2><newline>󰼁<white></white>󰼃󰼁<click:run_command:"/шкафы"><hover:show_text:"Открыть справку о шкафах и рецептах"><#FFE052><underlined>Шкафы</underlined></#FFE052></hover></click><#817F88>  ·  </#817F88><click:run_command:"/шкафы"><hover:show_text:"Открыть справку о шкафах и рецептах"><#B7C7D3>/шкафы</#B7C7D3></hover></click><newline>'
     servers: [spawn, survival]
     player-specific: false
     cache: true
