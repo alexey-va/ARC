@@ -53,6 +53,21 @@ class BankDialogsTest : FreeSpec({
         click(s, "review_amount")
     }
 
+    "the vault emblem belongs to the decorated cashier only, never the narration or buttons" {
+        val mark = Character.toString(0xF9340)
+        for (view in listOf(empty, full, ringing.copy(blocked = true))) {
+            val screen = home(view)
+            val glyph = screen.title.iterable(ComponentIteratorType.DEPTH_FIRST).single { it.font()?.asString() == "arc:bank" }
+            string(glyph) shouldBe mark
+            glyph.color()?.value() shouldBe WHITE
+            string(requireNotNull(screen.externalTitle)) shouldBe "БлокБанк"
+            val fallback = plain.home(view, null, {}, {}, {}, {}, {}, {})
+            string(fallback.title) shouldBe "БлокБанк"
+            ids(fallback) shouldBe ids(screen)
+        }
+        string(ui.plans {}.title).contains(mark) shouldBe false
+    }
+
     "six industries and crypto lead to a separate confirmation with the exact debit and risk" {
         var choice: BankPlan? = null
         var amount = 0

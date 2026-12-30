@@ -726,7 +726,7 @@ open class ARC : JavaPlugin() {
                 "buy" to BuySubCommand,
                 "backpack" to BackpackSubCommand,
                 "board" to BoardSubCommand,
-                "blokbank" to BlokBankSubCommand,
+                BlokBankSubCommand.defaultName to BlokBankSubCommand,
             )
 
         for ((name, subCommand) in legacyCommands) {

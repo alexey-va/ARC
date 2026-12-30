@@ -7,11 +7,10 @@ import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.player
 
 object BlokBankSubCommand : SubCommand {
-    override val configKey = "blokbank"
-    override val defaultName = "blokbank"
+    override val configKey = "bank"
     override val defaultPermission = "arc.board"
     override val defaultDescription = "Вклады по отраслям и выписка БлокБанка"
-    override val defaultUsage = "/blokbank [demo]"
+    override val defaultUsage = "/bank [demo]"
     override val defaultPlayerOnly = true
 
     override fun isAvailable() = BankActions.available()

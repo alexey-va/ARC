@@ -41,7 +41,7 @@ class HelpCenterLocalSearchTest : StringSpec({
                 search("заработать") shouldContainAll listOf("jobs", "goals")
                 search("деньги") shouldContainAll listOf("jobs", "my", "resource-contracts")
                 search("подработки").contains("dungeons") shouldBe false
-                for (query in listOf("банк", "БлокБанк", "/blokbank", "вклад", "крипта", "кредит")) {
+                for (query in listOf("банк", "БлокБанк", "/bank", "вклад", "крипта", "кредит")) {
                     search(query).first() shouldBe "blokbank"
                 }
                 search("/op") shouldBe emptyList()

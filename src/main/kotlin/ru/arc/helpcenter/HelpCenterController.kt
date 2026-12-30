@@ -1739,7 +1739,7 @@ internal class HelpCenterController(
             CommandDefinition("parkour", HelpCenterCategory.ACTIVITIES, "pa joinall", HelpCenterFeature.PARKOUR,
                 "parkour.basic.joinall", opensInventory = true),
             CommandDefinition("teams", HelpCenterCategory.SOCIAL, "clans", HelpCenterFeature.TEAMS, "arcjustteams.use"),
-            CommandDefinition("blokbank", HelpCenterCategory.TRADE, "blokbank", HelpCenterFeature.BLOKBANK, "arc.board"),
+            CommandDefinition("blokbank", HelpCenterCategory.TRADE, "bank", HelpCenterFeature.BLOKBANK, "arc.board"),
             CommandDefinition("board", HelpCenterCategory.TRADE, "board", HelpCenterFeature.BOARD, "arc.board"),
             CommandDefinition("board-deals", HelpCenterCategory.TRADE, "board deals", HelpCenterFeature.BOARD, "arc.board"),
             CommandDefinition("board-mine", HelpCenterCategory.TRADE, "board mine", HelpCenterFeature.BOARD, "arc.board"),

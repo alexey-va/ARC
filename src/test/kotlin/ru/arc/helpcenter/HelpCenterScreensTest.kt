@@ -3203,7 +3203,7 @@ class HelpCenterScreensTest {
         click("root_trade")
         screen.buttons.single { it.id.value == "command_blokbank" }.closeDialogBeforeAction shouldBe false
         click("command_blokbank")
-        executed shouldBe listOf("blokbank")
+        executed shouldBe listOf("bank")
 
         every { gateway.features() } returns setOf(HelpCenterFeature.BOARD)
         open(HelpCenterPage.ROOT)

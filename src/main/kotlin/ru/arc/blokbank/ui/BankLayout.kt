@@ -1,6 +1,8 @@
 package ru.arc.blokbank.ui
 
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.blokbank.BANK_TERM
@@ -75,12 +77,27 @@ internal class BankLayout(val theme: DialogDecoration?) {
         buttons: List<PaperDialogButton> = emptyList(), columns: Int = 1,
     ): PaperDialogScreen {
         val label = text(title, GOLD)
-        val heading = theme?.headingBody(label, 248, DialogDecoration.HeadingStyle.DIAMOND)?.text
+        val heading = when {
+            theme == null -> null
+            key == "home" -> cashierHeading(label)
+            else -> theme.headingBody(label, 248, DialogDecoration.HeadingStyle.DIAMOND).text
+        }
         return PaperDialogScreen(
             id = "blokbank.$key", externalTitle = label,
             title = if (heading == null) label else DialogTextLayout.spacing.padding(30).append(heading),
             body = body, buttons = buttons, columns = columns,
         )
+    }
+
+    // Let Minecraft center the emblem and the name as a unit. The external title stays plain.
+    private fun cashierHeading(label: Component): Component {
+        val emblem = text(Character.toString(0xF9340), WHITE).font(Key.key("arc:bank"))
+            .decoration(TextDecoration.BOLD, false).shadowColor(ShadowColor.none())
+        val arm = text("─── ◆ ───", 0xD5B58C).shadowColor(ShadowColor.none())
+        val gap = DialogTextLayout.spacing.padding(12)
+        return Component.empty().append(arm).append(gap)
+            .append(emblem).append(DialogTextLayout.spacing.padding(5)).append(label)
+            .append(gap).append(arm)
     }
 
     fun prose(vararg lines: Component) = PaperDialogBody(lines.reduce { a, b -> a.appendNewline().append(b) }, WIDTH)
