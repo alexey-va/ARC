@@ -18,8 +18,9 @@ internal object StarterBonusItems {
         "case_furniture" to 1, "case_mounts" to 1, "case_collections" to 1,
     )
     private const val PISTOL = "gold_guns:gold_five_seven"
-    private const val AMMO = "arc:firearm_ammo"
-    val fingerprint = keys.entries.joinToString(",") + "|personal-anchors=3|$PISTOL=1|$AMMO=24"
+    private const val AMMO_BOX = "arc:firearm_ammo_box"
+    // The box contains the same 24 rounds. Keep the v1 entitlement evidence for existing ledger rows.
+    val fingerprint = keys.entries.joinToString(",") + "|personal-anchors=3|$PISTOL=1|arc:firearm_ammo=24"
 
     fun prepare(name: String, tasks: LifecycleTaskScope): CompletableFuture<List<ItemStack>?> {
         val crates = ManagedCrates.service() ?: return CompletableFuture.completedFuture(null)
@@ -56,7 +57,7 @@ internal object StarterBonusItems {
         val personal = anchors(name, 3) ?: return null
         if (personal.sumOf { it.amount } != 3 || personal.any { it.isEmpty || it.amount > it.maxStackSize }) return null
         items += personal
-        if (!add(custom(PISTOL), 1) || !add(custom(AMMO), 24)) return null
+        if (!add(custom(PISTOL), 1) || !add(custom(AMMO_BOX), 1)) return null
         return items
     }
 

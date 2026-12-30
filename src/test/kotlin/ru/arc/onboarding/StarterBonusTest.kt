@@ -15,9 +15,13 @@ import ru.arc.onetime.OneTimeUseClaim
 import ru.arc.onetime.OneTimeUseClaimRequest
 import ru.arc.onetime.OneTimeUseClaimResult
 import ru.arc.onetime.OneTimeUseCommitResult
+import ru.arc.onetime.OneTimeUseFingerprint
+import ru.arc.onetime.OneTimeUseIdentity
 import ru.arc.onetime.OneTimeUseLedger
 import ru.arc.onetime.OneTimeUseReleaseResult
+import ru.arc.onetime.OneTimeUseScope
 import ru.arc.paper.testing.MockBukkitTestRuntime
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
 class StarterBonusTest : FunSpec({
@@ -35,7 +39,7 @@ class StarterBonusTest : FunSpec({
         }
     }
 
-    test("the complete first Spawn parcel uses seven ordinary key templates, personal anchors and separate IA rounds") {
+    test("the complete first Spawn parcel uses seven ordinary key templates, personal anchors and one IA ammo box") {
         BonusFixture().use { f ->
             val oldSword = ItemStack.of(Material.WOODEN_SWORD)
             f.player.inventory.setItem(0, oldSword)
@@ -62,6 +66,25 @@ class StarterBonusTest : FunSpec({
             f.quantity() shouldBe emptyMap()
             f.saves shouldBe 1
             f.ledger.commits shouldBe 1
+        }
+    }
+
+    test("the loose-ammo ledger still recognizes a completed gift and recovers a saved receipt") {
+        for (committed in listOf(true, false)) BonusFixture().use { f ->
+            val marker = NamespacedKey("arc", "starter_bonus")
+            f.ledger.seedLooseAmmoClaim(f.player.uniqueId, committed)
+            if (committed) {
+                f.enter()
+            } else {
+                f.player.persistentDataContainer.set(marker, PersistentDataType.BYTE, 2.toByte())
+                f.reconnect()
+            }
+            f.advance()
+            f.quantity() shouldBe emptyMap()
+            f.ledger.claims shouldBe 1
+            f.ledger.commits shouldBe 1
+            f.saves shouldBe 0
+            f.player.persistentDataContainer.has(marker) shouldBe false
         }
     }
 
@@ -209,7 +232,7 @@ class StarterBonusTest : FunSpec({
 private val expectedParcel = mapOf(
     "case_daily" to 5, "case_weekly" to 3, "case_rank_artisan" to 1, "case_rank_knight" to 1,
     "case_furniture" to 1, "case_mounts" to 1, "case_collections" to 1, "anchor:NewPlayer" to 3,
-    "gold_guns:gold_five_seven" to 1, "arc:firearm_ammo" to 24,
+    "gold_guns:gold_five_seven" to 1, "arc:firearm_ammo_box" to 1,
 )
 
 private class BonusFixture : AutoCloseable {
@@ -286,9 +309,22 @@ private class BonusLedger : OneTimeUseLedger {
     private var delayed: CompletableFuture<OneTimeUseClaimResult>? = null
     private var delayedResult: OneTimeUseClaimResult? = null
 
+    fun seedLooseAmmoClaim(playerId: UUID, committed: Boolean) {
+        val useId = UUID.nameUUIDFromBytes("arc:starter-bonus:$playerId".toByteArray())
+        val looseAmmoParcel = "case_daily=5,case_weekly=3,case_rank_artisan=1,case_rank_knight=1," +
+            "case_furniture=1,case_mounts=1,case_collections=1|personal-anchors=3|gold_guns:gold_five_seven=1|arc:firearm_ammo=24"
+        val fingerprint = OneTimeUseFingerprint.sha256Fields("starter-bonus:v1", playerId.toString(), looseAmmoParcel)
+        request = OneTimeUseClaimRequest(OneTimeUseIdentity(useId, fingerprint), useId, playerId, OneTimeUseScope.parse("onboarding"))
+        reserved = true
+        if (committed) commits = 1
+    }
+
     override fun claim(request: OneTimeUseClaimRequest): CompletableFuture<OneTimeUseClaimResult> {
         claims++
-        this.request?.let { check(it == request) }
+        this.request?.let {
+            if (it.identity != request.identity) return CompletableFuture.completedFuture(OneTimeUseClaimResult.IdentityConflict)
+            check(it == request)
+        }
         this.request = request
         val result = if (commits != 0) OneTimeUseClaimResult.AlreadyConsumed else {
             OneTimeUseClaimResult.Acquired(OneTimeUseClaim.acquired(request, !reserved)).also { reserved = true }
