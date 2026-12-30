@@ -108,7 +108,9 @@ text:
   rules-tooltip: "<italic:false><#e8dfd2>Прочитать правила, не выходя из меню."
   search-catalog-title: "<italic:false><#86dcf1>Разделы справочника"
   search-catalog-tooltip: "<italic:false><#e8dfd2>Просмотреть игровые возможности и руководства по темам."
-  search-catalog-label: "<italic:false><#ffffff>Все разделы ›"
+  search-catalog-label: "<italic:false><#ffffff>Справочник ›"
+  search-main-label: "<italic:false><#ffffff>Главное меню ›"
+  search-main-tooltip: "<italic:false><#e8dfd2>Открыть профиль и разделы сервера, как по команде <#85dfc4>/меню<#e8dfd2>."
   main-graves-label: '<#c4a7e7><bold>Мои могилы: <#ffffff><count> <#c4a7e7>›</bold>'
   graves-tooltip: '<#e8dfd2>Открыть список активных могил и вернуть вещи.'
   graves-unavailable: '<#f4bd6a>Могилы сейчас недоступны. Попробуйте открыть список позже.'
@@ -891,7 +893,7 @@ text:
   search-tooltip: "<italic:false><#e8dfd2>Найти подходящие разделы и действия."
   search-title: '<#f4bd6a>Результаты поиска'
   search-body: "<italic:false><#e8dfd2>Ваш запрос: <#ffffff><query><newline><#86dcf1>Подходящих действий: <#ffffff><count>"
-  search-empty: "<italic:false><#e8dfd2>Подходящих действий не нашлось.<newline>Уточните задачу или откройте все разделы."
+  search-empty: "<italic:false><#e8dfd2>Подходящих действий не нашлось.<newline>Уточните задачу или откройте справочник."
   search-result-tooltip: '<#e6fff3><description><newline><#e8dfd2>Открыть нужный раздел'
   category-start-label: '<#d7b486>Начало игры'
   category-travel-label: '<#d7b486>Телепортация'

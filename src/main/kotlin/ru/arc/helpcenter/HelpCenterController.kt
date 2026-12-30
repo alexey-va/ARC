@@ -620,7 +620,13 @@ internal class HelpCenterController(
         val table = presentation.commandTable(text("commands-body"), 468)
         // The panel body includes 5px of invisible padding on each side.
         val hint = text("search-input")
-        val width = maxOf(table.width - 10, DialogTextLayout.naturalWidth(hint) ?: 260).coerceIn(220, 296)
+        val controls = searchControls(player) + button("search_main", text("search-main-label"), text("search-main-tooltip")) {
+            openRoot(player)
+        }
+        // Keep the search lens and leave room for both Russian captions and their chevrons.
+        val minimumWidths = intArrayOf(64, 76, 88)
+        val minimum = minimumWidths.sum() + 2 * (controls.size - 1)
+        val width = maxOf(table.width - 10, DialogTextLayout.naturalWidth(hint) ?: 260).coerceIn(minimum, 296)
         present(
             player,
             PaperDialogScreen(
@@ -628,16 +634,11 @@ internal class HelpCenterController(
                 title = text("commands-title"),
                 body = listOf(table),
                 inputs = listOf(PaperDialogTextInput(SEARCH_INPUT, hint, maxLength = 120, width = width)),
-                buttons = listOf(
-                    contextButton("search", text("search-label"), text("search-tooltip")) { context ->
-                        openSearch(player, context.text(SEARCH_INPUT).orEmpty())
-                    },
-                    button("search_catalog", text("search-catalog-label"), text("search-catalog-tooltip")) {
-                        openSearchCatalog(player)
-                    },
-                ).mapIndexed { index, button -> button.copy(width = (width - 2 + index) / 2) },
+                buttons = controls.mapIndexed { index, button ->
+                    button.copy(width = minimumWidths[index] + (width - minimum + index) / controls.size)
+                },
                 exitButton = rootButton(player),
-                columns = 2,
+                columns = controls.size,
             ),
         )
     }

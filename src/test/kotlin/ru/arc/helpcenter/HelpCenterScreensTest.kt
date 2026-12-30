@@ -735,7 +735,18 @@ class HelpCenterScreensTest {
         }
         with(screens.getValue("commands")) {
             inputs.single().width shouldBe body.single().width - 10
-            buttons.sumOf { it.width } + 2 shouldBe inputs.single().width
+            columns shouldBe 3
+            buttons.map { it.id.value } shouldBe listOf("search", "search_catalog", "search_main")
+            buttons.sumOf { it.width } + 2 * (columns - 1) shouldBe inputs.single().width
+            (inputs.single().width + 20 <= 320) shouldBe true
+            val search = buttons.first()
+            search.label.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                .count { it.font() == Key.key("arc:dialog_button_icons") } shouldBe 1
+            plain(search.label) shouldContain "Найти"
+            for (button in buttons.drop(1)) {
+                (requireNotNull(DialogTextLayout.naturalWidth(button.label)) <= button.width - 8) shouldBe true
+            }
+            exitButton?.id?.value shouldBe "root"
         }
         captureWarpScreens(screens)
         rtpWorlds = RtpWorldBinding(allowedWorlds = setOf("vanilla", "mining"))
@@ -4940,10 +4951,22 @@ class HelpCenterScreensTest {
             screen.buttons.map { plain(it.label) })
         click("back")
         click("search")
-        assertEquals(listOf("Найти", "Все разделы ›"), screen.buttons.map { plain(it.label) })
+        assertEquals(listOf("Найти", "Справочник ›", "Главное меню ›"), screen.buttons.map { plain(it.label) })
+        screen.columns shouldBe 3
+        screen.buttons.sumOf { it.width } + 4 shouldBe screen.inputs.single().width
+        screen.buttons.all { !it.closeDialogBeforeAction } shouldBe true
+        screen.exitButton?.id?.value shouldBe "root"
         click("search_catalog")
+        screen.id shouldBe "help.catalog"
         assertTrue(screen.buttons.any { plain(it.label) == "Активности ›" })
         assertTrue(screen.buttons.all { plain(it.label).first().isLetter() })
+        click("back")
+        screen.id shouldBe "help.commands"
+        click("search_main")
+        screen.id shouldBe "help.root"
+        assertTrue(screen.buttons.any { it.id.value == "travel" })
+        assertEquals(0, dialogCloses)
+        assertTrue(executed.isEmpty())
     }
 
     @Test
