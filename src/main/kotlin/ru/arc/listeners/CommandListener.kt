@@ -29,6 +29,7 @@ import ru.arc.audit.Type
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import ru.arc.core.Tasks
+import ru.arc.helpcenter.ServerWarp
 import ru.arc.hooks.HookRegistry
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
@@ -54,10 +55,21 @@ class CommandListener internal constructor(
     @EventHandler(priority = EventPriority.LOWEST)
     fun onPlayerCommand(ev: PlayerCommandPreprocessEvent) {
         val args = tokenizeCommand(ev.message)
-        warpCommand(ev, args)
+        if (!isEndWarp(args)) warpCommand(ev, args)
         moneyCommand(ev.player, ev, ev.message)
         scheduleCanonicalSetAudit(args, ev.player.name)
     }
+
+    // Let command restrictions run first. PlayerWarps still owns /warp and every other argument.
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun redirectEndWarp(event: PlayerCommandPreprocessEvent) {
+        if (event.message.startsWith("/warp", ignoreCase = true) && isEndWarp(tokenizeCommand(event.message))) {
+            event.message = "/arc:варп ${ServerWarp.END.id}"
+        }
+    }
+
+    private fun isEndWarp(args: List<String>): Boolean =
+        args.size == 2 && args[0].equals("/warp", ignoreCase = true) && args[1].equals(ServerWarp.END.id, ignoreCase = true)
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onServerCommand(serverCommandEvent: ServerCommandEvent) {

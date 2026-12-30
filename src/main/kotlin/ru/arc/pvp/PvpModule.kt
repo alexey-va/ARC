@@ -14,6 +14,7 @@ import ru.arc.dungeons.api.ArcPvpService
 import ru.arc.dungeons.api.ArcPvpService.Result
 import ru.arc.hooks.HookRegistry
 import ru.arc.logging.ArcLogging
+import ru.arc.survival.EndWarpPlatform
 import ru.arc.util.TextUtil
 
 /** One ARC lifecycle owns combat policy; the host service delegates to the current generation. */
@@ -56,7 +57,7 @@ object PvpModule : PluginModule, ArcPvpService {
         }
         val policy = PvpPolicy(settlement, team, { messages.getValue(it) }, blocksPvp = { first, second ->
             HookRegistry.ignoreVisibility?.blocksPvp(first, second) == true
-        })
+        }, endWarp = if (ARC.serverName == "survival") EndWarpPlatform::blocksPvp else { _ -> false })
         try {
             manager.registerEvents(policy, ARC.instance)
         } catch (failure: RuntimeException) {
@@ -85,6 +86,7 @@ object PvpModule : PluginModule, ArcPvpService {
     override fun notifyDenied(attacker: Player, reason: Result) { runtime?.notifyDenied(attacker, reason) }
 
     private val DEFAULT_MESSAGES = mapOf(
+        Result.END_WARP to "<#e7a9a9>На площадке Энда PvP отключено.",
         Result.IGNORED to "<#e7a9a9>Пока один из вас скрывает другого в мире, PvP между вами отключено.",
         Result.SETTLEMENT to "<#e7a9a9>В этом поселении PvP запрещено.",
         Result.TEAM to "<#e7a9a9>В вашем клане отключён урон своим.",

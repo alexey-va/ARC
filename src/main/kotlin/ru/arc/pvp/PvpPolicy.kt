@@ -35,6 +35,7 @@ internal class PvpPolicy(
     private val message: (Result) -> Component,
     private val clock: () -> Long = System::currentTimeMillis,
     private val blocksPvp: (UUID, UUID) -> Boolean = { _, _ -> false },
+    private val endWarp: (Location) -> Boolean = { false },
 ) : ArcPvpService, Listener, AutoCloseable {
     private val lastHint = mutableMapOf<UUID, Long>()
     private var failureLogged = false
@@ -43,9 +44,14 @@ internal class PvpPolicy(
         check(Bukkit.isPrimaryThread()) { "PvP policy belongs to the server thread" }
         if (attacker.uniqueId == victim.uniqueId) return Result.ALLOWED
         return try {
-            if (blocksPvp(attacker.uniqueId, victim.uniqueId)) Result.IGNORED
-            else if (settlementProhibits(attacker.location) || settlementProhibits(victim.location)) Result.SETTLEMENT
-            else teamResult(attacker, victim, source)
+            if (blocksPvp(attacker.uniqueId, victim.uniqueId)) return Result.IGNORED
+            val from = attacker.location
+            val to = victim.location
+            when {
+                endWarp(from) || endWarp(to) -> Result.END_WARP
+                settlementProhibits(from) || settlementProhibits(to) -> Result.SETTLEMENT
+                else -> teamResult(attacker, victim, source)
+            }
         } catch (failure: RuntimeException) {
             unavailable(failure)
         } catch (failure: LinkageError) {
@@ -67,9 +73,14 @@ internal class PvpPolicy(
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     fun onPreAttack(event: PrePlayerAttackEntityEvent) {
         val victim = event.attacked as? Player ?: return
-        if (!event.willAttack() || !blocksPvp(event.player.uniqueId, victim.uniqueId)) return
+        if (!event.willAttack()) return
+        val reason = when {
+            blocksPvp(event.player.uniqueId, victim.uniqueId) -> Result.IGNORED
+            endWarp(event.player.location) || endWarp(victim.location) -> Result.END_WARP
+            else -> return
+        }
         event.isCancelled = true
-        notifyDenied(event.player, Result.IGNORED)
+        notifyDenied(event.player, reason)
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = false)

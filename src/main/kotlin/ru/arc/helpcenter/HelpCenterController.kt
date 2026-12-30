@@ -1209,7 +1209,12 @@ internal class HelpCenterController(
         if (current.server) {
             places.forEach { place ->
                 grid += contextButton("place_${place.id}", text("place-${place.id}-label"), text("place-${place.id}-tooltip")) {
-                    travelToPlace(player, place, current, it)
+                    if (travelToPlace(player, place, it)) {
+                        markNavigation(player)
+                        closeDialog(player)
+                    } else {
+                        openWarps(player, current)
+                    }
                 }
             }
             finish("places")
@@ -1283,20 +1288,20 @@ internal class HelpCenterController(
         return shortened(low)
     }
 
-    private fun travelToPlace(player: Player, place: ServerWarp, state: WarpSections, context: PaperDialogClickContext) {
+    fun travelToPlace(player: Player, place: ServerWarp, context: PaperDialogClickContext? = null): Boolean {
         val target = "place:${place.id}"
         if (place !in gateway.serverWarps(player)) {
-            context.reportOutcome("rejected", "destination_unavailable", target)
-        } else if (gateway.travelTo(player, place)) {
-            context.reportOutcome("requested", null, target)
-            markNavigation(player)
-            closeDialog(player)
-            return
-        } else {
-            context.reportOutcome("failed", "travel_failed", target)
+            context?.reportOutcome("rejected", "destination_unavailable", target)
+            player.sendMessage(text("places-unavailable"))
+            return false
         }
-        player.sendMessage(text("place-failed"))
-        openWarps(player, state)
+        if (!gateway.travelTo(player, place)) {
+            context?.reportOutcome("failed", "travel_failed", target)
+            player.sendMessage(text("place-failed"))
+            return false
+        }
+        context?.reportOutcome("requested", null, target)
+        return true
     }
 
     private fun openWarp(

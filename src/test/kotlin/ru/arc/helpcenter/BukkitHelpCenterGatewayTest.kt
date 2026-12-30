@@ -22,6 +22,7 @@ import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.plugin.ServicePriority
 import ru.arc.ARC
+import ru.arc.common.ServerLocation
 import ru.arc.dungeons.api.ArcDungeonsService
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.HuskHomesHook
@@ -50,6 +51,12 @@ class BukkitHelpCenterGatewayTest : StringSpec({
                     HookRegistry.huskHomesHook = null
                     gateway.serverWarps(player) shouldBe emptyList()
                     HookRegistry.huskHomesHook = hook
+                    val end = ServerWarp.END
+                    end.destination shouldBe ServerLocation("survival", "world_the_end", 0.5, 52.0, 0.5, 0f, 0f)
+                    val spawnPlaces = ServerWarp.entries.filterNot { it == end }
+                    spawnPlaces.all { it.destination.server == "spawn" } shouldBe true
+                    gateway.serverWarps(player) shouldContainExactly spawnPlaces
+                    paper.server.addSimpleWorld(requireNotNull(end.destination.world))
                     gateway.serverWarps(player) shouldContainExactly ServerWarp.entries
                     val museum = ServerWarp.MUSEUM
                     every { hook.teleport(player, museum.destination) } returns true
@@ -57,10 +64,13 @@ class BukkitHelpCenterGatewayTest : StringSpec({
                     verify(exactly = 1) { hook.teleport(player, museum.destination) }
 
                     ARC.serverName = "spawn"
-                    gateway.serverWarps(player) shouldBe emptyList()
+                    gateway.serverWarps(player) shouldContainExactly listOf(end)
+                    every { hook.teleport(player, end.destination) } returns true
+                    gateway.travelTo(player, end) shouldBe true
+                    verify(exactly = 1) { hook.teleport(player, end.destination) }
                     paper.server.addSimpleWorld(requireNotNull(museum.destination.world))
                     gateway.serverWarps(player) shouldContainExactly ServerWarp.entries.filter {
-                        it.destination.world == museum.destination.world
+                        it == end || it.destination.world == museum.destination.world
                     }
                     every { service.usesMenuShortcut(player) } returns true
                     gateway.serverWarps(player) shouldBe emptyList()

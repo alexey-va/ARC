@@ -52,6 +52,15 @@ object HelpCenterModule : PluginModule {
 
     fun isAvailable(): Boolean = controller != null
 
+    internal fun travelToPlace(player: Player, place: ServerWarp) {
+        val current = controller
+        if (current == null) {
+            player.sendMessage("Переход временно недоступен. Попробуйте позже.")
+            return
+        }
+        current.travelToPlace(player, place)
+    }
+
     internal fun openCreateHome(player: Player): Boolean {
         val current = controller ?: return false
         return runCatching {

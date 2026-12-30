@@ -374,7 +374,10 @@ open class ARC : JavaPlugin() {
             logError = { msg, t -> error(msg, t) },
         )
         ModuleRegistry.initAll()
-        if (runtimeProfile == ArcRuntimeProfile.FULL) ru.arc.helpcenter.PylonSharing.install(this, serverName)
+        if (runtimeProfile == ArcRuntimeProfile.FULL) {
+            ru.arc.helpcenter.PylonSharing.install(this, serverName)
+            ru.arc.survival.EndWarpPlatform.install(this, serverName)
+        }
         bindTelemetryRegistry(MetricsModule.registry())
 
         if (runtimeProfile == ArcRuntimeProfile.FULL) {

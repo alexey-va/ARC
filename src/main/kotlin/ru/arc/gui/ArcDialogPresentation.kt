@@ -422,7 +422,7 @@ internal class ArcDialogPresentation(font: String) {
             "place_restaurant" to 0x10A014, "place_stables" to 0x10A016,
             "place_auction" to 0xE51B, "place_bank" to 0x10A013,
             "place_museum" to 0x10A01C, "place_guild" to 0x10A017,
-            "place_casino" to 0x10A001,
+            "place_casino" to 0x10A001, "place_end" to 0x10A011,
         )
         val orderGrids = setOf("help.root", "help.category.trade", "help.guide.resource-contracts", "help.guide.earning")
         val orderIcons = mapOf(

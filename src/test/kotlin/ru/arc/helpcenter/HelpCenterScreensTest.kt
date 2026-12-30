@@ -5150,7 +5150,7 @@ class HelpCenterScreensTest {
         assertEquals(3, screen.columns)
         fun ids() = screen.buttons.map { it.id.value }
         val places = listOf("farm", "dungeons", "forge", "workshop", "restaurant", "stables", "auction", "bank",
-            "museum", "guild", "casino").map { "place_$it" }
+            "museum", "guild", "casino", "end").map { "place_$it" }
         assertEquals(places, ids().filter { it.startsWith("place_") })
         assertTrue(screen.buttons.all { it.width == 98 })
         assertTrue(screen.buttons.chunked(3).all { row -> row.sumOf { it.width } + 2 * (row.size - 1) <= 320 - 20 })
@@ -5174,6 +5174,30 @@ class HelpCenterScreensTest {
         verify(exactly = 2) { gateway.loadWarps(player) }
         verify(exactly = 0) { gateway.travelTo(any(), any()) }
         assertEquals(0, dialogCloses)
+    }
+
+    @Test
+    fun `End warp is reachable from travel and rechecks the same route as the command`() {
+        open(HelpCenterPage.TRAVEL)
+        click("warps")
+        val button = screen.buttons.single { it.id.value == "place_end" }
+        plain(button.label) shouldBe "Энд"
+        plain(button.tooltip) shouldContain "/warp end"
+        every { gateway.serverWarps(player) } returns listOf(ServerWarp.MUSEUM)
+        val stale = click("place_end")
+        verify { stale.reportOutcome("rejected", "destination_unavailable", "place:end") }
+        screen.buttons.none { it.id.value == "place_end" } shouldBe true
+        controller.travelToPlace(player, ServerWarp.END) shouldBe false
+        verify(exactly = 0) { gateway.travelTo(any(), any()) }
+        dialogCloses shouldBe 0
+
+        every { gateway.serverWarps(player) } returns ServerWarp.entries
+        open(HelpCenterPage.WARPS)
+        val requested = click("place_end")
+        verify { requested.reportOutcome("requested", null, "place:end") }
+        verify(exactly = 1) { gateway.travelTo(player, ServerWarp.END) }
+        dialogCloses shouldBe 1
+        executed.isEmpty() shouldBe true
     }
 
     @Test

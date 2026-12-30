@@ -1,19 +1,68 @@
 package ru.arc.commands
 
+import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.verify
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.MockBukkit
+import ru.arc.ARC
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.helpcenter.HelpCenterPage
+import ru.arc.helpcenter.ServerWarp
+import ru.arc.hooks.HookRegistry
+import ru.arc.hooks.HuskHomesHook
 
 class HelpShortcutCommandTest : CommandDispatchTestBase() {
+    @Test
+    fun `only the exact End shortcut enters the same checked HuskHomes route as the server menu`() {
+        val player = server.addPlayer("Visitor")
+        val previousHook = HookRegistry.huskHomesHook
+        val previousServer = ARC.serverName
+        val hook = mockk<HuskHomesHook>()
+        val end = ServerWarp.END.destination
+        every { hook.teleport(player, end) } returns true
+        fun preprocess(input: String, cancelled: Boolean = false): String {
+            val event = PlayerCommandPreprocessEvent(player, input)
+            event.isCancelled = cancelled
+            server.pluginManager.callEvent(event)
+            event.isCancelled shouldBe cancelled
+            return event.message
+        }
+        try {
+            MockBukkit.createMockPlugin("HuskHomes")
+            HookRegistry.huskHomesHook = hook
+            ARC.serverName = "survival"
+            for (input in listOf("/warp", "/warp Shop", "/warp ender", "/warp end Alex", "/warp set end",
+                "/pw end", "/playerwarps:warp end", "/cmi warp end", "/warps")) {
+                preprocess(input) shouldBe input
+            }
+            preprocess("/warp end", cancelled = true) shouldBe "/warp end"
+            val target = preprocess("/warp end")
+            target shouldBe "/arc:варп end"
+            preprocess("/WARP   EnD ") shouldBe target
+            server.dispatchCommand(player, target.removePrefix("/")) shouldBe true
+            verify(exactly = 0) { hook.teleport(player, any()) }
+
+            server.addSimpleWorld(requireNotNull(end.world))
+            server.dispatchCommand(player, target.removePrefix("/")) shouldBe true
+            verify(exactly = 1) { hook.teleport(player, end) }
+            server.dispatchCommand(player, "варп end") shouldBe true
+            verify(exactly = 2) { hook.teleport(player, end) }
+        } finally {
+            ARC.serverName = previousServer
+            HookRegistry.huskHomesHook = previousHook
+        }
+    }
+
     @Test
     fun `a named Russian warp uses the original command with the visiting player's permissions`() {
         val player = server.addPlayer("Visitor")
@@ -81,6 +130,8 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
             every { CommandConfig.getCommandPermission("help", null) } returns "arc.test.help"
             player.addAttachment(plugin, "arc.test.help", false)
             assertTrue(server.dispatchCommand(player, "якоря"))
+            server.dispatchCommand(player, "arc:варп end") shouldBe true
+            verify(exactly = 0) { HelpCenterModule.travelToPlace(any(), any()) }
             verify(exactly = 0) { HelpCenterModule.open(any(), any()) }
             player.addAttachment(plugin, "arc.test.help", true)
             assertTrue(server.dispatchCommand(player, "якоря"))
