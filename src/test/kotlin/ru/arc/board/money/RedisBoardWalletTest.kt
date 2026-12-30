@@ -86,19 +86,53 @@ class RedisBoardWalletTest : StringSpec({
         }
     }
 
+    "audits a Blokbank loan as a single mint and repayment as a single burn with provider events" {
+        walletTest {
+            emitsProviderEvents = true
+            readAfter = { attempt ->
+                if (attempt == 1) CompletableFuture() else CompletableFuture.completedFuture(cached)
+            }
+            outcome(BoardTransfer.BANK_LOAN, 100_000L) shouldBe
+                TransferEvidence(TransferStatus.CONFIRMED, 10_000L, 110_000L)
+            val loanId = operationId
+            reads shouldBe 3
+
+            readAfter = { CompletableFuture.completedFuture(cached) }
+            outcome(BoardTransfer.BANK_REPAY, -105_000L) shouldBe
+                TransferEvidence(TransferStatus.CONFIRMED, 110_000L, 5_000L)
+            val repayId = operationId
+
+            calls shouldBe listOf(
+                ProviderCall(player.name, 1_000.0, "arc-blokbank:loan:$loanId"),
+                ProviderCall(player.name, -1_050.0, "arc-blokbank:repay:$repayId"),
+            )
+            audit.map { it.metadata.source } shouldBe List(2) { EconomySource.BLOKBANK }
+            audit.map { it.metadata.currency } shouldBe List(2) { "vault" }
+            audit.map { it.flow } shouldBe listOf(EconomyFlow.MINT, EconomyFlow.BURN)
+            audit.map { it.amount } shouldBe listOf(1_000.0, -1_050.0)
+            audit.map { it.context.action } shouldBe listOf("blokbank_loan", "blokbank_repay")
+            audit.map { it.context.correlationId } shouldBe listOf(loanId.toString(), repayId.toString())
+        }
+    }
+
     "does not suppress invalid Blokbank provider events or reclassify them as admin mint" {
         walletTest {
             AdminEconomyCommandTracker.track(listOf("money", player.name, "vault", "give", "1.25"), "console") shouldBe true
-            emitProviderEvent(1.25, BoardTransfer.BANK_DEPOSIT.reason(operationId))
+            emitProviderEvent(1.25, BoardTransfer.BANK_REPAY.reason(operationId))
             val admin = AdminEconomyCommandTracker.consumeDelta(player.name, 1.25)
             admin?.actor shouldBe "console"
+            emitProviderEvent(1.25, BoardTransfer.BANK_DEPOSIT.reason(operationId))
+            emitProviderEvent(-1.25, BoardTransfer.BANK_LOAN.reason(operationId))
             emitProviderEvent(1.25, BoardTransfer.BANK_RETURN.reason(operationId), "tokens")
+            emitProviderEvent(1.25, BoardTransfer.BANK_LOAN.reason(operationId), "tokens")
             emitProviderEvent(-1.25, "arc-blokbank:unsupported:$operationId")
 
-            audit.map { it.metadata.source } shouldBe List(3) { EconomySource.UNKNOWN }
-            audit.map { it.flow } shouldBe List(3) { EconomyFlow.UNKNOWN }
-            audit.map { it.metadata.currency } shouldBe listOf("vault", "tokens", "vault")
-            audit.map { it.context.action } shouldBe listOf("source_credit", "source_credit", "source_debit")
+            audit.map { it.metadata.source } shouldBe List(6) { EconomySource.UNKNOWN }
+            audit.map { it.flow } shouldBe List(6) { EconomyFlow.UNKNOWN }
+            audit.map { it.metadata.currency } shouldBe listOf("vault", "vault", "vault", "tokens", "tokens", "vault")
+            audit.map { it.context.action } shouldBe listOf(
+                "source_credit", "source_credit", "source_debit", "source_credit", "source_credit", "source_debit",
+            )
         }
     }
 
@@ -218,6 +252,20 @@ class RedisBoardWalletTest : StringSpec({
         }
     }
 
+    "holds an unconfirmed Blokbank loan without depositing twice or publishing it as confirmed" {
+        walletTest {
+            emitsProviderEvents = true
+            readAfter = { CompletableFuture.failedFuture(IllegalStateException("Redis unavailable")) }
+
+            outcome(BoardTransfer.BANK_LOAN, 100_000L) shouldBe
+                TransferEvidence(TransferStatus.UNKNOWN, 10_000L, code = "provider_readback_unconfirmed")
+            cached shouldBe 1_100.0
+            reads shouldBe 6
+            calls.single() shouldBe ProviderCall(player.name, 1_000.0, "arc-blokbank:loan:$operationId")
+            audit.size shouldBe 0
+        }
+    }
+
     "keeps a lost provider reply unknown even when the expected delta is visible" {
         walletTest {
             failure = ProviderFault.LOST_REPLY
@@ -299,13 +347,20 @@ class RedisBoardWalletTest : StringSpec({
 
     "rejects a reversed sign, zero and non-Vault currency for Blokbank before provider mutation" {
         walletTest {
-            outcome(BoardTransfer.BANK_DEPOSIT, 125L).code shouldBe "invalid_transfer_amount"
-            outcome(BoardTransfer.BANK_RETURN, -125L).code shouldBe "invalid_transfer_amount"
-            outcome(BoardTransfer.BANK_DEPOSIT, 0L).code shouldBe "invalid_transfer_amount"
-            outcome(BoardTransfer.BANK_RETURN, 0L).code shouldBe "invalid_transfer_amount"
+            val validAmounts = mapOf(
+                BoardTransfer.BANK_DEPOSIT to -125L,
+                BoardTransfer.BANK_RETURN to 125L,
+                BoardTransfer.BANK_LOAN to 100_000L,
+                BoardTransfer.BANK_REPAY to -105_000L,
+            )
+            for ((kind, amount) in validAmounts) {
+                outcome(kind, -amount).code shouldBe "invalid_transfer_amount"
+                outcome(kind, 0L).code shouldBe "invalid_transfer_amount"
+            }
             every { currency.currencyName } returns "tokens"
-            outcome(BoardTransfer.BANK_DEPOSIT, -125L).code shouldBe "provider_currency_unavailable"
-            outcome(BoardTransfer.BANK_RETURN, 125L).code shouldBe "provider_currency_unavailable"
+            for ((kind, amount) in validAmounts) {
+                outcome(kind, amount).code shouldBe "provider_currency_unavailable"
+            }
             reads shouldBe 0
             calls.size shouldBe 0
             audit.size shouldBe 0

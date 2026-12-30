@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture
 class BankBookTest : StringSpec({
     "seven full days at most, simple signed interest and exact minor units for every offer" {
         val id = UUID.randomUUID()
-        for (plan in BankPlan.entries) for (coins in BankPlan.AMOUNTS) {
+        for (plan in BankPlan.entries - BankPlan.CRYPTO) for (coins in if (plan in BankPlan.offers) BankPlan.AMOUNTS else BankPlan.historicalAmounts) {
             val term = BankDeposit.open(plan, coins, BANK_NOW)
             term.validate()
             term.payout(BANK_NOW + BANK_DAY - 1) shouldBe coins * 100L
@@ -42,8 +42,8 @@ class BankBookTest : StringSpec({
     }
 
     "sectors keep the three historical risk budgets but respond differently to one bulletin" {
-        BankPlan.offers.size shouldBe 6
-        BankPlan.offers.map { it.rates.toList() }.distinct().size shouldBe 6
+        BankPlan.offers.size shouldBe 7
+        BankPlan.sectors.map { it.rates.toList() }.distinct().size shouldBe 6
         for ((old, sectors) in listOf(
             BankPlan.SAFE to listOf(BankPlan.FARM, BankPlan.FOREST),
             BankPlan.TRADE to listOf(BankPlan.BUILD, BankPlan.MARKET),
@@ -60,7 +60,7 @@ class BankBookTest : StringSpec({
     "open and close after reconnect, preserving the accepted rate and rechecking the quote" {
         val f = BankFixture()
         f.view().revision shouldBe 0L
-        f.run(BankCommand.Open(0, BankPlan.FARM, 150)).status shouldBe BankStatus.LIMITED
+        f.run(BankCommand.Open(0, BankPlan.FARM, 99)).status shouldBe BankStatus.LIMITED
         for (old in BankPlan.entries - BankPlan.offers.toSet()) {
             f.run(BankCommand.Open(0, old, 100)).status shouldBe BankStatus.LIMITED
         }
@@ -107,7 +107,7 @@ class BankBookTest : StringSpec({
 
     "slots and aggregate cap are checked before debiting and restored only on successful return" {
         val f = BankFixture()
-        for (sector in BankPlan.offers) f.open(sector, 100)
+        for (sector in BankPlan.sectors) f.open(sector, 100)
         val full = f.view()
         full.deposits.size shouldBe BANK_SLOTS
         full.canOpen shouldBe false
@@ -117,7 +117,7 @@ class BankBookTest : StringSpec({
         f.open(BankPlan.MARKET, 100).deposits.size shouldBe 6
         val g = BankFixture()
         g.open(BankPlan.MARKET, 10000)
-        val both = g.open(BankPlan.MINE, 10000)
+        val both = g.open(BankPlan.MINE, BANK_LIMIT - 10000)
         both.remainingCoins shouldBe 0
         g.run(BankCommand.Open(both.revision, BankPlan.FARM, 100)).status shouldBe BankStatus.LIMITED
         g.calls.size shouldBe 2
@@ -140,6 +140,262 @@ class BankBookTest : StringSpec({
         f.calls shouldBe listOf(-100000L, -10000L, 100000L)
         f.run(clear.close()).status shouldBe BankStatus.CLOSED
         f.draws shouldBe 2
+    }
+
+    "whole coin quotations use long arithmetic throughout the five million limit" {
+        val f = BankFixture()
+        for (invalid in listOf(Int.MIN_VALUE, -1, 0, 99, BANK_LIMIT + 1, Int.MAX_VALUE)) {
+            f.run(BankCommand.Open(0, BankPlan.CRYPTO, invalid)).status shouldBe BankStatus.LIMITED
+        }
+        f.calls shouldBe emptyList()
+        val full = f.open(BankPlan.CRYPTO, 5_000_000)
+        full.canOpen shouldBe false
+        f.run(full.close()).status shouldBe BankStatus.CLOSED
+        f.calls shouldBe listOf(-500_000_000L, 500_000_000L)
+        bankPayout(5_000_000, 8_000) shouldBe 900_000_000L
+        bankPayout(5_000_000, -8_000) shouldBe 100_000_000L
+        bankPayout(12345, 28) shouldBe 1237956L
+        bankPayout(12345, -28) shouldBe 1231044L
+        f.open(BankPlan.FARM, 4_999_901).canOpen shouldBe false
+    }
+
+    "each of the 78125 crypto paths stops symmetrically before loss of the principal" {
+        var net = 0L
+        var hits = 0
+        repeat(78_125) { index ->
+            var path = index
+            val schedule = BankCrypto.schedule { (path % 5).also { path /= 5 } }
+            BankCrypto.validate(schedule)
+            val delta = schedule.sum()
+            check(delta in -8000..8000)
+            if (kotlin.math.abs(delta) == 8000) hits++
+            net += delta
+        }
+        hits shouldBe 43248
+        net shouldBe 0L
+        for (side in listOf(-1, 1)) {
+            val term = BankDeposit(BankPlan.CRYPTO, BANK_LIMIT, BANK_NOW, BankCrypto.schedule { if (side > 0) 4 else 0 })
+            term.rates shouldBe listOf(4000 * side, 4000 * side, 0, 0, 0, 0, 0)
+            term.view(BANK_NOW, UUID.randomUUID(), 0).ratesBps shouldBe emptyList()
+            val fixed = term.view(BANK_NOW + 2 * BANK_DAY, UUID.randomUUID(), 0)
+            fixed.nextAt shouldBe 0L
+            term.payout(BANK_NOW + 7 * BANK_DAY) shouldBe fixed.payoutMinor
+            shouldThrowAny { term.copy(rates = List(7) { side * 4000 }).validate() }
+        }
+        shouldThrowAny { BankMarket.GLUT.rate(BankPlan.CRYPTO) }
+    }
+
+    "a full portfolio can change one amount, settling prior interest once without backdating the new principal" {
+        val f = BankFixture()
+        f.open(BankPlan.FARM, 12_345)
+        repeat(5) { f.open(BankPlan.PORT, 100) }
+        val original = f.view()
+        val first = original.deposits.first()
+        fun value(v: BankView, coins: Int) = BankCommand.Resize(v.revision, v.deposits.first().id, v.deposits.first().payoutMinor, coins)
+        f.run(value(original, 4_999_501)).status shouldBe BankStatus.LIMITED
+        f.run(value(original, Int.MAX_VALUE)).status shouldBe BankStatus.LIMITED
+        f.now += BANK_DAY
+        f.run(value(original, 150)).status shouldBe BankStatus.STALE
+        val before = f.view()
+        val accrued = before.deposits.first().payoutMinor
+        val resize = value(before, 4_999_500)
+        val enlarged = f.run(resize)
+        enlarged.status shouldBe BankStatus.RESIZED
+        val result = enlarged.view!!
+        result.remainingCoins shouldBe 0
+        result.deposits.drop(1) shouldBe before.deposits.drop(1)
+        result.earnedMinor shouldBe accrued - first.payoutMinor
+        result.deposits.first().payoutMinor shouldBe 499_950_000L
+        result.deposits.first().days shouldBe 0
+        f.calls.last() shouldBe accrued - 499_950_000L
+        f.run(resize).status shouldBe BankStatus.STALE
+        f.roll = 0
+        val reducing = value(result, 150)
+        val held = f.run(reducing)
+        held.status shouldBe BankStatus.CHECK
+        val checked = held.view!!
+        f.run(value(checked, 151)).status shouldBe BankStatus.CHECK
+        f.calls.size shouldBe 7
+        f.now += 120_000L
+        val reduced = f.run(value(f.view(), 150)).view!!
+        reduced.deposits.first().coins shouldBe 150
+        f.calls.last() shouldBe 499_935_000L
+        f.status = TransferStatus.INSUFFICIENT
+        f.run(value(reduced, 1000)).status shouldBe BankStatus.INSUFFICIENT
+        f.view().deposits shouldBe reduced.deposits
+    }
+
+    "a loan is rank gated at issue, never doubled and remains repayable after demotion or expiry" {
+        val f = BankFixture()
+        f.view().loanEligible shouldBe false
+        val borrow = BankCommand.Borrow(0, 10_000)
+        f.run(borrow).status shouldBe BankStatus.INELIGIBLE
+        f.eligible = true
+        f.run(borrow.copy(coins = 10001)).status shouldBe BankStatus.INELIGIBLE
+        f.view().loanEligible shouldBe true
+        val taken = f.run(borrow)
+        taken.status shouldBe BankStatus.BORROWED
+        val loan = taken.view!!.loan!!
+        loan.coins shouldBe 10_000
+        loan.repaymentMinor shouldBe 1_050_000L
+        f.run(borrow).status shouldBe BankStatus.STALE
+        f.run(borrow.copy(revision = f.view().revision)).status shouldBe BankStatus.INELIGIBLE
+        f.calls shouldBe listOf(1_000_000L)
+        f.eligible = false
+        val active = f.open(BankPlan.FARM, 1234)
+        f.now = loan.dueAt - 1
+        f.view().overdue shouldBe false
+        f.now++
+        val overdue = f.view()
+        overdue.overdue shouldBe true
+        overdue.canOpen shouldBe false
+        f.run(BankCommand.Open(active.revision, BankPlan.PORT, 100)).status shouldBe BankStatus.OVERDUE
+        f.run(BankCommand.Resize(active.revision, active.deposits.first().id, 123400L, 150)).status shouldBe BankStatus.OVERDUE
+        f.run(overdue.close()).status shouldBe BankStatus.CLOSED
+        val repay = BankCommand.Repay(f.view().revision, loan.repaymentMinor)
+        f.run(repay.copy(repaymentMinor = 1)).status shouldBe BankStatus.STALE
+        f.status = TransferStatus.INSUFFICIENT
+        f.run(repay).status shouldBe BankStatus.INSUFFICIENT
+        f.view().loan shouldBe loan
+        f.status = TransferStatus.CONFIRMED
+        val paid = f.run(repay.copy(revision = f.view().revision))
+        paid.status shouldBe BankStatus.REPAID
+        paid.view!!.loan shouldBe null
+        paid.view.canOpen shouldBe true
+        f.calls.last() shouldBe -1_050_000L
+        f.run(repay).status shouldBe BankStatus.STALE
+    }
+
+    "an unknown issue, repayment or resize is reconciled from the original quote only once" {
+        for (kind in listOf("borrow", "repay", "resize")) for (applied in listOf(true, false)) {
+            val f = BankFixture().also { it.eligible = true }
+            val issue = BankCommand.Borrow(0, 5000)
+            val cmd = when (kind) {
+                "borrow" -> issue
+                "repay" -> BankCommand.Repay(f.run(issue).view!!.revision, 525000L)
+                else -> f.open().let { BankCommand.Resize(it.revision, it.deposits.single().id, 100000L, 1_999_101) }
+            }
+            f.status = TransferStatus.UNKNOWN
+            f.run(cmd).status shouldBe BankStatus.PENDING
+            val count = f.calls.size
+            val receipt = f.backend().records.read(f.id)!!.pending!!
+            f.now += BANK_DAY
+            f.run(cmd).status shouldBe BankStatus.PENDING
+            val recovery = BoardReconciliation(BoardNotices(f.redis, f.wallet), AgreementBook(f.redis, f.wallet), f.backend()) { f.now }
+            val decision = BoardReconciliation.Resolution("blokbank", f.id, receipt.operation, applied, "checked-3")
+            recovery.apply(decision) shouldBe true
+            recovery.apply(decision) shouldBe false
+            val view = f.view()
+            when (kind) {
+                "borrow" -> (view.loan != null) shouldBe applied
+                "repay" -> (view.loan == null) shouldBe applied
+                else -> view.deposits.single().coins shouldBe if (applied) 1_999_101 else 1000
+            }
+            f.calls.size shouldBe count
+        }
+    }
+
+    "only online depositors are called and only five fresh answers clear an account hold with no wallet effect" {
+        val f = BankFixture().also { it.eligible = true }
+        val calls = BankCalls(f.redis, f.backend()) { f.now }
+        val invalid = UUID.randomUUID()
+        val ids = listOf(invalid, f.id, UUID.randomUUID())
+        f.redis.saveMapEntries(BANK_KEY, invalid.toString(), "{}").join()
+        f.run(BankCommand.Borrow(0, 1000))
+        f.open()
+        calls.due(ids) { true } shouldBe emptyList()
+        f.now += 480_000
+        calls.due(ids) { false } shouldBe emptyList()
+        val (id, call) = calls.due(ids) { true }.single()
+        id shouldBe f.id
+        val revision = f.view().revision
+        calls.due(ids) { true }.single().second shouldBe call
+        f.view().revision shouldBe revision
+        f.now += 119_999
+        f.view().blocked shouldBe false
+        f.now++
+        val locked = f.view()
+        locked.blocked shouldBe true
+        f.run(locked.close()).status shouldBe BankStatus.BLOCKED
+        f.run(BankCommand.Open(revision, BankPlan.FARM, 100)).status shouldBe BankStatus.BLOCKED
+        f.run(BankCommand.Repay(revision, 105000L)).status shouldBe BankStatus.REPAID
+        val count = f.calls.size
+        for (step in 0 until 5) {
+            val resume = f.view()
+            resume.call!!.step shouldBe step
+            val answer = BankCommand.Answer(resume.revision, step, step % 3)
+            f.run(answer.copy(answer = 3)).status shouldBe BankStatus.STALE
+            f.run(answer.copy(step = step + 1)).status shouldBe BankStatus.STALE
+            f.run(answer).status shouldBe BankStatus.ANSWERED
+            f.run(answer).status shouldBe BankStatus.STALE
+        }
+        f.view().blocked shouldBe false
+        f.view().call shouldBe null
+        f.calls.size shouldBe count
+        f.now += BANK_DAY - 1
+        calls.due(ids) { true } shouldBe emptyList()
+        f.now++
+        calls.due(ids) { true }.size shouldBe 1
+        f.run(f.view().close()).status shouldBe BankStatus.CLOSED
+        f.view().call shouldBe null
+    }
+
+    "the largest account recovers a pending resize without losing the outstanding loan or call" {
+        val f = BankFixture().also { it.eligible = true }
+        f.run(BankCommand.Borrow(0, 10000))
+        repeat(6) { f.open(BankPlan.CRYPTO, 800000) }
+        f.now += 480_000L
+        BankCalls(f.redis, f.backend()) { f.now }.due(listOf(f.id)) { true }.size shouldBe 1
+        val before = f.view()
+        f.status = TransferStatus.UNKNOWN
+        val last = before.deposits.last()
+        val resize = BankCommand.Resize(before.revision, last.id, last.payoutMinor, 1_000_000)
+        f.run(resize).status shouldBe BankStatus.PENDING
+        val held = f.backend().records.read(f.id)!!
+        held.opening!!.coins shouldBe 1_000_000
+        held.withdrawing shouldBe last.id
+        val receipt = held.pending!!
+        bankCodec.decode(bankCodec.encode(held)) shouldBe held
+        shouldThrowAny { bankCodec.encode(held.copy(pending = receipt.copy(amountMinor = -1))) }
+        shouldThrowAny { bankCodec.encode(held.copy(call = held.call!!.copy(step = BANK_CALL_STEPS))) }
+        shouldThrowAny { bankCodec.encode(held.copy(loan = BankLoan(held.loan!!.receipt.copy(amountMinor = 1)))) }
+        val recovered = held.settled(receipt.copy(state = ReceiptState.CONFIRMED))
+        f.save(bankCodec.encode(recovered))
+        val after = f.view()
+        after.remainingCoins shouldBe 0
+        after.loan shouldBe before.loan
+        after.call shouldBe before.call
+        after.deposits.dropLast(1) shouldBe before.deposits.dropLast(1)
+        after.deposits.last().coins shouldBe 1_000_000
+    }
+
+    "a call completed before the deadline never holds the account" {
+        val f = BankFixture()
+        f.open()
+        f.now += 8 * 60_000
+        val messages = BankCalls(f.redis, f.backend()) { f.now }
+        messages.due(listOf(f.id)) { true }.single()
+        repeat(BANK_CALL_STEPS) { n ->
+            val view = f.view()
+            f.run(BankCommand.Answer(view.revision, n, 2)).status shouldBe BankStatus.ANSWERED
+        }
+        f.now += 120_000L
+        messages.due(listOf(f.id)) { true } shouldBe emptyList()
+        f.view().blocked shouldBe false
+        f.run(f.view().close()).status shouldBe BankStatus.CLOSED
+        f.calls shouldBe listOf(-100000L, 100000L)
+    }
+
+    "portfolio records written before reinvestment and credit remain readable by the real store" {
+        val f = BankFixture()
+        f.open(BankPlan.MINE, 2500)
+        val previous = f.backend().records.read(f.id)!!
+        val json = com.google.gson.JsonParser.parseString(bankCodec.encode(previous)).asJsonObject
+        json.remove("nextCallAt")
+        json["positions"].asJsonArray[0].asJsonObject.remove("reinvestedMinor")
+        f.save(json.toString())
+        f.backend().records.read(f.id) shouldBe previous
+        f.open(BankPlan.CRYPTO, 4_997_500).remainingCoins shouldBe 0
     }
 
     "115-FZ answer and timeout release just the check, never auto-pay or reroll" {
@@ -274,7 +530,7 @@ class BankBookTest : StringSpec({
         val old = f.view()
         old.deposits.single().id shouldBe debit.operation
         old.deposits.single().checkUntil shouldBe BANK_NOW + 120000
-        old.remainingCoins shouldBe 10000
+        old.remainingCoins shouldBe BANK_LIMIT - 10000
         f.redis.loadMap(BANK_KEY).join()[f.id.toString()] shouldBe raw
         val pair = f.open(BankPlan.PORT, 10000)
         pair.deposits.first() shouldBe old.deposits.single()
@@ -326,6 +582,7 @@ private class BankFixture {
     val id = UUID.randomUUID()
     val redis = InMemoryRedis()
     var now = BANK_NOW
+    var eligible = false
     var roll = 99
     var draws = 0
     var status = TransferStatus.CONFIRMED
@@ -340,7 +597,7 @@ private class BankFixture {
         }
     }
     fun backend() = BankBook(redis, wallet, { now }, { draws++; roll })
-    suspend fun run(c: BankCommand) = backend().handle(id, c) { true }
+    suspend fun run(c: BankCommand) = backend().handle(id, c, { eligible }) { true }
     suspend fun view() = run(BankCommand.Read).view!!
     fun receipt(kind: BoardTransfer, amount: Long, state: ReceiptState) =
         BoardReceipt(UUID.randomUUID(), id, kind, amount, BANK_NOW, state)

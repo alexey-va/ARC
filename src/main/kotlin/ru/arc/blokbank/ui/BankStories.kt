@@ -57,10 +57,10 @@ internal fun BankLayout.story(
     }
 )
 
-internal fun BankLayout.demo(result: String?, choose: (BankStory) -> Unit): PaperDialogScreen = screen(
+internal fun BankLayout.demo(result: String?, call: () -> Unit, choose: (BankStory) -> Unit): PaperDialogScreen = screen(
     "demo", "Сценки БлокБанка",
     listOfNotNull(result?.let { panel(text(it)) }, prose(text("Репетиция. Монеты и вклады не изменятся.", TIME))),
     BankStory.entries.map { scene ->
         button("scene_${scene.name.lowercase()}", text(scene.title + " ›", WHITE), 0xF9073, 224) { choose(scene) }
-    }
+    } + button("scene_call", text("Звонок из банка ›", WHITE), 0x10A006, 224) { call() }
 )

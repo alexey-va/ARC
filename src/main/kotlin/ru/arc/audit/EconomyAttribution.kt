@@ -86,6 +86,8 @@ enum class EconomyAction(val label: String) {
     PLAYER_CONTRACT_REFUND("player_contract_refund"),
     BLOKBANK_DEPOSIT("blokbank_deposit"),
     BLOKBANK_RETURN("blokbank_return"),
+    BLOKBANK_LOAN("blokbank_loan"),
+    BLOKBANK_REPAY("blokbank_repay"),
     ELITEMOBS_REWARD("elitemobs_reward"),
     LAND_CHARGE("land_charge"),
     LAND_CREDIT("land_credit"),
@@ -115,6 +117,13 @@ enum class EconomyAction(val label: String) {
  * while source-specific semantics are inferred only where they are unambiguous.
  */
 object EconomyActionClassifier {
+    private val blokbankActions = mapOf(
+        BoardTransfer.BANK_DEPOSIT to EconomyAction.BLOKBANK_DEPOSIT,
+        BoardTransfer.BANK_RETURN to EconomyAction.BLOKBANK_RETURN,
+        BoardTransfer.BANK_LOAN to EconomyAction.BLOKBANK_LOAN,
+        BoardTransfer.BANK_REPAY to EconomyAction.BLOKBANK_REPAY,
+    )
+
     fun classify(
         source: EconomySource,
         amount: Double,
@@ -193,13 +202,9 @@ object EconomyActionClassifier {
             }
             EconomySource.BLOKBANK -> {
                 val transfer = BoardTransfer.fromReason(providerAction.orEmpty().trim())
-                when {
-                    amount < 0.0 && (transfer == BoardTransfer.BANK_DEPOSIT || action == EconomyAction.BLOKBANK_DEPOSIT.label) ->
-                        EconomyAction.BLOKBANK_DEPOSIT
-                    amount > 0.0 && (transfer == BoardTransfer.BANK_RETURN || action == EconomyAction.BLOKBANK_RETURN.label) ->
-                        EconomyAction.BLOKBANK_RETURN
-                    else -> if (amount > 0.0) EconomyAction.SOURCE_CREDIT else EconomyAction.SOURCE_DEBIT
-                }
+                blokbankActions.entries.firstOrNull { (kind, bankAction) ->
+                    (kind == transfer || action == bankAction.label) && kind.matchesDirection(amount)
+                }?.value ?: if (amount > 0.0) EconomyAction.SOURCE_CREDIT else EconomyAction.SOURCE_DEBIT
             }
             EconomySource.ELITEMOBS -> if (amount > 0.0) EconomyAction.ELITEMOBS_REWARD else EconomyAction.SOURCE_DEBIT
             EconomySource.LANDS -> if (amount > 0.0) EconomyAction.LAND_CREDIT else EconomyAction.LAND_CHARGE
@@ -268,14 +273,19 @@ object EconomyAttributionResolver {
         val source = when (transfer) {
             BoardTransfer.AD -> EconomySource.BOARD_ADS
             BoardTransfer.RESERVE, BoardTransfer.PAYOUT, BoardTransfer.REFUND -> EconomySource.PLAYER_CONTRACTS
-            BoardTransfer.BANK_DEPOSIT, BoardTransfer.BANK_RETURN -> if (validTransfer) EconomySource.BLOKBANK else EconomySource.UNKNOWN
+            BoardTransfer.BANK_DEPOSIT,
+            BoardTransfer.BANK_RETURN,
+            BoardTransfer.BANK_LOAN,
+            BoardTransfer.BANK_REPAY,
+            -> if (validTransfer) EconomySource.BLOKBANK else EconomySource.UNKNOWN
             null -> if (bankReason) EconomySource.UNKNOWN else source(reason, origin)
         }
         val flow = when {
             bankReason && !validTransfer -> EconomyFlow.UNKNOWN
             transfer == null -> flow(reason, source, amount, origin)
             !validTransfer -> EconomyFlow.UNKNOWN
-            transfer == BoardTransfer.AD -> EconomyFlow.BURN
+            transfer == BoardTransfer.BANK_LOAN -> EconomyFlow.MINT
+            transfer == BoardTransfer.AD || transfer == BoardTransfer.BANK_REPAY -> EconomyFlow.BURN
             else -> EconomyFlow.TRANSFER
         }
         val metadata =

@@ -13,6 +13,8 @@ internal enum class BoardTransfer(private val reasonKey: String, val withdraw: B
     REFUND("${BOARD_REASON_PREFIX}refund", false),
     BANK_DEPOSIT("${BANK_REASON_PREFIX}deposit", true),
     BANK_RETURN("${BANK_REASON_PREFIX}return", false),
+    BANK_LOAN("${BANK_REASON_PREFIX}loan", false),
+    BANK_REPAY("${BANK_REASON_PREFIX}repay", true),
     ;
 
     val isBank: Boolean get() = isBankReason(reasonKey)

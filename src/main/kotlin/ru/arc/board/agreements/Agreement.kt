@@ -186,7 +186,11 @@ internal data class Agreement(
             BoardTransfer.PAYOUT -> copy(payout = receipt)
             BoardTransfer.REFUND -> copy(refund = receipt)
             BoardTransfer.AD -> error("An advertisement is not a private payment")
-            BoardTransfer.BANK_DEPOSIT, BoardTransfer.BANK_RETURN -> error("Bank transfers require a bank receipt")
+            BoardTransfer.BANK_DEPOSIT,
+            BoardTransfer.BANK_RETURN,
+            BoardTransfer.BANK_LOAN,
+            BoardTransfer.BANK_REPAY,
+            -> error("Bank transfers require a bank receipt")
         }
     }
 
@@ -202,7 +206,11 @@ internal data class Agreement(
             BoardTransfer.REFUND -> next.copy(refund = receipt)
             BoardTransfer.PAYOUT -> next.copy(payout = receipt)
             BoardTransfer.AD -> error("An advertisement is not a private payment")
-            BoardTransfer.BANK_DEPOSIT, BoardTransfer.BANK_RETURN -> error("Bank transfers require a bank receipt")
+            BoardTransfer.BANK_DEPOSIT,
+            BoardTransfer.BANK_RETURN,
+            BoardTransfer.BANK_LOAN,
+            BoardTransfer.BANK_REPAY,
+            -> error("Bank transfers require a bank receipt")
         }
     }
 

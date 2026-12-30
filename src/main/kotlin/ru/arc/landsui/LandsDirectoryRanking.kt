@@ -4,10 +4,9 @@ import me.angeschossen.lands.api.LandsIntegration
 import me.angeschossen.lands.api.land.Land
 import me.angeschossen.lands.api.land.enums.LandType
 import net.luckperms.api.LuckPermsProvider
-import net.luckperms.api.node.Node
 import net.luckperms.api.node.matcher.NodeMatcher
-import net.luckperms.api.node.types.InheritanceNode
 import ru.arc.ARC
+import ru.arc.hooks.luckperms.progressionRank
 import ru.arc.redis.activity.PlayerActivityStore
 import ru.arc.util.Logging.warn
 import java.util.UUID
@@ -19,15 +18,6 @@ import kotlin.math.log2
 internal fun publicDirectoryLands(integration: LandsIntegration): Sequence<Land> =
     integration.getSortingContext("land")?.targets.orEmpty().asSequence().filterIsInstance<Land>()
         .filter { it.exists() && it.landType == LandType.LAND }
-
-// Only direct, permanent ArcRanks progression counts. Staff, donor and temporary groups do not.
-private val progression = listOf("peasant", "citizen", "artisan", "knight", "baron", "count", "prince", "caesar")
-    .mapIndexed { index, name -> "rank_$name" to index + 1 }.toMap()
-
-internal fun directoryRank(nodes: Collection<Node>): Int = nodes.asSequence()
-    .filterIsInstance<InheritanceNode>()
-    .filter { it.value && !it.hasExpiry() && it.contexts.isEmpty }
-    .maxOfOrNull { progression[it.groupName] ?: 0 } ?: 0
 
 internal fun directoryRecency(lastSeen: Long?, now: Long): Double {
     if (lastSeen == null || lastSeen <= 0 || lastSeen > now + TimeUnit.MINUTES.toMillis(5)) return 0.25
@@ -85,7 +75,7 @@ internal class LandsDirectoryRanking {
         update("ranks", {
             LuckPermsProvider.get().userManager.searchAll(NodeMatcher.keyStartsWith("group.rank_"))
         }) { found ->
-            ranks = owners.associateWith { directoryRank(found[it].orEmpty()) }
+            ranks = owners.associateWith { progressionRank(found[it].orEmpty()) }
         }
     }
 

@@ -23,12 +23,15 @@ private val legacyFields = JsonObjectContract(
     fieldContracts = receipts + ("deposit" to termFields),
 )
 private val portfolioFields = JsonObjectContract(
-    allowedFields = common + setOf("positions", "opening", "withdrawing"),
+    allowedFields = common + setOf("positions", "opening", "withdrawing", "loan", "call", "nextCallAt"),
     requiredFields = required + "positions",
     fieldContracts = receipts + mapOf(
         "opening" to termFields,
+        "loan" to JsonObjectContract(setOf("receipt"), fieldContracts = mapOf("receipt" to receiptFields)),
+        "call" to JsonObjectContract(setOf("startedAt", "scene", "step")),
         "positions" to JsonArrayContract(maxEntries = BANK_SLOTS, elementContract = JsonObjectContract(
-            setOf("term", "receipt", "checkUntil"),
+            setOf("term", "receipt", "checkUntil", "reinvestedMinor"),
+            requiredFields = setOf("term", "receipt", "checkUntil"),
             fieldContracts = mapOf("term" to termFields, "receipt" to receiptFields),
         )),
     ),

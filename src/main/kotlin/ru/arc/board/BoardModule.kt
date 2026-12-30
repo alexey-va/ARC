@@ -78,6 +78,7 @@ internal class BoardRuntime(private val redis: RedisOperations, scheduler: TaskS
     val notices = BoardNotices(redis, wallet)
     val agreements = AgreementBook(redis, wallet)
     val bank = ru.arc.blokbank.BankBook(redis, wallet)
+    private val bankCalls = ru.arc.blokbank.BankCalls(redis, bank)
     private val announcements = BoardAnnouncements(tasks)
     val signing = lazy { ContractSigningScene(ARC.instance) }
     private val busyAccounts = mutableSetOf<UUID>()
@@ -109,7 +110,9 @@ internal class BoardRuntime(private val redis: RedisOperations, scheduler: TaskS
                 delay(15_000)
                 loadNotices()
                 if (arrivals.isNotEmpty()) guarded("inbox") { remindOnJoin() }
-                if (++iteration % 20 == 0 && BoardConfig.mainServer) {
+                iteration++
+                if (iteration % 2 == 0) guarded("bank calls") { bankCalls.ring(this@BoardRuntime) }
+                if (iteration % 20 == 0 && BoardConfig.mainServer) {
                     val now = System.currentTimeMillis()
                     guarded("retention") { notices.clean(now) }
                     guarded("agreements") { agreements.maintain(now) }

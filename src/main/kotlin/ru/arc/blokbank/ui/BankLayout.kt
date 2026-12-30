@@ -11,6 +11,7 @@ import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
+import ru.arc.paper.menu.PaperDialogClickHandler
 import ru.arc.paper.menu.PaperDialogScreen
 import java.math.BigDecimal
 import java.time.Instant
@@ -63,6 +64,7 @@ internal val BankPlan.icon: Int
         BankPlan.MARKET -> 0x10A013
         BankPlan.MINE -> 0xE5C7
         BankPlan.PORT -> 0xE504
+        BankPlan.CRYPTO -> 0x10A019
         else -> 0x10A01C
     }
 
@@ -97,10 +99,10 @@ internal class BankLayout(val theme: DialogDecoration?) {
 
     fun button(
         id: String, caption: Component, icon: Int, width: Int = 206, hint: Component = Component.empty(),
-        primary: Boolean = false, click: () -> Unit,
+        primary: Boolean = false, click: PaperDialogClickHandler,
     ): PaperDialogButton {
         val label = theme?.iconButtonLabel(caption, width, icon, if (primary) ACCEPT else null) ?: caption
-        return PaperDialogButton(PaperDialogActionId.of(id), label, hint, width) { click() }
+        return PaperDialogButton(PaperDialogActionId.of(id), label, hint, width, onClick = click)
     }
 
     fun columnHeadings(): Component {
@@ -144,20 +146,23 @@ internal class BankLayout(val theme: DialogDecoration?) {
 
     fun plans(choose: (BankPlan) -> Unit): PaperDialogScreen {
         val choices = BankPlan.offers.map { plan ->
-            row("plan_${plan.name.lowercase()}", plan.icon, text(plan.title, WHITE),
+            val label = text(plan.title, WHITE)
+            row("plan_${plan.name.lowercase()}", plan.icon,
+                if (plan == BankPlan.CRYPTO) label.append(text("  ·  высокий риск", WARN)) else label,
                 plan.range().append(text(" ›", WHITE))) { choose(plan) }
         }
         return screen("plans", "Куда вложить?", listOf(
-            panel(text("Ставка за полные сутки", GOLD), text("Проценты считаем от суммы вклада.")),
-            prose(text("Срок до $BANK_TERM суток. Забрать можно сразу.")),
+            panel(text("Ставка за сутки  ·  срок до $BANK_TERM суток", GOLD),
+                text("Одну отрасль можно выбрать несколько раз.")),
         ), choices)
     }
 
     companion object {
         const val WIDTH = 298
-        private const val ROW_WIDTH = 286
+        // 290 px of text fit the native body and leave room for a signed seven-digit change.
+        private const val ROW_WIDTH = 294
         private const val AMOUNT_END = 194
-        private const val ROW_END = 272
+        private const val ROW_END = 287
         private val ACCEPT = DialogDecoration.ButtonFrame(
             DialogDecoration.Glyph(0xF9000, 16), DialogDecoration.Glyph(0xF9001, 17), DialogDecoration.Glyph(0xF9003, 15),
         )

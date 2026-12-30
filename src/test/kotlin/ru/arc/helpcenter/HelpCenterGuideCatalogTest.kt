@@ -151,6 +151,9 @@ class HelpCenterGuideCatalogTest : StringSpec({
         val bank = HelpCenterGuideCatalog.byId.getValue("blokbank")
         bank.category shouldBe HelpCenterCategory.TRADE
         bank.requiredCommand shouldBe "blokbank"
+        for (detail in listOf("5 000 000", "Крипта", "Мастер", "пять вопросов")) {
+            bank.defaults.body.contains(detail) shouldBe true
+        }
         bank.actions shouldBe listOf(HelpCenterGuideAction.Command("blokbank"))
     }
 

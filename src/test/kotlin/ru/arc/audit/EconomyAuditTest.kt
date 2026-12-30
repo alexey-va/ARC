@@ -214,40 +214,61 @@ class EconomyAuditTest : FreeSpec({
                 .metadata.source shouldBe EconomySource.UNKNOWN
         }
 
-        "attributes canonical Blokbank reasons only to valid Vault transfers" {
+        "attributes canonical Blokbank reasons only to valid Vault transactions" {
             val id = UUID.fromString("57f33e4f-17c6-4a91-85e1-29366ca1d13c")
             val deposit = "arc-blokbank:deposit:$id"
             val returned = "arc-blokbank:return:$id"
+            val loan = "arc-blokbank:loan:$id"
+            val repay = "arc-blokbank:repay:$id"
             val origin = "\nCall:ru.arc.board.money.RedisBoardWallet"
             BoardTransfer.fromReason(deposit) shouldBe BoardTransfer.BANK_DEPOSIT
             BoardTransfer.fromReason(returned) shouldBe BoardTransfer.BANK_RETURN
+            BoardTransfer.fromReason(loan) shouldBe BoardTransfer.BANK_LOAN
+            BoardTransfer.fromReason(repay) shouldBe BoardTransfer.BANK_REPAY
 
-            val cases = listOf(
-                Triple(deposit, -50.0, EconomyAction.BLOKBANK_DEPOSIT),
-                Triple(returned, 52.0, EconomyAction.BLOKBANK_RETURN),
+            val cases = mapOf(
+                deposit to Triple(-50.0, EconomyAction.BLOKBANK_DEPOSIT, EconomyFlow.TRANSFER),
+                returned to Triple(52.0, EconomyAction.BLOKBANK_RETURN, EconomyFlow.TRANSFER),
+                loan to Triple(1_000.0, EconomyAction.BLOKBANK_LOAN, EconomyFlow.MINT),
+                repay to Triple(-1_050.0, EconomyAction.BLOKBANK_REPAY, EconomyFlow.BURN),
             )
-            for ((reason, amount, action) in cases) {
+            for ((reason, expected) in cases) {
+                val (amount, action, flow) = expected
                 val resolved = EconomyAttributionResolver.resolve(reason + origin, amount, "vault", "spawn")
                 resolved.metadata.source shouldBe EconomySource.BLOKBANK
-                resolved.metadata.flow shouldBe EconomyFlow.TRANSFER
+                resolved.metadata.flow shouldBe flow
                 resolved.type shouldBe Type.BANK
                 EconomyActionClassifier.classify(resolved.metadata.source, amount, resolved.reason) shouldBe action
                 EconomyActionClassifier.classify(resolved.metadata.source, amount, action.label) shouldBe action
-                EconomyActionClassifier.classify(resolved.metadata.source, -amount, reason) shouldBe
+                val reversedAction =
                     if (amount < 0.0) EconomyAction.SOURCE_CREDIT else EconomyAction.SOURCE_DEBIT
+                EconomyActionClassifier.classify(resolved.metadata.source, -amount, reason) shouldBe reversedAction
+                EconomyActionClassifier.classify(resolved.metadata.source, -amount, action.label) shouldBe reversedAction
 
-                for ((invalidAmount, currency) in listOf(-amount to "vault", 0.0 to "vault", Double.NaN to "vault", amount to "tokens")) {
+                val invalidInputs = listOf(
+                    -amount to "vault",
+                    0.0 to "vault",
+                    Double.NaN to "vault",
+                    Double.POSITIVE_INFINITY to "vault",
+                    amount to "tokens",
+                )
+                for ((invalidAmount, currency) in invalidInputs) {
                     val invalid = EconomyAttributionResolver.resolve(reason + origin, invalidAmount, currency, "spawn")
                     invalid.metadata.source shouldBe EconomySource.UNKNOWN
                     invalid.metadata.flow shouldBe EconomyFlow.UNKNOWN
                 }
             }
 
-            for (reason in listOf("arc-blokbank:reserve:$id", "arc-blokbank:return:invalid", "arc-board:deposit:$id")) {
+            BoardTransfer.fromReason("arc-board:deposit:$id") shouldBe null
+            val invalidReasons = mapOf(
+                "arc-blokbank:reserve:$id" to -50.0,
+                "arc-blokbank:return:invalid" to 50.0,
+                "arc-blokbank:loan:invalid" to 50.0,
+                "ARC-BLOKBANK:repay:$id" to -50.0,
+            )
+            for ((reason, amount) in invalidReasons) {
                 BoardTransfer.fromReason(reason) shouldBe null
-            }
-            for (reason in listOf("arc-blokbank:reserve:$id", "arc-blokbank:return:invalid")) {
-                val invalid = EconomyAttributionResolver.resolve(reason + origin, 50.0, "vault", "spawn")
+                val invalid = EconomyAttributionResolver.resolve(reason + origin, amount, "vault", "spawn")
                 invalid.metadata.source shouldBe EconomySource.UNKNOWN
                 invalid.metadata.flow shouldBe EconomyFlow.UNKNOWN
             }

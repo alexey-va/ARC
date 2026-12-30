@@ -5,6 +5,8 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import net.luckperms.api.node.types.InheritanceNode
+import ru.arc.hooks.luckperms.hasMasterRank
+import ru.arc.hooks.luckperms.progressionRank
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -17,10 +19,14 @@ class LandsDirectoryRankingTest : StringSpec({
                 every { hasExpiry() } returns temporary
                 every { contexts.isEmpty } returns global
             }
-        directoryRank(emptyList()) shouldBe 0
-        directoryRank(listOf(group("admin"), group("donor"), group("rank_caesar", allowed = false),
+        hasMasterRank(listOf(group("rank_citizen"), group("admin"), group("rank_caesar", temporary = true),
+            group("rank_artisan", global = false), group("rank_baron", allowed = false))) shouldBe false
+        hasMasterRank(listOf(group("rank_artisan"))) shouldBe true
+        hasMasterRank(listOf(group("rank_caesar"))) shouldBe true
+        progressionRank(emptyList()) shouldBe 0
+        progressionRank(listOf(group("admin"), group("donor"), group("rank_caesar", allowed = false),
             group("rank_prince", temporary = true), group("rank_count", global = false), group("rank_artisan"))) shouldBe 3
-        directoryRank(listOf(group("rank_caesar"), group("rank_peasant"))) shouldBe 8
+        progressionRank(listOf(group("rank_caesar"), group("rank_peasant"))) shouldBe 8
     }
 
     "recent participation is bucketed by age, ignoring missing and implausible future values" {
