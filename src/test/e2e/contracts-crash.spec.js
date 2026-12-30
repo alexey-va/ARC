@@ -9,6 +9,7 @@ import { balance } from './redis-fixture.js';
 import {
   clickContractDesk,
   CONTRACT_DESK_SELL_SLOT,
+  emptyContractTray,
   offerStoneBatch,
   playerInventoryItems,
 } from './contract-desk.js';
@@ -225,14 +226,21 @@ if (enabled) test('contract items, provider payment and journal survive real pro
 
       if (phase === 'removal_started') {
         // This phase halts after the durable intent but before desk storage is
-        // changed. Close the recovered real chest to return that saved batch
-        // before preparing the next independent crash case.
+        // changed. The new session must return old custody on open. Closing
+        // this recovered tray must never turn it into another submission.
         await clickContractDesk(player, signal);
-        await player.bot.closeWindow(player.bot.currentWindow);
-        await waitUntil(() => countStone(player) === 4, {
-          signal,
-          message: 'Recovered desk items were not returned when the NPC chest closed',
+        await waitUntil(() => emptyContractTray(player) && countStone(player) === 4, {
+          signal, message: 'Reopening did not return the saved batch before any client action',
         });
+        await player.bot.closeWindow(player.bot.currentWindow);
+        await waitUntil(() => !player.bot.currentWindow && countStone(player) === 4, {
+          signal,
+          message: 'Closing auto-submitted recovered desk items',
+        });
+        await balance(player, expectedBalance, signal);
+        assert.deepEqual(await snapshot(player, 'returned_after_crash', signal),
+          { ...lastSnapshot, items: '4', deskItems: '0' },
+          'Recovery changed the journal or held quota while returning the batch');
       }
     }
     await stopReplacement(replacement);

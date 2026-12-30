@@ -41,22 +41,25 @@ Two non-OP clients track both Citizens buyers, one player NPC and one
 villager. Only the player holding a matching item sees the outline. Selecting
 an empty slot must clear it while the buyer stays visible to both players.
 The villager scenario uses Survival and Creative clients. Clicking that same
-villager must open the real order with its price. After depositing a stone
-and closing without selling, the next window must show an empty deposit
-and exactly one stone in the player inventory. The balance stays at zero.
-The contract profile checks the Origin GUI against real RedisEconomy storage.
-Network and AI modules may log missing optional providers.
-The disposable order enables bounded dynamic pricing: the first quote is
-checked against the actual balance delta and the next quote must decrease after
-the accepted supply is persisted. After the double click, the unsold return
-and the second sale, the test matches the persisted journal entries with the
-order receipts, accepted quantities, total spend and provider balance. It checks
-both Redis hash keys and the immutable first receipt. The seller's name and an
-unrelated name matching the currency must keep pointing to their original UUIDs.
-On failure it reports the stored settlement stage without item payloads.
-Disabled command submission and a confirmation
-click outside Origin must preserve both real items and the RedisEconomy balance.
-The world-change check waits for the actual client dimension before opening the GUI.
+villager opens the real order with its price. After staging one stone, the
+client clicks «Забрать всё» and immediately closes the window. Reopening must
+show an empty tray and the original stone, with no payment or ledger change.
+
+The contract profile checks the Origin GUI against disposable RedisEconomy
+storage. The buyer rejects dirt. Quick fill stages only stone, and «Забрать
+всё» returns it while the window stays open. Two manual sales and a Shift-click
+immediately followed by Escape pay 24,992, 24,962 and 24,932 minor units.
+The first sale sends two clicks to the same button. The last sends only the
+stack transfer and close packets, then checks the chat receipt and the next
+server inventory. The test compares Redis keys, journal entries, immutable
+receipts, quantities, total spend and provider balance. The seller's name and
+an unrelated name matching the currency must retain their original UUIDs.
+Failure diagnostics omit item payloads.
+
+The disabled submit command, inventory estimate, book and board must leave
+items and balances intact. Outside Origin, the test waits for the actual
+client dimension, opens the card twice via Back and checks that neither visit
+offers submission. Network and AI modules may log missing optional providers.
 
 The OP transition is a regression check: pruning with a cached restricted
 policy during Paper's async pass removed commands before the fresh permission
@@ -165,7 +168,9 @@ inventory, persisting escrow, recording payment rejection, provider success,
 durable PAID and durable contract state. The test starts a
 replacement Paper process against the same directory and still-live disposable
 Redis, reconnects the same offline UUID, and checks inventory, provider balance,
-journal status, held quota and spent budget. A final restart must be idempotent.
+journal status, held quota and spent budget. After a crash before removal,
+reopening returns the saved batch and closing cannot resubmit it. A final
+restart must be idempotent.
 
 Plugwright 2.0.4 exposes no restart API. This one-spec profile therefore owns its
 replacement child processes, rebinds the public `ServerWrapper` and always stops

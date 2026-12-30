@@ -30,7 +30,7 @@ data class HelpCenterDiagnosticFact(val id: String, val positive: Boolean)
 
 object HelpCenterHubPlanner {
     fun goalActions(goal: HelpCenterGoal): List<String> = when (goal) {
-        HelpCenterGoal.EARN -> listOf("resource-contracts", "contracts-hand", "jobs")
+        HelpCenterGoal.EARN -> listOf("contracts-inventory", "resource-contracts", "jobs")
         HelpCenterGoal.BUILD -> listOf("builder", "enchants", "privat")
         HelpCenterGoal.EXPLORE -> listOf("rtp", "warps", "dungeons")
         HelpCenterGoal.FIGHT -> listOf("events", "duels", "dungeons")

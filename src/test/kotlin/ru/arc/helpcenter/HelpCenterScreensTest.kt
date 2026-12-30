@@ -28,6 +28,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import io.kotest.matchers.string.shouldContain
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.KeybindComponent
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.flattener.ComponentFlattener
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
@@ -515,7 +516,12 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         screens["root"] = screen
         body().codePoints().anyMatch { it == 0x10A020 } shouldBe false
-        screen.buttons.size shouldBe 16
+        screen.buttons.size shouldBe 18
+        screen.buttons.last().let { filler ->
+            filler.id.value shouldBe "fill_end_0"
+            filler.tooltip shouldBe Component.empty()
+            plain(filler.label).codePoints().anyMatch { it == 0xF9091 } shouldBe true
+        }
         body().contains("Ниже — ваша короткая сводка") shouldBe false
         body().contains("Сейчас") shouldBe false
         body().contains("survival") shouldBe false
@@ -609,7 +615,8 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         screens["root-empty"] = screen
         screen.buttons.any { it.id.value == "graves" } shouldBe false
-        screen.buttons.map { it.id } shouldBe screens.getValue("root").buttons.drop(1).map { it.id }
+        screen.buttons.dropLast(2).map { it.id } shouldBe screens.getValue("root").buttons.drop(1).dropLast(1).map { it.id }
+        screen.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_end_0", "fill_end_1")
         gravesCount = 2
         groundPlacement = BackpackPlacement("survival", UUID(0, 3), "vanilla", -274, 68, 634, 69, -90f)
         open(HelpCenterPage.ROOT)
@@ -903,7 +910,13 @@ class HelpCenterScreensTest {
         screens["guide-board-deals"] = screen
         click("back")
         click("guide_resource_contracts")
-        screens["guide-resource-contracts"] = screen
+        screens["guide-resource-contracts"] = MenuControls.decorate(screen).also { delivered ->
+            val components = GsonComponentSerializer.gson().serialize(delivered.body.single().text)
+            listOf("rmb", "shift", "lmb").forEach { components shouldContain "arc.ui.control.$it" }
+            delivered.buttons.dropLast(1).forEach { button ->
+                plain(button.label).codePoints().anyMatch { it in 0xE500..0xE5FF || it in 0xF9060..0xF907F || it in 0x10A000..0x10A022 } shouldBe true
+            }
+        }
         click("back")
         click("guide_earning")
         screens["guide-earning"] = screen
@@ -1052,7 +1065,7 @@ class HelpCenterScreensTest {
             "now" to 0x10A000, "highlights" to 0x10A010, "travel" to 0x10A011, "privat" to 0x10A003,
             "teams" to 0x10A012, "root_trade" to 0x10A013, "root_activities" to 0x10A014,
             "dungeons" to 0x10A015, "jobs" to 0x10A017, "rank" to 0x10A001,
-            "quests" to 0x10A018, "skills" to 0x10A019, "help" to 0x10A01C,
+            "quests" to 0x10A018, "skills" to 0x10A019, "help" to 0x10A01C, "contracts" to 0x10A01E,
         )
         sectionIcons("root") shouldBe expectedRootIcons
         sectionIcons("root-empty") shouldBe expectedRootIcons
@@ -1109,6 +1122,12 @@ class HelpCenterScreensTest {
             "key.sneak" to "Shift слева", "key.sprint" to "Ctrl слева", "key.jump" to "Пробел", "key.swapOffhand" to "F",
         )
         val previewFlattener = ComponentFlattener.basic().toBuilder()
+            .complexMapper(TranslatableComponent::class.java) { key, out ->
+                // The server pack renders each control translation as its single white bitmap argument.
+                val glyph = key.arguments().singleOrNull()?.value() as? Component
+                if (key.key().startsWith("arc.ui.control.") && glyph != null) out.accept(glyph)
+                else out.accept(Component.text(key.fallback() ?: key.key()))
+            }
             .mapper(KeybindComponent::class.java) { key -> defaultKeys.getValue(key.keybind()) }.build()
         val serializer = LegacyComponentSerializer.builder().character('&').hexColors().flattener(previewFlattener).build()
         fun serialize(component: Component) = serializer.serialize(component)
@@ -1834,7 +1853,8 @@ class HelpCenterScreensTest {
             gravesCount = 0
             open(HelpCenterPage.ROOT)
             assertFalse(screen.buttons.any { it.id.value == "graves" })
-            assertEquals(root.buttons.drop(1).map { it.id to it.width }, screen.buttons.map { it.id to it.width })
+            val remaining = root.buttons.drop(1).filterNot { it.id.value.startsWith("fill_end_") }
+            assertEquals(remaining.map { it.id to it.width }, screen.buttons.map { it.id to it.width })
 
             gravesCount = 1
             open(HelpCenterPage.ROOT)
@@ -1970,7 +1990,7 @@ class HelpCenterScreensTest {
         assertTrue(screen.buttons.all { it.width == 166 })
         assertEquals(listOf("now", "highlights", "travel", "privat", "teams", "root_trade",
             "root_activities", "dungeons", "jobs", "rank", "quests", "skills",
-            "help", "search", "settings"), screen.buttons.map { it.id.value })
+            "help", "search", "settings", "contracts", "fill_end_0", "fill_end_1"), screen.buttons.map { it.id.value })
         assertTrue(body().contains("Viewer"))
         val dungeonTooltip = plain(screen.buttons.single { it.id.value == "dungeons" }.tooltip)
         assertTrue(dungeonTooltip.contains("Личное снаряжение, навыки и задания доступны на любом сервере"))
@@ -2009,7 +2029,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         assertFalse(screen.buttons.any { it.id.value == "teams" })
         assertFalse(screen.buttons.any { it.id.value == "mounts" })
-        assertEquals(14, screen.buttons.size)
+        assertEquals(15, screen.buttons.size)
         open(HelpCenterPage.PLAYERS)
         assertFalse(screen.buttons.any { it.id.value == "command_teams" })
     }
@@ -2373,7 +2393,7 @@ class HelpCenterScreensTest {
         )
         assertFalse(body().contains("/огород") || body().contains("/garden"))
         listOf("семена томата", "лейк", "ПКМ — пустой рукой сорвать плод", "ЛКМ — удалить",
-            "Урожай с грядок", "Свежие яблоки", "Матео", "Продать")
+            "Урожай с грядок", "Свежие яблоки", "Матео", "Закройте окно", "Забрать всё")
             .forEach { body() shouldContain it }
         click("guide_crop_breeding")
         screen.id shouldBe "help.guide.crop-breeding"
@@ -2591,7 +2611,10 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.FEATURES)
         click("category_trade")
         click("guide_resource_contracts")
-        body() shouldContain "Цена и лимит верны?"
+        screen.buttons.first().id.value shouldBe "command_contracts_inventory"
+        listOf("Что я могу продать?", "На спавн", "Показать путь", "У аукциона", "Сдать ресурсы", "Положить всё подходящее",
+            "Сдать продукты", "у Григория", "выручку", "продадутся только вещи справа", "Забрать всё").forEach { body() shouldContain it }
+        assertFalse(body().contains("«Продать»"))
         body() shouldContain "Урожай с грядок"
         body() shouldContain "Свежие яблоки"
         body() shouldContain "Улов со спавна"
@@ -2996,12 +3019,54 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `inventory lookup runs directly from main and rechecks the provider without closing the dialog`() {
+        for (server in listOf("spawn", "survival")) {
+            every { gateway.serverName } returns server
+            open(HelpCenterPage.ROOT)
+            val lookup = screen.buttons.single { it.id.value == "contracts" }
+            plain(lookup.label) shouldBe "Что я могу продать?"
+            plain(lookup.tooltip) shouldContain "вещи из вашего инвентаря"
+            lookup.closeDialogBeforeAction shouldBe false
+            val accepted = click("contracts")
+            verify { accepted.reportOutcome("requested", null, "command:contracts-inventory") }
+        }
+        open(HelpCenterPage.ROOT)
+        every { gateway.features() } returns HelpCenterFeature.entries.toSet() - HelpCenterFeature.CONTRACTS
+        val rejected = click("contracts")
+        verify { rejected.reportOutcome("rejected", "catalog_unavailable", "command:contracts-inventory") }
+        open(HelpCenterPage.ROOT)
+        screen.buttons.none { it.id.value == "contracts" } shouldBe true
+        executed shouldBe listOf("arc contracts inventory", "arc contracts inventory")
+        dialogCloses shouldBe 0
+    }
+
+    @Test
+    fun `inventory search requires a click and the order book and held item remain separate`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("OrderSearch"), ai = false)
+        controller.search(player, "что я могу продать?")
+        paper.performTicks(2)
+        screen.buttons.first().id.value shouldBe "result_contracts_inventory"
+        click("result_contracts_inventory")
+        executed shouldBe emptyList()
+        screen.buttons.single { it.id.value == "run_action" }.closeDialogBeforeAction shouldBe false
+        click("run_action")
+        open(HelpCenterPage.FEATURES)
+        click("category_trade")
+        click("guide_resource_contracts")
+        click("command_contracts_inventory")
+        click("command_resource_contracts")
+        click("command_contracts_hand")
+        executed shouldBe listOf("arc contracts inventory", "arc contracts inventory", "arc contracts", "arc contracts hand")
+    }
+
+    @Test
     fun `earning offers native order lookups and jobs with a return path from the shift guide`() {
         open(HelpCenterPage.HELP)
         click("help_goals")
         click("goal_earn")
         assertEquals(
-            listOf("goal_action_resource_contracts", "goal_action_contracts_hand", "goal_action_jobs", "guide_odd_jobs"),
+            listOf("goal_action_contracts_inventory", "goal_action_resource_contracts", "goal_action_jobs", "guide_odd_jobs"),
             screen.buttons.map { it.id.value },
         )
         assertTrue(screen.buttons.none { it.closeDialogBeforeAction })
@@ -3014,10 +3079,10 @@ class HelpCenterScreensTest {
         assertFalse(body().contains("Shift + ПКМ"))
         click("back")
         assertEquals("help.goal", screen.id)
+        click("goal_action_contracts_inventory")
         click("goal_action_resource_contracts")
-        click("goal_action_contracts_hand")
         click("goal_action_jobs")
-        assertEquals(listOf("arc contracts", "arc contracts hand", "arcjobs dialog"), executed)
+        assertEquals(listOf("arc contracts inventory", "arc contracts", "arcjobs dialog"), executed)
         click("back")
         click("back")
         assertEquals("help.help", screen.id)
@@ -3053,7 +3118,7 @@ class HelpCenterScreensTest {
         click("root_trade")
         assertTrue(body().contains("итоговую сумму"))
         assertEquals(
-            listOf("command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot"),
+            listOf("command_contracts_inventory", "command_resource_contracts", "command_contracts_hand", "command_shops", "command_auction", "command_loot"),
             screen.buttons.map { it.id.value },
         )
         assertTrue(screen.buttons.map { it.label.color() }.distinct().size >= 4)
@@ -4968,7 +5033,7 @@ class HelpCenterScreensTest {
         open(HelpCenterPage.ROOT)
         assertEquals(listOf("Мой профиль", "Особенности сервера ›", "Дома и телепорты", "Приваты", "Кланы",
             "Торговля", "Активности", "Данжи", "Работы", "Ранги", "Квесты", "Навыки",
-            "Помощь", "Поиск", "Настройки"), screen.buttons.map { plain(it.label) })
+            "Помощь", "Поиск", "Настройки", "Что я могу продать?", "", ""), screen.buttons.map { plain(it.label) })
         click("highlights")
         assertEquals(listOf("Путевые якоря ›", "Рюкзаки ›", "Шкафы ›",
             "Зачарования ›", "Маунты ›", "Рабочие смены ›", "Мебель ›", "Огород ›", "Рыбалка ›", "Завод ›"),

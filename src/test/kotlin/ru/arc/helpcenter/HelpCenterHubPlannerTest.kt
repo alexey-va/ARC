@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test
 class HelpCenterHubPlannerTest {
     @Test
     fun `goal routes are small ordered catalog selections`() {
-        assertEquals(listOf("resource-contracts", "contracts-hand", "jobs"), HelpCenterHubPlanner.goalActions(HelpCenterGoal.EARN))
+        assertEquals(listOf("contracts-inventory", "resource-contracts", "jobs"), HelpCenterHubPlanner.goalActions(HelpCenterGoal.EARN))
         assertEquals(listOf("events", "duels", "dungeons"), HelpCenterHubPlanner.goalActions(HelpCenterGoal.FIGHT))
         assertTrue(HelpCenterHubPlanner.goalActions(HelpCenterGoal.EXPLORE).size <= 5)
     }

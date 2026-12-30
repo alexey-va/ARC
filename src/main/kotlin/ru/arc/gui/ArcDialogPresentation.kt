@@ -40,10 +40,16 @@ internal class ArcDialogPresentation(font: String) {
                 else -> ordered.buttons.size
             }
             ordered.buttons.toMutableList().apply { add(gap, DialogVillageFiller.compact(decoration, "fill_end")) }
+        } else if (ordered.id in orderGrids &&
+            ordered.buttons.any { it.id.value == "contracts" || it.id.value == "command_contracts_inventory" }
+        ) {
+            val missing = (ordered.columns - ordered.buttons.size % ordered.columns) % ordered.columns
+            ordered.buttons + List(missing) { DialogVillageFiller.inCell(decoration, "fill_end_$it", ordered.buttons.last().width) }
         } else ordered.buttons
         if (decoration == null) return if (grid === ordered.buttons) ordered else ordered.copy(buttons = grid)
         val icons = when (ordered.id) {
             "help.root" -> rootIcons
+            "help.guide.resource-contracts" -> buyerGuideIcons
             "help.travel.warps" -> placeIcons
             in homeScreens -> homeIcons
             "help.highlights" -> highlightIcons
@@ -55,7 +61,7 @@ internal class ArcDialogPresentation(font: String) {
             title = heading(ordered, decoration),
             body = if (ordered.id == "help.highlights") listOf(highlightArt) + ordered.body else ordered.body,
             buttons = grid.map { item ->
-                val point = icons[item.id.value]
+                val point = icons[item.id.value] ?: orderIcons[item.id.value]
                 when {
                     enchantments -> enchantmentButton(item)
                     point == null -> button(item)
@@ -307,7 +313,19 @@ internal class ArcDialogPresentation(font: String) {
             "place_museum" to 0x10A01C, "place_guild" to 0x10A017,
             "place_casino" to 0x10A001,
         )
+        val orderGrids = setOf("help.root", "help.category.trade", "help.guide.resource-contracts", "help.guide.earning")
+        val orderIcons = mapOf(
+            "command_contracts_inventory" to BACKPACK_ICON, "result_contracts_inventory" to BACKPACK_ICON,
+            "goal_action_contracts_inventory" to BACKPACK_ICON,
+        )
+        val buyerGuideIcons = mapOf(
+            "command_resource_contracts" to 0x10A01C, "command_contracts_hand" to 0xF9066,
+            "command_spawn" to homeIcons.getValue("spawn"),
+            "guide_auction" to placeIcons.getValue("place_auction"),
+            "guide_crops" to 0xE509, "guide_fishing" to 0xE504,
+        )
         val rootIcons = mapOf(
+            "contracts" to BACKPACK_ICON,
             "now" to 0x10A000, "privat" to 0x10A003, "rank" to 0x10A001,
             "highlights" to 0x10A010, "travel" to 0x10A011, "teams" to 0x10A012,
             "root_trade" to 0x10A013, "root_activities" to 0x10A014, "dungeons" to 0x10A015,

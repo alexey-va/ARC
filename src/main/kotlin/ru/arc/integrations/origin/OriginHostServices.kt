@@ -151,8 +151,16 @@ object OriginHostServices {
             override fun setEntityGlowingFor(entity: LivingEntity, viewer: Player?, glowing: Boolean) {
                 val packets = HookRegistry.packetEventsHook
                 if (packets == null) entity.isGlowing = glowing
-                else viewer?.takeIf(Player::isOnline)?.let { packets.setEntityGlowingFor(entity, it, glowing) }
+                else viewer?.let { packets.setEntityGlowingFor(entity, it, glowing, "origin-legacy") }
             }
+            override fun setEntityGlowingFor(entity: LivingEntity, viewer: Player, glowing: Boolean, source: String) {
+                HookRegistry.packetEventsHook?.setEntityGlowingFor(entity, viewer, glowing, source)
+            }
+            override fun clearEntityGlow(source: String): CompletableFuture<Void> =
+                HookRegistry.packetEventsHook?.clearEntityGlow(source) ?: CompletableFuture.completedFuture(null)
+
+            override fun bindFigure(entity: LivingEntity, viewer: Player, outline: Consumer<Boolean>): AutoCloseable =
+                HookRegistry.packetEventsHook?.bindFigure(entity, viewer, outline) ?: AutoCloseable {}
         })
     }
 }

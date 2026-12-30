@@ -36,7 +36,7 @@ class InvestigationTargetGlowTest : FreeSpec({
             val packetDrain = CompletableFuture<Void>()
             var restored = 0
             val packets = mockk<PacketEventsHook>(relaxed = true) {
-                every { restoreEntityGlowingFor(any(), any()) } answers {
+                every { restoreEntityGlowingFor(any(), any(), "investigation") } answers {
                     Bukkit.isPrimaryThread() shouldBe true
                     restored++
                 }
@@ -81,7 +81,7 @@ class InvestigationTargetGlowTest : FreeSpec({
                 packetDrain.complete(null)
                 scheduler.tick()
                 actual.join() shouldBe null
-                verify(exactly = 0) { replacement.restoreEntityGlowingFor(any(), any()) }
+                verify(exactly = 0) { replacement.restoreEntityGlowingFor(any(), any(), any()) }
             } finally {
                 packetDrain.complete(null)
                 repeat(20) { scheduler.tick() }

@@ -33,6 +33,9 @@ class HelpCenterLocalSearchTest : StringSpec({
                 for (query in listOf("быстрая продажа", "/sell", "автопродажа", "autosell")) {
                     search(query).first() shouldBe "resource-contracts"
                 }
+                search("что я могу продать?").first() shouldBe "contracts-inventory"
+                search("вещи из инвентаря").first() shouldBe "contracts-inventory"
+                search("книга заказов").first() shouldBe "resource-contracts"
                 search("заказы по предмету").first() shouldBe "contracts-hand"
                 search("заработок") shouldContainAll listOf("jobs")
                 search("заработать") shouldContainAll listOf("jobs", "goals")

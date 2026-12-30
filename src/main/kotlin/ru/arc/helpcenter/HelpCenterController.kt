@@ -369,6 +369,11 @@ internal class HelpCenterController(
                     add(button("help", text("main-help-label"), text("main-help-tooltip")) { openHelp(player) })
                     add(button("search", text("commands-label"), text("commands-tooltip")) { openCommands(player) })
                     add(button("settings", text("category-settings-label"), text("category-settings-tooltip")) { openSettings(player) })
+                    available["contracts-inventory"]?.let { lookup ->
+                        add(contextButton("contracts", text("main-contracts-label"), commandTooltip(lookup.id)) {
+                            executeCatalog(player, lookup.id, it)
+                        })
+                    }
                 }.map {
                     it.copy(
                         width = 166,
@@ -1677,7 +1682,7 @@ internal class HelpCenterController(
 
     companion object {
         // These commands join Core's shared history while this callback is active.
-        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "enchanter", "resource-contracts", "contracts-hand", "backpack", "particles",
+        private val NATIVE_DIALOG_COMMANDS = setOf("rules", "events", "farms", "civs", "giveaways", "jobs", "rank", "teams", "quests", "skills", "builder", "warps", "rtp", "enchants", "enchanter", "contracts-inventory", "resource-contracts", "contracts-hand", "backpack", "particles",
             "places", "blokbank", "board", "board-deals", "board-mine", "board-new")
         private const val GUIDE_PAGE_SIZE = 10
         internal val catalogCommandIds: Set<String> get() = DEFINITIONS.mapTo(linkedSetOf()) { it.id }
@@ -1740,6 +1745,7 @@ internal class HelpCenterController(
             CommandDefinition("board-mine", HelpCenterCategory.TRADE, "board mine", HelpCenterFeature.BOARD, "arc.board"),
             CommandDefinition("board-new", HelpCenterCategory.TRADE, "board new", HelpCenterFeature.BOARD, "arc.board",
                 anyPermissions = boardPublicationPermissions),
+            CommandDefinition("contracts-inventory", HelpCenterCategory.TRADE, "arc contracts inventory", HelpCenterFeature.CONTRACTS),
             CommandDefinition("resource-contracts", HelpCenterCategory.TRADE, "arc contracts", HelpCenterFeature.CONTRACTS),
             CommandDefinition("contracts-hand", HelpCenterCategory.TRADE, "arc contracts hand", HelpCenterFeature.CONTRACTS),
             CommandDefinition("shops", HelpCenterCategory.TRADE, "shops", opensInventory = true),

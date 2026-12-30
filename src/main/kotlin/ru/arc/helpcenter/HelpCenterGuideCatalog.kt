@@ -344,7 +344,7 @@ internal object HelpCenterGuideCatalog {
                 "Выберите заказ, профессию или смену у жителя.",
                 """
                 <color:#f4bd6a>Заказы на ресурсы</color>
-                <color:#f4d87a>Есть ресурсы?</color> Возьмите предмет в основную руку и проверьте заказы. В карточке указаны объём, срок и место сдачи на спавне.
+                <color:#85dfc4>«Что я могу продать?»</color> проверит весь инвентарь. Выберите жителя и отнесите ему вещи на спавне. В <color:#f4d87a>Книге заказов</color> видны и заказы на другие ресурсы.
 
                 <color:#f4bd6a>Профессии и смены</color>
                 <color:#85dfc4>Работы</color> дают доход за действия по выбранной профессии. Для разовой <color:#f4bd6a>подработки</color> возьмите смену у жителя на спавне.
@@ -352,7 +352,7 @@ internal object HelpCenterGuideCatalog {
                 "заработок заработать зарабатывать деньги доход монеты работа подработка профессия продажа",
             ),
             listOf(
-                HelpCenterGuideAction.Command("resource-contracts"), HelpCenterGuideAction.Command("contracts-hand"),
+                HelpCenterGuideAction.Command("contracts-inventory"), HelpCenterGuideAction.Command("resource-contracts"),
                 HelpCenterGuideAction.Topic("jobs"), HelpCenterGuideAction.Topic("odd-jobs"),
             ),
         ),
@@ -487,29 +487,33 @@ internal object HelpCenterGuideCatalog {
             "resource-contracts", HelpCenterCategory.TRADE,
             HelpCenterGuideText(
                 "Как сдать ресурсы",
-                "В обычных заказах не меняйте имя товара.",
+                "Ресурсы принимают только жители на спавне.",
                 """
-                <color:#f4bd6a>Как найти заказ</color>
-                В <color:#f4bd6a>Книге заказов</color> указаны спрос, срок и место.
-                <color:#85dfc4>«Заказы по предмету»</color> не заберут вещь из руки.
+                <color:#85dfc4>«Что я могу продать?»</color> — покупатели и цены.
+                У аукциона — доска <color:#f4d87a>«Сдать ресурсы»</color>.
+                С Выживания выберите <color:#85dfc4>«На спавн»</color>,
+                на спавне — <color:#85dfc4>«Показать путь»</color>.
 
-                <color:#f4bd6a>Как сдать партию</color>
-                На спавне нажмите <color:#85dfc4>ПКМ</color> по жителю из заказа.
-                Товар вправо. Цена и лимит верны? <color:#9bd48d>«Продать»</color>.
+                <color:#85dfc4>ПКМ</color> по жителю. У Матео — <color:#85dfc4>«Сдать продукты»</color>,
+                у Григория — <color:#85dfc4>«Сдать ресурсы»</color>.
+                <color:#85dfc4>Shift + ЛКМ</color> — положить стопку справа.
+                Или нажмите <color:#85dfc4>«Положить всё подходящее»</color>.
+                Проверьте выручку. <color:#f4d87a>При закрытии окна
+                продадутся только вещи справа.</color>
+                Для отмены нажмите <color:#85dfc4>«Забрать всё»</color>.
 
-                <color:#f4bd6a>В баре у Матео</color>
-                <color:#9bd48d>«Урожай с грядок»</color> — плоды любого качества.
-                <color:#f4bd6a>«Свежие яблоки»</color> — только яблоки.
-                <color:#85dfc4>«Улов со спавна»</color> — рыба из мини-игры.
+                У Матео в баре — <color:#9bd48d>«Урожай с грядок»</color>,
+                <color:#f4d87a>«Свежие яблоки»</color> и <color:#85dfc4>«Улов со спавна»</color>.
                 """.trimIndent(),
                 "контракт контракты ресурсы закупка заказ заказы матео свежие яблоки сдать сдача бюджет ресурсные деньги заработок продать быстрая продажа sell автопродажа autosell выкуп скупка",
             ),
             listOf(
+                HelpCenterGuideAction.Command("contracts-inventory"),
                 HelpCenterGuideAction.Command("resource-contracts"), HelpCenterGuideAction.Command("contracts-hand"),
                 HelpCenterGuideAction.Command("spawn"), HelpCenterGuideAction.Topic("auction"),
                 HelpCenterGuideAction.Topic("crops"), HelpCenterGuideAction.Topic("fishing"),
             ),
-            setOf("resource-contracts", "contracts-hand"),
+            setOf("contracts-inventory", "resource-contracts", "contracts-hand"),
         ),
         HelpCenterGuideTopic(
             "shops", HelpCenterCategory.TRADE,
@@ -838,7 +842,8 @@ internal object HelpCenterGuideCatalog {
                 "Для огорода подойдут оба мира Выживания.",
                 """
                 <color:#f4bd6a>Посадка и полив</color>
-                В <color:#85dfc4>/shop</color> → «Фермерство» на второй странице купите грядку, семена томата и лейку.
+                <color:#85dfc4>/shop</color> → «Фермерство», вторая страница.
+                Купите грядку, семена томата и лейку.
                 В кейсах на спавне — <color:#9bd48d>набор садовода</color>.
                 <color:#85dfc4>ПКМ</color> — полить грядку лейкой или ведром воды.
                 <color:#85dfc4>ПКМ</color> — посадить сверху семена или саженец.
@@ -846,10 +851,10 @@ internal object HelpCenterGuideCatalog {
                 <color:#f4bd6a>Сбор урожая</color>
                 <color:#85dfc4>ПКМ</color> — пустой рукой сорвать плод. Отрастёт.
                 <color:#85dfc4>ЛКМ</color> — <color:#ff6b61>удалить</color>. Плод и семена или саженец.
-
                 <color:#85dfc4>ПКМ</color> — Матео на спавне → «Сдать продукты».
-                Справа — <color:#9bd48d>«Урожай с грядок»</color>, <color:#f4bd6a>«Свежие яблоки»</color>.
-                Сверьте цену и недельный лимит → <color:#9bd48d>«Продать»</color>.
+                <color:#9bd48d>«Урожай с грядок»</color> и <color:#f4d87a>«Свежие яблоки»</color>.
+                Закройте окно, чтобы продать плоды справа.
+                Для отмены нажмите <color:#85dfc4>«Забрать всё»</color>.
                 """.trimIndent(),
                 "огород грядка грядки набор садовода земледелие фермерство огородничество семена томата помидоры урожай с грядок куда продать урожай собрать плоды посадить выращивать вырастить полив полить ведро воды лейка разбрызгиватель удобрения индикатор почвы сезон яблоня капуста пекинская капуста кукуруза баклажан чеснок виноград хмель перец ананас питайя золотой томат customcrops садоводство сад садовая книга посадка саженцы саженец клубника семена клубники голубика куст голубики вишня вишни ягоды garden",
             ),

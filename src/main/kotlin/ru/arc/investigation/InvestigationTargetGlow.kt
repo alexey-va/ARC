@@ -33,7 +33,7 @@ internal object InvestigationTargetGlow {
             if (packets == null) continue
             val old = previous[id]
             if (old != null && (old.entity.get() !== entity || old.packets !== packets)) restore(player, old)
-            packets.setEntityGlowingFor(entity, player, true)
+            packets.setEntityGlowingFor(entity, player, true, "investigation")
             next[id] = Target(WeakReference(entity), packets)
         }
         for ((id, target) in previous) if (id !in next) restore(player, target)
@@ -86,7 +86,7 @@ internal object InvestigationTargetGlow {
     fun clearAll() { clearAllAsync() }
 
     private fun restore(player: Player, target: Target) {
-        target.entity.get()?.let { target.packets.restoreEntityGlowingFor(it, player) }
+        target.entity.get()?.let { target.packets.restoreEntityGlowingFor(it, player, "investigation") }
     }
 }
 

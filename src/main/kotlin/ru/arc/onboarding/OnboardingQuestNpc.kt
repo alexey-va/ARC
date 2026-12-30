@@ -205,7 +205,10 @@ internal class OnboardingQuestNpc(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onUntrack(event: PlayerUntrackEntityEvent) {
         // Core discards this selection on DESTROY_ENTITIES. Do not send metadata for an absent entity.
-        if (glowEntity?.get() === event.entity) glowing.remove(event.player.uniqueId)
+        val entity = glowEntity?.get() ?: return
+        if (entity !== event.entity) return
+        val target = glowing.remove(event.player.uniqueId) ?: return
+        changeGlow { target.packets.untrackEntityGlow(entity, event.player) }
     }
 
     @EventHandler

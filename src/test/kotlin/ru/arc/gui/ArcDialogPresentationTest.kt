@@ -178,6 +178,7 @@ class ArcDialogPresentationTest : FreeSpec({
         val theme = presentation("arc:dialog_ui")
         for ((id, point, caption) in listOf(
             Triple("cosmetics", 0x10A01B, "Косметика"),
+            Triple("contracts", 0x10A01E, "Что я могу продать?"),
             Triple("highlights", 0x10A010, "Особенности сервера ›"),
         )) {
             val label = Component.text(caption, NamedTextColor.GOLD)

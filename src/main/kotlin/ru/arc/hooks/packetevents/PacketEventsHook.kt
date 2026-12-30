@@ -10,13 +10,18 @@ import org.bukkit.Bukkit
 import org.bukkit.entity.Display
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
+import org.bukkit.event.HandlerList
 import ru.arc.core.sync
 import ru.arc.ARC
 import ru.arc.paper.entity.PaperViewerEntityGlow
 import java.util.concurrent.CompletableFuture
+import java.util.function.Consumer
 
 class PacketEventsHook internal constructor(private val glow: PaperViewerEntityGlow) : AutoCloseable {
-    constructor() : this(PaperViewerEntityGlow(ARC.instance, "entity-highlights"))
+    constructor() : this(PaperViewerEntityGlow(ARC.instance, "entity-highlights")) {
+        ARC.instance.server.pluginManager.registerEvents(targets, ARC.instance)
+    }
+    private val targets = ViewerGlowTargets(glow)
     private var retirement: CompletableFuture<Void>? = null
 
 
@@ -51,8 +56,23 @@ class PacketEventsHook internal constructor(private val glow: PaperViewerEntityG
     }
 
     /** Budgeted, latest-state viewer highlight with native metadata restoration. */
-    fun setEntityGlowingFor(entity: LivingEntity, player: Player, glowing: Boolean) {
-        runOnMainThread { glow.set(player, entity, glowing) }
+    fun setEntityGlowingFor(entity: LivingEntity, player: Player, glowing: Boolean, source: String = "onboarding") {
+        runOnMainThread { if (retirement == null) targets.set(player, entity, glowing, source) }
+    }
+
+    internal fun bindFigure(entity: LivingEntity, viewer: Player, outline: Consumer<Boolean>): AutoCloseable {
+        check(Bukkit.isPrimaryThread()) { "Figure binding must run on Paper" }
+        if (retirement != null) return AutoCloseable {}
+        return targets.bind(viewer, entity, outline)
+    }
+
+    internal fun clearEntityGlow(source: String): CompletableFuture<Void> {
+        check(Bukkit.isPrimaryThread()) { "Glow retirement must run on Paper" }
+        return retirement?.copy() ?: targets.clearAsync(source)
+    }
+
+    internal fun untrackEntityGlow(entity: LivingEntity, viewer: Player, source: String = "onboarding") {
+        if (retirement == null) targets.untrack(viewer, entity, source)
     }
 
     fun setDisplayGlowingFor(entity: Display, player: Player, glowing: Boolean) {
@@ -60,18 +80,27 @@ class PacketEventsHook internal constructor(private val glow: PaperViewerEntityG
     }
 
     /** Exact old hook owner: a retiring Core owner already restores this pair itself. */
-    internal fun restoreEntityGlowingFor(entity: LivingEntity, player: Player) {
+    internal fun restoreEntityGlowingFor(entity: LivingEntity, player: Player, source: String = "onboarding") {
         check(Bukkit.isPrimaryThread()) { "Glow retirement must run on Paper" }
-        if (retirement == null) glow.set(player, entity, false)
+        if (retirement == null) targets.set(player, entity, false, source)
     }
 
     internal fun glowCleanupDrained(): CompletableFuture<Void> = retirement?.copy() ?: glow.cleanupDrained()
 
     fun closeAsync(): CompletableFuture<Void> {
         retirement?.let { return it.copy() }
-        val actual = glow.closeAsync()
-        retirement = actual
-        return actual.copy()
+        val result = CompletableFuture<Void>()
+        retirement = result
+        fun attempt(action: () -> CompletableFuture<Void>): CompletableFuture<Void> =
+            try { action() } catch (failure: Throwable) { CompletableFuture.failedFuture(failure) }
+        val detached = attempt {
+            try { HandlerList.unregisterAll(targets) } finally { targets.close() }
+            CompletableFuture.completedFuture(null)
+        }
+        CompletableFuture.allOf(detached, attempt { glow.closeAsync() }).whenComplete { _, failure ->
+            if (failure == null) result.complete(null) else result.completeExceptionally(failure)
+        }
+        return result.copy()
     }
 
     override fun close() { closeAsync() }

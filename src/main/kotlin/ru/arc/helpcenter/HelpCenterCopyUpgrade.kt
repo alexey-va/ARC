@@ -6,14 +6,14 @@ import java.util.Properties
 
 /** Match individual bundled fields, so a custom title never prevents an untouched article from upgrading. */
 internal object HelpCenterCopyUpgrade {
-    private val previous = listOf("1.4.700", "1.4.704").map { version ->
+    private val previous = listOf("1.4.700", "1.4.704", "1.4.747").map { version ->
         val source = HelpCenterCopyUpgrade::class.java.getResourceAsStream("/helpcenter/guide-defaults-$version.properties")
         Properties().apply { requireNotNull(source).use { load(it) } }
     }
     private val expandedColor = Regex("<color:(#[0-9a-fA-F]{6})>")
 
     fun guides(config: Config, text: Map<String, String>): Boolean = refresh(config, buildMap {
-        text.forEach { (key, value) -> if (key.startsWith("dungeons-guide-")) put("text.$key", value) }
+        text.forEach { (key, value) -> if (key.startsWith("dungeons-guide-") || key == "goal-earn-body") put("text.$key", value) }
         HelpCenterGuideCatalog.topics.forEach { topic ->
             val base = "guides.${topic.id}."
             put(base + "title", topic.defaults.title)

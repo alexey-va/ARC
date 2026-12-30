@@ -144,7 +144,34 @@ class HelpCenterGuideCatalogTest : StringSpec({
         for (id in listOf("daily-quests", "rank-contracts")) {
             guides.getValue(id).actions.first() shouldBe HelpCenterGuideAction.Command("quests")
         }
-        guides.getValue("resource-contracts").actions.first() shouldBe HelpCenterGuideAction.Command("resource-contracts")
+        for (id in listOf("resource-contracts", "earning")) {
+            guides.getValue(id).actions.take(2) shouldBe listOf(
+                HelpCenterGuideAction.Command("contracts-inventory"), HelpCenterGuideAction.Command("resource-contracts"),
+            )
+        }
+    }
+
+    "old order guidance updates without overwriting local fields" {
+        val root = Files.createTempDirectory("arc-help-orders")
+        try {
+            ConfigManager.clear()
+            val config = ConfigManager.ofModule(root, "help-center.yml")
+            config.setString("guides.resource-contracts.description", "В обычных заказах не меняйте имя товара.")
+            config.setString("guides.resource-contracts.title", "Местные заказы")
+            config.setString("guides.earning.body", "Осмотрите рынок")
+            config.saveStrict()
+            repeat(2) {
+                ConfigManager.clear()
+                val settings = HelpCenterConfig.load(root).snapshot()
+                settings.guide("resource-contracts") shouldBe HelpCenterGuideCatalog.byId.getValue("resource-contracts")
+                    .defaults.copy(title = "Местные заказы")
+                settings.guide("earning").body shouldBe "Осмотрите рынок"
+                settings.command("contracts-inventory") shouldBe HelpCenterConfig.COMMANDS.getValue("contracts-inventory")
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
     }
 
     "the bank guide is only visible when the local bank command is available" {

@@ -38,21 +38,26 @@ internal object DialogVillageFiller {
             at(-2, bottom, 87)
             at(10, bottom, 87)
             at(-2, Glyph(0xF9092, NARROW + 1))
-        } else if (width == COMPACT) {
+        } else if (width in COMPACT until WIDTH) {
             at(-2, bottom, 87)
-            at(55, bottom, 87)
+            at(width - 88, bottom, 87)
             at(-2, matte, 142)
-            at(0, matte, 142)
-            at(-1, Glyph(0xF9091, 142))
+            at(width - COMPACT, matte, 142)
+            at((width - COMPACT) / 2 - 1, Glyph(0xF9091, 142))
         } else {
             // Like the Lands heading, span two empty cells by painting once on the final widget.
-            val x = width - WIDTH - 2
-            at(x, bottom, 87)
+            val start = minOf(0, width - WIDTH) - 2
+            val x = start + (width - WIDTH).coerceAtLeast(0) / 2
+            at(start, bottom, 87)
             at(x + 58, bottom, 87)
-            at(x + 116, bottom, 87)
+            at(width - 88, bottom, 87)
             at(x, Glyph(0xF9090, WIDTH + 1))
         }
     }?.shadowColor(ShadowColor.none()) ?: Component.empty()
+
+    /** Keep the landscape at native size, centred within a wider menu column. */
+    fun inCell(theme: DialogDecoration?, id: String, width: Int) =
+        PaperDialogButton.decoration(PaperDialogActionId.of(id), landscape(theme, width), width)
 
     fun button(theme: DialogDecoration?, id: String) =
         PaperDialogButton.decoration(PaperDialogActionId.of(id), landscape(theme, WIDTH), WIDTH)

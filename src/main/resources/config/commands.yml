@@ -58,7 +58,8 @@ commands:
     aliases: [заказы]
     permission: ''
     player-only: false
-    usage: /arc contracts [hand|status|open <группа>]
+    description: Открыть Книгу заказов или найти покупателя на вещи из инвентаря
+    usage: "/arc contracts [inventory|hand|status|open <группа>|donate <этап> <сумма>|pass <данж>|launch <данж>|trophy <количество>]"
   investigation:
     name: investigation
     aliases: [расследование]
@@ -371,7 +372,6 @@ messages:
     header: '<gold>═══ Доска контрактов ═══'
     calibration: '<gray>Идёт калибровка экономики. Первые ресурсные заказы появятся после чистого периода наблюдений.'
     observe-only: '<yellow>Контракты пока калибруются. <gray>Сдача предметов и выплаты выключены.'
-    npc-required: '<yellow>Подойдите к Григорию в Гильдии работ и выберите «Сдать ресурсы».'
   common:
     usage: '<red>Использование: <gray>%usage%'
   audit:

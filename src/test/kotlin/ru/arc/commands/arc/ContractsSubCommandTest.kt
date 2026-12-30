@@ -33,6 +33,21 @@ class ContractsSubCommandTest : StringSpec({
         }
     }
 
+    "inventory lookup delegates once for an ordinary player" {
+        MockBukkitTestRuntime.open().use { runtime ->
+            val player = runtime.addPlayer("Viewer")
+            val service = mockk<ArcContractsService>(relaxUnitFun = true)
+            every { service.isAvailable } returns true
+            runtime.server.servicesManager.register(
+                ArcContractsService::class.java, service, runtime.createSimplePlugin("ArcContracts"), ServicePriority.Normal,
+            )
+
+            ContractsSubCommand.isAvailable() shouldBe true
+            ContractsSubCommand.execute(player, arrayOf("inventory")) shouldBe true
+            verify(exactly = 1) { service.execute(player, arrayOf("inventory")) }
+        }
+    }
+
     "returns no suggestions when no provider is registered" {
         MockBukkitTestRuntime.open().use {
             val sender = mockk<CommandSender>()
