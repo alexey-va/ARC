@@ -36,9 +36,12 @@ internal enum class BarrelDrink(val id: String, val label: String) {
     }
 }
 
+internal const val WELL_WATER_ITEM = "arc:bottle_of_water"
+internal const val MILK_CARTON_ITEM = "arc:milk_carton"
+
 internal enum class HarvestCrop(val id: String, val itemId: String, val label: String) {
-    CORN("corn", "food_and_produce:corn_cob", "початок кукурузы"),
-    RICE("rice", "food_and_produce:rice", "горсть риса"),
+    CORN("corn", "arc:corn_cob", "початок кукурузы"),
+    RICE("rice", "arc:rice", "горсть риса"),
     ;
 
     companion object {
@@ -47,8 +50,8 @@ internal enum class HarvestCrop(val id: String, val itemId: String, val label: S
 }
 
 internal enum class TeaReward(val itemId: String, val label: String) {
-    HOT("food_and_produce:hot_tea", "горячий чай"),
-    HONEY_LEMON("food_and_produce:honey_lemon_tea", "медово-лимонный чай"),
+    HOT("arc:hot_tea", "горячий чай"),
+    HONEY_LEMON("arc:honey_lemon_tea", "медово-лимонный чай"),
     ;
 
     companion object {

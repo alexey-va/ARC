@@ -93,6 +93,13 @@ For catalogued clients, the publisher omits a Warhammer sticker PNG once its
 cell has been copied into a sheet, all atlas directories have been resolved,
 and no remaining resource declaration or texture metadata needs the original
 path. It records the count in `warhammerOriginalTexturesRemoved`.
+When Warhammer is paused, neither the originals nor the sticker sheet should be present.
+The four resolved variants can also drop source PNGs from a reviewed list of
+font directories after both default and uniform sheets pass the cell checks.
+The optimizer keeps PNGs with animation metadata or other JSON references,
+including atlas registrations and references to their merged paths.
+It reports `fontSourceCopiesRemoved` and `fontSourceBytesRemoved`.
+The latter is the total source PNG byte count before ZIP compression.
 The universal archive keeps its original font definitions, PNGs and overlays.
 
 After font processing, the publisher consolidates reviewed private model and
@@ -110,6 +117,36 @@ Only add a namespace to `MERGEABLE_NAMESPACES` after checking external
 consumers as well as pack references. A new asset type, an unknown reference
 or a destination collision keeps that namespace in place. Pack filters,
 unreadable JSON or an unsupported atlas disable consolidation for the variant.
+
+After consolidation, the four specialized packs can omit duplicate block
+sprites under `freeminecraftmodels:entity/` and `elitemobs:items/`. The PNG
+must exist in the pack and resolve through an `ia:*` sprite in the items atlas.
+An item definition must select a model that uses the alias in its texture
+table. The check follows direct models, conditions, select cases, range
+entries and fallbacks. An unused model alone cannot qualify a texture.
+
+The optimizer keeps the block sprite if its original ID appears in a key or
+value of any non-atlas JSON or metadata document. It checks texture paths
+with and without `textures/` and `.png`. Conflicting declarations, pack filters,
+unreadable consumers and unresolved atlases prevent unsafe removals.
+Only identity registrations in `assets/minecraft/atlases/blocks.json` are
+removed. This pass verifies every remaining block sprite mapping and leaves
+the PNGs, animation metadata and universal pack intact.
+`unusedItemAliasBlockSpritesRemoved` counts distinct sprites and
+`unusedItemAliasBlockSourcesRemoved` counts their source entries, including
+repeats. Recheck external consumers before extending either prefix.
+
+The items atlas also receives a narrow filter for the nine animated
+`arc:item/merged/origin_gate_portals/portal_{astral,origin,void}_{big,middle,small}`
+textures. Vanilla discovers these PNGs through its `item/` directory.
+The filter runs before the pack's explicit sources, keeping all nine
+model-selected `ia:*` aliases and their original animation metadata.
+The whole group stays unchanged if any PNG, animation or active alias is
+missing, a model or another consumer uses an original ID, the pack declares
+that sprite explicitly, or the items atlas has filters or conflicting entries.
+The optimizer checks the remaining item map and records either nine or zero
+in `unusedPortalItemSpritesRemoved`. Recheck vanilla's item directory when
+adding a client to the catalogue.
 
 Pillow is the image-decoder dependency, declared in the bundled
 `resourcepack-requirements.txt` (`>=9.0.1,<13`, tested with production 9.0.1 and

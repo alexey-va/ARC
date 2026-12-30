@@ -6,6 +6,15 @@ import java.time.Duration
 import java.util.UUID
 
 class DecorInteractionRulesTest : FunSpec({
+    test("all six decor foods come from ARC") {
+        WELL_WATER_ITEM shouldBe "arc:bottle_of_water"
+        MILK_CARTON_ITEM shouldBe "arc:milk_carton"
+        HarvestCrop.entries.associate { it.id to it.itemId } shouldBe mapOf(
+            "corn" to "arc:corn_cob", "rice" to "arc:rice",
+        )
+        TeaReward.entries.map { it.itemId } shouldBe listOf("arc:hot_tea", "arc:honey_lemon_tea")
+    }
+
     test("retains all eight cooldown permission nodes and durations") {
         DecorInteractionAction.entries.associate { it.command to (it.cooldownNode to it.cooldown) } shouldBe mapOf(
             "drink" to ("arc.cooldown.interaction.drink" to Duration.ofHours(1)),

@@ -58,6 +58,176 @@ def sha256(path):
     return digest.hexdigest()
 
 
+class ItemAliasSpritesTest(unittest.TestCase):
+    client = variants.Client("26.3", 777, [97, 1], (97, 1), frozenset())
+    item = "assets/demo/items/wolf.json"
+    model = "assets/demo/models/wolf.json"
+    png = "assets/freeminecraftmodels/textures/entity/wolf.png"
+    source = {"type": "single", "resource": "freeminecraftmodels:entity/wolf"}
+    alias = {**source, "sprite": "ia:wolf"}
+
+    def setUp(self):
+        self.files = {
+            "pack.mcmeta": b'{"pack":{"min_format":[97,1],"max_format":[97,1]}}',
+            variants.BLOCKS_ATLAS: make_atlas([self.source]),
+            variants.ITEMS_ATLAS: make_atlas([self.alias]),
+            self.png: b"texture",
+            self.png + ".mcmeta": b'{"animation":{"frametime":1}}',
+            self.item: b'{"model":{"type":"minecraft:model","model":"demo:wolf"}}',
+            self.model: b'{"textures":{"0":"ia:wolf"}}',
+        }
+
+    def test_removes_identity_singles_only_after_resolving_item_models_and_overlays(self):
+        other = {"type": "minecraft:single", "resource": "elitemobs:items/bow"}
+        outside = {"type": "single", "resource": "elitemobs:item/shield"}
+        alternate = {**self.source, "sprite": "demo:custom"}
+        filtered = {"type": "filter", "pattern": {"namespace": "^minecraft$"}}
+        sources = [self.source, alternate, other, {**self.source, "sprite": self.source["resource"]}, outside, filtered]
+        metadata = pack_metadata()
+        files = self.files | {
+            "pack.mcmeta": json.dumps(metadata).encode(),
+            "assets/elitemobs/textures/items/bow.png": b"bow",
+            "assets/elitemobs/textures/item/shield.png": b"shield",
+            variants.BLOCKS_ATLAS: make_atlas(sources),
+            variants.ITEMS_ATLAS: make_atlas([self.alias, {**other, "sprite": "ia:bow"}, {**outside, "sprite": "ia:shield"}]),
+            self.item: json.dumps({"model": {"type": "minecraft:select", "cases": [{"model": {
+                "type": "condition", "on_true": {"type": "minecraft:range_dispatch", "entries": [],
+                                                  "fallback": {"type": "model", "model": "demo:wolf"}},
+            }}]}}).encode(),
+            self.model: b'{"textures":{"0":"freeminecraftmodels:entity/wolf"}}',
+            "modern/" + self.model: b'{"textures":{"0":"ia:wolf","1":"ia:bow","2":"ia:shield"}}',
+        }
+        universal, _ = variants._universal_files(files, metadata, variants._texture_ids(files))
+        self.assertEqual(universal, files)
+        result, stats = variants._variant_files(files, metadata, self.client)
+        self.assertEqual(stats["unusedItemAliasBlockSpritesRemoved"], 2)
+        self.assertEqual(stats["unusedItemAliasBlockSourcesRemoved"], 3)
+        self.assertEqual(stats["atlasesOptimized"], 1)
+        self.assertEqual(json.loads(result[variants.BLOCKS_ATLAS]), json.loads(make_atlas([alternate, outside, filtered])))
+        expected, _, _ = variants._active_layers(files, metadata, self.client.format_key)
+        self.assertEqual(result.keys(), expected.keys())
+        self.assertEqual({name for name in expected if result[name] != expected[name]}, {"pack.mcmeta", variants.BLOCKS_ATLAS})
+        again, stats = variants._omit_unused_item_alias_sprites(result, self.client)
+        self.assertEqual(again, result)
+        self.assertEqual(set(stats.values()), {0})
+
+    def test_retains_ambiguous_names_unreachable_models_and_unresolved_packs(self):
+        conflicting = {"type": "single", "resource": "demo:missing"}
+        for label, patch in {
+            "unused model": {self.item: b'{"model":{"type":"model","model":"demo:other"}}'},
+            "unknown selector": {self.item: b'{"model":{"type":"custom","model":"demo:wolf"}}'},
+            "alias outside textures": {self.model: b'{"comment":"ia:wolf"}'},
+            "other alias": {self.model: b'{"textures":{"0":"demo:wolf"}}',
+                            variants.ITEMS_ATLAS: make_atlas([{**self.source, "sprite": "demo:wolf"}])},
+            "item override": {variants.ITEMS_ATLAS: make_atlas([{**conflicting, "sprite": "ia:wolf"}, self.alias])},
+            "block override": {variants.BLOCKS_ATLAS: make_atlas([{**conflicting, "sprite": self.source["resource"]}, self.source])},
+            "other atlas": {"assets/demo/atlases/gui.json": make_atlas([self.alias])},
+            "unknown atlas": {"assets/demo/atlases/gui.json": make_atlas([{"type": "unknown"}])},
+            "unknown field": {variants.BLOCKS_ATLAS: make_atlas([{**self.source, "future": 1}])},
+            "directory": {variants.ITEMS_ATLAS: make_atlas([self.alias, {"type": "directory", "source": "a", "prefix": "a/"}])},
+            "filtered alias": {variants.ITEMS_ATLAS: make_atlas([self.alias, {"type": "filter", "pattern": {"namespace": "ia"}}])},
+            "filtered sprite": {variants.BLOCKS_ATLAS: make_atlas([self.source, {"type": "filter", "pattern": {}}])},
+            "pack filter": {"pack.mcmeta": b'{"pack":{"min_format":[97,1],"max_format":[97,1]},"filter":{}}'},
+            "universal": {"pack.mcmeta": json.dumps(pack_metadata()).encode()},
+            "bad metadata": {self.png + ".mcmeta": b'{"invalid"'},
+            "duplicate key": {"unrelated.json": b'{"key":1,"key":2}'},
+        }.items():
+            with self.subTest(case=label):
+                self.assert_unchanged(self.files | patch)
+        for missing in (self.png, variants.ITEMS_ATLAS, variants.BLOCKS_ATLAS):
+            with self.subTest(missing=missing):
+                self.assert_unchanged({key: value for key, value in self.files.items() if key != missing})
+
+    def test_raw_sprite_references_in_keys_values_and_metadata_prevent_removal(self):
+        for path, ref in [
+            ("assets/demo/other.json", {"ref": [[self.source["resource"]]]}),
+            ("assets/demo/item.json", {"freeminecraftmodels:textures/entity/wolf.png": True}),
+            ("assets/demo/other.png.mcmeta", [{"freeminecraftmodels:entity/wolf.png": 1}]),
+            ("extra.mcmeta", {"ref": self.png + ".mcmeta"}),
+            ("other.json", {"ref": "freeminecraftmodels:textures/entity/wolf"}),
+        ]:
+            with self.subTest(path=path):
+                self.assert_unchanged(self.files | {path: json.dumps(ref).encode()})
+
+    def test_requires_a_matching_pinned_client_and_an_actual_pack_png(self):
+        baseline, stats = variants._omit_unused_item_alias_sprites(self.files, self.client)
+        self.assertEqual(stats["unusedItemAliasBlockSpritesRemoved"], 1)
+        self.assertEqual(json.loads(baseline[variants.BLOCKS_ATLAS])["sources"], [])
+        self.assertEqual(self.files[variants.BLOCKS_ATLAS], make_atlas([self.source]))
+        for client in (
+            variants.Client("future", 778, [97, 1], (97, 1), frozenset()),
+            variants.Client("26.2", 776, [88, 0], (88, 0), frozenset()),
+        ):
+            self.assert_unchanged(self.files, client)
+        catalog_only = variants.Client("26.3", 777, [97, 1], (97, 1), frozenset({self.source["resource"]}))
+        self.assert_unchanged({key: value for key, value in self.files.items() if key != self.png}, catalog_only)
+
+    def portal_pack(self):
+        files = self.files | {variants.BLOCKS_ATLAS: make_atlas([])}
+        sources = []
+        textures = {}
+        for gate in ("astral", "origin", "void"):
+            for size in ("big", "middle", "small"):
+                name = f"portal_{gate}_{size}"
+                path = "item/merged/origin_gate_portals/" + name
+                png = "assets/arc/textures/" + path + ".png"
+                files[png] = name.encode()
+                files[png + ".mcmeta"] = b'{"animation":{"frametime":2}}'
+                textures[name] = "ia:" + name
+                sources.append({"type": "single", "resource": "arc:" + path, "sprite": textures[name]})
+        files[variants.ITEMS_ATLAS] = make_atlas(sources)
+        files[self.model] = json.dumps({"textures": textures}).encode()
+        return files, sources
+
+    def test_portal_filter_removes_only_nine_native_copies_and_preserves_every_alias(self):
+        files, sources = self.portal_pack()
+        for prefix, suffix in (("other", ""), ("arc", "_extra")):
+            files[f"assets/{prefix}/textures/item/merged/origin_gate_portals/portal_origin_big{suffix}.png"] = b"other"
+        result, stats = variants._omit_unused_item_alias_sprites(files, self.client)
+        self.assertEqual(stats["unusedPortalItemSpritesRemoved"], 9)
+        self.assertEqual(result.keys(), files.keys())
+        self.assertEqual([name for name in files if files[name] != result[name]], [variants.ITEMS_ATLAS])
+        doc = json.loads(result[variants.ITEMS_ATLAS])
+        self.assertEqual(doc["sources"][1:], sources)
+        native = {"type": "directory", "source": "item", "prefix": "item/"}
+        textures = variants._texture_ids(result)
+        expected = variants._evaluate_sources([native, *sources], textures)
+        for source in sources:
+            self.assertEqual(expected.pop(source["resource"]), source["resource"])
+        self.assertEqual(variants._evaluate_sources([native, *doc["sources"]], textures), expected)
+        self.assert_unchanged(result)
+        built, stats = variants._variant_files(files, json.loads(files["pack.mcmeta"]), self.client)
+        self.assertEqual(built[variants.ITEMS_ATLAS], result[variants.ITEMS_ATLAS])
+        self.assertEqual(stats["atlasesOptimized"], 1)
+
+    def test_portals_require_the_whole_animated_set_and_unambiguous_active_aliases(self):
+        files, sources = self.portal_pack()
+        first = sources[0]
+        png = "assets/arc/textures/" + first["resource"].removeprefix("arc:") + ".png"
+        model = json.loads(files[self.model])
+        model["textures"].pop("portal_astral_big")
+        for missing in (png, png + ".mcmeta"):
+            self.assert_unchanged({name: data for name, data in files.items() if name != missing})
+        for label, patch in {
+            "static": {png + ".mcmeta": b'{"texture":{"blur":false}}'},
+            "unused alias": {self.model: json.dumps(model).encode()},
+            "direct reference": {"other.json": json.dumps({first["resource"] + ".png": True}).encode()},
+            "metadata reference": {"extra.mcmeta": json.dumps([png]).encode()},
+            "explicit sprite": {variants.ITEMS_ATLAS: make_atlas(sources + [{**first, "sprite": first["resource"]}])},
+            "alias conflict": {variants.ITEMS_ATLAS: make_atlas(sources + [{**first, "sprite": "ia:another"}])},
+            "prior filter": {variants.ITEMS_ATLAS: make_atlas([{"type": "filter", "pattern": {}}, *sources])},
+            "pack filter": {"pack.mcmeta": b'{"pack":{"min_format":[97,1],"max_format":[97,1]},"filter":{}}'},
+        }.items():
+            with self.subTest(case=label):
+                self.assert_unchanged(files | patch)
+
+    def assert_unchanged(self, files, client=None):
+        original = dict(files)
+        result, stats = variants._omit_unused_item_alias_sprites(files, client or self.client)
+        self.assertEqual(result, original)
+        self.assertEqual(set(stats.values()), {0})
+
+
 class ResourcePackVariantsTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

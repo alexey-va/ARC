@@ -26,6 +26,13 @@ MAX_ARCHIVE_ENTRIES = 100_000
 MAX_ENTRY_BYTES = 128 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_REPEATED_BLOCK_WIDTH = 64
+BLOCKS_ATLAS = "assets/minecraft/atlases/blocks.json"
+ITEMS_ATLAS = "assets/minecraft/atlases/items.json"
+ITEM_ONLY_TEXTURES = ("freeminecraftmodels:entity/", "elitemobs:items/")
+PORTAL_ITEM_SPRITES = frozenset(
+    f"arc:item/merged/origin_gate_portals/portal_{gate}_{size}"
+    for gate in ("astral", "origin", "void") for size in ("big", "middle", "small")
+)
 # The blocks declarations in all four pinned clients import only these entity
 # textures. GUI and other entity textures have separate native consumers.
 VANILLA_BLOCK_ENTITY_TEXTURES = frozenset({
@@ -684,6 +691,7 @@ def _variant_files(
         raise PackError("pack.mcmeta must contain a pack object")
     _validate_declared_pack_range(source_pack, client.format_key)
     effective, active_overlays, layers_before = _active_layers(files, metadata, client.format_key)
+    optimized_atlases = set()
     files_before = len(effective)
     textures = set(client.textures)
     textures.update(_texture_ids(effective))
@@ -694,20 +702,24 @@ def _variant_files(
         if not _atlas_path(name, []):
             continue
         rewritten, stats = _rewrite_atlas(data, textures, expand_directories=True, strict=True)
-        if name == "assets/minecraft/atlases/blocks.json" and not stats["atlasesSkipped"]:
+        if name == BLOCKS_ATLAS and not stats["atlasesSkipped"]:
             rewritten, removed = _omit_unused_directory_sprites(data, rewritten, unused_textures, textures)
             totals["unusedVanillaBlockSourcesRemoved"] += removed
         effective[name] = rewritten
         for key in ("directoriesExpanded", "emptyDirectories", "duplicateSourcesRemoved", "atlasesSkipped"):
             totals[key] += stats[key]
-        totals["atlasesOptimized"] += int(rewritten != data)
+        if rewritten != data:
+            optimized_atlases.add(name)
     # Expand atlas directories first so generated font sheets cannot enter them.
+    resolved = not totals["atlasesSkipped"] and "filter" not in metadata
     try:
-        effective, font_stats = optimize_fonts(effective, prune_warhammer_sources=not totals["atlasesSkipped"])
+        effective, font_stats = optimize_fonts(
+            effective, prune_warhammer_sources=not totals["atlasesSkipped"], prune_font_sources=resolved,
+        )
     except FontOptimizationError as exc:
         raise PackError(f"font optimization failed: {exc}") from exc
     merged = []
-    if not totals["atlasesSkipped"] and "filter" not in metadata:
+    if resolved:
         effective, merged = _merge_namespaces(effective, client.textures)
     metadata_copy = json.loads(json.dumps(metadata))
     metadata_copy.pop("overlays", None)
@@ -721,6 +733,16 @@ def _variant_files(
         pack.pop("supported_formats", None)
         metadata_copy.pop("supported_formats", None)
     effective["pack.mcmeta"] = (json.dumps(metadata_copy, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    totals["unusedItemAliasBlockSpritesRemoved"] = totals["unusedItemAliasBlockSourcesRemoved"] = 0
+    totals["unusedPortalItemSpritesRemoved"] = 0
+    if resolved:
+        effective, alias_stats = _omit_unused_item_alias_sprites(effective, client)
+        totals.update(alias_stats)
+        if alias_stats["unusedItemAliasBlockSpritesRemoved"]:
+            optimized_atlases.add(BLOCKS_ATLAS)
+        if alias_stats["unusedPortalItemSpritesRemoved"]:
+            optimized_atlases.add(ITEMS_ATLAS)
+    totals["atlasesOptimized"] = len(optimized_atlases)
     stats: dict[str, Any] = {
         "activeOverlays": active_overlays,
         "mergedNamespaces": merged,
@@ -734,6 +756,159 @@ def _variant_files(
     return effective, stats
 
 
+def _discard_texture_references(value: Any, candidates: set[str]) -> None:
+    if isinstance(value, str):
+        candidates.discard(value)
+        if value.startswith("assets/") and "/textures/" in value:
+            value = value.removeprefix("assets/").replace("/textures/", ":", 1)
+        namespace, resource = value.split(":", 1) if ":" in value else ("minecraft", value)
+        resource = resource.removeprefix("textures/").removesuffix(".mcmeta").removesuffix(".png")
+        candidates.discard(namespace + ":" + resource)
+    elif isinstance(value, list):
+        for item in value:
+            _discard_texture_references(item, candidates)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _discard_texture_references(key, candidates)
+            _discard_texture_references(item, candidates)
+
+
+def _collect_item_models(node: Any, models: set[str]) -> None:
+    """Follow only model-bearing branches of item definitions we understand."""
+    if not isinstance(node, dict) or not isinstance(node.get("type"), str):
+        return
+    kind = node["type"].removeprefix("minecraft:")
+    if kind == "model" and isinstance(node.get("model"), str):
+        models.add(_validate_resource_id(node["model"]))
+    elif kind == "condition":
+        _collect_item_models(node.get("on_true"), models)
+        _collect_item_models(node.get("on_false"), models)
+    elif kind in ("select", "range_dispatch"):
+        entries = node.get("cases" if kind == "select" else "entries")
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict):
+                    _collect_item_models(entry.get("model"), models)
+        _collect_item_models(node.get("fallback"), models)
+
+
+def _filter_portal_items(document: dict[str, Any], items: dict[str, str], textures: set[str]) -> bytes | None:
+    sources = document["sources"]
+    if len(items) != len(sources) or any(_source_kind(source) != "single" for source in sources):
+        return None  # Preserve existing filters, overrides and incomplete declarations.
+    if sum(resource in PORTAL_ITEM_SPRITES for resource in items.values()) != len(PORTAL_ITEM_SPRITES):
+        return None
+    # Vanilla's item directory precedes the pack's explicit aliases. Filter only
+    # its implicit copies, then verify every surviving mapping including the aliases.
+    native = {"type": "minecraft:directory", "source": "item", "prefix": "item/"}
+    exclude = {"type": "minecraft:filter", "pattern": {
+        "namespace": "^arc$",
+        "path": "^item/merged/origin_gate_portals/portal_(?:astral|origin|void)_(?:big|middle|small)$",
+    }}
+    before = _evaluate_sources([native, *sources], textures)
+    after = _evaluate_sources([native, exclude, *sources], textures)
+    if after != {sprite: resource for sprite, resource in before.items() if sprite not in PORTAL_ITEM_SPRITES}:
+        raise PackError("portal item filter changed another item sprite")
+    return json.dumps({**document, "sources": [exclude, *sources]}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _omit_unused_item_alias_sprites(
+    files: dict[str, bytes], client: Client,
+) -> tuple[dict[str, bytes], dict[str, int]]:
+    """Drop redundant sprite registrations only in a resolved, single-client pack."""
+    stats = {
+        "unusedItemAliasBlockSpritesRemoved": 0,
+        "unusedItemAliasBlockSourcesRemoved": 0,
+        "unusedPortalItemSpritesRemoved": 0,
+    }
+    if client.version not in SUPPORTED_TARGETS or not {BLOCKS_ATLAS, ITEMS_ATLAS, "pack.mcmeta"}.issubset(files):
+        return files, stats
+    pngs = _texture_ids(files)
+    candidates = {texture for texture in pngs if texture.startswith(ITEM_ONLY_TEXTURES) or texture in PORTAL_ITEM_SPRITES}
+    if not candidates:
+        return files, stats
+
+    atlases = {}
+    declarations = {}
+    ambiguous: set[str] = set()
+    models: set[str] = set()
+    aliases: dict[str, set[str]] = {}
+    animations: set[str] = set()
+    try:
+        for name, data in files.items():
+            if not name.endswith((".json", ".mcmeta")):
+                continue
+            document = _load_json(data, name)
+            if name == "pack.mcmeta":
+                if not isinstance(document, dict) or "filter" in document or "overlays" in document:
+                    return files, stats
+                pack = document.get("pack")
+                if not isinstance(pack, dict) or any(
+                    _format_key(pack.get(key)) != client.format_key for key in ("min_format", "max_format")
+                ):
+                    return files, stats
+            parts = name.split("/", 3)
+            kind = parts[2] if len(parts) == 4 and parts[0] == "assets" and name.endswith(".json") else ""
+            if kind == "atlases":
+                if not isinstance(document, dict) or not isinstance(document.get("sources"), list):
+                    return files, stats
+                atlases[name] = document
+                for source in document["sources"]:
+                    if not _source_is_pure(source) or _source_kind(source) == "directory":
+                        return files, stats
+                    if _source_kind(source) == "single":
+                        resource = _validate_resource_id(source["resource"])
+                        sprite = _validate_resource_id(source.get("sprite", resource))
+                        # Even a hidden override or a missing PNG can make the name ambiguous.
+                        if declarations.setdefault(sprite, (name, resource)) != (name, resource):
+                            ambiguous.add(sprite)
+                continue
+            _discard_texture_references(document, candidates)
+            if not isinstance(document, dict):
+                continue
+            if name.startswith("assets/arc/textures/") and name.endswith(".png.mcmeta"):
+                if isinstance(document.get("animation"), dict):
+                    animations.add("arc:" + parts[3].removesuffix(".png.mcmeta"))
+            if kind == "items":
+                _collect_item_models(document.get("model"), models)
+            elif kind == "models" and isinstance(document.get("textures"), dict):
+                model = parts[1] + ":" + parts[3][:-5]
+                aliases[model] = {
+                    value for value in document["textures"].values() if isinstance(value, str) and value.startswith("ia:")
+                }
+
+        textures = pngs | client.textures
+        blocks = atlases[BLOCKS_ATLAS]
+        before = _evaluate_sources(blocks["sources"], textures)
+        items = _evaluate_sources(atlases[ITEMS_ATLAS]["sources"], textures)
+    except (PackError, RecursionError):
+        return files, stats
+
+    active = {alias for model in models for alias in aliases.get(model, ())} - ambiguous
+    candidates.intersection_update(resource for sprite, resource in items.items() if sprite in active)
+    if PORTAL_ITEM_SPRITES <= candidates & animations and PORTAL_ITEM_SPRITES.isdisjoint(declarations):
+        filtered = _filter_portal_items(atlases[ITEMS_ATLAS], items, textures)
+        if filtered is not None:
+            files = {**files, ITEMS_ATLAS: filtered}
+            stats["unusedPortalItemSpritesRemoved"] = len(PORTAL_ITEM_SPRITES)
+    candidates.difference_update(PORTAL_ITEM_SPRITES)
+    removable = {key for key in candidates - ambiguous if before.get(key) == key}
+    if not removable:
+        return files, stats
+    kept = [
+        source for source in blocks["sources"]
+        if not (source.get("resource") in removable and source.get("sprite", source["resource"]) == source["resource"])
+    ]
+    after = _evaluate_sources(kept, textures)
+    if after != {sprite: resource for sprite, resource in before.items() if sprite not in removable}:
+        raise PackError("item alias omission changed another block sprite")
+    stats["unusedItemAliasBlockSpritesRemoved"] = len(removable)
+    stats["unusedItemAliasBlockSourcesRemoved"] = len(blocks["sources"]) - len(kept)
+    blocks["sources"] = kept
+    rewritten = json.dumps(blocks, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return {**files, BLOCKS_ATLAS: rewritten}, stats
+
+
 def _unused_vanilla_block_textures(files: dict[str, bytes], vanilla_textures: frozenset[str]) -> set[str]:
     candidates = {
         texture for texture in vanilla_textures
@@ -742,22 +917,10 @@ def _unused_vanilla_block_textures(files: dict[str, bytes], vanilla_textures: fr
         and texture not in VANILLA_BLOCK_ENTITY_TEXTURES
     } - _texture_ids(files)
 
-    def referenced(value: Any) -> None:
-        if isinstance(value, str):
-            namespace, resource = value.split(":", 1) if ":" in value else ("minecraft", value)
-            resource = resource.removeprefix("textures/").removesuffix(".png")
-            candidates.discard(namespace + ":" + resource)
-        elif isinstance(value, list):
-            for item in value:
-                referenced(item)
-        elif isinstance(value, dict):
-            for item in (*value.keys(), *value.values()):
-                referenced(item)
-
     for name, data in files.items():
         if name.startswith("assets/") and name.endswith(".json") and not _atlas_path(name, []):
             try:
-                referenced(_load_json(data, name))
+                _discard_texture_references(_load_json(data, name), candidates)
             except PackError:
                 return set()
     return candidates

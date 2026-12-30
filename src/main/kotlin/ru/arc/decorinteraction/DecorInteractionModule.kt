@@ -149,8 +149,8 @@ object DecorInteractionModule : PluginModule {
             val stacks = runCatching { ItemPresets.resolveStacks("money_handful", 1).getOrNull() }.getOrNull()
             if (stacks.isNullOrEmpty()) unavailableItem(target) else PreparedReward(action, checkNotNull(stacks))
         }
-        DecorInteractionAction.WELL -> itemsAdderReward(target, action, "food_and_produce:bottle_of_water")
-        DecorInteractionAction.MILK -> itemsAdderReward(target, action, "food_and_produce:milk_carton")
+        DecorInteractionAction.WELL -> itemsAdderReward(target, action, WELL_WATER_ITEM)
+        DecorInteractionAction.MILK -> itemsAdderReward(target, action, MILK_CARTON_ITEM)
         DecorInteractionAction.TEA -> {
             val tea = TeaReward.roll(Random)
             itemsAdderReward(target, action, tea.itemId, tea.label)

@@ -17,6 +17,19 @@ from PIL import Image, __version__ as PILLOW_VERSION
 
 FONT_PATHS = ("assets/minecraft/font/default.json", "assets/minecraft/font/uniform.json")
 WARHAMMER_TEXTURES = "assets/arc_warhammer/textures/"
+# Exact source directories, before namespace merging. Never infer that a PNG
+# in a client-discovered folder (items, blocks, GUI sprites, etc.) is unused.
+FONT_SOURCE_DIRS = frozenset({
+    "assets/arc/textures/font", "assets/arc/textures/font/rank_prefixes",
+    "assets/arc/textures/font/resident_vitals", "assets/arc/textures/font/role_prefixes",
+    "assets/arc/textures/glyphs", "assets/arc/textures/glyphs/lore", "assets/arc/textures/icons/chat",
+    "assets/arc/textures/branding", "assets/arc/textures/battlepass/ui", "assets/arc/textures/lemon_zauctionhouse",
+    "assets/arc_pepe/textures/emoji", "assets/spectra_shopgui_plus/textures",
+    "assets/lztooltips/textures/font/lztooltips", "assets/lzranks/textures/font/rank_icons",
+    "assets/advancedenchantments/textures/font/advancedenchantments",
+    *(f"assets/arc/textures/font/table_tooltip/{tier}"
+      for tier in ("common", "uncommon", "rare", "epic", "legendary", "artifact")),
+})
 MAX_SHEET_SIZE = 2048
 # Largest supported RGBA16 cell, including a bound for Adam7 filter bytes.
 MAX_PNG_DECODE_BYTES = 2048 * 2048 * 8 + 2048 * 8
@@ -230,18 +243,27 @@ def _make_sheet(glyphs: list[_Glyph], files: dict[str, bytes]) -> tuple[dict[str
     return provider, path, data
 
 
-def _remove_unused_warhammer_textures(files: dict[str, bytes], copied: set[str]) -> int:
+def _unused_copied_textures(files: dict[str, bytes], copied: set[str]) -> set[str]:
+    """Keep sidecars and references anywhere in the pack, including JSON keys."""
     candidates = {path for path in copied if path + ".mcmeta" not in files}
     if not candidates:
-        return 0
+        return set()
+    references = {}
+    for path in candidates:
+        _, namespace, _, relative = path[:-4].split("/", 3)
+        names = [(namespace, relative)]
+        if namespace not in ("arc", "arc_warhammer"):
+            names.append(("arc", f"merged/{namespace}/{relative}"))
+        for owner, name in names:
+            references[f"{owner}:{name}"] = path
+            references[f"{owner}:textures/{name}"] = path
+            references[f"assets/{owner}/textures/{name}"] = path
 
     def retain_references(value: Any) -> None:
         if isinstance(value, str):
-            if value.startswith("arc_warhammer:"):
-                resource = value.removeprefix("arc_warhammer:").removeprefix("textures/").removesuffix(".png")
-                candidates.discard(WARHAMMER_TEXTURES + resource + ".png")
-            else:
-                candidates.discard(value)
+            key = value.removesuffix(".mcmeta").removesuffix(".png")
+            if key in references:
+                candidates.discard(references[key])
         elif isinstance(value, list):
             for item in value:
                 retain_references(item)
@@ -255,19 +277,18 @@ def _remove_unused_warhammer_textures(files: dict[str, bytes], copied: set[str])
             try:
                 retain_references(json.loads(data, object_pairs_hook=_unique_object))
             except (ValueError, RecursionError):
-                return 0
-    for path in candidates:
-        del files[path]
-    return len(candidates)
+                return set()
+    return candidates
 
 
 def optimize_fonts(
-    files: dict[str, bytes], *, prune_warhammer_sources: bool = False,
+    files: dict[str, bytes], *, prune_warhammer_sources: bool = False, prune_font_sources: bool = False,
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
     """Group the effective default/uniform fonts after atlas expansion.
 
     Unknown providers, absent textures and unproven encodings are run barriers.
     A repeated codepoint also ends the run, preserving provider precedence.
+    Only enable source pruning for a resolved, flattened client variant.
     """
     version = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", PILLOW_VERSION)
     if version is None or not (9, 0, 1) <= tuple(map(int, version.groups())) < (13, 0, 0):
@@ -281,6 +302,7 @@ def optimize_fonts(
     reasons: Counter[str] = Counter()
     bitmaps: dict[str, tuple[int, int] | str] = {}
     copied_stickers: set[str] = set()
+    packed: dict[str, set[str]] = {font: set() for font in FONT_PATHS}
     for font_path in FONT_PATHS:
         if font_path not in files:
             continue
@@ -321,6 +343,11 @@ def optimize_fonts(
                             glyph.texture for glyph in chunk
                             if glyph.texture.startswith(WARHAMMER_TEXTURES + "stickers/")
                         )
+                    if prune_font_sources:
+                        packed[font_path].update(
+                            glyph.texture for glyph in chunk
+                            if glyph.texture.rpartition("/")[0] in FONT_SOURCE_DIRS
+                        )
             run.clear()
             seen.clear()
 
@@ -346,5 +373,13 @@ def optimize_fonts(
             result[font_path] = (json.dumps(document, separators=(",", ":")) + "\n").encode("utf-8")
             stats["fontsOptimized"] += 1
     stats["fontSkipReasons"] = dict(sorted(reasons.items()))
-    stats["warhammerOriginalTexturesRemoved"] = _remove_unused_warhammer_textures(result, copied_stickers)
+    # _make_sheet verified every cell, codepoint and provider setting. A source
+    # is eligible only after both fonts were written and no consumer remains.
+    shared = set.intersection(*packed.values())
+    unused = _unused_copied_textures(result, copied_stickers | shared)
+    stats["warhammerOriginalTexturesRemoved"] = len(unused & copied_stickers)
+    stats["fontSourceCopiesRemoved"] = len(unused & shared)
+    stats["fontSourceBytesRemoved"] = sum(len(result[path]) for path in unused & shared)
+    for path in unused:
+        del result[path]
     return result, stats

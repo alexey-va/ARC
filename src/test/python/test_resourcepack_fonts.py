@@ -14,6 +14,7 @@ SCRIPT_DIR = Path(__file__).resolve().parents[2] / "main" / "resources" / "scrip
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import resourcepack_fonts as fonts  # noqa: E402
+import resourcepack_variants as variants  # noqa: E402
 
 
 FONT = fonts.FONT_PATHS[0]
@@ -174,6 +175,86 @@ class ResourcePackFontsTest(unittest.TestCase):
         self.assertEqual(first[FONT], first[fonts.FONT_PATHS[1]])
         self.assertEqual(first["assets/demo/font/untouched.json"], files[FONT])
         self.assertEqual((stats["fontGroupsMerged"], stats["fontSheetsAdded"], stats["fontsOptimized"]), (2, 1, 2))
+
+    def test_prunes_only_reviewed_cells_packed_in_both_fonts_after_pixel_checks(self):
+        ids = ["arc:font/lul", "arc_pepe:emoji/pepe_sad", "arc:glyphs/coin", "arc:item/axe", "demo:font/icon"]
+        paths = [fonts._texture_path(name + ".png") for name in ids]
+        textures = {
+            path: protected_png(png(Image.new("RGBA", (3, 2), (n, 83, 47, 0))))
+            for n, path in enumerate(paths)
+        }
+        providers = [bitmap(char, name + ".png") for char, name in zip("abcde", ids, strict=True)]
+        files = pack(providers, textures)
+        files[fonts.FONT_PATHS[1]] = files[FONT]
+        files["assets/arc/textures/font/unlisted.png"] = textures[paths[0]]
+        before = dict(files)
+
+        kept, _ = fonts.optimize_fonts(files)
+        result, stats = fonts.optimize_fonts(files, prune_font_sources=True)
+
+        self.assertEqual(files, before)
+        self.assertEqual(set(kept) - set(result), set(paths[:3]))
+        self.assertEqual(result, {n: data for n, data in kept.items() if n not in paths[:3]})
+        self.assertEqual(stats["fontSourceCopiesRemoved"], 3)
+        self.assertEqual(stats["fontSourceBytesRemoved"], sum(len(textures[p]) for p in paths[:3]))
+        self.assertEqual(stats["warhammerOriginalTexturesRemoved"], 0)
+        self.assertEqual(result, fonts.optimize_fonts(result, prune_font_sources=True)[0])
+        for path in fonts.FONT_PATHS:
+            provider, = document(result, path)["providers"]
+            self.assertEqual(provider["chars"], ["abcde"])
+            with Image.open(io.BytesIO(result[fonts._texture_path(provider["file"])])) as sheet:
+                for n, original in enumerate(paths):
+                    with fonts._decode_bitmap(textures[original]) as cell:
+                        self.assertEqual(sheet.crop((n * 3, 0, (n + 1) * 3, 2)).tobytes(), cell.tobytes())
+
+    def test_pruning_retains_sidecars_other_consumers_and_unknown_json(self):
+        ids = ["arc:font/lul", "arc_pepe:emoji/pepe_sad"]
+        paths = [fonts._texture_path(name + ".png") for name in ids]
+        image = png(Image.new("RGBA", (3, 2), (1, 2, 3, 255)))
+        providers = [bitmap("a", ids[0] + ".png"), bitmap("b", ids[1] + ".png")]
+        files = pack(providers, dict.fromkeys(paths, image))
+        files[fonts.FONT_PATHS[1]] = files[FONT]
+        for name, data, retained in (
+            ("assets/demo/font/other.json", json.dumps({"providers": [providers[0]]}).encode(), paths[:1]),
+            ("assets/demo/models/other.json", b'{"textures":{"a":"arc:font/lul"}}', paths[:1]),
+            ("assets/demo/atlases/items.json", b'{"sources":[{"type":"single","resource":"arc_pepe:emoji/pepe_sad"}]}', paths[1:]),
+            ("custom.json", b'{"arc:merged/arc_pepe/emoji/pepe_sad.png":1}', paths[1:]),
+            ("custom.json", b'{"file":"assets/arc/textures/font/lul.png"}', paths[:1]),
+            ("custom.mcmeta", b'{"file":"arc:textures/font/lul.png"}', paths[:1]),
+            (paths[1] + ".mcmeta", b'{"texture":{"blur":true}}', paths[1:]),
+            ("unknown.json", b'{"broken":', paths),
+            ("unknown.mcmeta", b'{"a":1,"a":2}', paths),
+            (fonts.FONT_PATHS[1], b'{"providers":[]}', paths),
+            (fonts.FONT_PATHS[1], json.dumps({"providers": [providers[0]]}).encode(), paths),
+        ):
+            with self.subTest(name=name, data=data):
+                result, stats = fonts.optimize_fonts({**files, name: data}, prune_font_sources=True)
+                self.assertEqual(set(paths).intersection(result), set(retained))
+                self.assertEqual(stats["fontSourceCopiesRemoved"], len(paths) - len(retained))
+
+    def test_only_resolved_variants_prune_and_expanded_atlas_entries_keep_their_source(self):
+        client = variants.Client("26.3", 777, [97, 1], (97, 1), frozenset())
+        ids = ["arc:font/lul.png", "arc:glyphs/coin.png"]
+        paths = [fonts._texture_path(name) for name in ids]
+        image = png(Image.new("RGBA", (3, 2), (1, 2, 3, 255)))
+        files = pack([bitmap("a", ids[0]), bitmap("b", ids[1])], dict.fromkeys(paths, image))
+        files[fonts.FONT_PATHS[1]] = files[FONT]
+        for extra, sources, retained in (
+            ({}, [], []),
+            ({}, [{"type": "directory", "source": "font", "prefix": "demo/"}], paths[:1]),
+            ({}, [{"type": "future"}], paths),
+            ({"filter": {"block": []}}, [], paths),
+        ):
+            with self.subTest(extra=extra, sources=sources):
+                metadata = {"pack": {"pack_format": 97, "min_format": [97, 1], "max_format": [97, 1]}, **extra}
+                original = {
+                    **files, "pack.mcmeta": json.dumps(metadata).encode(),
+                    "assets/demo/atlases/icons.json": json.dumps({"sources": sources}).encode(),
+                }
+                result, stats = variants._variant_files(original, metadata, client)
+                self.assertEqual(set(paths).intersection(result), set(retained))
+                self.assertEqual(stats["fontSourceCopiesRemoved"], len(paths) - len(retained))
+                self.assertTrue(all(original[p] == image for p in paths))
 
     def test_splits_sheets_to_dimension_limit_and_keeps_last_single_provider(self):
         files = pack([bitmap(character) for character in "abcde"], {
