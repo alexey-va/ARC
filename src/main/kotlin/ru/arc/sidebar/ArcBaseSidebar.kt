@@ -21,6 +21,8 @@ import ru.arc.paper.api.ArcSidebarFrame
 import ru.arc.paper.api.ArcSidebarHandle
 import ru.arc.paper.api.ArcSidebarPriorities
 import ru.arc.xserver.playerlist.PlayerManager
+import ru.arc.xserver.playerlist.displayOnline
+import ru.arc.xserver.playerlist.replaceDisplayOnline
 
 /** Lowest-priority replacement for the former Velocity TAB sidebar layouts. */
 internal class ArcBaseSidebar(
@@ -147,7 +149,6 @@ internal class ArcBaseSidebar(
         internal fun replaceNativePlaceholders(template: String, player: Player, serverId: String): String {
             val online = PlayerManager.onlineCounts()
             val localOnline = Bukkit.getOnlinePlayers().size
-            val networkTotal = online.total(localOnline)
             fun serverOnline(id: String): Int = online.onServer(id, serverId, localOnline)
             val now = LocalDateTime.now()
             val runtime = Runtime.getRuntime()
@@ -162,7 +163,6 @@ internal class ArcBaseSidebar(
                 "%player_y%" to player.location.blockY.toString(),
                 "%player_z%" to player.location.blockZ.toString(),
                 "%player_direction%" to sidebarDirection(player.location.yaw),
-                "%online%" to networkTotal.toString(),
                 "%serveronline%" to serverOnline(serverId).toString(),
                 "%online_spawn%" to serverOnline("spawn").toString(),
                 "%online_survival%" to serverOnline("survival").toString(),
@@ -176,7 +176,8 @@ internal class ArcBaseSidebar(
                 "%date%" to now.format(DATE),
                 "%time%" to now.format(TIME),
             )
-            return replacements.entries.fold(template) { value, (token, replacement) -> value.replace(token, replacement) }
+            val line = replaceDisplayOnline(template) { displayOnline(player) }
+            return replacements.entries.fold(line) { value, (token, replacement) -> value.replace(token, replacement) }
         }
 
         private fun formatDuration(milliseconds: Long): String {

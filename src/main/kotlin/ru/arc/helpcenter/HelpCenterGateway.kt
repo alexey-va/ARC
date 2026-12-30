@@ -30,6 +30,7 @@ import ru.arc.rtp.RtpReturnAvailability
 import ru.arc.util.TextUtil
 import ru.arc.util.displayNamePlain
 import ru.arc.xserver.playerlist.PlayerManager
+import ru.arc.xserver.playerlist.displayOnline
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -339,7 +340,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
             } else {
                 HelpCenterChatMode.LOCAL
             },
-            onlinePlayers = onlinePlayers().size,
+            onlinePlayers = displayOnline(player),
             tokens = runCatching { currencyBalance(player, "tokens") }.getOrNull(),
             claimedChunks = landsSnapshot?.sumOf { it.chunksAmount },
             worldKind = helpCenterWorldKind(location.world.name),

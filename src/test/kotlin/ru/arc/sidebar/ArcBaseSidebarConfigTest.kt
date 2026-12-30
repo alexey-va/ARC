@@ -6,6 +6,9 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import org.bukkit.configuration.file.YamlConfiguration
+import ru.arc.xserver.playerlist.DISPLAY_ONLINE_PLACEHOLDER
+import ru.arc.xserver.playerlist.parseDisplayOnline
+import ru.arc.xserver.playerlist.replaceDisplayOnline
 import dev.aurelium.auraskills.api.skill.Skill
 import io.mockk.every
 import io.mockk.mockk
@@ -56,10 +59,32 @@ class ArcBaseSidebarConfigTest : StringSpec({
         val rows = composeSidebarSections({ it.defaultEnabled }, { config.getStringList("sections.${it.id}") }, "", String::isBlank)
         (rows.size in 1..15) shouldBe true
         rows.take(2) shouldBe listOf("&#F6C453&lРанг &#91BCE0/rank", "&#E6A247| &#FFD070&l%arcranks_rank_name%")
-        rows.last() shouldBe "&7Онлайн: &a%online% &7• &fПинг: &e%player_ping% мс"
+        rows.last() shouldBe "&7Онлайн: &a$DISPLAY_ONLINE_PLACEHOLDER &7• &fПинг: &e%player_ping% мс"
         (1..3).forEach { rows shouldContain "?&6| %arcranks_quest_board_$it%" }
         rows shouldContain "@survival &6| &f%lands_land_name_plain_here%"
         rows.none { "&8" in it } shouldBe true
+    }
+
+    "sidebar and TAB use the same proxy total including zero and changes to the roster" {
+        val tab = requireNotNull(javaClass.classLoader.getResourceAsStream("modules/tablist.yml"))
+            .use { YamlConfiguration.loadConfiguration(InputStreamReader(it)) }
+        tab.getStringList("sections.online").single().contains(DISPLAY_ONLINE_PLACEHOLDER) shouldBe true
+        val line = "$DISPLAY_ONLINE_PLACEHOLDER %online% %player_ping% %online_survival%"
+        var reads = 0
+        listOf("0", " 9 ", "3").forEach { raw ->
+            val expected = raw.trim()
+            replaceDisplayOnline(line) { reads++; parseDisplayOnline(raw) } shouldBe
+                "$expected $expected %player_ping% %online_survival%"
+        }
+        reads shouldBe 3
+        replaceDisplayOnline("%serveronline%") { error("unexpected lookup") } shouldBe "%serveronline%"
+    }
+
+    "an unavailable proxy total never displays an unresolved token or a partial count" {
+        listOf(null, "", "…", DISPLAY_ONLINE_PLACEHOLDER, "-1", "3.2", "999999999999").forEach { raw ->
+            parseDisplayOnline(raw) shouldBe null
+            replaceDisplayOnline("Онлайн: %online%") { parseDisplayOnline(raw) } shouldBe "Онлайн: …"
+        }
     }
 
     "rank and playtime stay together above a separate wallet, even with hidden sections" {

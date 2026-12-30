@@ -311,7 +311,7 @@ internal class HelpCenterController(
             ))
             val territory = DialogTables.FactsGroup(text("root-world-heading"), listOf(
                 label("table-world-label", DialogDecoration.FieldIcon.WORLD) to Component.text(worldLabel(profile.worldKind, profile.world), TextColor.color(0xe6fff3)),
-                label("table-online-label", DialogDecoration.FieldIcon.ONLINE) to Component.text(profile.onlinePlayers),
+                label("table-online-label", DialogDecoration.FieldIcon.ONLINE) to Component.text(profile.onlinePlayers?.toString() ?: unavailable),
                 label("table-homes-label", DialogDecoration.FieldIcon.HOMES) to text(
                     "table-slots-value",
                     "used" to (profile.homes?.usedSlots?.toString() ?: unavailable),

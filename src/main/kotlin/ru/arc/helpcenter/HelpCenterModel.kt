@@ -246,7 +246,7 @@ data class HelpCenterProfile(
     val homes: HelpCenterHomes?,
     val lands: Int?,
     val chatMode: HelpCenterChatMode = HelpCenterChatMode.LOCAL,
-    val onlinePlayers: Int = 0,
+    val onlinePlayers: Int? = null,
     val tokens: String? = null,
     val claimedChunks: Int? = null,
     val worldKind: HelpCenterWorldKind = HelpCenterWorldKind.OTHER,

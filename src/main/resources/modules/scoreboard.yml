@@ -41,4 +41,4 @@ sections:
     - '?&6| &f%arc_sidebar_skill_1%'
     - '?&6| &f%arc_sidebar_skill_2%'
   footer:
-    - '&7Онлайн: &a%online% &7• &fПинг: &e%player_ping% мс'
+    - '&7Онлайн: &a%tab_placeholder_rc_display_online% &7• &fПинг: &e%player_ping% мс'
