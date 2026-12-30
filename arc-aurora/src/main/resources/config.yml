@@ -559,7 +559,7 @@ profiles:
 # It intentionally bypasses the ordinary permission/toggle and time/biome filters.
 # Ping, loaded-chunk, passable-block and packet-budget gates still apply.
 # These decorative forms do not reveal treasure positions or change rewards.
-# Automatic nights use half of max-scenes (round down, minimum one). Events use the full field.
+# Automatic nights pace whole figures with a pause between appearances. Events use the full field.
 # One familiar white wave and one rare crystal remain; no cube/star in this night catalogue.
 # Three short meteor variants repeat more often. FLAME is orange, not a red recolour.
 # The crystal holds its outline; celestial figures animate bounded local poses.
@@ -1321,7 +1321,7 @@ event-presets:
     sky_lanterns:
       biomes: ['*']
       sky-scene: true
-      sky-weight: 8 # Eight shares among 36 other sky variants; shared scene limits still apply.
+      sky-weight: 2 # Two shares among 36 other sky variants.
       scene-duration-ticks: 600
       spawn-delay-ticks: 80
       sky-tracers: 6
@@ -1352,7 +1352,7 @@ event-presets:
     sky_lanterns:
       biomes: ['*']
       sky-scene: true
-      sky-weight: 8
+      sky-weight: 2
       scene-duration-ticks: 600
       spawn-delay-ticks: 80
       sky-tracers: 6

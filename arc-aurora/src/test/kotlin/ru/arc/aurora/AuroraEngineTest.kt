@@ -1772,7 +1772,7 @@ class AuroraEngineTest : FreeSpec({
         }
     }
 
-    "automatic nights halve the retained field while an explicit event with the same preset uses every slot" {
+    "automatic nights rest between full scenes while an explicit event with the same preset uses every slot" {
         val base = skySettings(points = 96, shape = AuroraShape.LINE, packets = 2)
         val settings = base.copy(
             nightSky = AuroraNightSkySettings(enabled = true, preset = "night"),
@@ -1782,9 +1782,11 @@ class AuroraEngineTest : FreeSpec({
         withEngine(settings) { fixture ->
             fixture.player.world.time = 18000
             fixture.pass()
-            fixture.sceneRows(0).size shouldBe 4
-            fixture.pass()
-            fixture.sceneRows(1).size shouldBe 4
+            fixture.sceneRows(0).size shouldBe 2
+            fixture.advance(220)
+            fixture.sceneRows(220).size shouldBe 2
+            fixture.advance(50)
+            fixture.sceneRows(270) shouldBe emptyList()
 
             fixture.event = settings.profiles
             fixture.pass()
@@ -1792,7 +1794,33 @@ class AuroraEngineTest : FreeSpec({
 
             fixture.event = null
             fixture.pass()
-            fixture.sceneRows(3).size shouldBe 4
+            fixture.sceneRows(3).size shouldBe 2
+        }
+    }
+
+    for ((fieldSize, simultaneous) in listOf(9 to 2, 5 to 1, 1 to 1)) {
+        "night field of $fieldSize admits a third of its former starts over equal lifetimes" {
+            val base = skySettings(points = 96, shape = AuroraShape.LINE, packets = 4)
+            val settings = base.copy(
+                nightSky = AuroraNightSkySettings(enabled = true, preset = "night"),
+                eventPresets = mapOf("night" to base.profiles),
+                skyField = base.skyField.copy(maxScenes = fieldSize, maxPerProfile = fieldSize),
+            )
+            withEngine(settings) { fixture ->
+                fixture.player.world.time = 18000
+                val starts = mutableSetOf<String>()
+                var quiet = false
+                repeat(72) {
+                    fixture.pass()
+                    val rows = fixture.sceneRows(it)
+                    (rows.size <= simultaneous) shouldBe true
+                    if (rows.isEmpty()) quiet = true
+                    starts += rows.map { row -> row.split(',')[1] }
+                }
+                quiet shouldBe true
+                // Three 240-tick lifetimes used to fill the whole night field three times.
+                starts.size shouldBe maxOf(1, fieldSize / 2)
+            }
         }
     }
 
@@ -1861,8 +1889,8 @@ class AuroraEngineTest : FreeSpec({
                 (complete >= 3) shouldBe true
                 val ordinary = lines.profiles.single().id
                 val retained = fixture.sceneRows(0)
-                retained.size shouldBe 4
-                retained.count { it.split(',')[2] == ordinary } shouldBe 3
+                retained.size shouldBe 2
+                retained.count { it.split(',')[2] == ordinary } shouldBe 1
 
                 clearMocks(fixture.lanterns, answers = false)
                 fixture.engine.setPersonallyEnabled(fixture.player, false)

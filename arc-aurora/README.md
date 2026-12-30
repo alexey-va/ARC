@@ -11,7 +11,7 @@ The PacketEvents compile version comes from the repository's dependency catalog.
 ## Visual direction
 
 The bundled configuration contains **25 ordinary particle profiles**, **three surface scenes**, and **37 sky variants**
-sampled into up to **four retained world cells** on automatic nights and **nine** for explicit `treasure-hunt` events. The sky
+sampled into up to **two retained world cells** on automatic nights and **nine** for explicit `treasure-hunt` events. The sky
 preserves the accepted soft-lines palette: one familiar white wave, blue and
 orange waves/curls, a green spark wave, three frequent meteor variants and one
 rare held crystal. Three bubble-chamber-inspired tracks add an inward spiral,
@@ -63,16 +63,17 @@ Their anchors remain world-fixed; their gentle sway does not follow the camera.
 Initial height is 8–14 blocks above loaded terrain, admission distance is 12–72,
 and item poses update every four ticks. The bundled limit is four display groups
 (up to six parts per lantern group or 75 per pentagram), while celestial scenes retain their separate limit of two.
-Automatic nights share four slots. Explicit events share nine. Both allow 36 requests per visit.
+Automatic nights use two slots. Each rests for half a scene's duration after a
+complete appearance. This gives one third of the previous four-slot rate for
+equal lifetimes. Explicit events use nine slots without these pauses. Both
+allow 36 requests per visit.
 Admission distance only controls new groups. Approaching or flying through an
 existing lantern group preserves its item identities and remaining flight;
 terrain, unloaded chunks, viewer eligibility and normal expiry still retire it.
 
-Lanterns have eight world-cell selection shares among 36 other sky variants,
-about 18% of cell assignments before distance,
-terrain and scene-budget checks. This makes them more common without attaching
-them to the camera or guaranteeing a group at every location. A cell retains
-its base profile across lifecycles. Its anchor jitter and motion seed vary.
+Lanterns have two world-cell selection shares among 36 other sky variants,
+about 5.3% of cell assignments before distance, terrain and scene-budget checks.
+A cell retains its base profile across lifecycles. Its anchor jitter and motion seed vary.
 
 During automatic nights only, `night-sky.rare-one-in` gives each eligible non-model
 cell a 1 in 96 chance per lifecycle to show a procession from `night-sky.rare-shapes`.
@@ -89,8 +90,9 @@ An optional `night-sky.festival` section names one exact `world`, an
 of sky processions. In that world, automatic night selection uses each
 player's visible clock. An optional `festival.time-start` (0–23999) lets
 only that world start at dusk. If omitted it inherits `night-sky.time-start`.
-The shared end time still applies. The programme takes one available particle slot
-and rotates through the list instead of rolling the usual rare chance.
+The shared end time still applies. The programme keeps its own cadence within
+the original night limit. It takes one available particle slot and rotates
+through the list instead of rolling the usual rare chance.
 A new figure favours an existing cell in front of the viewer, then keeps
 its world anchor. Only a submitted, visible pose advances the programme.
 The next figure waits for a vacant slot, normal visibility checks and the
@@ -426,7 +428,7 @@ previous engine and settings active. Admin previews stop on reload; run
 | `jitter` | `0.3`; `0..0.4` | Anchor displacement as a fraction of cell width |
 | `view-distance` | `96`; `16..192` blocks | Horizontal radius admitting new cells |
 | `cull-hysteresis` | `16`; `0..64` blocks | Extra outer radius for retaining active cells |
-| `max-scenes` | `9`; `1..16` | Maximum retained scenes per viewer. Automatic nights use half, rounded down with a minimum of one |
+| `max-scenes` | `9`; `1..16` | Maximum retained scenes per viewer. Automatic nights average a third of the half-field budget (rounded down, minimum one before pacing) |
 | `max-celestial-scenes` | `2`; `1..16` | Aggregate celestial scene limit within `max-scenes`; the shared packet cap still applies |
 | `max-lantern-scenes` | `2` parser, `4` bundled; `1..16` | Combined lantern and miniature group limit within `max-scenes`. Miniatures also respect `max-per-profile`. |
 | `max-per-profile` | `2`; `1..16` | Limit on copies of one non-lantern variant; promotes variety and bounds expensive contours |
@@ -546,7 +548,7 @@ ping and does not change networking settings.
 | `ping.sample-interval-ticks` | `20` | `1..1200`; minimum sample spacing |
 
 At 20 TPS, the default ordinary cadence allows at most 24 emission requests per
-second per viewer before other caps. The bundled world field has at most four
+second per viewer before other caps. The bundled world field has at most two
 automatic night scenes or nine event scenes, up to four display groups and two of each profile except lanterns. The shared ceiling stays **36 requests per visit**.
 Two held crystals and seven four-sample tracks would use all 36 requests per
 visit. Simultaneous crystal growth/refresh can also reach the cap;

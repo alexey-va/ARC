@@ -86,6 +86,7 @@ internal class AuroraEngine(
         var fieldRevision = Long.MIN_VALUE
         var fieldProfiles: List<AuroraProfile>? = null
         var fieldAdmissionAfter = 0L
+        val nightRestUntil = mutableListOf<Long>()
         var festivalIndex = 0
         var nextFestivalAt = 0L
     }
@@ -530,6 +531,7 @@ internal class AuroraEngine(
                 old.indices.all { old[it] === input.profiles[it] } } != true) {
             input.viewer.skyScenes.clear(); input.viewer.rejectedCells.clear(); input.viewer.retiredCells.clear()
             input.viewer.fieldAdmissionAfter = 0L
+            input.viewer.nightRestUntil.clear()
             input.viewer.festivalIndex = 0
             input.viewer.nextFestivalAt = 0L
             input.viewer.fieldWorld = input.world; input.viewer.fieldRevision = input.revision
@@ -1106,8 +1108,12 @@ internal class AuroraEngine(
     private fun planSky(input: Input, profiles: List<AuroraProfile>): List<SkyScene> {
         val field = settings.skyField
         val festival = input.selection.festival
-        // Keep the closest eligible figures at their authored detail, including across replans.
-        val sceneLimit = if (input.selection.source == Source.NIGHTLY) maxOf(1, field.maxScenes / 2) else field.maxScenes
+        val nightly = input.selection.source == Source.NIGHTLY
+        val sceneLimit = if (nightly) maxOf(1, field.maxScenes / 2) else field.maxScenes
+        // Round up to whole figures, then rest each slot to average a third of the old night field.
+        val nightSlots = (sceneLimit + 2) / 3
+        val resting = input.viewer.nightRestUntil
+        resting.removeIf { it <= input.age }
         val candidates = AuroraWorldField.candidates(input.world, profiles, input.x, input.z, input.age, field,
             terrainScenes = input.selection.source == Source.ORDINARY)
         val byCell = candidates.associateBy { it.cell }
@@ -1124,9 +1130,14 @@ internal class AuroraEngine(
                 (scene.startsAt == Long.MAX_VALUE || input.age - scene.startsAt < scene.profile.sceneDurationTicks)
             if (keep && active.size < sceneLimit) active += scene
             else {
-                if (festival != null && isRare(scene.profile) && scene.firstPoseAt != Long.MAX_VALUE) {
-                    input.viewer.festivalIndex = (input.viewer.festivalIndex + 1) % festival.shapes.size
-                    input.viewer.nextFestivalAt = scene.firstPoseAt + festival.intervalTicks
+                if (festival != null && isRare(scene.profile)) {
+                    if (scene.firstPoseAt != Long.MAX_VALUE) {
+                        input.viewer.festivalIndex = (input.viewer.festivalIndex + 1) % festival.shapes.size
+                        input.viewer.nextFestivalAt = scene.firstPoseAt + festival.intervalTicks
+                    }
+                } else if (nightly && input.age - scene.startsAt >= scene.profile.sceneDurationTicks) {
+                    val resumeAt = scene.startsAt + scene.profile.sceneDurationTicks * 3L * nightSlots / sceneLimit
+                    if (resumeAt > input.age) resting += resumeAt
                 }
                 rejected[cell] = scene.epoch // Never restart an expired/cancelled path in the same epoch.
                 if (scene.culled.get()) {
@@ -1143,6 +1154,10 @@ internal class AuroraEngine(
         if (input.previewDrain != null) return active
         // Only choose a new anchor at admission. Turning the camera never moves an existing scene.
         val due = festival != null && input.age >= input.viewer.nextFestivalAt && active.none { isRare(it.profile) }
+        // Scheduled festival figures keep their cadence within the original shared ceiling.
+        var free = if (nightly) nightSlots - resting.size - active.count { festival == null || !isRare(it.profile) }
+            else sceneLimit - active.size
+        if (free <= 0 && !due) return active
         val ordered = if (due && active.size < sceneLimit) {
             val yaw = Math.toRadians(input.yaw.toDouble())
             val targetX = input.x - 50.0 * sin(yaw)
@@ -1164,7 +1179,7 @@ internal class AuroraEngine(
             if (distanceSquared > outer * outer || distanceSquared < candidate.profile.minDistance * candidate.profile.minDistance) continue
             // Substitute only a free particle slot. Lanterns keep their cells, and a second model never
             // exceeds either the field's display budget or the single rare appearance per viewer.
-            val rare = if (input.selection.source == Source.NIGHTLY && !candidate.profile.shape.isModel &&
+            val rare = if (nightly && !candidate.profile.shape.isModel &&
                 rareNight.isNotEmpty() && active.none { isRare(it.profile) } &&
                 active.count { it.profile.shape.isModel } < field.maxLanternScenes) {
                 val shape = when {
@@ -1174,6 +1189,10 @@ internal class AuroraEngine(
                 }
                 shape?.let { rareNight.getValue(it) }
             } else null
+            if (festival == null || rare == null) {
+                if (free <= 0) break
+                free--
+            }
             val selected = if (rare == null) candidate else candidate.copy(profile = rare)
             createSkyScene(input, selected).also { scenes[candidate.cell] = it; active += it }
         }

@@ -35,7 +35,7 @@ class AuroraResourcesTest : FreeSpec({
         val lantern = sky.single { it.shape == AuroraShape.SKY_LANTERNS }
         lantern.points shouldBe 6
         lantern.skyTracers shouldBe 6
-        lantern.skyWeight shouldBe 8
+        lantern.skyWeight shouldBe 2
         lantern.radius shouldBe 72.0
         lantern.skyModel shouldBe AuroraSkyModel(org.bukkit.Material.PAPER, 180001, 1.0, AuroraOffset(0.0, 0.53125, 0.5))
         settings.eventPresets.getValue("lanterns").single() shouldBe lantern
