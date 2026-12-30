@@ -2527,7 +2527,7 @@ class HelpCenterScreensTest {
         assertEquals(0, semanticCalls)
         click("result_guide_join_messages")
         assertEquals("help.guide.join-messages", screen.id)
-        listOf("«Граф»", "«Князь»", "/arc joinmessage", "/arc quitmessage", "%player_name%", "Сохранить и включить")
+        listOf("«Граф»", "«Князь»", "«Общение» → «Фразы входа»", "/arc joinmessage", "/arc quitmessage", "%player_name%", "Сохранить и включить")
             .forEach { assertTrue(body().contains(it), it) }
         assertTrue(executed.isEmpty())
         click("back")

@@ -44,8 +44,9 @@ test('native join editor replaces and removes the full prefix and persists the s
     await click('settings', 'settings_social');
     await click('settings_social', 'settings_join_messages');
     assert.equal(dialog.columns ?? 2, 2);
-    assert.match(plain(button('settings_join_messages').label), /Сообщения при входе/);
+    assert.equal(plain(button('settings_join_messages').label), 'Фразы входа ›');
     await click('settings_join_messages', 'own_0');
+    assert.equal(plain(dialog.title), 'Сообщения при входе');
     // The native codec omits columns when it equals the default (two).
     assert.equal(dialog.columns ?? 2, 2);
     assert.equal(actions().filter(a => /\/(own|phrase)_/.test(a.action?.id ?? '')).length, 12);
