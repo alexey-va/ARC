@@ -1,11 +1,9 @@
 package ru.arc.garden
 
-import com.flowpowered.nbt.StringTag
 import dev.lone.itemsadder.api.CustomStack
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
-import net.momirealms.customcrops.api.core.world.CustomCropsBlockState
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
@@ -23,28 +21,20 @@ internal fun itemId(stack: ItemStack?): String? =
 
 internal object GardenSeeds {
     private val marker = NamespacedKey("arcgarden", "variety")
-    private const val CULTIVAR = "arcgarden:variety"
-    private const val POLLINATED = "arcgarden:pollinated"
-
     fun marked(seed: ItemStack) = seed.hasItemMeta() && seed.itemMeta.persistentDataContainer.has(marker)
-    fun unknown(state: CustomCropsBlockState, planted: GardenVariety?, pending: GardenVariety?) =
-        (planted == null && state.get(CULTIVAR) != null) || (pending == null && state.get(POLLINATED) != null)
+    fun unknown(state: GardenPlant, planted: GardenVariety?, pending: GardenVariety?) =
+        (planted == null && state.variety != null) || (pending == null && state.pollinated != null)
 
-    fun planted(state: CustomCropsBlockState, species: GardenSpecies) = read(state, CULTIVAR, species)
-    fun pending(state: CustomCropsBlockState, species: GardenSpecies) = read(state, POLLINATED, species)
-    fun pollinate(state: CustomCropsBlockState, child: GardenVariety) {
-        state.set(POLLINATED, StringTag(POLLINATED, child.encode()))
-    }
-    fun clearPollen(state: CustomCropsBlockState) { state.remove(POLLINATED) }
+    fun planted(state: GardenPlant, species: GardenSpecies) = GardenVariety.decode(state.variety, species)
+    fun pending(state: GardenPlant, species: GardenSpecies) = GardenVariety.decode(state.pollinated, species)
+    fun pollinate(state: GardenPlant, child: GardenVariety) { state.pollinated = child.encode() }
+    fun clearPollen(state: GardenPlant) { state.pollinated = null }
 
-    fun plant(state: CustomCropsBlockState, seed: ItemStack, species: GardenSpecies): GardenVariety? {
+    fun plant(state: GardenPlant, seed: ItemStack, species: GardenSpecies): GardenVariety? {
         val variety = from(seed, species) ?: return null
-        state.set(CULTIVAR, StringTag(CULTIVAR, variety.encode()))
+        state.variety = variety.encode()
         return variety
     }
-
-    private fun read(state: CustomCropsBlockState, key: String, species: GardenSpecies) =
-        GardenVariety.decode((state.get(key) as? StringTag)?.value, species)
 
     private fun from(stack: ItemStack, species: GardenSpecies): GardenVariety? {
         if (stack.type != Material.PAPER || !stack.hasItemMeta()) return null

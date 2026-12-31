@@ -1,9 +1,7 @@
 package ru.arc.garden
 
-import com.flowpowered.nbt.CompoundMap
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
-import net.momirealms.customcrops.api.core.world.CustomCropsBlockState
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -52,16 +50,18 @@ class GardenVarietyTest : FreeSpec({
         ).forEach { GardenVariety.decode(it, strawberry) shouldBe null }
     }
 
-    "a pollinated bud survives a CustomCrops save, clears once, and never contaminates a replacement" {
-        val state = CustomCropsBlockState.create(null, CompoundMap())
+    "a pollinated bud survives a chunk save, clears once, and never contaminates a replacement" {
+        val state = GardenPlant(strawberry.id)
         GardenSeeds.pollinate(state, first)
-        val restored = CustomCropsBlockState.create(null, state.nbtDataAsBytes)
+        val pos = GardenPos(-1, 64, 0)
+        val data = GardenChunk(mutableMapOf(pos to GardenBed(plant = state)))
+        val restored = GardenCodec.decode(GardenCodec.encode(data), -1, 0).beds.getValue(pos).plant!!
         GardenSeeds.pending(restored, strawberry) shouldBe first
         GardenSeeds.pending(restored, cherry) shouldBe null
         GardenSeeds.planted(restored, strawberry) shouldBe null
         GardenSeeds.clearPollen(restored)
         GardenSeeds.pending(restored, strawberry) shouldBe null
-        GardenSeeds.pending(CustomCropsBlockState.create(null, CompoundMap()), strawberry) shouldBe null
+        GardenSeeds.pending(GardenPlant(strawberry.id), strawberry) shouldBe null
     }
 
     "the last planting seed cannot also pick a neighbouring ripe fruit through the emptied hand" {

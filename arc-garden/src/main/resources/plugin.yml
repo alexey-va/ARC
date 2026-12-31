@@ -2,15 +2,18 @@ name: ArcGarden
 version: '${version}'
 main: ru.arc.garden.ArcGardenPlugin
 api-version: '1.21'
-description: Садовая книга, многолетние растения и селекция
-depend: [ArcCore, CustomCrops, ItemsAdder]
-softdepend: [LuckPerms, ARC]
+description: Грядки, полив, урожай, селекция и Садовая книга
+depend: [ArcCore, ItemsAdder]
+softdepend: [LuckPerms, ARC, Lands, WorldGuard, packetevents]
 commands:
   garden:
     description: Открыть Садовую книгу
-    aliases: [сад, огород]
+    aliases: [сад, огород, customcrops, ccrops]
     usage: /garden
 permissions:
   arcgarden.admin:
     description: Проверять доступность Садовой книги и селекции
+    default: op
+  customcrops.command.reload:
+    description: Обновить индекс грядок и лимит мебели
     default: op

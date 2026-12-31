@@ -1,7 +1,8 @@
 package ru.arc.garden
 
 import net.kyori.adventure.text.Component
-import net.momirealms.customcrops.api.BukkitCustomCropsPlugin
+import ru.arc.core.BudgetedTaskQueue
+import ru.arc.paper.display.PaperPacketDisplays
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
@@ -26,9 +27,17 @@ open class ArcGardenPlugin : JavaPlugin() {
     private var runtime: PaperPluginRuntime? = null
     private var journal: GardenJournal? = null
     private var garden: GardenListener? = null
+    private var displays: PaperPacketDisplays? = null
+    private var store: GardenStore? = null
     private lateinit var messages: LocalizedMiniMessage
 
     override fun onEnable() {
+        // Registering both engines could consume one seed twice and fork the world state.
+        if (server.pluginManager.getPlugin("CustomCrops") != null) {
+            logger.severe("CustomCrops is installed. Restore the previous ArcGarden or finish the migration first.")
+            server.pluginManager.disablePlugin(this)
+            return
+        }
         ArcLogging.install(PaperLoggingPlatform("ArcGarden"), LoggingConfigSource { EmptyConfig })
         PaperArcRuntime.installScheduling(this)
         val owner = PaperPluginRuntime(this).also { runtime = it; it.start() }
@@ -38,7 +47,22 @@ open class ArcGardenPlugin : JavaPlugin() {
         messages = LocalizedMiniMessage(mapOf("ru" to ConfigLocaleCatalog(config)), { "ru" })
         val placement = GardenPlacement(checkNotNull(server.pluginManager.getPlugin("ItemsAdder")))
         server.pluginManager.registerEvents(placement, this)
-        val garden = GardenListener(owner.tasks, messages, placement).also { this.garden = it }
+        GardenAccess.install(this)
+        val work = owner.own(BudgetedTaskQueue(owner.tasks))
+        if (server.pluginManager.isPluginEnabled("packetevents")) {
+            try {
+                displays = PaperPacketDisplays(this, "arc-garden", work)
+            } catch (e: IllegalArgumentException) {
+                logger.warning("Water display service unavailable. Using the action bar instead.")
+            } catch (e: IllegalStateException) {
+                logger.warning("Water display service not ready. Using the action bar instead.")
+            }
+        }
+        val storage = GardenStore(this, owner.tasks, work).also { store = it }
+        val garden = GardenListener(this, owner.tasks, messages, placement, storage, displays).also { this.garden = it }
+        storage.tick = garden::tick
+        server.pluginManager.registerEvents(storage, this)
+        server.worlds.forEach(storage::open)
         journal = GardenJournal(this, garden::discoveries, GardenSeeds::heldName, GardenSeeds::rename)
         checkNotNull(getCommand("garden")).apply {
             setExecutor(this@ArcGardenPlugin)
@@ -48,7 +72,7 @@ open class ArcGardenPlugin : JavaPlugin() {
         owner.registerHealth("garden") {
             val dependencies = mapOf(
                 "itemsadder" to server.pluginManager.isPluginEnabled("ItemsAdder"),
-                "customcrops" to server.pluginManager.isPluginEnabled("CustomCrops"),
+                "garden_storage" to (storage.failed == 0),
             )
             RuntimeHealthContribution(
                 state = if (journal != null && dependencies.values.all { it }) RuntimeHealthState.UP else RuntimeHealthState.DOWN,
@@ -62,32 +86,52 @@ open class ArcGardenPlugin : JavaPlugin() {
     private fun CommandSender.localConsole() = this is ConsoleCommandSender && this !is RemoteConsoleCommandSender
     private fun CommandSender.admin() = localConsole() || (this is Player && isOnline && hasPermission("arcgarden.admin"))
 
+    private fun CommandSender.canReload() = localConsole() ||
+        (this is Player && isOnline && hasPermission("customcrops.command.reload"))
+
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         val action = args.firstOrNull()?.lowercase()
-        if (action != "admin" && action != "debug") {
+        if (action != "admin" && action != "debug" && action != "reload") {
             if (sender is Player) journal?.open(sender) else sender.sendMessage("Садовую книгу можно открыть в игре.")
             return true
         }
-        val allowed = if (action == "debug") sender.localConsole() else sender.admin()
+        val allowed = when (action) {
+            "debug" -> sender.localConsole()
+            "reload" -> sender.canReload()
+            else -> sender.admin()
+        }
         if (!allowed) {
             sender.sendMessage(messages.render("denied"))
             return true
         }
-        if (args.size != 1) {
+        val detail = args.getOrNull(1)?.lowercase()
+        if (args.size != 1 && !(action == "debug" && args.size == 2 && detail in listOf("worlds", "data"))) {
             sender.sendMessage("/garden $action")
             return true
         }
         val listener = garden
         val plugins = server.pluginManager
-        val crops = plugins.isPluginEnabled("CustomCrops")
+        val storage = store
         val items = plugins.isPluginEnabled("ItemsAdder")
-        val reloading = crops && BukkitCustomCropsPlugin.isReloading()
-        val ready = listener != null && journal != null && crops && items && !reloading
-        if (action == "debug") {
+        val ready = listener != null && journal != null && storage != null && storage.failed == 0 && items
+        if (action == "reload" && listener != null && storage != null && items) {
+            listener.reload()
+            sender.sendMessage(messages.render("admin-reloading"))
+        } else if (action == "debug") {
+            if (detail == "worlds") {
+                val worlds = server.worlds.filter(::gardenWorld)
+                sender.sendMessage(StructuredDebugLine("ARCGARDEN_WORLDS").line(listOf(
+                    "worlds" to worlds.joinToString(",") { it.name }, "garden_chunks" to storage?.loaded,
+                    "pending" to storage?.migrating, "errors" to storage?.failed,
+                )))
+                return true
+            }
             val counters = listener?.debugDetails() ?: listOf("listener" to "unavailable")
             sender.sendMessage(StructuredDebugLine("ARCGARDEN_DEBUG").line(listOf(
                 "version" to pluginMeta.version, "ready" to ready, "journal" to (journal != null),
-                "custom_crops" to crops, "items_adder" to items, "crops_reloading" to reloading,
+                "items_adder" to items, "crops" to GardenRules.crops.size,
+                "garden_chunks" to storage?.loaded, "imported" to storage?.imported,
+                "pending" to storage?.migrating, "errors" to storage?.failed,
                 "perennials" to GardenSpecies.entries.size,
             ) + counters))
         } else if (ready) {
@@ -95,16 +139,20 @@ open class ArcGardenPlugin : JavaPlugin() {
                 "species" to Component.text(GardenSpecies.entries.size), "pollen" to Component.text(listener.pollenSamples))))
             if (sender is Player) sender.sendMessage(messages.render("admin-book"))
         } else {
-            sender.sendMessage(messages.render(if (reloading) "admin-reloading" else "admin-unavailable"))
+            sender.sendMessage(messages.render("admin-unavailable"))
         }
         return true
     }
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
+        if (args.size == 2 && args[0].equals("debug", true) && sender.localConsole()) {
+            return listOf("data", "worlds").filter { it.startsWith(args[1], ignoreCase = true) }
+        }
         if (args.size != 1) return emptyList()
         return buildList {
             if (sender.admin()) add("admin")
             if (sender.localConsole()) add("debug")
+            if (sender.canReload()) add("reload")
         }.filter { it.startsWith(args[0], ignoreCase = true) }
     }
 
@@ -112,7 +160,12 @@ open class ArcGardenPlugin : JavaPlugin() {
         HandlerList.unregisterAll(this)
         journal?.close()
         journal = null
+        garden?.finishBreaks()
         garden = null
+        store?.close()
+        store = null
+        displays?.closeAsync()
+        displays = null
         runtime?.close()
         runtime = null
         ArcLogging.close()

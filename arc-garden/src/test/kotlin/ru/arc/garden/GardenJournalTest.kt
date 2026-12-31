@@ -10,8 +10,6 @@ import io.mockk.verify
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
-import net.momirealms.customcrops.api.core.mechanic.crop.CropConfig
-import net.momirealms.customcrops.api.core.mechanic.crop.CropStageConfig
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import ru.arc.paper.menu.DialogTextLayout
@@ -23,17 +21,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class GardenJournalTest : FunSpec({
-    val crops = gardenCrops { id ->
-        val points = when (id) {
-            "strawberry", "tomato", "pepper" -> 5
-            "apple", "grape", "pitaya", "blueberry", "cherry" -> 8
-            else -> 3
-        }
-        val stages = if (points == 8) listOf(0, 2, 5, 8) else listOf(0, 1, 2, points)
-        CropConfig.builder().id(id).maxPoints(points).stages(stages.map {
-            CropStageConfig.builder().point(it).stageID("customcrops:${id}_$it")
-        }).build()
-    }
+    val crops = gardenCrops()
     val known = setOf("blueberry", "pineapple", "tomato", "chinese_cabbage", "retired")
     val click = mockk<PaperDialogClickContext>()
 
@@ -96,7 +84,7 @@ class GardenJournalTest : FunSpec({
         inspect("start-home", home)
         home.action("start").onClick.handle(click)
         book.route().buttons.none { it.id.value == "shop" } shouldBe true
-        val empty = GardenPages(gardenCrops { null }, known, false) { route = it }
+        val empty = GardenPages(emptyList(), known, false) { route = it }
         val unavailable = empty.home(null) {}
         inspect("registry-empty-home", unavailable)
         unavailable.contents() shouldContain "временно недоступен"

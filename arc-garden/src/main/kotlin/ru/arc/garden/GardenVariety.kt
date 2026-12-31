@@ -21,7 +21,7 @@ internal enum class GardenSpecies(
 
 internal data class GardenPollen(val pigment: GardenSpecies, val cultivated: Boolean)
 
-/** A single immutable pedigree travels with the seed and the corresponding CustomCrops state. */
+/** A single immutable pedigree travels with the seed and the planted crop. */
 internal data class GardenVariety(
     val species: GardenSpecies,
     val pigment: GardenSpecies,

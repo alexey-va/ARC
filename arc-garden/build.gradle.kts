@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "ru.ruscrafting.arc"
-version = "0.1.2"
+version = "0.2.0"
 base.archivesName.set("ArcGarden")
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
 kotlin { jvmToolchain(25) }
@@ -12,8 +12,14 @@ kotlin { jvmToolchain(25) }
 repositories {
     mavenCentral()
     maven("https://repo.rus-crafting.ru/grocermc/") { content { includeGroup("ru.ruscrafting.arc") } }
-    maven("https://repo.momirealms.net/releases/") { content { includeGroup("net.momirealms") } }
-    maven("https://jitpack.io") { content { includeGroup("com.github.LoneDev6") } }
+    exclusiveContent {
+        forRepository { maven("https://maven.enginehub.org/repo/") }
+        filter {
+            includeGroupByRegex("com[.]sk89q([.].*)?")
+            includeGroupByRegex("org[.]enginehub([.].*)?")
+        }
+    }
+    maven("https://jitpack.io") { content { includeGroup("com.github.LoneDev6"); includeGroup("com.github.angeschossen") } }
     maven("https://repo.codemc.io/repository/maven-public/") { content { includeGroup("com.github.retrooper") } }
     maven("https://repo.papermc.io/repository/maven-public/")
 }
@@ -25,15 +31,19 @@ dependencies {
     implementation("ru.ruscrafting.arc:arc-core-paper:2.7.100")
     implementation("ru.ruscrafting.arc:arc-core-menu:2.7.100")
     implementation("ru.ruscrafting.arc:arc-core-paper-menu:2.7.100")
-    val crops = "net.momirealms:custom-crops:3.6.52"
-    compileOnly(crops) { isTransitive = false }
+    // Import Zstandard-compressed legacy regions. No third-party crop engine is loaded or bundled.
+    implementation("io.airlift:aircompressor:0.27")
+    compileOnly("net.kyori:adventure-nbt:4.26.1")
+    testImplementation("net.kyori:adventure-nbt:4.26.1")
+    compileOnly(libs.com.github.angeschossen.landsapi)
+    compileOnly(libs.com.sk89q.worldguard.worldguard.bukkit)
+    compileOnly(libs.com.sk89q.worldedit.worldedit.bukkit)
     compileOnly(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
     compileOnly(libs.net.luckperms.api)
     compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
 
-    testImplementation(crops) { isTransitive = false }
     testImplementation(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
     testImplementation(libs.net.luckperms.api)
     testImplementation(libs.test.packetevents.spigot) { exclude(group = "io.netty") }
@@ -61,6 +71,7 @@ tasks.shadowJar {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     mergeServiceFiles()
+    relocate("io.airlift.compress", "ru.arc.garden.internal.compress")
     exclude("ru/arc/paper/api/**", "ru/arc/paper/runtime/PaperNativeCleanupServiceProvider*.class")
     exclude("ru/arc/paper/packet/PaperVisualPacketRuntime*.class")
     exclude("ru/arc/paper/display/PaperDisplayPassengerServiceProvider*.class")

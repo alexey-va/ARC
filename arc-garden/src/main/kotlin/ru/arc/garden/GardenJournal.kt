@@ -4,9 +4,6 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.luckperms.api.LuckPerms
-import net.momirealms.customcrops.api.BukkitCustomCropsAPI
-import net.momirealms.customcrops.api.core.Registries
-import net.momirealms.customcrops.api.core.mechanic.crop.CropConfig
 import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import ru.arc.paper.menu.DialogDecoration
@@ -61,10 +58,7 @@ internal class GardenJournal(
     }
 
     private fun show(player: Player, page: GardenPage) {
-        // Mode 2 is scheduled growth. A random tick or an unsupported world has no predictable interval.
-        val setting = BukkitCustomCropsAPI.get().getCustomCropsWorld(player.world)?.setting()
-        val seconds = setting?.takeIf { it.enableScheduler() && it.tickCropMode() == 2 }
-            ?.let { it.minTickUnit().toLong() * it.tickCropInterval() }
+        val seconds = GROWTH_SECONDS.takeIf { gardenWorld(player.world) }
         val pages = GardenPages(gardenCrops(), discoveries(player), canShop(player), seconds) { show(player, it) }
         dialogs.openInFlow(player, pages.page(), { show(player, page) }, {}, closeOnEscape(player))
     }
@@ -144,11 +138,9 @@ private val plants = buildList {
 
 internal fun gardenPlantLabel(id: String): String? = plants.firstOrNull { it.id == id }?.label
 
-/** Only enabled plants count towards personal progress. Read the current growth rules on each visit. */
-internal fun gardenCrops(lookup: (String) -> CropConfig? = Registries.CROP::get) = plants.mapNotNull { plant ->
-    val config = lookup(plant.id) ?: return@mapNotNull null
-    val repeat = if (GardenSpecies.find(plant.id) != null) GardenRegrowth.regrowthStage(config) else null
-    GardenCrop(plant.id, plant.label, plant.seed, config.maxPoints(), repeat?.let { config.maxPoints() - it.point() })
+internal fun gardenCrops() = plants.map { plant ->
+    val rule = GardenRules.crops.getValue(plant.id)
+    GardenCrop(plant.id, plant.label, plant.seed, rule.max, rule.repeat?.let { rule.max - it })
 }
 
 internal class GardenPages(

@@ -18,7 +18,8 @@ class GardenCommandTest : FunSpec({
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use { paper ->
                 val plugin = paper.loadGarden()
-                val crops = checkNotNull(paper.server.pluginManager.getPlugin("CustomCrops"))
+                paper.server.pluginManager.getPlugin("CustomCrops") shouldBe null
+                val items = checkNotNull(paper.server.pluginManager.getPlugin("ItemsAdder"))
                 val guest = paper.addPlayer("Gardener").apply { addAttachment(plugin, "arcgarden.debug", true) }
                 val admin = paper.addPlayer("GardenAdmin").apply { isOp = true }
                 val console = paper.server.consoleSender
@@ -33,7 +34,7 @@ class GardenCommandTest : FunSpec({
                 val book = mockk<GardenJournal>(relaxed = true)
                 journal.set(plugin, book)
                 try {
-                    for (label in listOf("garden", "сад", "огород")) {
+                    for (label in listOf("garden", "сад", "огород", "customcrops", "ccrops")) {
                         val command = checkNotNull(paper.server.commandMap.getCommand(label))
                         fun run(sender: CommandSender, vararg args: String) {
                             command.execute(sender, label, args) shouldBe true
@@ -52,8 +53,11 @@ class GardenCommandTest : FunSpec({
                         generateSequence { guest.nextComponentMessage() }.map(plain::serialize).toList() shouldBe
                             List(3) { "Нет доступа к этой команде." }
                         consoleText().contains("version=") shouldBe false
-                        complete(admin, "") shouldBe listOf("admin")
-                        complete(console, "") shouldBe listOf("admin", "debug")
+                        complete(guest, "re") shouldBe emptyList()
+                        complete(rcon, "re") shouldBe emptyList()
+                        complete(admin, "") shouldBe listOf("admin", "reload")
+                        complete(console, "") shouldBe listOf("admin", "debug", "reload")
+                        complete(console, "debug", "") shouldBe listOf("data", "worlds")
                         run(admin, "AdMiN")
                         val rows = generateSequence { admin.nextComponentMessage() }.map(plain::serialize).toList()
                         rows shouldBe listOf("Нет доступа к этой команде.", "Нет доступа к этой команде.",
@@ -64,18 +68,22 @@ class GardenCommandTest : FunSpec({
                         run(console, "dEBUg")
                         val snapshot = consoleText()
                         snapshot shouldContain "ARCGARDEN_DEBUG version=${plugin.pluginMeta.version} ready=true journal=true"
-                        snapshot shouldContain "custom_crops=true items_adder=true crops_reloading=false"
+                        snapshot shouldContain "items_adder=true crops=15"
                         snapshot shouldContain "perennials=3 pollen_samples=0 tracked_tasks="
                         snapshot shouldContain "furniture_limit_per_chunk=37 blocked_plantings=0 last_planting_block=none"
-                        run(console, "debug")
+                        run(console, "debug", "data")
                         consoleText() shouldBe snapshot
+                        run(console, "debug", "worlds")
+                        consoleText() shouldContain "ARCGARDEN_WORLDS"
+                        run(console, "reload")
+                        consoleText() shouldContain "Идёт обновление культур"
                         run(guest)
                     }
-                    verify(exactly = 3) { book.open(guest) }
+                    verify(exactly = 5) { book.open(guest) }
                     verify(exactly = 0) { book.open(admin) }
-                    paper.server.pluginManager.disablePlugin(crops)
+                    paper.server.pluginManager.disablePlugin(items)
                     paper.server.dispatchCommand(console, "garden debug") shouldBe true
-                    consoleText() shouldContain "ready=false journal=true custom_crops=false"
+                    consoleText() shouldContain "ready=false journal=true items_adder=false"
                     paper.server.dispatchCommand(console, "garden admin") shouldBe true
                     consoleText() shouldBe "Садовая книга или селекция недоступны."
                 } finally {

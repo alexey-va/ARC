@@ -1,4 +1,4 @@
 schema = 1
 platform = "paper"
 core_version = "2.7.100"
-capabilities = ["health", "localized-text", "logging", "paper-block-protection", "paper-menu", "paper-testing", "runtime", "scheduling", "structured-debug"]
+capabilities = ["health", "localized-text", "logging", "paper-block-protection", "paper-menu", "paper-spatial-scenes", "paper-testing", "runtime", "scheduling", "structured-debug"]
