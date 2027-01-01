@@ -13,12 +13,21 @@ import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.menu.DialogTextLayout
+import ru.arc.util.Common
+import ru.arc.xserver.XAction
 import ru.arc.xserver.XMessage
 import java.util.UUID
 
 class BoardBossBarTest : StringSpec({
+    val theme = ru.arc.paper.menu.DialogDecoration(net.kyori.adventure.key.Key.key("arc:dialog_ui"), 0xF9F00, 0xF9F10)
+    fun advance(point: Int) = when (point) {
+        in 0xF9F00..0xF9F0F -> 1 shl (point - 0xF9F00)
+        in 0xF9F10..0xF9F1F -> -(1 shl (point - 0xF9F10))
+        in 0xF9300..0xF9314 -> 15
+        else -> 0
+    }
+
     "each stored colour has a separate frame fitted to the visible text" {
-        val theme = ru.arc.paper.menu.DialogDecoration(net.kyori.adventure.key.Key.key("arc:dialog_ui"), 0xF9F00, 0xF9F10)
         BoardStyle.entries.map { it.key }.toSet() shouldBe BarColor.entries.toSet()
         BoardStyle.entries.map { it.row }.toSet().size shouldBe 7
         for (style in BoardStyle.entries) {
@@ -34,14 +43,27 @@ class BoardBossBarTest : StringSpec({
                 codes.count { it == base } shouldBe 1
                 codes.count { it == base + 1 } shouldBe (inner + 13) / 14
                 codes.count { it == base + 2 } shouldBe 1
-                val shifts = codes.sumOf { c -> when (c) {
-                    in 0xF9F00..0xF9F0F -> 1 shl (c - 0xF9F00)
-                    in 0xF9F10..0xF9F1F -> -(1 shl (c - 0xF9F10))
-                    in base..base + 2 -> 15
-                    else -> 0
-                } }
-                width + shifts shouldBe inner + 28
+                width + codes.sumOf(::advance) shouldBe inner + 28
             }
+        }
+    }
+
+    "NPC bars centre even short orders in a 312px frame after cross-server delivery" {
+        val viewer = mockk<Player>()
+        for (item in listOf("Книги с пером", "Хлеб", "Колотый глубинный сланец")) {
+            val message = boardMessage(contractHeadline(item, 3518), BarColor.YELLOW, 10, "arc.chat.notify", fullWidth = true)
+            val json = Common.gson.toJson(message, XAction::class.java)
+            val received = Common.gson.fromJson(json, XAction::class.java) as XMessage
+            val data = checkNotNull(received.bossBarData)
+            data.fullWidth shouldBe true
+            val line = received.component(viewer)
+            val width = checkNotNull(DialogTextLayout.naturalWidth(line))
+            val style = BoardStyle.from(data.color)
+            style.frame(line, null, data.fullWidth) shouldBe line
+            val frame = style.frame(line, theme, data.fullWidth)
+            val points = PlainTextComponentSerializer.plainText().serialize(frame).codePoints().toArray()
+            points.takeWhile { it != 'П'.code }.sumOf(::advance) shouldBe (312 - width) / 2
+            points.sumOf(::advance) + width shouldBe 312
         }
     }
 
@@ -51,6 +73,7 @@ class BoardBossBarTest : StringSpec({
             val text = boardHeadline("Anna", title, route = BOARD_WIRE_ROUTE)
             val message = boardMessage(text, BarColor.PURPLE, 10, "arc.chat.notify")
             message.type shouldBe XMessage.Type.BOSS_BAR
+            checkNotNull(message.bossBarData).fullWidth shouldBe false
             checkNotNull(message.serializedMessage).contains('%') shouldBe false
             message.serializedMessage!!.contains("  /arc board") shouldBe true
             message.conditions?.size shouldBe 2

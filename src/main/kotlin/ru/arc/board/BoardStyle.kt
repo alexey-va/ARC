@@ -21,10 +21,10 @@ internal enum class BoardStyle(val key: BarColor, val title: String, val accent:
 
     val caption get() = Component.text(title, TextColor.color(accent))
 
-    fun frame(content: Component, theme: DialogDecoration?): Component {
+    fun frame(content: Component, theme: DialogDecoration?, fullWidth: Boolean = false): Component {
         if (theme == null) return content
         val width = DialogTextLayout.naturalWidth(content)?.takeIf { it in 1..MAX_TEXT } ?: return content
-        val inner = (width + 2 * PADDING).coerceIn(TILE, MAX_TEXT)
+        val inner = if (fullWidth) MAX_TEXT else (width + 2 * PADDING).coerceIn(TILE, MAX_TEXT)
         fun piece(index: Int) = Component.text(Character.toString(0xf9300 + row * 3 + index), NamedTextColor.WHITE)
             .font(Key.key("arc:board")).shadowColor(ShadowColor.none())
         return theme.buttonLabel(inner + 2 * TILE + 4) {

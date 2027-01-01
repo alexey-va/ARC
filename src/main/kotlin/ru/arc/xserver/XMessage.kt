@@ -199,7 +199,8 @@ class XMessage(
         @SerializedName("n") val name: String? = null,
         @SerializedName("c") val color: BarColor? = null,
         @SerializedName("s") val seconds: Int = 0,
-        @SerializedName("t") val keepFor: Int = 0
+        @SerializedName("t") val keepFor: Int = 0,
+        @SerializedName("w") val fullWidth: Boolean = false,
     )
 
     data class ToastData(

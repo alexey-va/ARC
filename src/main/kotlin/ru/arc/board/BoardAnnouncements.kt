@@ -31,11 +31,11 @@ internal fun boardBarComponent(raw: String): Component {
     return text.children(text.children().dropLast(1) + route.content("  /board"))
 }
 
-internal fun boardMessage(text: Component, color: BarColor, seconds: Int, permission: String) = XMessage(
+internal fun boardMessage(text: Component, color: BarColor, seconds: Int, permission: String, fullWidth: Boolean = false) = XMessage(
     type = XMessage.Type.BOSS_BAR,
     serializedMessage = MiniMessage.miniMessage().serialize(text).replace("%", WIRE_PERCENT),
     serializationType = XMessage.SerializationType.MINI_MESSAGE,
-    bossBarData = XMessage.BossBarData(name = "board", color = color, seconds = seconds),
+    bossBarData = XMessage.BossBarData(name = "board", color = color, seconds = seconds, fullWidth = fullWidth),
     conditions = listOf(XCondition.ofPermission("arc.board"), XCondition.ofPermission(permission)),
 )
 
@@ -56,7 +56,9 @@ internal class BoardAnnouncements(private val tasks: LifecycleTaskScope) : AutoC
         tasks.callSync(token) {
             val text = order?.announcement ?: boardHeadline(checkNotNull(entry).playerName, entry.title, route = BOARD_WIRE_ROUTE, style = BoardStyle.from(entry.color))
             val color = if (order != null) BarColor.YELLOW else checkNotNull(entry).color
-            AnnounceManager.announce(boardMessage(text, color, BoardConfig.secondsOnScreen, BoardConfig.receivePermission))
+            AnnounceManager.announce(
+                boardMessage(text, color, BoardConfig.secondsOnScreen, BoardConfig.receivePermission, fullWidth = order != null),
+            )
         }.await()
     }
 
@@ -65,7 +67,7 @@ internal class BoardAnnouncements(private val tasks: LifecycleTaskScope) : AutoC
         if (!player.isOnline || !tasks.isCurrent(token)) return
         visible.remove(player.uniqueId)?.let { it.player.hideBossBar(it.bar) }
         val theme = ArcMenus.dialogDecoration?.takeIf { player.pylonArtwork(true) }
-        val title = BoardStyle.from(data.color).frame(text, theme)
+        val title = BoardStyle.from(data.color).frame(text, theme, fullWidth = data.fullWidth)
         val bar = BossBar.bossBar(title, 1f, BossBar.Color.WHITE, BossBar.Overlay.PROGRESS)
         val ticks = data.seconds.coerceIn(1, 60) * 20
         visible[player.uniqueId] = Visible(player, bar, ticks, ticks)
