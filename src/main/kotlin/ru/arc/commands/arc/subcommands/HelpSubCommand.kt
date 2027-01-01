@@ -6,6 +6,7 @@ import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.commands.arc.ArcCommand
@@ -30,13 +31,27 @@ object HelpSubCommand : SubCommand {
     override val defaultDescription = "Показать справку по командам"
     override val defaultUsage = "/arc help [раздел|команда]"
 
+    internal fun openPage(player: Player, page: HelpCenterPage): Boolean {
+        if (!player.hasSubcommandAccess(this)) player.sendMessage(CommandConfig.noPermission())
+        else if (!HelpCenterModule.open(player, page)) unavailable(player)
+        return true
+    }
+
+    private fun unavailable(player: Player) {
+        player.sendMessage(Component.text("Справка сейчас недоступна. Попробуйте позже.", NamedTextColor.WHITE))
+    }
+
     override fun execute(sender: CommandSender, args: Array<String>): Boolean {
         val player = sender.player
         if (player != null && ARC.plugin?.runtimeProfile != ArcRuntimeProfile.ISOLATED) {
             val query = args.joinToString(" ").trim()
             val page = if (query.isEmpty()) HelpCenterPage.HELP else HelpCenterPage.from(query)
             val opened = if (page != null) HelpCenterModule.open(player, page) else HelpCenterModule.search(player, query)
-            if (!opened) player.sendMessage(Component.text("Справка сейчас недоступна. Попробуйте позже.", NamedTextColor.WHITE))
+            if (!opened) {
+                // A handled Bukkit command can still fail to render the builder panel.
+                if (page == HelpCenterPage.BUILDER && openBuilderProjects(player)) return true
+                unavailable(player)
+            }
             return true
         }
         if (args.isNotEmpty()) {
@@ -48,6 +63,12 @@ object HelpSubCommand : SubCommand {
         // Список всех команд
         showAllCommands(sender)
         return true
+    }
+
+    private fun openBuilderProjects(player: Player): Boolean {
+        val builder = player.server.getPluginCommand("arcbuilder:builder") ?: return false
+        if (builder.plugin.name != "ArcBuilder" || !builder.plugin.isEnabled || !builder.testPermissionSilent(player)) return false
+        return builder.execute(player, "builder", arrayOf("projects"))
     }
 
     private fun showAllCommands(sender: CommandSender) {

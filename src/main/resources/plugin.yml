@@ -121,6 +121,10 @@ commands:
   menu:
     description: Open the player navigation menu
     usage: /menu
+  казино:
+    description: Перейти в казино
+    usage: /казино
+    permission: arc.help.ui.use
   справка:
     description: Открыть раздел справки или найти подсказку
     usage: /справка [запрос]
@@ -151,6 +155,7 @@ commands:
       - шкафы
       - диски
       - книги
+      - строитель
       - мебель
       - огород
       - грядки

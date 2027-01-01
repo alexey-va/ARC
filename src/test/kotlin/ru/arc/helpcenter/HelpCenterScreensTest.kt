@@ -3182,6 +3182,25 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `casino guide rechecks the same destination as the public warp`() {
+        controller.search(player, "казино")
+        paper.performTicks(2)
+        click("result_guide_casino")
+        screen.id shouldBe "help.guide.casino"
+        every { gateway.serverWarps(player) } returns emptyList()
+        click("place_casino")
+        verify(exactly = 0) { gateway.travelTo(any(), any()) }
+        screen.buttons.none { it.id.value == "place_casino" } shouldBe true
+        every { gateway.serverWarps(player) } returns ServerWarp.entries
+        controller.search(player, "казино")
+        paper.performTicks(2)
+        click("result_guide_casino")
+        click("place_casino")
+        verify(exactly = 1) { gateway.travelTo(player, ServerWarp.CASINO) }
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `guide actions recheck permissions`() {
         val access = player.addAttachment(paper.createSimplePlugin("GuideActionAccess"), "arcecojobs.use", true)
         open(HelpCenterPage.FEATURES)
@@ -3647,7 +3666,8 @@ class HelpCenterScreensTest {
     @Test
     fun `builder entry accepts individual tool and book rights then rechecks revocation`() {
         val access = player.addAttachment(paper.createSimplePlugin("BuilderAccess"))
-        for (permission in listOf("arcbuild.use", "arcbuild.copy", "arcbuild.book.create")) {
+        for (permission in listOf("arcbuild.use", "arcbuild.copy", "arcbuild.book.create",
+            "arcbuild.rotate", "arcbuild.buildwand", "arcbuild.display")) {
             access.setPermission(permission, true)
             open(HelpCenterPage.TECHNOLOGY)
             click("command_builder")
@@ -3658,6 +3678,10 @@ class HelpCenterScreensTest {
             click("command_builder")
             click("builder_wand")
             assertEquals("builder wand", executed.last())
+            open(HelpCenterPage.BUILDER)
+            assertEquals("help.builder", screen.id)
+            click("builder_help")
+            assertEquals("builder help", executed.last())
             executed.clear()
             open(HelpCenterPage.TECHNOLOGY)
             access.setPermission(permission, false)
@@ -3665,6 +3689,8 @@ class HelpCenterScreensTest {
             assertTrue(executed.isEmpty())
             open(HelpCenterPage.TECHNOLOGY)
             assertFalse(screen.buttons.any { it.id.value == "command_builder" })
+            open(HelpCenterPage.BUILDER)
+            assertFalse(screen.id == "help.builder")
         }
     }
 

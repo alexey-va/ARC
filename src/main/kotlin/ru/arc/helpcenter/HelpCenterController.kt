@@ -243,6 +243,9 @@ internal class HelpCenterController(
             HelpCenterPage.DRAWERS -> openFeatureGuide(player, "drawers", returnTo = null)
             HelpCenterPage.DISKS -> openFeatureGuide(player, "drawer-disks", returnTo = null)
             HelpCenterPage.BUILD_BOOKS -> openFeatureGuide(player, "build-books", returnTo = null)
+            HelpCenterPage.BUILDER -> if (availableCatalog(player).any { it.id == "builder" }) {
+                openBuilder(player)
+            } else player.sendMessage(text("action-unavailable"))
             HelpCenterPage.FURNITURE -> openFeatureGuide(player, "furniture", returnTo = null)
             HelpCenterPage.CROPS -> openFeatureGuide(player, "crops", returnTo = null)
             HelpCenterPage.FISHING -> openFeatureGuide(player, "fishing", returnTo = null)
@@ -796,6 +799,8 @@ internal class HelpCenterController(
                     action.id == "spawn" && here?.server == "spawn" && here.world == "rc_origin_spawn" ||
                         action.id == "board-new" && quote?.allowed != true
                 }?.let { commandButton(player, it) }
+                is HelpCenterGuideAction.Place -> action.warp.takeIf { it in gateway.serverWarps(player) }
+                    ?.let { placeButton(player, it, reopen) }
                 is HelpCenterGuideAction.Topic -> guideButton(player, action.id, reopen)
                 HelpCenterGuideAction.IgnoreSettings -> ignores.listButton(player, reopen)
                 is HelpCenterGuideAction.Page -> {
@@ -1215,14 +1220,7 @@ internal class HelpCenterController(
         section("server_warps", "places-title", current.server, 0x10A003, current.copy(server = !current.server))
         if (current.server) {
             places.forEach { place ->
-                grid += contextButton("place_${place.id}", text("place-${place.id}-label"), text("place-${place.id}-tooltip")) {
-                    if (travelToPlace(player, place, it)) {
-                        markNavigation(player)
-                        closeDialog(player)
-                    } else {
-                        openWarps(player, current)
-                    }
-                }
+                grid += placeButton(player, place) { openWarps(player, current) }
             }
             finish("places")
         }
@@ -1294,6 +1292,14 @@ internal class HelpCenterController(
         }
         return shortened(low)
     }
+
+    private fun placeButton(player: Player, place: ServerWarp, reopen: () -> Unit) =
+        contextButton("place_${place.id}", text("place-${place.id}-label"), text("place-${place.id}-tooltip")) {
+            if (travelToPlace(player, place, it)) {
+                markNavigation(player)
+                closeDialog(player)
+            } else reopen()
+        }
 
     fun travelToPlace(player: Player, place: ServerWarp, context: PaperDialogClickContext? = null): Boolean {
         val target = "place:${place.id}"
@@ -1418,7 +1424,7 @@ internal class HelpCenterController(
                         execute(player, "builder wand")
                     }.closing(),
                     button("builder_help", text("builder-help-label"), text("builder-help-tooltip")) {
-                        execute(player, "builder")
+                        execute(player, "builder help")
                     }.closing(),
                 ),
                 exitButton = backButton("back", player, action = { openCategory(it, HelpCenterCategory.TECHNOLOGY, true) }),
@@ -1766,7 +1772,8 @@ internal class HelpCenterController(
             CommandDefinition(
                 "builder", HelpCenterCategory.TECHNOLOGY, "builder", HelpCenterFeature.BUILDER,
                 anyPermissions = setOf(
-                    "arcbuild.use", "arcbuild.fill", "arcbuild.replace", "arcbuild.disconnect",
+                    "arcbuild.use", "arcbuild.rotate", "arcbuild.buildwand", "arcbuild.display",
+                    "arcbuild.fill", "arcbuild.replace", "arcbuild.disconnect",
                     "arcbuild.copy", "arcbuild.paste", "arcbuild.deconstruct", "arcbuild.crown",
                     "arcbuild.book.create", "arcbuild.book.sell", "arcbuild.book.use",
                 ),

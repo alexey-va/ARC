@@ -17,6 +17,7 @@ import ru.arc.audit.Type
 import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.SubCommand
 import ru.arc.commands.arc.tabComplete
+import ru.arc.helpcenter.HelpCenterPage
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.economyshop.ShopPurchaseOutcome
 import ru.arc.hooks.economyshop.ShopPurchaseStatus
@@ -38,6 +39,7 @@ internal object BuySubCommand : SubCommand {
         args: Array<String>,
     ): Boolean {
         val player = requirePlayer(sender) ?: return true
+        if (args.isEmpty()) return HelpSubCommand.openPage(player, HelpCenterPage.SHOPS)
         val maxAmount = CommandConfig.getCommandInt(configKey, "max-amount", DEFAULT_MAX_AMOUNT).coerceAtLeast(1)
         when (val parsed = BuyCommandInput.parse(args, maxAmount)) {
             BuyParseResult.InvalidSyntax -> sendUsage(sender)

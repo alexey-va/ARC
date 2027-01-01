@@ -201,6 +201,7 @@ class HelpCenterGuideCatalogTest : StringSpec({
                         is HelpCenterGuideAction.Command -> (action.id in HelpCenterController.catalogCommandIds) shouldBe true
                         is HelpCenterGuideAction.Topic -> (action.id in HelpCenterGuideCatalog.byId) shouldBe true
                         is HelpCenterGuideAction.Page -> settings.text(action.labelKey).isNotBlank() shouldBe true
+                        is HelpCenterGuideAction.Place -> settings.text("place-${action.warp.id}-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.GardenBook -> settings.text("guide-garden-book-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.FishingAtlas -> settings.text("guide-fishing-atlas-label").isNotBlank() shouldBe true
                         HelpCenterGuideAction.FarmingShop -> settings.text("guide-farming-shop-label").isNotBlank() shouldBe true

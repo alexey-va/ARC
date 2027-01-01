@@ -7,6 +7,7 @@ import io.mockk.mockkObject
 import io.mockk.verify
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import org.bukkit.command.PluginCommandUtils
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -106,6 +107,35 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
     }
 
     @Test
+    fun `casino uses the checked public warp on both backends and never accepts a destination argument`() {
+        val player = server.addPlayer("Visitor")
+        val previousHook = HookRegistry.huskHomesHook
+        val previousServer = ARC.serverName
+        val hook = mockk<HuskHomesHook>()
+        val target = ServerWarp.CASINO.destination
+        target.server shouldBe "spawn"
+        target.world shouldBe "rc_atelier_casino"
+        every { hook.teleport(player, target) } returns true
+        try {
+            MockBukkit.createMockPlugin("HuskHomes")
+            HookRegistry.huskHomesHook = hook
+            ARC.serverName = "survival"
+            server.dispatchCommand(player, "arc:казино") shouldBe true
+            verify(exactly = 1) { hook.teleport(player, target) }
+            server.dispatchCommand(player, "казино elsewhere") shouldBe true
+            ARC.serverName = "spawn"
+            server.dispatchCommand(player, "казино") shouldBe true
+            verify(exactly = 1) { hook.teleport(player, any()) }
+            server.addSimpleWorld(requireNotNull(target.world))
+            server.dispatchCommand(player, "казино") shouldBe true
+            verify(exactly = 2) { hook.teleport(player, target) }
+        } finally {
+            ARC.serverName = previousServer
+            HookRegistry.huskHomesHook = previousHook
+        }
+    }
+
+    @Test
     fun `a named Russian warp uses the original command with the visiting player's permissions`() {
         val player = server.addPlayer("Visitor")
         val visits = mutableListOf<String>()
@@ -146,6 +176,40 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
     }
 
     @Test
+    fun `a failed builder panel opens projects once as the same player without reopening the root`() {
+        val player = server.addPlayer("Builder")
+        val builder = PluginCommandUtils.createPluginCommand("builder", MockBukkit.createMockPlugin("ArcBuilder"))
+        val calls = mutableListOf<String>()
+        builder.setExecutor { sender, _, label, args ->
+            assertSame(player, sender)
+            calls += (listOf(label) + args).joinToString(" ")
+            true
+        }
+        server.commandMap.register("arcbuilder", builder) shouldBe true
+        mockkObject(HelpCenterModule) {
+            every { HelpCenterModule.open(player, any()) } returns false
+            server.dispatchCommand(player, "строитель") shouldBe true
+            server.dispatchCommand(player, "arc") shouldBe true
+            calls shouldBe listOf("builder projects")
+        }
+    }
+
+    @Test
+    fun `bare arc and the builder shortcut dispatch directly without a search or chat usage`() {
+        val player = server.addPlayer("Visitor")
+        mockkObject(HelpCenterModule) {
+            every { HelpCenterModule.open(player, any()) } returns true
+            for (route in listOf("arc", "строитель", "arc:строитель")) {
+                assertTrue(server.dispatchCommand(player, route))
+            }
+            verify(exactly = 1) { HelpCenterModule.open(player, HelpCenterPage.HELP) }
+            verify(exactly = 2) { HelpCenterModule.open(player, HelpCenterPage.BUILDER) }
+            verify(exactly = 0) { HelpCenterModule.search(any(), any()) }
+            player.nextComponentMessage() shouldBe null
+        }
+    }
+
+    @Test
     fun `factory and legacy commands open the same atlas while only the help root accepts a search`() {
         val player = server.addPlayer("Visitor")
         mockkObject(HelpCenterModule) {
@@ -173,6 +237,9 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
             player.addAttachment(plugin, "arc.test.help", false)
             assertTrue(server.dispatchCommand(player, "якоря"))
             server.dispatchCommand(player, "arc:варп end") shouldBe true
+            for (route in listOf("arc", "buy", "arc buy", "строитель", "arc:казино")) {
+                server.dispatchCommand(player, route) shouldBe true
+            }
             verify(exactly = 0) { HelpCenterModule.travelToPlace(any(), any()) }
             verify(exactly = 0) { HelpCenterModule.open(any(), any()) }
             player.addAttachment(plugin, "arc.test.help", true)

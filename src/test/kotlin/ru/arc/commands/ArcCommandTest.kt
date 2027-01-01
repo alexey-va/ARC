@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
+import io.mockk.verify
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -27,6 +28,7 @@ import ru.arc.commands.arc.subcommands.RespawnOnRtpSubCommand
 import ru.arc.dungeons.api.ArcDungeonsService
 import ru.arc.gui.ArcMenus
 import ru.arc.helpcenter.HelpCenterModule
+import ru.arc.helpcenter.HelpCenterPage
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.rtp.RtpCompletionRequest
 import java.util.concurrent.CompletableFuture
@@ -73,13 +75,17 @@ class ArcCommandTest : TestBase() {
     // ==================== No Args Test ====================
 
     @Test
-    @DisplayName("No args shows usage message")
+    @DisplayName("The player root opens help and the console keeps its usage")
     fun testNoArgs() {
-        val result = arcCommand.onCommand(player, mockCommand, "arc", arrayOf())
-
-        assertTrue(result)
-        // ArcCommand shows usage when no args provided
-        assertTrue(player.hasReceivedMessage(), "Should send usage message")
+        mockkObject(HelpCenterModule) {
+            every { HelpCenterModule.open(player, HelpCenterPage.HELP) } returns true
+            assertTrue(arcCommand.onCommand(player, mockCommand, "arc", emptyArray()))
+            assertFalse(player.hasReceivedMessage())
+            val console = server.consoleSender
+            assertTrue(arcCommand.onCommand(console, mockCommand, "arc", emptyArray()))
+            assertNotNull(console.nextComponentMessage())
+            verify(exactly = 1) { HelpCenterModule.open(player, HelpCenterPage.HELP) }
+        }
     }
 
     @Test

@@ -705,6 +705,7 @@ open class ARC : JavaPlugin() {
         ChatModeAliasCommand.register(this)
         registerCommand("menu", MainMenuCommand, null)
         registerCommand("справка", ru.arc.commands.HelpShortcutCommand, null)
+        registerCommand("казино", ru.arc.commands.HelpShortcutCommand, null)
         registerCommand("skin", ru.arc.commands.SkinMenuCommand, null)
         if (server.pluginManager.isPluginEnabled("Adapt")) {
             registerCommand("skills", ru.arc.adapt.AdaptSkills, null)

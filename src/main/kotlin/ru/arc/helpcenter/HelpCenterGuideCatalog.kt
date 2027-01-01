@@ -10,6 +10,7 @@ data class HelpCenterGuideText(
 
 internal sealed interface HelpCenterGuideAction {
     data class Command(val id: String) : HelpCenterGuideAction
+    data class Place(val warp: ServerWarp) : HelpCenterGuideAction
     data class Page(val page: HelpCenterPage, val labelKey: String) : HelpCenterGuideAction
     data class Topic(val id: String) : HelpCenterGuideAction
     data object GardenBook : HelpCenterGuideAction
@@ -924,14 +925,14 @@ internal object HelpCenterGuideCatalog {
                 "Найти физический стол и посмотреть правила игры.",
                 """
                 <color:#f4bd6a>Перед ставкой</color>
-                На спавне посетите казино и взаимодействуйте с игровым столом или автоматом. Прочитайте правила, выберите доступное место и проверьте ставку до подтверждения.
+                Команда /казино перенесёт вас к игровым столам. Выберите стол или автомат. Перед подтверждением прочитайте правила и проверьте ставку.
 
                 <color:#f4bd6a>Игра с друзьями</color>
-                Результат игры не гарантирует выигрыш. Для игры с друзьями используйте приглашения самого стола; административная команда казино для участия не нужна.
+                Пригласите друзей за стол через меню игры. Выигрыш не гарантирован.
                 """.trimIndent(),
                 "казино карты дурак боулинг рулетка блекджек блэкджек покер слоты автоматы ставка игры",
             ),
-            listOf(HelpCenterGuideAction.Command("spawn")),
+            listOf(HelpCenterGuideAction.Place(ServerWarp.CASINO)),
         ),
         HelpCenterGuideTopic(
             "votes", HelpCenterCategory.ACTIVITIES,

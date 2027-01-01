@@ -35,6 +35,11 @@ object HelpShortcutCommand : TabExecutor {
             return true
         }
         val name = label.substringAfter(':').lowercase()
+        if (name == "казино") {
+            if (args.isEmpty()) HelpCenterModule.travelToPlace(sender, ServerWarp.CASINO)
+            else sender.sendMessage(CommandConfig.usage("/казино"))
+            return true
+        }
         val page = HelpCenterPage.from(name) ?: return false
         if (page == HelpCenterPage.HELP) return HelpSubCommand.execute(sender, args)
         if (name == "ртп" && args.isNotEmpty()) {

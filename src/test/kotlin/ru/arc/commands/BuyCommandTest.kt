@@ -1,5 +1,8 @@
 package ru.arc.commands
 
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.verify
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.command.CommandExecutor
@@ -16,6 +19,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.LegacySubCommandExecutor
+import ru.arc.helpcenter.HelpCenterModule
+import ru.arc.helpcenter.HelpCenterPage
 import ru.arc.hooks.HookRegistry
 import ru.arc.hooks.economyshop.ShopPurchaseOutcome
 import ru.arc.hooks.economyshop.ShopPurchaseService
@@ -31,6 +36,18 @@ class BuyCommandTest : CommandDispatchTestBase() {
         HookRegistry.shopPurchaseService = null
         purchases.clear()
         purchasePlayers.clear()
+    }
+
+    @Test
+    fun `empty purchase commands open shops without buying or dispatching a vendor command`() {
+        HookRegistry.shopPurchaseService = fakeService()
+        val player = server.addPlayer()
+        mockkObject(HelpCenterModule) {
+            every { HelpCenterModule.open(player, HelpCenterPage.SHOPS) } returns true
+            for (route in listOf("buy", "arc buy")) assertTrue(server.dispatchCommand(player, route))
+            verify(exactly = 2) { HelpCenterModule.open(player, HelpCenterPage.SHOPS) }
+        }
+        assertTrue(purchases.isEmpty())
     }
 
     @Test

@@ -4,6 +4,8 @@ import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
 import org.bukkit.command.TabCompleter
+import org.bukkit.entity.Player
+import ru.arc.helpcenter.HelpCenterPage
 import ru.arc.ARC
 import ru.arc.config.ArcRuntimeProfile
 import ru.arc.commands.arc.subcommands.AdminSubCommand
@@ -167,17 +169,11 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         args: Array<String>,
     ): Boolean {
         if (args.isEmpty()) {
+            if (sender is Player && profile == ArcRuntimeProfile.FULL) {
+                return HelpSubCommand.openPage(sender, HelpCenterPage.HELP)
+            }
             sender.sendMessage(CommandConfig.arcUsage())
-            sender.sendMessage(
-                CommandConfig.get(
-                    "arc.help-hint",
-                    if (sender is org.bukkit.entity.Player && profile == ArcRuntimeProfile.FULL) {
-                        "<gray>Справка: <white>/справка"
-                    } else {
-                        "<gray>Справка: <white>/arc help"
-                    },
-                ),
-            )
+            sender.sendMessage(CommandConfig.get("arc.help-hint", "<gray>Справка: <white>/arc help"))
             return true
         }
 
