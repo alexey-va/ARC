@@ -7,7 +7,10 @@ import ru.arc.config.ConfigManager
 // The proxy wire format and LeafRTP keep "survival" across world changes.
 // Permissions, the allowlist, and first-visit state always use the Bukkit name.
 internal const val SURVIVAL_SELECTOR = "survival"
-internal val russianRtpSelectors = mapOf("ваниль" to "vanilla", "добыча" to "mining", "биомы" to SURVIVAL_SELECTOR)
+private val russianRtpChoices = mapOf("ванила" to "vanilla", "добыча" to "mining", "биомы" to SURVIVAL_SELECTOR)
+
+// Keep the previous spelling only for commands already saved by players.
+internal val russianRtpSelectors = russianRtpChoices + ("ваниль" to "vanilla")
 
 internal fun Config.survivalRtpWorld(): String =
     string("rtp-respawn.survival-world", SURVIVAL_SELECTOR).trim().lowercase()
@@ -29,7 +32,7 @@ internal class RtpWorldBinding(
     fun allows(worldName: String): Boolean = worldName.trim().lowercase() in allowedWorlds
 
     fun russianChoices(available: (String) -> Boolean = { true }): List<String> =
-        russianRtpSelectors.mapNotNull { (name, selector) ->
+        russianRtpChoices.mapNotNull { (name, selector) ->
             name.takeIf { destinations[selector]?.let(available) == true }
         }
 

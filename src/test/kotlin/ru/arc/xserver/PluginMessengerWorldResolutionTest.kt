@@ -37,7 +37,7 @@ class PluginMessengerWorldResolutionTest :
             worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe null
             worlds.networkWorld("survival", iris) shouldBe null
             worlds.networkWorld("vanilla", iris) shouldBe "vanilla"
-            worlds.russianChoices() shouldBe listOf("ваниль")
+            worlds.russianChoices() shouldBe listOf("ванила")
             worlds.networkWorld("mining", iris) shouldBe null
             RtpWorldBinding(iris, allowed + iris).networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe iris
         }
@@ -51,7 +51,7 @@ class PluginMessengerWorldResolutionTest :
                     worlds.networkWorld("vanilla", from) shouldBe "vanilla"
                     worlds.networkWorld("mining", from) shouldBe "mining"
                 }
-                worlds.russianChoices() shouldBe listOf("ваниль", "добыча")
+                worlds.russianChoices() shouldBe listOf("ванила", "добыча")
                 worlds.russianChoices { it == "mining" } shouldBe listOf("добыча")
                 worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, " Mining ") shouldBe "mining"
                 worlds.networkWorld("survival", "mining") shouldBe null
@@ -64,7 +64,7 @@ class PluginMessengerWorldResolutionTest :
             RtpWorldBinding().networkWorld("mining", "vanilla") shouldBe "mining"
             val iris = "world_iris_survival"
             val worlds = RtpWorldBinding(iris, setOf("vanilla", "mining", iris))
-            worlds.russianChoices() shouldBe listOf("ваниль", "добыча", "биомы")
+            worlds.russianChoices() shouldBe listOf("ванила", "добыча", "биомы")
             worlds.russianChoices { it == iris } shouldBe listOf("биомы")
             worlds.networkWorld("survival", "world_the_end") shouldBe iris
         }

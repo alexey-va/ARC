@@ -33,19 +33,20 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
         val previous = ARC.pluginMessenger
         try {
             ARC.pluginMessenger = messenger
-            for (name in listOf("ваниль", "ДОБЫЧА", "Биомы", "биомы --only-if-first", "mining", "../world", "--only-if-first")) {
+            for (name in listOf("ванила", "ВАНИЛЬ", "ДОБЫЧА", "Биомы", "биомы --only-if-first", "mining", "../world", "--only-if-first")) {
                 server.dispatchCommand(player, "ртп $name") shouldBe true
             }
-            sent shouldBe listOf("vanilla", "mining", "survival").map { BackendRtpRequest.create(player.uniqueId, it) }
+            sent shouldBe listOf("vanilla", "vanilla", "mining", "survival").map { BackendRtpRequest.create(player.uniqueId, it) }
             val shortcut = requireNotNull(plugin.getCommand("справка"))
+            shortcut.tabComplete(player, "ртп", arrayOf("ван")) shouldBe listOf("ванила")
             shortcut.tabComplete(player, "ртп", arrayOf("б")) shouldBe listOf("биомы")
             shortcut.tabComplete(player, "варп", arrayOf("")) shouldBe emptyList()
             mockkObject(CommandConfig) {
                 every { CommandConfig.getCommandPermission("rtp", null) } returns "arc.test.rtp"
                 player.addAttachment(plugin, "arc.test.rtp", false)
-                server.dispatchCommand(player, "ртп ваниль") shouldBe true
+                server.dispatchCommand(player, "ртп ванила") shouldBe true
                 shortcut.tabComplete(player, "ртп", arrayOf("")) shouldBe emptyList()
-                sent.size shouldBe 3
+                sent.size shouldBe 4
             }
         } finally {
             ARC.pluginMessenger = previous

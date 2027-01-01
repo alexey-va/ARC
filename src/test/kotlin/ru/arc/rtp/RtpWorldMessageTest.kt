@@ -32,6 +32,6 @@ class RtpWorldMessageTest : FreeSpec({
     }
 
     "each destination runs exactly the command shown in the supplied order" {
-        checkMessage(listOf("ваниль", "добыча", "биомы"), "/ртп ваниль", "/ртп добыча", "/ртп биомы")
+        checkMessage(listOf("ванила", "добыча", "биомы"), "/ртп ванила", "/ртп добыча", "/ртп биомы")
     }
 })
