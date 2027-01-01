@@ -197,6 +197,10 @@ class BrewBookTest : FunSpec({
                 val page = visit.page
                 val links = page.buttons.filterNot { it.closeDialogBeforeAction }
                 links.map { plain(it.label) } shouldBe labels.map { "$it ›" }
+                if (page.columns == 2) for (link in links) {
+                    page.buttons.indexOf(link) shouldBe names.indexOf(plain(link.label).removeSuffix(" ›"))
+                }
+                if (current.sink && labels.size == 2) page.buttons.last().id.value shouldBe "surface"
                 links.forEach { link ->
                     plain(link.tooltip) shouldBe "Оформить угловую секцию"
                     visit.click(link.id.value, page)

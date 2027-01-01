@@ -203,17 +203,20 @@ internal class BrewBook(
         val adjacent = corners.entries.sortedBy { it.key }.mapIndexed { index, (caption, open) ->
             button("corner_$index", KitchenIcon.BUILDER, "$caption ›", "Оформить угловую секцию", GOLD, width, action = open)
         }
+        val surface = if (!counter) null else {
+            val sink = !current.sink
+            button("surface", if (sink) KitchenIcon.SINK else KitchenIcon.BUILDER,
+                if (sink) "Установить мойку" else if (columns == 1) "Вернуть столешницу" else "Снять мойку",
+                if (sink) "Врезать мойку в столешницу" else "Убрать мойку, сохранив верх", MINT, width, close = true,
+                extraHint = GardenWaterCan.RMB.append(text(" Пустой рукой — струя.")),
+            ) { change(current.copy(sink = sink)) }
+        }
         val options = buildList {
-            if (adjacent.size == 2) addAll(adjacent)
-            if (counter) {
-                val sink = !current.sink
-                add(button("surface", if (sink) KitchenIcon.SINK else KitchenIcon.BUILDER,
-                    if (sink) "Установить мойку" else if (columns == 1) "Вернуть столешницу" else "Снять мойку",
-                    if (sink) "Врезать мойку в столешницу" else "Убрать мойку, сохранив верх", MINT, width, close = true,
-                    extraHint = GardenWaterCan.RMB.append(text(" Пустой рукой — струя.")),
-                ) { change(current.copy(sink = sink)) })
+            addAll(adjacent)
+            if (surface != null && adjacent.size < 2) {
+                // Leave the left or right slot for the corresponding neighbour.
+                add(if ("Угол слева" in corners) 1 else 0, surface)
             }
-            if (adjacent.size == 1) addAll(adjacent)
             // The installed upper unit is shown above. Offer only different finishes.
             for (wall in KitchenWall.entries) {
                 if (wall == current.wall) continue
@@ -228,6 +231,7 @@ internal class BrewBook(
                     change(current.copy(wall = wall))
                 })
             }
+            if (surface != null && adjacent.size == 2) add(surface)
         }
         show("fittings", title, listOf(state), options, columns = columns)
     }
