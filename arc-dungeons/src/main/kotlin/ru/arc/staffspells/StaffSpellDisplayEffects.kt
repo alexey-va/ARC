@@ -35,6 +35,7 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         var charging: Boolean = false,
         val chargeSlot: Int? = null,
         var projectileBody: List<StaffDisplayPart>? = null,
+        var emberTravel: Double = 0.0,
         val preparation: Boolean = false,
         val melee: Boolean = false,
         var customGeometry: ((Int) -> List<StaffDisplayPart>)? = null,
@@ -186,13 +187,31 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         }
     }
 
-    /** Snapshot a controller pose; the common two-tick render clock sends it once. */
+    /** Q owns its flight and teardown. Keep the much larger stationary fracture on two-tick poses. */
+    fun driveChainOrb(sceneId: UUID?, burst: Boolean = false) {
+        val scene = scenes[sceneId] ?: return
+        if (scene.spell != StaffSpell.CHAIN || scene.customGeometry == null) return
+        scene.controllerDriven = true
+        scene.controllerDirty = true
+        scene.impact = burst
+    }
+
+    /** Snapshot a controller pose. Only the fast orb bypasses the common two-tick clock. */
     fun updateCustom(sceneId: UUID?, origin: Location, parts: List<StaffDisplayPart>) {
         val scene = scenes[sceneId] ?: return
         if (scene.customGeometry == null || !valid(origin) || origin.world != scene.origin.world) return
         val snapshot = parts.toList()
         scene.origin = origin.clone()
         scene.customGeometry = { snapshot }
+        if (scene.controllerDriven && scene.spell == StaffSpell.CHAIN) {
+            render(scene)
+            // The first flight pose clears the reticle and impact creates new handles.
+            // Re-evaluate visibility at these seams only, before the next audience tick.
+            if (scene.controllerDirty) {
+                scene.controllerDirty = false
+                refreshAudience()
+            }
+        }
     }
 
     /** Brake in place on the existing handles. A cancelled or evicted scene cannot be revived. */
@@ -315,6 +334,8 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
 
     fun moveProjectile(sceneId: UUID?, at: Location, direction: org.bukkit.util.Vector) {
         val scene = scenes[sceneId] ?: return
+        if (scene.spell == StaffSpell.EMBER && !scene.secondary && scene.origin.world == at.world)
+            scene.emberTravel += scene.origin.distance(at)
         move(sceneId, at)
         val vector = Vector3f(direction.x.toFloat(), direction.y.toFloat(), direction.z.toFloat())
         scene.rotation = when (scene.spell) {
@@ -346,6 +367,8 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         scene.priorStageTicks += scene.age
         scene.age = 0
         scene.duration = 8
+        // The last segment and its forks must arrive on the collision tick, including short hops.
+        render(scene)
     }
 
     /** A vertical wall receives the crown on its outward face. The impact clock is unchanged. */
@@ -410,7 +433,7 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
                 val tracked = scene.customGeometry == null && scene.defense == null && !scene.preparation && !scene.melee && !scene.charging && !scene.impact && scene.spell in setOf(StaffSpell.MARK, StaffSpell.EMBER)
                 val expired = if (tracked) scene.age >= 160 else scene.age >= scene.duration
                 if (expired) remove(scene.id)
-                // Flying comets have one movement owner sending two-tick forward keyframes.
+                // Flying comets have one movement owner sending swept forward keyframes.
                 // Charge geometry is progress-only; the shared timer must not restart its tween.
                 else if (scene.customGeometry != null || scene.defense != null || scene.preparation ||
                     (!scene.charging && (scene.spell != StaffSpell.EMBER || scene.impact))) render(scene)
@@ -430,11 +453,15 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
             if (scene.spell == StaffSpell.ICICLE && scene.chargeSlot != null)
                 staffIcicleChargeParts(scene.chargeProgress, scene.chargeSlot)
             else staffChargeParts(scene.spell, scene.chargeProgress, scene.age)
+        } else if (scene.spell == StaffSpell.EMBER && scene.emberTravel > 0.0 && !scene.impact) {
+            // A close wall can clip even the first step. Never project the jets behind the launch point.
+            staffEmberFlightParts(scene.projectileBody ?: staffEmberBodyParts(scene.chargeProgress), scene.age, scene.emberTravel)
         } else scene.projectileBody?.takeUnless { scene.impact }?.let { body ->
             staffReleasedBodyParts(scene.spell, body, scene.age, scene.chargeSlot)
         } ?: scene.trail?.let { path ->
             staffChargeResponsiveOldParts(scene.spell, staffLightningTrailParts(path,
-                if (scene.impact) (1.0 - scene.age / 8.0).coerceAtLeast(0.0) else 1.0), scene.chargeProgress)
+                if (scene.impact) (1.0 - scene.age / 8.0).coerceAtLeast(0.0) else 1.0,
+                contact = scene.impact), scene.chargeProgress)
         }
             ?: staffDisplayParts(scene.spell, scene.age, scene.duration, scene.length, scene.radius, scene.impact,
                 scene.secondary, animationAgeTicks = scene.priorStageTicks + scene.age, input = scene.input,
@@ -479,6 +506,11 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
             scene.origin.toVector().add(org.bukkit.util.Vector(point.x.toDouble(), point.y.toDouble(), point.z.toDouble())) to
                 part.scale.length() * 0.5
         }
+        // The mark follows its victim. Check the moving rim from the detonation point each frame.
+        if (scene.spell == StaffSpell.MARK && !scene.secondary) parts = parts.mapIndexed { index, part ->
+            if (part.identity?.startsWith("mark:edge:") != true) part
+            else part.copy(visible = part.visible && visible(scene.origin, currentBounds[index].first.toLocation(scene.origin.world)))
+        }
         scene.previousBounds = previousIndexByPart.mapIndexed { index, previousIndex ->
             previousIndex?.let { previousBounds.getOrNull(it) } ?: currentBounds[index]
         }
@@ -499,17 +531,32 @@ internal class StaffSpellDisplayEffects(private val displays: PaperPacketDisplay
         previousHandles.filterNot(retainedHandles::contains).forEach(PacketBlockDisplay::remove)
         scene.pendingChargeBirths.retainAll(retainedHandles)
         scene.handles.clear()
+        val playerComet = scene.spell == StaffSpell.EMBER && scene.controllerDriven && !scene.opportunistic
+        val meteorContact = scene.spell == StaffSpell.EMBER && scene.secondary && scene.impact && scene.age == 0
+        val chainOrb = scene.controllerDriven && scene.spell == StaffSpell.CHAIN && scene.customGeometry != null
+        // The opportunistic CHAIN wave lands with native lightning. Tweening it would put
+        // the ground front a full two-tick step behind both the strike and the hit.
+        val stormFront = scene.spell == StaffSpell.CHAIN && scene.customGeometry != null && scene.opportunistic
         val interpolationTicks = when {
+            stormFront -> 0
+            chainOrb && !scene.impact -> 1
             scene.customGeometry != null -> FRAME_TICKS
             scene.defense != null || scene.preparation -> FRAME_TICKS
             scene.spell == StaffSpell.CHAIN -> 0
+            playerComet -> 1
+            scene.charging && scene.spell == StaffSpell.ICICLE -> ICICLE_CHARGE_FRAME_TICKS
             scene.charging -> CHARGE_INTERPOLATION_TICKS
             else -> FRAME_TICKS
         }
         val teleportTicks = when {
+            meteorContact -> 0 // The last clipped fall ends at the impact point on the damage tick.
+            stormFront -> 0
+            chainOrb -> if (scene.impact) 0 else 1
             scene.customGeometry != null -> FRAME_TICKS
             scene.preparation -> FRAME_TICKS
             scene.spell == StaffSpell.CHAIN -> 0
+            playerComet -> 1
+            scene.charging && scene.spell == StaffSpell.ICICLE -> ICICLE_CHARGE_FRAME_TICKS
             scene.charging -> CHARGE_INTERPOLATION_TICKS
             else -> FRAME_TICKS
         }

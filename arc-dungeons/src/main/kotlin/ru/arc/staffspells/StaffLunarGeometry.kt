@@ -133,7 +133,14 @@ internal fun staffLunarScissors(age: Int, radius: Double): List<StaffDisplayPart
     }
 }
 
-private fun moonFieldRadius(radius: Double) = ((radius.takeIf(Double::isFinite) ?: 2.2) + .7).coerceIn(.8, 16.0).toFloat()
+internal const val LUNAR_SECONDARY_RADIUS_BONUS = .7
+
+/** The radius enchantment applies to the whole field, including the blades' extra reach. */
+internal fun staffLunarVisualRadius(base: Double, multiplier: Double) =
+    (base + LUNAR_SECONDARY_RADIUS_BONUS) * multiplier - LUNAR_SECONDARY_RADIUS_BONUS
+
+private fun moonFieldRadius(radius: Double) =
+    ((radius.takeIf(Double::isFinite) ?: 2.2) + LUNAR_SECONDARY_RADIUS_BONUS).coerceIn(.8, 16.0).toFloat()
 
 internal fun staffLunarScissorMotes(age: Int, radius: Double): List<StaffParticleSample> = buildList {
     if (age !in 2..26) return@buildList

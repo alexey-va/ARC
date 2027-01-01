@@ -48,6 +48,22 @@ class StaffConjurationGeometryTest : FreeSpec({
         } shouldBe true
     }
 
+    "FROST Q opens the shell on impact and leaves the snowflake after the ice clears" {
+        fun pose(age: Int, group: String) = staffFrostThawParts(age).filter {
+            it.identity!!.startsWith("frost:q:$group:") && it.visible
+        }
+        pose(0, "shell").size shouldBe 8
+        pose(0, "shard").size shouldBe 0
+        val burst = pose(4, "shard")
+        burst.size shouldBe 8
+        (burst.maxOf { it.center.y } > 2.1f) shouldBe true
+        (pose(4, "shell").maxOf { it.center.x } > 1.8f) shouldBe true
+        pose(10, "shell").size shouldBe 0
+        pose(14, "shard").size shouldBe 0
+        pose(14, "rime").size shouldBe 6
+        (pose(14, "rime").first().scale.z < pose(4, "rime").first().scale.z) shouldBe true
+    }
+
     "radial conjurations surround their anchors instead of rotating their centers into one column" {
         listOf(staffFrostThawParts(7), staffNovaSeedParts(12), staffRequiemImpactParts(5)).forEach { parts ->
             (parts.minOf { it.center.x } < -0.3f && parts.maxOf { it.center.x } > 0.3f) shouldBe true

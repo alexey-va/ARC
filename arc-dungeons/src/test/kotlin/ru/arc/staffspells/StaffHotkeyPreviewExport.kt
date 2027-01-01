@@ -85,6 +85,7 @@ object StaffHotkeyPreviewExport {
                 StaffSpell.CHAIN -> if (proximity) listOf(2.1 to 10.5) else emptyList()
                 StaffSpell.GALE -> listOf(.5 to 6.5, 1.9 to 10.5, -3.5 to 5.0, 4.5 to 5.0)
                 StaffSpell.ICICLE -> listOf(.5 to 3.5, -2.1 to 2.5, 3.1 to 2.5)
+                StaffSpell.FROST -> listOf(.5 to 4.5, -2.6 to 5.5, 3.6 to 5.5)
                 StaffSpell.PRISM -> listOf(5.5 to 14.5)
                 StaffSpell.NOVA -> listOf(.5 to 7.45)
                 StaffSpell.OSSUARY -> listOf(5.5 to 7.45)
@@ -368,7 +369,7 @@ object StaffHotkeyPreviewExport {
     }
 
     private fun qDuration(spell: StaffSpell, proximity: Boolean) = when (spell) {
-        StaffSpell.CHAIN -> if (proximity) 30 else 44
+        StaffSpell.CHAIN -> (if (proximity) 6 else 14) + STAFF_CHAIN_BURST_TICKS
         StaffSpell.GALE -> STAFF_GALE_HURRICANE_TICKS + 2
         StaffSpell.ICICLE -> STAFF_ICICLE_RADIAL_TICKS + 2
         StaffSpell.LUNAR -> STAFF_LUNAR_TOTAL_TICKS + 2
@@ -388,10 +389,10 @@ object StaffHotkeyPreviewExport {
     }
 
     private fun qNote(spell: StaffSpell, proximity: Boolean) = when (spell) {
-        StaffSpell.CHAIN -> if (proximity) "Шаровая молния: mock-цель стоит сбоку от траектории; настоящий proximity fuse определяет тик разрыва."
-            else "Шаровая молния: пустая трасса до production range limit, затем полный разрыв."
+        StaffSpell.CHAIN -> if (proximity) "Шар стартует от руки и разряжается рядом с тестовой целью сбоку от траектории."
+            else "Шар стартует от руки, выходит на линию прицела и разряжается в конце полёта."
         StaffSpell.MARK -> "Гравитационная привязь: mock-цель начинает отходить в t23, пересекает радиус привязи, контроллер наносит один разрыв и создаёт его aftermath."
-        StaffSpell.FROST -> "Оттепель: на mock-цели установлен принадлежащий кастеру slow; Q расходует именно эту отметку."
+        StaffSpell.FROST -> "Ледяные оковы. У трёх целей есть замедление от этого посоха. Q снимает его и сковывает каждую цель на секунду."
         StaffSpell.LANCE -> "Солнечный гвоздь: mock-цель в 6 блоках, настоящая тестовая стена за ней. Controller подтверждает wall pin; velocity записана, перемещение моба физикой не исполняется."
         StaffSpell.EMBER -> "Пепельный след: mock-кастер проходит заданный 8-блочный путь за 32 тика. Повторный Q в t36 запускает настоящее последовательное поджигание записанных узлов."
         StaffSpell.NOVA -> "Живое семя: настоящее взведение, mock-цель входит в t28; срабатывание, root и bloom определяет контроллер."

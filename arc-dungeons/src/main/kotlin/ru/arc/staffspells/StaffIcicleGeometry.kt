@@ -32,7 +32,21 @@ internal fun staffIcicleAnchorOffset(index: Int, count: Int = 7): Vector3f {
     require(count in 1..icicleSlots.size && index in 0 until count)
     return Vector3f(icicleSlots[index].anchor)
 }
-internal fun staffIcicleLaunchDelay(index: Int): Int = 4 + index * 2
+// Flash on release, then launch on the next display frame.
+internal fun staffIcicleLaunchDelay(index: Int): Int = (index + 1) * StaffSpellDisplayEffects.FRAME_TICKS
+
+internal const val STAFF_HAIL_COUNT = 7
+internal const val STAFF_HAIL_BURST = 3.0
+internal const val STAFF_HAIL_SPREAD = 3.2
+
+/** Strike the reticle first, then three opposing pairs. Each landing has its own visibility check. */
+internal fun staffHailOffset(index: Int): Pair<Double, Double> {
+    if (index == 0) return 0.0 to 0.0
+    val angle = ((index - 1) / 2) * (PI / 3) + ((index - 1) % 2) * PI
+    return cos(angle) * STAFF_HAIL_SPREAD to sin(angle) * STAFF_HAIL_SPREAD
+}
+
+internal fun staffHailDelay(index: Int): Int = 4 + (index + 1) / 2 * 2
 
 /** One crown crystal: its eight stable pieces assemble, fly together, then fracture. */
 internal fun staffIcicleDisplayParts(ageTicks: Int, impact: Boolean, charge: Double = 0.0): List<StaffDisplayPart> {

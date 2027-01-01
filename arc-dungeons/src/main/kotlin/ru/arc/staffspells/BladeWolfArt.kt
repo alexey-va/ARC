@@ -3,6 +3,7 @@ package ru.arc.staffspells
 import org.bukkit.Material
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.eliteloot.BladeStyle
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -22,7 +23,7 @@ internal fun bladeWolfArt(age: Int, move: BladeMove, points: List<Vector3f>, end
     return buildList(48) {
         if (pack) repeat(3) { wolf ->
             val target = minOf(wolf, points.lastIndex)
-            huntWolf(age, wolf, points[target], 4 + 6 * target, wolf > points.lastIndex)
+            huntWolf(age, wolf, points[target], bladeContactTick(BladeStyle.WOLF, move, target), wolf > points.lastIndex)
         }
         // Each leap starts at the last landing, not at the center of the preceding enemy.
         var start = Vector3f()
@@ -34,7 +35,7 @@ internal fun bladeWolfArt(age: Int, move: BladeMove, points: List<Vector3f>, end
                 approach.lengthSquared() < 1.1f * 1.1f -> start
                 else -> Vector3f(target).sub(approach.normalize(.95f)).apply { y = start.y }
             }
-            val hit = age - 4 - 6 * i
+            val hit = age - bladeContactTick(BladeStyle.WOLF, move, i)
             if (!pack) huntChain(i, hit, start, landing, target, yaw, huntEase((move.duration - 1.0 - age) / 4.0))
             huntStrike(i, hit, target, yaw, pack)
             start = landing
@@ -45,7 +46,8 @@ internal fun bladeWolfArt(age: Int, move: BladeMove, points: List<Vector3f>, end
 /** Local +Z is the nose. The four paws swing from their actual shoulder and hip pivots. */
 private fun MutableList<StaffDisplayPart>.huntWolf(age: Int, wolf: Int, target: Vector3f, hit: Int, shared: Boolean) {
     val side = if (wolf == 1 || shared && wolf == 2) 1.0 else -1.0
-    val leap = huntEase(age.toDouble() / hit)
+    // Keep the pack running, then spring into the next target over the last four ticks of its leg.
+    val leap = .42 * huntEase(age.toDouble() / hit) + .58 * huntEase((age - hit + 4.0) / 4.0)
     val pass = huntEase((age - hit) / (if (shared) 15.0 else 10.0))
     val bound = sin(PI * leap)
     val stride = sin(age * .69 + wolf * 2.45)
@@ -120,9 +122,9 @@ private fun MutableList<StaffDisplayPart>.huntStrike(index: Int, tick: Int, at: 
         val y = if (pack) .19 else if (i == 0) .59 else -.26
         val p = Vector3f((x * (1 + release)).toFloat(), (1.0 + y * (1 + release)).toFloat(), -.285f)
             .rotate(q).add(at)
-        val w = if (pack) .136f else .14f
+        val w = if (pack) .176f else .158f
         val size = Vector3f(w, if (pack) 2.67f else if (i == 0) 1.75f else 1.55f, .081f).mul(visibility.toFloat())
-        add(StaffDisplayPart(if (i == 0) Material.SNOW_BLOCK else Material.BLUE_ICE, p, size,
+        add(StaffDisplayPart(if (i == 0) Material.SEA_LANTERN else Material.BLUE_ICE, p, size,
             q.rotateZ(-sign * (if (i == 0) .59f else .94f)), identity = "hunt:hit:$index:$i"))
     }
 }

@@ -273,7 +273,10 @@ internal class StaffSpellConjurations(
                 !visible(player.eyeLocation, target) || !frostSlowStillOwned(player, mark)) continue
             target.removePotionEffect(PotionEffectType.SLOWNESS)
             frostSlows.remove(mark.key)
-            rootTarget(player, target, cast, FROST_THAW_ROOT_TICKS)
+            if (rootTarget(player, target, cast, FROST_THAW_ROOT_TICKS)) visuals.withOwner(player.uniqueId) {
+                // All bound victims get an ankle cuff, including those outside the main fracture.
+                visuals.particles(target.location, staffFrostCuffParticles())
+            }
             consumed += target.uniqueId
         }
         if (!damage.isCurrent(player, cast)) {
@@ -287,8 +290,7 @@ internal class StaffSpellConjurations(
             visuals.cue(focus, Sound.BLOCK_GLASS_HIT, 0.55f, 0.68f)
             visuals.cue(focus, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.28f, 1.48f)
             visuals.particles(focus, listOf(
-                StaffParticleSample(Particle.SNOWFLAKE, Vector(), 14, Vector(0.55, 0.45, 0.55), 0.015),
-                StaffParticleSample(Particle.CRIT, Vector(0.0, 0.25, 0.0), 5, Vector(0.35, 0.2, 0.35), 0.01),
+                StaffParticleSample(Particle.SNOWFLAKE, Vector(0.0, .35, 0.0), 6, Vector(.48, .33, .48), .015),
             ))
         }
         return true
@@ -527,9 +529,10 @@ internal class StaffSpellConjurations(
                 is RequiemPayload -> if (session.age == REQUIEM_RECAST_START) visuals.withOwner(session.ownerId) {
                     visuals.cue(session.anchor.clone().add(0.0, 4.3, 0.0), Sound.BLOCK_AMETHYST_BLOCK_CHIME, .54f, 1.55f)
                 }
-                is FrostPulsePayload -> if (session.age == 5) visuals.withOwner(session.ownerId) {
+                is FrostPulsePayload -> if (session.age == 6) visuals.withOwner(session.ownerId) {
                     visuals.cue(session.anchor, Sound.BLOCK_GLASS_BREAK, .8f, 1.4f)
-                    visuals.particles(session.anchor, staffFrostThawParts(7, session.yaw.toFloat())
+                    visuals.particles(session.anchor, staffFrostThawParts(
+                        session.age - StaffSpellDisplayEffects.FRAME_TICKS, session.yaw.toFloat())
                         .filter { it.identity?.startsWith("frost:q:shard:") == true }
                         .map { part -> StaffParticleSample(Particle.SNOWFLAKE,
                             Vector(part.center.x.toDouble(), part.center.y.toDouble(), part.center.z.toDouble()),

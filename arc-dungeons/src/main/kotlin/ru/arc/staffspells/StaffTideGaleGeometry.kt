@@ -126,7 +126,7 @@ internal fun staffTideGaleParts(
 
     when (spell) {
         StaffSpell.GALE -> if (secondary) {
-            val blastRadius = radius.takeIf(Double::isFinite)?.coerceIn(1.6, 3.2) ?: 2.3
+            val blastRadius = radius.takeIf(Double::isFinite)?.coerceIn(1.6, 16.0) ?: 2.3
             val grow = if (impact) smoothTideGale(age / 3.0) else smoothTideGale(age / 4.0)
             val pinch = if (impact) 0.0 else smoothTideGale((age - 4.0) / 4.0)
             val clock = age.toDouble()
@@ -265,7 +265,7 @@ internal fun staffTideGaleParts(
                     Quaternionf().rotateX((.3 + u).toFloat()), visible = age >= 4, identity = "tide:wave:bead:$index"))
             }
         } else if (impact) {
-            val fullRadius = (radius.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(1.8, 2.6) ?: 2.3) / scale
+            val fullRadius = (radius.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(1.8, 16.0) ?: 2.3) / scale
             val radialGrow = smoothTideGale(age / 6.0)
             val crownRadius = .42 + (fullRadius - .42) * radialGrow
             val rise = smoothTideGale(age / 3.0) *
@@ -358,7 +358,7 @@ internal fun staffTideGaleParticleSamples(
 
     when (spell) {
         StaffSpell.GALE -> if (secondary) {
-            val blastRadius = radius.takeIf(Double::isFinite)?.coerceIn(1.6, 3.2) ?: 2.3
+            val blastRadius = radius.takeIf(Double::isFinite)?.coerceIn(1.6, 16.0) ?: 2.3
             repeat(3) { strand ->
                 repeat(5) { index ->
                     val u = (index + .5) / 5
@@ -417,7 +417,7 @@ internal fun staffTideGaleParticleSamples(
         } else {
             val stageAge = if (impact) age else age - STAFF_TIDE_PRIMARY_ARRIVAL_TICK
             val grow = smoothTideGale(stageAge / 6.0)
-            val fullRadius = radius.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(1.8, 2.6) ?: 2.3
+            val fullRadius = radius.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(1.8, 16.0) ?: 2.3
             val r = .42 * scale + (fullRadius - .42 * scale) * grow
             val rise = smoothTideGale(stageAge / 3.0) *
                 (1.0 - smoothTideGale((stageAge - 5.0) / STAFF_TIDE_PRIMARY_IMPACT_TICKS))

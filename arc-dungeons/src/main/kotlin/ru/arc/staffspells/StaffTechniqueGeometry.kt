@@ -79,25 +79,48 @@ internal fun staffLunarBoomerangParts(facingYaw: Float, ageTicks: Int,
     turnAge: Int = ageTicks - STAFF_LUNAR_OUTBOUND_TICKS): List<StaffDisplayPart> =
     staffLunarFlightBlade(facingYaw, ageTicks, turnAge)
 
-internal fun staffChainTechniqueParts(yaw: Float, pulse: Int): List<StaffDisplayPart> {
-    val rotation = Quaternionf().rotateY(yaw)
-    val radius = .48 + .05 * sin(pulse.coerceAtLeast(0) * .55)
-    return buildList(9) {
-        add(StaffDisplayPart(Material.SEA_LANTERN, Vector3f(), Vector3f(.30f), Quaternionf(rotation),
-            identity = "chain:q:core"))
+/** The two broken meridians open on release. The wake follows only the last swept segment. */
+internal fun staffChainTechniqueParts(yaw: Float, age: Int, pitch: Float = 0f,
+    previousOffset: Vector3f = Vector3f()): List<StaffDisplayPart> {
+    val rotation = Quaternionf().rotateY(yaw).rotateX(pitch)
+    val size = when (age) { 0 -> .48f; 1 -> .88f; else -> 1f }
+    val radius = size * (1.01 + .055 * sin(age * 1.55))
+    return buildList(24) {
+        add(StaffDisplayPart(Material.SEA_LANTERN, Vector3f(), Vector3f(.72f * size),
+            Quaternionf(rotation).rotateZ(.78f + age * .19f).rotateX(.54f), identity = "chain:q:core"))
+        add(StaffDisplayPart(Material.LIGHT_BLUE_STAINED_GLASS, Vector3f(), Vector3f(.96f * size),
+            Quaternionf(rotation).rotateY(.7f - age * .17f).rotateZ(.35f), identity = "chain:q:charge"))
         repeat(2) { plane ->
+            val sign = if (plane == 0) 1f else -1f
+            val tilt = Quaternionf(rotation).rotateZ(sign * .76f).rotateX(.85f)
             fun point(index: Int): Vector3f {
-                val angle = index * PI / 2.0 + pulse * .13 + plane * PI / 4.0
-                val a = (cos(angle) * radius).toFloat()
-                val b = (sin(angle) * radius).toFloat()
-                val kink = (sin(angle * 2.0) * .12).toFloat()
-                return if (plane == 0) Vector3f(a, b, kink) else Vector3f(kink, b, a)
+                val angle = index * PI / 4.0 + sign * age * .24
+                val r = radius * if (index % 2 == 0) 1.0 else .86
+                return Vector3f((cos(angle) * r).toFloat(), (sin(angle) * r).toFloat(),
+                    (sin(angle * 3.0 + age * .36) * .15 * size).toFloat())
             }
-            repeat(4) { index ->
-                add(techniqueLink(if ((index + plane) % 3 == 0) Material.WHITE_CONCRETE else Material.LIGHT_BLUE_STAINED_GLASS,
-                    point(index), point(index + 1), .105, .105, rotation, "chain:q:arc:$plane:$index"))
+            repeat(8) { index ->
+                val material = when ((index + plane) % 4) {
+                    0 -> Material.SNOW_BLOCK
+                    2 -> Material.LIGHT_BLUE_STAINED_GLASS
+                    else -> Material.SEA_LANTERN
+                }
+                add(techniqueLink(material, point(index), point(index + 1), .126 * size, .11 * size,
+                    tilt, "chain:q:arc:$plane:$index"))
+                if (index % 4 == 0) add(techniqueLink(Material.SNOW_BLOCK, Vector3f(), point(index),
+                    .089 * size, .089 * size, tilt, "chain:q:filament:$plane:$index"))
             }
         }
+        // Fold the wake into the held shell so its first tween grows out of the hand.
+        // A newly visible full-length stroke would lead the interpolating core for one tick.
+        val held = previousOffset.lengthSquared() <= .001f
+        val tail = if (held) rotation.transform(Vector3f(-.12f, -.06f, -.34f)) else previousOffset
+        val elbow = if (held) rotation.transform(Vector3f(-.2f, .05f, -.21f))
+            else Vector3f(tail).mul(.52f).add(rotation.transform(Vector3f(.26f, -.18f, 0f)))
+        add(techniqueLink(Material.LIGHT_BLUE_STAINED_GLASS, tail, elbow, .08, .08, Quaternionf(),
+            "chain:q:wake:tail"))
+        add(techniqueLink(Material.SEA_LANTERN, elbow, Vector3f(), .125, .125, Quaternionf(),
+            "chain:q:wake:head"))
     }
 }
 
@@ -110,8 +133,8 @@ internal fun staffChainBurstParts(ageTicks: Int, contact: Vector3f? = null): Lis
     val fade = 1f - smoothTechnique(((ageTicks - 1) / 9f).coerceIn(0f, 1f))
     val target = contact?.takeIf { it.lengthSquared().isFinite() && it.lengthSquared() > .001f }
     val radius = STAFF_CHAIN_DETONATION_RADIUS.toFloat()
-    return buildList(if (target != null) 21 else 47) {
-        add(StaffDisplayPart(Material.SEA_LANTERN, Vector3f(), Vector3f(.58f * fade), Quaternionf(),
+    return buildList(if (target != null) 25 else 47) {
+        add(StaffDisplayPart(Material.SEA_LANTERN, Vector3f(), Vector3f(.91f * fade), Quaternionf(),
             identity = "chain:q:core"))
         fun link(id: String, mat: Material, a: Vector3f, b: Vector3f, width: Double) {
             add(techniqueLink(mat, a, b, width * fade, width * fade, Quaternionf(), "chain:q:burst:$id"))
@@ -127,14 +150,20 @@ internal fun staffChainBurstParts(ageTicks: Int, contact: Vector3f? = null): Lis
             val kick = .12f * sin(ageTicks * 2.7).toFloat() * fade
             val elbow = bend(.34f, -.61f, 1.34f + kick)
             val path = arrayOf(center, elbow, bend(.52f, .09f, .74f), bend(.79f, .32f, .95f - kick), end)
+            val bearing = atan2(end.z.toDouble(), end.x.toDouble())
             repeat(4) { i ->
                 link("arc:$i", Material.SEA_LANTERN, path[i], path[i + 1], .178)
                 link("core:$i", Material.SNOW_BLOCK, Vector3f(path[i]).fma(.084f, lateral),
                     Vector3f(path[i + 1]).fma(.084f, lateral), .082)
-                val a = PI * .57 + i * .81
-                val fork = polar(a, .56f, (i - 1.6f) * .38f)
-                link("spark:$i", Material.LIGHT_BLUE_STAINED_GLASS, center, fork, .078)
-                link("spark:$i:tip", Material.LIGHT_BLUE_STAINED_GLASS, fork, polar(a + .42, 1.37f, (i - 1.6f) * .7f), .057)
+                // Leave the brightest path on the victim, with four thinner forks outlining the splash.
+                val a = bearing + PI * (.25 + i * .5)
+                val sign = if (i % 2 == 0) 1f else -1f
+                val fork = polar(a + .22 * sign, radius * .36f, .48f * sign)
+                val knee = polar(a - .13 * sign, radius * .61f, -.16f * sign)
+                val tip = polar(a, radius, 1.12f * sign).normalize(radius)
+                link("spark:$i", Material.SEA_LANTERN, center, fork, .112)
+                link("spark:$i:bend", Material.LIGHT_BLUE_STAINED_GLASS, fork, knee, .094)
+                link("spark:$i:outer", Material.SNOW_BLOCK, knee, tip, .077)
             }
             repeat(2) { i ->
                 val side = if (i == 0) -1f else 1f

@@ -33,6 +33,20 @@ import kotlin.math.sin
 
 internal enum class StaffSpellHudPhase { READY, CHARGING, CHANNEL, COOLDOWN }
 
+internal sealed interface WeaponHudState
+
+internal data class BladeHudState(
+    val grip: BladeGrip,
+    val qTicks: Int = 0,
+    val fTicks: Int = 0,
+    val awakened: Boolean = false,
+    val guarding: Boolean = false,
+    val counterTicks: Int = 0,
+    val hits: Int = 0,
+) : WeaponHudState {
+    val style get() = grip.style
+}
+
 internal data class StaffSpellHudState(
     val spell: StaffSpell,
     val secondary: Boolean,
@@ -42,7 +56,7 @@ internal data class StaffSpellHudState(
     val totalTicks: Long = 0,
     val hotkeys: StaffHotkeyHudState? = null,
     val armyCount: Int = 0,
-)
+) : WeaponHudState
 
 internal data class StaffSpellHudPreferences(
     val mode: StaffHudMode = StaffHudMode.DEFAULT,
@@ -68,7 +82,7 @@ private object CachedStaffSpellHudPreferences : StaffSpellHudPreferencesReader {
     }.getOrDefault(StaffSpellHudPreferences())
 }
 
-/** Private, camera-follow packet text for the currently selected staff ability. */
+/** One private weapon HUD per viewer, shared with quest guidance while the weapon is put away. */
 internal class StaffSpellHud(
     private val displays: PaperPacketDisplays,
     private val config: StaffSpellConfig,
@@ -76,11 +90,12 @@ internal class StaffSpellHud(
     private val preferences: StaffSpellHudPreferencesReader = CachedStaffSpellHudPreferences,
     private val ownDisplays: Boolean = true,
     private val nanoTime: () -> Long = System::nanoTime,
+    private val blades: () -> BladeCombat? = { null },
 ) : AutoCloseable {
     private data class Card(
         val display: PacketTextDisplay,
         val worldId: UUID,
-        var state: StaffSpellHudState?,
+        var state: WeaponHudState?,
         var text: Component,
         var placement: StaffSpellHudPlacement,
         var preference: StaffHudPlacement,
@@ -93,7 +108,7 @@ internal class StaffSpellHud(
         val bar: BossBar,
         var name: Component,
         var progress: Float,
-        var state: StaffSpellHudState,
+        var state: WeaponHudState,
     )
 
     var hotkeyState: ((Player, StaffSpell) -> StaffHotkeyHudState)? = null
@@ -101,7 +116,7 @@ internal class StaffSpellHud(
 
     private val cards = mutableMapOf<UUID, Card>()
     private val bossBars = mutableMapOf<UUID, TrackedBossBar>()
-    private val states = mutableMapOf<UUID, StaffSpellHudState>()
+    private val states = mutableMapOf<UUID, WeaponHudState>()
     private val worldIds = mutableMapOf<UUID, UUID>()
     private data class Guidance(val source: QuestGuidanceHudService.Source, val text: Component,
         val verticalOffset: Double = 0.0)
@@ -109,6 +124,9 @@ internal class StaffSpellHud(
     private val guidance = mutableMapOf<UUID, MutableMap<QuestGuidanceHudService.Source, Guidance>>()
     private val suppressions = mutableMapOf<UUID, MutableMap<SuppressionKey, Long>>()
     private val visual = staffSpellHudVisualSpec()
+    // Both authored Blade rows fit the 220px card, including the longest timer and counter.
+    // Counting their fallback characters as wide glyphs would move the entire HUD on every parry.
+    private val bladeBounds = staffSpellHudBounds(lines = 2, lineWidth = visual.lineWidth)
     private var started = false
     private var closed = false
 
@@ -135,6 +153,19 @@ internal class StaffSpellHud(
             progress = staffCooldownProgress(remainingTicks, totalTicks).toDouble(),
             remainingTicks = remainingTicks, totalTicks = totalTicks))
     }
+
+    /** The existing four-tick equipment scan owns admission. Follow only reads identity and combat clocks. */
+    fun blade(player: Player) {
+        val id = player.uniqueId
+        val combat = blades() ?: return clear(id)
+        if (closed || !eligible(player)) return clear(id)
+        val grip = combat.hudGrip(player) ?: return clear(id)
+        if ((states[id] as? BladeHudState)?.grip == grip) return
+        showWeapon(player, combat.hudState(id, grip) ?: return clear(id))
+    }
+
+    fun isBladeVisible(id: UUID): Boolean = bossBars[id]?.state is BladeHudState ||
+        cards[id]?.let { it.state is BladeHudState && it.display.isValid } == true
 
     fun clear(playerId: UUID) {
         states.remove(playerId)
@@ -215,7 +246,7 @@ internal class StaffSpellHud(
             hints.keys.removeIf { it != QuestGuidanceHudService.Source.CLAIM }
         }
         if (hints.isEmpty()) { clearViewerGuidance(player.uniqueId); return }
-        if (StaffSpell.from(player.inventory.itemInMainHand) != null) {
+        if (states[player.uniqueId] is BladeHudState || StaffSpell.from(player.inventory.itemInMainHand) != null) {
             if (cards[player.uniqueId]?.state == null) removeCard(player.uniqueId)
             return
         }
@@ -239,13 +270,16 @@ internal class StaffSpellHud(
             clear(player.uniqueId)
             return
         }
-        val current = liveState(player, state)
+        showWeapon(player, liveState(player, state))
+    }
+
+    private fun showWeapon(player: Player, current: WeaponHudState) {
         states[player.uniqueId] = current
         worldIds[player.uniqueId] = player.world.uid
         renderSurface(player, current, preferences.read(player))
     }
 
-    private fun renderSurface(player: Player, state: StaffSpellHudState, choice: StaffSpellHudPreferences) {
+    private fun renderSurface(player: Player, state: WeaponHudState, choice: StaffSpellHudPreferences) {
         when (choice.mode) {
             StaffHudMode.HOLOGRAM -> {
                 removeBossBar(player.uniqueId)
@@ -262,13 +296,19 @@ internal class StaffSpellHud(
         }
     }
 
-    private fun showHologram(player: Player, state: StaffSpellHudState, placementChoice: StaffHudPlacement) {
+    private fun showHologram(player: Player, state: WeaponHudState, placementChoice: StaffHudPlacement) {
         val card = cards[player.uniqueId]
-        val text = if (card?.state == state) card.text else render(state)
+        val text = if (card?.state == state) card.text else when (state) {
+            is StaffSpellHudState -> render(state)
+            is BladeHudState -> bladeHudText(state, bossbar = false)
+        }
         showText(player, text, state, placementChoice)
     }
 
-    private fun showText(player: Player, text: Component, state: StaffSpellHudState?, placementChoice: StaffHudPlacement,
+    private fun textBounds(text: Component, state: WeaponHudState?) = if (state is BladeHudState) bladeBounds
+        else staffSpellHudBounds(PlainTextComponentSerializer.plainText().serialize(text), visual.lineWidth)
+
+    private fun showText(player: Player, text: Component, state: WeaponHudState?, placementChoice: StaffHudPlacement,
         hint: Guidance? = null) {
         if (cards[player.uniqueId]?.worldId?.let { it != player.world.uid } == true) removeCard(player.uniqueId)
         val card = cards[player.uniqueId]
@@ -276,7 +316,7 @@ internal class StaffSpellHud(
             if (card.text != text) {
                 card.display.text(text)
                 card.text = text
-                card.bounds = staffSpellHudBounds(PlainTextComponentSerializer.plainText().serialize(text), visual.lineWidth)
+                card.bounds = textBounds(text, state)
             }
             card.state = state
             if (card.guidanceSource != hint?.source) {
@@ -292,7 +332,7 @@ internal class StaffSpellHud(
             syncCard(player, card, placementChoice, hint)
             return
         }
-        val bounds = staffSpellHudBounds(PlainTextComponentSerializer.plainText().serialize(text), visual.lineWidth)
+        val bounds = textBounds(text, state)
         card?.display?.remove()
         val placement = placement(player, placementChoice, bounds, hint)
         val at = player.location
@@ -329,24 +369,32 @@ internal class StaffSpellHud(
         }
     }
 
-    private fun showBossBar(player: Player, state: StaffSpellHudState) {
-        if (bossBars[player.uniqueId]?.state == state) return
-        val name = config.staffHudBossbar(state).append(armyText(state)?.let {
-            Component.text("  ·  ", net.kyori.adventure.text.format.TextColor.color(0x687D8F)).append(it)
+    private fun staffBossBarText(state: StaffSpellHudState) =
+        config.staffHudBossbar(state).append(armyText(state)?.let {
+            Component.text(" · ", net.kyori.adventure.text.format.TextColor.color(0x687D8F)).append(it)
         } ?: Component.empty()).append(state.hotkeys?.let {
-            Component.text("  ·  ", net.kyori.adventure.text.format.TextColor.color(0x687D8F))
-                .append(config.hotkeyHud(it))
+            Component.text(" · ", net.kyori.adventure.text.format.TextColor.color(0x687D8F))
+                .append(config.hotkeyHud(it, compact = true))
         } ?: Component.empty())
-        val progress = when (state.phase) {
+
+    private fun showBossBar(player: Player, state: WeaponHudState) {
+        if (bossBars[player.uniqueId]?.state == state) return
+        val name = when (state) {
+            is StaffSpellHudState -> staffBossBarText(state)
+            is BladeHudState -> bladeHudText(state, bossbar = true)
+        }
+        val color = if (state is BladeHudState) BossBar.Color.WHITE else BossBar.Color.YELLOW
+        val progress = if (state is StaffSpellHudState) when (state.phase) {
             StaffSpellHudPhase.CHARGING, StaffSpellHudPhase.COOLDOWN ->
                 state.progress.takeIf(Double::isFinite)?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f
             StaffSpellHudPhase.READY, StaffSpellHudPhase.CHANNEL -> 1f
-        }
+        } else 1f
         val tracked = bossBars.getOrPut(player.uniqueId) {
-            val created = BossBar.bossBar(name, progress, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS)
+            val created = BossBar.bossBar(name, progress, color, BossBar.Overlay.PROGRESS)
             player.showBossBar(created)
             TrackedBossBar(created, name, progress, state)
         }
+        if (tracked.bar.color() != color) tracked.bar.color(color)
         if (tracked.name != name) {
             tracked.bar.name(name)
             tracked.name = name
@@ -428,36 +476,17 @@ internal class StaffSpellHud(
         if (closed) return
         states.toMap().forEach { (playerId, previousState) ->
             val player = Bukkit.getPlayer(playerId)
-            val heldSpell = player?.let { StaffSpell.from(it.inventory.itemInMainHand) }
-            if (player == null || !eligible(player) || heldSpell == null ||
-                worldIds[playerId] != player.world.uid) {
+            if (player == null || !eligible(player) || worldIds[playerId] != player.world.uid) {
                 clear(playerId)
                 return@forEach
             }
 
-            var state = previousState
-            if (heldSpell != state.spell) {
-                state = when (state.phase) {
-                    StaffSpellHudPhase.READY -> StaffSpellHudState(heldSpell, player.isSneaking, StaffSpellHudPhase.READY)
-                    StaffSpellHudPhase.COOLDOWN -> state.copy(spell = heldSpell, secondary = player.isSneaking)
-                    StaffSpellHudPhase.CHARGING, StaffSpellHudPhase.CHANNEL -> {
-                        clear(playerId)
-                        return@forEach
-                    }
-                }
+            val state = when (previousState) {
+                is BladeHudState -> if (bladeGrip(player) == previousState.grip)
+                    blades()?.hudState(playerId, previousState.grip) else null
+                is StaffSpellHudState -> followStaff(player, previousState)
             }
-
-            // Sneak changes the selected attack. Charge input itself cancels on this transition.
-            if (state.secondary != player.isSneaking) {
-                when (state.phase) {
-                    StaffSpellHudPhase.READY -> state = state.copy(secondary = player.isSneaking)
-                    StaffSpellHudPhase.COOLDOWN -> state = state.copy(secondary = player.isSneaking)
-                    else -> Unit
-                }
-            }
-            state = liveState(player, state)
-            states[playerId] = state
-            renderSurface(player, state, preferences.read(player))
+            if (state == null) clear(playerId) else showWeapon(player, state)
         }
         val now = nanoTime()
         suppressions.entries.removeIf { (_, leases) ->
@@ -468,6 +497,18 @@ internal class StaffSpellHud(
             val player = Bukkit.getPlayer(playerId)
             if (player == null) clearViewerGuidance(playerId) else refreshGuidance(player)
         }
+    }
+
+    private fun followStaff(player: Player, previous: StaffSpellHudState): StaffSpellHudState? {
+        val held = StaffSpell.from(player.inventory.itemInMainHand) ?: return null
+        // Charge input owns cancellation when sneaking changes. Ready and cooldown follow the selected attack.
+        val state = when (previous.phase) {
+            StaffSpellHudPhase.CHARGING, StaffSpellHudPhase.CHANNEL -> previous.takeIf { held == it.spell } ?: return null
+            StaffSpellHudPhase.READY, StaffSpellHudPhase.COOLDOWN ->
+                if (held == previous.spell && player.isSneaking == previous.secondary) previous
+                else previous.copy(spell = held, secondary = player.isSneaking)
+        }
+        return liveState(player, state)
     }
 
     private fun eligible(player: Player) = player.isOnline && player.isValid && !player.isDead &&
@@ -584,9 +625,11 @@ internal fun staffSpellHudBounds(text: String, lineWidth: Int): StaffSpellHudBou
     val lines = text.lines().sumOf { line ->
         max(1, ceil(line.codePointCount(0, line.length) * 9.0 / lineWidth).toInt())
     }
-    return StaffSpellHudBounds((lineWidth + 2) * 0.025 / 2,
-        (lines * 10 + 2) * 0.025 / 2, (lines * 10 - 1) * 0.025 / 2)
+    return staffSpellHudBounds(lines, lineWidth)
 }
+
+private fun staffSpellHudBounds(lines: Int, lineWidth: Int) = StaffSpellHudBounds((lineWidth + 2) * 0.025 / 2,
+    (lines * 10 + 2) * 0.025 / 2, (lines * 10 - 1) * 0.025 / 2)
 
 internal fun staffHudPosition(
     position: StaffSpellHudPositionSettings,

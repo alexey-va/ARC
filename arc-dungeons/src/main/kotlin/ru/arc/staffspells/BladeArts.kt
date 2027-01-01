@@ -57,9 +57,13 @@ internal class BladeRhythm {
         reply = Window(grip, now, attacker)
         return true
     }
-    fun canCounter(grip: BladeGrip, attacker: UUID, now: Int) = reply?.let {
-        it.grip == grip && it.attacker == attacker && now - it.start in 0..39
-    } == true
+    fun counterTicks(grip: BladeGrip, now: Int): Int {
+        val window = reply?.takeIf { it.grip == grip } ?: return 0
+        val age = now - window.start
+        return if (age in 0..39) 40 - age else 0
+    }
+    fun canCounter(grip: BladeGrip, attacker: UUID, now: Int) =
+        reply?.attacker == attacker && counterTicks(grip, now) > 0
     fun consumeCounter() { reply = null }
     fun reset() {
         guard = null
@@ -78,11 +82,20 @@ internal class BladeArts(
     private val running = mutableMapOf<UUID, Cast>()
     private val melee = IdentityHashMap<EntityDamageByEntityEvent, BladeGrip>()
 
+    fun hudState(id: UUID, grip: BladeGrip, hits: Int): BladeHudState {
+        val rhythm = rhythms[id] ?: return BladeHudState(grip, hits = hits)
+        val tick = now()
+        return BladeHudState(grip, rhythm.remaining(tick, false), rhythm.remaining(tick, true),
+            rhythm.mode(grip) == BladeMove.AWAKENED, rhythm.guarding(grip, tick), rhythm.counterTicks(grip, tick), hits)
+    }
+
     private fun current(player: Player, grip: BladeGrip) = player.gameMode != GameMode.SPECTATOR &&
         bladeGrip(player) == grip && eligibleBlade(player)
 
-    private fun message(player: Player, grip: BladeGrip, text: String) {
-        player.sendActionBar(Component.text("${grip.style.glyph}  $text", TextColor.color(grip.style.color)))
+    private fun message(player: Player, grip: BladeGrip, text: String, control: WeaponControl? = null) {
+        val accent = TextColor.color(grip.style.color)
+        val icon = control?.icon ?: Component.text(grip.style.glyph, accent)
+        player.sendActionBar(icon.append(Component.text("  $text", accent)))
     }
 
     private fun available(player: Player, grip: BladeGrip, parry: Boolean): BladeRhythm? {
@@ -90,8 +103,7 @@ internal class BladeArts(
         val rhythm = rhythms.getOrPut(player.uniqueId, ::BladeRhythm)
         val left = rhythm.remaining(now(), parry)
         if (left == 0) return rhythm
-        val key = if (parry) "F" else "Q"
-        message(player, grip, "$key · ещё ${(left + 19) / 20} с")
+        message(player, grip, "Ещё ${(left + 19) / 20} с", if (parry) WeaponControl.F else WeaponControl.Q)
         return null
     }
 
@@ -117,7 +129,7 @@ internal class BladeArts(
         val cast = Cast(plan)
         running[id] = cast
         val title = if (move == BladeMove.AWAKENED) "Пробуждение · " else ""
-        message(player, grip, "$title${grip.style.art}  ·  ${grip.style.cooldownSeconds} с")
+        message(player, grip, "$title${grip.style.art}  ·  ${grip.style.cooldownSeconds} с", WeaponControl.Q)
         // A wolf can reach the same target only four ticks after the third LMB. Let the original
         // hurt window end before starting the rig and its contacts, never clear native invulnerability.
         val lead = if (plan.style == BladeStyle.WOLF) {
@@ -143,17 +155,26 @@ internal class BladeArts(
         tasks.runLater(grip.style.cooldownSeconds * 20L) {
             val owner = Bukkit.getPlayer(id) ?: return@runLater
             val held = bladeGrip(owner) ?: return@runLater
-            if (rhythms[id] === rhythm && rhythm.remaining(now(), false) == 0) {
+            if (rhythms[id] === rhythm && rhythm.remaining(now(), false) == 0 && !StaffSpellsModule.mobTargetProtected(owner) &&
+                StaffSpellsModule.activeController()?.isBladeHudVisible(id) != true) {
                 val status = if (rhythm.mode(held) == BladeMove.AWAKENED) "Пробуждение" else held.style.art
-                message(owner, held, "Q готов  ·  $status")
+                message(owner, held, "$status  ·  готово", WeaponControl.Q)
             }
         }
     }
 
-    private fun show(id: UUID, plan: BladeArtPlan): UUID? =
-        StaffSpellsModule.activeController()?.bladeArt(id, plan.frame.origin, plan.frame.facing, plan.move.duration) {
-            age -> bladeArtParts(plan.style, age, plan.move, plan.points, plan.finish)
+    private fun show(id: UUID, plan: BladeArtPlan): UUID? {
+        val controller = StaffSpellsModule.activeController() ?: return null
+        val origin = plan.frame.origin
+        return controller.bladeArt(id, origin, plan.frame.facing, plan.move.duration) { age ->
+            val trail = bladeArtTrail(plan, age)
+            if (trail.isNotEmpty()) Bukkit.getPlayer(id)?.eyeLocation?.let { eye ->
+                // Use the display rig's line of sight, including its loaded-chunk and magic-barrier checks.
+                controller.bladeParticles(id, origin, trail.filter { visible(eye, origin.clone().add(it.offset)) })
+            }
+            bladeArtParts(plan.style, bladeArtPacketAge(age, plan.move), plan.move, plan.points, plan.finish)
         }
+    }
 
     private fun advance(id: UUID, cast: Cast, tick: Int) {
         if (running[id] !== cast) return
@@ -191,6 +212,7 @@ internal class BladeArts(
             if (pull && controllable(mob)) gather(plan.frame, mob, i)
             if (contact.tick != tick) continue
             if (!current(player, plan.grip) || !BladeArtDamage.hit(player, mob, plan.power(i))) continue
+            StaffSpellsModule.activeController()?.bladeParticles(id, at, bladeContactSparks(plan.style, plan.move))
             if (plan.style == BladeStyle.LOTUS && mob.isValid && !mob.isDead && controllable(mob)) {
                 val duration = if (plan.move == BladeMove.AWAKENED) 44 else 28
                 mob.addPotionEffect(PotionEffect(PotionEffectType.SLOWNESS, duration, 1, true, false))
@@ -228,7 +250,7 @@ internal class BladeArts(
         val rhythm = available(player, grip, true) ?: return
         if (player.isBlocking) return
         rhythm.startGuard(grip, now())
-        message(player, grip, "F  ·  Парирование")
+        message(player, grip, "Парирование", WeaponControl.F)
         player.playSound(player.location, Sound.ITEM_ARMOR_EQUIP_IRON, .47f, 1.5f)
     }
 
@@ -262,7 +284,7 @@ internal class BladeArts(
         event.isCancelled = true
         StaffSpellsModule.activeController()?.bladeArt(id, frame.origin, frame.facing, 8, ::bladeGuardParts)
         player.playSound(player.location, Sound.BLOCK_ANVIL_LAND, .35f, 1.85f)
-        message(player, grip, "Парировано  ·  ЛКМ по нападавшему  ·  2 с")
+        message(player, grip, "Ударьте в ответ за 2 с  ·  +45%", WeaponControl.LMB)
     }
 
     fun canCounter(id: UUID, grip: BladeGrip, target: UUID) = rhythms[id]?.canCounter(grip, target, now()) == true
@@ -278,15 +300,19 @@ internal class BladeArts(
             if (frame.origin.world === at.world) {
                 val contact = BladeContact(target.uniqueId, frame.local(at), 0)
                 show(id, BladeArtPlan(frame, grip, BladeMove.COUNTER, listOf(contact), frame.origin))
+                StaffSpellsModule.activeController()?.bladeParticles(id, at, bladeContactSparks(grip.style, BladeMove.COUNTER))
                 impact(player, at, grip.style, BladeMove.COUNTER)
             }
         }
-        val awake = rhythm.mode(grip) == BladeMove.AWAKENED
-        val left = rhythm.remaining(now(), false)
-        val charge = if (awake) "Пробуждение" else "$hits/3"
-        val response = if (counter) "Ответ +45%  ·  " else ""
-        val wait = if (left > 0) "  ·  ${(left + 19) / 20} с" else ""
-        message(player, grip, "${response}Q  ·  $charge$wait")
+        if (counter) {
+            message(player, grip, "Контрудар +45%", WeaponControl.LMB)
+        } else if (StaffSpellsModule.activeController()?.isBladeHudVisible(id) != true) {
+            val awake = rhythm.mode(grip) == BladeMove.AWAKENED
+            val left = rhythm.remaining(now(), false)
+            val charge = if (awake) "Приём усилен" else "$hits/3"
+            val wait = if (left > 0) "  ·  ${(left + 19) / 20} с" else ""
+            message(player, grip, "$charge$wait", WeaponControl.Q)
+        }
         if (hits == 3) player.playSound(player.location, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .47f, 1.64f)
     }
 

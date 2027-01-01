@@ -2,6 +2,7 @@ package ru.arc.staffspells
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import org.bukkit.Particle
 import org.joml.Vector3f
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -26,6 +27,9 @@ class StaffSpellTimelineTest : FreeSpec({
         val tip = firstBend[45].let { it.rotation.transform(Vector3f(0f, 0f, it.scale.z / 2f)).add(it.center) }
         (tip.distance(route(3).last()) < 1e-5f) shouldBe true
         val contact = staffLightningTrailParts(route(3), fade = .75)
+        val instant = staffLightningTrailParts(route(3), contact = true)
+        instant.subList(31, 40).all { it.visible } shouldBe true
+        firstBend.subList(31, 40).none { it.visible } shouldBe true
         val fading = staffLightningTrailParts(route(3), fade = .25)
         contact.size shouldBe firstBend.size
         contact.subList(31, 40).all { it.visible } shouldBe true
@@ -95,6 +99,21 @@ class StaffSpellTimelineTest : FreeSpec({
         (mark(age = 18, impact = true, animationAge = 48).maxOf { it.scale.x } < 0.01f) shouldBe true
     }
 
+    "the mark frames the body and its six moving tips bound the selected radius until contact" {
+        for (radius in listOf(1.6, 3.5, 5.25)) for (age in listOf(4, 12, 24)) {
+            val parts = staffDisplayParts(StaffSpell.MARK, age, 40, 0.0, radius, impact = false)
+            parts.size shouldBe 17
+            (parts.first().center.y > 1.2f) shouldBe true
+            parts.subList(1, 5).all { abs(it.center.x) > .55f } shouldBe true
+            val tips = parts.filter { it.identity?.endsWith(":tip") == true }
+            tips.size shouldBe 6
+            tips.all { part ->
+                val tip = part.rotation.transform(Vector3f(0f, 0f, part.scale.z * .5f)).add(part.center)
+                abs(hypot(tip.x, tip.z) - radius) < .001
+            } shouldBe true
+        }
+    }
+
     "secondary singularity starts fully charged and collapses without reopening" {
         fun mark(age: Int, animationAge: Int) = staffDisplayParts(
             StaffSpell.MARK, age, 20, 0.0, 4.5, impact = true, secondary = true,
@@ -136,7 +155,15 @@ class StaffSpellTimelineTest : FreeSpec({
             listOf(0, 8, 20, 24, 25).forEach { age -> field(age, secondary).map { it.identity } shouldBe ids }
             (volume(field(0, secondary)) < volume(field(8, secondary))) shouldBe true
             (volume(field(8, secondary)) < volume(contact)) shouldBe true
-            field(20, secondary) shouldBe contact
+            // The fan's barbs curl back after the front stops. The grounded stems stay planted.
+            val settled = field(18, secondary)
+            field(20, secondary) shouldBe settled
+            if (secondary) settled shouldBe contact else {
+                settled.filterNot { ":hook:" in it.identity.orEmpty() } shouldBe
+                    contact.filterNot { ":hook:" in it.identity.orEmpty() }
+                settled.zip(contact).filter { (tip, _) -> tip.identity?.endsWith(":hook:1") == true }
+                    .all { (tip, straight) -> tip.center.y < straight.center.y } shouldBe true
+            }
             field(24, secondary).zip(contact).all { (fading, grown) -> fading.scale.x < grown.scale.x } shouldBe true
             (field(25, secondary).maxOf { it.scale.x } < contact.maxOf { it.scale.x } * .1f) shouldBe true
             field(26, secondary) shouldBe emptyList()
@@ -150,7 +177,9 @@ class StaffSpellTimelineTest : FreeSpec({
         closed.all { hypot(it.center.x.toDouble(), it.center.z.toDouble()) in .45..1.85 } shouldBe true
         (closed.maxOf { it.center.y } - closed.minOf { it.center.y } > .95f) shouldBe true
         fun pollen(age: Int) = staffArsenalParticles(StaffSpell.NOVA, age, 90, radius, true, 1.0)
-        listOf(2, 8, 14).forEach { age -> pollen(age).size shouldBe 8 }
+        listOf(2, 8).forEach { age -> pollen(age).size shouldBe 8 }
+        pollen(14).groupingBy { it.particle }.eachCount() shouldBe mapOf(
+            Particle.DUST_COLOR_TRANSITION to 8, Particle.HAPPY_VILLAGER to 8, Particle.CRIT to 8)
         pollen(1) shouldBe emptyList()
         pollen(15) shouldBe emptyList()
         (pollen(14).maxOf { hypot(it.offset.x, it.offset.z) } <

@@ -23,6 +23,30 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class BladeCombatTest : FreeSpec({
+    "the HUD reads only accepted hits for the exact sword and the same three-second window as combat" {
+        bladeBattle { h ->
+            val id = h.player.uniqueId
+            val grip = requireNotNull(h.blade)
+            fun hits(held: BladeGrip = grip) = h.listener.hudState(id, held)?.hits
+            hits() shouldBe 0
+            h.hit(cancelLate = true)
+            hits() shouldBe 0
+            h.hit()
+            h.hit()
+            hits() shouldBe 2
+            hits(grip.copy(serial = "another")) shouldBe 0
+            hits(grip.copy(slot = 1)) shouldBe 0
+            h.hit(gap = 60, cancelSwing = true)
+            hits() shouldBe 2
+            h.hit(gap = 1, cancelSwing = true)
+            hits() shouldBe 0
+            h.hit()
+            hits() shouldBe 1
+            h.listener.held(PlayerItemHeldEvent(h.player, 0, 1))
+            hits() shouldBe 0
+        }
+    }
+
     "counter and third-hit bonuses add once, with consumption deferred until an accepted direct hit" {
         bladeBattle { h ->
             h.hit()
@@ -156,6 +180,7 @@ private class BladeBattle {
     var reply = false
     var responses = 0
     private val arts = mockk<BladeArts>(relaxed = true) {
+        every { hudState(any(), any(), any()) } answers { BladeHudState(secondArg(), hits = thirdArg()) }
         every { canCounter(any(), any(), any()) } answers { reply }
         every { confirmed(any(), any(), any(), any(), true) } answers { reply = false; responses++ }
     }

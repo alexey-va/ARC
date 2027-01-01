@@ -21,6 +21,19 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** Completed travel only. Midpoint sampling joins successive swept steps without double-bright joints. */
+internal fun staffCometWake(delta: Vector): List<StaffParticleSample> {
+    val length = delta.length()
+    if (!length.isFinite() || length < .001) return emptyList()
+    val count = kotlin.math.ceil(length / .46).toInt().coerceIn(1, 36)
+    val ember = staffFade(0xffbf47, 0xb3290c, .94f)
+    return List(count) { i ->
+        val offset = delta.clone().multiply((i + .5) / count)
+        if (i % 3 == 1) StaffParticleSample(Particle.SMALL_FLAME, offset)
+        else StaffParticleSample(Particle.DUST_COLOR_TRANSITION, offset, data = ember)
+    }
+}
+
 /** Budgeted staff particles and native sound; all delayed phases run on Paper's main thread. */
 internal class StaffSpellVisuals(
     private val tasks: LifecycleTaskScope,
@@ -602,7 +615,7 @@ internal class StaffSpellVisuals(
     }
 
     /** Three restrained ground pulses before the delayed targeted rupture. */
-    fun faultCharge(at: Location, radius: Double) = dispatch {
+    fun faultCharge(at: Location, radius: Double, limits: List<Double> = emptyList()) = dispatch {
         val origin = at.clone()
         val reach = boundedRadius(radius, 1.8, 8.0) ?: return@dispatch
         if (!drawable(origin)) return@dispatch
@@ -612,14 +625,16 @@ internal class StaffSpellVisuals(
         val amethyst = Material.AMETHYST_BLOCK.createBlockData()
         repeat(3) { phase ->
             val draw = {
-                repeat(4) { index ->
-                    val angle = index * PI / 2.0 + phase * 0.22
-                    val ring = reach * (0.20 + phase * 0.045 + (index % 2) * 0.035)
+                for (index in 0 until STAFF_FAULT_SEAMS) {
+                    val angle = staffFaultHeading(index)
+                    val ring = limits.getOrElse(index) { reach } * (1.0 - phase * .32)
+                    if (ring <= .01) continue
                     val point = origin.clone().add(cos(angle) * ring, 0.10 + (index % 2) * 0.06,
                         sin(angle) * ring)
-                    emit(point, Particle.BLOCK, if ((index + phase) % 4 == 0) amethyst else basalt,
+                    val accent = (index + phase) % 3
+                    if (accent != 0) emit(point, Particle.BLOCK, if (phase == 0) amethyst else basalt,
                         COMPACT_CAMERA_CLEARANCE)
-                    emit(point.clone().add(0.0, 0.12, 0.0), Particle.DUST_COLOR_TRANSITION,
+                    if (accent != 1) emit(point.clone().add(0.0, 0.12, 0.0), Particle.DUST_COLOR_TRANSITION,
                         FAULT_TO_AMETHYST, COMPACT_CAMERA_CLEARANCE)
                 }
             }
@@ -803,34 +818,32 @@ internal class StaffSpellVisuals(
                     }
                 }
             }
+        } else if (frost) {
+            val reach = boundedRadius(radius, .5, 16.0) ?: return@dispatch
+            localSound(start, Sound.BLOCK_GLASS_PLACE, .76f, .62f)
+            localSound(start, Sound.BLOCK_POWDER_SNOW_BREAK, .40f, .75f)
+            val last = STAFF_FROST_RING_TRAVEL_TICKS + StaffSpellDisplayEffects.FRAME_TICKS
+            val eye = start.clone().add(0.0, 1.0, 0.0)
+            for (age in 2..last step 2) runLater(age.toLong()) {
+                if (age == last) {
+                    localSound(start, Sound.BLOCK_GLASS_BREAK, .90f, .85f)
+                    localSound(start, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .32f, 1.3f)
+                }
+                particles(start, staffFrostRingParticles(age, reach).filter { visible(eye, start.clone().add(it.offset)) })
+            }
         } else {
             val reach = boundedRadius(radius, 0.5, 8.0) ?: return@dispatch
-            val packedIce = if (frost) Material.PACKED_ICE.createBlockData() else null
-            if (frost) {
-                localSound(start, Sound.BLOCK_GLASS_PLACE, .76f, .62f)
-                localSound(start, Sound.BLOCK_POWDER_SNOW_BREAK, .40f, .75f)
-            }
             repeat(9) { phase ->
                 runLater((2 + phase * 2).toLong()) {
                     val ringRadius = 1.8 + (reach - 1.8) * phase / 8.0
                     val floorY = start.blockY + 0.06
-                    val samples = if (frost) 16 else 12
-                    if (frost && phase == 8) {
-                        localSound(start, Sound.BLOCK_GLASS_BREAK, .90f, .85f)
-                        localSound(start, Sound.BLOCK_AMETHYST_BLOCK_CHIME, .32f, 1.3f)
-                    }
-                    repeat(samples) { i ->
-                        val angle = i * PI * 2 / samples + if (frost) 0.0 else phase * 0.09
+                    repeat(12) { i ->
+                        val angle = i * PI * 2 / 12 + phase * 0.09
                         val point = start.clone().add(cos(angle) * ringRadius, 0.0, sin(angle) * ringRadius)
                             .apply { y = floorY }
-                        if (frost) emit(point, Particle.SNOWFLAKE)
-                        else emit(point, Particle.DUST_COLOR_TRANSITION, GREEN_TO_AQUA)
-                        if (i % 2 == 0) {
-                            val crest = point.clone().add(0.0, if (frost) .36 + sin(phase * PI / 8.0) * .65 else .34, 0.0)
-                            if (frost && (i / 2 + phase) % 3 == 0) emit(crest, Particle.BLOCK, packedIce)
-                            else if (frost) emit(crest, Particle.END_ROD)
-                            else emit(crest, Particle.DUST_COLOR_TRANSITION, GREEN_TO_AQUA)
-                        }
+                        emit(point, Particle.DUST_COLOR_TRANSITION, GREEN_TO_AQUA)
+                        if (i % 2 == 0) emit(point.clone().add(0.0, .34, 0.0),
+                            Particle.DUST_COLOR_TRANSITION, GREEN_TO_AQUA)
                     }
                 }
             }
@@ -972,7 +985,7 @@ internal class StaffSpellVisuals(
         }
     }
 
-    /** Per-tick trail: at most three particles, no smoke or repeated sound. */
+    /** Dungeon bolts and falling meteors leave a short wake. */
     fun emberTrail(from: Location, to: Location, meteor: Boolean = false) = dispatch {
         val start = from.clone()
         val end = to.clone()
@@ -984,10 +997,9 @@ internal class StaffSpellVisuals(
         }
         val distance = segmentLength(start, end) ?: return@dispatch
         val direction = end.toVector().subtract(start.toVector()).normalize()
-        // Display keyframes lead the logical flight by their interpolation interval.
-        // Leave the wake behind the previous logical head, with room for packet sampling.
-        val trailHead = start.clone().subtract(direction.clone().multiply(0.75))
-        val trailEnd = trailHead.clone().subtract(direction.clone().multiply(distance.coerceAtMost(2.4)))
+        // The meteor already crossed this segment. Keep sparks below the actual ceiling.
+        val trailHead = if (meteor) end else start.clone().subtract(direction.clone().multiply(0.75))
+        val trailEnd = if (meteor) start else trailHead.clone().subtract(direction.clone().multiply(distance.coerceAtMost(2.4)))
         val samples = if (distance > 0.55) 2 else 1
         lineSamples(trailEnd, trailHead, samples).forEachIndexed { index, point ->
             if (meteor && index == samples / 2)
@@ -999,7 +1011,7 @@ internal class StaffSpellVisuals(
     fun emberBurst(at: Location, radius: Double, meteor: Boolean = false) = dispatch {
         sceneryBurst(at, radius)
         val origin = at.clone()
-        val reach = boundedRadius(radius, 0.5, 10.0) ?: return@dispatch
+        val reach = boundedRadius(radius, 0.5, 16.0) ?: return@dispatch
         val ejecta = Material.TUFF.createBlockData()
         localSound(origin, Sound.ENTITY_GENERIC_EXPLODE, 0.88f, 1.12f)
         // A white-hot core breaks into a broad fire crown and a measured ember tail (206 positions max).
@@ -1014,8 +1026,8 @@ internal class StaffSpellVisuals(
         }
         repeat(14) { i ->
             val angle = i * PI * 2.0 / 14.0
-            val point = origin.clone().add(cos(angle) * reach * 0.2, 0.08 + (i % 4) * 0.1,
-                sin(angle) * reach * 0.2)
+            val r = if (meteor) reach * .2 else reach
+            val point = origin.clone().add(cos(angle) * r, 0.08 + (i % 4) * 0.1, sin(angle) * r)
             if (meteor) emit(point, Particle.BLOCK, ejecta) else emit(point, Particle.FLAME)
         }
         runLater(2) {

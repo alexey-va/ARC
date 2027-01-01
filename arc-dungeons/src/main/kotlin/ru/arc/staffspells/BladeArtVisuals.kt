@@ -8,6 +8,12 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+/** Birth is immediate. Later packets describe the pose at the end of the client's two-tick tween. */
+internal fun bladeArtPacketAge(age: Int, move: BladeMove): Int {
+    val step = StaffSpellDisplayEffects.FRAME_TICKS
+    return if (age in 1 until move.duration - step) age + step else age
+}
+
 /** Local feet coordinates, +Z forward. Scene playback and the offline gallery use this same dispatch. */
 internal fun bladeArtParts(style: BladeStyle, age: Int, move: BladeMove, points: List<Vector3f>,
     end: Vector3f): List<StaffDisplayPart> = when (style) {

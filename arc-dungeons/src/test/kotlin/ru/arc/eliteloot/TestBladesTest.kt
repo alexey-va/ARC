@@ -24,6 +24,7 @@ import org.mockito.Mockito
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import ru.arc.staffspells.bladeGrip
+import ru.arc.staffspells.controlKeys
 import ru.arc.testing.ArcDungeonItemsFixture
 import java.util.UUID
 
@@ -73,7 +74,12 @@ class TestBladesTest : FreeSpec({
                             repeat(2) { presentEliteItem(item, owner) }
                             ItemTagger.getItemValue(item) shouldBe 0.0
                             val lines = item.itemMeta.lore().orEmpty().map(PlainTextComponentSerializer.plainText()::serialize)
-                            lines.count { it.contains(style.art) } shouldBe 1
+                            lines.none { it.contains(style.title) } shouldBe true
+                            lines.count { it.contains("откат ${style.cooldownSeconds} с") } shouldBe 1
+                            item.itemMeta.lore().orEmpty().flatMap(::controlKeys) shouldBe listOf("q", "f", "lmb")
+                            item.itemMeta.lore().orEmpty().all {
+                                it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE
+                            } shouldBe true
                             lines.count { it.contains("Парирование") } shouldBe 1
                             lines.none { it.contains("Цена продажи") } shouldBe true
                             owner.inventory.setItemInMainHand(item)

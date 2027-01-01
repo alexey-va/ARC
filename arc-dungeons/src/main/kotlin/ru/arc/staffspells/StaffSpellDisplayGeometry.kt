@@ -66,7 +66,7 @@ internal fun staffDisplayParts(
     StaffSpell.CHAIN -> chainDisplayParts(ageTicks, durationTicks, length, radius, impact)
     StaffSpell.MARK -> if (secondary) singularityDisplayParts(ageTicks, durationTicks, radius, impact, animationAgeTicks, blackHoleGrowth)
         else markDisplayParts(ageTicks, radius, impact, animationAgeTicks)
-    StaffSpell.FROST -> if (secondary) frostNovaDisplayParts(ageTicks, durationTicks, radius)
+    StaffSpell.FROST -> if (secondary) staffFrostRingParts(ageTicks, extent(radius, 16.0, 8.0))
         else staffFrostDisplayParts(ageTicks, durationTicks, length, radius, impact)
     StaffSpell.ICICLE -> staffIcicleDisplayParts(ageTicks, impact, chargeLevel)
     StaffSpell.FAULT -> staffFaultDisplayParts(ageTicks, durationTicks, radius, secondary)
@@ -82,7 +82,9 @@ internal fun staffDisplayParts(
         staffChargeResponsiveOldParts(spell, parts, chargeLevel) else parts
     val tracked = !impact && spell in setOf(StaffSpell.MARK, StaffSpell.EMBER)
     val birth = when {
+        spell == StaffSpell.FROST && secondary -> 1.0
         impact && (arsenal || spell in setOf(StaffSpell.MARK, StaffSpell.EMBER, StaffSpell.ICICLE)) -> 1.0
+        impact && spell == StaffSpell.FAULT && secondary -> smooth(ageTicks / 2.0)
         spell == StaffSpell.EMBER && !secondary -> 1.0
         spell == StaffSpell.EMBER -> .68 + .32 * smooth(ageTicks / 6.0)
         else -> smooth(ageTicks / 4.0)
@@ -146,40 +148,6 @@ internal fun staffChargeResponsiveOldParts(
     }
 }
 
-private fun frostNovaDisplayParts(ageTicks: Int, durationTicks: Int, radius: Double): List<StaffDisplayPart> {
-    val reach = extent(radius, 16.0, 8.0).coerceAtLeast(1.8)
-    val travel = ((ageTicks - 2) / 16.0).coerceIn(0.0, 1.0)
-    val front = 1.8 + staffWaveFront(ageTicks, reach - 1.8, 16)
-    val lift = sin(PI * travel)
-    val parts = ArrayList<StaffDisplayPart>(48)
-    // Each shelf leads into an outward-leaning tooth with a separate, tapered snow point.
-    repeat(16) { index ->
-        val angle = index * PI / 8.0
-        val shelf = (front - .38).coerceAtLeast(1.35)
-        val drop = smooth((ageTicks - 17.5 - index % 3 * .55) / 4.0)
-        val scale = (1.0 - drop).coerceAtLeast(.001)
-        parts += part(if (index % 3 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-            cos(angle) * shelf, .16 - .15 * smooth((ageTicks - 5) / 7.0) - .28 * drop, sin(angle) * shelf,
-            1.58 * shelf * sin(PI / 16.0), .24 * scale, .64, yaw = PI / 2.0 - angle,
-            identity = "frost:nova:shelf:$index")
-        val height = (.68 + lift * (.50 + .18 * abs(sin(index * 1.9)))) *
-            ((front - 1.1) / 2.2).coerceIn(.30, 1.0) * (if (index % 2 == 0) 1.75 else 1.27) +
-            .2 * smooth((ageTicks - 2) / 6.0)
-        val base = Vector3f((cos(angle) * (shelf + .04)).toFloat(), (.02 - 2.95 * drop).toFloat(),
-            (sin(angle) * (shelf + .04)).toFloat())
-        val lean = angle + .18 * sin(index * 7.0)
-        val axis = Vector3f((.42 * cos(lean)).toFloat(), 1f, (.42 * sin(lean)).toFloat())
-            .normalize((height * scale).toFloat())
-        val shoulder = Vector3f(base).fma(.64f, axis)
-        val width = (.56 + index % 3 * .08) * scale
-        parts += link(if (index % 4 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-            base, shoulder, width * .85, .49 * scale).copy(identity = "frost:nova:tooth:$index")
-        parts += link(Material.SNOW_BLOCK, shoulder, Vector3f(base).add(axis), width * .38, .20 * scale)
-            .copy(identity = "frost:nova:point:$index")
-    }
-    return parts
-}
-
 private fun chainDisplayParts(ageTicks: Int, durationTicks: Int, length: Double, radius: Double, impact: Boolean): List<StaffDisplayPart> {
     // Preview launch pose only. Live scenes call the same renderer with the accumulated route,
     // beginning with a single eye-origin point rather than a pre-rendered caster-to-target bolt.
@@ -188,7 +156,8 @@ private fun chainDisplayParts(ageTicks: Int, durationTicks: Int, length: Double,
 }
 
 /** A live bolt only contains the route the controller has already traveled. */
-internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0): List<StaffDisplayPart> {
+internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0,
+    contact: Boolean = fade < 1.0): List<StaffDisplayPart> {
     val visibility = fade.takeIf(Double::isFinite)?.coerceIn(0.0, 1.0) ?: 0.0
     if (visibility <= 0.0) return emptyList()
     val route = ArrayList<Vector3f>(minOf(41, points.size))
@@ -231,7 +200,7 @@ internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0
         if (i == 1) {
             val inset = minOf(1.45f, .85f * route[0].distance(route[1]))
             previous = Vector3f(previous).fma(inset, axis)
-            if (route.size >= 3 || visibility < 1.0) {
+            if (route.size >= 3 || contact) {
                 // A separate short near piece is suppressed by the owner's eye check.
                 // Bystanders still see the first hop connected to the previous victim.
                 stroke(40, route[0], previous, .118)
@@ -242,7 +211,7 @@ internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0
             }
         }
         val tail = when (route.lastIndex - i) { 0, 1 -> 1.0; 2, 3 -> .75; else -> .39 }
-        stroke(i - 1, previous, end, (if (i == 1) .09 else if (i % 2 == 0) .197 else .161) * tail)
+        stroke(i - 1, previous, end, (if (i == 1) .09 else if (i % 2 == 0) .245 else .20) * tail)
         previous = end
     }
     val brightness = visibility.toFloat()
@@ -254,21 +223,21 @@ internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0
         stroke(46, head, if (route.size % 2 == 0) right else left, .093)
         // Once the route stops growing, the last nine unused route slots can
         // discharge around the contact. No extra entities or future route points.
-        if (visibility in .4..<1.0 && route.lastIndex <= 31) {
+        if (contact && visibility >= .4 && route.lastIndex <= 31) {
             val spread = (.51f + .46f * (1f - brightness))
             fun spark(x: Float, y: Float, z: Float) = Vector3f(head).fma(x, side).fma(y, up).fma(z, axis)
             repeat(2) { i ->
                 val s = if (i == 0) -1f else 1f
                 val elbow = spark(s * spread, .26f, -.12f)
                 val bend = spark(s * (spread + .16f), -.08f, .02f)
-                val tip = spark(s * (spread + .57f), -.08f + s * .63f, .12f)
-                stroke(31 + 3 * i, head, elbow, .17)
+                val tip = spark(s * (spread + .72f), -.08f + s * .78f, .12f)
+                stroke(31 + 3 * i, head, elbow, .21)
                 stroke(32 + 3 * i, elbow, bend, .113)
                 stroke(33 + 3 * i, bend, tip, .096)
             }
             val crown = spark(.33f, .72f, -.09f)
             stroke(37, head, crown, .155)
-            stroke(38, crown, spark(-.21f, 1.48f, .06f), .129)
+            stroke(38, crown, spark(-.21f, 1.82f, .06f), .154)
             stroke(39, crown, spark(.67f, 1.19f, -.3f), .087)
         }
     } else {
@@ -283,37 +252,41 @@ internal fun staffLightningTrailParts(points: List<Vector3f>, fade: Double = 1.0
 private fun markDisplayParts(ageTicks: Int, radius: Double, impact: Boolean,
     animationAgeTicks: Int): List<StaffDisplayPart> {
     val charge = if (impact) 1.0 else smooth(ageTicks / 12.0)
-    val reach = extent(radius, 8.0, 1.3)
+    val reach = extent(radius, 16.0, 1.3)
     // A held fracture opens in one decisive snap; fragments keep traveling after that snap.
     val release = if (impact) 1.0 - kotlin.math.exp(-ageTicks / 2.0) else 0.0
     val drift = if (impact) ageTicks * 0.035 else 0.0
     val spin = animationAgeTicks * 0.014
     val parts = ArrayList<StaffDisplayPart>(17)
-    repeat(5) { i ->
-        val a = i * 2.0 * PI / 5.0 + spin
-        val r = (0.08 + release * reach * 0.24 + drift) * (0.8 + i * 0.07)
-        parts += part(if (i == 0) Material.SEA_LANTERN else if (i % 2 == 0) Material.AMETHYST_BLOCK else Material.PURPLE_STAINED_GLASS,
-            cos(a) * r, sin(a) * r * 1.25, sin(a * 2) * 0.16,
-            (0.24 + charge * 0.28) * (1.0 - release * 0.25),
-            0.75 + charge * 1.05 + release * 0.75, 0.34 + charge * 0.30,
-            yaw = a * 0.14, pitch = 0.12 * sin(a), roll = a + 0.20)
-    }
-    repeat(8) { i ->
-        val a = i * PI / 4.0 + spin * 0.4
-        val r = 0.35 + charge * 0.60 + release * reach * 0.56 + drift
-        val size = 0.30 + charge * 0.28
-        parts += part(if (i % 3 == 0) Material.AMETHYST_BLOCK else Material.MAGENTA_STAINED_GLASS,
-            cos(a) * r, sin(a) * r, sin(a * 3.0) * (0.18 + release * 0.48),
-            size, 0.72 + charge * 0.52 + release * 0.30, size * 0.72,
-            yaw = a * 0.2, pitch = sin(a) * 0.25, roll = a - PI / 2)
-    }
+    // Keep an open sightline down the fracture. The two sides close around the
+    // marked body and tear apart at contact while the white shard drives down.
+    parts += part(Material.SEA_LANTERN, 0.0, 1.35 + .26 * charge - .5 * release, 0.0,
+        .12, .46 + .42 * charge, .12, roll = .22 + spin)
     repeat(4) { i ->
-        val a = i * PI / 2 + PI / 4 + spin
-        val r = 0.22 + charge * 0.52 + release * reach * 0.42 + drift
-        parts += part(Material.PURPLE_STAINED_GLASS,
-            cos(a) * r, sin(a) * r * 0.9, -0.20,
-            0.35 + charge * 0.25, 1.05 + charge * 0.40, 0.32,
-            yaw = a * 0.12, roll = a)
+        val side = if (i < 2) 1.0 else -1.0
+        val high = i % 2 == 0
+        val x = .96 - .27 * charge + release * reach * (if (high) .45 else .59) + drift
+        val y = if (high) .53 + release * .86 else -.44 + release * .72
+        parts += part(if (high) Material.AMETHYST_BLOCK else Material.PURPLE_STAINED_GLASS,
+            side * x, y, side * sin(spin) * .28, .15 + charge * .10,
+            (if (high) 1.18 else .56) + .42 * charge, .21, yaw = spin,
+            roll = side * (if (high) .39 + release * .76 else -.64 - release * .35))
+    }
+    // Six broken arcs follow the moving centre, without leaving a stale dust circle.
+    // At impact the leading points peel up and the tails vanish on these same handles.
+    val tail = (1.0 - release).coerceAtLeast(.001)
+    repeat(6) { i ->
+        val a = i * PI / 3.0 + spin * 2.6
+        fun rim(angle: Double, r: Double, y: Double) =
+            Vector3f((cos(angle) * r).toFloat(), y.toFloat(), (sin(angle) * r).toFloat())
+        val lift = release * (.48 + .27 * (i % 3)) + drift
+        val joint = rim(a, reach * .96, .09 + lift)
+        val start = rim(a - (.18 + .19 * charge) * tail, reach * (.85 + .11 * release), .15 + lift)
+        val tip = rim(a + .21 * tail, reach, .09 + .13 * charge + 1.74 * lift)
+        parts += link(Material.PURPLE_CONCRETE, start, joint, .17 * tail, .084 * tail)
+            .copy(identity = "mark:edge:$i:tail")
+        parts += link(Material.PEARLESCENT_FROGLIGHT, joint, tip, .11, .11)
+            .copy(identity = "mark:edge:$i:tip")
     }
     return parts
 }
@@ -397,7 +370,8 @@ private fun emberDisplayParts(
     charge: Double,
 ): List<StaffDisplayPart> {
     if (!impact && !meteor) return staffEmberFlightParts(staffEmberBodyParts(charge), ageTicks)
-    val width = extent(radius, 8.0, 0.85)
+    // Impacts already include the native blast-radius factor. Use the same bound as the scene.
+    val width = extent(radius, if (impact) 16.0 else 8.0, 0.85)
     val phase = progress(ageTicks, durationTicks)
     val parts = ArrayList<StaffDisplayPart>(if (impact) 48 else 14)
     if (impact) {
@@ -429,7 +403,7 @@ private fun emberDisplayParts(
         }
         repeat(14) { index ->
             val angle = index * 2.0 * PI / 14.0
-            val ring = 0.24 + width * expand * 0.88
+            val ring = width * (.27 + .73 * smooth(ageTicks / 3.0))
             if (meteor) {
                 // Heavy ejecta leave the contact point, arc once, then dissolve above the ground.
                 val launch = 0.45 + distance * (0.85 + (index % 3) * 0.09)
@@ -440,49 +414,69 @@ private fun emberDisplayParts(
                     yaw = angle + phase * 1.4, pitch = phase * 2.0, roll = angle * 0.4,
                     identity = "ring:$index")
             } else {
-                parts += groundRingLink(if (index % 3 == 0) Material.YELLOW_STAINED_GLASS else Material.ORANGE_STAINED_GLASS,
-                    ring, angle, angle + 2.0 * PI / 14.0, 0.07 + expand * 0.04,
-                    0.10 + (1.0 - expand) * 0.04).copy(identity = "ring:$index")
+                val rim = when {
+                    ageTicks < 6 -> if (index % 2 == 0) Material.OCHRE_FROGLIGHT else Material.YELLOW_CONCRETE
+                    ageTicks < 10 -> Material.ORANGE_CONCRETE
+                    else -> Material.ORANGE_STAINED_GLASS
+                }
+                parts += groundRingLink(rim, ring, angle, angle + 2.0 * PI / 14.0,
+                    .105 + .14 * sin(phase * PI), .15).copy(identity = "ring:$index")
             }
         }
         return parts
     }
 
-    // Intersecting solid facets read as one incandescent body, with separated tapered wake pieces.
+    // The descending meteor has a cracked, hot stone nose and a tapering split plume.
     repeat(4) { index ->
-        val material = if (index == 0) Material.SEA_LANTERN
-            else if (meteor) (if (index == 1) Material.MAGMA_BLOCK else Material.BLACKSTONE)
-            else (if (index == 1) Material.GOLD_BLOCK else Material.ORANGE_STAINED_GLASS)
-        val size = width * (if (meteor) 0.76 else 0.62)
-        parts += part(material, 0.0, 0.0, -index * 0.025,
-            size, size * 0.87, size * (if (meteor) 1.05 else 1.28),
+        val material = when (index) {
+            0 -> Material.OCHRE_FROGLIGHT
+            1, 2 -> Material.MAGMA_BLOCK
+            else -> Material.BLACKSTONE
+        }
+        val size = width * .88
+        parts += part(material, 0.0, 0.0, .19 - index * .12,
+            size, size * .87, size * 1.05,
             yaw = index * 0.70, pitch = index * 0.53, roll = index * 0.79,
             identity = "core:$index")
     }
     repeat(10) { index ->
         val row = index / 2
-        val angle = index * 2.399963229728653
-        val taper = 1.0 - row * 0.15
-        val spread = (0.16 + row * 0.055) * width
-        parts += part(if (index < 4) Material.YELLOW_STAINED_GLASS else Material.ORANGE_STAINED_GLASS,
-            cos(angle) * spread, sin(angle) * spread, -0.40 - row * (if (meteor) 0.50 else 0.44),
-            0.28 * width * taper, 0.23 * width * taper, (0.74 + row * 0.12) * width * taper,
-            yaw = cos(angle) * 0.16, pitch = sin(angle) * 0.16, roll = angle,
+        val angle = index % 2 * PI + row * .36 + ageTicks * .21
+        val taper = 1.0 - row * .17
+        val spread = (.32 - row * .048) * width
+        parts += part(when (row) {
+            0 -> Material.OCHRE_FROGLIGHT
+            1 -> Material.YELLOW_CONCRETE
+            2 -> Material.ORANGE_CONCRETE
+            else -> Material.ORANGE_STAINED_GLASS
+        }, cos(angle) * spread, sin(angle) * spread, -.52 - row * .68,
+            .32 * width * taper, .29 * width * taper, (1.04 - row * .06) * width,
+            yaw = sin(angle) * .095, pitch = cos(angle) * .095, roll = angle,
             identity = "wake:$index")
     }
     return parts
 }
 
-/** The first flight sample preserves the held silhouette. The following two pull the shell aft. */
-internal fun staffEmberFlightParts(body: List<StaffDisplayPart>, age: Int): List<StaffDisplayPart> {
-    if (age <= 1 || body.isEmpty()) return body
-    val fly = smooth((age - 1) / 3.0).toFloat()
+/** Stretch the held hot spots in place. Fresh displays would spawn at the destination ahead of the orb. */
+internal fun staffEmberFlightParts(body: List<StaffDisplayPart>, age: Int,
+    travelled: Double = Double.POSITIVE_INFINITY): List<StaffDisplayPart> {
+    if (age <= 0 || body.isEmpty()) return body
+    val fly = smooth((age - 1) / 2.0).toFloat()
     val size = body.first().scale.x / .72f
-    val heat = (size * fly).toDouble()
-    val parts = ArrayList<StaffDisplayPart>(body.size + 6)
-    body.forEachIndexed { index, part ->
+    val heat = size.toDouble() * if (age == 1) .8 else 1.0
+    val length = minOf(travelled.toFloat(), (if (age == 1) 4.55f else 6.05f) * (.78f + .22f * size))
+    return body.mapIndexed { index, part ->
         val plate = index / 3
         val layer = index % 3
+        if (layer == 2 && plate <= 5) {
+            val from = Vector3f(part.center).mul(1.05f).apply { z = -minOf(.09f * size, .11f * length) }
+            val to = Vector3f(from).mul(.17f)
+            to.z = -length * when (plate) { 0 -> .74f; 1, 4 -> .53f; 2, 3 -> .66f; else -> 1f }
+            if (plate == 5) from.z = -.68f * length
+            val width = (when (plate) { 0 -> .27; 5 -> .115; else -> .145 }) * heat
+            return@mapIndexed link(if (plate == 0) Material.OCHRE_FROGLIGHT else Material.YELLOW_CONCRETE,
+                to, from, width, width).copy(identity = part.identity)
+        }
         val center = Vector3f(part.center)
         val scale = Vector3f(part.scale)
         val rotation = Quaternionf(part.rotation)
@@ -495,19 +489,8 @@ internal fun staffEmberFlightParts(body: List<StaffDisplayPart>, age: Int): List
             scale.z *= 1f + fly * if (layer == 0) .18f else .7f
             if (layer == 0) rotation.slerp(Quaternionf().rotationZ((plate * PI / 2 + .24).toFloat()), .72f * fly)
         }
-        parts += part.copy(center = center, scale = scale, rotation = rotation)
+        part.copy(center = center, scale = scale, rotation = rotation)
     }
-    repeat(5) { plate ->
-        val index = plate * 3 + 2
-        val from = Vector3f(body[index].center).mul(.69f)
-        val to = Vector3f(parts[index].center).add(0f, 0f, -size * fly * (.54f + .15f * (plate % 2)))
-        parts += link(if (plate == 0) Material.OCHRE_FROGLIGHT else Material.YELLOW_CONCRETE,
-            from, to, .115 * heat, .127 * heat).copy(identity = "ember:seam:$plate")
-    }
-    val tail = Vector3f(0f, 0f, -size * (.6f + 1.79f * fly))
-    parts += link(Material.ORANGE_STAINED_GLASS, Vector3f(), tail, .29 * heat, .25 * heat)
-        .copy(identity = "ember:tail")
-    return parts
 }
 
 /** The primary EMBER body is shared by its held charge and projectile flight. */
@@ -602,7 +585,7 @@ private fun trimmedLink(material: Material, start: Vector3f, end: Vector3f,
         width, height)
 }
 
-private fun link(material: Material, start: Vector3f, end: Vector3f, width: Double, height: Double): StaffDisplayPart {
+internal fun link(material: Material, start: Vector3f, end: Vector3f, width: Double, height: Double): StaffDisplayPart {
     val delta = Vector3f(end).sub(start)
     val length = delta.length().coerceAtLeast(0.001f)
     val rotation = if (delta.lengthSquared() > 0.000001f)

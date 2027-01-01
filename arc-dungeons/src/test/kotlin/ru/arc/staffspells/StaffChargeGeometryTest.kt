@@ -147,10 +147,17 @@ class StaffChargeGeometryTest : FreeSpec({
 
             held.size shouldBe 21
             flight.map { it.identity } shouldBe held.map { it.identity }
-            laterFlight.take(held.size).map { it.identity } shouldBe flight.map { it.identity }
-            laterFlight.count { it.identity!!.startsWith("ember:seam:") } shouldBe 5
+            // A new tail handle would appear ahead of the head before its first interpolated move.
+            val first = staffEmberFlightParts(flight, 1, travelled = 4.5)
+            listOf(first, laterFlight).forEach { frame ->
+                frame.map { it.identity } shouldBe held.map { it.identity }
+                frame.count { it.identity!!.endsWith(":hotspot") && it.scale.z > 1f } shouldBe 6
+            }
             (laterFlight.first().scale.z > 1.35f * flight.first().scale.z) shouldBe true
-            (laterFlight.last().center.z < flight.minOf { it.center.z }) shouldBe true
+            val tail = first.single { it.identity == "ember:5:hotspot" }
+            (tail.center.z - tail.scale.z * .5f in -4.501f..-4.0f) shouldBe true
+            val clipped = staffEmberFlightParts(flight, 1, travelled = .22).single { it.identity == tail.identity }
+            (kotlin.math.abs(clipped.center.z - clipped.scale.z * .5f + .22f) < .001f) shouldBe true
             held.zip(flight).forEach { (charged, projectile) ->
                 charged.material shouldBe projectile.material
                 charged.scale shouldBe projectile.scale

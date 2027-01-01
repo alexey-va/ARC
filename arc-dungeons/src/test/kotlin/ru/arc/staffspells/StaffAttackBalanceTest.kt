@@ -10,18 +10,19 @@ class StaffAttackBalanceTest : FreeSpec({
     "taps, intermediate casts and full charges pay for the time spent holding" {
         for ((spell, hp, cd) in listOf(Triple(StaffSpell.EMBER, 10.0, 24L), Triple(StaffSpell.ICICLE, 7.0, 28L))) {
             val base = StaffSpellTuning(1.0, hp, cd)
-            val first = if (spell == StaffSpell.ICICLE) 5 else 0
-            val tap = base.playerAttack(spell, false, staffChargeProgress(first), false)
+            val first = 0
+            val full = if (spell == StaffSpell.ICICLE) ICICLE_FULL_CHARGE_TICKS else 36
+            val tap = base.playerAttack(spell, false, staffChargeProgress(spell, first), false)
             val tapRate = tap.vanillaDamage / (first + tap.cooldownTicks)
-            for (ticks in first..36) {
-                val attack = base.playerAttack(spell, false, staffChargeProgress(ticks), false)
+            for (ticks in first..full) {
+                val attack = base.playerAttack(spell, false, staffChargeProgress(spell, ticks), false)
                 val ratio = attack.vanillaDamage / (ticks + attack.cooldownTicks) / tapRate
                 (ratio in .84..1.24) shouldBe true
                 (attack.vanillaDamage < 15.1 && attack.cooldownTicks >= 8) shouldBe true
                 (abs(attack.vanillaDamage - hp * attack.power) < 1e-8) shouldBe true
             }
-            base.playerAttack(spell, false, 1.0, false).cooldownTicks shouldBe cd - 16
-            base.playerAttack(spell, false, 1.0, true).cooldownTicks shouldBe cd - if (spell == StaffSpell.EMBER) 8 else 10
+            base.playerAttack(spell, false, 1.0, false).cooldownTicks shouldBe cd - if (spell == StaffSpell.EMBER) 16 else 0
+            base.playerAttack(spell, false, 1.0, true).cooldownTicks shouldBe cd - if (spell == StaffSpell.EMBER) 8 else 0
             base.playerAttack(spell, false, 1.0, true).vanillaDamage shouldBe hp * 1.75
             base.playerAttack(spell, true, 0.0, false).cooldownTicks shouldBe if (spell == StaffSpell.EMBER) 48L else 42L
         }
@@ -54,19 +55,19 @@ class StaffAttackBalanceTest : FreeSpec({
             h.zombie(world, .5, 10.0)
             h.controller.start()
             every { h.effects.releaseCharge(any(), any(), any()) } answers { firstArg<UUID?>() }
-            for (tick in listOf(5, 7, 9, 35, 36)) {
+            for (tick in listOf(0, 1, 5, 7, 11, 12)) {
                 h.controller.resetPlayer(player.uniqueId)
                 h.visualPlays.clear()
                 h.controller.cast(player, StaffCastInput.SECONDARY, 0.0)
                 val hail = h.visualPlays.size
-                hail shouldBe 5
+                hail shouldBe 7
                 h.scheduler.tick(4)
                 h.controller.charge(player, StaffSpell.ICICLE, 0.0)
                 h.visualPlays.size shouldBe hail
-                val lastFrame = staffChargeProgress(tick / 4 * 4)
+                val lastFrame = staffChargeProgress(StaffSpell.ICICLE, tick / 2 * 2)
                 h.controller.charge(player, StaffSpell.ICICLE, lastFrame)
                 h.visualPlays.size shouldBe hail + staffIcicleCount(lastFrame)
-                val actual = staffChargeProgress(tick)
+                val actual = staffChargeProgress(StaffSpell.ICICLE, tick)
                 h.controller.cast(player, StaffCastInput.PRIMARY, actual)
                 h.visualPlays.size shouldBe hail + staffIcicleCount(actual)
                 repeat(staffIcicleCount(actual)) { slot ->

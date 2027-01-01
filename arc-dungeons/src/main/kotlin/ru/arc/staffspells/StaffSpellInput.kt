@@ -15,7 +15,6 @@ import org.bukkit.event.block.BlockDamageEvent
 import org.bukkit.event.block.CrafterCraftEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.inventory.InventoryClickEvent
-import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.CraftItemEvent
 import org.bukkit.event.inventory.PrepareItemCraftEvent
@@ -40,6 +39,8 @@ import java.util.UUID
 /** Native held-release input shares one bounded clock for charged shots and carried Gravity blocks. */
 private const val STAFF_CHARGE_DELAY_TICKS = 4
 private const val STAFF_CHARGE_RAMP_TICKS = 32
+internal const val ICICLE_FULL_CHARGE_TICKS = 12
+internal const val ICICLE_CHARGE_FRAME_TICKS = 2
 private const val STAFF_MAX_CHARGE_TICKS = 200
 internal val STAFF_CHARGED_PRIMARY_SPELLS = setOf(StaffSpell.EMBER, StaffSpell.ICICLE, StaffSpell.GRAVITY)
 
@@ -60,9 +61,12 @@ internal fun staffAttackInputButton(@Suppress("UNUSED_PARAMETER") spell: StaffSp
 internal fun staffDefenseInputButton(@Suppress("UNUSED_PARAMETER") spell: StaffSpell) =
     StaffSpellInputButton.LEFT
 
-internal fun staffChargeProgress(ticksHeld: Int): Double =
-    ((ticksHeld - STAFF_CHARGE_DELAY_TICKS).coerceAtLeast(0).toDouble() / STAFF_CHARGE_RAMP_TICKS)
-        .coerceIn(0.0, 1.0)
+internal fun staffChargeProgress(spell: StaffSpell, ticksHeld: Int): Double =
+    if (spell == StaffSpell.ICICLE)
+        .30 + .70 * (ticksHeld.toDouble() / ICICLE_FULL_CHARGE_TICKS).coerceIn(0.0, 1.0)
+    else
+        ((ticksHeld - STAFF_CHARGE_DELAY_TICKS).coerceAtLeast(0).toDouble() / STAFF_CHARGE_RAMP_TICKS)
+            .coerceIn(0.0, 1.0)
 
 internal interface StaffSpellInputActions {
     fun canCharge(player: Player, spell: StaffSpell, secondary: Boolean = player.isSneaking): Boolean
@@ -263,16 +267,16 @@ internal class StaffSpellInput(
     }
 
     /** Q drops the selected stack before this event, so restore is checked on the next server tick. */
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGH)
     fun onHotkeyDrop(event: PlayerDropItemEvent) {
-        val dropped = event.itemDrop.itemStack
-        val spell = StaffSpell.from(dropped) ?: return
         val player = event.player
         val playerId = player.uniqueId
         val tick = Bukkit.getCurrentTick()
+        // Consume the paired drop even for other items or an external veto, before another Q in this tick.
+        if (inventoryDropTick.remove(playerId) == tick || event.isCancelled) return
+        val dropped = event.itemDrop.itemStack
+        val spell = StaffSpell.from(dropped) ?: return
         // Paper reports the player inventory as CREATIVE in creative mode, even without a screen.
-        // Inventory-origin drops have their own preceding click marker; containers remain native.
-        if (inventoryDropTick[playerId] == tick) return
         if (player.openInventory.type !in setOf(InventoryType.CRAFTING, InventoryType.CREATIVE)) return
 
         event.isCancelled = true
@@ -345,13 +349,9 @@ internal class StaffSpellInput(
         }
     }
 
-    /** Inventory Q is a ClickType.DROP, not the staff hotkey; guard its paired drop event. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onInventoryDropClick(event: InventoryClickEvent) {
-        val creativeDrop = event is InventoryCreativeEvent && event.slotType == InventoryType.SlotType.OUTSIDE
-        if (!creativeDrop && event.click != org.bukkit.event.inventory.ClickType.DROP &&
-            event.click != org.bukkit.event.inventory.ClickType.CONTROL_DROP) return
-        (event.whoClicked as? Player)?.let { inventoryDropTick[it.uniqueId] = Bukkit.getCurrentTick() }
+        if (event.isInventoryDrop()) inventoryDropTick[event.whoClicked.uniqueId] = Bukkit.getCurrentTick()
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -424,7 +424,7 @@ internal class StaffSpellInput(
         if (releaseOnItemStop && startNativeUse && !player.hasActiveItem()) {
             player.startUsingItem(EquipmentSlot.HAND)
         }
-        if (!isChannel(spell)) actions.charge(player, spell, 0.0)
+        if (!isChannel(spell)) actions.charge(player, spell, staffChargeProgress(spell, 0))
         return true
     }
 
@@ -480,7 +480,7 @@ internal class StaffSpellInput(
             }
             if (stillCurrent && actions.canCharge(player, charge.spell, charge.sneaking)) {
                 actions.cast(player, StaffCastInput.of(charge.sneaking, quick = false),
-                    staffChargeProgress(maxOf(charge.ticksHeld, releasedTicks)))
+                    staffChargeProgress(charge.spell, maxOf(charge.ticksHeld, releasedTicks)))
             }
         } finally {
             actions.cancelCharge(player)
@@ -510,8 +510,11 @@ internal class StaffSpellInput(
             }
             if (isChannel(charge.spell)) {
                 if (!actions.updateChannel(player, charge.ticksHeld)) cancel(playerId)
-            } else if (charge.ticksHeld % STAFF_CHARGE_DELAY_TICKS == 0) {
-                actions.charge(player, charge.spell, staffChargeProgress(charge.ticksHeld))
+            } else {
+                val frame = if (charge.spell == StaffSpell.ICICLE && charge.ticksHeld <= ICICLE_FULL_CHARGE_TICKS)
+                    ICICLE_CHARGE_FRAME_TICKS else STAFF_CHARGE_DELAY_TICKS
+                if (charge.ticksHeld % frame == 0)
+                    actions.charge(player, charge.spell, staffChargeProgress(charge.spell, charge.ticksHeld))
             }
         }
     }

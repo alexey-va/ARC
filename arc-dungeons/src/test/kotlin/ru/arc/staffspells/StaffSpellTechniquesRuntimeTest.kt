@@ -220,7 +220,17 @@ class StaffSpellTechniquesRuntimeTest : FreeSpec({
             h.controller.start()
             h.controller.hotkey(player, StaffSpell.CHAIN, StaffHotkey.Q)
             val orb = activeScenes.single()
-            h.scheduler.tick(27)
+            val launch = h.visualPlays.single { it.id == orb }.from
+            val eye = player.eyeLocation
+            (kotlin.math.abs(launch.x - eye.x) in .57..0.59 && launch.y < eye.y - .4) shouldBe true
+            h.scheduler.tick(1)
+            val thrown = h.movedEffects.single { it.first == orb }.second
+            (thrown.distance(launch) in 3.0..3.2) shouldBe true
+            (kotlin.math.abs(thrown.x - eye.x) < .001 && kotlin.math.abs(thrown.y - eye.y) < .001) shouldBe true
+            h.scheduler.tick(11)
+            h.controller.canHotkey(player, StaffSpell.CHAIN, StaffHotkey.Q) shouldBe true
+            h.scheduler.tick(1)
+            h.controller.canHotkey(player, StaffSpell.CHAIN, StaffHotkey.Q) shouldBe false
 
             val impact = h.movedEffects.last { it.first == orb }.second
             (impact.z in 29.24..29.26) shouldBe true

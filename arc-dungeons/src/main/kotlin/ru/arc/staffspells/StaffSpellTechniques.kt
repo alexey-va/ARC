@@ -6,6 +6,7 @@ import org.bukkit.Particle
 import org.bukkit.Sound
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
+import org.bukkit.inventory.MainHand
 import org.bukkit.potion.PotionEffect
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.util.Vector
@@ -56,7 +57,9 @@ internal class StaffSpellTechniques(
         val worldId: UUID,
         var position: Location,
         var direction: Vector,
+        val handOffset: Vector,
         var sceneId: UUID?,
+        var previousStep: Vector? = null,
         var ageTicks: Int = 0,
         var travelled: Double = 0.0,
         var burstAge: Int? = null,
@@ -224,22 +227,33 @@ internal class StaffSpellTechniques(
         val direction = targeting.assistedDirection(player, StaffSpell.CHAIN, cast,
             direction = eye.direction, from = eye, range = settings.range)
         if (!safeDirection(direction)) return false
-        val origin = targeting.rayEnd(eye, direction, CHAIN_LAUNCH_OFFSET)
+        // The hand starts below the reticle even for a vertical cast. Sweep both the muzzle
+        // and the diagonal back to the sightline so neither leg can skip a nearby wall.
+        val yaw = Math.toRadians(eye.yaw.toDouble())
+        val right = Vector(-cos(yaw), 0.0, -sin(yaw))
+        val hand = eye.direction.crossProduct(right).multiply(.48)
+            .add(right.multiply(if (player.mainHand == MainHand.LEFT) -.58 else .58))
+        val muzzle = direction.clone().multiply(CHAIN_LAUNCH_OFFSET).add(hand)
+        val origin = targeting.rayEnd(eye, muzzle, muzzle.length())
         if (!isLoaded(origin)) return false
-        val yaw = atan2(-direction.x, direction.z).toFloat()
-        val orb = ChainOrb(player.uniqueId, cast, tuning, player.world.uid, origin.clone(), direction, null)
+        val orb = ChainOrb(player.uniqueId, cast, tuning, player.world.uid, origin, direction, hand, null)
         orb.sceneId = effects.custom(player.uniqueId, StaffSpell.CHAIN, origin,
-            CHAIN_MAX_TICKS + STAFF_CHAIN_BURST_TICKS) { age ->
-            staffChainTechniqueParts(yaw, age / 2)
-        } ?: return false
+            CHAIN_MAX_TICKS + STAFF_CHAIN_BURST_TICKS) { orb.flightParts() } ?: return false
+        effects.driveChainOrb(orb.sceneId)
         chainOrbs[player.uniqueId] = orb
         visuals.withOwner(player.uniqueId) {
             visuals.cue(origin, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, .62f, 1.35f)
-            visuals.particles(origin, chainTrailSamples(), clearance = 0.0)
+            visuals.cue(origin, Sound.ITEM_TRIDENT_THROW, .66f, 1.24f)
+            visuals.particles(origin, listOf(StaffParticleSample(Particle.ELECTRIC_SPARK, Vector(),
+                count = 6, spread = Vector(.13, .13, .13), speed = .02)), clearance = .65)
         }
-        if (eye.distance(origin) + BLOCK_CLIP_EPSILON < CHAIN_LAUNCH_OFFSET) detonateChain(player, orb)
+        if (eye.distance(origin) + BLOCK_CLIP_EPSILON < muzzle.length()) detonateChain(player, orb)
         return true
     }
+
+    private fun ChainOrb.flightParts(wake: Vector = Vector()) =
+        staffChainTechniqueParts(atan2(direction.x, direction.z).toFloat(), ageTicks,
+            atan2(-direction.y, kotlin.math.hypot(direction.x, direction.z)).toFloat(), wake.toVector3f())
 
     private fun detonateChain(player: Player, orb: ChainOrb) {
         if (chainOrbs[orb.casterId] !== orb || !ready(player, orb.cast) || player.world.uid != orb.worldId) {
@@ -267,8 +281,10 @@ internal class StaffSpellTechniques(
                 orb.burstTarget = Vector3f((at.x - impact.x).toFloat(), (at.y - impact.y).toFloat(), (at.z - impact.z).toFloat())
             }
         }
-        if (chainOrbs[orb.casterId] === orb)
+        if (chainOrbs[orb.casterId] === orb) {
+            effects.driveChainOrb(orb.sceneId, burst = true)
             effects.updateCustom(orb.sceneId, impact, staffChainBurstParts(0, orb.burstTarget))
+        }
     }
 
     private fun tickChainOrbs() {
@@ -284,27 +300,31 @@ internal class StaffSpellTechniques(
             orb.burstAge?.let { age ->
                 orb.burstAge = age + 1
                 if (age + 1 >= STAFF_CHAIN_BURST_TICKS) removeChain(orb)
-                else effects.updateCustom(orb.sceneId, orb.position, staffChainBurstParts(age + 1, orb.burstTarget))
+                else if ((age + 1) % StaffSpellDisplayEffects.FRAME_TICKS == 0)
+                    effects.updateCustom(orb.sceneId, orb.position, staffChainBurstParts(age + 1, orb.burstTarget))
                 return@forEach
             }
             val look = player.eyeLocation.direction
             if (safeDirection(look)) orb.direction = rotateToward(orb.direction, look, CHAIN_TURN_RADIANS)
-            val step = min(CHAIN_SPEED, (CHAIN_MAX_RANGE - orb.travelled).coerceAtLeast(0.0))
-            val next = orb.position.clone().add(orb.direction.clone().multiply(step))
+            val speed = if (orb.ageTicks == 1) CHAIN_THROW_SPEED else CHAIN_SPEED
+            val step = min(speed, (CHAIN_MAX_RANGE - orb.travelled).coerceAtLeast(0.0))
+            val from = orb.position
+            val next = from.clone().add(orb.direction.clone().multiply(step))
+            if (orb.ageTicks == 1) next.subtract(orb.handOffset)
             val reached = step > MIN_MOVE_DISTANCE && moveChain(orb, player, next)
             if (chainOrbs[orb.casterId] !== orb || orb.burstAge != null) return@forEach
             if (!reached || orb.travelled + MIN_MOVE_DISTANCE >= CHAIN_MAX_RANGE || orb.ageTicks >= CHAIN_MAX_TICKS) {
                 detonateChain(player, orb)
                 return@forEach
             }
-            effects.updateCustom(orb.sceneId, orb.position, staffChainTechniqueParts(
-                atan2(-orb.direction.x, orb.direction.z).toFloat(), orb.ageTicks / 2))
-            if (orb.ageTicks % 2 == 0) visuals.withOwner(orb.casterId) {
-                visuals.particles(orb.position, chainTrailSamples(), clearance = 0.0)
+            val wake = from.toVector().subtract(orb.position.toVector())
+            effects.updateCustom(orb.sceneId, orb.position, orb.flightParts(wake))
+            // Particles spawn immediately. Only the previous one-tick tween has finished on the client.
+            visuals.withOwner(orb.casterId) {
+                orb.previousStep?.let { visuals.particles(from, chainTrailSamples(it), clearance = .85) }
+                if (orb.ageTicks == 6) visuals.cue(orb.position, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, .24f, 1.85f)
             }
-            if (orb.ageTicks == 12) visuals.withOwner(orb.casterId) {
-                visuals.cue(orb.position, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, .24f, 1.85f)
-            }
+            orb.previousStep = wake
         }
     }
 
@@ -350,11 +370,12 @@ internal class StaffSpellTechniques(
         effects.remove(orb.sceneId)
     }
 
-    private fun chainTrailSamples() = listOf(
-        StaffParticleSample(Particle.ELECTRIC_SPARK, Vector(), count = 5, spread = Vector(.13, .13, .13), speed = .02),
-        StaffParticleSample(Particle.DUST_COLOR_TRANSITION, Vector(), count = 7, spread = Vector(.24, .22, .24),
-            speed = .008, data = staffFade(0xA8E8FF, 0x8357FF, 1.25f)),
-    )
+    private fun chainTrailSamples(wake: Vector) = List(5) { index ->
+        val offset = wake.clone().multiply(.36 + index * .16)
+        if (index % 2 == 0) StaffParticleSample(Particle.ELECTRIC_SPARK, offset, count = 2,
+            spread = Vector(.13, .13, .13), speed = .02)
+        else StaffParticleSample(Particle.DUST_COLOR_TRANSITION, offset, data = staffFade(0xA8E8FF, 0x8357FF, 1.1f))
+    }
 
     private fun castGaleHurricane(player: Player, cast: StaffSpellCast, tuning: StaffSpellTuning): Boolean {
         if (player.uniqueId in galeHurricanes || !admitNewScenes(1)) return false
@@ -1158,20 +1179,20 @@ internal class StaffSpellTechniques(
     }
 
     fun continuationLabel(casterId: UUID, spell: StaffSpell? = null): String? = when (spell) {
-        StaffSpell.CHAIN -> "Detonate Chain orb".takeIf { canRecast(casterId, StaffSpell.CHAIN) }
+        StaffSpell.CHAIN -> "Взорвать шар".takeIf { canRecast(casterId, StaffSpell.CHAIN) }
         StaffSpell.GALE -> "Ураган активен".takeIf { casterId in galeHurricanes }
-        StaffSpell.EMBER -> "Ignite Ember trail".takeIf { emberTrails[casterId]?.stage == EmberStage.RECORDING }
-        StaffSpell.GRAVITY -> "Throw suspended target".takeIf { casterId in gravityHolds }
+        StaffSpell.EMBER -> "Поджечь след".takeIf { emberTrails[casterId]?.stage == EmberStage.RECORDING }
+        StaffSpell.GRAVITY -> "Бросить цель".takeIf { casterId in gravityHolds }
         StaffSpell.LUNAR -> lunarFlights[casterId]?.let { flight ->
-            if (flight.phase == LunarPhase.RETURN) "Returning crescent" else "Crescent in flight"
+            if (flight.phase == LunarPhase.RETURN) "Серп возвращается" else "Серп летит"
         }
         null -> when {
-            canRecast(casterId, StaffSpell.CHAIN) -> "Detonate Chain orb"
+            canRecast(casterId, StaffSpell.CHAIN) -> "Взорвать шар"
             casterId in galeHurricanes -> "Ураган активен"
-            emberTrails[casterId]?.stage == EmberStage.RECORDING -> "Ignite Ember trail"
-            casterId in gravityHolds -> "Throw suspended target"
+            emberTrails[casterId]?.stage == EmberStage.RECORDING -> "Поджечь след"
+            casterId in gravityHolds -> "Бросить цель"
             lunarFlights[casterId] != null -> if (lunarFlights.getValue(casterId).phase == LunarPhase.RETURN)
-                "Returning crescent" else "Crescent in flight"
+                "Серп возвращается" else "Серп летит"
             else -> null
         }
         else -> null
@@ -1460,10 +1481,11 @@ internal class StaffSpellTechniques(
         const val BLOCK_CLIP_EPSILON = 0.025
         const val MAX_WORLD_COORDINATE = 29_999_984.0
 
-        const val CHAIN_LAUNCH_OFFSET = .75
+        const val CHAIN_LAUNCH_OFFSET = .84
         const val CHAIN_MAX_TICKS = 30
         const val CHAIN_MAX_RANGE = 28.0
-        const val CHAIN_SPEED = 1.05
+        const val CHAIN_THROW_SPEED = 3.0
+        const val CHAIN_SPEED = 2.15
         const val CHAIN_TURN_RADIANS = .16
         const val CHAIN_PROXIMITY_RADIUS = 2.25
         const val MAX_CHAIN_PROXIMITY_CANDIDATES = 32

@@ -25,8 +25,8 @@ class StaffStormNovaTest : FreeSpec({
             val rear = h.zombie(world, x = 0.5, z = -2.5)
             val side = h.zombie(world, x = 3.5, z = 0.5)
             val covered = h.zombie(world, x = 0.5, z = 5.5)
-            val edge = h.zombie(world, x = 8.5, z = 0.5)
-            val outside = h.zombie(world, x = 9.5, z = 0.5)
+            val edge = h.zombie(world, x = 11.5, z = 0.5)
+            val outside = h.zombie(world, x = 11.6, z = 0.5)
             h.controller.start()
 
             h.controller.cast(player)
@@ -122,6 +122,24 @@ class StaffStormNovaTest : FreeSpec({
 
             h.hits shouldBe listOf(inside)
             (outside in h.hits) shouldBe false
+        }
+    }
+
+    "CHAIN rechecks the marked horizontal and vertical boundaries at contact" {
+        withStaffHarness(settings = staffSettings(range = 16.0)) { h ->
+            val world = h.paper.addSimpleWorld("staff-chain-nova-step-out")
+            val player = h.player("staff-chain-nova-step-out", world, StaffSpell.CHAIN).apply { isSneaking = true }
+            val moving = h.zombie(world, .5, 10.1)
+            val inside = h.zombie(world, 10.4, .5)
+            val jumping = h.zombie(world, -10.0, .5)
+            h.controller.start()
+            h.controller.cast(player)
+            h.scheduler.tick(12)
+            h.hits shouldBe emptyList()
+            moving.teleport(Location(world, .5, 64.0, 11.6))
+            jumping.teleport(jumping.location.add(0.0, 3.0, 0.0))
+            h.scheduler.tick(2)
+            h.hits shouldBe listOf(inside)
         }
     }
 

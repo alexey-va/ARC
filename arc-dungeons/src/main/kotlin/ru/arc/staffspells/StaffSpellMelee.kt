@@ -19,6 +19,7 @@ import kotlin.math.sqrt
 
 internal const val STAFF_FRONTAL_DURATION_TICKS = 16
 internal const val STAFF_FRONTAL_CONTACT_TICK = 6L
+internal const val STAFF_FRONTAL_HALF_ANGLE = 55.0
 
 internal fun staffMeleeDuration(spell: StaffSpell): Int = when (spell) {
     StaffSpell.FAULT -> 24
@@ -53,6 +54,7 @@ internal class StaffSpellMelee(
         val duration: Int,
         val scene: UUID?,
         val handles: MutableList<ScheduledTask> = mutableListOf(),
+        val attempted: MutableSet<UUID> = mutableSetOf(),
     )
 
     private val pending = mutableMapOf<UUID, Swing>()
@@ -80,9 +82,10 @@ internal class StaffSpellMelee(
         }
         for (age in 2 until duration step 2) schedule(swing, age.toLong()) {
             visuals.withOwner(player.uniqueId) { frame(swing, age) }
+            if (spell == StaffSpell.FROST) staffFrostContactRow(age)?.let { contact(player, swing, it) }
         }
-        // Age-four full-size keyframe reaches the client at six with two-tick interpolation.
-        schedule(swing, STAFF_FRONTAL_CONTACT_TICK) { contact(player, swing) }
+        // Frost strikes with each rising row. Other attacks have one interpolated peak.
+        if (spell != StaffSpell.FROST) schedule(swing, STAFF_FRONTAL_CONTACT_TICK) { contact(player, swing) }
         schedule(swing, duration.toLong()) { cancel(player.uniqueId) }
         return true
     }
@@ -101,18 +104,26 @@ internal class StaffSpellMelee(
         tasks.close()
     }
 
-    private fun contact(player: Player, swing: Swing) {
-        // Query at contact: entering/leaving the visibly growing area has a real consequence.
-        val targets = targeting.nearby(player, swing.eye, swing.range, swing.cast)
-            .filter { inArea(swing, it) && visible(swing.eye, it) && visible(player.eyeLocation, it) }
+    private fun contact(player: Player, swing: Swing, frostRow: Int? = null) {
+        // Re-query each band at contact. A moving or damage-immune target still spends only one attempt.
+        val remaining = settings.maxAreaTargets.coerceIn(1, 3) - swing.attempted.size
+        val targets = if (remaining <= 0) emptyList() else targeting.nearby(player, swing.eye, swing.range, swing.cast)
+            .filter { it.uniqueId !in swing.attempted && inArea(swing, it, frostRow) &&
+                visible(swing.eye, it) && visible(player.eyeLocation, it) }
             .sortedBy { center(it).distanceSquared(swing.eye) }
-            .take(settings.maxAreaTargets.coerceIn(1, 3))
+            .take(remaining)
         visuals.withOwner(player.uniqueId) {
+            if (frostRow != null) {
+                val at = swing.eye.clone().subtract(0.0, .95, 0.0)
+                    .add(swing.horizontal.clone().multiply(staffFrostRowRadius(frostRow, swing.range)))
+                visuals.cue(at, Sound.BLOCK_GLASS_PLACE, .70f + .07f * frostRow, .65f + .14f * frostRow)
+                if (frostRow == STAFF_FROST_ROWS - 1) visuals.cue(at, Sound.BLOCK_GLASS_BREAK, .87f, .82f)
+                return@withOwner
+            }
             val at = swing.eye.clone().add(swing.horizontal.clone().multiply(4.0))
             visuals.cue(at, attackSound(swing.spell), if (swing.spell == StaffSpell.FAULT) 1.0f else 0.88f,
                 if (swing.spell == StaffSpell.FAULT) 0.62f else 0.78f)
             val accent = when (swing.spell) {
-                StaffSpell.FROST -> Sound.BLOCK_AMETHYST_BLOCK_RESONATE
                 StaffSpell.FAULT -> Sound.BLOCK_DEEPSLATE_BREAK
                 StaffSpell.LUNAR -> Sound.BLOCK_AMETHYST_BLOCK_CHIME
                 else -> Sound.BLOCK_BUBBLE_COLUMN_UPWARDS_AMBIENT
@@ -124,9 +135,9 @@ internal class StaffSpellMelee(
         }
         for (target in targets) {
             if (pending[player.uniqueId] !== swing || !current(player, swing)) break
-            if (!target.isValid || target.isDead || target.isInvulnerable || !inArea(swing, target) ||
+            if (!target.isValid || target.isDead || target.isInvulnerable || !inArea(swing, target, frostRow) ||
                 !visible(swing.eye, target) || !visible(player.eyeLocation, target) ||
-                !damage.eligible(player, target, swing.cast)) continue
+                !damage.eligible(player, target, swing.cast) || !swing.attempted.add(target.uniqueId)) continue
             val hit = if (swing.cast.nativeEliteWeapon && swing.cast.eliteMobsEnabled &&
                 swing.cast.duelAuthorization == null && swing.cast.progressionSkill == StaffWeaponFamily.STAVES) {
                 damage.hit(player, target, swing.cast, swing.tuning.power, swing.tuning.vanillaDamage,
@@ -169,15 +180,17 @@ internal class StaffSpellMelee(
         }
     }
 
-    private fun inArea(swing: Swing, entity: LivingEntity): Boolean {
+    private fun inArea(swing: Swing, entity: LivingEntity, frostRow: Int?): Boolean {
         if (entity.world != swing.eye.world) return false
         val offset = center(entity).toVector().subtract(swing.eye.toVector())
         val distanceSquared = offset.lengthSquared()
         if (!distanceSquared.isFinite() || distanceSquared > swing.range * swing.range || abs(offset.y) > 2.5) return false
         val flat = sqrt(offset.x * offset.x + offset.z * offset.z)
         if (flat < 1.0e-6) return false
+        if (frostRow != null && (flat <= staffFrostRowRadius(frostRow - 1, swing.range) ||
+                flat > staffFrostRowRadius(frostRow, swing.range))) return false
         val forward = offset.x * swing.horizontal.x + offset.z * swing.horizontal.z
-        return forward / flat >= cos(Math.toRadians(55.0))
+        return forward / flat >= cos(Math.toRadians(STAFF_FRONTAL_HALF_ANGLE))
     }
 
     private fun schedule(swing: Swing, delay: Long, action: () -> Unit) {
@@ -208,7 +221,6 @@ internal class StaffSpellMelee(
     }
 
     private fun attackSound(spell: StaffSpell) = when (spell) {
-        StaffSpell.FROST -> Sound.BLOCK_GLASS_BREAK
         StaffSpell.FAULT -> Sound.ENTITY_GENERIC_EXPLODE
         StaffSpell.LUNAR -> Sound.ENTITY_PLAYER_ATTACK_SWEEP
         StaffSpell.TIDE -> Sound.ENTITY_PLAYER_SPLASH_HIGH_SPEED

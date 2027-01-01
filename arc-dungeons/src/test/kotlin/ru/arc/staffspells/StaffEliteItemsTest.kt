@@ -13,6 +13,7 @@ import io.mockk.spyk
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -234,17 +235,13 @@ class StaffEliteItemsTest : FreeSpec({
                 item.editMeta { meta ->
                     meta.persistentDataContainer.set(StaffEliteItems.itemKey, PersistentDataType.STRING, StaffSpell.CHAIN.id)
                     meta.persistentDataContainer.set(NamespacedKey("elitemobs", "itemvalue"), PersistentDataType.DOUBLE, 12.25)
-                    meta.lore(listOf(Component.text("Native item level"), Component.text("Sharpness V")))
+                    val old = listOf(Component.empty(), Component.text("Старое управление"))
+                    meta.lore(listOf(Component.text("Native item level")) + old + Component.text("Sharpness V"))
+                    meta.persistentDataContainer.set(NamespacedKey("arc", "elite_staff_lore"),
+                        PersistentDataType.LIST.strings(), listOf("arc-elite-staff-lore-v1") +
+                            old.map(GsonComponentSerializer.gson()::serialize))
                 }
-                val config = StaffSpellConfig(StaffTestConfig(mapOf(
-                    "chain.name" to "Цепная магия",
-                    "chain.description" to "Описание цепи",
-                    "chain.aim" to "Прицельтесь",
-                    "chain.secondary" to "Вторичное умение",
-                    "chain.quick" to "Быстрое умение",
-                    "chain.quick-secondary" to "Быстрое вторичное умение",
-                    "messages.use" to "ПКМ: удерживать и отпустить",
-                )))
+                val config = bundledStaffPresentation()
 
                 StaffEliteItems.present(item, config) shouldBe true
                 val firstLore = item.itemMeta.lore().orEmpty()
@@ -255,11 +252,10 @@ class StaffEliteItemsTest : FreeSpec({
                 val loreText = item.itemMeta.lore().orEmpty().map(plain::serialize)
                 loreText.first() shouldBe "Native item level"
                 loreText shouldContain "Sharpness V"
-                loreText shouldContain "Описание цепи"
-                loreText shouldContain "ПКМ: удерживать и отпустить"
-                loreText.count { it == "Описание цепи" } shouldBe 1
-                loreText.any { it.contains("prototype", ignoreCase = true) || it.contains("duel-only", ignoreCase = true) } shouldBe false
-                plain.serialize(item.itemMeta.displayName()!!) shouldBe "Цепная магия"
+                loreText.size shouldBe 9
+                loreText.count { it == "ПКМ Молния по цепи · до 4 целей" } shouldBe 1
+                loreText.none { "Старое управление" in it || "Пробный" in it || "дуэли" in it } shouldBe true
+                plain.serialize(item.itemMeta.displayName()!!) shouldBe "Грозовая ветвь"
                 item.itemMeta.persistentDataContainer.get(
                     NamespacedKey("elitemobs", "itemvalue"), PersistentDataType.DOUBLE,
                 ) shouldBe 12.25

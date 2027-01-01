@@ -8,7 +8,9 @@ import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import java.util.Locale
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -376,25 +378,31 @@ internal open class StaffSpellConfig(private val config: Config) {
             if (key == StaffHotkey.Q) defaults.qName else defaults.fName)
     }
 
-    internal fun hotkeyLore(spell: StaffSpell, key: StaffHotkey): Component =
-        Component.text("${key.name} · ${hotkeyName(spell, key)}", net.kyori.adventure.text.format.NamedTextColor.AQUA)
-            .decoration(TextDecoration.ITALIC, false)
-
-    fun hotkeyUnavailable(spell: StaffSpell, key: StaffHotkey): Component {
-        val defaults = staffHotkeyDescriptions[spell] ?: return Component.empty()
-        val description = config.string("${spell.id}.hotkeys.${key.name.lowercase(Locale.ROOT)}.description",
+    private fun hotkeyDescription(spell: StaffSpell, key: StaffHotkey): String {
+        val defaults = staffHotkeyDescriptions[spell] ?: return ""
+        return config.string("${spell.id}.hotkeys.${key.name.lowercase(Locale.ROOT)}.description",
             if (key == StaffHotkey.Q) defaults.qDescription else defaults.fDescription)
-        return Component.text("${key.name} · ${hotkeyName(spell, key)}: $description",
-            net.kyori.adventure.text.format.NamedTextColor.GRAY)
     }
 
-    fun hotkeyHud(state: StaffHotkeyHudState): Component {
-        fun status(ticks: Long) = if (ticks <= 0) config.string("messages.hotkey-ready", "готово")
-            else String.format(Locale.ROOT, "%.1fс", ticks / 20.0)
-        return Component.text("Q", STAFF_INPUT_COLOR)
-            .append(Component.text(" ${state.continuation ?: status(state.qTicks)}   ", STAFF_STATUS_COLOR))
-            .append(Component.text("F", STAFF_INPUT_COLOR))
-            .append(Component.text(" ${status(state.fTicks)}", STAFF_STATUS_COLOR))
+    private fun hotkeyIcon(key: StaffHotkey) =
+        if (key == StaffHotkey.Q) WeaponControl.Q.icon else WeaponControl.F.icon
+
+    fun hotkeyUnavailable(spell: StaffSpell, key: StaffHotkey): Component = hotkeyIcon(key)
+        .append(Component.text(" Приём недоступен · ", STAFF_STATUS_COLOR))
+        .append(Component.text(hotkeyName(spell, key), STAFF_INPUT_COLOR))
+        .hoverEvent(HoverEvent.showText(Component.text(hotkeyDescription(spell, key), STAFF_STATUS_COLOR)))
+
+    fun hotkeyHud(state: StaffHotkeyHudState, compact: Boolean = false): Component {
+        fun status(ticks: Long) = when {
+            ticks > 0 -> String.format(Locale.ROOT, " %.1f с", ticks / 20.0)
+            compact -> ""
+            else -> " " + config.string("messages.hotkey-ready", "готово")
+        }
+        val q = state.continuation?.let { " $it" } ?: status(state.qTicks)
+        return WeaponControl.Q.icon
+            .append(Component.text("$q   ", STAFF_STATUS_COLOR))
+            .append(WeaponControl.F.icon)
+            .append(Component.text(status(state.fTicks), STAFF_STATUS_COLOR))
     }
 
     fun staffHudBossbar(state: StaffSpellHudState): Component {
@@ -430,18 +438,23 @@ internal open class StaffSpellConfig(private val config: Config) {
         )).decoration(TextDecoration.ITALIC, false)
     }
 
-    internal fun inputLabel(spell: StaffSpell, input: StaffCastInput): String {
-        val button = if (input.quick) staffDefenseInputButton(spell) else staffAttackInputButton(spell)
-        val key = "messages.controls.${if (input.secondary) "shift-" else ""}${button.configKey}"
-        val fallback = when (button) {
-            StaffSpellInputButton.LEFT -> if (input.secondary) "Shift + ЛКМ" else "ЛКМ"
-            StaffSpellInputButton.RIGHT -> if (input.secondary) "Shift + ПКМ" else "ПКМ"
-        }
-        return config.string(key, fallback).trim().ifEmpty { fallback }
-    }
+    internal fun inputLabel(spell: StaffSpell, input: StaffCastInput): String =
+        PlainTextComponentSerializer.plainText().serialize(inputComponent(spell, input))
 
-    private fun inputComponent(spell: StaffSpell, input: StaffCastInput): Component =
-        Component.text(inputLabel(spell, input), STAFF_INPUT_COLOR)
+    private fun inputComponent(spell: StaffSpell, input: StaffCastInput): Component {
+        val button = if (input.quick) staffDefenseInputButton(spell) else staffAttackInputButton(spell)
+        val mouse = when (button) {
+            StaffSpellInputButton.LEFT -> WeaponControl.LMB
+            StaffSpellInputButton.RIGHT -> WeaponControl.RMB
+        }
+        fun icon(key: WeaponControl, path: String): Component {
+            val label = config.string("messages.controls.$path", key.fallback).trim()
+            return if (label.isEmpty() || label == key.fallback) key.icon else key.withFallback(label)
+        }
+        val click = icon(mouse, button.configKey)
+        return if (!input.secondary) click else icon(WeaponControl.SHIFT, "shift")
+            .append(Component.text(" + ", STAFF_STATUS_COLOR)).append(click)
+    }
 
     /** Unstyled secondary/defense names inherit the staff's configured element color. */
     private fun abilityName(spell: StaffSpell, key: String): Component {
@@ -452,16 +465,6 @@ internal open class StaffSpellConfig(private val config: Config) {
         return (if (key == "name") primary else config.component("${spell.id}.$key", TagResolver.empty()))
             .colorIfAbsent(color)
     }
-
-    private fun controlPlaceholders(spell: StaffSpell) = TagResolver.resolver(
-        Placeholder.unparsed("attack", inputLabel(spell, StaffCastInput.PRIMARY)),
-        Placeholder.unparsed("attack-secondary", inputLabel(spell, StaffCastInput.SECONDARY)),
-        Placeholder.unparsed("defense", inputLabel(spell, StaffCastInput.QUICK)),
-        Placeholder.unparsed("defense-secondary", inputLabel(spell, StaffCastInput.QUICK_SECONDARY)),
-    )
-
-    private fun useInstructions(message: String, spell: StaffSpell) =
-        config.component("messages.$message", controlPlaceholders(spell)).decoration(TextDecoration.ITALIC, false)
 
     fun defense(spell: StaffSpell, active: Boolean, seconds: Double, allAround: Boolean = false): Component {
         val message = when {
@@ -514,43 +517,33 @@ internal open class StaffSpellConfig(private val config: Config) {
         ensureStaffChargeUseComponent(item, spell)
     }
 
-    /** Ability rows for migrated EliteMobs weapons deliberately omit prototype and duel-only labels. */
-    internal fun eliteStaffLore(spell: StaffSpell): List<Component> = listOf(
-        Component.empty(),
-        spellComponent(spell, "description"),
-        spellComponent(spell, "aim"),
-        Component.empty(),
-        spellComponent(spell, "secondary"),
-        spellComponent(spell, "quick"),
-        spellComponent(spell, "quick-secondary"),
-        hotkeyLore(spell, StaffHotkey.Q),
-        hotkeyLore(spell, StaffHotkey.F),
-        useInstructions(useMessage(spell), spell),
-    )
-
-    private fun staffName(spell: StaffSpell) = spellComponent(spell, "name")
-
-    private fun prototypeLore(spell: StaffSpell, duelOnly: Boolean): List<Component> = listOf(
-        Component.empty(),
-        spellComponent(spell, "description"),
-        spellComponent(spell, "aim"),
-        hotkeyLore(spell, StaffHotkey.Q),
-        spellComponent(spell, "secondary"),
-        spellComponent(spell, "quick"),
-        spellComponent(spell, "quick-secondary"),
-        text(if (duelOnly) "duel-only" else "prototype"),
-        hotkeyLore(spell, StaffHotkey.F),
-        useInstructions(useMessage(spell), spell),
-    )
-
-    private fun spellComponent(spell: StaffSpell, suffix: String) =
-        config.component("${spell.id}.$suffix", controlPlaceholders(spell)).decoration(TextDecoration.ITALIC, false)
-
-    private fun useMessage(spell: StaffSpell) = when (spell) {
-        StaffSpell.INFERNO, StaffSpell.GRAVITY -> "channel-use"
-        StaffSpell.EMBER, StaffSpell.ICICLE -> "charge-use"
-        else -> "use"
+    /** A single row per binding, shared by native loot, duels and admin samples. */
+    internal fun eliteStaffLore(spell: StaffSpell): List<Component> {
+        if (spell !in StaffSpell.available) return listOf(text("retired"))
+        val accent = staffName(spell).color() ?: STAFF_INPUT_COLOR
+        val prose = TextColor.color(0xE2E8F0)
+        fun action(control: Component, effect: Component) = control
+            .append(Component.space()).append(effect.colorIfAbsent(prose))
+            .decoration(TextDecoration.ITALIC, false)
+        fun row(input: StaffCastInput, path: String) = action(inputComponent(spell, input),
+            config.component(path, Placeholder.styling("accent", accent)))
+        fun technique(key: StaffHotkey) = action(hotkeyIcon(key), Component.text(hotkeyDescription(spell, key)))
+        val guard = if (staffHasHeavyGuard(spell)) "heavy-guard" else "guard"
+        return listOf(
+            Component.empty().decoration(TextDecoration.ITALIC, false),
+            row(StaffCastInput.PRIMARY, "${spell.id}.lore.primary"),
+            row(StaffCastInput.SECONDARY, "${spell.id}.lore.secondary"),
+            technique(StaffHotkey.Q),
+            technique(StaffHotkey.F),
+            row(StaffCastInput.QUICK, "messages.staff-lore.$guard"),
+            row(StaffCastInput.QUICK_SECONDARY, "messages.staff-lore.shield"),
+        )
     }
+
+    private fun staffName(spell: StaffSpell) = abilityName(spell, "name").decoration(TextDecoration.ITALIC, false)
+
+    private fun prototypeLore(spell: StaffSpell, duelOnly: Boolean): List<Component> =
+        eliteStaffLore(spell) + text(if (duelOnly) "duel-only" else "prototype")
 
     private data class DuelAppearance(val itemModel: Key?, val customModelData: Int)
 

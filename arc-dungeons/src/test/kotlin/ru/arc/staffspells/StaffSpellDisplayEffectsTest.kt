@@ -299,6 +299,37 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
         }
     }
 
+    "CHAIN Q shows the hand core and reuses it on every swept tick and at contact" {
+        withDisplayHarness { h ->
+            val caster = h.player("orb-owner")
+            val hand = caster.eyeLocation.add(-.58, -.48, .84)
+            val id = h.effects.custom(caster.uniqueId, StaffSpell.CHAIN, hand, 40) {
+                staffChainTechniqueParts(0f, 0)
+            }!!
+            h.effects.driveChainOrb(id)
+            val core = h.recorder.records.first()
+            (caster.uniqueId in core.visibleViewers) shouldBe true
+            val thrown = caster.eyeLocation.add(0.0, 0.0, 3.84)
+            h.effects.updateCustom(id, thrown, staffChainTechniqueParts(0f, 1))
+            core.teleports.last().distance(thrown) shouldBe 0.0
+            core.teleportDurationTicks shouldBe 1
+            core.interpolationDurationTicks shouldBe 1
+            h.scheduler.tick(2)
+            core.poses.size shouldBe 2
+            h.recorder.records.size shouldBe 24
+            val impact = thrown.clone().add(0.0, 0.0, 1.14)
+            h.effects.driveChainOrb(id, burst = true)
+            h.effects.updateCustom(id, impact, staffChainBurstParts(0))
+            core.teleports.last().distance(impact) shouldBe 0.0
+            core.teleportDurationTicks shouldBe 0
+            core.removals shouldBe 0
+            // No scheduler tick between contact and visibility of the newly born discharge.
+            (h.recorder.records.count { it.removals == 0 && caster.uniqueId in it.visibleViewers } > 12) shouldBe true
+            h.effects.remove(id)
+            h.recorder.records.all { it.removals == 1 } shouldBe true
+        }
+    }
+
     "comet ground links leave small gaps at their joins" {
         fun ringLinksAvoidCornerOverlap(parts: List<StaffDisplayPart>, angleStep: Double): Boolean {
             val center = org.joml.Vector3f()
@@ -330,12 +361,21 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
                     first.map { it.identity } shouldBe body.map { it.identity }
                     first.zip(body).filter { (a, b) -> a.material != b.material }
                         .map { it.second.identity } shouldBe List(12) { "gravity:edge:$it" }
+                } else if (spell == StaffSpell.EMBER && !secondary) {
+                    // The molten rim cools in place. The core and all flying shards retain their materials.
+                    first.map { it.identity } shouldBe body.map { it.identity }
+                    first.zip(body).filter { (a, b) -> a.material != b.material }
+                        .map { it.second.identity } shouldBe List(14) { "ring:$it" }
+                    body.takeLast(14).all { it.material == Material.ORANGE_CONCRETE } shouldBe true
                 } else first.map { it.material } shouldBe body.map { it.material }
                 fun volume(parts: List<StaffDisplayPart>) = parts.sumOf {
                     (it.scale.x * it.scale.y * it.scale.z).toDouble()
                 }
                 if (spell == StaffSpell.GRAVITY && secondary) {
                     (body.maxOf { it.center.y } > first.maxOf { it.center.y } + 1f) shouldBe true
+                } else if (spell == StaffSpell.FROST && secondary) {
+                    // A point-blank ring is present on release, before the first two-tick contact.
+                    (volume(first) > volume(body) * .01 && volume(first) < volume(body) * .25) shouldBe true
                 } else if (spell in ARSENAL_SPELLS) {
                     (volume(first) < volume(body)) shouldBe true
                 } else if (spell in setOf(StaffSpell.CHAIN, StaffSpell.LANCE, StaffSpell.MARK, StaffSpell.EMBER, StaffSpell.ICICLE)) {
@@ -424,17 +464,27 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
 
     }
 
-    "restored frost nova keeps its 48-slot ring and travels outward as one radial front" {
-        val early = staffDisplayParts(StaffSpell.FROST, 2, 30, 0.0, 8.0, true, secondary = true)
-        val peak = staffDisplayParts(StaffSpell.FROST, 10, 30, 0.0, 8.0, true, secondary = true)
-        val late = staffDisplayParts(StaffSpell.FROST, 18, 30, 0.0, 8.0, true, secondary = true)
-        early.size shouldBe 48
-        late.size shouldBe 48
-        early.map { it.material } shouldBe late.map { it.material }
-        val earlyReach = early.maxOf { kotlin.math.hypot(it.center.x.toDouble(), it.center.z.toDouble()) }
-        val lateReach = late.maxOf { kotlin.math.hypot(it.center.x.toDouble(), it.center.z.toDouble()) }
-        (lateReach > earlyReach + 5.0) shouldBe true
-        (peak.maxOf { it.center.y + it.scale.y / 2f } > 1.0f) shouldBe true
+    "Frost ring shows its entire advancing rim and shatters after reaching eight blocks" {
+        fun frame(age: Int) = staffDisplayParts(StaffSpell.FROST, age, STAFF_FROST_RING_TICKS,
+            0.0, 8.0, true, secondary = true)
+        val initial = frame(0)
+        initial.size shouldBe 48
+        initial.mapNotNull { it.identity }.distinct().size shouldBe 48
+        for (age in 0..8 step 2) {
+            val parts = frame(age)
+            parts.map { it.identity to it.material } shouldBe initial.map { it.identity to it.material }
+            val rim = parts.filter { it.identity!!.startsWith("frost:nova:shelf:") }
+            rim.size shouldBe 16
+            val expected = staffFrostRingFront(age + StaffSpellDisplayEffects.FRAME_TICKS, 8.0)
+            rim.forEach { slab ->
+                val reach = kotlin.math.hypot(slab.center.x.toDouble(), slab.center.z.toDouble()) + slab.scale.z * .5
+                (kotlin.math.abs(reach - expected) < .001) shouldBe true
+            }
+        }
+        staffFrostRingFront(2, 8.0) shouldBe 1.8
+        staffFrostRingFront(10, 8.0) shouldBe 8.0
+        (frame(8).maxOf { it.center.y + it.scale.y / 2f } > 1.75f) shouldBe true
+        (frame(16).maxOf { it.scale.length() } < .01f) shouldBe true
     }
 
     "fault forms a grounded chunky rupture and carries its fragments on smooth outward arcs" {
@@ -510,7 +560,7 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
 
             for (age in StaffSpellDisplayEffects.FRAME_TICKS..20 step StaffSpellDisplayEffects.FRAME_TICKS) {
                 val previousZ = originZ
-                val nextZ = previousZ + (previousAge + 1..age).sumOf { staffEmberStep(it, 1.2) }
+                val nextZ = previousZ + (previousAge + 1..age).sumOf { staffCometStep(it, 1.2) }
                 val frameStep = nextZ - previousZ
                 (frameStep + 1.0e-8 >= previousFrameStep) shouldBe true
                 (nextZ > previousZ) shouldBe true
@@ -660,30 +710,30 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
         }
     }
 
-    "comet keyframes halve position updates without stale timer teleports or future impact origins" {
+    "comet advances each tick without stale timer teleports or future impact origins" {
         withDisplayHarness { h ->
             val caster = h.player("comet-frames")
             val start = Location(h.world, 0.5, 66.0, 4.0)
             val id = h.effects.play(caster.uniqueId, StaffSpell.EMBER, start,
                 start.clone().add(0.0, 0.0, 1.0), durationTicks = 80, controllerDriven = true)!!
-            val body = h.recorder.records.take(4)
+            val body = h.recorder.records.toList()
+            body.size shouldBe 21
             var distance = 0.0
-            repeat(20) { index ->
-                distance += staffEmberStep(index + 1, 1.2)
-                if ((index + 1) % StaffSpellDisplayEffects.FRAME_TICKS == 0) {
-                    h.effects.move(id, start.clone().add(0.0, 0.0, distance))
-                    h.effects.synchronize(id, index + 1)
-                }
+            repeat(8) { index ->
+                distance += staffCometStep(index + 1, 1.2)
+                h.effects.moveProjectile(id, start.clone().add(0.0, 0.0, distance), org.bukkit.util.Vector(0.0, 0.0, 1.0))
+                h.effects.synchronize(id, index + 1)
+                h.recorder.records.size shouldBe body.size
                 val counts = body.map { it.teleports.size }
                 h.scheduler.tick(1)
                 body.map { it.teleports.size } shouldBe counts
             }
             body.forEach { part ->
-                part.teleports.size shouldBe 11 // Initial frame plus ten keyframes, not twenty tick updates.
+                part.teleports.size shouldBe 9 // Initial frame plus one per swept step.
                 part.teleports.zipWithNext().all { (a, b) -> b.z > a.z } shouldBe true
-                part.interpolationDurationTicks shouldBe StaffSpellDisplayEffects.FRAME_TICKS
-                part.teleportDurationTicks shouldBe StaffSpellDisplayEffects.FRAME_TICKS
-                verify(atLeast = 1) { part.handle.teleportDuration = 2 }
+                part.interpolationDurationTicks shouldBe 1
+                part.teleportDurationTicks shouldBe 1
+                verify(atLeast = 1) { part.handle.teleportDuration = 1 }
             }
             h.effects.impact(id, start.clone().add(0.0, 0.0, distance), 2.8, 20)
             body.take(2).forEach { part ->
@@ -758,10 +808,11 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
 
             val icicle = h.player("icicle-charge-interpolation")
             h.effects.play(icicle.uniqueId, StaffSpell.ICICLE, icicle.eyeLocation,
-                durationTicks = 220, charging = true)!!
+                durationTicks = 220, charging = true, charge = .30, chargeSlot = 0)!!
+            h.recorder.records.size shouldBe body.size + 8
             h.recorder.records.drop(body.size).forEach {
-                it.interpolationDurationTicks shouldBe StaffSpellDisplayEffects.CHARGE_INTERPOLATION_TICKS
-                it.teleportDurationTicks shouldBe StaffSpellDisplayEffects.CHARGE_INTERPOLATION_TICKS
+                it.interpolationDurationTicks shouldBe ICICLE_CHARGE_FRAME_TICKS
+                it.teleportDurationTicks shouldBe ICICLE_CHARGE_FRAME_TICKS
             }
         }
     }
@@ -782,7 +833,7 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
             body.forEach { record ->
                 record.poses.single().values.subList(3, 6) shouldBe listOf(0f, 0f, 0f)
                 record.posesAtShow.single().values.subList(3, 6) shouldBe listOf(0f, 0f, 0f)
-                record.interpolationDurationTicks shouldBe StaffSpellDisplayEffects.CHARGE_INTERPOLATION_TICKS
+                record.interpolationDurationTicks shouldBe ICICLE_CHARGE_FRAME_TICKS
             }
             // A newer progress update cannot skip the zero birth or replay an obsolete smaller pose.
             h.effects.charge(id, at, .125)
@@ -814,11 +865,14 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
                 "cancel" -> h.effects.cancel(caster.uniqueId)
                 else -> h.effects.close()
             }
-            val posesAtEnd = body.map { it.poses.size }
+            // The leading crystal flashes on release. No birth callback may touch either the body or glints.
+            val atEnd = h.recorder.records.toList()
+            atEnd.size shouldBe body.size + if (ending == "release") 2 else 0
+            val posesAtEnd = atEnd.map { it.poses.size }
             h.scheduler.tick(4)
-            body.map { it.poses.size } shouldBe posesAtEnd
+            atEnd.map { it.poses.size } shouldBe posesAtEnd
             body.forEach { it.removals shouldBe if (ending == "release") 0 else 1 }
-            h.recorder.records.size shouldBe body.size
+            h.recorder.records.size shouldBe atEnd.size
         }
     }
 
@@ -849,8 +903,16 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
                 val displacement = at.direction.multiply(1.2)
                 h.effects.moveProjectile(id, origin.clone().add(displacement), at.direction)
                 h.effects.synchronize(id, 1)
+                h.recorder.records.size shouldBe before + body.size
                 body.forEachIndexed { index, record ->
                     record.removals shouldBe 0
+                    if (spell == StaffSpell.EMBER && index < 18 && index % 3 == 2) {
+                        // Six hot spots stretch in place. Even a vertical shot keeps them between muzzle and head.
+                        val along = record.teleports.last().toVector().subtract(origin.toVector()).dot(at.direction)
+                        (along in 0.0..displacement.length()) shouldBe true
+                        (record.poses.last().values[5] > poses[index].values[5]) shouldBe true
+                        return@forEachIndexed
+                    }
                     record.poses.last().values.zip(poses[index].values).forEach { (moved, held) ->
                         (kotlin.math.abs(moved - held) < 1e-5f) shouldBe true
                     }
@@ -888,7 +950,7 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
             h.recorder.records.size shouldBe 21
             h.effects.synchronize(id, 2)
             val flight = h.recorder.records.toList()
-            flight.size shouldBe 27
+            flight.size shouldBe 21
 
             val collision = start.clone().add(0.0, 0.0, 1.5)
             h.effects.impact(id, collision, radius = 2.8, durationTicks = 12)
@@ -945,6 +1007,23 @@ class StaffSpellDisplayEffectsTest : FreeSpec({
             h.scheduler.tick(4)
             h.effects.synchronize(id, 4)
             records.all { it.poses.size == 3 } shouldBe true
+        }
+    }
+
+    "a falling meteor finishes its last clipped step on the damage tick" {
+        withDisplayHarness { h ->
+            val caster = h.player("meteor-contact")
+            val start = Location(h.world, .5, 76.0, 7.5)
+            val id = h.effects.play(caster.uniqueId, StaffSpell.EMBER, start, start.clone().subtract(0.0, 1.0, 0.0),
+                radius = 1.2, durationTicks = 24, secondary = true, controllerDriven = true)!!
+            val core = h.recorder.records.first()
+            h.effects.move(id, start.clone().subtract(0.0, 10.0, 0.0))
+            h.effects.synchronize(id, 6)
+            core.teleportDurationTicks shouldBe 1
+            val floor = start.clone().subtract(0.0, 12.0, 0.0)
+            h.effects.impact(id, floor, STAFF_METEOR_RADIUS, EMBER_IMPACT_DURATION_TICKS)
+            core.teleportDurationTicks shouldBe 0
+            (kotlin.math.abs(core.teleports.last().y - floor.y) < .20) shouldBe true
         }
     }
 

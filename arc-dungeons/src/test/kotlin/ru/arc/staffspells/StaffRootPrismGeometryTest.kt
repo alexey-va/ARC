@@ -5,6 +5,20 @@ import io.kotest.matchers.shouldBe
 import org.joml.Vector3f
 
 class StaffRootPrismGeometryTest : FreeSpec({
+    "thorn fan has raised outside hooks, a low sight line and illuminated perimeter buds" {
+        val fan = staffNovaFanParts(10, STAFF_NOVA_FIELD_TICKS, 18.0, staffNovaFanPaths(18.0))
+        fun thorn(lane: Int) = fan.single { it.identity == "root:fan:lane-$lane:hook:1" }
+        listOf(0, 6).all { thorn(it).center.y > thorn(3).center.y + .5f } shouldBe true
+        val buds = staffNovaSnareParts(0, STAFF_NOVA_FIELD_TICKS, staffNovaSnarePaths(4.5))
+            .filter { it.identity!!.endsWith(":hook:leaf") }
+        buds.size shouldBe 8
+        buds.all { part ->
+            val p = part.center
+            part.material == org.bukkit.Material.VERDANT_FROGLIGHT && part.scale.y >= .2f &&
+                kotlin.math.abs(kotlin.math.hypot(p.x, p.z) - 4.5f) < .001f
+        } shouldBe true
+    }
+
     "both root fields use stable thick ground paths and only accepted victims receive wraps" {
         val fanPaths = staffNovaFanPaths(STAFF_NOVA_FAN_REACH)
         val snarePaths = staffNovaSnarePaths(4.5)

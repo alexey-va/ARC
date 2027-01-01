@@ -42,8 +42,10 @@ internal fun bladePhoenixArt(age: Int, move: BladeMove, points: List<Vector3f>, 
     val open = .25f + .75f * fireEase(age / 4f)
     val spread = open * (1f - .71f * dive + .56f * release)
     val wing = open * fade * (1f - .57f * dive + .57f * release)
+    // Break upward as the ground front breaks forward. Keep the second wingbeat above the aim line.
+    val rebound = fireEase((age - 12) / 4f)
     val at = Vector3f(end).mul(if (age >= 12) 1f else z).add(0f,
-        y + 1.28f - .94f * dive + 1.28f * release + 1.08f * flight,
+        y + 1.28f - .94f * dive + 1.6f * rebound + 1.05f * release + 1.08f * flight,
         -.51f + .88f * dive + 1.39f * release + 2.02f * flight)
     val beat = .83f - 1.26f * fireEase((age - 2) / 4f) + 1.42f * fireEase((age - 6) / 4f) -
         .96f * dive + release * (.19f + .63f * cos((age - 18) * .66f))
@@ -63,26 +65,33 @@ internal fun bladePhoenixArt(age: Int, move: BladeMove, points: List<Vector3f>, 
                 fireStroke("quill:$s:$i", Material.GOLD_BLOCK, notch, tip, .181f, .132f, wing)
             }
         }
-        // The cone is measured from the landing feet. Its four leading edges match the hit bands.
-        val front = when {
-            age <= 10 -> 0f
-            age <= 12 -> (age - 10) * .75f
-            age <= 14 -> 1.5f + (age - 12) * .35f
-            age <= 16 -> 2.2f + (age - 14) * .5f
-            else -> 3.2f + (age - 16).coerceAtMost(2) * .3f
+        // The narrow approach is also a target area. Ignite it under the diver, then split at the landing.
+        val front = phoenixFront(age)
+        val fire = fireEase((age - 10) / 2f) * (1f - fireEase((age - 18) / 4f))
+        fun ground(lane: Float, r: Float) = Vector3f(end).add(lane * phoenixHalfWidth(r), .108f, r)
+        val ember = 1f - fireEase((age - 12) / 5f)
+        for (s in intArrayOf(-1, 1)) {
+            val lane = s.toFloat()
+            val joint = ground(lane, 0f)
+            fireStroke("run:$s", Material.ORANGE_CONCRETE, ground(lane, PHOENIX_START - end.z),
+                joint, .073f + .092f * dive, .12f, ember)
+            fireStroke("edge:$s", Material.GOLD_BLOCK, joint, ground(lane, front),
+                .095f, .14f, fire)
         }
-        val fire = fireEase((age - 10) / 2f) * (1f - fireEase((age - 17) / 5f))
+        // A white-hot, unbroken leading edge and nine tongues of fire bent back by travel.
+        repeat(4) { i ->
+            fireStroke("lip:$i", Material.OCHRE_FROGLIGHT, ground((i - 2) * .5f, front),
+                ground((i - 1) * .5f, front), .119f, .19f, fire)
+        }
+        fireStroke("wake", Material.FIRE_CORAL_BLOCK, ground(0f, front * fireEase((age - 12) / 8f) * .91f),
+            ground(0f, front), .14f, .38f, fire)
         repeat(9) { i ->
-            val lane = (i - 4) * .245f
-            val start = front * fireEase((age - 12f) / 8f) * .91f
-            fun ground(r: Float) = Vector3f(end).add(lane * (.69f + .61f * r), .117f, r)
-            val root = ground(start)
-            val crest = ground(front)
+            val lane = (i - 4) * .25f
+            val crest = ground(lane, front)
             val heat = .42f + .34f * sin(age * .82f + i * 2.51f)
-            fireStroke("wake:$i", if (i % 2 == 0) Material.ORANGE_CONCRETE else Material.FIRE_CORAL_BLOCK,
-                root, crest, .14f, .239f, fire)
-            fireStroke("blaze:$i", if (i % 2 == 0) Material.GOLD_BLOCK else Material.ORANGE_CONCRETE,
-                crest, Vector3f(crest).add(.13f * lane, .32f + heat, -.34f), .185f, .208f, fire)
+            val height = .28f + heat + lane * lane * .52f
+            fireStroke("blaze:$i", if (i % 2 == 0) Material.ORANGE_CONCRETE else Material.GOLD_BLOCK,
+                crest, Vector3f(crest).add(-.23f * lane, height, -.34f), .235f, .238f, fire)
         }
         if (awake) {
             val bird = fireEase((age - 13) / 5f) * fade

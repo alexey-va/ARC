@@ -3,6 +3,7 @@ package ru.arc.staffspells
 import org.bukkit.Material
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.eliteloot.BladeStyle
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -27,6 +28,7 @@ internal fun bladeLotusArt(age: Int, move: BladeMove, points: List<Vector3f>, en
     if (age !in 0 until move.duration) return emptyList()
     if (move == BladeMove.COUNTER) return lotusRiposte(age, points.firstOrNull() ?: end)
     val awake = move == BladeMove.AWAKENED
+    val hit = bladeContactTick(BladeStyle.LOTUS, move, 0)
     val close = if (awake) lotusEase((age - 10.0) / 8.0) else 0.0
     // The last compressed pose is t18. The first t20 keyframe is already in fast outward flight.
     val flight = if (awake) ((age - 18.0) / 11.0).coerceIn(0.0, 1.0)
@@ -76,7 +78,8 @@ internal fun bladeLotusArt(age: Int, move: BladeMove, points: List<Vector3f>, en
             if (scatter > 0) spine.add(radial(.62 * scatter, .43 * lift))
             val edge = Quaternionf(axis).rotateY((-PI / 4).toFloat())
             val ridge = Quaternionf(turn).rotateY((PI * .5).toFloat()).slerp(edge, open.toFloat())
-            val flash = if (age == 10 || awake && age == 20) 1.85 else 1.0
+            // Opening the awakened flower is preparation. Only its shattering stroke peaks.
+            val flash = if (age == hit) 2.45 else 1.0
             crystal("leaf:$i:edge", Material.PEARLESCENT_FROGLIGHT, stroke.lerp(spine, open.toFloat()), ridge,
                 .075 * flash, .066 * flash, 1.055 * high, swing * fade * (1 - .56 * scatter))
 

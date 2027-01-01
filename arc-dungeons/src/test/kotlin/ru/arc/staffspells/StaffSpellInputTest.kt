@@ -178,7 +178,7 @@ class StaffSpellInputTest : FreeSpec({
                             h.actions.charges.last().let {
                                 it.playerId shouldBe primary.uniqueId
                                 it.spell shouldBe spell
-                                it.progress shouldBe 0.0
+                                it.progress shouldBe if (spell == StaffSpell.ICICLE) .30 else 0.0
                             }
                         }
                     }
@@ -226,22 +226,16 @@ class StaffSpellInputTest : FreeSpec({
         }
     }
 
-    "staff lore explains instant, charged, and channel input separately" {
+    "issued staves keep instant, charged and held-release instructions on the attack row" {
         withInputHarness { _ ->
-            val config = StaffSpellConfig(StaffTestConfig(mapOf(
-                "messages.use" to "<attack> <attack-secondary> <defense> <defense-secondary>",
-                "messages.charge-use" to "hold-for-charge <attack> <attack-secondary> <defense> <defense-secondary>",
-                "messages.channel-use" to "hold-channel <attack> <attack-secondary> <defense> <defense-secondary>",
-            )))
-            fun lore(spell: StaffSpell) = config.item(spell).lore()!!.joinToString(" ") {
-                PlainTextComponentSerializer.plainText().serialize(it)
-            }
+            val config = bundledStaffPresentation()
+            fun primary(spell: StaffSpell) = PlainTextComponentSerializer.plainText()
+                .serialize(config.item(spell).lore()!![1])
 
-            lore(StaffSpell.CHAIN).contains("ПКМ Shift + ПКМ ЛКМ Shift + ЛКМ") shouldBe true
-            lore(StaffSpell.EMBER).contains("hold-for-charge ПКМ Shift + ПКМ ЛКМ Shift + ЛКМ") shouldBe true
-            lore(StaffSpell.ICICLE).contains("hold-for-charge ПКМ Shift + ПКМ ЛКМ Shift + ЛКМ") shouldBe true
-            lore(StaffSpell.GRAVITY).contains("hold-channel") shouldBe true
-            lore(StaffSpell.INFERNO).contains("hold-channel") shouldBe true
+            primary(StaffSpell.CHAIN) shouldBe "ПКМ Молния по цепи · до 4 целей"
+            primary(StaffSpell.EMBER) shouldBe "ПКМ Зарядите и отпустите огненный шар"
+            primary(StaffSpell.ICICLE) shouldBe "ПКМ Зажмите и отпустите · 4–11 сосулек"
+            primary(StaffSpell.GRAVITY) shouldBe "ПКМ Зажмите и отпустите для броска глыбы"
         }
     }
 
@@ -369,6 +363,56 @@ class StaffSpellInputTest : FreeSpec({
             blockedSwap.isCancelled shouldBe true
             h.actions.hotkeyChecks.size shouldBe checksBeforeBlockedSwap
             h.actions.hotkeys.size shouldBe 1
+        }
+    }
+
+    "dropping a staff from the cursor leaves it outside and a separate world Q still works in the same tick" {
+        withInputHarness { h ->
+            val player = h.staffPlayer("staff-cursor", h.paper.addSimpleWorld("staff-cursor"), StaffSpell.CHAIN)
+            h.input.start()
+            h.paper.server.pluginManager.registerEvents(h.input, h.paper.createSimplePlugin("staff-cursor-listener"))
+            val staff = player.inventory.itemInMainHand.clone()
+            // SimpleInventoryViewMock does not implement convertSlot, including for the outside slot.
+            val view = mockk<InventoryView>()
+            every { view.player } returns player
+            every { view.type } returns InventoryType.CRAFTING
+            every { view.convertSlot(36) } returns 0
+            every { view.convertSlot(InventoryView.OUTSIDE) } returns InventoryView.OUTSIDE
+            every { view.cursor } answers { player.itemOnCursor }
+            for ((click, action) in listOf(
+                ClickType.LEFT to InventoryAction.DROP_ALL_CURSOR,
+                ClickType.RIGHT to InventoryAction.DROP_ONE_CURSOR,
+            )) {
+                h.paper.callEvent(InventoryClickEvent(view, InventoryType.SlotType.QUICKBAR, 36,
+                    ClickType.LEFT, InventoryAction.PICKUP_ALL)).isCancelled shouldBe false
+                player.inventory.setItemInMainHand(org.bukkit.inventory.ItemStack(Material.AIR))
+                player.setItemOnCursor(staff.clone())
+                h.paper.callEvent(InventoryClickEvent(view, InventoryType.SlotType.OUTSIDE, InventoryView.OUTSIDE,
+                    click, action)).isCancelled shouldBe false
+                // Paper removes the carried stack before firing the drop and restores it only on cancellation.
+                player.setItemOnCursor(null)
+                val drop = PlayerDropItemEvent(player, player.world.dropItem(player.location, staff.clone()))
+                h.paper.callEvent(drop).isCancelled shouldBe false
+                h.advanceInputTicks(1)
+                h.actions.hotkeyChecks shouldBe emptyList()
+                player.itemOnCursor.type.isAir shouldBe true
+                player.inventory.contents.filterNotNull().none { StaffSpell.from(it) != null } shouldBe true
+                player.inventory.setItemInMainHand(staff.clone())
+            }
+
+            for (vetoed in listOf(false, true)) {
+                val stone = org.bukkit.inventory.ItemStack(Material.STONE)
+                h.paper.callEvent(inventoryClick(player, ClickType.DROP, InventoryAction.DROP_ONE_SLOT))
+                val otherDrop = PlayerDropItemEvent(player, player.world.dropItem(player.location, stone))
+                otherDrop.isCancelled = vetoed
+                h.paper.callEvent(otherDrop).isCancelled shouldBe vetoed
+                player.inventory.setItemInMainHand(org.bukkit.inventory.ItemStack(Material.AIR))
+                val combat = PlayerDropItemEvent(player, player.world.dropItem(player.location, staff.clone()))
+                h.paper.callEvent(combat).isCancelled shouldBe true
+                player.inventory.setItemInMainHand(staff.clone())
+                h.advanceInputTicks(1)
+            }
+            h.actions.hotkeys shouldBe List(2) { InputHotkeyCall(player.uniqueId, StaffSpell.CHAIN, StaffHotkey.Q) }
         }
     }
 
@@ -591,6 +635,24 @@ class StaffSpellInputTest : FreeSpec({
         }
     }
 
+    "a crown tap fires immediately and the charge reaches eleven crystals in twelve ticks" {
+        for ((ticks, count) in listOf(0 to 4, 1 to 4, 6 to 8, 12 to 11, 40 to 11)) withInputHarness { h ->
+            h.input.start()
+            val player = h.staffPlayer("crown", h.paper.addSimpleWorld("crown-$ticks"), StaffSpell.ICICLE)
+            player.syncMockActiveUseEquipment()
+            h.input.interactEntity(player, EquipmentSlot.HAND) {}
+            h.actions.charges.single().progress shouldBe .30
+            h.advanceInputTicks(ticks.toLong())
+            val release = PlayerStopUsingItemEvent(player, player.inventory.itemInMainHand.clone(), ticks)
+            h.input.onStopUsingItem(release)
+            h.input.onStopUsingItem(release)
+            val shot = h.actions.casts.single()
+            staffIcicleCount(shot.charge) shouldBe count
+            if (ticks % 2 == 0) h.actions.charges.last().progress shouldBe shot.charge
+            if (ticks >= 12) shot.charge shouldBe 1.0
+        }
+    }
+
     "modeled right-click starts the same native hold-release path" {
         withInputHarness { h ->
             val player = h.staffPlayer("staff-modeled-hold", h.paper.addSimpleWorld("staff-modeled-hold"), StaffSpell.ICICLE)
@@ -602,14 +664,14 @@ class StaffSpellInputTest : FreeSpec({
             h.actions.charges.single().let {
                 it.playerId shouldBe player.uniqueId
                 it.spell shouldBe StaffSpell.ICICLE
-                it.progress shouldBe 0.0
+                it.progress shouldBe .30
             }
             h.input.onStopUsingItem(PlayerStopUsingItemEvent(player,
                 player.inventory.itemInMainHand.clone(), 20))
             h.actions.casts.single().let {
                 it.spell shouldBe StaffSpell.ICICLE
                 it.input shouldBe StaffCastInput.PRIMARY
-                it.charge shouldBe 0.5
+                it.charge shouldBe 1.0
             }
         }
     }

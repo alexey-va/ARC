@@ -114,6 +114,23 @@ class StaffSpellArsenalTest : FreeSpec({
         }
     }
 
+    "native blast radius extends the water crown, pressure shell and the full scissor field" {
+        val multiplier = 1.4
+        val moon = staffLunarVisualRadius(3.2, multiplier)
+        val radius = (3.2 + .7) * multiplier
+        val shards = staffLunarScissorMotes(20, moon)
+        (shards.maxOf { kotlin.math.hypot(it.offset.x, it.offset.z) } in radius * .95..radius) shouldBe true
+        for ((spell, base) in listOf(StaffSpell.TIDE to 2.45, StaffSpell.GALE to 2.75)) {
+            val secondary = spell == StaffSpell.GALE
+            val reach = base * multiplier
+            val age = if (secondary) 4 else 6
+            val parts = staffTideGaleParts(spell, age, 12, reach, true, secondary, 1.0)
+            val motes = staffTideGaleParticleSamples(spell, age, 12, reach, secondary, 1.0, impact = true)
+            (parts.maxOf { kotlin.math.hypot(it.center.x, it.center.y) } > reach * .93) shouldBe true
+            (motes.maxOf { kotlin.math.hypot(it.offset.x, it.offset.y) } > reach * .93) shouldBe true
+        }
+    }
+
     "new arsenal frames keep native-particle shapes distinct and Display parts bounded" {
         StaffSpellArsenal.SPELLS.forEach { spell ->
             listOf(false, true).forEach { secondary ->

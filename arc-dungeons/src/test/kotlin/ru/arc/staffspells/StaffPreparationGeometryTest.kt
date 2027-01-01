@@ -15,6 +15,8 @@ class StaffPreparationGeometryTest : FreeSpec({
         val expectedEmpty = setOf(
             StaffSpell.EMBER to false,
             StaffSpell.ICICLE to false,
+            StaffSpell.FROST to false,
+            StaffSpell.FROST to true,
             StaffSpell.INFERNO to false,
             StaffSpell.INFERNO to true,
             StaffSpell.GRAVITY to false,
@@ -71,7 +73,7 @@ class StaffPreparationGeometryTest : FreeSpec({
     }
 
     "instant spell families have authored silhouettes and secondary poses" {
-        val families = listOf(StaffSpell.CHAIN, StaffSpell.MARK, StaffSpell.FROST, StaffSpell.FAULT,
+        val families = listOf(StaffSpell.CHAIN, StaffSpell.MARK, StaffSpell.FAULT,
             StaffSpell.LANCE, StaffSpell.NOVA, StaffSpell.LUNAR, StaffSpell.GALE, StaffSpell.TIDE,
             StaffSpell.REQUIEM, StaffSpell.PRISM, StaffSpell.NECROMANCER, StaffSpell.OSSUARY)
         fun shape(spell: StaffSpell, secondary: Boolean) = staffPreparationParts(spell, secondary, 4)

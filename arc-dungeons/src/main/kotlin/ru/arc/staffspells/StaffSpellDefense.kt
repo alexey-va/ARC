@@ -22,6 +22,11 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+internal fun staffHasHeavyGuard(spell: StaffSpell) = when (spell) {
+    StaffSpell.FAULT, StaffSpell.GRAVITY, StaffSpell.OSSUARY, StaffSpell.NOVA, StaffSpell.NECROMANCER -> true
+    else -> false
+}
+
 /** A short, visible guard with a separate cooldown; it never enables an otherwise forbidden hit. */
 internal class StaffSpellDefense(
     private val config: StaffSpellConfig,
@@ -57,8 +62,7 @@ internal class StaffSpellDefense(
             visuals.cooldownFeedback(player, spell)
             return false
         }
-        val heavy = spell in setOf(StaffSpell.FAULT, StaffSpell.GRAVITY, StaffSpell.OSSUARY,
-            StaffSpell.NOVA, StaffSpell.NECROMANCER)
+        val heavy = staffHasHeavyGuard(spell)
         val duration = if (allAround) SHIELD_DURATION_TICKS else if (heavy) 32 else 24
         val cooldown = if (allAround) SHIELD_COOLDOWN_TICKS else 80
         val scene = effects.defend(player, spell, duration, allAround)

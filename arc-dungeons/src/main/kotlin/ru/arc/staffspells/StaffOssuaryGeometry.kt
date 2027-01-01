@@ -38,6 +38,14 @@ internal fun staffOssuaryShape(attackId: UUID, nodeIndex: Int = 0): StaffOssuary
 
 private val DEFAULT_OSSUARY_SHAPE = staffOssuaryShape(UUID(0L, 0L))
 
+internal const val OSSUARY_STRIKE_HEIGHT = 1.2
+
+internal fun staffOssuaryTuskTip(i: Int, radius: Double) = Vector3f(
+    ((if (i < 2) -.935 else .935) * radius).toFloat(),
+    OSSUARY_STRIKE_HEIGHT.toFloat(),
+    ((if (i % 2 == 0) -.28 else .28) * radius).toFloat(),
+)
+
 private fun MutableList<StaffDisplayPart>.boneLink(id: String, a: Vector3f, b: Vector3f,
     width: Double, material: Material = Material.BONE_BLOCK) {
     val axis = Vector3f(b).sub(a)
@@ -93,9 +101,9 @@ internal fun staffOssuaryRibParts(age: Int, duration: Int, radius: Double, secon
     }
 }
 
-/** Locked cast line, expressed relative to the selected ground point. Only the final fan is damaging. */
+/** Locked cast line, expressed relative to the selected ground point. Only the final eruption is damaging. */
 private fun ossuaryThrust(age: Int, radius: Double, heightScale: Double, shape: StaffOssuaryShape,
-    distance: Double, elevation: Double): List<StaffDisplayPart> = buildList(44) {
+    distance: Double, elevation: Double): List<StaffDisplayPart> = buildList(48) {
     // At t10 send the pose that the client's two-tick interpolation reaches on the t12 strike.
     val next = if (age == 0) 0 else age + StaffSpellDisplayEffects.FRAME_TICKS
     val travel = (distance - .72).coerceAtLeast(0.0)
@@ -139,11 +147,19 @@ private fun ossuaryThrust(age: Int, radius: Double, heightScale: Double, shape: 
                 side * .77, .83, 1.21 + i * .63, .33, rise, short = true)
         }
     }
+    // The flanking tusks break ground just before contact, including on the caster's side of
+    // the victim. Leave the centre of the charging trident clear until all three points meet.
+    val breach = ribSmooth((next - strike + 4.0) / 4.0) * ribSmooth((22.0 - next) / 6.0)
+    repeat(4) { i ->
+        val tip = staffOssuaryTuskTip(i, radius)
+        val base = Vector3f(tip.x * .79f, -.035f, tip.z * .5f)
+        boneLink("bone:tusk:$i", base, Vector3f(base).lerp(tip, breach.toFloat()), .285 * breach, Material.CALCITE)
+    }
     repeat(7) { i ->
         val lane = (i - 3) / 3.0
         val rib = shape.ribs[i % 4]
-        val delay = abs(lane) * 1.25
-        val rise = ribSmooth((next - strike + .65 - delay) / 3.2) * ribSmooth((33.0 - delay - next) / 9.0)
+        val delay = abs(lane) * .68
+        val rise = ribSmooth((next - strike + 1.8 - delay) / 2.2) * ribSmooth((33.0 - delay - next) / 9.0)
         spike("bone:fan:$i", lane * radius * .49, radius * (.05 + rib.width * .38),
             lane * radius * .24, radius * (.24 + .12 * abs(lane)),
             (if (i == 3) 2.03 else 2.12 + rib.height * .58) * heightScale, .46 + .15 * rib.width, rise)

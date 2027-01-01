@@ -10,6 +10,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.damage.DamageSource
 import org.bukkit.entity.LivingEntity
@@ -69,7 +70,12 @@ class BladeArtsTest : FreeSpec({
         rhythm.block(grip.copy(serial = "copy"), enemy, 104) shouldBe false
         rhythm.block(grip, enemy, 106) shouldBe true
         rhythm.block(grip, stranger, 106) shouldBe false
+        rhythm.counterTicks(grip, 105) shouldBe 0
+        rhythm.counterTicks(grip, 106) shouldBe 40
+        rhythm.counterTicks(grip.copy(serial = "other"), 107) shouldBe 0
         rhythm.canCounter(grip, stranger, 107) shouldBe false
+        rhythm.counterTicks(grip, 145) shouldBe 1
+        rhythm.counterTicks(grip, 146) shouldBe 0
         rhythm.canCounter(grip, enemy, 145) shouldBe true
         rhythm.canCounter(grip, enemy, 146) shouldBe false
         rhythm.consumeCounter()
@@ -124,12 +130,17 @@ class BladeArtsTest : FreeSpec({
     "a real scheduled Q with a restored grip moves once, lands at t16 and cannot hit twice or continue after reset" {
         bladeRuntime {
             val origin = player.location
+            fun hud() = arts.hudState(player.uniqueId, grip, 0)
+            hud() shouldBe BladeHudState(grip)
             arts.confirmed(player, enemy, grip, 3, false)
+            hud().awakened shouldBe true
             allowed = false
             arts.cast(player, grip)
             player.location shouldBe origin
+            hud().awakened shouldBe true
             allowed = true
             arts.cast(player, grip)
+            hud() shouldBe BladeHudState(grip, qTicks = 180)
             (player.location.distance(origin) > 4.9) shouldBe true
             arts.cast(player, grip)
             tick(15)
@@ -137,11 +148,45 @@ class BladeArtsTest : FreeSpec({
             tick(1)
             hits.single() shouldBe (1.32 * 1.35 plusOrMinus .00001)
             tick(164)
+            hud().qTicks shouldBe 0
             player.teleport(origin)
             arts.cast(player, grip)
             arts.reset(player.uniqueId)
             tick(12)
             hits.size shouldBe 1
+        }
+    }
+
+    "hit sparks follow a moving target and a rejected hit produces no contact feedback" {
+        bladeRuntime {
+            val controller = mockk<StaffSpellController>()
+            val bursts = mutableListOf<Location>()
+            every { controller.bladeArt(any(), any(), any(), any(), any()) } returns null
+            every { controller.isBladeHudVisible(any()) } returns false
+            every { controller.bladeParticles(player.uniqueId, any(), any()) } answers {
+                bursts += secondArg<Location>().clone()
+            }
+            mockkObject(StaffSpellsModule)
+            try {
+                every { StaffSpellsModule.activeController() } returns controller
+                val origin = player.location
+                arts.cast(player, grip)
+                val moved = enemy.location.add(.75, .0, .35)
+                enemy.teleport(moved)
+                tick(9)
+                bursts shouldBe emptyList()
+                tick(1)
+                bursts shouldBe listOf(moved)
+                tick(170)
+                player.teleport(origin)
+                every { BladeArtDamage.hit(player, enemy, any()) } returns false
+                arts.cast(player, grip)
+                tick(10)
+                verify(exactly = 2) { BladeArtDamage.hit(player, enemy, any()) }
+                bursts shouldBe listOf(moved)
+            } finally {
+                unmockkObject(StaffSpellsModule)
+            }
         }
     }
 
@@ -166,7 +211,9 @@ class BladeArtsTest : FreeSpec({
 
     "parrying rejects a projectile, a blocked hit and a second melee attack, and authorizes only the attacker" {
         bladeRuntime {
+            fun hud() = arts.hudState(player.uniqueId, grip, 0)
             arts.parry(player, grip)
+            hud() shouldBe BladeHudState(grip, fTicks = 160, guarding = true)
             blow(DamageCause.PROJECTILE) shouldBe false
             blow(amount = .0) shouldBe false
             CombatDamageContext.runEliteToPlayerMultiplier(1.75) {
@@ -177,10 +224,12 @@ class BladeArtsTest : FreeSpec({
             bladeNativeMelee() shouldBe true
             tick(6)
             blow() shouldBe true
+            hud() shouldBe BladeHudState(grip, fTicks = 154, counterTicks = 40)
             blow() shouldBe false
             arts.canCounter(player.uniqueId, grip, UUID.randomUUID()) shouldBe false
             arts.canCounter(player.uniqueId, grip, enemy.uniqueId) shouldBe true
             arts.confirmed(player, enemy, grip, 1, true)
+            hud().counterTicks shouldBe 0
             arts.canCounter(player.uniqueId, grip, enemy.uniqueId) shouldBe false
             arts.parry(player, grip)
             blow() shouldBe false

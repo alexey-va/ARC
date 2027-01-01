@@ -393,7 +393,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         val arts = BladeArts().also(::listen)
         listen(BladeArtDamage)
         listen(BladeArtInput(arts.tasks, arts::cast, arts::parry))
-        listen(BladeCombat(arts = arts))
+        StaffSpellsModule.installBladeCombat(BladeCombat(arts = arts).also(::listen))
         if (!localDungeons) return
         if (server.pluginManager.isPluginEnabled("CMI")) listen(DungeonAdminExtractor())
         if (server.pluginManager.isPluginEnabled("LootChest")) {
@@ -478,6 +478,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         arenaLevels = null
         awaitingSync = null
         StaffSpellsModule.installMasteryCooldown(null)
+        StaffSpellsModule.installBladeCombat(null)
 
         val actions = mutableListOf<() -> Unit>()
         captureFailure?.let { problem -> actions.add { throw problem } }

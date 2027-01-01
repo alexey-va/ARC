@@ -219,7 +219,7 @@ class StaffSpellConjurationsTest : FreeSpec({
             val otherTarget = h.zombie(world, 5.5, 2.5)
             h.controller.start()
             h.controller.cast(caster)
-            h.scheduler.tick(STAFF_FRONTAL_CONTACT_TICK)
+            h.scheduler.tick(8) // Four blocks from the caster, reached by the third Frost row.
             ownedTarget.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe true
 
             otherTarget.addPotionEffect(PotionEffect(PotionEffectType.SLOWNESS, 40, 0, false, false))

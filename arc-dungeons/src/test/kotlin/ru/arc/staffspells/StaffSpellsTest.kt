@@ -18,6 +18,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.FluidCollisionMode
+import org.bukkit.GameMode
 import io.papermc.paper.datacomponent.DataComponentTypes
 import org.bukkit.Location
 import org.bukkit.Material
@@ -57,14 +58,12 @@ class StaffSpellsTest : FreeSpec({
             "chain.skin" to "missing:appearance_should_not_be_loaded",
             "chain.duel-appearance.item-model" to "minecraft:crossbow",
             "chain.duel-appearance.custom-model-data" to 10009,
-            "chain.description" to "Направленный разряд",
-            "chain.aim" to "Прицельтесь во врага",
-            "chain.secondary" to "<attack-secondary> — цепная молния",
-            "chain.quick" to "<defense> — фронтальный щит",
-            "chain.quick-secondary" to "<defense-secondary> — поглощение",
+            "chain.lore.primary" to "Направленный разряд",
+            "chain.lore.secondary" to "Цепная молния",
+            "messages.staff-lore.guard" to "Фронтальный щит",
+            "messages.staff-lore.shield" to "Поглощение",
             "messages.duel-only" to "Только в активной дуэли",
             "messages.prototype" to "Только прототип",
-            "messages.use" to "<attack> — применить",
         )))
         withStaffHarness(config = config) { h ->
             val item = h.controller.duelItem(StaffSpell.CHAIN)
@@ -75,13 +74,11 @@ class StaffSpellsTest : FreeSpec({
             StaffSpell.from(item) shouldBe StaffSpell.CHAIN
             StaffSpell.isDuelOnly(item) shouldBe true
             val lore = item.itemMeta.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) }
-            lore.contains("Направленный разряд") shouldBe true
-            lore.contains("Прицельтесь во врага") shouldBe true
-            lore.contains("Shift + ПКМ — цепная молния") shouldBe true
-            lore.contains("ЛКМ — фронтальный щит") shouldBe true
-            lore.contains("Shift + ЛКМ — поглощение") shouldBe true
-            lore.contains("Только в активной дуэли") shouldBe true
-            lore.contains("ПКМ — применить") shouldBe true
+            lore.contains("ПКМ Направленный разряд") shouldBe true
+            lore.contains("Shift + ПКМ Цепная молния") shouldBe true
+            lore.contains("ЛКМ Фронтальный щит") shouldBe true
+            lore.contains("Shift + ЛКМ Поглощение") shouldBe true
+            lore.endsWith("Только в активной дуэли") shouldBe true
             lore.contains("Только прототип") shouldBe false
         }
     }
@@ -191,8 +188,7 @@ class StaffSpellsTest : FreeSpec({
                 (shot.id in h.removedEffects) shouldBe false
             }
             h.scheduler.tick(12)
-            val launched = if (spell == StaffSpell.EMBER) h.movedEffects.map { it.first }
-                else h.projectileMoves.map { it.id }
+            val launched = h.projectileMoves.map { it.id }
             launched.isNotEmpty() shouldBe true
             launched.all { id -> held.any { it.id == id } } shouldBe true
         }
@@ -289,7 +285,7 @@ class StaffSpellsTest : FreeSpec({
         var denied: UUID? = null
         withStaffHarness(settings = staffSettings(range = 16.0), hit = { _, mob -> mob.uniqueId != denied }) { h ->
             val world = h.paper.addSimpleWorld("staff-hail")
-            for (x in -4..4) for (z in 7..14) {
+            for (x in -4..4) for (z in 6..14) {
                 world.loadChunk(x shr 4, z shr 4)
                 world.getBlockAt(x, 63, z).type = Material.STONE
                 world.getBlockAt(x, 70, z).type = Material.STONE
@@ -300,7 +296,7 @@ class StaffSpellsTest : FreeSpec({
             denied = protected.uniqueId
             h.controller.start()
             h.controller.cast(player)
-            h.visualPlays.size shouldBe 5
+            h.visualPlays.size shouldBe 7
             h.visualPlays.all { it.spell == StaffSpell.ICICLE && it.secondary && it.from.y in 64.5..70.0 } shouldBe true
             h.scheduler.tick(3)
             h.projectileMoves shouldBe emptyList()
@@ -311,6 +307,45 @@ class StaffSpellsTest : FreeSpec({
             h.hits.size shouldBe 2
             victim.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe true
             protected.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
+        }
+    }
+
+    "hail hits the centre once and reaches the visible ice edge without striking beyond it" {
+        withStaffHarness(settings = staffSettings(range = 20.0)) { h ->
+            val world = h.solidCollisionWorld("crown-edge")
+            for (x in -7..7) for (z in 4..16) {
+                world.loadChunk(x shr 4, z shr 4)
+                world.getBlockAt(x, 63, z).type = Material.STONE
+            }
+            val player = h.player("ice-edge", world, StaffSpell.ICICLE)
+            val aim = h.zombie(world, .5, 10.0)
+            val edge = h.zombie(world, 6.35, 10.0)
+            val beyond = h.zombie(world, 6.95, 10.0)
+            h.controller.start()
+            h.controller.cast(player, StaffCastInput.SECONDARY, 0.0)
+            h.scheduler.tick(36)
+            h.hits.count { it === aim } shouldBe 1
+            h.hits.count { it === edge } shouldBe 1
+            (beyond in h.hits) shouldBe false
+            val at = Location(world, .5, 64.04, 10.0)
+            val impact = at.clone().add(STAFF_HAIL_SPREAD, 0.0, 0.0)
+            val cue = StaffLandingCue(1, at, impact).apply { markHailEdge(impact, STAFF_HAIL_BURST) }
+            val facets = cue.parts(6, false).filter { it.identity!!.startsWith("icicle:edge") }
+            facets.size shouldBe 6
+            facets.all { part ->
+                kotlin.math.abs(kotlin.math.hypot(part.center.x - STAFF_HAIL_SPREAD,
+                    part.center.z.toDouble()) - STAFF_HAIL_BURST) < .001
+            } shouldBe true
+            val boosted = StaffLandingCue(1, at, impact).apply { markHailEdge(impact, STAFF_HAIL_BURST * 1.3) }
+            val brightEdge = boosted.parts(6, false).filter { it.identity!!.startsWith("icicle:edge") }
+            brightEdge.size shouldBe 6
+            brightEdge.all { part ->
+                kotlin.math.abs(kotlin.math.hypot(part.center.x - STAFF_HAIL_SPREAD,
+                    part.center.z.toDouble()) - 3.9) < .001
+            } shouldBe true
+            for (z in 6..14) world.getBlockAt(5, 64, z).type = Material.STONE
+            val blocked = StaffLandingCue(1, at, impact).apply { markHailEdge(impact, STAFF_HAIL_BURST) }
+            blocked.parts(6, false).none { it.identity!!.startsWith("icicle:edge") } shouldBe true
         }
     }
 
@@ -456,12 +491,14 @@ class StaffSpellsTest : FreeSpec({
 
             h.controller.cast(player)
             h.hits shouldBe emptyList()
-            h.scheduler.tick(5)
-
-            cancelled.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
-            landed.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
+            h.scheduler.tick(3)
             h.hits shouldBe emptyList()
-
+            h.scheduler.tick(1)
+            h.hits shouldBe listOf(cancelled)
+            cancelled.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
+            h.scheduler.tick(5)
+            landed.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
+            h.hits shouldBe listOf(cancelled)
             h.scheduler.tick(1)
             landed.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe true
             h.hits.map { it.uniqueId } shouldBe listOf(cancelled.uniqueId, landed.uniqueId)
@@ -484,7 +521,7 @@ class StaffSpellsTest : FreeSpec({
             })
             val lateArrival = h.zombie(world, x = 4.0, z = 6.0)
             for (y in 64..66) world.getBlockAt(5, y, 3).type = Material.STONE
-            h.scheduler.tick(1)
+            h.scheduler.tick(5)
 
             h.hits.map { it.uniqueId } shouldBe listOf(lateArrival.uniqueId)
             (hiddenByCurrentCover.uniqueId in h.hits.map { it.uniqueId }) shouldBe false
@@ -493,20 +530,68 @@ class StaffSpellsTest : FreeSpec({
     }
 
     "frost frontal primary accepts a target inside its broad front arc and contacts it once" {
-        withStaffHarness { h ->
+        withStaffHarness(settings = staffSettings(frostRange = 28.0, frostDegrees = 50.0)) { h ->
             val world = h.paper.addSimpleWorld("staff-frost-side")
             val player = h.player("staff-frost-side", world, StaffSpell.FROST)
-            val diagonal = h.zombie(world, x = 4.5, z = 5.0)
+            val diagonal = h.zombie(world, x = 5.5, z = 4.5) // Inside ±55°, outside the old ±50° fan.
+            h.zombie(world, x = .5, z = 9.0) // The legacy 28-block setting cannot extend a melee cast.
             h.controller.start()
 
             h.controller.cast(player)
-            h.scheduler.tick(5)
+            h.scheduler.tick(9)
             h.hits shouldBe emptyList()
 
             h.scheduler.tick(1)
             h.hits.map { it.uniqueId } shouldBe listOf(diagonal.uniqueId)
             h.scheduler.tick(STAFF_FRONTAL_DURATION_TICKS.toLong())
-            h.hits.map { it.uniqueId }.distinct().size shouldBe 1
+            h.hits shouldBe listOf(diagonal)
+        }
+    }
+
+    "right-click Frost catches a point-blank target, skips spent rows and shares three attempts across the fan" {
+        for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) withStaffHarness(
+            settings = staffSettings(maxAreaTargets = 8),
+        ) { h ->
+            val world = h.solidCollisionWorld("frost-cone-input")
+            val player = h.player("frost-cone-input", world, StaffSpell.FROST).apply { gameMode = mode }
+            val near = h.zombie(world, .5, .86)
+            val middle = h.zombie(world, .5, 3.5)
+            val third = h.zombie(world, .5, 5.2)
+            val capped = h.zombie(world, .5, 7.1)
+            h.controller.start()
+            val click = PlayerInteractEvent(player, Action.RIGHT_CLICK_AIR,
+                player.inventory.itemInMainHand, null, BlockFace.SELF, EquipmentSlot.HAND)
+            h.controller.input.onInteract(click)
+            click.useItemInHand() shouldBe Event.Result.DENY
+            player.hasActiveItem() shouldBe false
+            h.scheduler.tick(4)
+            h.hits shouldBe listOf(near)
+            near.teleport(Location(world, .5, 64.0, 3.2))
+            val behindFront = h.zombie(world, .5, 1.9)
+            h.scheduler.tick(2)
+            h.hits shouldBe listOf(near, middle)
+            h.scheduler.tick(2)
+            h.hits shouldBe listOf(near, middle, third)
+            h.scheduler.tick(20)
+            h.hits shouldBe listOf(near, middle, third)
+            capped.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
+            behindFront.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
+        }
+    }
+
+    "a wall raised between Frost rows protects only the covered part of the fan" {
+        withStaffHarness { h ->
+            val world = h.solidCollisionWorld("frost-cast-cover")
+            val player = h.player("frost-cast-cover", world, StaffSpell.FROST)
+            val blocked = h.zombie(world, .5, 6.5)
+            val open = h.zombie(world, 4.5, 5.0)
+            h.controller.start()
+            h.controller.cast(player)
+            h.scheduler.tick(6)
+            for (y in 64..67) world.getBlockAt(0, y, 3).type = Material.STONE
+            h.scheduler.tick(6)
+            h.hits shouldBe listOf(open)
+            blocked.hasPotionEffect(PotionEffectType.SLOWNESS) shouldBe false
         }
     }
 
@@ -545,18 +630,18 @@ class StaffSpellsTest : FreeSpec({
 
             h.controller.cast(player, StaffCastInput.PRIMARY, 0.5)
             h.cooldowns.remainingTicks(player.uniqueId) shouldBe 4L
-            h.controller.skillRemaining(player.uniqueId) shouldBe 12L
-            displays.text().startsWith("ПКМ · Ледяной венец\n0.6 с ") shouldBe true
+            h.controller.skillRemaining(player.uniqueId) shouldBe 20L
+            displays.text().startsWith("ПКМ · Ледяной венец\n1.0 с ") shouldBe true
             h.scheduler.tick(4)
-            h.controller.skillRemaining(player.uniqueId) shouldBe 8L
-            displays.text().startsWith("ПКМ · Ледяной венец\n0.4 с ") shouldBe true
+            h.controller.skillRemaining(player.uniqueId) shouldBe 16L
+            displays.text().startsWith("ПКМ · Ледяной венец\n0.8 с ") shouldBe true
 
             player.isSneaking = true
             player.inventory.setItemInMainHand(h.config.item(StaffSpell.FAULT))
             h.scheduler.tick(4)
             displays.records.size shouldBe 1
             h.captures.size shouldBe 1
-            h.controller.skillRemaining(player.uniqueId) shouldBe 4L
+            h.controller.skillRemaining(player.uniqueId) shouldBe 12L
             h.controller.skillRemaining(player.uniqueId, secondary = true) shouldBe 0L
             displays.text().startsWith("Shift + ПКМ · Каменный выброс\nQ готово") shouldBe true
 
@@ -648,33 +733,95 @@ class StaffSpellsTest : FreeSpec({
         }
     }
 
-    "comet accelerates monotonically while retaining swept collision at high speed" {
+    "comet launches immediately and only bursts when the one-tick swept head reaches the victim" {
         withStaffHarness(settings = staffSettings(range = 48.0)) { h ->
             val world = h.paper.addSimpleWorld("staff-comet-acceleration")
             val player = h.player("staff-comet-acceleration", world, StaffSpell.EMBER)
             h.controller.start()
             h.controller.cast(player)
             // Release itself sends a moving frame, before the scheduler advances even one tick.
-            h.movedEffects.size shouldBe 1
-            (h.movedEffects.single().second.distance(h.visualPlays.single().from) >= 0.75) shouldBe true
-            h.scheduler.tick(1)
-            h.movedEffects.size shouldBe 1 // Do not restart the initial two-tick tween halfway through.
-            h.scheduler.tick(1)
-            h.movedEffects.size shouldBe 2
-            h.scheduler.tick(18)
             val muzzle = h.visualPlays.single().from
             (kotlin.math.abs(muzzle.distance(player.eyeLocation) - staffEmberChargeOffset().length()) < .0001) shouldBe true
-            val distances = listOf(muzzle) + h.movedEffects.map { it.second }
-            val steps = distances.zipWithNext().map { (a, b) -> a.distance(b) }
-            steps.size shouldBe 11
-            steps.zipWithNext().all { (a, b) -> b + 0.000001 >= a } shouldBe true
-            (steps.last() > steps.first() * 3.0) shouldBe true
-            (distances.last().z > distances.first().z) shouldBe true
-
-            val actualHead = muzzle.z + (1..21).sumOf { staffEmberStep(it, 1.2) }
-            val victim = h.zombie(world, 0.5, actualHead + 1.3)
+            (kotlin.math.abs(h.projectileMoves.single().at.distance(muzzle) - 4.5) < .0001) shouldBe true
+            h.scheduler.tick(2)
+            h.projectileMoves.size shouldBe 3
+            val points = listOf(muzzle) + h.projectileMoves.map { it.at }
+            points.zipWithNext().forEachIndexed { index, (a, b) ->
+                val delta = b.toVector().subtract(a.toVector())
+                (kotlin.math.abs(delta.length() - listOf(4.5, 5.4, 6.0)[index]) < .0001) shouldBe true
+                (delta.normalize().dot(h.projectileMoves[index].direction) > .99999) shouldBe true
+            }
+            val victim = h.zombie(world, .5, points.last().z + 2.0)
+            h.scheduler.tick(1)
+            h.hits shouldBe emptyList()
+            val contact = h.projectileMoves.last()
+            (kotlin.math.abs(contact.at.z - (victim.boundingBox.minZ - .25)) < .0001) shouldBe true
+            verify(exactly = 0) { h.effects.impact(any(), any(), any(), any()) }
             h.scheduler.tick(1)
             h.hits shouldBe listOf(victim)
+            verify(exactly = 1) { h.effects.impact(contact.id, contact.at, any(), any()) }
+            h.scheduler.tick(10)
+            h.projectileMoves.size shouldBe 4
+            h.hits shouldBe listOf(victim)
+        }
+    }
+
+    "a native blast-radius enchantment expands damage and the comet rim exactly once" {
+        val enhancement = StaffEliteEnchantments.fromContributions(listOf("on_blast_radius_factor" to 1.4))
+        val bridge = mockk<StaffSpellDamage>(relaxed = true)
+        every { bridge.capture(any(), any()) } answers {
+            StaffSpellCast(firstArg<Player>().uniqueId, UUID.randomUUID(), 1, null, null, true,
+                enchantments = enhancement, nativeEliteWeapon = true)
+        }
+        every { bridge.isCurrent(any(), any()) } returns true
+        every { bridge.eligible(any(), any(), any()) } answers { secondArg<LivingEntity>() !is Player }
+        every { bridge.hit(any(), any(), any(), any(), any()) } returns true
+        withStaffHarness(settings = staffSettings(emberRadius = 2.8), damageBridge = bridge) { h ->
+            val world = h.paper.addSimpleWorld("staff-comet-native-radius")
+            val player = h.player("blast-radius", world, StaffSpell.EMBER)
+            val direct = h.zombie(world, .5, 12.0)
+            val inside = h.zombie(world, 4.0, 11.35)
+            h.zombie(world, 4.8, 11.35)
+            h.controller.start()
+            h.controller.cast(player)
+            h.scheduler.tick(4)
+            h.hits shouldBe listOf(direct, inside)
+            val last = h.projectileMoves.last()
+            (kotlin.math.abs(last.at.z - (direct.boundingBox.minZ - .25 * enhancement.radiusMultiplier)) < .0001) shouldBe true
+            verify(exactly = 1) { h.effects.impact(last.id, last.at, 2.8 * enhancement.radiusMultiplier, any()) }
+        }
+    }
+
+    "a fast comet stops on the first intervening face, including a partial final step" {
+        withStaffHarness(settings = staffSettings(range = 48.0)) { h ->
+            val world = h.paper.addSimpleWorld("staff-comet-sweep-wall")
+            val player = h.player("comet-sweep-wall", world, StaffSpell.EMBER)
+            for (y in 64..67) world.getBlockAt(0, y, 11).type = Material.STONE
+            h.zombie(world, .5, 11.7)
+            h.controller.start()
+            h.controller.cast(player)
+            h.scheduler.tick(8)
+            h.projectileMoves.size shouldBe 2
+            val last = h.projectileMoves.last()
+            (last.at.z in 10.95..10.97) shouldBe true
+            verify(exactly = 1) { h.effects.impact(last.id, last.at, any(), any()) }
+            h.hits shouldBe emptyList()
+        }
+    }
+
+    "a low-held comet bursts on eye-level cover instead of flying back to the caster" {
+        withStaffHarness { h ->
+            val world = h.paper.addSimpleWorld("staff-comet-overhang")
+            val player = h.player("comet-overhang", world, StaffSpell.EMBER)
+            world.getBlockAt(0, 65, 3).type = Material.STONE
+            h.controller.start()
+            h.controller.cast(player)
+            h.scheduler.tick(4)
+            h.projectileMoves shouldBe emptyList()
+            val burst = h.visualPlays.single()
+            burst.impact shouldBe true
+            (burst.from.z in 2.95..2.97) shouldBe true
+            burst.from.y shouldBe player.eyeLocation.y
         }
     }
 
@@ -759,7 +906,7 @@ class StaffSpellsTest : FreeSpec({
             h.scheduler.tick(8)
 
             h.hits shouldBe emptyList()
-            val wallKeys = h.movedEffects.filter { it.second.world == wallWorld }.map { it.second }
+            val wallKeys = h.projectileMoves.filter { it.at.world == wallWorld }.map { it.at }
             // The wall now lies inside the held body's release sweep, so it bursts
             // synchronously without creating a flight scene first.
             h.visualPlays.single { it.from.world == wallWorld }.let {
@@ -767,7 +914,7 @@ class StaffSpellsTest : FreeSpec({
                 (it.from.z < 3.0) shouldBe true
             }
             wallKeys.all { it.z < 3.0 } shouldBe true
-            val mobKeys = h.movedEffects.filter { it.second.world == hitWorld }.map { it.second }
+            val mobKeys = h.projectileMoves.filter { it.at.world == hitWorld }.map { it.at }
             mobKeys.all { it.z <= target.boundingBox.minZ - 0.25 + 0.00001 } shouldBe true
 
             h.hits.clear()
@@ -785,7 +932,7 @@ class StaffSpellsTest : FreeSpec({
             val flying = h.player("staff-ember-flight", flightWorld, StaffSpell.EMBER)
             h.controller.cast(flying)
             h.scheduler.tick(8)
-            h.movedEffects.isNotEmpty() shouldBe true
+            h.projectileMoves.any { it.at.world == flightWorld } shouldBe true
             h.controller.onQuit(PlayerQuitEvent(flying, Component.empty()))
             verify(exactly = 1) { h.effects.cancel(flying.uniqueId) }
         }
@@ -810,19 +957,33 @@ class StaffSpellsTest : FreeSpec({
     }
 
     "secondary frost grows radially to eight blocks, including lateral targets" {
-        withStaffHarness(settings = staffSettings(range = 12.0, novaRadius = 8.0)) { h ->
+        for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) withStaffHarness(
+            settings = staffSettings(range = 12.0, novaRadius = 8.0),
+        ) { h ->
             val world = h.paper.addSimpleWorld("staff-frost-secondary")
-            val player = h.player("staff-frost-secondary", world, StaffSpell.FROST).apply { isSneaking = true }
+            val player = h.player("staff-frost-secondary", world, StaffSpell.FROST).apply {
+                gameMode = mode
+                isSneaking = true
+            }
             val near = h.zombie(world, x = 0.5, z = 1.5)
             val far = h.zombie(world, x = 0.5, z = 8.0)
             val lateral = h.zombie(world, x = 7.0, z = 0.5)
             val outside = h.zombie(world, x = 0.5, z = 9.5)
             h.controller.start()
 
-            h.controller.cast(player)
+            val click = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, player.inventory.itemInMainHand,
+                world.getBlockAt(0, 63, 0), BlockFace.UP, EquipmentSlot.HAND)
+            h.controller.input.onInteract(click)
+            click.useItemInHand() shouldBe Event.Result.DENY
+            player.hasActiveItem() shouldBe false
             h.scheduler.tick(2)
             h.hits.map { it.uniqueId } shouldBe listOf(near.uniqueId)
-            h.scheduler.tick(16)
+            h.scheduler.tick(6)
+            h.hits shouldBe listOf(near, lateral)
+            h.scheduler.tick(2)
+            h.hits shouldBe listOf(near, lateral, far)
+            h.scheduler.tick(12)
+            h.hits.size shouldBe 3
 
             h.hits.map { it.uniqueId }.toSet() shouldBe setOf(near.uniqueId, far.uniqueId, lateral.uniqueId)
             (outside.uniqueId in h.hits.map { it.uniqueId }) shouldBe false
@@ -855,7 +1016,7 @@ class StaffSpellsTest : FreeSpec({
                 })
             }
             aimAt(focus)
-            h.scheduler.tick(3)
+            h.scheduler.tick(1)
             h.projectileMoves shouldBe emptyList()
             h.scheduler.tick(1)
             h.projectileMoves.map { it.id } shouldBe listOf(icicles[0].id)
@@ -993,7 +1154,7 @@ class StaffSpellsTest : FreeSpec({
 
             h.controller.cast(player, StaffCastInput.PRIMARY, 0.6)
             val firstShot = h.visualPlays.first { it.spell == StaffSpell.ICICLE && it.charging }.id
-            h.scheduler.tick(4) // The first bolt acquires the directly aimed target.
+            h.scheduler.tick(2) // The first bolt acquires the directly aimed target.
             val launchHeading = h.projectileMoves.single { it.id == firstShot }.direction
             for (x in -3..3) for (y in 64..66) world.getBlockAt(x, y, 11).type = Material.STONE
             visible(player.eyeLocation, center(target)) shouldBe false
@@ -1012,7 +1173,7 @@ class StaffSpellsTest : FreeSpec({
             h.controller.start()
             h.controller.cast(player, StaffCastInput.PRIMARY, 0.6)
             val shots = h.visualPlays.filter { it.spell == StaffSpell.ICICLE }
-            h.scheduler.tick(4)
+            h.scheduler.tick(2)
             player.teleport(player.location.apply { yaw = -55f })
             h.scheduler.tick(16)
             val first = h.projectileMoves.last { it.id == shots[0].id }
@@ -1221,7 +1382,12 @@ class StaffSpellsTest : FreeSpec({
             h.controller.canCharge(player, StaffSpell.CHAIN, secondary = true) shouldBe false
             h.controller.canHotkey(player, StaffSpell.CHAIN, StaffHotkey.Q) shouldBe true
             h.controller.hotkey(player, StaffSpell.CHAIN, StaffHotkey.Q)
-            h.scheduler.tick(4)
+            fun hotkeys() = h.controller.hotkeyHudState(player.uniqueId, StaffSpell.CHAIN)
+            hotkeys() shouldBe StaffHotkeyHudState(4L, 4L)
+            h.scheduler.tick(3)
+            hotkeys() shouldBe StaffHotkeyHudState(1L, 1L)
+            h.scheduler.tick(1)
+            hotkeys() shouldBe StaffHotkeyHudState(0L, 0L, "Взорвать шар")
             // The second press detonates the existing orb; it is not a fresh Q cast.
             h.controller.canHotkey(player, StaffSpell.CHAIN, StaffHotkey.Q) shouldBe true
             h.controller.hotkey(player, StaffSpell.CHAIN, StaffHotkey.Q)
@@ -1314,6 +1480,34 @@ class StaffSpellsTest : FreeSpec({
             h.scheduler.tick(60)
 
             h.hits.map { it.uniqueId } shouldBe listOf(cancelled.uniqueId)
+        }
+    }
+
+    "native blast radius applies once to the moving mark, its impact and the hit selection" {
+        val settings = staffSettings(markTicks = 6)
+        val enchantments = StaffEliteEnchantments(radiusMultiplier = 1.4)
+        val radius = settings.markRadius * enchantments.radiusMultiplier
+        val bridge = mockk<StaffSpellDamage>(relaxed = true)
+        every { bridge.capture(any(), any()) } answers {
+            StaffSpellCast(firstArg<Player>().uniqueId, UUID.randomUUID(), 1, null, null, true,
+                enchantments = enchantments, nativeEliteWeapon = true)
+        }
+        every { bridge.eligible(any(), any(), any()) } answers { secondArg<LivingEntity>() !is Player }
+        every { bridge.isCurrent(any(), any()) } returns true
+        every { bridge.hit(any(), any(), any(), any(), any()) } returns true
+        withStaffHarness(settings = settings, damageBridge = bridge) { h ->
+            val world = h.paper.addSimpleWorld("staff-mark-radius")
+            val caster = h.player("mark-radius", world, StaffSpell.MARK)
+            val marked = h.zombie(world, x = .5, z = 6.0)
+            val inside = h.zombie(world, x = .5 + radius - .1, z = 6.0)
+            h.zombie(world, x = .5 + radius + .1, z = 6.0)
+            h.controller.start()
+            h.controller.cast(caster)
+            verify(exactly = 1) { h.effects.play(caster.uniqueId, StaffSpell.MARK, any(), any(),
+                radius, settings.markTicks, charge = 0.0) }
+            h.scheduler.tick(settings.markTicks.toLong())
+            verify(exactly = 1) { h.effects.impact(any(), any(), radius, any()) }
+            h.hits.map { it.uniqueId } shouldBe listOf(marked.uniqueId, inside.uniqueId)
         }
     }
 

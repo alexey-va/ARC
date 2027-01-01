@@ -322,6 +322,20 @@ class BladeLootTest : FreeSpec({
         }
     }
 
+    "viewing foreign non-string blade markers keeps both values untouched" {
+        withBladeItems { player, _ ->
+            val item = bladeSword(player)
+            item.editMeta { meta ->
+                meta.persistentDataContainer.set(bladeStyleKey, PersistentDataType.INTEGER, 7)
+                meta.persistentDataContainer.set(bladeSerialKey, PersistentDataType.BYTE, 1)
+            }
+            bladeStyle(item) shouldBe null
+            bladeSerial(item) shouldBe null
+            item.persistentDataContainer.get(bladeStyleKey, PersistentDataType.INTEGER) shouldBe 7
+            item.persistentDataContainer.get(bladeSerialKey, PersistentDataType.BYTE) shouldBe 1.toByte()
+        }
+    }
+
     "spawn and inventory presentation keep the serial and exactly one non-italic combat block" {
         withBladeItems { player, viewer ->
             val loot = BladeLoot { 2 }
@@ -337,15 +351,21 @@ class BladeLootTest : FreeSpec({
             prepared.persistentDataContainer.get(lostLootSoulbindKey, PersistentDataType.STRING) shouldBe player.uniqueId.toString()
             (prepared.itemMeta as Damageable).damage shouldBe 7
             plainBladeLore(prepared) shouldBe listOf("Острота", "", "Ледяной лотос",
-                "Каждый 3-й удар по элите +12% урона", "Заряд от 90%, пауза до 3 с",
-                "Q  Абсолютный ноль · 12 с", "3 попадания  Пробуждают следующий Q",
-                "F  Парирование · 0,35 с · откат 8 с", "ЛКМ  Ответ обидчику за 2 с · +45%")
-            val legacy = prepared.clone()
-            legacy.editMeta { meta ->
-                meta.lore(meta.lore()!!.take(5) + Component.text("Бей одним мечом. Цель можно менять."))
+                "Q Замедляет до 4 врагов · откат 12 с", "F Парирование 0,35 с · откат 8 с",
+                "ЛКМ Ответ нападавшему за 2 с · +45%", "",
+                "3-й удар по элите +12% · затем приём +35%", "Заряд от 90% · пауза до 3 с")
+            val old = listOf("Острота", "", "Ледяной лотос", "Каждый 3-й удар по элите +12% урона",
+                "Заряд от 90%, пауза до 3 с")
+            for (legacyRows in listOf(
+                old + "Бей одним мечом. Цель можно менять.",
+                old + listOf("Q  Абсолютный ноль · 12 с", "3 попадания  Пробуждают следующий Q",
+                    "F  Парирование · 0,35 с · откат 8 с", "ЛКМ  Ответ обидчику за 2 с · +45%"),
+            )) {
+                val legacy = prepared.clone()
+                legacy.editMeta { meta -> meta.lore(legacyRows.map { Component.text(it) }) }
+                repeat(2) { renderBladeLore(legacy) }
+                plainBladeLore(legacy) shouldBe plainBladeLore(prepared)
             }
-            repeat(2) { renderBladeLore(legacy) }
-            plainBladeLore(legacy) shouldBe plainBladeLore(prepared)
             prepared.itemMeta.lore()!!.all { it.decoration(TextDecoration.ITALIC) == TextDecoration.State.FALSE } shouldBe true
             val nativeCopy = prepared.clone()
             renderBladeLore(nativeCopy, removeOnly = true)

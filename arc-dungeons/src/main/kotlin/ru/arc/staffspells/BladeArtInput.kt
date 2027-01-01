@@ -7,10 +7,8 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.PlayerDeathEvent
-import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryCloseEvent
-import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.inventory.InventoryType
@@ -34,12 +32,12 @@ internal class BladeArtInput(
     private val lastInput = mutableMapOf<UUID, Int>()
     private val inventoryDrop = mutableMapOf<UUID, Int>()
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST)
     fun onDrop(event: PlayerDropItemEvent) {
         val player = event.player
         val id = player.uniqueId
         val tick = Bukkit.getCurrentTick()
-        if (inventoryDrop.remove(id) == tick) return
+        if (inventoryDrop.remove(id) == tick || event.isCancelled) return
         val entity = event.itemDrop
         val dropped = entity.itemStack
         val style = bladeStyle(dropped) ?: return
@@ -108,11 +106,7 @@ internal class BladeArtInput(
     fun onClick(event: InventoryClickEvent) {
         val id = event.whoClicked.uniqueId
         pending.remove(id)
-        // The inventory click is dispatched before its corresponding PlayerDropItemEvent.
-        if (event is InventoryCreativeEvent && event.slotType == InventoryType.SlotType.OUTSIDE ||
-            event.action == InventoryAction.DROP_ALL_SLOT || event.action == InventoryAction.DROP_ONE_SLOT ||
-            event.action == InventoryAction.DROP_ALL_CURSOR || event.action == InventoryAction.DROP_ONE_CURSOR
-        ) inventoryDrop[id] = Bukkit.getCurrentTick()
+        if (event.isInventoryDrop()) inventoryDrop[id] = Bukkit.getCurrentTick()
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

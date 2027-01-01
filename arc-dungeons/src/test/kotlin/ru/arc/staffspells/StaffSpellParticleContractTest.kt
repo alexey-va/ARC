@@ -134,10 +134,19 @@ class StaffSpellParticleContractTest : FreeSpec({
                     visuals.emberTrail(Location(world, 0.0, 1.62, 16.0), Location(world, 0.0, 1.62, 18.4))
                     positions.drop(wakeStart).size shouldBe 3
                     positions.drop(wakeStart).all { it.second.z < 16.0 } shouldBe true
+                    val aimed = Vector(.24, -.35, 1.0).normalize()
+                    for (step in listOf(.12, 4.5, 5.4, 6.0, 15.0)) {
+                        val wake = staffCometWake(aimed.clone().multiply(step))
+                        val along = wake.map { it.offset.dot(aimed) }
+                        (along.first() > 0.0 && along.last() < step) shouldBe true
+                        (along.first() < .24 && step - along.last() < .24) shouldBe true
+                        along.zipWithNext().all { (a, b) -> b > a && b - a <= .461 } shouldBe true
+                        wake.all { it.offset.clone().crossProduct(aimed).lengthSquared() < 1e-8 } shouldBe true
+                    }
                     val fallingWakeStart = positions.size
                     visuals.emberTrail(Location(world, 0.0, 16.0, 16.0), Location(world, 0.0, 13.6, 16.0), meteor = true)
                     positions.drop(fallingWakeStart).size shouldBe 3
-                    positions.drop(fallingWakeStart).all { it.second.y > 16.0 } shouldBe true
+                    positions.drop(fallingWakeStart).all { it.second.y in 13.59..16.001 } shouldBe true
 
                     val meteorBurstStart = received.size
                     visuals.emberBurst(target, 2.8, meteor = true)

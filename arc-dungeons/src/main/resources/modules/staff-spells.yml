@@ -84,21 +84,19 @@ chain:
   hotkeys:
     q:
       name: 'Шаровая молния'
-      description: 'Взрывается рядом с врагом или в конце полёта'
+      description: 'Ведите шар взглядом. Ещё раз — взрыв'
       cooldown-ticks: 160
     f:
       name: 'Искровой скачок'
-      description: 'Искровой блинк вперёд'
+      description: 'Телепорт вперёд до 10 блоков'
       cooldown-ticks: 80
   secondary-name: 'Грозовой круг'
-  secondary: '<#82dcff><attack-secondary> <#e8dfd2>— молнии расходятся вокруг вас на восемь блоков'
   name: '<#82dcff>Грозовая ветвь'
-  description: '<#e8dfd2>Молния перескакивает между четырьмя врагами.'
-  aim: '<#82dcff>Мягкий прицел · до 56 блоков · перескоки после попадания'
+  lore:
+    primary: 'Молния по цепи · <accent>до 4 целей'
+    secondary: 'Круг молний · <accent>11 блоков'
   quick-name: 'Грозовой заслон'
-  quick: '<#82dcff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#82dcff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:divine_staff'
   duel-appearance:
     item-model: ''
@@ -113,21 +111,19 @@ mark:
   hotkeys:
     q:
       name: 'Гравитационная привязь'
-      description: 'Враг получает удар, покинув привязь'
+      description: 'Разрыв привязи ранит врага'
       cooldown-ticks: 180
     f:
       name: 'Шаг в разлом'
-      description: 'Блинк через пространство'
+      description: 'Телепорт вперёд до 12 блоков'
       cooldown-ticks: 100
   secondary-name: 'Чёрная дыра'
-  secondary: '<#efa5ff><attack-secondary> <#e8dfd2>— стягивает врагов; мобы сжимаются в растущем ядре'
   name: '<#efa5ff>Разрыв'
-  description: '<#e8dfd2>Разрыв следует за целью и взрывается.'
-  aim: '<#efa5ff>Мягкое наведение · без цели взрыв в точке прицела'
+  lore:
+    primary: 'Метка преследует цель и взрывается'
+    secondary: 'Чёрная дыра стягивает врагов'
   quick-name: 'Покров пустоты'
-  quick: '<#efa5ff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#efa5ff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:night_staff'
   duel-appearance:
     item-model: ''
@@ -141,21 +137,19 @@ frost:
   hotkeys:
     q:
       name: 'Ледяные оковы'
-      description: 'Поражает замедленных вами врагов и сковывает на 1 с'
+      description: 'Сковать замедленных вами на 1 с'
       cooldown-ticks: 160
     f:
       name: 'Ледяное скольжение'
-      description: 'Скользите вперёд по земле'
+      description: 'Скольжение вперёд по земле'
       cooldown-ticks: 80
   secondary-name: 'Полярный круг'
-  secondary: '<#b1f2ff><attack-secondary> <#e8dfd2>— ледяной фронт расходится от вас на восемь блоков'
   name: '<#b1f2ff>Ледяной хлопок'
-  description: '<#e8dfd2>Ледяные челюсти сходятся перед вами, разбиваются и накладывают замедление II.'
-  aim: '<#b1f2ff><attack> · область перед собой до 7 блоков · без зарядки'
+  lore:
+    primary: 'Ледяной веер · <accent>замедление II'
+    secondary: 'Волна льда вокруг · <accent>8 блоков'
   quick-name: 'Ледяной щит'
-  quick: '<#b1f2ff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#b1f2ff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:northgate_guardian_staff'
   duel-appearance:
     item-model: ''
@@ -170,21 +164,19 @@ icicle:
   hotkeys:
     q:
       name: 'Кристальный всплеск'
-      description: 'Поражает врагов в радиусе 4,5 блока и сковывает на 1,2 с'
+      description: 'Сковать врагов вокруг на 1,2 с'
       cooldown-ticks: 160
     f:
       name: 'Ледяная ступень'
       description: 'Прыжок по ледяным ступеням'
       cooldown-ticks: 90
   secondary-name: 'Ледяной дождь'
-  secondary: '<#b1f2ff><attack-secondary> <#e8dfd2>— пять осколков падают вокруг точки прицела'
   name: '<#b1f2ff>Ледяной венец'
-  description: '<#e8dfd2>Зажмите <attack>: перед вами постепенно собирается венец от 0 до 11 сосулек. Отпустите, чтобы выпустить залп.'
-  aim: '<#b1f2ff>Залп держит одну цель; после её потери ищет следующую у прицела · до 56 блоков'
+  lore:
+    primary: 'Зажмите и отпустите · <accent>4–11 сосулек'
+    secondary: 'Ледяной дождь · <accent>7 осколков'
   quick-name: 'Кристальный заслон'
-  quick: '<#b1f2ff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#b1f2ff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:olwen_staff'
   duel-appearance:
     item-model: ''
@@ -196,21 +188,19 @@ lance:
   hotkeys:
     q:
       name: 'Солнечный гвоздь'
-      description: 'Прибейте врага к стене за ним'
+      description: 'Пригвоздить врага к стене'
       cooldown-ticks: 160
     f:
       name: 'Солнечный отскок'
-      description: 'Отскок назад с упором копьём'
+      description: 'Отскок назад с опорой на копьё'
       cooldown-ticks: 90
   secondary-name: 'Солнечный трезубец'
-  secondary: '<#fff1ae><attack-secondary> <#e8dfd2>— три расходящихся копья'
   name: '<#fff1ae>Солнечное копьё'
-  description: '<#e8dfd2>Узкий луч пробивает до трёх врагов насквозь.'
-  aim: '<#fff1ae>Точная линия до 56 блоков · урон приходит, когда световой фронт достигает цели'
+  lore:
+    primary: 'Луч пронзает <accent>до 3 врагов'
+    secondary: 'Три копья веером'
   quick-name: 'Солнечный щит'
-  quick: '<#fff1ae><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#fff1ae><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:sagrada_winged_staff'
   duel-appearance:
     item-model: ''
@@ -224,21 +214,19 @@ ember:
   hotkeys:
     q:
       name: 'Пепельный след'
-      description: 'Проложите след; повторное Q — поджечь'
+      description: 'Оставьте след. Ещё раз — поджечь'
       cooldown-ticks: 180
     f:
       name: 'Реактивный взлёт'
       description: 'Огненный отскок назад и вверх'
       cooldown-ticks: 100
   secondary-name: 'Метеорный дождь'
-  secondary: '<#ffae70><attack-secondary> <#e8dfd2>— зоны метеоров видны сразу; первые падают через 0,75 с после запуска'
   name: '<#ffae70>Пепельная комета'
-  description: '<#e8dfd2>Зажмите <attack>, чтобы нарастить огненный шар, и отпустите для запуска кометы.'
-  aim: '<#ffae70>Мягкий прицел · до 56 блоков · цельтесь на опережение'
+  lore:
+    primary: 'Зарядите и отпустите огненный шар'
+    secondary: 'Метеоры падают через <accent>0,75 с'
   quick-name: 'Огненный заслон'
-  quick: '<#ffae70><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#ffae70><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:bermunde_hermit_staff'
   duel-appearance:
     item-model: ''
@@ -252,21 +240,19 @@ nova:
   hotkeys:
     q:
       name: 'Живое семя'
-      description: 'Посадите ловушку, оплетающую врага'
+      description: 'Ловушка оплетает врага корнями'
       cooldown-ticks: 180
     f:
       name: 'Терновая плеть'
-      description: 'Притянитесь к видимой опоре'
+      description: 'Притянуться к видимой опоре'
       cooldown-ticks: 90
   secondary-name: 'Терновая клетка'
-  secondary: '<#87e7ac><attack-secondary> <#e8dfd2>— ветвящиеся корни оплетают область прицела, наносят урон и удерживают врагов 3,5 с'
   name: '<#9fffd4>Терновый хват'
-  description: '<#e8dfd2>Извилистые корни ветвятся по земле, поднимаются на ступени и удерживают задетых врагов 3,5 с.'
-  aim: '<#9fffd4>Корневая сеть · до 18 блоков · можно призывать с воздуха'
+  lore:
+    primary: 'Корни держат врагов <accent>3,5 с'
+    secondary: 'Клетка у прицела · <accent>3,5 с'
   quick-name: 'Терновый заслон'
-  quick: '<#9fffd4><defense> <#e8dfd2>— щит спереди: три удара за 1,6 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#9fffd4><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:holy_celtic_staff'
   duel-appearance:
     item-model: ''
@@ -279,21 +265,19 @@ fault:
   hotkeys:
     q:
       name: 'Обсидиановая преграда'
-      description: 'Закройтесь от магии; повторное Q — осколки'
+      description: 'Стена от магии. Ещё раз — расколоть'
       cooldown-ticks: 200
     f:
       name: 'Каменный таран'
-      description: 'Мощный каменный рывок вперёд'
+      description: 'Каменный рывок вперёд'
       cooldown-ticks: 100
   secondary-name: 'Каменный выброс'
-  secondary: '<#ff9b83><attack-secondary> <#e8dfd2>— после предупреждения взрыв у прицела подбрасывает врагов'
   name: '<#ff9b83>Обсидиановый раскол'
-  description: '<#e8dfd2>Обсидиановый разлом раскалывается вперёд, выбрасывая обломки и отбрасывая врагов.'
-  aim: '<#ff9b83><attack> · фронтальный разлом до 7 блоков · без зарядки'
+  lore:
+    primary: 'Разлом отбрасывает врагов'
+    secondary: 'Взрыв подбрасывает врагов'
   quick-name: 'Каменный бастион'
-  quick: '<#ff9b83><defense> <#e8dfd2>— щит спереди: три удара за 1,6 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#ff9b83><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:staff_of_unholy_wisdom'
   duel-appearance:
     item-model: ''
@@ -305,21 +289,19 @@ lunar:
   hotkeys:
     q:
       name: 'Возвратный серп'
-      description: 'Серп летит вперёд и возвращается к вам'
+      description: 'Серп летит туда и обратно'
       cooldown-ticks: 160
     f:
       name: 'Лунная поступь'
-      description: 'Мгновенный фазовый шаг'
+      description: 'Телепорт вперёд до 8 блоков'
       cooldown-ticks: 80
   name: '<#d8d6ff>Лунный серп'
-  description: '<#e8dfd2>Огромный лунный серп рассекает широкую область перед вами.'
-  aim: '<#d8dcff><attack> · широкий лунный удар до 7 блоков · без зарядки'
+  lore:
+    primary: 'Широкий взмах серпом · <accent>7 блоков'
+    secondary: 'Лезвия сходятся у прицела'
   secondary-name: 'Лунные ножницы'
-  secondary: '<#d8d6ff><attack-secondary> <#e8dfd2>— лезвия сходятся и раскрывают режущую лунную область'
   quick-name: 'Лунный покров'
-  quick: '<#d8d6ff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#d8d6ff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:black_snake_staff'
   duel-appearance:
     item-model: ''
@@ -331,21 +313,19 @@ gale:
   hotkeys:
     q:
       name: 'Око урагана'
-      description: 'Огромный ураган поднимает и бьёт врагов вокруг точки призыва'
+      description: 'Ураган бьёт и поднимает врагов'
       cooldown-ticks: 600
     f:
       name: 'Попутный ветер'
-      description: 'Направляйте парение взглядом'
+      description: 'Парение в направлении взгляда'
       cooldown-ticks: 100
   name: '<#d4eaff>Посох бури'
-  description: '<#e8dfd2>Воронка беспорядочно движется вокруг точки прицела и поднимает встреченных врагов.'
-  aim: '<#d4eaff>Блуждающая воронка · до 56 блоков'
+  lore:
+    primary: 'Смерч поднимает врагов в воздух'
+    secondary: 'Взрывной шар ветра'
   secondary-name: 'Шквал'
-  secondary: '<#d4eaff><attack-secondary> <#e8dfd2>— ветровой шар летит по прицелу до 56 блоков и разрывается объёмным воздушным взрывом'
   quick-name: 'Ветряной щит'
-  quick: '<#d4eaff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#d4eaff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:goblin_witch_staff'
   duel-appearance:
     item-model: ''
@@ -357,21 +337,19 @@ tide:
   hotkeys:
     q:
       name: 'Водяной плен'
-      description: 'Капсула удерживает до первого попадания'
+      description: 'Водяной плен до первого удара'
       cooldown-ticks: 200
     f:
       name: 'Прибой'
-      description: 'Прокатитесь вперёд на волне'
+      description: 'Рывок вперёд на волне'
       cooldown-ticks: 100
   name: '<#8ce9e4>Сердце прилива'
-  description: '<#e8dfd2>Сжатая вращающаяся капля летит по прицелу и разрывается водяным всплеском при попадании.'
-  aim: '<#8be9ff><attack> · водяной снаряд до 32 блоков · без зарядки'
+  lore:
+    primary: 'Водяной взрыв при попадании'
+    secondary: 'Волна сбивает врагов на пути'
   secondary-name: 'Приливный вал'
-  secondary: '<#8ce9e4><attack-secondary> <#e8dfd2>— широкая волна проходит до 56 блоков, сбивая врагов на пути'
   quick-name: 'Водяной заслон'
-  quick: '<#8ce9e4><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#8ce9e4><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:northgate_guardian_staff'
   duel-appearance:
     item-model: ''
@@ -383,21 +361,19 @@ requiem:
   hotkeys:
     q:
       name: 'Час расплаты'
-      description: 'Переверните часы. Нажмите Q ещё раз для удара'
+      description: 'Переверните часы. Ещё раз — удар'
       cooldown-ticks: 180
     f:
       name: 'Шаг за грань'
-      description: 'Блинк под глухой звон'
+      description: 'Телепорт вперёд до 9 блоков'
       cooldown-ticks: 100
   name: '<#d0b5eb>Реквием'
-  description: '<#e8dfd2>Колокол наносит 3 последовательных удара расширяющимися волнами.'
-  aim: '<#d0b5eb>Колокол у прицела · звон через 0,8 с · укрытия останавливают волну'
+  lore:
+    primary: 'Три удара колокола у прицела'
+    secondary: 'Пять волн · <accent>первая сильнее'
   secondary-name: 'Погребальный перезвон'
-  secondary: '<#d0b5eb><attack-secondary> <#e8dfd2>— орган выпускает пять волн от вас. Первая бьёт сильнее'
   quick-name: 'Покров душ'
-  quick: '<#d0b5eb><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#d0b5eb><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:lich_staff'
   duel-appearance:
     item-model: ''
@@ -409,21 +385,19 @@ prism:
   hotkeys:
     q:
       name: 'Режущие грани'
-      description: 'Треугольник ранит и замедляет вошедших врагов на 2 с'
+      description: 'Грани ранят и замедляют на 2 с'
       cooldown-ticks: 180
     f:
       name: 'Преломление'
-      description: 'Управляемый разгон'
+      description: 'Управляемый рывок вперёд'
       cooldown-ticks: 80
   name: '<#e7c5ff>Кристальная призма'
-  description: '<#e8dfd2>Кристалл у прицела наводит растущие лучи на трёх врагов; каждый луч поражает цель один раз.'
-  aim: '<#e7c5ff>Наводящиеся лучи · до 56 блоков · укрытия останавливают свет'
+  lore:
+    primary: 'Наводящиеся лучи · <accent>до 3 целей'
+    secondary: 'Луч по цепи · <accent>до 6 целей'
   secondary-name: 'Сведение лучей'
-  secondary: '<#e7c5ff><attack-secondary> <#e8dfd2>— луч наводится на цепь до 6 врагов и преломляется в видимых призмах, поражая цели на пути'
   quick-name: 'Гранёный щит'
-  quick: '<#e7c5ff><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#e7c5ff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:northgate_golden_crook'
   duel-appearance:
     item-model: ''
@@ -435,31 +409,26 @@ necromancer:
   hotkeys:
     q:
       name: 'Погребальный приказ'
-      description: 'Костяной залп. С отрядом стреляют лучники'
+      description: 'Залп по цели. Без цели — сбор отряда'
       cooldown-ticks: 400
     f:
       name: 'Призрачный переход'
-      description: 'Блинк сквозь завесу душ'
+      description: 'Телепорт вперёд до 11 блоков'
       cooldown-ticks: 120
   name: '<#a4e6ce>Зов могилы'
-  description: '<#e8dfd2>Добавляет двух скелетов-лучников на 45 секунд; можно держать до десяти миньонов.'
-  aim: '<#a4e6ce>Слуги следуют за вами и самостоятельно атакуют видимых врагов'
+  lore:
+    primary: 'Два лучника на <accent>45 с · до 10 слуг'
+    secondary: 'Жнец бьёт по широкой дуге'
   secondary-name: 'Костяной жнец'
-  secondary: '<#a4e6ce><attack-secondary> <#e8dfd2>— один большой жнец с широким ударом'
   quick-name: 'Костяной заслон'
-  quick: '<#a4e6ce><defense> <#e8dfd2>— щит спереди: три удара за 1,6 с; перезарядка 4 с'
   quick-secondary-name: 'Круговой покров'
-  quick-secondary: '<#a4e6ce><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с'
   skin: '3dfantasyweaponscit:lich_staff'
   power: 0.85
   vanilla-damage: 6.0
   cooldown-ticks: 100
 inferno:
   name: <#ffae52>Дыхание печи
-  description: <#e8dfd2>Огонь льётся из посоха, пока вы держите <attack>, и следует за прицелом.
-  aim: <#ffae52>Непрерывный огонь · до девяти блоков · до трёх секунд
   secondary-name: Поток пламени
-  secondary: <#ffae52><attack-secondary> <#e8dfd2>— тот же управляемый поток огня
   skin: 3dfantasyweaponscit:bermunde_hermit_staff
   duel-appearance:
     item-model: ''
@@ -468,24 +437,22 @@ inferno:
   vanilla-damage: 10.0
   cooldown-ticks: 60
   quick-name: Огненный заслон
-  quick: '<#ffae52><defense> <#e8dfd2>— щит спереди: два удара за 1,2 с; перезарядка 4 с'
   quick-secondary-name: Круговой покров
-  quick-secondary: <#ffae52><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с
 gravity:
   hotkeys:
     q:
       name: 'Подвешивание'
-      description: 'Бьёт и удерживает врага 1,4 с; повторное Q — бросить'
+      description: 'Поднять врага. Ещё раз — бросить'
       cooldown-ticks: 200
     f:
       name: 'Невесомый прыжок'
-      description: 'Баллистический прыжок с мягкой дугой'
+      description: 'Высокий прыжок вперёд'
       cooldown-ticks: 110
   name: <#cfb8ff>Гравитационный захват
-  description: <#e8dfd2>Подхватите глыбу с видимой поверхности или земли перед собой и бросьте во врагов.
-  aim: <#cfb8ff>Удерживайте <attack> — захват · ведите прицел · отпустите — бросок до 32 блоков
+  lore:
+    primary: 'Зажмите и отпустите для броска глыбы'
+    secondary: 'Стянуть и обрушить врагов'
   secondary-name: Гравитационный обвал
-  secondary: <#cfb8ff><attack-secondary> <#e8dfd2>— стягивает и обрушивает врагов в радиусе 6,5 блока; при низком потолке прижимает к земле
   skin: 3dfantasyweaponscit:staff_of_unholy_wisdom
   duel-appearance:
     item-model: ''
@@ -494,24 +461,22 @@ gravity:
   vanilla-damage: 10.0
   cooldown-ticks: 44
   quick-name: Каменный заслон
-  quick: '<#cfb8ff><defense> <#e8dfd2>— щит спереди: три удара за 1,6 с; перезарядка 4 с'
   quick-secondary-name: Круговой покров
-  quick-secondary: <#cfb8ff><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с
 ossuary:
   hotkeys:
     q:
       name: 'Костяная челюсть'
-      description: 'Ловушка захлопывается вокруг врага'
+      description: 'Костяной капкан на пути врага'
       cooldown-ticks: 180
     f:
       name: 'Костяной прорыв'
       description: 'Рывок на костяном гребне'
       cooldown-ticks: 100
   name: <#f1dfb9>Костяной прокол
-  description: <#e8dfd2>Плотные пучки костяных шипов выстреливают из земли вперёд; стены останавливают волну.
-  aim: <#f1dfb9>Волна костей · 24 блока вперёд · стены останавливают атаку
+  lore:
+    primary: 'Волна костяных шипов · <accent>24 блока'
+    secondary: 'Костяные шипы вокруг цели'
   secondary-name: Костяной прорыв
-  secondary: <#f1dfb9><attack-secondary> <#e8dfd2>— кости выстреливают из земли вокруг точки прицела, пронзая и замедляя врагов
   skin: 3dfantasyweaponscit:lich_staff
   duel-appearance:
     item-model: ''
@@ -520,35 +485,34 @@ ossuary:
   vanilla-damage: 8.0
   cooldown-ticks: 40
   quick-name: Щит рёбер
-  quick: '<#f1dfb9><defense> <#e8dfd2>— щит спереди: три удара за 1,6 с; перезарядка 4 с'
   quick-secondary-name: Круговой покров
-  quick-secondary: <#f1dfb9><defense-secondary> <#e8dfd2>— поглощает 8 урона в течение 20 с; перезарядка 25 с
 messages:
   staff-hud:
-    army: '<dark_gray>Войско <#BDD8BB><count>/<limit>'
-    ready-instant: '<input> <#687d8f>· <ability>'
-    ready-charge: '<input> <#687d8f>· <ability>'
-    charging: '<input> <#687d8f>· <ability><newline><#ffe7a3><percent>% <bar>'
-    cooldown: '<input> <#687d8f>· <ability><newline><#c7d2df><seconds> с <bar>'
-    channel: '<input> <#687d8f>· <ability><newline><#cfb8ff>Глыба готова'
-    bossbar-ready-instant: '<input> <#687d8f>· <ability>'
-    bossbar-ready-charge: '<input> <#687d8f>· <ability>'
-    bossbar-charging: '<input> <#687d8f>· <ability> <#ffe7a3><percent>% <bar>'
-    bossbar-cooldown: '<input> <#687d8f>· <ability> <#c7d2df><seconds> с'
-    bossbar-channel: '<input> <#687d8f>· <ability> <#cfb8ff>· Глыба готова'
+    army: '<#BDCADA>Войско <#BDD8BB><count>/<limit>'
+    ready-instant: '<input> <ability>'
+    ready-charge: '<input> <ability>'
+    charging: '<input> <ability><newline><#ffe7a3><percent>% <bar>'
+    cooldown: '<input> <ability><newline><#c7d2df><seconds> с <bar>'
+    channel: '<input> <ability><newline><#cfb8ff>Глыба готова'
+    bossbar-ready-instant: '<input> <ability>'
+    bossbar-ready-charge: '<input> <ability>'
+    bossbar-charging: '<input> <#ffe7a3>Заряд <percent>%'
+    bossbar-cooldown: '<input> <#c7d2df>Ещё <seconds> с'
+    bossbar-channel: '<input> <#cfb8ff>Бросить глыбу'
   controls:
     left-click: 'ЛКМ'
     right-click: 'ПКМ'
-    shift-left-click: 'Shift + ЛКМ'
-    shift-right-click: 'Shift + ПКМ'
+    shift: 'Shift'
   duel-only: '<#c4a7ff>Только в активной дуэли</#c4a7ff>'
-  prototype: '<#b8b8b8>Проба механики · атака и защита восстанавливаются отдельно'
-  use: '<#82dcff><attack> — атака; <attack-secondary> — вторая способность. <defense> — защита; <defense-secondary> — круговой покров.'
-  charge-use: '<#82dcff>Удерживайте <attack> для зарядки и отпустите для выпуска. <attack-secondary> — вторая способность сразу. <defense> — защита; <defense-secondary> — круговой покров.'
-  charge-bar: '<input> <#687d8f>· <ability> <#ffe7a3><percent>%'
+  prototype: '<#a1b0c1>Пробный посох'
+  staff-lore:
+    guard: 'Щит спереди · <accent>2 удара за 1,2 с'
+    heavy-guard: 'Щит спереди · <accent>3 удара за 1,6 с'
+    shield: 'Круговой щит · <accent>до 8 урона · 20 с'
+  charge-bar: '<input> <ability> <#ffe7a3><percent>%'
   cooldown: '<#e8dfd2>Посох восстанавливается'
-  cooldown-bar: '<input> <#687d8f>· <ability> <#c7d2df><seconds> с'
-  ready-bar: '<input> <#687d8f>· <ability>'
+  cooldown-bar: '<input> <ability> <#c7d2df><seconds> с'
+  ready-bar: '<input> <ability>'
   full-inventory: '<#e8dfd2>Освободите место для всех выбранных посохов'
   given: '<#9bd48d>Посохи выданы. Управление указано в описании каждого посоха.'
   retired: '<#e8dfd2>Этот посох временно убран из набора. Возьмите другой посох.'
@@ -556,7 +520,6 @@ messages:
   unavailable: '<#e8dfd2>Модуль тестовых посохов сейчас недоступен'
   no-ground: '<#e8dfd2>Нет подходящей поверхности для атаки. Перезарядка не потрачена.'
   skin-unavailable: '<#e8dfd2>Модель посоха недоступна в ItemsAdder. Подробности в журнале сервера.'
-  channel-use: '<#82dcff>Удерживайте <attack> — захват; отпустите — бросок. <attack-secondary> — гравитационный обвал. <defense> — защита; <defense-secondary> — круговой покров.'
   no-summon-ground: '<#e8dfd2>Под местом призыва нет свободной площадки в пределах 64 блоков. Выберите другое место; перезарядка не потрачена.'
   blocked-path: '<#e8dfd2>Путь заклинания закрыт препятствием. Перезарядка не потрачена.'
   no-grab: '<#e8dfd2>Для захвата направьте посох на твёрдую видимую поверхность в 3–32 блоках.'
@@ -564,5 +527,4 @@ messages:
   defense-active: '<ability> <#fff1ae>Защита активна'
   defense-cooldown: '<ability> <white><seconds> с <#e8dfd2>· <input>'
   shield-cooldown: '<ability> <white><seconds> с <#e8dfd2>· <input>'
-  inferno-hold: '<#ffae52>Поток пламени <#e8dfd2>· ПКМ — остановить'
   gravity-hold: '<#cfb8ff>Глыба готова'

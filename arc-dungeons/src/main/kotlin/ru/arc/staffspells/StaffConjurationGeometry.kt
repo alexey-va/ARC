@@ -144,12 +144,12 @@ private fun finiteTetherEnd(offset: org.bukkit.util.Vector): Vector3f {
 
 /** Two hinged half-shells separate along the white seam. The six-point rime outlasts the chips. */
 internal fun staffFrostThawParts(ageTicks: Int, yaw: Float = 0f): List<StaffDisplayPart> = buildList(36) {
-    val open = smoothStaffConjuration((ageTicks - 2) / 6.0).toFloat()
-    val thaw = (1.0 - smoothStaffConjuration((ageTicks - 5) / 5.0)).toFloat().coerceAtLeast(.001f)
+    val open = smoothStaffConjuration((ageTicks - 1) / 4.0).toFloat()
+    val thaw = (1.0 - smoothStaffConjuration((ageTicks - 4) / 5.0)).toFloat().coerceAtLeast(.001f)
     val turn = Quaternionf().rotationY(yaw)
     repeat(2) { half ->
         val side = if (half == 0) -1f else 1f
-        val hinge = turn.transform(Vector3f(side * (.04f + .84f * open), .07f, -.57f))
+        val hinge = turn.transform(Vector3f(side * (.04f + .99f * open), .07f, -.57f))
         val tilt = Quaternionf(turn).rotateZ(-side * open * 1.1f)
         fun local(x: Float, y: Float, z: Float) = tilt.transform(Vector3f(x, y, z)).add(hinge)
         fun seam(i: Int) = when (i) {
@@ -163,34 +163,36 @@ internal fun staffFrostThawParts(ageTicks: Int, yaw: Float = 0f): List<StaffDisp
             val angle = (side * (i + .5) * PI / 4).toFloat()
             add(StaffDisplayPart(if (i == 0) Material.LIGHT_BLUE_STAINED_GLASS else Material.ICE,
                 local(.66f * sin(angle), .99f, .57f - .66f * cos(angle)),
-                Vector3f(.532f, 1.97f, .116f).mul(thaw), Quaternionf(tilt).rotateY(-angle),
+                Vector3f(.532f, 1.97f, .17f).mul(thaw), Quaternionf(tilt).rotateY(-angle),
                 visible = thaw > .001f, identity = "frost:q:shell:$half:$i"))
             add(conjurationLink("frost:q:seam:$half:$i", Material.SNOW_BLOCK, seam(i), seam(i + 1),
-                .054f * thaw, .054f * thaw).copy(visible = thaw > .001f))
+                .092f * thaw, .082f * thaw).copy(visible = thaw > .001f))
         }
     }
-    val split = smoothStaffConjuration((ageTicks - 2) / 8.0).toFloat()
-    val debris = (smoothStaffConjuration((ageTicks - 2) / 4.0) *
-        (1 - smoothStaffConjuration((ageTicks - 9) / 7.0))).toFloat().coerceAtLeast(.001f)
+    val split = smoothStaffConjuration(ageTicks / 9.0).toFloat()
+    val debris = (smoothStaffConjuration(ageTicks / 3.0) *
+        (1 - smoothStaffConjuration((ageTicks - 7) / 6.0))).toFloat().coerceAtLeast(.001f)
     repeat(8) { i ->
         val a = i * PI / 4 + .25
-        val radius = .6f + split * (1.55f + i % 3 * .23f)
+        val radius = .58f + split * (1.48f + i % 3 * .28f)
+        val lift = .46f + (1.1f + i % 3 * .37f) * sin(PI * split).toFloat()
         add(StaffDisplayPart(if (i % 2 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-            Vector3f(cos(a).toFloat() * radius, .7f + .95f * sin(PI * split).toFloat() + i % 3 * .15f,
-                sin(a).toFloat() * radius), Vector3f(.24f, .89f, .28f).mul(debris),
-            Quaternionf().rotationY((PI / 2 - a).toFloat()).rotateX(.18f + 1.16f * split),
+            Vector3f(cos(a).toFloat() * radius, lift, sin(a).toFloat() * radius),
+            Vector3f(.43f, .83f + i % 3 * .18f, .38f).mul(debris),
+            Quaternionf().rotationY((PI / 2 - a).toFloat()).rotateX(.18f + 1.64f * split)
+                .rotateZ((if (i % 2 == 0) 1f else -1f) * (.25f + split)),
             visible = debris > .001f, identity = "frost:q:shard:$i"))
     }
-    val ice = ((.46 + .54 * smoothStaffConjuration((ageTicks - 1) / 5.0)) *
-        (1 - smoothStaffConjuration((ageTicks - 12) / 6.0))).toFloat()
+    val ice = ((.58 + .42 * smoothStaffConjuration(ageTicks / 4.0)) *
+        (1 - smoothStaffConjuration((ageTicks - 12) / 4.0))).toFloat().coerceAtLeast(.001f)
     repeat(6) { i ->
         val a = i * PI / 3 + .26
         fun arm(r: Float) = Vector3f(cos(a).toFloat() * r * ice, .046f, sin(a).toFloat() * r * ice)
-        val join = arm(.64f)
-        add(conjurationLink("frost:q:rime:$i", Material.PACKED_ICE, arm(.13f), arm(1.13f), .07f * ice, .06f * ice))
+        val join = arm(.79f)
+        add(conjurationLink("frost:q:rime:$i", Material.PACKED_ICE, arm(.08f), arm(1.49f), .15f * ice, .096f * ice))
         add(conjurationLink("frost:q:fork:$i", Material.SNOW_BLOCK, join,
-            Vector3f(join).add(cos(a + .88).toFloat() * .33f * ice, 0f, sin(a + .88).toFloat() * .33f * ice),
-            .055f * ice, .05f * ice))
+            Vector3f(join).add(cos(a + .88).toFloat() * .49f * ice, 0f, sin(a + .88).toFloat() * .49f * ice),
+            .12f * ice, .085f * ice))
     }
 }
 

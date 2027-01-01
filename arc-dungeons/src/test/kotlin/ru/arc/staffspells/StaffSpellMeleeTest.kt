@@ -18,7 +18,7 @@ import org.bukkit.util.Vector
 class StaffSpellMeleeTest : FreeSpec({
     "empty-air frontal casts have bounded launch contact and tail cues with no per-frame sound" {
         withStaffHarness { h ->
-            listOf(StaffSpell.FROST, StaffSpell.FAULT, StaffSpell.LUNAR).forEach { spell ->
+            listOf(StaffSpell.FAULT, StaffSpell.LUNAR).forEach { spell ->
                 val world = h.paper.addSimpleWorld("staff-frontal-audio-${spell.id}")
                 val player = h.player("staff-frontal-audio-${spell.id}", world, spell)
                 val hits = mutableListOf<Pair<LivingEntity, Pair<Double, Double>>>()
@@ -47,6 +47,35 @@ class StaffSpellMeleeTest : FreeSpec({
         }
     }
 
+    "empty-air Frost percussion follows the four rows even without a victim" {
+        withStaffHarness { h ->
+            val world = h.paper.addSimpleWorld("frost-beats")
+            val player = h.player("frost-beats", world, StaffSpell.FROST)
+            val damage = meleeDamage(mutableListOf())
+            val beats = mutableListOf<Location>()
+            val visuals = mockk<StaffSpellVisuals>(relaxed = true)
+            every { visuals.withOwner(any(), any()) } answers { secondArg<() -> Unit>().invoke() }
+            every { visuals.cue(any(), Sound.BLOCK_GLASS_PLACE, any(), any()) } answers {
+                beats += firstArg<Location>()
+            }
+            val melee = StaffSpellMelee(staffSettings(), damage, h.effects, visuals,
+                StaffSpellTargeting(staffSettings(), damage))
+            try {
+                melee.cast(player, meleeCast(player), StaffSpell.FROST, StaffSpellTuning(1.0, 6.0, 32)) shouldBe true
+                h.scheduler.tick(2)
+                repeat(4) { row ->
+                    h.scheduler.tick(1)
+                    beats.size shouldBe row
+                    h.scheduler.tick(1)
+                    beats.size shouldBe row + 1
+                    (abs(beats.last().z - player.location.z - staffFrostRowRadius(row, 7.0)) < 1e-6) shouldBe true
+                }
+                h.scheduler.tick(20)
+                beats.size shouldBe 4
+            } finally { melee.close() }
+        }
+    }
+
     "only FROST, FAULT, and LUNAR own the broad primary contact" {
         val frontal = setOf(StaffSpell.FROST, StaffSpell.FAULT, StaffSpell.LUNAR)
 
@@ -55,7 +84,7 @@ class StaffSpellMeleeTest : FreeSpec({
         STAFF_FRONTAL_CONTACT_TICK shouldBe 6L
     }
 
-    "the three frontal primaries reach seven blocks and a wide arc, contact at tick six, and hit once" {
+    "the three frontal primaries reach seven blocks and a wide arc and hit once at their visible contact" {
         val spells = listOf(StaffSpell.FROST, StaffSpell.FAULT, StaffSpell.LUNAR)
         val settings = staffSettings(maxAreaTargets = 8)
 
@@ -84,6 +113,10 @@ class StaffSpellMeleeTest : FreeSpec({
                     hits shouldBe emptyList()
 
                     h.scheduler.tick(1)
+                    if (spell == StaffSpell.FROST) {
+                        hits.map { it.first.uniqueId } shouldBe listOf(verticalEdge.uniqueId)
+                        h.scheduler.tick(4)
+                    }
                     hits.map { it.first.uniqueId }.toSet() shouldBe
                         setOf(nearReachLimit.uniqueId, wideArc.uniqueId, verticalEdge.uniqueId)
                     hits.any { it.first.uniqueId in setOf(outsideArc.uniqueId, outsideRange.uniqueId, outsideVertical.uniqueId) } shouldBe false
@@ -117,7 +150,7 @@ class StaffSpellMeleeTest : FreeSpec({
                 })
                 val lateArrival = h.zombie(world, x = 4.0, z = 6.0)
                 for (y in 64..66) world.getBlockAt(5, y, 3).type = Material.STONE
-                h.scheduler.tick(1)
+                h.scheduler.tick(5)
 
                 hits.map { it.first.uniqueId } shouldBe listOf(lateArrival.uniqueId)
                 (coveredFromCurrentPosition.uniqueId in hits.map { it.first.uniqueId }) shouldBe false

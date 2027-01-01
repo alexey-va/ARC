@@ -8,6 +8,7 @@ import io.mockk.mockkConstructor
 import io.mockk.spyk
 import io.mockk.unmockkConstructor
 import io.mockk.verify
+import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.FluidCollisionMode
@@ -15,6 +16,8 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
+import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.util.RayTraceResult
@@ -26,6 +29,9 @@ import kotlin.math.atan2
 import org.mockbukkit.mockbukkit.world.WorldMock
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
+import ru.arc.eliteloot.BladeStyle
+import ru.arc.eliteloot.bladeSerialKey
+import ru.arc.eliteloot.bladeStyleKey
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
@@ -36,6 +42,138 @@ import ru.arc.staffspells.api.QuestGuidanceHudService
 import java.util.UUID
 
 class StaffSpellHudTest : FreeSpec({
+    "a duel input veto or active round bars the native blade HUD before any equipment lookup" {
+        withHudHarness { h ->
+            val player = h.player("blade-duel", StaffSpell.EMBER)
+            player.inventory.setItemInMainHand(hudBlade(BladeGrip(BladeStyle.RIFT, "duel", 0)))
+            val combat = BladeCombat()
+            val access = mockk<StaffSpellDuelAccess>()
+            every { access.inputAllowed(player) } returns false
+            StaffSpellsModule.installDuelAccess(access)
+            try {
+                combat.hudGrip(player) shouldBe null
+                verify(exactly = 0) { access.context(any()) }
+                every { access.inputAllowed(player) } returns true
+                every { access.context(player) } returns mockk<DuelSpellAuthorization>()
+                combat.hudGrip(player) shouldBe null
+                verify(exactly = 1) { access.context(player) }
+            } finally {
+                StaffSpellsModule.installDuelAccess(null)
+            }
+        }
+    }
+
+    "one private blade card follows combat windows and shares the selected surface with staff and guidance" {
+        val grip = BladeGrip(BladeStyle.LOTUS, "lotus", 0)
+        var current = BladeHudState(grip, hits = 2)
+        val combat = mockk<BladeCombat>()
+        every { combat.hudGrip(any()) } answers { bladeGrip(firstArg()) }
+        every { combat.hudState(any(), grip) } answers { current }
+        withHudHarness(blades = { combat }) { h ->
+            val player = h.player("blade-mode", StaffSpell.EMBER)
+            val id = player.uniqueId
+            player.inventory.setItemInMainHand(ItemStack(Material.STONE))
+            val hint = Component.text("Защити землю")
+            h.hud.showClaim(player, hint, 0.0) shouldBe true
+            val card = h.recorder.records.single()
+            player.inventory.setItemInMainHand(hudBlade(grip))
+            h.hud.blade(player)
+            card.visibleViewers shouldBe setOf(id)
+            card.text shouldBe bladeHudText(current, bossbar = false)
+            h.hud.isBladeVisible(id) shouldBe true
+            h.scheduler.tick(4)
+            card.textWrites.size shouldBe 1
+            val position = Vector3f(card.translation)
+            verify(exactly = 1) { combat.hudGrip(player) }
+
+            current = current.copy(guarding = true, fTicks = 160)
+            h.scheduler.tick(1)
+            text(card.text).contains("Блок активен") shouldBe true
+            current = current.copy(guarding = false, counterTicks = 40, awakened = true, qTicks = 240)
+            h.scheduler.tick(1)
+            text(card.text).contains("+45%") shouldBe true
+            text(card.text).contains("+35%") shouldBe true
+            card.translation shouldBe position
+            h.recorder.records.size shouldBe 1
+
+            h.preferences.value = StaffSpellHudPreferences(StaffHudMode.BOSSBAR)
+            h.scheduler.tick(1)
+            card.removals shouldBe 1
+            val bar = player.activeBossBars().single()
+            bar.name() shouldBe bladeHudText(current, bossbar = true)
+            text(bar.name()).contains('\n') shouldBe false
+            bar.color() shouldBe BossBar.Color.WHITE
+            player.inventory.setItemInMainHand(staffItem(StaffSpell.EMBER))
+            h.hud.ready(player, StaffSpell.EMBER, false)
+            player.activeBossBars().single() shouldBe bar
+            bar.color() shouldBe BossBar.Color.YELLOW
+            h.hud.isBladeVisible(id) shouldBe false
+            player.inventory.setItemInMainHand(hudBlade(grip))
+            h.hud.blade(player)
+            bar.color() shouldBe BossBar.Color.WHITE
+            h.hud.isBladeVisible(id) shouldBe true
+
+            h.preferences.value = StaffSpellHudPreferences(StaffHudMode.OFF)
+            h.scheduler.tick(1)
+            h.hud.isBladeVisible(id) shouldBe false
+            player.activeBossBars().count() shouldBe 0
+            h.recorder.records.size shouldBe 1
+            h.preferences.value = StaffSpellHudPreferences(StaffHudMode.HOLOGRAM, StaffHudPlacement.TOP)
+            h.scheduler.tick(1)
+            h.hud.isBladeVisible(id) shouldBe true
+            (h.recorder.records.last().translation.y > 0) shouldBe true
+            player.inventory.setItemInMainHand(ItemStack(Material.STONE))
+            h.scheduler.tick(1)
+            h.hud.isBladeVisible(id) shouldBe false
+            h.recorder.records.last().text shouldBe hint
+        }
+    }
+
+    "controller discovers blades and clears the old serial, slot, unavailable integration, death and quit" {
+        val config = StaffSpellConfig(StaffTestConfig())
+        val displays = HudDisplayRecorder()
+        val combat = mockk<BladeCombat>()
+        var active: BladeCombat? = combat
+        every { combat.hudGrip(any()) } answers { bladeGrip(firstArg()) }
+        every { combat.hudState(any(), any()) } answers { BladeHudState(secondArg()) }
+        withStaffHarness(config = config, hudFactory = {
+            StaffSpellHud(displays.displays, config, blades = { active })
+        }) { h ->
+            val player = h.player("blade-lifecycle", h.paper.addSimpleWorld("blade-hud"), StaffSpell.EMBER)
+            val id = player.uniqueId
+            val grip = BladeGrip(BladeStyle.WOLF, "first", 0)
+            player.inventory.setItemInMainHand(hudBlade(grip))
+            h.controller.start()
+            h.scheduler.tick(4)
+            h.controller.isBladeHudVisible(id) shouldBe true
+            displays.records.single().removals shouldBe 0
+            player.inventory.setItemInMainHand(hudBlade(grip.copy(serial = "other")))
+            h.scheduler.tick(1)
+            displays.records.single().removals shouldBe 1
+            h.scheduler.tick(3)
+            h.controller.isBladeHudVisible(id) shouldBe true
+            player.inventory.setItem(1, player.inventory.itemInMainHand)
+            player.inventory.heldItemSlot = 1
+            h.scheduler.tick(1)
+            h.controller.isBladeHudVisible(id) shouldBe false
+            h.scheduler.tick(3)
+            h.controller.isBladeHudVisible(id) shouldBe true
+            active = null
+            h.scheduler.tick(1)
+            h.controller.isBladeHudVisible(id) shouldBe false
+            active = combat
+            h.scheduler.tick(3)
+            h.controller.isBladeHudVisible(id) shouldBe true
+            h.controller.onDeath(mockk<PlayerDeathEvent> { every { entity } returns player })
+            h.controller.isBladeHudVisible(id) shouldBe false
+            h.scheduler.tick(4)
+            h.controller.isBladeHudVisible(id) shouldBe true
+            h.controller.onQuit(PlayerQuitEvent(player, Component.empty()))
+            h.controller.isBladeHudVisible(id) shouldBe false
+            displays.records.all { it.removals == 1 } shouldBe true
+        }
+    }
+
     "quest guidance shares the staff card, requires permission and preserves source and weapon priority" {
         withHudHarness(ownDisplays = false) { h ->
             val player = h.player("quest-hud", StaffSpell.EMBER)
@@ -365,7 +503,10 @@ class StaffSpellHudTest : FreeSpec({
             h.hud.hotkeyState = { _, _ -> StaffHotkeyHudState(80, 20) }
             h.scheduler.tick(20)
             verify(exactly = 2) { h.config.staffHudBossbar(any()) }
-            text(player.activeBossBars().single().name()).endsWith("Q 4.0с   F 1.0с") shouldBe true
+            text(player.activeBossBars().single().name()).endsWith("Q 4.0 с   F 1.0 с") shouldBe true
+            h.hud.hotkeyState = { _, _ -> StaffHotkeyHudState(0, 0) }
+            h.scheduler.tick(1)
+            text(player.activeBossBars().single().name()).endsWith(" · Q   F") shouldBe true
         }
     }
 
@@ -440,11 +581,11 @@ class StaffSpellHudTest : FreeSpec({
             harness.hud.hotkeyState = { _, _ -> state }
             harness.hud.ready(player, StaffSpell.EMBER, secondary = false)
             val record = harness.recorder.records.single()
-            text(record.text).endsWith("Q Поджечь   F 1.0с") shouldBe true
+            text(record.text).endsWith("Q Поджечь   F 1.0 с") shouldBe true
             state = StaffHotkeyHudState(76, 0)
             harness.scheduler.tick(2)
             harness.recorder.records.size shouldBe 1
-            text(record.text).endsWith("Q 3.8с   F готово") shouldBe true
+            text(record.text).endsWith("Q 3.8 с   F готово") shouldBe true
         }
     }
 
@@ -754,6 +895,13 @@ class StaffSpellHudTest : FreeSpec({
 
 private fun text(component: Component) = PlainTextComponentSerializer.plainText().serialize(component)
 
+private fun hudBlade(grip: BladeGrip) = ItemStack(Material.DIAMOND_SWORD).apply {
+    editMeta {
+        it.persistentDataContainer.set(bladeStyleKey, PersistentDataType.STRING, grip.style.id)
+        it.persistentDataContainer.set(bladeSerialKey, PersistentDataType.STRING, grip.serial)
+    }
+}
+
 private fun staffItem(spell: StaffSpell) = ItemStack(Material.STICK).apply {
     editMeta { meta -> meta.persistentDataContainer.set(StaffSpell.itemKey, PersistentDataType.STRING, spell.id) }
 }
@@ -841,7 +989,8 @@ private data class HudHarness(
 
 private data class HudPreferenceBox(var value: StaffSpellHudPreferences = StaffSpellHudPreferences())
 
-private fun withHudHarness(ownDisplays: Boolean = true, block: (HudHarness) -> Unit) = failOnUnsupportedMockBukkitOperation {
+private fun withHudHarness(ownDisplays: Boolean = true, blades: () -> BladeCombat? = { null },
+    block: (HudHarness) -> Unit) = failOnUnsupportedMockBukkitOperation {
     val scheduler = TestTaskScheduler()
     val rayHitDistance = mutableListOf<Double?>(null)
     val clock = mutableListOf(0L)
@@ -884,7 +1033,7 @@ private fun withHudHarness(ownDisplays: Boolean = true, block: (HudHarness) -> U
                 ))))
                 val hud = StaffSpellHud(recorder.displays, config,
                     preferences = StaffSpellHudPreferencesReader { preferences.value }, ownDisplays = ownDisplays,
-                    nanoTime = { clock.single() }).also(StaffSpellHud::start)
+                    nanoTime = { clock.single() }, blades = blades).also(StaffSpellHud::start)
                 try {
                     block(HudHarness(scheduler, world, recorder, hud, paper, rayHitDistance, preferences, config, clock))
                 } finally {

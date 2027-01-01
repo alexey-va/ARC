@@ -48,7 +48,8 @@ internal fun bladeGrip(player: Player): BladeGrip? {
     return BladeGrip(bladeStyle(item) ?: return null, bladeSerial(item) ?: return null, inventory.heldItemSlot)
 }
 
-internal fun eligibleBlade(player: Player): Boolean {
+// A passive HUD check must not create EliteMobs' inventory snapshot or touch a pending combat context.
+internal fun bladeEquipmentAllowed(player: Player): Boolean {
     if (!player.isOnline || !player.isValid || player.isDead || player.hasMetadata("NPC") ||
         StaffSpellsModule.mobTargetProtected(player) || player.itemInUse?.type?.name?.endsWith("_SPEAR") == true
     ) return false
@@ -57,10 +58,13 @@ internal fun eligibleBlade(player: Player): Boolean {
     val item = player.inventory.itemInMainHand
     return EliteItemManager.isEliteMobsItem(item) && WeaponIdentityResolver.progressionSkill(item) == SkillType.SWORDS &&
         !EliteItemManager.isOnLastDamage(item) && GearRestrictionHandler.canEquip(player, item) &&
-        SoulbindEnchantment.isValidSoulbindUser(item.itemMeta, player) && ElitePlayerInventory.getPlayer(player) != null &&
+        SoulbindEnchantment.isValidSoulbindUser(item.itemMeta, player)
+}
+
+internal fun eligibleBlade(player: Player): Boolean =
+    bladeEquipmentAllowed(player) && ElitePlayerInventory.getPlayer(player) != null &&
         !CombatDamageContext.isPlayerToEliteBypassActive() && !CombatDamageContext.isDamageTransferActive() &&
         !CombatDamageContext.isClassAbilityDamageActive() && CombatDamageContext.currentPlayerToEliteSource().isEmpty
-}
 
 /** A Paper swing can cause several events. Only its direct, accepted EliteMobs hit advances the series. */
 internal class BladeCombat(
@@ -81,6 +85,13 @@ internal class BladeCombat(
 
     private val series = mutableMapOf<UUID, Series>()
     private val swings = mutableMapOf<UUID, Swing>()
+
+    fun hudGrip(player: Player) = grip(player)?.takeIf { bladeEquipmentAllowed(player) }
+
+    fun hudState(id: UUID, blade: BladeGrip) = arts?.hudState(id, blade, hits(id, blade, tick()))
+
+    private fun hits(id: UUID, blade: BladeGrip, at: Int) =
+        series[id]?.takeIf { it.blade == blade && at - it.tick in 0..60 }?.hits ?: 0
 
     // Sample before Paper resets the attack strength. Never retain a player or entity between swings.
     @EventHandler(priority = EventPriority.MONITOR)
@@ -127,8 +138,7 @@ internal class BladeCombat(
         val target = raw.entity as? LivingEntity ?: return
         if (target is Player || target.isDead || !target.isValid || target.isInvulnerable ||
             event.eliteMobEntity?.livingEntity != target || grip(player) != swing.blade || !allowed(player)) return
-        val previous = series[id]?.takeIf { it.blade == swing.blade && swing.tick - it.tick in 0..60 }
-        val count = (previous?.hits ?: 0) + 1
+        val count = hits(id, swing.blade, swing.tick) + 1
         swing.counter = arts?.canCounter(id, swing.blade, swing.target) == true
         if (count == 3 || swing.counter) {
             val damage = event.damage * (1.0 + (if (count == 3) .12 else .0) + (if (swing.counter) .45 else .0))

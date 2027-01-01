@@ -45,7 +45,10 @@ class BladeLotusArtTest : FreeSpec({
         grown.zipWithNext().all { (before, after) -> after > before } shouldBe true
         grown.last() shouldBe 8
         frame(0, BladeMove.NORMAL).any { it.identity!!.endsWith(":edge") && it.scale.z > .8f } shouldBe true
-        frame(10, BladeMove.NORMAL) shouldBe frame(10, BladeMove.AWAKENED)
+        petals(10) shouldBe frame(10, BladeMove.AWAKENED).filter { it.identity!!.endsWith(":point") }
+        fun edge(t: Int, move: BladeMove) = frame(t, move).single { it.identity == "lotus:art:leaf:0:edge" }.scale.x
+        (edge(10, BladeMove.NORMAL) > 2 * edge(10, BladeMove.AWAKENED)) shouldBe true
+        (edge(20, BladeMove.AWAKENED) > 1.5f * edge(18, BladeMove.AWAKENED)) shouldBe true
         val radius = petals(10).flatMap(::corners).maxOf { hypot(it.x, it.z) }
         (radius in 3.18f..3.25f) shouldBe true
     }

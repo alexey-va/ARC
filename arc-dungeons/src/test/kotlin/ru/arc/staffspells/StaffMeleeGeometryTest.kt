@@ -66,7 +66,7 @@ class StaffMeleeGeometryTest : FreeSpec({
     )
 
     "selected frontal attacks reach their full footprint by keyframe 4 and fade before removal" {
-        meleeSpells.forEach { spell ->
+        listOf(StaffSpell.FAULT, StaffSpell.LUNAR).forEach { spell ->
             val frames = keyframeAges.map { age ->
                 staffMeleeDisplayParts(spell, age, STAFF_MELEE_EFFECT_TICKS, 7.0)
             }
@@ -80,7 +80,8 @@ class StaffMeleeGeometryTest : FreeSpec({
                 parts.map { it.identity } shouldBe identities
                 val bounds = meleeTestBounds(parts)
                 withClue("$spell age=${keyframeAges[frameIndex]} bounds=$bounds") {
-                    (bounds.minX >= -5.1f && bounds.maxX <= 5.1f) shouldBe true
+                    val width = 7f * kotlin.math.sin(Math.toRadians(STAFF_FRONTAL_HALF_ANGLE)).toFloat() + .08f
+                    (bounds.minX >= -width && bounds.maxX <= width) shouldBe true
                     (bounds.minY >= -1.8f && bounds.maxY <= 1.8f) shouldBe true
                     (bounds.minZ >= 1.39f && bounds.maxZ <= 7.002f) shouldBe true
                 }
@@ -95,11 +96,7 @@ class StaffMeleeGeometryTest : FreeSpec({
             } else {
                 (contactMinZ in 1.7f..2.6f) shouldBe true
             }
-            if (spell == StaffSpell.FROST) {
-                val crack = { part: StaffDisplayPart -> part.identity!!.startsWith("frost:crack:") }
-                samePose(contact.filterNot(crack), landed.filterNot(crack)) shouldBe true
-                landed.filter(crack).count { it.scale.x > .01f } shouldBe 2
-            } else samePose(contact, landed) shouldBe true
+            samePose(contact, landed) shouldBe true
             (frames.last().maxOf { it.scale.length() } < 0.01f) shouldBe true
             staffMeleeDisplayParts(spell, STAFF_MELEE_EFFECT_TICKS, STAFF_MELEE_EFFECT_TICKS, 7.0) shouldBe emptyList()
         }
@@ -114,28 +111,66 @@ class StaffMeleeGeometryTest : FreeSpec({
         staffMeleeDisplayParts(StaffSpell.FROST, 0, 0, 7.0) shouldBe emptyList()
     }
 
-    "four primary attacks keep clearly different large topologies" {
-        val frost = staffMeleeDisplayParts(StaffSpell.FROST, 4, 16, 7.0)
-        val jaws = frost.filter { it.identity?.startsWith("frost:jaw:") == true }
-        val teeth = frost.filter { it.identity?.startsWith("frost:tooth:") == true }
-        val frostSpalls = frost.filter { it.identity?.startsWith("frost:spall:") == true }
-        jaws.size shouldBe 8
-        teeth.size shouldBe 6
-        frostSpalls.size shouldBe 6
-        (teeth + frostSpalls).all { it.material == Material.BLUE_ICE || it.material == Material.PACKED_ICE } shouldBe true
-        jaws.count { it.material == Material.LIGHT_BLUE_STAINED_GLASS } shouldBe 4
-        frost.count { it.identity!!.startsWith("frost:point:") && it.material == Material.SNOW_BLOCK } shouldBe 6
-        frost.none { it.material == Material.CYAN_STAINED_GLASS } shouldBe true
-        (meleeTestBounds(frost).maxX - meleeTestBounds(frost).minX > 7.0f) shouldBe true
-        val closingAtTwo = staffMeleeDisplayParts(StaffSpell.FROST, 2, 16, 7.0)
-            .filter { it.identity?.startsWith("frost:jaw:") == true }
-        val leftRootAtTwo = closingAtTwo.single { it.identity == "frost:jaw:0:0" }
-        val leftRootAtContact = jaws.single { it.identity == "frost:jaw:0:0" }
-        (abs(leftRootAtContact.center.x) < abs(leftRootAtTwo.center.x)) shouldBe true
-        val frostAfterImpact = staffMeleeDisplayParts(StaffSpell.FROST, 8, 16, 7.0).associateBy { it.identity }
-        (frostAfterImpact.getValue("frost:spall:0").center.x <
-            staffMeleeDisplayParts(StaffSpell.FROST, 6, 16, 7.0).single { it.identity == "frost:spall:0" }.center.x) shouldBe true
+    "the moon cut and the two lava forks meet both limits of the eye-centred hit sector" {
+        for (spell in listOf(StaffSpell.LUNAR, StaffSpell.FAULT)) {
+            fun pose(age: Int) = staffMeleeDisplayParts(spell, age, staffMeleeDuration(spell), 7.0)
+            val contact = pose(STAFF_MELEE_CONTACT_TICK)
+            val edges = contact.filter { it.identity!!.contains(":edge:") }
+            edges.size shouldBe 8
+            edges.all { it.visible && it.center.y < -.5f } shouldBe true
+            val ends = edges.flatMap { part -> listOf(-.5f, .5f).map { side ->
+                part.rotation.transform(Vector3f(0f, 0f, side * part.scale.z)).add(part.center)
+            } }
+            for (side in listOf(-1, 1)) ends.any { tip ->
+                val angle = Math.toDegrees(kotlin.math.atan2(tip.x.toDouble(), tip.z.toDouble()))
+                abs(angle - side * STAFF_FRONTAL_HALF_ANGLE) < .001 &&
+                    abs(tip.distance(Vector3f(0f, .25f, 0f)) - 7f) < .001f
+            } shouldBe true
+            if (spell == StaffSpell.FAULT)
+                (meleeTestBounds(contact.filter { abs(it.center.x) < .9f }).maxY < -.35f) shouldBe true
+            pose(12).none { it.identity!!.contains(":edge:") && it.visible } shouldBe true
+        }
+    }
 
+    "Frost opens four distinct rows into a broad fan with a lower sight line and stable paired facets" {
+        fun frame(age: Int) = staffMeleeDisplayParts(StaffSpell.FROST, age, 16, 7.0)
+        val initial = frame(0)
+        initial.size shouldBe 48
+        initial.mapNotNull { it.identity }.distinct().size shouldBe 48
+        keyframeAges.forEach { age ->
+            val parts = frame(age)
+            parts.map { it.identity to it.material } shouldBe initial.map { it.identity to it.material }
+            meleePartsAreFinite(parts) shouldBe true
+            val sightLine = parts.filter { abs(it.center.x) < .70f }
+            (meleeTestBounds(sightLine).maxY < .25f) shouldBe true
+            parts.none { it.center.z <= 0f } shouldBe true
+        }
+        listOf(3, 5, 7, 9).forEachIndexed { row, count ->
+            val peak = 2 + row * 2
+            val id = "frost:row:$row:"
+            fun rowAt(age: Int) = frame(age).filter { it.identity!!.startsWith(id) }
+            val ice = rowAt(peak).filter { it.material == Material.BLUE_ICE }
+            ice.size shouldBe count
+            ice.all { it.scale.x > .7f && it.scale.z > .55f } shouldBe true
+            rowAt(peak).count { it.material == Material.SNOW_BLOCK || it.material == Material.PACKED_ICE } shouldBe count
+            val waiting = rowAt(peak - 2)
+            (meleeTestBounds(waiting).maxY < -.80f) shouldBe true
+            val cracks = waiting.filter { it.material == Material.BLUE_ICE && it.scale.y > 1.2f }
+            cracks.size shouldBe 2
+            cracks.forEach { part ->
+                val angle = Math.toDegrees(kotlin.math.atan2(part.center.x.toDouble(), part.center.z.toDouble()))
+                (abs(abs(angle) - STAFF_FRONTAL_HALF_ANGLE) < .001) shouldBe true
+            }
+            (rowAt(peak + 4).maxOf { it.scale.y } < ice.maxOf { it.scale.y }) shouldBe true
+            staffFrostContactRow(peak + StaffSpellDisplayEffects.FRAME_TICKS) shouldBe row
+        }
+        val full = meleeTestBounds(frame(8))
+        (full.minX < -5.3f && full.maxX > 5.3f && full.maxZ in 6.8f..7.5f) shouldBe true
+        (frame(14).maxOf { it.scale.length() } < .01f) shouldBe true
+        frame(16) shouldBe emptyList()
+    }
+
+    "Fault and Lunar keep clearly different large topologies" {
         val fault = staffMeleeDisplayParts(StaffSpell.FAULT, 4, 16, 7.0)
         val hammers = fault.filter { it.identity?.startsWith("fault:hammer:") == true }
         val rifts = fault.filter { it.identity?.startsWith("fault:rift:") == true }
@@ -221,7 +256,14 @@ class StaffMeleeGeometryTest : FreeSpec({
             meleeSpells.forEach { spell ->
                 keyframeAges.forEach { age ->
                     val samples = staffMeleeParticles(spell, age, STAFF_MELEE_EFFECT_TICKS, 7.0)
-                    if (age in setOf(2, 4, 6)) {
+                    if (spell == StaffSpell.FROST) {
+                        val row = staffFrostContactRow(age)
+                        samples.size shouldBe if (row == null) 0 else 3 + 2 * row
+                        if (row != null) samples.forEach { sample ->
+                            val distance = kotlin.math.hypot(sample.offset.x, sample.offset.z)
+                            (abs(distance - staffFrostRowRadius(row, 7.0)) < 1e-6) shouldBe true
+                        }
+                    } else if (age in setOf(2, 4, 6)) {
                         (samples.size in 5..10) shouldBe true
                     } else {
                         samples shouldBe emptyList()
@@ -231,12 +273,16 @@ class StaffMeleeGeometryTest : FreeSpec({
                             listOf(sample.offset.x, sample.offset.y, sample.offset.z,
                                 sample.spread.x, sample.spread.y, sample.spread.z, sample.speed).all(Double::isFinite) &&
                             sample.spread.length() <= 0.2 &&
-                            sample.offset.x in -5.2..5.2 && sample.offset.y in -1.8..1.8 && sample.offset.z in 1.3..7.1 &&
+                            abs(sample.offset.x) <= (if (spell == StaffSpell.FROST) 5.8 else 5.2) && sample.offset.y in -1.8..1.8 && sample.offset.z in 1.3..7.1 &&
                             (sample.particle != Particle.BLOCK || sample.data is BlockData)
                     } shouldBe true
                 }
             }
-            staffMeleeParticles(StaffSpell.FROST, 4, 6, 7.0).size shouldBe 7
+            val hit = staffFrostContact().sumOf { it.count }
+            val fan = (0..16 step 2).sumOf { age -> staffFrostFanParticles(age, 7.0).sumOf { it.count } }
+            val ring = (0..18 step 2).sumOf { age -> staffFrostRingParticles(age, 8.0).sumOf { it.count } }
+            (hit > 0 && fan + 3 * hit <= 54 && ring + 16 * hit <= 216) shouldBe true
+            staffMeleeParticles(StaffSpell.FROST, 4, 6, 7.0).size shouldBe 3
             staffMeleeParticles(StaffSpell.FROST, 6, 6, 7.0) shouldBe emptyList()
         }
     }

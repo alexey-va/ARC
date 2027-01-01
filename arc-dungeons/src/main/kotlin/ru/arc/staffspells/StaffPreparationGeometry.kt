@@ -22,7 +22,7 @@ internal fun staffPreparationParts(
     val pose = when (spell) {
         StaffSpell.CHAIN -> chainPreparation(age, secondary)
         StaffSpell.MARK -> markPreparation(age, secondary)
-        StaffSpell.FROST -> frostPreparation(age, secondary)
+        StaffSpell.FROST -> emptyList() // The fan and ring open directly at the caster’s feet.
         StaffSpell.FAULT -> faultPreparation(age, secondary)
         StaffSpell.LANCE -> lancePreparation(age, secondary)
         StaffSpell.NOVA -> novaPreparation(age, secondary)
@@ -82,22 +82,6 @@ private fun markPreparation(age: Int, secondary: Boolean): List<StaffDisplayPart
             0.16f, 0.38f - index % 2 * 0.06f, 0.14f,
             roll = side * bend * 0.32f)
         add(shard)
-    }
-}
-
-private fun frostPreparation(age: Int, secondary: Boolean): List<StaffDisplayPart> = buildList {
-    val spread = if (secondary) 0.92f else 0.72f
-    val motion = sin(age * 0.12).toFloat() * 0.06f
-    for (index in 0..4) {
-        val side = index - 2
-        val tip = Vector3f(side * spread / 2f, if (secondary) 2.24f - kotlin.math.abs(side) * 0.11f
-            else 1.92f + (2 - kotlin.math.abs(side)) * 0.13f, 2.20f + kotlin.math.abs(side) * 0.04f)
-        val root = Vector3f(motion, 1.42f, 2.08f)
-        add(preparationBeam("frost-fan-$index",
-            if (index % 2 == 0) Material.BLUE_ICE else Material.PACKED_ICE, root, tip, 0.17f))
-        add(preparationBox("frost-tip-$index", Material.SEA_LANTERN,
-            tip.x, tip.y, tip.z, 0.15f, 0.22f, 0.15f,
-            roll = (side * 0.10f + motion)))
     }
 }
 

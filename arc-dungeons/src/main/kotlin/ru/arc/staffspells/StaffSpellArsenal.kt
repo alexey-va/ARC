@@ -161,7 +161,7 @@ internal class StaffSpellArsenal(
         if (spell == StaffSpell.REQUIEM) a.requiemRayLimits = requiemRayLimits(a)
         admit(a)
         when (spell) {
-            StaffSpell.LUNAR -> scene(a, a.point, a.duration)
+            StaffSpell.LUNAR -> scene(a, a.point, a.duration, radius = lunarVisualRadius(a))
             StaffSpell.PRISM -> if (input.secondary) scene(a, a.origin, 10) else scene(a, a.point, a.duration)
             StaffSpell.GALE -> scene(a, a.point, a.duration, controllerDriven = true)
             StaffSpell.REQUIEM -> {
@@ -303,7 +303,7 @@ internal class StaffSpellArsenal(
             } else tideOrb(a, player)
             StaffSpell.GALE -> if (a.input.secondary) galeRam(a, player) else galeTornado(a, player)
             StaffSpell.LUNAR -> {
-                particles(a, a.point, a.age, a.duration, radius = a.radius)
+                particles(a, a.point, a.age, a.duration, radius = lunarVisualRadius(a))
                 if (a.age == LUNAR_SECONDARY_STRIKE_TICK) sound(a, a.point, true)
                 if (a.input.secondary && a.age in LUNAR_SECONDARY_STRIKE_TICK..LUNAR_SECONDARY_DAMAGE_END_TICK)
                     area(a, player, a.point.clone().add(0.0, 1.3, 0.0), lunarSecondaryDamageRadius(a))
@@ -326,6 +326,16 @@ internal class StaffSpellArsenal(
         if (a.age <= STAFF_NOVA_CONTACT_TICK) {
             visuals.withOwner(a.casterId) {
                 visuals.particles(a.origin, staffNovaFieldParticles(a.age, a.input.secondary, reach, a.novaPaths))
+                if (a.age == 8) {
+                    // Snap the wood at a real growing branch, even when the fan meets a wall or a ledge.
+                    val front = a.forward.clone().multiply(staffNovaFanFront(a.age, reach))
+                    val wanted = Vector3f(front.x.toFloat(), 0f, front.z.toFloat())
+                    val tip = if (a.input.secondary) null else a.novaPaths.firstOrNull { it.key == "lane-3" }
+                        ?.let { staffRootNearestPoint(it, wanted) }
+                    val at = tip?.let { a.origin.clone().add(it.x.toDouble(), it.y.toDouble(), it.z.toDouble()) }
+                        ?: a.origin
+                    visuals.cue(at, Sound.BLOCK_BAMBOO_BREAK, .76f, .82f)
+                }
             }
         }
         val contact = if (a.input.secondary) a.age == STAFF_NOVA_CONTACT_TICK
@@ -349,7 +359,7 @@ internal class StaffSpellArsenal(
                             a.age == STAFF_NOVA_FAN_START_TICK + 2 && distance <= .75 + body)
                 }
             }.sortedBy { it.location.distanceSquared(a.origin) }
-        var captured = false
+        var captured: Location? = null
         for (target in candidates) {
             if (!current(a, player) || a.attempted.size >= settings.maxAreaTargets.coerceIn(1, 16)) break
             val feet = localPoint(a.origin, target.location)
@@ -366,7 +376,7 @@ internal class StaffSpellArsenal(
             if (!hit(a, player, target, from) || !current(a, player) ||
                 !rootTarget(player, target, a.cast, STAFF_NOVA_HOLD_TICKS)) continue
             a.novaCaptures += RootCapture(target, a.age)
-            captured = true
+            if (captured == null) captured = from
             val group = (a.novaCaptures.size - 1) / 8
             if (a.novaWrapGroups.add(group)) {
                 val born = a.age
@@ -385,8 +395,11 @@ internal class StaffSpellArsenal(
                 a.novaWrapScenes += scene
             }
         }
-        if (captured || a.input.secondary) sound(a, if (a.input.secondary) a.point else
-            a.origin.clone().add(a.forward.clone().multiply(front)), true)
+        // A group caught on one tick makes one bite. An empty snare only rustles shut.
+        if (captured != null) sound(a, captured, true)
+        else if (a.input.secondary && current(a, player)) visuals.withOwner(a.casterId) {
+            visuals.cue(a.point, Sound.BLOCK_AZALEA_LEAVES_BREAK, .65f, .85f)
+        }
     }
 
     private fun tideOrb(a: Attack, player: Player) {
@@ -395,7 +408,7 @@ internal class StaffSpellArsenal(
             val impactPoint = a.tideImpactPoint ?: return
             val stageAge = (a.age - impactAge).coerceAtLeast(0)
             particles(a, impactPoint, stageAge, STAFF_TIDE_PRIMARY_IMPACT_TICKS,
-                radius = tideBurstRadius(a), impact = true)
+                radius = tideBurstRadius(a) * a.cast.enchantments.radiusMultiplier, impact = true)
             return
         }
 
@@ -472,13 +485,14 @@ internal class StaffSpellArsenal(
         a.tideImpactPoint = at.clone()
         a.duration = minOf(a.duration, a.age + STAFF_TIDE_PRIMARY_IMPACT_TICKS)
         val radius = tideBurstRadius(a)
+        val visualRadius = radius * a.cast.enchantments.radiusMultiplier
         a.scenes.firstOrNull()?.let { id ->
             effects.move(id, at)
             effects.synchronize(id, a.age.coerceAtLeast(0))
             a.tideWall?.let { effects.tideWall(id, it) }
-            effects.impact(id, at, radius, STAFF_TIDE_PRIMARY_IMPACT_TICKS)
+            effects.impact(id, at, visualRadius, STAFF_TIDE_PRIMARY_IMPACT_TICKS)
         }
-        particles(a, at, 0, STAFF_TIDE_PRIMARY_IMPACT_TICKS, radius = radius, impact = true)
+        particles(a, at, 0, STAFF_TIDE_PRIMARY_IMPACT_TICKS, radius = visualRadius, impact = true)
         if (!a.tideBurstApplied) {
             a.tideBurstApplied = true
             area(a, player, at, radius)
@@ -494,7 +508,7 @@ internal class StaffSpellArsenal(
             val radius = ossuaryPrimaryRadius(a.cast.visualCharge)
             if (localAge >= 0 && a.born.add(index)) ossuaryScene(a, at, OSSUARY_SPIKE_SCENE_TICKS, index)
             if (localAge in 0 until OSSUARY_SPIKE_SCENE_TICKS) particles(a, at, localAge,
-                OSSUARY_SPIKE_SCENE_TICKS, secondary = false, radius = radius)
+                OSSUARY_SPIKE_SCENE_TICKS, secondary = false, radius = radius * a.cast.enchantments.radiusMultiplier)
             if (localAge == OSSUARY_SPIKE_CONTACT_TICK && (index % 3 == 0 || index == a.nodes.lastIndex))
                 sound(a, at, true)
             if (localAge in OSSUARY_SPIKE_CONTACT_TICK..(OSSUARY_SPIKE_CONTACT_TICK + 2)) {
@@ -507,22 +521,32 @@ internal class StaffSpellArsenal(
 
     private fun ossuaryStrike(a: Attack, player: Player) {
         val radius = ossuarySecondaryRadius(a.cast.visualCharge)
-        particles(a, a.point, a.age, a.duration, secondary = true, radius = radius)
+        particles(a, a.point, a.age, a.duration, secondary = true, radius = radius * a.cast.enchantments.radiusMultiplier)
         if (a.age == OSSUARY_SECONDARY_STRIKE_TICK) sound(a, a.point, true)
         if (a.age in OSSUARY_SECONDARY_STRIKE_TICK..(OSSUARY_SECONDARY_STRIKE_TICK + 2)) {
-            area(a, player, a.point.clone().add(0.0, 1.2, 0.0), radius)
+            area(a, player, a.point.clone().add(0.0, OSSUARY_STRIKE_HEIGHT, 0.0), radius)
         }
     }
 
     private fun ossuaryScene(a: Attack, at: Location, duration: Int, index: Int, launch: Location = at) {
         val shape = staffOssuaryShape(a.cast.attackId, index)
+        val extent = a.radius * a.cast.enchantments.radiusMultiplier
         val distance = hypot(at.x - launch.x, at.z - launch.z)
         val elevation = launch.y - at.y
         val rotation = staffYawOnlyOrientation(Vector3f(a.forward.x.toFloat(), 0f, a.forward.z.toFloat()))
+        val covered = if (a.input.secondary) buildSet {
+            val center = at.clone().add(0.0, OSSUARY_STRIKE_HEIGHT, 0.0)
+            repeat(4) { i ->
+                val tip = rotation.transform(staffOssuaryTuskTip(i, extent))
+                val end = at.clone().add(tip.x.toDouble(), tip.y.toDouble(), tip.z.toDouble())
+                if (!visible(center, end)) add("bone:tusk:$i")
+            }
+        } else emptySet()
         a.scenes += effects.custom(a.casterId, a.spell, at, duration) { age ->
-            staffOssuaryRibParts(age, duration, a.radius, a.input.secondary, a.cast.visualCharge, shape,
+            staffOssuaryRibParts(age, duration, extent, a.input.secondary, a.cast.visualCharge, shape,
                 distance, elevation).map { part ->
-                part.copy(center = rotation.transform(Vector3f(part.center)), rotation = Quaternionf(rotation).mul(part.rotation))
+                part.copy(center = rotation.transform(Vector3f(part.center)), rotation = Quaternionf(rotation).mul(part.rotation),
+                    visible = part.visible && part.identity !in covered)
             }
         }
     }
@@ -810,7 +834,7 @@ internal class StaffSpellArsenal(
         a.galeImpactPoint = at.clone()
         a.duration = minOf(a.duration, a.age + GALE_RAM_RELEASE_TICKS)
         a.scenes.firstOrNull()?.let { id ->
-            effects.impact(id, at, galeRamBurstRadius(a), GALE_RAM_RELEASE_TICKS)
+            effects.impact(id, at, galeRamBurstRadius(a) * a.cast.enchantments.radiusMultiplier, GALE_RAM_RELEASE_TICKS)
         }
         sound(a, at, true)
         galeRamRelease(a, player, at, stageAge = 0)
@@ -818,7 +842,7 @@ internal class StaffSpellArsenal(
 
     private fun galeRamRelease(a: Attack, player: Player, at: Location, stageAge: Int) {
         particles(a, at, stageAge.coerceAtLeast(0), GALE_RAM_RELEASE_TICKS,
-            secondary = true, radius = galeRamBurstRadius(a), impact = true)
+            secondary = true, radius = galeRamBurstRadius(a) * a.cast.enchantments.radiusMultiplier, impact = true)
         if (stageAge in 0..GALE_RAM_DAMAGE_TICKS) {
             val impactRadius = galeRamBurstRadius(a) * smooth(stageAge / 3.0)
             if (impactRadius > .05) area(a, player, at, impactRadius)
@@ -857,7 +881,11 @@ internal class StaffSpellArsenal(
                 else right.clone().multiply(p.x).add(Vector(0.0, p.y, 0.0)).add(a.forward.clone().multiply(p.z))
             sample.copy(offset = offset)
         }
-        visuals.withOwner(a.casterId) { visuals.particles(at, samples) }
+        val exposed = if (a.spell == StaffSpell.OSSUARY && samples.isNotEmpty()) {
+            val center = at.clone().add(0.0, if (secondary) OSSUARY_STRIKE_HEIGHT else .8, 0.0)
+            samples.filter { visible(center, at.clone().add(it.offset)) }
+        } else samples
+        visuals.withOwner(a.casterId) { visuals.particles(at, exposed) }
     }
 
     private fun area(a: Attack, player: Player, at: Location, radius: Double, lift: Double = 0.0, slow: Boolean = false) {
@@ -888,6 +916,18 @@ internal class StaffSpellArsenal(
 
     private fun sound(a: Attack, at: Location, impact: Boolean) {
         if (a !in attacks) return
+        if (a.spell == StaffSpell.NOVA) {
+            visuals.withOwner(a.casterId) {
+                if (impact) {
+                    visuals.cue(at, Sound.ENTITY_EVOKER_FANGS_ATTACK, .88f, 1.34f)
+                    visuals.cue(at, Sound.BLOCK_BIG_DRIPLEAF_BREAK, .74f, .83f)
+                } else {
+                    visuals.cue(at, Sound.BLOCK_MANGROVE_ROOTS_BREAK, .92f, .72f)
+                    visuals.cue(at, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .65f, .68f)
+                }
+            }
+            return
+        }
         if (a.spell == StaffSpell.REQUIEM && a.input.secondary) {
             val pitch = when (a.requiemPulseIndex) {
                 1 -> .89f
@@ -905,7 +945,6 @@ internal class StaffSpellArsenal(
             StaffSpell.GALE -> if (!impact) Sound.ENTITY_BREEZE_CHARGE
                 else Sound.ENTITY_BREEZE_WIND_BURST
             StaffSpell.TIDE -> if (impact) Sound.ENTITY_PLAYER_SPLASH_HIGH_SPEED else Sound.ITEM_TRIDENT_RIPTIDE_1
-            StaffSpell.NOVA -> if (impact) Sound.BLOCK_AZALEA_LEAVES_BREAK else Sound.BLOCK_ROOTED_DIRT_BREAK
             StaffSpell.REQUIEM -> if (impact) Sound.BLOCK_BELL_USE else Sound.BLOCK_BELL_RESONATE
             StaffSpell.OSSUARY -> if (impact) Sound.BLOCK_BONE_BLOCK_BREAK else Sound.ENTITY_WITHER_SKELETON_AMBIENT
             StaffSpell.LUNAR -> if (impact) Sound.BLOCK_AMETHYST_BLOCK_BREAK else Sound.BLOCK_AMETHYST_BLOCK_RESONATE
@@ -924,7 +963,6 @@ internal class StaffSpellArsenal(
                 StaffSpell.GALE -> visuals.cue(at, Sound.ENTITY_BREEZE_SHOOT, .72f, .60f)
                 StaffSpell.OSSUARY -> visuals.cue(at, Sound.ENTITY_SKELETON_HURT, .72f, .58f)
                 StaffSpell.TIDE -> visuals.cue(at, Sound.BLOCK_BUBBLE_COLUMN_UPWARDS_AMBIENT, .32f, 1.3f)
-                StaffSpell.NOVA -> visuals.cue(at, Sound.BLOCK_ROOTED_DIRT_BREAK, .3f, .7f)
                 StaffSpell.LUNAR -> visuals.cue(at, Sound.ENTITY_PLAYER_ATTACK_SWEEP, .38f, .72f)
                 StaffSpell.PRISM -> visuals.cue(at, Sound.BLOCK_GLASS_BREAK, .26f, 1.65f)
                 else -> Unit
@@ -961,13 +999,15 @@ internal class StaffSpellArsenal(
         private const val OSSUARY_SPIKE_CONTACT_TICK = 6
         private const val LUNAR_SECONDARY_STRIKE_TICK = 16
         private const val LUNAR_SECONDARY_DAMAGE_END_TICK = 24
-        private const val LUNAR_SECONDARY_RADIUS_BONUS = .7
         private const val MIN_GROUND_PATH_LENGTH = 0.75
 
         private fun ossuaryPrimaryRadius(charge: Double) = 3.4 + charge.coerceIn(0.0, 1.0) * .35
         private fun ossuarySecondaryRadius(charge: Double) = 5.5 + charge.coerceIn(0.0, 1.0) * .5
         private fun galeRamBurstRadius(a: Attack) = GALE_RAM_BURST_RADIUS + a.cast.visualCharge * .45
         private fun lunarSecondaryDamageRadius(a: Attack) = a.radius + LUNAR_SECONDARY_RADIUS_BONUS
+        private fun lunarVisualRadius(a: Attack) = if (a.input.secondary)
+            staffLunarVisualRadius(a.radius, a.cast.enchantments.radiusMultiplier)
+        else a.radius
     }
 }
 

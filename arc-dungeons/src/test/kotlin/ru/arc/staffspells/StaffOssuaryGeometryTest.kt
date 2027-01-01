@@ -4,11 +4,13 @@ import io.kotest.core.spec.style.FreeSpec
 import io.kotest.assertions.withClue
 import io.kotest.matchers.shouldBe
 import org.bukkit.Material
+import org.bukkit.Particle
 import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import org.joml.Quaternionf
 import org.joml.Vector3f
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.hypot
 
 private val ossuaryCastId = UUID.fromString("c63cb6d2-8030-4e93-9ac7-71cfdc57a38c")
@@ -111,6 +113,13 @@ class StaffOssuaryGeometryTest : FreeSpec({
                 }
                 if (side != 0) (tip(4, 10.0).x * side > 2f) shouldBe true
             }
+            val contact = sample(OSSUARY_SECONDARY_STRIKE_TICK - StaffSpellDisplayEffects.FRAME_TICKS)
+            val tusks = contact.filter { it.identity!!.startsWith("bone:tusk:") }
+            tusks.size shouldBe 4
+            tusks.count { it.center.z < 0f } shouldBe 2
+            tusks.count { it.center.x < 0f } shouldBe 2
+            (ossuaryMaxRadius(tusks) in radius * .95..radius + .04) shouldBe true
+            contact.any { it.identity!!.startsWith("bone:fan:") && it.center.y > 1f } shouldBe true
             val fan = sample(16).filter { it.identity!!.startsWith("bone:fan:") }
             (ossuaryMaxRadius(fan) > radius * .72) shouldBe true
             fan.all { it.center.z > 0f } shouldBe true
@@ -153,14 +162,19 @@ class StaffOssuaryGeometryTest : FreeSpec({
     "native particle accents stay in the footprint and do not precede the directed strike" {
         val primary = staffArsenalParticles(StaffSpell.OSSUARY, 6, 22, 2.75, false, 0.0)
         primary.size shouldBe 6
-        (primary.maxOf { hypot(it.offset.x, it.offset.z) } < 2.75) shouldBe true
-        primary.count { it.particle == org.bukkit.Particle.SOUL } shouldBe 2
+        (primary.maxOf { hypot(it.offset.x, it.offset.z) } in 2.75 * .95..2.75) shouldBe true
+        primary.count { it.particle == Particle.SOUL } shouldBe 2
         for (age in 0 until OSSUARY_SECONDARY_STRIKE_TICK)
             staffArsenalParticles(StaffSpell.OSSUARY, age, 36, 5.5, true, 0.0) shouldBe emptyList()
-        val secondary = staffArsenalParticles(StaffSpell.OSSUARY, OSSUARY_SECONDARY_STRIKE_TICK,
-            36, 5.5, true, 0.0)
-        secondary.size shouldBe 11
-        secondary.all { hypot(it.offset.x, it.offset.z) < 5.5 && it.offset.z > 0.0 } shouldBe true
-        secondary.count { it.particle == org.bukkit.Particle.SOUL } shouldBe 4
+        for (age in listOf(12, 14)) for (q in listOf(0.0, 1.0)) {
+            val radius = 5.5 + .5 * q
+            val secondary = staffArsenalParticles(StaffSpell.OSSUARY, age, 36, radius, true, q)
+            secondary.size shouldBe 11
+            secondary.count { it.particle == Particle.SOUL } shouldBe 4
+            val rim = secondary.filter { it.particle == Particle.DUST_COLOR_TRANSITION }
+            rim.size shouldBe 7
+            rim.all { abs(it.offset.distance(Vector(0.0, 1.2, 0.0)) - radius) < .00001 } shouldBe true
+            (rim.minOf { it.offset.z } < -.9 * radius && rim.maxOf { it.offset.z } > .9 * radius) shouldBe true
+        }
     }
 })

@@ -489,56 +489,109 @@ object StaffRedesignPreviewExport {
         )
     }
 
-    /** Ember's persistent body is sampled at the real charge clock, then carried without respawning. */
+    private fun orientEmber(parts: List<StaffDisplayPart>, rotation: Quaternionf) = parts.map { display ->
+        display.copy(center = rotation.transform(Vector3f(display.center)), rotation = Quaternionf(rotation).mul(display.rotation))
+    }
+
+    private fun emberImpact(age: Int, radius: Double, charge: Double, meteor: Boolean,
+        flight: List<StaffDisplayPart>): List<StaffDisplayPart> {
+        if (age >= EMBER_IMPACT_DURATION_TICKS) return emptyList()
+        val frame = age / FRAME_STEP_TICKS * FRAME_STEP_TICKS
+        val parts = staffDisplayParts(StaffSpell.EMBER, frame, EMBER_IMPACT_DURATION_TICKS, 1.0, radius,
+            impact = true, secondary = meteor, charge = charge)
+        return if (frame < 4) blendStaffParts(parts, flight, frame) else parts
+    }
+
+    /** The same 21 keyed pieces leave the charge, follow the aimed ray, and fracture at contact. */
     private fun emberChargeClip(holdTicks: Int): Map<String, Any> {
-        val charge = staffChargeProgress(holdTicks)
-        var totalTravel = 0.0
-        var travelTicks = 0
-        while (totalTravel < PREVIEW_REACH_BLOCKS && travelTicks < 80) {
-            travelTicks++
-            totalTravel = (totalTravel + staffEmberStep(travelTicks, EMBER_PREVIEW_SPEED))
-                .coerceAtMost(PREVIEW_REACH_BLOCKS)
-        }
-        val duration = holdTicks + travelTicks + 1
+        val charge = staffChargeProgress(StaffSpell.EMBER, holdTicks)
         val eye = Vector(0.0, 1.62, 0.0)
         val offset = staffEmberChargeOffset()
-        val bodyAtRelease = staffEmberBodyParts(charge, offset).map { display ->
-            display.copy(center = org.joml.Vector3f(display.center).sub(offset))
+        val muzzle = eye.clone().add(Vector(offset.x.toDouble(), offset.y.toDouble(), offset.z.toDouble()))
+        val target = Vector(0.0, eye.y, 32.0)
+        val direction = target.clone().subtract(muzzle).normalize()
+        val rotation = staffLanceOrientation(Vector3f(direction.x.toFloat(), direction.y.toFloat(), direction.z.toFloat()))
+        val distance = muzzle.distance(target)
+        val steps = mutableListOf(0.0)
+        while (steps.last() < distance)
+            steps += minOf(distance, steps.last() + staffCometStep(steps.size, EMBER_PREVIEW_SPEED))
+        val duration = holdTicks + steps.lastIndex + EMBER_IMPACT_DURATION_TICKS
+        val body = staffEmberBodyParts(charge)
+        val flight = steps.mapIndexed { tick, travel ->
+            orientEmber(staffEmberFlightParts(body, tick, travel), if (tick == 0) Quaternionf() else rotation)
         }
-        val frames = ticks(duration - 1).map { age ->
-            val flying = age >= holdTicks
-            val parts = if (!flying) {
-                val updateTick = (age / CHARGE_UPDATE_TICKS) * CHARGE_UPDATE_TICKS
-                val progress = staffChargeProgress(minOf(updateTick, holdTicks))
-                staffChargeParts(StaffSpell.EMBER, progress, age).mapIndexed { index, display ->
-                    part(display, "ember-body", index, eye)
-                }
-            } else {
-                val flightAge = age - holdTicks
-                val distance = (1..flightAge).sumOf { staffEmberStep(it, EMBER_PREVIEW_SPEED) }
-                    .coerceAtMost(PREVIEW_REACH_BLOCKS)
-                val origin = eye.clone().add(Vector(offset.x.toDouble(), offset.y.toDouble(), offset.z.toDouble()))
-                    .add(Vector(0.0, 0.0, distance))
-                bodyAtRelease.mapIndexed { index, display -> part(display, "ember-body", index, origin) }
+        fun position(index: Int) = muzzle.clone().add(direction.clone().multiply(steps[index]))
+        val frames = (0..duration).map { age ->
+            val t = age - holdTicks
+            val frame = t.coerceIn(0, steps.lastIndex)
+            val origin = if (t < 0) eye else position(frame)
+            val parts = when {
+                t < 0 -> staffChargeParts(StaffSpell.EMBER,
+                    staffChargeProgress(StaffSpell.EMBER, age / CHARGE_UPDATE_TICKS * CHARGE_UPDATE_TICKS), age)
+                t < steps.lastIndex -> flight[frame]
+                else -> emberImpact(t - steps.lastIndex, 2.8, charge, false, flight.last())
             }
-            mapOf("tick" to age, "parts" to parts, "emissions" to emptyList<Any>())
+            val wake = if (t in 1..steps.lastIndex) {
+                val previous = position(t - 1)
+                staffCometWake(origin.clone().subtract(previous)).map { sample(it, previous) }
+            } else emptyList()
+            mapOf("tick" to age, "parts" to parts.mapIndexed { i, p -> part(p, "ember-body", i, origin) },
+                "emissions" to wake)
         }
         return mapOf(
             "id" to "ember-charge-${chargeToken(charge)}", "spell" to StaffSpell.EMBER.id, "input" to "CHARGE",
             "quick" to false, "charge" to charge, "durationTicks" to duration, "tailTicks" to 0,
-            "frameStepTicks" to FRAME_STEP_TICKS, "particleOnly" to false,
-            "anchor" to "caster eye; neutral yaw/pitch with local +Z forward",
-            "previewReachBlocks" to PREVIEW_REACH_BLOCKS,
-            "timelineNote" to "Source geometry: ${holdTicks}-tick charge, then the same 21 body parts and identities move along +Z using staffEmberStep at the default 1.2 speed. The release origin includes staffEmberChargeOffset; release age 0 preserves the charge pose. Flight is shown through the fixed 12-block preview lane.",
-            "sourceFunctions" to listOf("staffChargeProgress", "staffChargeParts", "staffEmberBodyParts", "staffEmberChargeOffset", "staffEmberStep"),
-            "frames" to frames,
+            "frameStepTicks" to 1, "particleOnly" to false, "previewReachBlocks" to target.z,
+            "casterEye" to point(eye.x, eye.y, eye.z), "casterLook" to point(0.0, 0.0, 1.0),
+            "anchor" to "caster eye with local +Z forward", "impactTick" to holdTicks + steps.lastIndex,
+            "timelineNote" to "Charge lasts ${holdTicks} ticks. The aimed head and wake advance every tick to an illustrative contact at 32 blocks. The display burst uses the default 2.8 block radius. Native burst particles, collision, audio and client interpolation are omitted.",
+            "sourceFunctions" to listOf("staffChargeProgress", "staffChargeParts", "staffEmberFlightParts",
+                "staffCometStep", "staffCometWake", "staffDisplayParts", "blendStaffParts"), "frames" to frames,
         )
+    }
+
+    private fun emberMeteorClip(): Map<String, Any> {
+        val sites = List(3) { i -> Location(null, (i - 1) * 2.0, 0.0, 14.0 + if (i == 1) 1.6 else -.8) }
+        val rims = sites.mapIndexed { i, site -> StaffLandingCue(i, sites[1], site) }
+        val down = Quaternionf().rotationTo(Vector3f(0f, 0f, 1f), Vector3f(0f, -1f, 0f))
+        val heights = sites.indices.map { i ->
+            val path = mutableListOf(12.15 + i)
+            while (path.last() > 0) path += maxOf(0.0, path.last() - staffEmberStep(path.size, 1.6, meteor = true))
+            path
+        }
+        val starts = sites.indices.map { STAFF_METEOR_WARNING_TICKS + it * 6 }
+        val duration = starts.last() + heights.last().lastIndex - 1 + EMBER_IMPACT_DURATION_TICKS
+        val frames = (0..duration).map { age ->
+            val parts = mutableListOf<Map<String, Any>>()
+            sites.forEachIndexed { index, at ->
+                val t = age - starts[index] + 1
+                val path = heights[index]
+                if (t > 0) rims[index].height = path[t.coerceAtMost(path.lastIndex)]
+                val anchor = sites[1].toVector()
+                rims[index].parts(age, meteor = true).forEachIndexed { i, p -> parts += part(p, "rain", i, anchor) }
+                if (t <= 0) return@forEachIndexed
+                val frame = minOf(t, path.lastIndex - 1)
+                val flight = orientEmber(staffDisplayParts(StaffSpell.EMBER, frame, 24, 1.0, 1.2,
+                    impact = false, secondary = true), down)
+                val displays = if (t < path.lastIndex) flight
+                    else emberImpact(t - path.lastIndex, STAFF_METEOR_RADIUS, 0.0, true, flight)
+                val origin = at.toVector().apply { y = if (t < path.lastIndex) path[frame] else 0.0 }
+                displays.forEachIndexed { i, p -> parts += part(p, "meteor-$index", i, origin) }
+            }
+            mapOf("tick" to age, "parts" to parts, "emissions" to emptyList<Any>())
+        }
+        return mapOf("id" to "ember-secondary-0", "spell" to "ember", "input" to "SECONDARY",
+            "charge" to 0.0, "quick" to false, "durationTicks" to duration, "tailTicks" to 0,
+            "frameStepTicks" to 1, "particleOnly" to false, "previewReachBlocks" to 19.1,
+            "timelineNote" to "Three locked 3.5 block rims and staggered drops over an illustrative flat floor. Production display geometry and descent steps only. Terrain, native particles, damage and sound are omitted.",
+            "sourceFunctions" to listOf("StaffLandingCue.parts", "staffEmberStep", "staffDisplayParts", "blendStaffParts"),
+            "frames" to frames)
     }
 
     /** Icicle's eleven charge scenes release their active keyed eight-part bodies. */
     private fun icicleChargeClip(holdTicks: Int): Map<String, Any> {
         data class ChargeTween(val from: StaffDisplayPart, val target: StaffDisplayPart, val startedAt: Int)
-        fun pose(tween: ChargeTween, tick: Int, duration: Int = StaffSpellDisplayEffects.CHARGE_INTERPOLATION_TICKS): StaffDisplayPart {
+        fun pose(tween: ChargeTween, tick: Int, duration: Int = ICICLE_CHARGE_FRAME_TICKS): StaffDisplayPart {
             val fraction = ((tick - tween.startedAt).toFloat() / duration).coerceIn(0f, 1f)
             val size = Vector3f(tween.from.scale).lerp(tween.target.scale, fraction)
             return tween.target.copy(
@@ -548,7 +601,7 @@ object StaffRedesignPreviewExport {
                 visible = tween.target.visible && size.lengthSquared() > 0f,
             )
         }
-        val charge = staffChargeProgress(holdTicks)
+        val charge = staffChargeProgress(StaffSpell.ICICLE, holdTicks)
         val activeCount = staffIcicleCount(charge)
         val eye = Vector(0.0, 1.62, 0.0)
         val target = Vector(0.0, eye.y, staffIcicleChargeAnchorOffset(0).z + PREVIEW_REACH_BLOCKS)
@@ -565,8 +618,8 @@ object StaffRedesignPreviewExport {
         val frames = (0 until duration).map { age ->
             val charging = age <= holdTicks
             val parts = if (charging) {
-                if (age % CHARGE_UPDATE_TICKS == 0) {
-                    val progress = staffChargeProgress(age)
+                if (age % ICICLE_CHARGE_FRAME_TICKS == 0) {
+                    val progress = staffChargeProgress(StaffSpell.ICICLE, age)
                     (0 until 11).forEach { slot ->
                         staffIcicleChargeParts(progress, slot).forEach { display ->
                             val key = requireNotNull(display.identity)
@@ -631,8 +684,8 @@ object StaffRedesignPreviewExport {
             "previewReachBlocks" to PREVIEW_REACH_BLOCKS,
             "illustrativeTarget" to point(target.x, target.y, target.z),
             "previewFlightDistanceBlocks" to PREVIEW_REACH_BLOCKS,
-            "timelineNote" to "Production geometry sampled every tick: ${holdTicks}-tick charge updates every four ticks. Newly born keyed parts begin at zero scale, receive their first growth target one tick later, and interpolate over four ticks; existing parts interpolate from their current pose. Release keeps the same ${activeCount} eight-part bodies and completes their current growth over the normal two-tick flight transform, without a visual reset. Launch delays use staffIcicleLaunchDelay, flight uses staffIcicleStep and the illustrative target. This models the interpolation contract, not the native packet engine, collision or damage; travel is capped at ${PREVIEW_REACH_BLOCKS} blocks.",
-            "sourceFunctions" to listOf("staffChargeProgress", "staffIcicleChargeAnchorOffset", "staffIcicleChargeParts", "staffIcicleCount", "StaffSpellDisplayEffects.CHARGE_INTERPOLATION_TICKS", "StaffSpellDisplayEffects.FRAME_TICKS", "staffIcicleLaunchDelay", "staffIcicleStep", "steerStaffBolt"),
+            "timelineNote" to "Production geometry sampled every tick: ${holdTicks}-tick charge starts at 30% and updates every two ticks. Newly born keyed parts begin at zero scale, receive their first growth target one tick later, and interpolate over two ticks; existing parts interpolate from their current pose. Release keeps the same ${activeCount} eight-part bodies and completes their current growth over the normal two-tick flight transform, without a visual reset. Launch delays use staffIcicleLaunchDelay, flight uses staffIcicleStep and the illustrative target. This models the interpolation contract, not the native packet engine, collision or damage; travel is capped at ${PREVIEW_REACH_BLOCKS} blocks.",
+            "sourceFunctions" to listOf("staffChargeProgress", "staffIcicleChargeAnchorOffset", "staffIcicleChargeParts", "staffIcicleCount", "ICICLE_CHARGE_FRAME_TICKS", "StaffSpellDisplayEffects.FRAME_TICKS", "staffIcicleLaunchDelay", "staffIcicleStep", "steerStaffBolt"),
             "frames" to frames,
         )
     }
@@ -761,17 +814,17 @@ object StaffRedesignPreviewExport {
     }
 
     private fun frostRingClip(): Map<String, Any> {
-        val duration = 30
+        val duration = STAFF_FROST_RING_TICKS
         return mapOf("id" to "frost-secondary-0", "spell" to "frost", "input" to "SECONDARY",
             "charge" to 0.0, "quick" to false, "durationTicks" to duration, "tailTicks" to 0,
             "frameStepTicks" to FRAME_STEP_TICKS, "particleOnly" to false, "previewReachBlocks" to 8.0,
-            "timelineNote" to "Production radial ice shelf and teeth at8blocks, matching30-tick scene. Native wave particles/audio and collision are not represented in this clip.",
-            "sourceFunctions" to listOf("staffDisplayParts"),
+            "timelineNote" to "Широкая кромка льда доходит до восьми блоков на десятом тике. Звук и попадания не моделируются.",
+            "sourceFunctions" to listOf("staffDisplayParts", "staffFrostRingParticles"),
             "frames" to ticks(duration).map { age -> mapOf("tick" to age,
                 "parts" to (if (age < duration) staffDisplayParts(StaffSpell.FROST, age, duration,
                     1.0, 8.0, impact = true, secondary = true) else emptyList())
                     .mapIndexed { index, display -> part(display, "frost-nova", index, Vector()) },
-                "emissions" to emptyList<Any>()) })
+                "emissions" to staffFrostRingParticles(age, 8.0).map { sample(it, Vector()) }) })
     }
 
     private fun preparationClip(spell: StaffSpell, secondary: Boolean): Map<String, Any>? {
@@ -808,7 +861,9 @@ object StaffRedesignPreviewExport {
             "durationTicks" to duration, "tailTicks" to 16, "frameStepTicks" to FRAME_STEP_TICKS,
             "particleOnly" to false, "anchor" to "caster eye minus 0.25 blocks; horizontal +Z",
             "previewReachBlocks" to reach,
-            "timelineNote" to "Большая фронтальная атака. Контакт на шестом тике; Display-кадры каждые два тика с интерполяцией. Реальные столкновения, звук и клиентская физика частиц здесь не моделируются.",
+            "timelineNote" to if (spell == StaffSpell.FROST)
+                "Четыре ряда льда вырастают веером перед игроком. Контакт на 4, 6, 8 и 10-м тиках с учётом интерполяции. Звук и попадания не моделируются."
+            else "Большая фронтальная атака. Контакт на шестом тике; Display-кадры каждые два тика с интерполяцией. Реальные столкновения, звук и клиентская физика частиц здесь не моделируются.",
             "sourceFunctions" to listOf("staffMeleeDisplayParts", "staffMeleeParticles"),
             "frames" to ticks(duration).map { age -> mapOf(
                 "tick" to age,
@@ -835,14 +890,16 @@ object StaffRedesignPreviewExport {
     }
 
     private fun chainStormNovaClip(): Map<String, Any> {
-        val duration = STAFF_STORM_NOVA_BUILDUP_TICKS + STAFF_STORM_NOVA_TRAVEL_TICKS + 2
+        val duration = STAFF_STORM_NOVA_END_TICK + FRAME_STEP_TICKS
         val unobstructedRayLimits = List(STAFF_STORM_NOVA_RAY_COUNT) { STAFF_STORM_NOVA_RADIUS }
         val frames = ticks(duration).map { age ->
             val emissions = staffStormNovaFrame(age, STAFF_STORM_NOVA_RADIUS, unobstructedRayLimits)
                 .map { sample(it) }
-            mapOf("tick" to age, "parts" to stormStrikePreviewParts(age, unobstructedRayLimits)
-                .mapIndexed { index, display -> part(display, "native-lightning-proxy", index, Vector()) },
-                "emissions" to emissions)
+            val ground = staffStormNovaParts(age, STAFF_STORM_NOVA_RADIUS, unobstructedRayLimits)
+                .mapIndexed { index, display -> part(display, "storm-nova", index, Vector()) }
+            val sky = stormStrikePreviewParts(age, unobstructedRayLimits)
+                .mapIndexed { index, display -> part(display, "native-lightning-proxy", index, Vector()) }
+            mapOf("tick" to age, "parts" to ground + sky, "emissions" to emissions)
         }
         return mapOf(
             "id" to "chain-secondary-storm-nova",
@@ -857,8 +914,8 @@ object StaffRedesignPreviewExport {
             "anchor" to "caster feet; 24 horizontal radial limits, local X/Z in the world plane",
             "previewReachBlocks" to STAFF_STORM_NOVA_RADIUS,
             "previewPathLengthBlocks" to STAFF_STORM_NOVA_RADIUS,
-            "timelineNote" to "Source CHAIN Shift+ПКМ nova: a 360-degree front with 24 horizontal rays at the unobstructed 8-block source radius. Cast age 0 starts the buildup, ages 2–4 finish its core, then the front expands from age 4 to 14. Three native effect-only sky bolts strike at ages 6, 10 and 14 along that front. White zigzags here are labeled illustrative proxies for the native lightning renderer, not production BlockDisplays; their positions and timing use the production strike schedule. Runtime cover clips sectors. Native lightning appearance and audio require the Minecraft client.",
-            "sourceFunctions" to listOf("staffStormNovaFrame", "staffStormNovaStrikes"),
+            "timelineNote" to "Сразу видна граница радиусом $STAFF_STORM_NOVA_RADIUS блоков. В тики 6, 10 и 14 на фронте волны бьют по три молнии. Показаны реальные наземные разряды без препятствий. Небесные молнии условные, точки и время удара взяты из игры. В игре препятствия ограничивают сектор.",
+            "sourceFunctions" to listOf("staffStormNovaParts", "staffStormNovaFrame", "staffStormNovaStrikes"),
             "frames" to frames,
         )
     }
@@ -1028,6 +1085,7 @@ object StaffRedesignPreviewExport {
                 listOf(StaffCastInput.PRIMARY, StaffCastInput.SECONDARY).forEach { input ->
                     listOf(0.0, 1.0).forEach { charge -> add(requiemBellClip(input, charge)) }
                 }
+                add(emberMeteorClip())
                 add(chainStormNovaClip())
                 add(blackHoleClip())
                 StaffSpell.available.forEach { spell ->
@@ -1037,9 +1095,8 @@ object StaffRedesignPreviewExport {
             }
             Triple(
                 clips,
-                listOf(4, 20, 36).flatMap { holdTicks ->
-                    listOf(emberChargeClip(holdTicks), icicleChargeClip(holdTicks))
-                },
+                listOf(4, 20, 36).map(::emberChargeClip) +
+                    listOf(0, 6, ICICLE_FULL_CHARGE_TICKS).map(::icicleChargeClip),
                 StaffSpell.available.flatMap { spell ->
                     listOf(false, true).mapNotNull { secondary -> preparationClip(spell, secondary) }
                 },

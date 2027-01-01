@@ -9,6 +9,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal const val STAFF_MELEE_PEAK_TICK = 4
 internal const val STAFF_MELEE_CONTACT_TICK = 6
@@ -39,9 +40,11 @@ internal fun staffMeleeDisplayParts(
     if (ageTicks < 0 || durationTicks <= 0 || ageTicks >= endTick ||
         targetReach <= MELEE_START_DISTANCE + 0.1) return emptyList()
 
+    if (spell == StaffSpell.FROST) return staffFrostFanParts(ageTicks, endTick, targetReach)
+
     val progress = smoothMelee(ageTicks.toDouble() / STAFF_MELEE_PEAK_TICK)
     val followThrough = smoothMelee((ageTicks - STAFF_MELEE_CONTACT_TICK).toDouble() / 2.0)
-    val shape = meleeShape(spell, progress, followThrough, ageTicks)
+    val shape = meleeShape(spell, progress, followThrough)
     if (shape.isEmpty() || shape.size > MAX_PARTS) return emptyList()
 
     // Fit against the full contact footprint so every spell reaches the same authored range at age 4.
@@ -79,7 +82,58 @@ internal fun staffMeleeDisplayParts(
             scale = Vector3f(part.scale).mul(scaleFactor),
         )
     }
-    return if (spell == StaffSpell.FAULT) staffFaultMeleeFollowThrough(fitted, ageTicks) else fitted
+    val body = if (spell == StaffSpell.FAULT) staffFaultMeleeFollowThrough(fitted, ageTicks) else fitted
+    return body + staffMeleeEdge(spell, targetReach, ageTicks, progress, body)
+}
+
+/** Project the eye-centred hit sphere onto the height of each glint. The last two
+ * keyframes before contact share the same end points, including the flanks. */
+private fun staffMeleeEdge(spell: StaffSpell, reach: Double, age: Int, progress: Double,
+    body: List<StaffDisplayPart>): List<StaffDisplayPart> {
+    if (reach < 3.2) return emptyList()
+    val halfAngle = Math.toRadians(STAFF_FRONTAL_HALF_ANGLE)
+    val life = 1.0 - smoothMelee((age - STAFF_MELEE_CONTACT_TICK) / 5.0)
+    fun point(turn: Double, y: Double, fraction: Double = 1.0): Vector3f {
+        val drop = .25 - y
+        val radius = sqrt(reach * reach - drop * drop) * fraction
+        val angle = turn * halfAngle
+        return Vector3f((sin(angle) * radius).toFloat(), y.toFloat(), (cos(angle) * radius).toFloat())
+    }
+    return buildList(8) {
+        fun stroke(id: String, mat: Material, a: Vector3f, b: Vector3f, width: Double, height: Double) {
+            val part = link(mat, a, b, width, height)
+            part.scale.mul((life * progress).coerceAtLeast(.001).toFloat())
+            add(part.copy(identity = id, visible = life * progress > .001))
+        }
+        if (spell == StaffSpell.LUNAR) {
+            // The silver cut races right to left across the floor beneath the upright crescent.
+            fun rim(i: Int): Vector3f {
+                val turn = i / 4.0 - 1.0
+                val advance = progress + turn * .76 * progress * (1.0 - progress)
+                return point(turn, -.99 - .15 * abs(turn), advance + (1.0 - advance) * 3.2 / reach)
+            }
+            repeat(8) { i ->
+                val taper = sin((i + .5) * PI / 8.0)
+                stroke("lunar:edge:$i", if (i in 2..5) Material.SMOOTH_QUARTZ else Material.BLUE_ICE,
+                    rim(i), rim(i + 1), .065 + .125 * taper, .055 + .07 * taper)
+            }
+        } else {
+            // Two jagged lava fissures fork out of the dark central plates on either side.
+            for (wing in 0..1) for (row in 0..1) {
+                val side = wing * 2.0 - 1.0
+                val angle = side * (1.0 - .46 * row)
+                val rift = "fault:rift:$wing:$row:1"
+                val root = body.first { it.identity == rift }.center
+                val joint = point(angle * (1.0 - .29 * row), FLOOR_Y - .09, .68 + .18 * row)
+                val tip = point(angle, FLOOR_Y + .025)
+                val end = Vector3f(root).lerp(tip, progress.toFloat())
+                val elbow = Vector3f(root).lerp(joint, progress.toFloat())
+                val key = "fault:edge:$wing:$row"
+                stroke("$key:root", Material.ORANGE_CONCRETE, root, elbow, .25, .115)
+                stroke("$key:tip", Material.OCHRE_FROGLIGHT, elbow, end, .156, .126)
+            }
+        }
+    }
 }
 
 /** A compact material/particle layer emitted from surfaces of the same advancing parts. */
@@ -89,21 +143,15 @@ internal fun staffMeleeParticles(
     durationTicks: Int,
     reach: Double,
 ): List<StaffParticleSample> {
+    if (spell == StaffSpell.FROST) {
+        if (!reach.isFinite() || reach <= MELEE_START_DISTANCE + .1 || ageTicks >= durationTicks) return emptyList()
+        return staffFrostFanParticles(ageTicks, reach.coerceAtMost(MELEE_MAX_REACH))
+    }
     if (spell !in STAFF_MELEE_SPELLS || ageTicks !in listOf(2, 4, 6) ||
         ageTicks > MELEE_PARTICLE_STOP_TICK || durationTicks <= ageTicks) return emptyList()
     val parts = staffMeleeDisplayParts(spell, ageTicks, durationTicks, reach)
     if (parts.isEmpty()) return emptyList()
     val samples = when (spell) {
-        StaffSpell.FROST -> listOf(
-            surfaceSample(parts, "frost:jaw:0:0", Particle.BLOCK, 3, Material.PACKED_ICE.createBlockData(), Vector(0.12, 0.06, 0.1), 0.045),
-            surfaceSample(parts, "frost:jaw:0:3", Particle.SNOWFLAKE, 2, spread = Vector(0.12, 0.10, 0.12)),
-            surfaceSample(parts, "frost:jaw:1:3", Particle.BLOCK, 3, Material.BLUE_ICE.createBlockData(), Vector(0.12, 0.06, 0.1), 0.045),
-            surfaceSample(parts, "frost:tooth:0:1", Particle.SNOWFLAKE, 2, spread = Vector(0.10, 0.1, 0.1)),
-            surfaceSample(parts, "frost:tooth:1:1", Particle.BLOCK, 3, Material.BLUE_ICE.createBlockData(), Vector(0.1, 0.06, 0.1), 0.04),
-            surfaceSample(parts, "frost:spall:0", Particle.SNOWFLAKE, 2, spread = Vector(0.1, 0.1, 0.1)),
-            surfaceSample(parts, "frost:spall:3", Particle.BLOCK, 3, Material.PACKED_ICE.createBlockData(), Vector(0.1, 0.06, 0.1), 0.04),
-        )
-
         StaffSpell.FAULT -> listOf(
             surfaceSample(parts, "fault:hammer:0", Particle.BLOCK, 2, Material.BASALT.createBlockData(), Vector(0.07, 0.025, 0.06), 0.02),
             surfaceSample(parts, "fault:hammer:2", Particle.CRIT, 1, spread = Vector(0.06, 0.06, 0.06), speed = 0.025),
@@ -164,8 +212,7 @@ private fun surfaceSample(
     )
 }
 
-private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Double,
-    ageTicks: Int = STAFF_MELEE_PEAK_TICK): List<StaffDisplayPart> = buildList {
+private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Double): List<StaffDisplayPart> = buildList {
     val p = progress.coerceIn(0.0, 1.0)
     val follow = followThrough.coerceIn(0.0, 1.0)
 
@@ -220,71 +267,6 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
     }
 
     when (spell) {
-        StaffSpell.FROST -> {
-            val after = ageTicks - STAFF_MELEE_CONTACT_TICK
-            repeat(2) { jaw ->
-                val side = if (jaw == 0) -1.0 else 1.0
-                fun point(t: Double): Vector3f {
-                    val x = side * (4.38 - 3.88 * t - p * 1.10 * (1.0 - t))
-                    val y = FLOOR_Y + .48 + .18 * sin(t * PI) + jaw * .035
-                    return Vector3f(x.toFloat(), y.toFloat(), (1.72 + 4.58 * t).toFloat())
-                }
-                repeat(4) { joint ->
-                    val split = smoothMelee((after - .8 * (3 - joint)) / 3.0)
-                    val shift = Vector3f((side * .57 * split).toFloat(), (-.39 * split).toFloat(), 0f)
-                    segment("frost:jaw:$jaw:$joint",
-                        if (joint % 2 == 1) Material.LIGHT_BLUE_STAINED_GLASS else Material.PACKED_ICE,
-                        point(joint / 4.0).add(shift), point((joint + 1) / 4.0).add(shift),
-                        width = .86, height = .69, growth = p * (1.0 - .65 * split))
-                }
-                repeat(3) { tooth ->
-                    val split = smoothMelee((after - .8 * (2 - tooth)) / 3.0)
-                    val root = Vector3f(
-                        (side * (3.64 - tooth * .93 - p * .72 + .60 * split)).toFloat(),
-                        (FLOOR_Y + .12 + .48 * split).toFloat(),
-                        (3.14 + tooth * .88 + if (jaw == 0) .08 else -.04).toFloat())
-                    val height = when (tooth) { 0 -> 2.19; 1 -> 1.24; else -> 1.10 }
-                    val tip = Vector3f(root).add((side * (-1.12 + .98 * split)).toFloat(),
-                        (height * (1 - .24 * split) + jaw * .05).toFloat(), (.48 + tooth % 2 * .18).toFloat())
-                    val neck = Vector3f(root).lerp(tip, .60f)
-                    val bevel = Vector3f(root).lerp(tip, .84f)
-                    val size = p * (1.0 - .65 * split)
-                    segment("frost:tooth:$jaw:$tooth", if ((tooth + jaw) % 2 == 0) Material.BLUE_ICE else Material.PACKED_ICE,
-                        root, neck, .54 + (tooth % 2) * .06, .53, size)
-                    segment("frost:bevel:$jaw:$tooth", Material.PACKED_ICE, neck, bevel, .34, .33, size)
-                    segment("frost:point:$jaw:$tooth", Material.SNOW_BLOCK, bevel, tip, .17, .17, size)
-                }
-                // The fracture races back along each jaw from the point of contact.
-                fun crack(i: Int): Vector3f {
-                    val x = if (i == 0) 0.0 else i * .47 + if (i % 2 == 0) -.10 else .09
-                    return Vector3f((side * x).toFloat(), (FLOOR_Y + 1.03 + i % 2 * .16).toFloat(),
-                        (5.82 - .49 * i + if (i % 2 == 0) -.08 else .17).toFloat())
-                }
-                repeat(6) { i ->
-                    val local = after - i * .52
-                    val light = smoothMelee((local + .5) / .7) * (1 - smoothMelee((local - 1.2) / 1.65))
-                    segment("frost:crack:$jaw:$i", Material.SNOW_BLOCK, crack(i), crack(i + 1), .104, .093, light)
-                }
-            }
-
-            // Small spalls break outward only after the jaws meet; they share stable slots with the jaws.
-            repeat(6) { index ->
-                val side = if (index % 2 == 0) -1.0 else 1.0
-                val scatter = follow * (0.38 + (index % 3) * 0.12)
-                piece("frost:spall:$index",
-                    if (index % 2 == 0) Material.PACKED_ICE else Material.BLUE_ICE,
-                    side * (0.82 + index / 2 * 0.58 + scatter),
-                    FLOOR_Y + 0.54 + follow * (0.42 + (index % 3) * 0.14),
-                    4.92 + index % 3 * 0.42 - follow * 0.18,
-                    0.52, 0.43, 0.42,
-                    yaw = side * (0.18 + index * 0.025),
-                    pitch = side * (0.08 + follow * 0.12),
-                    roll = side * (0.13 + follow * 0.10),
-                    growth = p * (0.05 + follow * 0.85),
-                )
-            }
-        }
-
         StaffSpell.FAULT -> {
             // A heavy leading fracture hammers forward; branching seams open sideways in sequence.
             repeat(4) { row ->
@@ -294,7 +276,7 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
                 piece("fault:hammer:$row",
                     when (row % 3) { 0 -> Material.OBSIDIAN; 1 -> Material.BASALT; else -> Material.BLACKSTONE },
                     (if (row % 2 == 0) -0.08 else 0.12) * p,
-                    FLOOR_Y + height * 0.5 + 0.50 * beat - settle,
+                    FLOOR_Y + height * 0.5 - .28 + .095 * beat - settle,
                     1.82 + row * 1.38,
                     1.54 + (row % 2) * 0.18, height, 1.18 + (row % 3) * 0.12,
                     yaw = (if (row % 2 == 0) -1 else 1) * (0.12 + beat * 0.12),
@@ -309,7 +291,7 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
                     val baseZ = 2.02 + branch * 2.12 + if (sideIndex == 0) 0.0 else 0.16
                     fun riftPoint(t: Double): Vector3f {
                         val x = side * (0.28 + 4.02 * t * p)
-                        val y = FLOOR_Y + 0.26 + (0.62 + branch * 0.16) * t * p - follow * .30
+                        val y = FLOOR_Y + .06 + (.29 + branch * .14) * t * p - follow * .23
                         val z = baseZ + 1.08 * t + sin(t * PI * 2 + branch) * 0.16 * p
                         return Vector3f(x.toFloat(), y.toFloat(), z.toFloat())
                     }

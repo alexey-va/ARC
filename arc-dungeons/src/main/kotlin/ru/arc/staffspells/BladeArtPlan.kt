@@ -38,17 +38,29 @@ internal data class BladeArtPlan(
         (if (move == BladeMove.AWAKENED) 1.35 else 1.0)
 }
 
+internal const val RIFT_START = .15f
+internal const val RIFT_HALF_WIDTH = .95f
+internal const val PHOENIX_START = .25f
+internal const val LOTUS_RADIUS = 3.25f
+internal const val DRAGON_RADIUS = 3.6f
+
+// Each two-tick display keyframe reaches the far edge of the corresponding damage band.
+private val phoenixBands = floatArrayOf(1.5f, 2.2f, 3.2f, 3.8f)
+internal fun phoenixHalfWidth(ahead: Float) = .84f + .62f * ahead.coerceAtLeast(0f)
+internal fun phoenixFront(age: Int): Float {
+    val elapsed = (age - 10).coerceIn(0, phoenixBands.size * 2)
+    val band = elapsed / 2
+    val start = if (band == 0) 0f else phoenixBands[band - 1]
+    return if (elapsed % 2 == 0) start else (start + phoenixBands[band]) * .5f
+}
+
 internal fun bladeContactTick(style: BladeStyle, move: BladeMove, index: Int, ahead: Float = 0f): Int {
     if (move == BladeMove.COUNTER) return 0
     val awake = move == BladeMove.AWAKENED
     return when (style) {
         BladeStyle.RIFT -> if (awake) 16 else 10
-        BladeStyle.PHOENIX -> when {
-            ahead <= 1.5f -> 12
-            ahead <= 2.2f -> 14
-            ahead <= 3.2f -> 16
-            else -> 18
-        }
+        BladeStyle.PHOENIX -> 12 + 2 * phoenixBands.indexOfFirst { ahead <= it }
+            .let { if (it < 0) phoenixBands.lastIndex else it }
         BladeStyle.LOTUS -> if (awake) 20 else 10
         BladeStyle.WOLF -> 4 + 6 * index
         BladeStyle.DRAGON -> if (awake) 22 else 10
@@ -59,12 +71,12 @@ internal fun bladeInArea(style: BladeStyle, point: Vector3f, distance: Float): B
     if (!point.isFinite || abs(point.y) > 1.65f) return false
     val z = point.z
     return when (style) {
-        BladeStyle.RIFT -> z in .15f..distance && abs(point.x) <= .95f
-        BladeStyle.PHOENIX -> z in .25f..(distance + 3.8f) &&
-            abs(point.x) <= .84f + .62f * (z - distance).coerceAtLeast(0f)
-        BladeStyle.LOTUS -> hypot(point.x, z) <= 3.25f
+        BladeStyle.RIFT -> z in RIFT_START..distance && abs(point.x) <= RIFT_HALF_WIDTH
+        BladeStyle.PHOENIX -> z in PHOENIX_START..(distance + phoenixBands.last()) &&
+            abs(point.x) <= phoenixHalfWidth(z - distance)
+        BladeStyle.LOTUS -> hypot(point.x, z) <= LOTUS_RADIUS
         BladeStyle.WOLF -> hypot(point.x, z) <= 7.5f
-        BladeStyle.DRAGON -> hypot(point.x, z) <= 3.6f
+        BladeStyle.DRAGON -> hypot(point.x, z) <= DRAGON_RADIUS
     }
 }
 

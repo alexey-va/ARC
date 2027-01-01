@@ -22,7 +22,7 @@ class StaffIcicleVolleyTest : FreeSpec({
             h.controller.start()
             h.controller.cast(player, StaffCastInput.PRIMARY, .6)
             val shots = h.visualPlays.filter { it.spell == StaffSpell.ICICLE }
-            h.scheduler.tick(8)
+            h.scheduler.tick(6)
             h.hits shouldBe emptyList()
             h.projectileMoves.count { it.id == shots.first().id } shouldBe 5
 
@@ -173,7 +173,7 @@ class StaffIcicleVolleyTest : FreeSpec({
             h.controller.start()
             h.controller.cast(player, StaffCastInput.PRIMARY, .6)
             val firstShot = h.visualPlays.first { it.spell == StaffSpell.ICICLE }.id
-            h.scheduler.tick(4)
+            h.scheduler.tick(staffIcicleLaunchDelay(0).toLong())
             val firstStep = h.projectileMoves.single { it.id == firstShot }
             val forwardHit = staffBlockHit(firstStep.at, firstStep.direction, staffIcicleStep(2), ignoreVegetation = true)
             (forwardHit.hit != null) shouldBe true

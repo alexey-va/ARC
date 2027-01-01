@@ -71,11 +71,11 @@ class StaffTechniqueGeometryTest : FreeSpec({
     "the remaining technique geometries retain finite bounded pieces and stable identities" {
         val chain = staffChainTechniqueParts(.45f, 0)
         val chainIds = chain.map { it.identity }
-        chain.size shouldBe 9
+        chain.size shouldBe 24
         listOf(1, 2, 4, 7, 12).forEach { pulse ->
             val frame = staffChainTechniqueParts(.45f, pulse)
             frame.map { it.identity } shouldBe chainIds
-            assertFiniteParts(frame, 9)
+            assertFiniteParts(frame, 24)
         }
 
         val burst = staffIcicleRadialParts(4)
@@ -200,6 +200,23 @@ class StaffTechniqueGeometryTest : FreeSpec({
         parts.map { it.identity } shouldBe staffEmberTrailParts(points, origin, 2).map { it.identity }
     }
 
+    "CHAIN throw opens its charged shell in two ticks and its wake ends at the previous pose" {
+        val from = Vector3f(-.58f, -.48f, -3f)
+        val hand = staffChainTechniqueParts(0f, 0)
+        val thrown = staffChainTechniqueParts(0f, 1, previousOffset = from)
+        val open = staffChainTechniqueParts(0f, 2, previousOffset = Vector3f(0f, 0f, -2.15f))
+        fun core(parts: List<StaffDisplayPart>) = parts.single { it.identity == "chain:q:core" }
+        fun shellRadius(parts: List<StaffDisplayPart>) = parts.filter { it.identity!!.contains(":arc:") }
+            .maxOf { it.rotation.transform(Vector3f(0f, 0f, it.scale.z * .5f)).add(it.center).length() }
+        (core(hand).scale.x < core(thrown).scale.x && core(thrown).scale.x < core(open).scale.x) shouldBe true
+        (shellRadius(hand) < .6f && shellRadius(thrown) > .84f && shellRadius(open) > .99f) shouldBe true
+        hand.filter { it.identity!!.contains(":wake:") }.all { it.visible && it.scale.z < .4f } shouldBe true
+        hand.map { it.identity } shouldBe thrown.map { it.identity }
+        val tail = thrown.single { it.identity == "chain:q:wake:tail" }
+        val start = tail.rotation.transform(Vector3f(0f, 0f, -.5f * tail.scale.z)).add(tail.center)
+        (start.distance(from) < .001f) shouldBe true
+    }
+
     "CHAIN area fracture covers its radius in volume and keeps one shrinking core through the seam" {
         val orbCore = staffChainTechniqueParts(0f, 4).single { it.identity == "chain:q:core" }
         val frames = (0 until STAFF_CHAIN_BURST_TICKS).map { staffChainBurstParts(it) }
@@ -222,6 +239,12 @@ class StaffTechniqueGeometryTest : FreeSpec({
         val arc = directed.single { it.identity == "chain:q:burst:arc:3" }
         val tip = arc.rotation.transform(Vector3f(0f, 0f, arc.scale.z * .5f)).add(arc.center)
         (tip.distance(contact) < .001f) shouldBe true
+        val splash = directed.filter { it.identity!!.endsWith(":outer") }.map {
+            it.rotation.transform(Vector3f(0f, 0f, it.scale.z * .5f)).add(it.center)
+        }
+        splash.size shouldBe 4
+        splash.all { abs(it.length() - STAFF_CHAIN_DETONATION_RADIUS.toFloat()) < .01f } shouldBe true
+        (splash[0].x * splash[2].x < 0 && splash[1].z * splash[3].z < 0) shouldBe true
         directed.map { it.identity } shouldBe staffChainBurstParts(6, contact).map { it.identity }
         staffChainBurstParts(STAFF_CHAIN_BURST_TICKS) shouldBe emptyList()
     }

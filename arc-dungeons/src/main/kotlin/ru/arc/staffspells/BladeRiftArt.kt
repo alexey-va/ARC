@@ -3,6 +3,7 @@ package ru.arc.staffspells
 import org.bukkit.Material
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.eliteloot.BladeStyle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -12,20 +13,33 @@ internal fun bladeRiftArt(age: Int, move: BladeMove, points: List<Vector3f>, end
     if (age !in 0 until move.duration || points.isEmpty() || !end.lengthSquared().isFinite()) return emptyList()
     val count = if (move == BladeMove.COUNTER) 1 else minOf(3, points.size)
     for (i in 0 until count) if (!points[i].lengthSquared().isFinite()) return emptyList()
-    val hit = when (move) {
-        BladeMove.NORMAL -> 10
-        BladeMove.AWAKENED -> 16
-        BladeMove.COUNTER -> 0
-    }
+    val hit = bladeContactTick(BladeStyle.RIFT, move, 0)
     return buildList(48) {
         val cuts = if (move == BladeMove.COUNTER) 2 else 3
-        repeat(cuts) { i -> riftCut(points[i % count], i, age, hit, move, end) }
+        repeat(cuts) { i -> riftCut(points[i % count], i, age, hit, move) }
+        if (move != BladeMove.COUNTER) riftLane(age, hit, end.z)
         when (move) {
             BladeMove.AWAKENED -> repeat(3) { i -> riftShade(points[0], i, age, hit) }
             BladeMove.COUNTER -> riftShade(points[0], 0, age, hit)
             BladeMove.NORMAL -> Unit
         }
     }
+}
+
+/** The player has already dashed. A transverse blade sweeps back along the two banks of the actual lane. */
+private fun MutableList<StaffDisplayPart>.riftLane(age: Int, hit: Int, distance: Float) {
+    val fade = 1f - riftEase((age - hit) / 5f)
+    val sweep = riftEase(age.toFloat() / hit)
+    val z = distance + (RIFT_START - distance) * sweep
+    val skew = minOf(.59f, distance - z, z - RIFT_START).coerceAtLeast(0f)
+    val flare = 1f - riftEase(age / 4f) + riftEase((age - hit + 2f) / 2f)
+    for (s in -1..1 step 2) {
+        val x = RIFT_HALF_WIDTH * s
+        riftBar("rift:bank:$s", Material.AMETHYST_BLOCK, Vector3f(x, .09f, RIFT_START),
+            Vector3f(x, .09f, distance), .085f + .096f * flare, .1f, fade)
+    }
+    riftBar("rift:return", Material.PEARLESCENT_FROGLIGHT, Vector3f(-RIFT_HALF_WIDTH, .13f, z + skew),
+        Vector3f(RIFT_HALF_WIDTH, .13f, z - skew), .08f, .09f + .17f * flare, fade)
 }
 
 private fun riftEase(value: Float): Float {
@@ -45,7 +59,7 @@ private fun MutableList<StaffDisplayPart>.riftBar(
 
 /** A staggered opening, a frozen bevel, a single white snap. The banks become glass splinters. */
 private fun MutableList<StaffDisplayPart>.riftCut(
-    foot: Vector3f, i: Int, age: Int, hit: Int, move: BladeMove, end: Vector3f,
+    foot: Vector3f, i: Int, age: Int, hit: Int, move: BladeMove,
 ) {
     val counter = hit == 0
     val beat = age - hit
@@ -81,22 +95,18 @@ private fun MutableList<StaffDisplayPart>.riftCut(
             at(-half * (.77f - .66f * breakUp), s * (gap + .69f * breakUp), -.017f + s * .47f * breakUp),
             at(half * (1f - .72f * breakUp), s * (gap * .24f + .41f * breakUp), .018f), .082f + .071f * breakUp, live)
     }
-    val runner = half * (1f - 1.7f * open) + drift
+    val returning = if (counter) 0f else riftEase((age - 4f) / (hit - 4f))
+    val runner = half * (1f - 1.7f * open + 1.42f * returning) + drift
     val flash = (1f - riftEase(beat / 4f)) * snap
     val center = runner * (1f - snap)
     val span = .33f + (half - .33f) * snap
     val h = .07f + gap + .48f * breakUp
     edge("flash", pearl, at(center - span, h - .09f * snap, -.052f),
-        at(center + span, h - .09f * snap, -.052f), .083f + .057f * flash,
+        at(center + span, h - .09f * snap, -.052f), .092f + .117f * flash,
         live * (1f - riftEase(beat / 5f)))
 
-    // The bright dash initially travels along the floor, then joins the hung cut as its second edge.
-    val join = if (counter) 1f else riftEase((age - i * .8f) / 4f)
-    val glide = ((age + 1.5f) / 5.5f).coerceIn(0f, 1f)
-    fun wake(x: Float, u: Float) = Vector3f(end).mul(u).add(sign * (.38f + .21f * i), .17f + .22f * i, 0f)
-        .lerp(at(x, -h, .044f), join)
-    edge("wake", Material.SEA_LANTERN, wake(-half * .96f, (glide - .45f).coerceAtLeast(0f)),
-        wake(half * .42f, glide), .058f + .041f * flash, vanish * (1f - .48f * breakUp))
+    if (counter) edge("wake", Material.SEA_LANTERN, at(-half * .96f, -h, .044f),
+        at(half * .42f, -h, .044f), .058f + .041f * flash, vanish * (1f - .48f * breakUp))
 
     if (move == BladeMove.AWAKENED) return
     // Smaller companion cuts have different lengths and slopes. Their tips fly out after the snap.

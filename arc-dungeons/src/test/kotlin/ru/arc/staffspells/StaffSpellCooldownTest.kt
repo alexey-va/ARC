@@ -49,7 +49,7 @@ class StaffSpellCooldownTest : FreeSpec({
             config.staffHudBossbar(StaffSpellHudState(StaffSpell.GRAVITY, true, StaffSpellHudPhase.READY)),
             config.cooldown(StaffSpell.GRAVITY, true, 20, 40),
         ).forEach { component ->
-            coloredContent(component)["Shift + ПКМ"] shouldBe 0x73D9FF
+            controlKeys(component) shouldBe listOf("shift", "rmb")
             coloredContent(component)["Обвал"] shouldBe 0xCFB8FF
         }
         coloredContent(config.defense(StaffSpell.GRAVITY, true, 1.0))["Отпор"] shouldBe 0xCFB8FF
@@ -94,7 +94,7 @@ class StaffSpellCooldownTest : FreeSpec({
         val config = StaffSpellConfig(StaffTestConfig(mapOf(
             "frost.quick-name" to "Ледяные иглы",
             "frost.quick-secondary-name" to "Ледяной покров",
-            "messages.shield-cooldown" to "<ability> <seconds> с · Shift + ЛКМ",
+            "messages.shield-cooldown" to "<ability> <seconds> с · <input>",
         )))
         val plain = PlainTextComponentSerializer.plainText()
 

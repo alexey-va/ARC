@@ -9,6 +9,7 @@ import org.joml.Vector3f
 /** Offline snapshots copied from the production staff display geometry helper. */
 object StaffSpellPreviewExport {
     private const val FRAME_TICKS = StaffSpellDisplayEffects.FRAME_TICKS
+    private val frostReach = requireNotNull(staffMeleeReach(StaffSpell.FROST))
     private val chainFlightTicks = generateSequence(1) { it + 1 }.first { age ->
         (1..age).sumOf(::staffLightningStep) >= 76.8
     }
@@ -66,11 +67,6 @@ object StaffSpellPreviewExport {
         20 to 14.4,
         26 to 18.0,
     )
-    private fun icicleHailOffset(index: Int, count: Int): Pair<Double, Double> {
-        val angle = index * Math.PI * 2.0 / count
-        return kotlin.math.cos(angle) * 2.2 to kotlin.math.sin(angle) * 2.2
-    }
-
     private fun arsenalModes(length: Double, radius: Double, spell: String) = listOf(
         StaffCastInput.PRIMARY,
         StaffCastInput.SECONDARY,
@@ -115,13 +111,13 @@ object StaffSpellPreviewExport {
         "impactDurationTicks" to ICICLE_SHATTER_TICKS,
     )
 
-    private fun icicleHailTimeline(index: Int, count: Int) = mapOf(
+    private fun icicleHailTimeline(index: Int) = mapOf(
         "projectile" to index + 1,
-        "offsetFromGround" to icicleHailOffset(index, count).let { mapOf("x" to it.first, "z" to it.second) },
+        "offsetFromGround" to staffHailOffset(index).let { mapOf("x" to it.first, "z" to it.second) },
         "spawnHeightAboveGroundBlocks" to 10.15,
-        "launchTick" to staffIcicleLaunchDelay(index),
+        "launchTick" to staffHailDelay(index),
         "flightTicks" to icicleTravelTicks(10.15),
-        "impactTick" to staffIcicleLaunchDelay(index) + icicleTravelTicks(10.15) - 1,
+        "impactTick" to staffHailDelay(index) + icicleTravelTicks(10.15) - 1,
         "initialDisplayDurationTicks" to 60,
         "impactDurationTicks" to ICICLE_SHATTER_TICKS,
     )
@@ -143,12 +139,14 @@ object StaffSpellPreviewExport {
                 animationAgeOffsetTicks = 40, transitionFromAgeTicks = 40)),
         ),
         StaffSpell.FROST to listOf(
-            Event("fan", Inputs(28.0, kotlin.math.tan(Math.toRadians(50.0)) * 28.0, 24, impact = false)),
-            Event("radial-ice-nova", Inputs(8.0, 8.0, 30, impact = true, secondary = true),
+            Event("fan", Inputs(frostReach, frostReach * kotlin.math.sin(Math.toRadians(STAFF_FRONTAL_HALF_ANGLE)),
+                staffMeleeDuration(StaffSpell.FROST), impact = false),
+                trajectoryNote = "Four rows erupt in front of the caster with contacts at ticks 4, 6, 8 and 10 including interpolation."),
+            Event("radial-ice-nova", Inputs(8.0, 8.0, STAFF_FROST_RING_TICKS, impact = true, secondary = true),
                 sceneTimeline = mapOf("effects" to listOf(mapOf(
-                    "kind" to "radial-ice-wave", "startTick" to 0, "durationTicks" to 30,
+                    "kind" to "radial-ice-wave", "startTick" to 0, "durationTicks" to STAFF_FROST_RING_TICKS,
                 ))),
-                trajectoryNote = "Production secondary frost radial wave at the caster origin; one display scene, with no projectile route."),
+                trajectoryNote = "The ice front expands around the caster and reaches eight blocks at tick 10."),
         ),
         StaffSpell.ICICLE to listOf(
             Event("charge-empty", Inputs(0.0, 0.0, 40, impact = false, chargeProgress = 0.0)),
@@ -174,26 +172,16 @@ object StaffSpellPreviewExport {
                     "projectiles" to (0 until 11).map { iciclePrimaryTimeline(it, 11) },
                 ),
                 trajectoryNote = "Fully charged production ICICLE release with eleven shoulder launches, each using its eleven-shot anchor spread and live launch delay."),
-            Event("downward-hail", Inputs(16.0, 0.9, icicleSceneDuration(10.15, 5), impact = false,
-                secondary = true, projectileCount = 5),
+            Event("downward-hail", Inputs(16.0, 0.9,
+                staffHailDelay(STAFF_HAIL_COUNT - 1) + icicleTravelTicks(10.15) + ICICLE_SHATTER_TICKS - 2,
+                impact = false, secondary = true, projectileCount = STAFF_HAIL_COUNT),
                 sceneTimeline = mapOf(
                     "groundCenter" to mapOf("x" to 0.0, "z" to 16.0),
                     "shatterDurationTicks" to ICICLE_SHATTER_TICKS,
-                    "projectilesAtZeroCharge" to 5,
-                    "projectilesAtFullCharge" to 9,
-                    "projectiles" to (0 until 5).map { icicleHailTimeline(it, 5) },
+                    "burstRadius" to STAFF_HAIL_BURST,
+                    "projectiles" to (0 until STAFF_HAIL_COUNT).map(::icicleHailTimeline),
                 ),
-                trajectoryNote = "Five ICICLE secondary crystals spawn around the selected ground point, descend with staffIcicleStep, then use the production eight-piece shatter for 10 ticks. A fully charged release launches nine."),
-            Event("fully-charged-downward-hail", Inputs(16.0, 0.9,
-                icicleSceneDuration(10.15, 9), impact = false, secondary = true, projectileCount = 9),
-                sceneTimeline = mapOf(
-                    "groundCenter" to mapOf("x" to 0.0, "z" to 16.0),
-                    "shatterDurationTicks" to ICICLE_SHATTER_TICKS,
-                    "projectilesAtZeroCharge" to 5,
-                    "projectilesAtFullCharge" to 9,
-                    "projectiles" to (0 until 9).map { icicleHailTimeline(it, 9) },
-                ),
-                trajectoryNote = "Fully charged secondary ICICLE release with nine descending crystals, using the production ring spacing and launch delays."),
+                trajectoryNote = "An instant hail strike hits the reticle first, then three opposing pairs."),
         ),
         StaffSpell.FAULT to listOf(
             Event("ground-eruption-chain", Inputs(18.0, 2.0, 48, impact = true), firstFrameTick = 2,
@@ -486,9 +474,9 @@ object StaffSpellPreviewExport {
         val direction: org.bukkit.util.Vector
         val remainingDistance: Double
         val count = event.inputs.projectileCount ?: 3
-        val delay = staffIcicleLaunchDelay(index)
+        val delay = if (secondary) staffHailDelay(index) else staffIcicleLaunchDelay(index)
         if (secondary) {
-            val offset = icicleHailOffset(index, count)
+            val offset = staffHailOffset(index)
             position = org.bukkit.util.Vector(offset.first, 10.15, 16.0 + offset.second)
             direction = org.bukkit.util.Vector(0.0, -1.0, 0.0)
             remainingDistance = 10.15
@@ -584,11 +572,14 @@ object StaffSpellPreviewExport {
                     }
                 } else homingFlightRoute(lastTick, eyeHeight, angle, event.inputs.secondary, chainRoute)
                 val localRoute = route.map { Vector3f(it).sub(origin) }
-                staffLightningTrailParts(localRoute, fade)
+                staffLightningTrailParts(localRoute, fade, contact = impact)
             }
             // A secondary cast owns three separate scene budgets; each trail stays below MAX_PARTS.
             return parts to origin
         }
+        if (spell == StaffSpell.FROST && !event.inputs.secondary)
+            return staffMeleeDisplayParts(spell, frame.ageTicks, event.inputs.durationTicks, event.inputs.length) to
+                Vector3f(0f, (eyeHeight - .25).toFloat(), 0f)
         if (spell == StaffSpell.ICICLE) return icicleGeometry(event, frame, eyeHeight) to Vector3f()
         if (spell == StaffSpell.FAULT) return faultGeometry(event, frame) to Vector3f()
         val baseParts = staffDisplayParts(
@@ -769,17 +760,20 @@ object StaffSpellPreviewExport {
             "palette" to palette,
             "coordinates" to mapOf("space" to "spell-local", "origin" to "cast point; +Z forward", "unit" to "block"),
             "cameraNote" to "The first 12 readability-prefixed states use the standing player eye at local (0, 1.62, 0), default 70-degree FOV and no autozoom. They sample centerline CHAIN travel at 8/16/24 blocks, LANCE at 8/16/24 blocks, primary MARK at 16, black holes at 8/16, and the NOVA vine and aimed bloom. Remaining states retain production geometry frames, all four Arsenal inputs and standing/sneaking filters.",
-            "evidence" to "Every geometry frame calls production staffDisplayParts, staffChargeParts or staffLightningTrailParts. Player-filtered states call production staffSweptPartClearOfEye with the exported camera direction and zero viewer velocity. The legacy offset-target CHAIN route remains explicitly labeled; curated primary routes start at yaw 0 and target straight ahead. These are offline source-driven block-display previews, not native Minecraft lighting, interpolation, particles, sounds or measured client acceptance.",
+            "evidence" to "Every geometry frame calls production staffDisplayParts, staffMeleeDisplayParts, staffChargeParts or staffLightningTrailParts. Player-filtered states call production staffSweptPartClearOfEye with the exported camera direction and zero viewer velocity. The legacy offset-target CHAIN route remains explicitly labeled; curated primary routes start at yaw 0 and target straight ahead. These are offline source-driven block-display previews, not native Minecraft lighting, interpolation, particles, sounds or measured client acceptance.",
         )).plus("\n"))
         // A compact continuous shape reel, including weak/full release and every quick gesture.
         // The anchor is fixed for fair silhouette comparisons; it is not a simulated world trajectory.
         val clips = selected.flatMap { spell ->
             StaffCastInput.entries.flatMap { input ->
-                (if (input.quick) listOf(0.0) else listOf(0.0, 1.0)).map { charge ->
+                val frostAttack = if (spell == StaffSpell.FROST && !input.quick)
+                    events.getValue(spell).single { it.inputs.input == input } else null
+                (if (input.quick || frostAttack != null) listOf(0.0) else listOf(0.0, 1.0)).map { charge ->
                     val legacyQuick = input.quick && spell !in setOf(StaffSpell.NOVA, StaffSpell.LUNAR,
                         StaffSpell.GALE, StaffSpell.TIDE, StaffSpell.REQUIEM, StaffSpell.PRISM)
                     val profile = if (legacyQuick) staffQuickProfile(spell, input.secondary) else null
-                    val duration = if (legacyQuick) STAFF_QUICK_DURATION_TICKS else if (input.quick) 14 else 20
+                    val duration = frostAttack?.inputs?.durationTicks ?:
+                        if (legacyQuick) STAFF_QUICK_DURATION_TICKS else if (input.quick) 14 else 20
                     val length = if (profile == null) 12.0 else when (profile.hitShape) {
                         StaffQuickHitShape.POINT, StaffQuickHitShape.CAGE, StaffQuickHitShape.COLUMN ->
                             if (spell == StaffSpell.MARK) .1 else if (spell == StaffSpell.CHAIN) profile.reach else 1.8
@@ -787,14 +781,19 @@ object StaffSpellPreviewExport {
                     }
                     val radius = profile?.radius ?: if (input.quick) 2.0 else 3.0
                     val impact = !input.quick && spell in setOf(StaffSpell.LANCE, StaffSpell.FAULT)
-                    val event = Event("motion-${input.name.lowercase()}-${charge.toInt()}",
+                    val event = frostAttack ?: Event("motion-${input.name.lowercase()}-${charge.toInt()}",
                         Inputs(length, radius, duration, impact, input.secondary, input = input))
                     mapOf("id" to "${spell.id}-${input.name.lowercase()}-${charge.toInt()}",
                         "spell" to spell.id, "input" to input.name, "charge" to charge,
                         "particleOnly" to staffParticleOnlyQuick(spell, input),
                         "durationTicks" to duration, "frames" to (0..duration step FRAME_TICKS).map { age ->
-                            val parts = staffDisplayParts(spell, age, duration, length,
+                            val parts = if (frostAttack == null) staffDisplayParts(spell, age, duration, length,
                                 radius, impact, input.secondary, input = input, charge = charge)
+                            else if (age >= duration) emptyList()
+                            else {
+                                val (local, origin) = geometry(spell, frostAttack, Frame("tick-$age", age), 1.62)
+                                local.map { it.copy(center = Vector3f(it.center).add(origin)) }
+                            }
                             mapOf("tick" to age, "pieces" to parts.mapIndexed { i, part -> pieceMetadata(spell, event, i, part) })
                         })
                 }

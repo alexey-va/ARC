@@ -32,16 +32,15 @@ private fun attackProfile(spell: StaffSpell) = when (spell) {
     StaffSpell.NECROMANCER, StaffSpell.INFERNO -> StaffAttackProfile.UNCHANGED
 }
 
-/** Recovery is measured from release. Only Ember and Icicle spend the extra 32 ticks charging. */
+/** Recovery is measured from release. Only Ember still spends a full 32 ticks charging after windup. */
 internal fun StaffSpellTuning.playerAttack(spell: StaffSpell, secondary: Boolean,
     charge: Double, duel: Boolean): StaffSpellTuning {
     val profile = attackProfile(spell)
     val weight = if (duel) 1.0 else if (secondary) profile.secondary else profile.primary
     val scaled = weight * (1.0 + .75 * charge)
     val credit = when {
-        secondary || spell != StaffSpell.EMBER && spell != StaffSpell.ICICLE -> 0
+        secondary || spell != StaffSpell.EMBER -> 0
         !duel -> 16
-        spell == StaffSpell.ICICLE -> 10
         else -> 8
     }
     val recovery = when {

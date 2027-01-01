@@ -7,10 +7,51 @@ import io.mockk.slot
 import io.mockk.verify
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.SoundCategory
 import org.bukkit.potion.PotionEffectType
+import org.mockbukkit.mockbukkit.entity.PlayerMock
 import java.util.UUID
 
 class StaffRootGaleBehaviorTest : FreeSpec({
+    "NOVA audibly sweeps on a miss and bites only at an accepted root contact" {
+        for (accepted in listOf(false, true)) withStaffHarness(hit = { _, _ -> accepted }) { h ->
+            val world = h.paper.addSimpleWorld("nova-sound-$accepted")
+            for (x in -12..12) for (z in 0..20) world.getBlockAt(x, 63, z).type = Material.STONE
+            val caster = h.player("roots", world, StaffSpell.NOVA) as PlayerMock
+            val observer = (h.player("observer", world, StaffSpell.NOVA) as PlayerMock).apply {
+                teleport(Location(world, .5, 64.0, 30.0))
+            }
+            val distant = (h.player("outside", world, StaffSpell.NOVA) as PlayerMock).apply {
+                teleport(Location(world, .5, 64.0, 96.0))
+            }
+            h.zombie(world, .5, 4.0)
+            h.zombie(world, 1.0, 4.0)
+            fun heard(player: PlayerMock, sound: Sound) = player.heardSounds.filter {
+                it.sound == sound.key.key && it.category == SoundCategory.PLAYERS
+            }
+            h.controller.start()
+            h.controller.cast(caster, StaffCastInput.PRIMARY, 0.0)
+            heard(caster, Sound.BLOCK_MANGROVE_ROOTS_BREAK).single().volume shouldBe .92f
+            heard(observer, Sound.ENTITY_PLAYER_ATTACK_SWEEP).size shouldBe 1
+            heard(distant, Sound.ENTITY_PLAYER_ATTACK_SWEEP) shouldBe emptyList()
+            h.scheduler.tick(2)
+            heard(caster, Sound.ENTITY_EVOKER_FANGS_ATTACK) shouldBe emptyList()
+            h.scheduler.tick(2)
+            for (listener in listOf(caster, observer)) {
+                val bites = heard(listener, Sound.ENTITY_EVOKER_FANGS_ATTACK)
+                bites.size shouldBe if (accepted) 1 else 0
+                if (accepted) {
+                    (bites.single().volume >= .65f) shouldBe true
+                    (bites.single().location.z > listener.eyeLocation.z) shouldBe (listener == caster)
+                }
+            }
+            h.scheduler.tick(10)
+            heard(caster, Sound.BLOCK_BAMBOO_BREAK).size shouldBe 1
+            heard(distant, Sound.ENTITY_EVOKER_FANGS_ATTACK) shouldBe emptyList()
+        }
+    }
+
     "NOVA fan sweeps once and each accepted victim keeps its own seventy-tick hold" {
         withStaffHarness { h ->
             val world = h.paper.addSimpleWorld("nova-fan-contact")

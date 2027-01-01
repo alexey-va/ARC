@@ -169,17 +169,21 @@ internal fun staffArsenalParticles(spell: StaffSpell, ageTicks: Int, durationTic
         StaffSpell.OSSUARY -> {
             val extent = radius.takeIf(Double::isFinite)?.coerceIn(.5, 16.0) ?: 3.4
             if (secondary) {
-                // Keep the destination quiet while the incoming prongs travel. The strike sends
-                // warm chips and a few cold sparks out along the same forward-facing fan.
+                // The prongs strike a sphere, including the ground between caster and victim.
+                // Show its cross-section at chip height, then break the rim into rising fragments.
                 if (ageTicks in OSSUARY_SECONDARY_STRIKE_TICK..(OSSUARY_SECONDARY_STRIKE_TICK + 2)) {
                     val f = (ageTicks - OSSUARY_SECONDARY_STRIKE_TICK) * .5
                     repeat(7) { i ->
-                        val lane = (i - 3) / 3.0
-                        val x = extent * lane * (.12 + .49 * f)
-                        val z = extent * (.08 + .19 * f) * (1.0 - .41 * abs(lane))
-                        mote(Particle.DUST_COLOR_TRANSITION, x, .78 + f * (1.58 - abs(lane)), z,
-                            bone, spread = .047, speed = .025)
-                        if (i % 2 == 0) mote(Particle.SOUL, x, 1.2 + f, z, spread = .032)
+                        val angle = (i + .5 * f) * PI * 2 / 7
+                        val y = .37 + .95 * f + .13 * (i % 3)
+                        val drop = OSSUARY_STRIKE_HEIGHT - y
+                        val r = sqrt((extent * extent - drop * drop).coerceAtLeast(0.0))
+                        mote(Particle.DUST_COLOR_TRANSITION, cos(angle) * r, y, sin(angle) * r,
+                            bone, spread = .038, speed = .022)
+                    }
+                    repeat(4) { i ->
+                        val tip = staffOssuaryTuskTip(i, extent)
+                        mote(Particle.SOUL, tip.x.toDouble(), tip.y + .53 * f, tip.z.toDouble(), spread = .032)
                     }
                 }
             } else if (ageTicks <= 6) {
@@ -189,7 +193,7 @@ internal fun staffArsenalParticles(spell: StaffSpell, ageTicks: Int, durationTic
                     val z = extent * (-.36 + .23 * i + .21 * rise)
                     mote(Particle.DUST_COLOR_TRANSITION, side * extent * .27, .075 + .35 * rise, z,
                         bone, spread = .045)
-                    mote(Particle.DUST_COLOR_TRANSITION, side * extent * (.34 + .22 * rise),
+                    mote(Particle.DUST_COLOR_TRANSITION, side * extent * (.34 + .63 * rise),
                         .07 + .42 * rise, z + .14, bone, spread = .028)
                     if (ageTicks == 6) mote(Particle.SOUL, side * extent * .37, .98, z)
                 }

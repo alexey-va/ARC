@@ -229,6 +229,10 @@ class BladeArtInputTest : FreeSpec({
             swap().isCancelled shouldBe true
             parries shouldBe listOf(grip)
             tick()
+            veto = true
+            click(ClickType.LEFT, InventoryAction.DROP_ALL_CURSOR)
+            drop(ItemStack(Material.STONE)).isCancelled shouldBe true
+            veto = false
             restoredQ()
             tick()
             casts shouldBe listOf(grip)

@@ -21,9 +21,10 @@ display bodies; the last sent pose collapses before cleanup.
 ## Controls
 
 Every staff uses right-click for its primary attack and Shift + right-click for
-its secondary attack. Ordinary attacks cast immediately. Ember and Icicle use
-hold-and-release right-click for their primary: hold to charge, then release to
-launch. Full charge takes 36 ticks (1.8 seconds); their secondary casts immediately.
+its secondary attack. Hold and release Ember or Icicle to fire the primary.
+Ember reaches full charge in 36 ticks (1.8 seconds). Icicle starts at 30%
+and reaches full charge in 12 ticks (0.6 seconds). Its recovery starts on release
+and no longer gets a discount for a long hold. Both secondary attacks cast immediately.
 Every staff uses left-click for frontal defense and Shift + left-click for its
 absorption shield.
 The vanilla client sends the native stop-using packet for these held attacks;
@@ -35,11 +36,16 @@ Primary, secondary, Q and F each keep a separate deadline per player, shared
 across all staff families. Another ability is available after that short interval,
 but changing staves cannot bypass the same ability's deadline. The action that
 starts recovery supplies its duration, including mastery adjustments. Mastery adjusts
-primary/secondary/channel recovery once using the captured cast. Item lore and the HUD name the actual controls of
-the held staff, including existing prototype and EliteMobs items.
+primary/secondary/channel recovery once using the captured cast.
 
-The personal setting is available at `/menu` → «Настройки» → «Интерфейс» →
-«Посохи»: hologram, top-screen bossbar, or off. Hologram placement has a separate
+New items show one instruction per control. With the resource pack, each
+control uses the ArcEvents icon. Clients without the pack see text labels.
+The HUD also applies to previously issued weapons. Switching slots, joining
+and casting leave stored lore untouched.
+
+Choose hologram, top-screen bossbar or off in `/menu` → «Настройки» →
+«Интерфейс» → «Посохи и клинки». A blade shows its Q technique, hit streak,
+awakening, parry and counterattack window. Hologram placement has a separate
 «Сверху» / «Снизу» choice and defaults to bottom. Both preferences persist in
 LuckPerms metadata (`arc-staff-hud-mode`, `arc-staff-hud-placement`). A mode
 change removes the prior surface on the next HUD update. The display shows
@@ -110,7 +116,8 @@ is held.
 Q is a staff technique; F is themed mobility in both ordinary worlds and magic
 arenas. ArcDuels no longer registers its former Q Echo or standalone F Blink.
 Shift + F remains the main-menu shortcut. A staff consumes world Q/F without
-vanilla item drop or hand swap; inventory drop controls remain native. Controls
+vanilla item drop or hand swap. Slot drops and clicks outside the inventory
+with an item on the cursor keep the native drop action. Controls
 are denied during duel preparation, countdown, spectator and locked states.
 
 | Staff | Q | F |
@@ -136,7 +143,7 @@ Q and F have separate per-player cooldowns shared by all staff families, retaine
 when changing staves or reconnecting. A four-tick GCD prevents same-tick bursts; round
 reset clears the round's cooldowns. Per-staff defaults live at
 `<staff>.hotkeys.q.cooldown-ticks` and `f.cooldown-ticks` in `staff-spells.yml`.
-The existing HUD and item lore expose Q/F availability and continuation state.
+The HUD shows when Q and F can be used, including the shared delay before a follow-up.
 Necromancer's Q starts a 20-second shared Q cooldown. After a 12-tick preparation,
 each existing archer can spend one remaining ordinary shot; a designated leading
 arrow has 2.5 times the normal power. The order grants no new actors, ammunition
@@ -145,8 +152,7 @@ per victim and eight per order, with at most eight pre-armor PvP damage per vict
 Native hurt immunity and the normal post-shot cooldown remain active.
 Target-dependent Q techniques also play their authored visual in a bounded aim
 point when no eligible enemy is present; combat still requires real eligible
-targets. Icicle charge starts with no visible shards and grows up to eleven;
-an exactly zero-charge release cancels without spending its primary cooldown.
+targets. A tap already releases four icicles. The full crown launches eleven.
 
 `StaffSpellConjurations` and `StaffSpellTechniques` own Q lifecycles;
 `StaffSpellMobility` owns F. All reuse the existing cast authorization and
@@ -179,13 +185,13 @@ damage or Minecraft-client acceptance.
 
 | ID · staff | Primary attack | Shift attack | Frontal guard | Absorption shield | Existing ItemsAdder skin |
 | --- | --- | --- | --- | --- | --- |
-| `chain` · Грозовая ветвь | Lightning jumps between up to four enemies | Грозовой круг expands a jagged lightning front eight blocks around the caster, blocked by cover | Грозовой заслон | Круговой покров | `3dfantasyweaponscit:divine_staff` |
+| `chain` · Грозовая ветвь | Lightning jumps between up to four enemies | Грозовой круг expands a jagged lightning front eleven blocks around the caster, blocked by cover | Грозовой заслон | Круговой покров | `3dfantasyweaponscit:divine_staff` |
 | `mark` · Разрыв | A targeted void rupture follows the enemy, then explodes | Чёрная дыра shrinks and draws mobs into a growing core, then releases survivors | Покров пустоты | Круговой покров | `3dfantasyweaponscit:night_staff` |
-| `frost` · Ледяной хлопок | A broad field of clustered ice teeth rises in front, reaches seven blocks and applies Slow II for two seconds by default | Полярный круг expands an ice front eight blocks from the caster | Ледяной щит | Круговой покров | `3dfantasyweaponscit:northgate_guardian_staff` |
+| `frost` · Ледяной хлопок | Four rows of crystals rise in a 110° fan, reach seven blocks and apply Slow II for two seconds by default | Полярный круг expands an ice front eight blocks from the caster in ten ticks | Ледяной щит | Круговой покров | `3dfantasyweaponscit:northgate_guardian_staff` |
 | `lance` · Солнечное копьё | A ranged solar spear pierces up to three enemies, applying damage when its light front arrives | Three diverging solar beams | Солнечный щит | Круговой покров | `3dfantasyweaponscit:sagrada_winged_staff` |
 | `ember` · Пепельная комета | Fireball grows below the reticle with four-tick interpolation, then launches immediately with forward speed and accelerates | Three ground circles lock on cast; the first meteor launches after a 15-tick warning | Огненный заслон | Круговой покров | `3dfantasyweaponscit:bermunde_hermit_staff` |
 | `nova` · Терновый хват | Seeded winding roots branch over terrain and climb one-block steps up to 18 blocks; airborne casts seed a visible surface | Терновая клетка warns around the aimed 4.5-block area, then closes inward | Терновый заслон | Круговой покров | `3dfantasyweaponscit:holy_celtic_staff` |
-| `icicle` · Ледяной венец | An irregular crown grows from zero to eleven icicles and retains the same bodies on release. The volley focuses one visible enemy; after losing it, airborne and delayed shards seek another near the current reticle, within their remaining travel budget | Five shards fall around the aimed point immediately | Кристальный заслон | Круговой покров | `3dfantasyweaponscit:olwen_staff` |
+| `icicle` · Ледяной венец | An irregular crown grows from four to eleven icicles and retains the same bodies on release. The volley focuses one visible enemy; after losing it, airborne and delayed shards seek another near the current reticle, within their remaining travel budget | Seven marked strikes hit the center and three opposing pairs. Overlapping bursts share one hit per victim | Кристальный заслон | Круговой покров | `3dfantasyweaponscit:olwen_staff` |
 | `fault` · Обсидиановый раскол | A broad basalt and obsidian rupture rises in front up to seven blocks and pushes enemies back | Каменный выброс warns, then erupts at the aimed point and lifts enemies | Каменный бастион | Круговой покров | `3dfantasyweaponscit:staff_of_unholy_wisdom` |
 | `lunar` · Лунный серп | One large moon crescent cuts across a seven-block frontal area | Two moon blades converge on the target | Лунный покров | Круговой покров | `3dfantasyweaponscit:black_snake_staff` |
 | `gale` · Посох бури | An open tornado wanders irregularly around the aimed point and lifts enemies along its path | Шквал follows full-pitch aim up to 56 blocks, including upward; contact with an enemy, cover or the endpoint triggers the burst | Ветряной щит | Круговой покров | `3dfantasyweaponscit:goblin_witch_staff` |
@@ -320,10 +326,10 @@ The kit retains its 0.4 damage multiplier. ARC reads separate reloadable
 `duel.<id>.damage` and `duel.<id>.cooldown-ticks` settings; PvE tuning is unchanged.
 Both arena values are included in the combat capability fingerprint.
 
-Against one unarmored opponent, primary tap casts deal 2.6–4 HP at 1.3–2.2
-second recovery, giving a theoretical 1.82–2.25 HP/s before misses, cover and
-invulnerability frames. Full charge on Ember and Icicle adds 1.8 seconds and
-scales damage by 1.75, with a maximum direct hit of 7 HP. Necromancer instead
+Against one unarmored opponent at the default duel multiplier, a quick Icicle
+release deals 3.92 HP at 30% charge. A full volley deals 5.6 HP with 12 ticks
+of charging and 40 ticks of recovery (about 2.15 HP/s before misses, cover
+and invulnerability frames). A fully charged Ember deals 7 HP. Necromancer instead
 has an eight-second recovery; each archer hit deals 0.8 HP. Ten archers build up over
 five casts and have a theoretical combined ceiling near 2.3 HP/s before misses
 and invulnerability frames. Successful summon hits can overlap later staff casts; the squad

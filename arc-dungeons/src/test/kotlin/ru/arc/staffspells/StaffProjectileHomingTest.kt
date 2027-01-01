@@ -176,14 +176,15 @@ class StaffProjectileHomingTest : FreeSpec({
                 }
                 h.controller.start()
                 launchHomingSpell(h, caster, StaffSpell.EMBER)
-                h.scheduler.tick(3)
+                h.scheduler.tick(1)
+                (h.projectileMoves.last().at.z < 17.0) shouldBe true
                 when (loss) {
                     "protection" -> allowed = false
                     "stale" -> current = false
                     "shield" -> (StaffMagicBarriers.register(java.util.UUID.randomUUID(),
-                        Location(world, .5, 63.0, 10.0), Vector(0.0, 0.0, 1.0), 4.0, 4.0) != null) shouldBe true
+                        Location(world, .5, 63.0, 17.0), Vector(0.0, 0.0, 1.0), 4.0, 4.0) != null) shouldBe true
                     else -> for (x in -5..5) for (y in 63..69)
-                        world.getBlockAt(x, y, if (loss == "observer") 2 else 10).type = Material.STONE
+                        world.getBlockAt(x, y, if (loss == "observer") 2 else 17).type = Material.STONE
                 }
                 repeat(50) {
                     target.teleport(target.location.add(.28, 0.0, 0.0))
@@ -191,9 +192,9 @@ class StaffProjectileHomingTest : FreeSpec({
                 }
                 h.hits shouldBe emptyList()
                 target.health shouldBe 20.0
-                h.movedEffects.size.let { count ->
+                h.projectileMoves.size.let { count ->
                     h.scheduler.tick(60)
-                    h.movedEffects.size shouldBe count
+                    h.projectileMoves.size shouldBe count
                 }
             }
         }

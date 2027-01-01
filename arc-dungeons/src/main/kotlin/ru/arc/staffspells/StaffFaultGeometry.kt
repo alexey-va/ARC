@@ -98,7 +98,7 @@ internal fun staffFaultDisplayParts(
     }
     if (!secondary) return parts
     // Compact the centre at contact, then peel the basalt away from the core.
-    val opening = faultSmooth(age / 5.4).toFloat()
+    val opening = faultSmooth(age / 3.2).toFloat()
     val lift = sin(PI * (age / 17.0).coerceIn(0.0, 1.0)).toFloat()
     parts.forEachIndexed { index, part ->
         val center = part.center
@@ -138,25 +138,30 @@ internal fun staffFaultMeleeFollowThrough(parts: List<StaffDisplayPart>, age: In
             val pose = stone.copy(center = moved, scale = Vector3f(stone.scale).mul(1f, 1f - .74f * drop, 1f))
             add(pose)
             if (slab || lip) {
-                val lower = pose.rotation.transform(Vector3f(0f, -.47f * pose.scale.y, 0f)).add(moved)
+                // Light the split on the exposed upper face. Its old undersurface sinks into the floor.
+                val seam = pose.rotation.transform(Vector3f(if (index % 2 == 0) .06f else -.06f,
+                    .49f * pose.scale.y, 0f)).add(moved)
                 val heat = (1.0 - faultSmooth((local - 1.7) / 3.0)).toFloat().coerceAtLeast(.001f)
                 add(StaffDisplayPart(if (slab) Material.OCHRE_FROGLIGHT else Material.ORANGE_CONCRETE,
-                    lower, Vector3f(pose.scale.x, .14f * pose.scale.y, pose.scale.z).mul(heat),
+                    seam, Vector3f(.19f * pose.scale.x, .14f * pose.scale.y, pose.scale.z).mul(heat),
                     Quaternionf(pose.rotation), identity = "fault:ember:$id"))
             }
         }
     }
 
-/** Six broken seams run inward for the eight-tick ground warning. */
-internal fun staffFaultWarningParts(age: Int, radius: Double): List<StaffDisplayPart> {
+internal const val STAFF_FAULT_SEAMS = 6
+internal fun staffFaultHeading(i: Int) = i * PI * 2 / STAFF_FAULT_SEAMS + .28 + sin(3.2 * i) * .14
+
+/** Six broken seams run from the exposed edge to the epicentre during the eight-tick warning. */
+internal fun staffFaultWarningParts(age: Int, radius: Double, limits: List<Double> = emptyList()): List<StaffDisplayPart> {
     if (age !in 0..10 || !radius.isFinite() || radius <= 0.0) return emptyList()
     val fade = (1.0 - faultSmooth((age - 7) / 4.0)).toFloat()
     return buildList(30) {
         val turns = doubleArrayOf(0.0, .14, -.095, .12, -.17, 0.0)
         val radii = doubleArrayOf(1.0, .72, .56, .35, .19, 0.0)
-        repeat(6) { i ->
-            val heading = i * PI / 3 + .28 + sin(3.2 * i) * .14
-            val range = radius * (.61 + .065 * (i % 3))
+        repeat(STAFF_FAULT_SEAMS) { i ->
+            val heading = staffFaultHeading(i)
+            val range = limits.getOrElse(i) { radius }.coerceIn(0.0, radius)
             val front = (age + 1.5 - i % 3 * .5) / 1.32
             fun point(j: Int): Vector3f {
                 val a = heading + turns[j]
@@ -167,11 +172,11 @@ internal fun staffFaultWarningParts(age: Int, radius: Double): List<StaffDisplay
                 val to = point(j + 1)
                 val delta = Vector3f(to).sub(from)
                 val progress = (front - j).coerceIn(.001, 1.0).toFloat()
-                val width = (if (front - j < 1.6) .099f else .071f) * fade
-                val q = Quaternionf().rotationTo(Vector3f(0f, 0f, 1f), Vector3f(delta).normalize())
-                add(StaffDisplayPart(if (front - j < 1.6) Material.PEARLESCENT_FROGLIGHT else Material.AMETHYST_BLOCK,
-                    Vector3f(from).fma(.5f * progress, delta), Vector3f(width, width, delta.length() * progress),
-                    q, visible = progress > .01f, identity = "fault:warning:$i:$j"))
+                val lit = j == 0 || front - j < 1.6
+                val width = (if (lit) .13 else .082) * fade
+                val material = if (lit) Material.PEARLESCENT_FROGLIGHT else Material.AMETHYST_BLOCK
+                add(link(material, from, Vector3f(from).fma(progress, delta), width, width)
+                    .copy(visible = progress > .01f && range > .01, identity = "fault:warning:$i:$j"))
                 from = to
             }
         }

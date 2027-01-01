@@ -140,14 +140,21 @@ internal fun staffNovaFanParts(age: Int, duration: Int, reach: Double,
         val grown = front - hypot(first.x.toDouble(), first.z.toDouble())
         val root = rootGrowth(path, grown, fade, "root:fan", front)
         if (path.parentKey != null) return@flatMap root.body
+        // Tall outside barbs frame a low centre. Hook back into the swept area, never past the clipped tip.
+        val lane = path.key.removePrefix("lane-").toIntOrNull() ?: 3
+        val edge = kotlin.math.abs(lane - 3) / 3.0
         val lift = rootSmooth(grown / 2.0) * fade
-        val fork = Vector3f(root.tip).add(root.heading.x * .30f, (.68 * lift).toFloat(), root.heading.z * .30f)
-        val hook = Vector3f(fork).add(root.heading.x * .38f, (-.24 * lift).toFloat(), root.heading.z * .38f)
-        val glint = Vector3f(root.tip).add(0f, .12f, 0f)
-        val streak = Vector3f(glint).fma((-1.48 * lift).toFloat(), root.heading)
-        root.body + rootLink("root:fan:${path.key}:hook:0", root.tip, fork, .23 * lift, Material.MOSS_BLOCK) +
-            rootLink("root:fan:${path.key}:hook:1", fork, hook, .13 * lift, Material.FLOWERING_AZALEA_LEAVES) +
-            rootLink("root:fan:${path.key}:glint", streak, glint, .103 * lift, Material.VERDANT_FROGLIGHT)
+        val curl = rootSmooth((age - STAFF_NOVA_CONTACT_TICK + 2.0) / 5.0)
+        val height = (.57 + .81 * edge + .14 * (lane % 2)) * lift
+        fun thorn(back: Double, up: Double) = Vector3f(root.tip).add(
+            (-root.heading.x * back * lift).toFloat(), (height * up).toFloat(), (-root.heading.z * back * lift).toFloat())
+        val fork = thorn(.36 - .24 * curl, .74)
+        val hook = thorn(.06 + .72 * curl, 1.18 - .44 * curl)
+        val glint = Vector3f(root.tip).add(0f, .14f, 0f)
+        val streak = Vector3f(glint).fma((-(1.26 + edge * .86) * lift).toFloat(), root.heading)
+        root.body + rootLink("root:fan:${path.key}:hook:0", root.tip, fork, (.25 + edge * .09) * lift, Material.MOSS_BLOCK) +
+            rootLink("root:fan:${path.key}:hook:1", fork, hook, (.14 + edge * .06) * lift, Material.VERDANT_FROGLIGHT) +
+            rootLink("root:fan:${path.key}:glint", streak, glint, (.12 + edge * .045) * lift, Material.LIME_CONCRETE)
     }
 }
 
@@ -182,11 +189,14 @@ internal fun staffNovaSnareParts(age: Int, duration: Int, paths: List<StaffRootB
         val shoulder = point(.12 - .24 * curl, .25, height * .81)
         val hook = point(.45 - 1.22 * curl, .38, height * (1.12 - .19 * curl))
         val leaf = point(.49 - .25 * curl, .43, height * .94)
+        val bud = 1.0 - rootSmooth((age - 6.0) / 5.0)
+        val stalk = Vector3f(shoulder).lerp(outside, bud.toFloat())
+        leaf.lerp(Vector3f(outside).add(0f, (.32 + .3 * prepare).toFloat(), 0f), bud.toFloat())
         val prefix = "root:snare:${path.key}:hook"
         root.body + rootLink("$prefix:0", base, knee, .27 * size, Material.DARK_OAK_WOOD) +
             rootLink("$prefix:2", knee, shoulder, .19 * size, Material.MOSS_BLOCK) +
             rootLink("$prefix:1", shoulder, hook, .115 * size, Material.LIME_CONCRETE) +
-            rootLink("$prefix:leaf", shoulder, leaf, .17 * size, Material.FLOWERING_AZALEA_LEAVES)
+            rootLink("$prefix:leaf", stalk, leaf, .17 * size + .22 * bud, Material.VERDANT_FROGLIGHT)
     }
 }
 
@@ -195,10 +205,17 @@ internal fun staffNovaFieldParticles(age: Int, secondary: Boolean, reach: Double
     if (age !in 2..STAFF_NOVA_CONTACT_TICK) return emptyList()
     val parts = if (secondary) staffNovaSnareParts(age, STAFF_NOVA_FIELD_TICKS, paths)
         else staffNovaFanParts(age, STAFF_NOVA_FIELD_TICKS, reach, paths)
-    return parts.filter { it.identity?.endsWith(":hook:1") == true }.map { part ->
-        StaffParticleSample(Particle.DUST_COLOR_TRANSITION,
-            Vector(part.center.x.toDouble(), part.center.y.toDouble(), part.center.z.toDouble()),
-            data = staffFade(0xc4ec87, 0x315830, 1.0f))
+    val tips = if (secondary && age <= 6) ":hook:leaf" else ":hook:1"
+    val leaf = staffFade(0xd8ff84, 0x368746, 1.08f)
+    return buildList {
+        parts.filter { it.identity?.endsWith(tips) == true }.forEach { part ->
+            val tip = Vector(part.center.x.toDouble(), part.center.y.toDouble(), part.center.z.toDouble())
+            add(StaffParticleSample(Particle.DUST_COLOR_TRANSITION, tip, data = leaf))
+            if (age == STAFF_NOVA_CONTACT_TICK) {
+                add(StaffParticleSample(Particle.HAPPY_VILLAGER, tip.clone().add(Vector(0.0, .22, 0.0))))
+                add(StaffParticleSample(Particle.CRIT, tip, count = 3, spread = Vector(.12, .17, .12), speed = .09))
+            }
+        }
     }
 }
 

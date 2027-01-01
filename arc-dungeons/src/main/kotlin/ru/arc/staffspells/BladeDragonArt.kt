@@ -3,6 +3,7 @@ package ru.arc.staffspells
 import org.bukkit.Material
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.eliteloot.BladeStyle
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -13,17 +14,13 @@ internal fun bladeDragonArt(age: Int, move: BladeMove, points: List<Vector3f>, e
     if (age !in 0 until move.duration) return emptyList()
     val counter = move == BladeMove.COUNTER
     val awake = move == BladeMove.AWAKENED
-    val contact = when (move) {
-        BladeMove.NORMAL -> 10
-        BladeMove.AWAKENED -> 22
-        BladeMove.COUNTER -> 0
-    }
+    val contact = bladeContactTick(BladeStyle.DRAGON, move, 0)
     fun ease(from: Int, to: Int): Float {
         val u = ((age - from).toFloat() / (to - from)).coerceIn(0f, 1f)
         return u * u * (3f - 2f * u)
     }
     val target = if (counter) points.firstOrNull() ?: Vector3f(0f, 0f, 2.45f) else Vector3f(end).add(0f, 0f, 2f)
-    val born = if (counter) 1f else ease(0, 4)
+    val born = if (counter) 1f else .34f + .66f * ease(0, 4)
     val fade = 1f - .997f * ease(move.duration - 8, move.duration - 2)
     val gather = if (counter) 1f else ease(8, if (awake) 16 else 10)
     val lift = if (awake) ease(6, 16) else 0f
@@ -40,6 +37,8 @@ internal fun bladeDragonArt(age: Int, move: BladeMove, points: List<Vector3f>, e
         1.41f + .79f * sweep + 2.19f * plunge + .69f * release + .65f * leave,
         -.59f + 1.12f * sweep + .87f * plunge + .62f * release + 1.17f * leave,
     )
+    // Let the jaw shear across the gathered targets without putting the skull over the reticle.
+    if (!counter) nose.fma(bite * (1f - release), Vector3f(.38f, -.19f, .19f))
     val pitch = -.53f + .45f * sweep + .94f * plunge - .9f * lift * ease(13, 20) +
         (if (awake) .99f else .42f) * release + .44f * leave
     val yaw = 3.43f + .22f * sweep - .41f * plunge - .55f * leave
@@ -61,9 +60,8 @@ internal fun bladeDragonArt(age: Int, move: BladeMove, points: List<Vector3f>, e
         }
 
         // The large, low sweep pulls in around the feet. A counter starts as a tight double coil.
-        val reach = points.maxOfOrNull { hypot(it.x, it.z) }?.coerceIn(3.08f, 3.6f) ?: 3.4f
         val radius = if (counter) .98f - .29f * ease(0, 5) + .62f * leave
-            else (1f - gather) * (1.1f + (reach - 1.1f) * born) + gather * (1.27f + .32f * leave)
+            else (1f - gather) * (1.1f + (DRAGON_RADIUS - 1.1f) * born) + gather * (1.27f + .32f * leave)
         // Pull the retiring coil behind the group before it rises across the aim line.
         val center = Vector3f(end).lerp(target, gather).add(0f, 0f, 5f * (1f - fade))
         val arc = if (counter) 9.5f + 1.53f * ease(0, 5) - 5.3f * leave
@@ -71,7 +69,9 @@ internal fun bladeDragonArt(age: Int, move: BladeMove, points: List<Vector3f>, e
         fun coil(u: Float): Vector3f {
             val angle = if (counter) 2.11f - arc * u else .76f + .57f * born + .35f * gather + arc * u
             val wave = sin(2f * angle - age * .28f)
-            val r = radius * (1f + .114f * wave + .08f * u * (1f - gather))
+            // While circling, skim the attack radius. Uncoil only once the pull starts.
+            val r = radius * if (counter) 1f + .114f * wave + .08f * u * (1f - gather)
+                else 1f - .044f * (1f - wave) * (1f - gather) + .114f * wave * gather
             val rise = .5f + .5f * cos(angle)
             val height = if (counter) .23f + 1.22f * (1f - u) + .11f * wave
                 else .38f + (.54f + .7f * plunge + .39f * wave) * rise + .12f * wave

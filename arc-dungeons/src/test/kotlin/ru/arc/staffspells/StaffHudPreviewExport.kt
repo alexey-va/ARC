@@ -102,12 +102,13 @@ object StaffHudPreviewExport {
         val full = component.append(Component.newline()).append(config.hotkeyHud(
             if (phase == "cooldown") StaffHotkeyHudState(48, 20) else StaffHotkeyHudState(0, 0)))
         val plain = PlainTextComponentSerializer.plainText().serialize(full)
+        val input = config.inputLabel(spell, StaffCastInput.of(secondary, quick = false))
         return State(
             id = id,
             phase = phase,
             spellId = spell.id,
-            ability = plain.lineSequence().firstOrNull().orEmpty().substringAfter(" · "),
-            input = config.inputLabel(spell, StaffCastInput.of(secondary, quick = false)),
+            ability = plain.lineSequence().firstOrNull().orEmpty().removePrefix(input).trimStart(),
+            input = input,
             miniMessageTemplate = requireNotNull(defaults.getString("messages.staff-hud.$templateKey")),
             plainText = plain,
             lines = plain.lines(),
@@ -161,7 +162,7 @@ object StaffHudPreviewExport {
                 val sourceKey = "messages.staff-hud.$key"
                 put(sourceKey, requireNotNull(defaults.getString(sourceKey)) { "Missing HUD text: $sourceKey" })
             }
-        listOf("left-click", "right-click", "shift-left-click", "shift-right-click").forEach { key ->
+        listOf("left-click", "right-click", "shift").forEach { key ->
             val sourceKey = "messages.controls.$key"
             put(sourceKey, requireNotNull(defaults.getString(sourceKey)) { "Missing control label: $sourceKey" })
         }
