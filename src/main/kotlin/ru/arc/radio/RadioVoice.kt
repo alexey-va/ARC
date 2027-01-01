@@ -18,6 +18,11 @@ internal interface RadioEncoder : AutoCloseable {
     fun encode(samples: ShortArray): ByteArray
 }
 
+internal fun RadioEncoder.encodeFrame(samples: ShortArray, volume: Int): ByteArray {
+    if (volume != 100) for (index in samples.indices) samples[index] = (samples[index] * volume / 100).toShort()
+    return encode(samples).also { check(it.isNotEmpty()) { "Empty radio packet" } }
+}
+
 /** Update targets on Paper. Closing stops new frames and retires the client stream asynchronously. */
 internal interface RadioVoiceChannel : AutoCloseable {
     val active: Boolean

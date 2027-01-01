@@ -6,12 +6,19 @@ import javazoom.jl.decoder.Header
 import javazoom.jl.decoder.Obuffer
 import javazoom.jl.decoder.SampleBuffer
 import java.io.DataInput
+import java.io.DataInputStream
 import java.io.EOFException
+import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder.LITTLE_ENDIAN
+import java.nio.channels.Channels
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption.READ
 import javax.sound.sampled.AudioFileFormat
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
@@ -125,6 +132,49 @@ internal object RadioAudioImport {
         if (!input.hasSamples()) throw EOFException()
         val decoded = AudioInputStream(input, input.format, AudioSystem.NOT_SPECIFIED.toLong())
         return AudioSystem.getAudioInputStream(pcmFormat, decoded)
+    }
+
+    /** Opens the private local file on an audio worker. The decoded stream owns its file handle. */
+    internal fun openLocalMp3(path: Path, cancelled: () -> Boolean = { false }): AudioInputStream {
+        if (!Files.isRegularFile(path, NOFOLLOW_LINKS)) throw IOException("Radio MP3 must be a regular file")
+        val channel = Files.newByteChannel(path, READ, NOFOLLOW_LINKS)
+        try {
+            val raw = DataInputStream(Channels.newInputStream(channel))
+            val start = id3Length(raw)
+            val size = channel.size()
+            if (start + Int.SIZE_BYTES > size) invalidMp3()
+            channel.position(start)
+            if (!isMp3Frame(raw.readInt())) invalidMp3()
+            var end = size
+            if (size - start > 128) {
+                channel.position(size - 128)
+                if (raw.readInt() ushr 8 == 0x544147) end -= 128 // ID3v1 TAG
+            }
+            channel.position(start)
+            val audio = object : FilterInputStream(raw) {
+                private var remaining = end - start
+
+                override fun read(): Int {
+                    if (remaining == 0L || cancelled()) return -1
+                    return super.read().also { if (it >= 0) remaining-- }
+                }
+
+                override fun read(target: ByteArray, offset: Int, length: Int): Int {
+                    if (length == 0) return 0
+                    if (remaining == 0L || cancelled()) return -1
+                    val count = minOf(length.toLong(), remaining).toInt()
+                    return super.read(target, offset, count).also { if (it > 0) remaining -= it }
+                }
+            }
+            return openMp3(audio)
+        } catch (failure: Throwable) {
+            try {
+                channel.close()
+            } catch (closeFailure: IOException) {
+                failure.addSuppressed(closeFailure)
+            }
+            throw failure
+        }
     }
 
     private fun mp3Start(file: RandomAccessFile): Long {

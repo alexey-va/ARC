@@ -32,6 +32,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
     private val favorites = RadioStations(trackDirectory)
     private val importWorker = BoundedAsyncExecutor("arc-radio-import", capacity = 4)
     private val worker = BoundedAsyncExecutor("arc-radio", threads = 3, capacity = 2)
+    private val bar = RadioBarPlayback(plugin, voice)
     private val closed = AtomicBoolean(false)
     private val mute = mutableSetOf<UUID>()
     @Volatile private var incoming = RadioInbox()
@@ -87,6 +88,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
     fun configure(next: RadioSettings) {
         stop()
         stopFarm()
+        bar.reset()
         farmScanTicks = 0
         // A new topic resets lost send acknowledgements. An old callback can only mutate its retired inbox.
         network?.close()
@@ -270,6 +272,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
     @EventHandler
     fun onQuit(event: PlayerQuitEvent) {
         val id = event.player.uniqueId
+        bar.onQuit(id)
         mute.remove(id)
         if (id in farmTargets) setFarmTargets(farmTargets - id)
         if ((active?.scope as? RadioScope.Radius)?.dj == id) stop()
@@ -297,33 +300,41 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
         HandlerList.unregisterAll(this)
         stop()
         stopFarm()
+        val barDrain = bar.close()
         closeRemoteChannels()
         network?.close()
         network = null
         voice.close()
-        return CompletableFuture.allOf(worker.closeAsync(), importWorker.closeAsync()).thenApply { Unit }
+        return CompletableFuture.allOf(worker.closeAsync(), importWorker.closeAsync(), barDrain).thenApply { Unit }
     }
 
     private fun refreshAudience() {
         if (!enabled || closed.get()) return
+        val barAudience = bar.readyAudience(mute, settings.volume)
+        refreshSharedAudiences(barAudience)
+        bar.activate(barAudience)
+    }
+
+    private fun refreshSharedAudiences(barAudience: Set<UUID>) {
         val stations = incoming.stations(System.nanoTime()).sortedBy(IncomingRadio::origin)
         val stream = active
         if (stations.isEmpty() && stream == null) {
             closeRemoteChannels()
-            return refreshFarm(emptySet())
+            return refreshFarm(barAudience)
         }
         val players = plugin.server.onlinePlayers.map { player ->
             val location = player.location
             RadioListener(player.uniqueId, player.world.uid, location.x, location.y, location.z)
         }
-        val localAudience = stream?.scope?.localAudience(ARC.serverName, players).orEmpty() - mute
-        // Local and incoming broadcasts have priority. An incoming station covers all remaining players.
+        val localListeners = stream?.scope?.localAudience(ARC.serverName, players).orEmpty() - mute
+        val listenersWithPriority = if (barAudience.isEmpty()) localListeners else localListeners + barAudience
+        // A personal bar track takes only its guest. Presenter feeds retain priority over the farm.
         val selected = stations.firstOrNull()
-        if (selected == null) refreshFarm(localAudience) else stopFarm()
-        stream?.local?.updateTargets(localAudience)
+        if (selected == null) refreshFarm(listenersWithPriority) else stopFarm()
+        stream?.local?.updateTargets(if (barAudience.isEmpty()) localListeners else localListeners - barAudience)
         if (stream?.scope is RadioScope.Radius && players.none { it.id == stream.scope.dj }) stop()
         if (selected == null || !voice.ready) return closeRemoteChannels()
-        val audience = players.mapTo(linkedSetOf(), RadioListener::id) - mute - localAudience
+        val audience = players.mapTo(linkedSetOf(), RadioListener::id) - mute - listenersWithPriority
         val existing = remoteChannels
         val channel = existing[selected.id] ?: voice.channel(UUID.randomUUID()) ?: return
         channel.updateTargets(audience)
@@ -424,9 +435,7 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
                 var first = true
                 fun send(samples: ShortArray) {
                     if (cancelled.get()) return
-                    if (volume != 100) for (i in samples.indices) samples[i] = (samples[i] * volume / 100).toShort()
-                    val opus = encoder.encode(samples)
-                    check(opus.isNotEmpty()) { "Empty radio packet" }
+                    val opus = encoder.encodeFrame(samples, volume)
                     if (cancelled.get()) return
                     stream.local?.send(opus)
                     if (remote != null) {
@@ -503,8 +512,12 @@ internal class RadioPlayback(private val plugin: Plugin, private val voice: Radi
     }
 }
 
-private class RadioPacer {
+internal class RadioPacer {
     private var deadline = System.nanoTime()
+
+    fun reset() {
+        deadline = System.nanoTime()
+    }
 
     fun waitForNext() {
         val now = System.nanoTime()

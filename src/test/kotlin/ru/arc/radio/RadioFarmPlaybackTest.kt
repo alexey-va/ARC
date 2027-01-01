@@ -186,7 +186,7 @@ class RadioFarmPlaybackTest : FreeSpec({
     }
 })
 
-private fun withFarmRadio(test: (MockBukkitTestRuntime, RadioPlayback, TestVoice, TestTaskScheduler) -> Unit) {
+internal fun withFarmRadio(test: (MockBukkitTestRuntime, RadioPlayback, TestVoice, TestTaskScheduler) -> Unit) {
     MockBukkitTestRuntime.open().use { paper ->
         val arc = paper.createSimplePlugin("ARC")
         val dir = Files.createDirectories(arc.dataPath.resolve("radio-tracks"))
@@ -217,20 +217,22 @@ private fun TestTaskScheduler.await(done: () -> Boolean) {
     }
 }
 
-private class TestVoice : RadioVoice {
+internal class TestVoice : RadioVoice {
     val listeners = mutableSetOf<UUID>()
     val channels = mutableListOf<TestChannel>()
     override var ready = true
+    @Volatile var encodePacket: (ShortArray, Int) -> ByteArray = { samples, _ -> byteArrayOf(samples.first().toByte()) }
     override fun canListen(id: UUID) = id in listeners
     override fun channel(id: UUID) = TestChannel().also(channels::add)
     override fun encoder() = object : RadioEncoder {
-        override fun encode(samples: ShortArray) = byteArrayOf(samples.first().toByte())
+        private var encodedFrames = 0
+        override fun encode(samples: ShortArray): ByteArray = encodePacket(samples, ++encodedFrames)
         override fun close() = Unit
     }
     override fun close() { ready = false }
 }
 
-private class TestChannel : RadioVoiceChannel {
+internal class TestChannel : RadioVoiceChannel {
     val frames = LinkedBlockingQueue<Int>()
     var targets = emptySet<UUID>()
     @Volatile override var active = true

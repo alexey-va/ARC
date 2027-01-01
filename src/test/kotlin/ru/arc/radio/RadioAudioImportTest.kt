@@ -3,6 +3,7 @@ package ru.arc.radio
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder.LITTLE_ENDIAN
@@ -34,10 +35,7 @@ class RadioAudioImportTest : FreeSpec({
 
     "decodes MP3 by content and skips leading and trailing ID3 tags" {
         withAudioFiles { root ->
-            // Four 128 kbps, 44.1 kHz MPEG-1 Layer III frames containing silence.
-            val mp3 = ByteBuffer.allocate(417 * 4).apply {
-                repeat(4) { putInt(it * 417, 0xfffb9000.toInt()) }
-            }.array()
+            val mp3 = silentRadioMp3()
             val raw = Files.write(root.resolve("raw.bin"), mp3)
             val id3v2 = byteArrayOf(0x49, 0x44, 0x33, 3, 0, 0, 0, 1, 0, 0) + ByteArray(16_384)
             val id3v1 = ByteArray(128).also { "TAG".encodeToByteArray().copyInto(it) }
@@ -50,6 +48,13 @@ class RadioAudioImportTest : FreeSpec({
 
             (normalizedFrameCount(first) in 5_005..5_035) shouldBe true
             Files.mismatch(first, second) shouldBe -1L
+
+            val direct = RadioAudioImport.openLocalMp3(tagged).use { it.readAllBytes() }
+            (direct.size / Short.SIZE_BYTES in 5_005..5_035) shouldBe true
+            direct.contentEquals(RadioAudioImport.openLocalMp3(raw).use { it.readAllBytes() }) shouldBe true
+
+            val link = Files.createSymbolicLink(root.resolve("link.mp3"), tagged)
+            shouldThrow<IOException> { RadioAudioImport.openLocalMp3(link).close() }
         }
     }
 
@@ -90,6 +95,11 @@ class RadioAudioImportTest : FreeSpec({
         }
     }
 })
+
+// Four 128 kbps, 44.1 kHz MPEG-1 Layer III frames containing silence.
+internal fun silentRadioMp3(): ByteArray = ByteBuffer.allocate(417 * 4).apply {
+    repeat(4) { putInt(it * 417, 0xfffb9000.toInt()) }
+}.array()
 
 private fun normalizedFrameCount(path: Path): Int {
     val file = AudioSystem.getAudioFileFormat(path.toFile())
