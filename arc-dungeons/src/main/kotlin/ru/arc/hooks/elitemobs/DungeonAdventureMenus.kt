@@ -1,6 +1,7 @@
 package ru.arc.hooks.elitemobs
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.Bukkit
@@ -212,12 +213,10 @@ internal class DungeonAdventureMenus(
             addAll(controls)
             listed.forEachIndexed { index, entry ->
                 val level = entry.level.takeIf { it > 0 }
-                val name = Component.text(clean(entry.name))
-                val caption = if (level != null) text("catalog-card", "<white><name> <#ffb277>· ур. <level> ›",
-                    "name" to name, "level" to Component.text(level)) else text("catalog-card-unrated", "<white><name> ›", "name" to name)
-                val card = PaperDialogButton(PaperDialogActionId.of("dungeon_$index"), caption, catalogTooltip(entry),
-                    width = DungeonAtlas.HALF, onClick = { detail(player, entry.id, query, context = it) })
                 val full = clean(entry.name)
+                val title = Component.text(full, NamedTextColor.WHITE).decoration(TextDecoration.ITALIC, false)
+                val card = PaperDialogButton(PaperDialogActionId.of("dungeon_$index"), title, catalogTooltip(entry),
+                    width = DungeonAtlas.HALF, onClick = { detail(player, entry.id, query, context = it) })
                 val short = dungeonCard(entry.id)?.takeIf { it.name == full }?.short ?: full
                 add(DungeonAtlas.card(card, level?.toString() ?: "—", short,
                     if (!entry.permissionGranted) 0xffa099 else if (entry.dynamic) 0x99f1c9 else 0xffdc98,
@@ -540,12 +539,9 @@ internal class DungeonAdventureMenus(
             tooltip = tooltip.appendNewline().append(text("catalog-description", "<#e8dfd2><description>",
                 "description" to Component.text(entry.description.map(::clean).joinToString("\n"))))
         }
-        if (entry.difficulties.isNotEmpty()) {
-            tooltip = tooltip.appendNewline().appendNewline()
-            entry.difficulties.forEachIndexed { index, mode ->
-                if (index > 0) tooltip = tooltip.append(Component.text("   "))
-                tooltip = tooltip.append(DungeonDialogStyle.modeHint(mode))
-            }
+        if (entry.difficulties.isNotEmpty()) tooltip = tooltip.appendNewline()
+        for (mode in entry.difficulties) {
+            tooltip = tooltip.appendNewline().append(DungeonDialogStyle.modeHint(mode))
         }
         return tooltip
     }

@@ -4,16 +4,21 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import ru.arc.config.ConfigManager
 import ru.arc.core.Tasks
 import ru.arc.core.TestTaskScheduler
+import ru.arc.dungeons.menu.DungeonsMenus
 import ru.arc.hooks.elitemobs.DungeonSharedSkillXp
 import ru.arc.hooks.elitemobs.EMHook
 import ru.arc.hooks.elitemobs.EMListener
+import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.staffspells.BladeCombat
 import java.nio.file.Files
@@ -58,6 +63,42 @@ class ArcDungeonsPortableProfileTest {
                 field("mastery").get(plugin) shouldBe null
                 scheduler.tick(450)
                 scheduler.timerCount() shouldBe 0
+                val player = paper.addPlayer("traveller")
+                val manager = paper.server.pluginManager
+                fun command(raw: String, cancelled: Boolean = false) =
+                    PlayerCommandPreprocessEvent(player, raw).also {
+                        it.isCancelled = cancelled
+                        manager.callEvent(it)
+                    }
+                command("/em").isCancelled shouldBe false
+                player.addAttachment(plugin, "elitemobs.command", true)
+                mockkObject(DungeonsMenus)
+                try {
+                    val shown = mutableListOf<PaperDialogScreen>()
+                    every { DungeonsMenus.beginDialogFlow(player) } returns Unit
+                    every { DungeonsMenus.openDialog(player, any(), any(), any(), any()) } answers {
+                        shown += secondArg<PaperDialogScreen>()
+                    }
+                    command("/em", cancelled = true)
+                    command("/em shareitem").isCancelled shouldBe false
+                    command("/elitemobs:em").isCancelled shouldBe false
+                    for (rootCommand in listOf("/em", "/EliteMobs")) {
+                        command(rootCommand).isCancelled shouldBe true
+                        shown.last().id shouldBe "dungeon.main"
+                        val actions = shown.last().buttons.map { it.id.value }
+                        ("skills" in actions && "travel" in actions && "catalog" !in actions) shouldBe true
+                    }
+                    shown.size shouldBe 2
+                    verify(exactly = 2) { DungeonsMenus.beginDialogFlow(player) }
+                    invoke("closeNative")
+                    command("/em").isCancelled shouldBe false
+                    invoke("initializeDungeonQol")
+                    command("/em").isCancelled shouldBe true
+                    shown.size shouldBe 3
+                    scheduler.timerCount() shouldBe 0
+                } finally {
+                    unmockkObject(DungeonsMenus)
+                }
             } finally {
                 try { invoke("closeNative") } finally {
                     Tasks.reset()

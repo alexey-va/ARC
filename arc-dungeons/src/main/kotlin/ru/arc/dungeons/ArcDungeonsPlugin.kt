@@ -345,8 +345,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
         val sidebar = if (localDungeons) requireNotNull(server.servicesManager.load(ArcSidebarService::class.java))
             .register(this, "dungeon", ArcSidebarPriorities.DUNGEON) else null
         val qol = try {
-            // The class and equipment views also serve travelling players. No instance
-            // lookup, event registration, sidebar or polling belongs to those views.
+            // Travelling players keep their personal menus without local runs, a sidebar or polling.
             if (localDungeons) EMDungeonQol(sidebar = sidebar)
             else EMDungeonQol(resolve = { null }, inMatch = { false }, portable = true)
         } catch (failure: Throwable) {
@@ -386,6 +385,7 @@ open class ArcDungeonsPlugin : JavaPlugin() {
             listen(qol.teleporter)
         }
         listen(DungeonCaseRewards)
+        listen(qol.MenuShortcut())
         if (localDungeons) listen(qol)
         listen(ElitePickupListener())
         val arts = BladeArts().also(::listen)

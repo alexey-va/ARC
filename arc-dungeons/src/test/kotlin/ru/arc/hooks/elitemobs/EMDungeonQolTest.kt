@@ -62,16 +62,17 @@ class EMDungeonQolTest : FreeSpec({
             val player = paper.addPlayer("em-routing")
             val settings = config()
             val qol = EMDungeonQol(settings, resolve = { null })
+            val shortcut = qol.MenuShortcut()
+            val denied = PlayerCommandPreprocessEvent(player, "/em")
+            shortcut.openEliteMobsMenu(denied)
+            denied.isCancelled shouldBe false
+            player.isOp = true
             for (command in listOf("/em shareitem", "/em spawntp", "/elitemobs reload", "/em dungeon",
                 "/elitemobs:em", "/elitemobs:elitemobs")) {
                 val event = PlayerCommandPreprocessEvent(player, command)
-                qol.openEliteMobsMenu(event)
+                shortcut.openEliteMobsMenu(event)
                 event.isCancelled shouldBe false
             }
-            val denied = PlayerCommandPreprocessEvent(player, "/em")
-            qol.openEliteMobsMenu(denied)
-            denied.isCancelled shouldBe false
-            player.isOp = true
             mockkObject(DungeonsMenus)
             try {
                 val shown = mutableListOf<ru.arc.paper.menu.PaperDialogScreen>()
@@ -79,7 +80,7 @@ class EMDungeonQolTest : FreeSpec({
                 every { DungeonsMenus.openDialog(player, any(), any(), any(), any()) } answers { shown += secondArg<ru.arc.paper.menu.PaperDialogScreen>() }
                 for (command in listOf("/em", "/ELITEMOBS")) {
                     val event = PlayerCommandPreprocessEvent(player, command)
-                    qol.openEliteMobsMenu(event)
+                    shortcut.openEliteMobsMenu(event)
                     event.isCancelled shouldBe true
                     shown.last().id shouldBe "dungeon.main"
                 }
@@ -89,7 +90,7 @@ class EMDungeonQolTest : FreeSpec({
             }
             every { settings.bool("dungeon-qol.enabled", true) } returns false
             val disabled = PlayerCommandPreprocessEvent(player, "/em")
-            qol.openEliteMobsMenu(disabled)
+            shortcut.openEliteMobsMenu(disabled)
             disabled.isCancelled shouldBe false
             qol.close()
         }

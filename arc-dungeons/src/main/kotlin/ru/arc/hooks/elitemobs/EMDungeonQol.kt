@@ -471,14 +471,17 @@ internal class EMDungeonQol(
         }
     }
 
-    /** Bare roots open our menu; explicit namespaces and native subcommands remain an escape route. */
-    @EventHandler(ignoreCancelled = true)
-    fun openEliteMobsMenu(event: PlayerCommandPreprocessEvent) {
-        if (event.message.trim().lowercase() !in setOf("/em", "/elitemobs")) return
-        if (!enabled || closed || !event.player.hasPermission("elitemobs.command")) return
-        event.isCancelled = true
-        DungeonsMenus.beginDialogFlow(event.player)
-        action(event.player, "menu")
+    /** Both roles handle bare roots. Only the host registers the run listeners on the outer class. */
+    internal inner class MenuShortcut : Listener {
+        @EventHandler(ignoreCancelled = true)
+        fun openEliteMobsMenu(event: PlayerCommandPreprocessEvent) {
+            val command = event.message.trim()
+            if (!command.equals("/em", true) && !command.equals("/elitemobs", true)) return
+            if (!enabled || closed || !event.player.hasPermission("elitemobs.command")) return
+            event.isCancelled = true
+            DungeonsMenus.beginDialogFlow(event.player)
+            action(event.player, "menu")
+        }
     }
 
     private fun shopsLocation(): DungeonDestination = DungeonDestination(

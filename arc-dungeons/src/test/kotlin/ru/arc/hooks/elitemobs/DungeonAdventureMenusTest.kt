@@ -514,6 +514,27 @@ class DungeonAdventureMenusTest : FreeSpec({
         verify(exactly = 1) { selected.reportOutcome("requested", null, "dungeon:${dungeon.id}") }
     }
 
+    "a compact map hint shows the full title once and keeps each difficulty on its own row" {
+        val player = paper.addPlayer("goblin-hint")
+        val modes = listOf("Лёгкая", "Средняя", "Сложная")
+        val map = entry(1, "INSTANCED_DUNGEON", "Королевство гоблинов").copy(
+            id = "goblin_kingdom.yml", level = 1, lowestLevel = 1, highestLevel = 1,
+            description = listOf("Победите трёх вожаков гоблинов."),
+            difficulties = modes.mapIndexed { index, label -> DungeonDifficultyInfo(index.toString(), label, null) },
+        )
+        val (menus, _, screens) = fixture(player, listOf(map))
+        menus.catalog(player)
+        val card = screens.last().buttons.single { it.id.value == "dungeon_0" }
+        for (pack in listOf(false, true)) {
+            val text = DungeonAtlasTestText(pack)
+            text.serialize(card.label).contains("Гоблины") shouldBe true
+            val rows = text.serialize(card.tooltip).lines()
+            rows.take(3) shouldBe listOf(map.name, "Инстанс · ур. 1", map.description.single())
+            rows.takeLast(3).map { it.substringAfter(' ') } shouldBe modes
+        }
+        exportDungeonScreens("goblin-hint", listOf(screens.last()))
+    }
+
     "each native mode keeps its own icon, label and exact click target" {
         val player = paper.addPlayer("entry-icons")
         val modes = listOf("Обычная", "Сложная", "Мифическая").mapIndexed { index, label ->
