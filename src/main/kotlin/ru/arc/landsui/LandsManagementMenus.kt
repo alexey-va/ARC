@@ -394,14 +394,14 @@ internal class LandsManagementMenus(
     }
 
     private fun openTerritory(player: Player, context: LandsUiContext): Unit = withView(player, context) { view ->
+        val area = text("table-area-label") to value(view.areaName)
+        val territory = text("table-territory-label") to if (context.access == LandsUiAccess.CURRENT)
+            text("inspect-chunks", "chunks" to view.land.chunks.toString())
+        else text("table-territory-value", "used" to view.land.chunks.toString(), "maximum" to view.land.maxChunks.toString())
+        val map = gateway.territoryMap(player, view.context)
         show(player, PaperDialogScreen(
             id = "lands.territory", title = text("territory-title", "land" to view.land.name),
-            body = listOf(table(
-                text("table-area-label") to value(view.areaName),
-                text("table-territory-label") to if (context.access == LandsUiAccess.CURRENT)
-                    text("inspect-chunks", "chunks" to view.land.chunks.toString())
-                else text("table-territory-value", "used" to view.land.chunks.toString(), "maximum" to view.land.maxChunks.toString()),
-            )) + gateway.territoryMap(player, view.context)?.body(settings).orEmpty(),
+            body = listOf(map?.body(settings, area, territory) ?: table(area, territory)),
             buttons = buildList {
                 if (LandsUiPermission.CLAIM in view.permissions) add(actionButton(player, context, "claim", "claim-label", LandsUiChange.Claim))
                 if (LandsUiPermission.UNCLAIM in view.permissions && view.currentClaim != null) add(button("unclaim", "unclaim-label") {

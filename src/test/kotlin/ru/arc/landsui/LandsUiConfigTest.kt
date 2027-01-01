@@ -11,6 +11,27 @@ import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
 class LandsUiConfigTest : StringSpec({
+    "older map legends do not restore the double scale or overwrite a custom status" {
+        val root = Files.createTempDirectory("arc-lands-ui-map")
+        try {
+            val modules = Files.createDirectories(root.resolve("modules"))
+            Files.writeString(modules.resolve("lands-ui.yml"), """
+                text:
+                  territory-map-legend: 'Old vertical legend'
+                  territory-map-legend-close: '2×2 = 1 чанк'
+                  territory-map-border: '<you>  На границе'
+            """.trimIndent())
+            ConfigManager.clear()
+            val settings = LandsUiConfig.load(root).snapshot()
+            settings.text("territory-map-border") shouldBe "<you>  На границе"
+            settings.text("territory-map-scale") shouldBe LandsUiConfig.defaults().text("territory-map-scale")
+            settings.text("territory-map-key") shouldBe LandsUiConfig.defaults().text("territory-map-key")
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "bundled dialog is enabled and explains explicit settlement selection" {
         val root = Files.createTempDirectory("arc-lands-ui-config")
         try {

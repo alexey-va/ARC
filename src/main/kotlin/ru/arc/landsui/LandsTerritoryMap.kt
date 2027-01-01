@@ -5,47 +5,52 @@ import me.angeschossen.lands.api.applicationframework.util.ULID
 import me.angeschossen.lands.api.land.ChunkCoordinate
 import me.angeschossen.lands.api.land.Container
 import me.angeschossen.lands.api.land.Land
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
-import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.lands.currentLands
 import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
-import kotlin.math.abs
+import ru.arc.text.PixelSpacing
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-private const val RADIUS_X = 11
-private const val RADIUS_Z = 5
-private const val CLOSE_X = 5
-private const val CLOSE_Z = 3
+private const val RADIUS_X = 19
+private const val RADIUS_Z = 8
+private const val GRID_WIDTH = (RADIUS_X * 2 + 1) * 9
+// A filled panel reserves 10px for native padding and wrap headroom, plus 16px on each side.
+private val inset = DialogTextLayout.spacing.padding((LandsHomeLayout.TOTAL_WIDTH - 10 - 32 - GRID_WIDTH) / 2)
 
 // The table measures bitmap glyphs only. Reserve one 9px tile, then insert the client's
 // Unihex arrow (7px for N/S and 8px otherwise) in both the map and its key.
 private const val MARKER = "◎"
 private val onePixel = DialogTextLayout.spacing.padding(1)
+private val backOneTile = PixelSpacing(Key.key("minecraft:default"), 0xF0F11).padding(9)
 private val you = Component.text(MARKER, TextColor.color(0xFFD45A)).append(onePixel)
 private val arrows = listOf("🡻", "🡿", "🡸", "🡼", "🡹", "🡽", "🡺", "🡾")
 
-private fun arrow(yaw: Float): Component {
+private fun arrow(yaw: Float, tile: Tile): Component {
     val facing = ((yaw % 360f) / 45f).roundToInt().mod(arrows.size)
     val glyph = Component.text(arrows[facing], TextColor.color(0xFFD45A))
-    return if (facing % 4 == 0) Component.empty().append(onePixel).append(glyph) else glyph
+    // Keep the claim visible even when the player occupies its only chunk. Paint the tile
+    // first, rewind its 9px advance, then draw the arrow above it in the same slot.
+    val overlay = Component.empty().append(tile.underArrow).append(backOneTile)
+    return if (facing % 4 == 0) overlay.append(onePixel).append(glyph) else overlay.append(glyph)
 }
 
-private enum class Tile(val status: String, symbol: String, rgb: Int, shade: Int) {
-    BORDER("territory-map-border", "█", 0xA8EC92, 0x79B96D),
-    INSIDE("territory-map-inside", "▓", 0x47B99C, 0x30907B),
-    OUTSIDE("territory-map-outside", "▒", 0x32485E, 0x243546);
+private enum class Tile(val status: String, symbol: String, rgb: Int, background: Int = rgb) {
+    BORDER("territory-map-border", "█", 0xA8EC92, 0x407E39),
+    INSIDE("territory-map-inside", "▓", 0x47B99C, 0x216A59),
+    OUTSIDE("territory-map-outside", "▒", 0x293F54);
 
     val icon = Component.text(symbol, TextColor.color(rgb))
-    val shaded = Component.text(symbol, TextColor.color(shade))
+    val underArrow = icon.color(TextColor.color(background))
 }
 
 /** A read-only projection of one settlement. No live Lands or Bukkit objects reach the dialog. */
@@ -53,23 +58,45 @@ class LandsTerritoryMap internal constructor(
     private val grid: Component,
     private val status: String,
     private val marker: Component?,
-    private val zoom: Boolean,
 ) {
-    fun body(settings: LandsUiSettings): List<PaperDialogBody> {
-        val legend = MiniMessage.miniMessage().deserialize(
-            "<newline>".repeat(if (zoom) 1 else 2) + settings.text(status) +
-                "<newline><newline>" + settings.text(if (zoom) "territory-map-legend-close" else "territory-map-legend"),
-            Placeholder.component("you", you),
+    fun body(
+        settings: LandsUiSettings,
+        area: Pair<Component, Component>,
+        territory: Pair<Component, Component>,
+    ): PaperDialogBody {
+        val mm = MiniMessage.miniMessage()
+        val position = mm.deserialize(settings.text(status), Placeholder.component("you", you))
+        val scale = mm.deserialize(settings.text("territory-map-scale"))
+        val legend = mm.deserialize(
+            settings.text("territory-map-key"),
             Placeholder.component("edge", Tile.BORDER.icon),
             Placeholder.component("inner", Tile.INSIDE.icon),
             Placeholder.component("outside", Tile.OUTSIDE.icon.color(TextColor.color(0x819EB3))),
-        ).decoration(TextDecoration.ITALIC, false)
-        val panel = DialogTables.filledBody(
-            rows = listOf(listOf(grid, legend)), headers = null,
-            width = LandsHomeLayout.TOTAL_WIDTH, columnWeights = listOf(3, 2),
         )
-        if (marker == null) return listOf(panel)
-        return listOf(panel.copy(text = panel.text.replaceText { it.matchLiteral(MARKER).replacement(marker) }))
+        val content = Component.text().decoration(TextDecoration.ITALIC, false)
+            .append(header(area.caption(), territory.caption())).appendNewline()
+            .append(header(position, scale)).appendNewline().appendNewline()
+            .append(grid).appendNewline().appendNewline()
+            .append(inset).append(legend).build()
+        val panel = DialogTables.filledBody(
+            rows = listOf(listOf(content)), headers = null,
+            width = LandsHomeLayout.TOTAL_WIDTH, columnWeights = listOf(1),
+        )
+        if (marker == null) return panel
+        return panel.copy(text = panel.text.replaceText {
+            it.matchLiteral(MARKER).replacement { _, match ->
+                if (match.build().color() == you.color()) marker else match.build()
+            }
+        })
+    }
+
+    private fun Pair<Component, Component>.caption() = first.append(Component.text("  ")).append(second)
+
+    private fun header(left: Component, right: Component): Component {
+        val gap = GRID_WIDTH - (DialogTextLayout.naturalWidth(left) ?: GRID_WIDTH) -
+            (DialogTextLayout.naturalWidth(right) ?: GRID_WIDTH)
+        val separator = if (gap >= 8) DialogTextLayout.spacing.padding(gap) else Component.newline().append(inset)
+        return Component.empty().append(inset).append(left).append(separator).append(right)
     }
 }
 
@@ -88,7 +115,7 @@ internal fun LandsIntegration.territoryMap(player: Player, context: LandsUiConte
     val world = at.world ?: return null
     val local = land.getContainer(world)
     if (local != null) {
-        local.window(at.blockX shr 4, at.blockZ shr 4, player = at)?.let { return it }
+        local.window(at.blockX shr 4, at.blockZ shr 4, yaw = at.yaw)?.let { return it }
         land.overview(local, world, "territory-map-far")?.let { return it }
     }
     return land.containers.asSequence().filterIsInstance<Container>().firstNotNullOfOrNull { container ->
@@ -111,44 +138,30 @@ private fun Land.overview(container: Container, world: World, status: String): L
     return container.window(first.x, first.z, status)
 }
 
-private fun Container.window(x: Int, z: Int, away: String? = null, player: Location? = null): LandsTerritoryMap? {
+private fun Container.window(x: Int, z: Int, away: String? = null, yaw: Float? = null): LandsTerritoryMap? {
     // One extra ring distinguishes real borders from the edge of the visible window.
     val claims = Array(2 * RADIUS_Z + 3) { row ->
         BooleanArray(2 * RADIUS_X + 3) { col -> hasChunk(x + col - RADIUS_X - 1, z + row - RADIUS_Z - 1) }
     }
     val centerX = RADIUS_X + 1
     val centerZ = RADIUS_Z + 1
-    var visible = false
-    var zoom = true
-    for (row in 1 until claims.lastIndex) for (col in 1 until claims[row].lastIndex) {
-        if (!claims[row][col]) continue
-        visible = true
-        if (abs(col - centerX) > CLOSE_X || abs(row - centerZ) > CLOSE_Z) zoom = false
-    }
-    if (!visible) return null
+    val rows = 1 until claims.lastIndex
+    val columns = 1 until claims.first().lastIndex
+    if (rows.none { row -> columns.any { col -> claims[row][col] } }) return null
     fun tile(col: Int, row: Int) = when {
         !claims[row][col] -> Tile.OUTSIDE
         claims[row][col - 1] && claims[row][col + 1] && claims[row - 1][col] && claims[row + 1][col] -> Tile.INSIDE
         else -> Tile.BORDER
     }
-    // Double small settlements only if no visible claim would be lost. In the close view
-    // one chunk occupies four glyphs and the arrow sits in the player's 8×8 quadrant.
-    val scale = if (zoom) 2 else 1
-    val rx = if (zoom) CLOSE_X else RADIUS_X
-    val rz = if (zoom) CLOSE_Z else RADIUS_Z
-    val grid = Component.text().decoration(TextDecoration.ITALIC, false)
-    for (dz in -rz..rz) repeat(scale) { subZ ->
-        if (dz != -rz || subZ != 0) grid.appendNewline()
-        if (zoom) grid.append(DialogTextLayout.spacing.padding(5))
-        for (dx in -rx..rx) {
-            val tile = tile(centerX + dx, centerZ + dz)
-            val icon = if (zoom && (dx + dz) % 2 != 0) tile.shaded else tile.icon
-            repeat(scale) { subX ->
-                val here = dx == 0 && dz == 0 && player != null && (!zoom ||
-                    (subX == (player.blockX shr 3 and 1) && subZ == (player.blockZ shr 3 and 1)))
-                grid.append(if (here) you else icon)
-            }
+    val grid = Component.text()
+    for (row in rows) {
+        if (row != rows.first) grid.appendNewline()
+        grid.append(inset)
+        for (col in columns) {
+            val here = yaw != null && col == centerX && row == centerZ
+            grid.append(if (here) you else tile(col, row).icon)
         }
     }
-    return LandsTerritoryMap(grid.build(), away ?: tile(centerX, centerZ).status, player?.let { arrow(it.yaw) }, zoom)
+    val center = tile(centerX, centerZ)
+    return LandsTerritoryMap(grid.build(), away ?: center.status, yaw?.let { arrow(it, center) })
 }

@@ -15,6 +15,7 @@ import me.angeschossen.lands.api.land.Container
 import me.angeschossen.lands.api.land.Land
 import me.angeschossen.lands.api.land.LandWorld
 import me.angeschossen.lands.api.player.LandPlayer
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.World
@@ -27,11 +28,11 @@ import java.util.UUID
 class LandsTerritoryMapTest : StringSpec({
     "north is up, negative coordinates floor and viewport edges are not land borders" {
         val f = TerritoryFixture { x, z -> x <= -1 && z <= -2 }
-        val grid = f.map().grid("Вы на границе", close = false)
-        grid.first() shouldBe "▓".repeat(11) + "█" + "▒".repeat(11)
-        grid[5] shouldBe "█".repeat(11) + "@" + "▒".repeat(11)
-        grid[6] shouldBe "▒".repeat(23)
-        verify(exactly = 325) { f.container.hasChunk(any(), any()) }
+        val grid = f.map().grid("Вы на границе")
+        grid.first() shouldBe "▓".repeat(19) + "█" + "▒".repeat(19)
+        grid[8] shouldBe "█".repeat(20) + "▒".repeat(19)
+        grid[9] shouldBe "▒".repeat(39)
+        verify(exactly = 779) { f.container.hasChunk(any(), any()) }
         verify(exactly = 0) {
             f.container.chunks
             f.integration.getLandByUnloadedChunk(any(), any(), any())
@@ -42,29 +43,27 @@ class LandsTerritoryMapTest : StringSpec({
     "a player just outside sees the nearby claim and the marker never implies ownership" {
         val f = TerritoryFixture { x, z -> x == 0 && z == -2 }
         val grid = f.map().grid("Вы вне поселения")
-        grid[6] shouldBe "▒".repeat(12) + "██" + "▒".repeat(8)
-        grid[7] shouldBe "▒".repeat(11) + "@██" + "▒".repeat(8)
+        grid[8] shouldBe "▒".repeat(20) + "█" + "▒".repeat(18)
     }
 
-    "close view places the arrow in the correct quarter of a negative chunk" {
+    "a single claim stays under the marker until the player crosses the chunk boundary" {
         val f = TerritoryFixture { x, z -> x == -1 && z == -2 }
-        for (x in listOf(-8.01, -8.0)) for (z in listOf(-24.01, -24.0)) {
+        for (x in listOf(-16.0, -8.0, -0.01)) for (z in listOf(-32.0, -24.0, -16.01)) {
             every { f.player.location } returns Location(f.world, x, 65.0, z)
             val grid = f.map().grid("Вы на границе")
-            val col = if (x < -8.0) 10 else 11
-            val row = if (z < -24.0) 6 else 7
-            grid[row][col] shouldBe '@'
-            grid.sumOf { it.count { c -> c == '█' } } shouldBe 3
+            grid[8][19] shouldBe '█'
+            grid.sumOf { it.count { c -> c == '█' } } shouldBe 1
         }
+        every { f.player.location } returns Location(f.world, 0.0, 65.0, -16.01)
+        f.map().grid("Вы вне поселения")[8] shouldBe "▒".repeat(18) + "█" + "▒".repeat(20)
     }
 
-    "zoom includes the last close chunk and steps back instead of hiding a distant claim" {
-        val f = TerritoryFixture { x, z -> x == 4 && z == 1 }
-        f.map().grid("Вы вне поселения").last().takeLast(2) shouldBe "██"
-        val edge = TerritoryFixture { x, z -> (x == -1 && z == -2) || (x == 10 && z == 3) }
-        val grid = edge.map().grid("Вы на границе", close = false)
-        grid[5][11] shouldBe '@'
+    "each visible corner holds one whole chunk at the same scale" {
+        val f = TerritoryFixture { x, z -> (x == -20 && z == -10) || (x == 18 && z == 6) }
+        val grid = f.map().grid("Вы вне поселения")
+        grid.first().first() shouldBe '█'
         grid.last().last() shouldBe '█'
+        grid.sumOf { it.count { c -> c == '█' } } shouldBe 2
     }
 
     "eight north-up headings use the same arrow on the map and in the legend, including yaw wrap" {
@@ -74,7 +73,7 @@ class LandsTerritoryMapTest : StringSpec({
             -22.51f to "🡾", -22.5f to "🡻", 22.49f to "🡻", 22.5f to "🡿", 765f to "🡿")
         for ((yaw, arrow) in cases) {
             every { f.player.location } returns Location(f.world, -0.5, 65.0, -16.5, yaw, 30f)
-            f.map().grid("Вы на границе", arrow)[7][11] shouldBe '@'
+            f.map().grid("Вы на границе", arrow)[8][19] shouldBe '█'
         }
     }
 
@@ -86,7 +85,7 @@ class LandsTerritoryMapTest : StringSpec({
         every { home.x } returns -256.25
         every { home.z } returns -512.25
         val grid = f.map().grid("Вы за краем карты", arrow = null)
-        grid[7].substring(10, 12) shouldBe "██"
+        grid[8][19] shouldBe '█'
         verify(exactly = 0) { f.container.chunks }
     }
 
@@ -105,7 +104,7 @@ class LandsTerritoryMapTest : StringSpec({
         every { anchor.x } returns -1
         every { anchor.z } returns -2
         val grid = f.map().grid("Вы в другом мире", arrow = null)
-        grid[7].substring(10, 12) shouldBe "██"
+        grid[8][19] shouldBe '█'
         every { f.container.chunks } returns emptyList<ChunkCoordinate>()
         f.integration.territoryMap(f.player, f.context) shouldBe null
     }
@@ -136,7 +135,7 @@ class LandsTerritoryMapTest : StringSpec({
             every { gateway.managementView(f.player, f.context) } returns view
             every { f.player.location } returns Location(f.world, -0.5, 65.0, -16.5, -135f, 0f)
             val map = f.map()
-            map.grid("Вы в поселении", "🡽")[7][11] shouldBe '@'
+            map.grid("Вы в поселении", "🡽")[8][19] shouldBe '▓'
             every { gateway.territoryMap(f.player, f.context) } returns map
             mockkObject(ArcMenus)
             try {
@@ -148,18 +147,38 @@ class LandsTerritoryMapTest : StringSpec({
                 shown.id shouldBe "lands.territory"
                 shown.buttons.map { it.id.value } shouldBe listOf("claim", "unclaim", "setspawn", "mainblock")
                 shown.exitButton?.id?.value shouldBe "back"
-                shown.body.any { it.text == map.body(LandsUiConfig.defaults()).single().text } shouldBe true
+                fun body() = PlainTextComponentSerializer.plainText().serialize(shown.body.single().text)
+                body().contains("Лесная площадь") shouldBe true
+                body().contains("30 / 80 чанков") shouldBe true
+                body().contains("Вы в поселении") shouldBe true
                 exportPlayerDialog("territory", shown)
 
-                val wide = (claims - (3 to -3)) + (8 to -5)
+                val wide = (claims - (3 to -3)) + (17 to 5)
                 every { f.container.hasChunk(any(), any()) } answers { (firstArg<Int>() to secondArg<Int>()) in wide }
                 every { f.player.location } returns Location(f.world, -0.5, 65.0, -16.5, 180f, 0f)
                 val overview = f.map()
-                overview.grid("Вы в поселении", "🡹", close = false)[5][11] shouldBe '@'
+                overview.grid("Вы в поселении", "🡹")[8][19] shouldBe '▓'
                 every { gateway.territoryMap(f.player, f.context) } returns overview
                 menus.openPanelAction(f.player, f.context, LandsUiPanelAction.TERRITORY)
-                shown.body.last() shouldBe overview.body(LandsUiConfig.defaults()).single()
+                body().contains("🡹") shouldBe true
                 exportPlayerDialog("territory-wide", shown)
+
+                every { f.container.hasChunk(any(), any()) } answers { firstArg<Int>() == -1 && secondArg<Int>() == -2 }
+                every { gateway.managementView(f.player, f.context) } returns view.copy(land = land.copy(chunks = 1))
+                every { gateway.territoryMap(f.player, f.context) } returns f.map()
+                menus.openPanelAction(f.player, f.context, LandsUiPanelAction.TERRITORY)
+                body().contains("1 / 80 чанков") shouldBe true
+                body().contains("Вы на границе") shouldBe true
+                body().contains("🡹") shouldBe true
+                exportPlayerDialog("territory-single", shown)
+
+                every { gateway.territoryMap(f.player, f.context) } returns null
+                menus.openPanelAction(f.player, f.context, LandsUiPanelAction.TERRITORY)
+                body().contains("Лесная площадь") shouldBe true
+                body().contains("1 / 80 чанков") shouldBe true
+                body().contains("1 клетка") shouldBe false
+                shown.buttons.map { it.id.value } shouldBe listOf("claim", "unclaim", "setspawn", "mainblock")
+                shown.exitButton?.id?.value shouldBe "back"
             } finally {
                 unmockkObject(ArcMenus)
             }
@@ -167,22 +186,38 @@ class LandsTerritoryMapTest : StringSpec({
     }
 })
 
-private fun LandsTerritoryMap.grid(status: String, arrow: String? = "🡻", close: Boolean = true): List<String> {
-    val panel = body(LandsUiConfig.defaults()).single()
+private fun LandsTerritoryMap.grid(status: String, arrow: String? = "🡻"): List<String> {
+    val panel = body(
+        LandsUiConfig.defaults(),
+        Component.text("Регион") to Component.text("Лесная площадь"),
+        Component.text("Территория") to Component.text("30 / 80 чанков"),
+    )
     panel.width shouldBe LandsHomeLayout.TOTAL_WIDTH
     val plain = PlainTextComponentSerializer.plainText().serialize(panel.text)
     plain.contains(status) shouldBe true
-    plain.contains(if (close) "2×2 = 1 чанк" else "1 клетка = 1 чанк") shouldBe true
+    plain.contains("1 клетка = 1 чанк") shouldBe true
+    plain.contains("↑ Север") shouldBe true
+    plain.contains("2×2") shouldBe false
     plain.contains("◎") shouldBe false
     val markers = plain.codePoints().filter { it in 0x1F878..0x1F87F }.toArray().toList()
     markers shouldBe if (arrow == null) emptyList() else List(2) { arrow.codePointAt(0) }
-    val lines = (if (arrow == null) plain else plain.replace(arrow, "@")).lines()
-    lines.size shouldBe if (close) 16 else 13
+    val lines = plain.lines()
+    lines.size shouldBe 24
     lines.first().codePoints().anyMatch { it == 0xFA300 } shouldBe true
-    val columns = if (close) 22 else 23
-    return lines.drop(1).dropLast(1).map { line ->
-        line.filter { it in "█▓▒@" }.take(columns).also { it.length shouldBe columns }
+    lines[22].filter { it in "█▓▒" } shouldBe "█▓▒"
+    val grid = lines.subList(4, 21).map { line ->
+        line.filter { it in "█▓▒" }.also { it.length shouldBe 39 }
     }
+    if (arrow != null) {
+        val rewind = Character.toString(0xF0F14) + Character.toString(0xF0F11) // −8 and −1
+        val pixel = Character.toString(0xF0F01)
+        val offset = if (arrow == "🡹" || arrow == "🡻") pixel else ""
+        val overlay = grid[8][19] + rewind + offset + arrow + pixel
+        lines[2].contains(overlay) shouldBe true
+        lines[12].contains(overlay) shouldBe true
+        lines[12].substringBefore(overlay).count { it in "█▓▒" } shouldBe 19
+    }
+    return grid
 }
 
 private class TerritoryFixture(owns: (Int, Int) -> Boolean) {
