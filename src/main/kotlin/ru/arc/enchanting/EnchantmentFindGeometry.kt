@@ -32,8 +32,8 @@ internal object EnchantmentFindGeometry {
             ))
         }
 
-        // A single find grows out of the seam like a cluster of salt crystals. Each item cuts
-        // through the stone at its own angle. The shapes stay fixed as the player walks past.
+        // Scatter one find across the whole face, leaving bare stone under the crosshair.
+        // Each item cuts through the stone at its own angle and stays fixed as the player moves.
         fun crystal(x: Float, y: Float, depth: Float, size: Float, roll: Float, yaw: Float, pitch: Float) =
             EnchantmentFindPose(
                 surface.transform(Vector3f(x, y, -depth)),
@@ -41,9 +41,12 @@ internal object EnchantmentFindGeometry {
                 size, thickness = 2.25f,
             )
         return listOf(
-            crystal(-.07f, .14f, .565f, .70f, 12f, -24f, -14f),
-            crystal(.30f, .005f, .574f, .47f, -31f, 39f, -15f),
-            crystal(.02f, -.23f, .592f, .335f, 36f, -42f, -23f),
+            crystal(.353f, .324f, .484f, .21f, 19f, -31f, -16f),
+            crystal(-.12f, .374f, .486f, .197f, -29f, 16f, -14f),
+            crystal(-.381f, .065f, .482f, .208f, 7f, -35f, -20f),
+            crystal(.145f, .072f, .489f, .188f, -31f, 29f, -16f),
+            crystal(.359f, -.295f, .484f, .205f, 29f, -26f, -18f),
+            crystal(-.175f, -.372f, .485f, .2f, -43f, 13f, -16f),
         )
     }
 

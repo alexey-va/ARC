@@ -6,10 +6,12 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.Component
+import org.bukkit.Color
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.Particle
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Ageable
@@ -21,12 +23,15 @@ import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
+import org.bukkit.util.Transformation
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.TestTaskScheduler
 import ru.arc.paper.api.ArcNativeCleanupService
+import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.particle.PaperViewerParticles
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.concurrent.CompletableFuture
 import java.util.function.BooleanSupplier
@@ -106,13 +111,65 @@ class EnchantmentVisibleFindsTest : StringSpec({
         }
     }
 
+    "one inset glow outlines the host and nearby sparks follow the exposed stone face until collection" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                f.breakMining()
+                val outline = f.outlines.single()
+                val centre = f.host.location.clone().add(.5, .5, .5)
+                val transforms = mutableListOf<Transformation>()
+                verify(exactly = 1) {
+                    f.displays.spawnBlock(centre, match { it.material == Material.STONE })
+                    outline.transformation = capture(transforms)
+                    outline.isGlowing = true
+                    outline.glowColorOverride = Color.fromRGB(0xFFBB45)
+                }
+                val pose = transforms.single()
+                for (i in 0..2) {
+                    pose.translation[i] shouldBe -.498f
+                    pose.scale[i] shouldBe .996f
+                }
+                f.host.type shouldBe Material.STONE
+                f.scheduler.tick(16)
+                val flashes = mutableListOf<Location>()
+                verify(exactly = 2) {
+                    f.sparks.emit(f.player, capture(flashes), Particle.ELECTRIC_SPARK, 1, any(), any(), any(), any())
+                    f.sparks.dust(f.player, any(), match { it.color == Color.fromRGB(0xFFD577) }, 1, any(), any(), any(), any())
+                }
+                flashes.all { it.x in 4.954..4.956 && it.blockY == 64 && it.blockZ == 6 } shouldBe true
+                flashes.distinct().size shouldBe 2
+                f.breakMining(f.host)
+                f.scheduler.tick(20)
+                verify(exactly = 1) { outline.remove() }
+                verify(exactly = 2) { f.sparks.emit(any(), any(), any(), any(), any(), any(), any(), any()) }
+                f.items().single().itemStack.isSimilar(f.box) shouldBe true
+            }
+        }
+    }
+
+    "a broken glow or particle transport leaves the item displays and single claim intact" {
+        for (failOutline in listOf(true, false)) MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                if (failOutline) every { f.displays.spawnBlock(any(), any()) } throws IllegalStateException("outline")
+                else every { f.sparks.emit(any(), any(), any(), any(), any(), any(), any(), any()) } throws IllegalStateException("spark")
+                f.breakMining()
+                f.scheduler.tick(12)
+                f.assertMiningBoxScenes(1)
+                f.breakMining(f.host)
+                f.items().single().itemStack.isSimilar(f.box) shouldBe true
+                f.handles.forEach { verify(exactly = 1) { it.remove() } }
+            }
+        }
+    }
+
     "chunk unload and a fresh generation restore the same find and exact reward without a new factory call" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
                 f.revealMining()
                 f.resolved.size shouldBe 1
                 f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
-                f.handles.size shouldBe 3
+                f.handles.size shouldBe f.miningBoxParts
+                verify(exactly = 1) { f.outlines.single().remove() }
                 f.handles.forEach { verify(exactly = 1) { it.remove() } }
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                 f.advance()
@@ -167,9 +224,10 @@ class EnchantmentVisibleFindsTest : StringSpec({
                     f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                     f.scheduler.tick(4)
                     // The fresh stone cluster was shown twice. The saved crop and key each use one display.
-                    f.visualItems.size shouldBe 8
+                    f.outlines.size shouldBe 2
+                    f.visualItems.size shouldBe 2 * f.miningBoxParts + 2
                     f.visualItems.count { it.isSimilar(f.key) } shouldBe 1
-                    f.visualItems.count { it.isSimilar(f.box) } shouldBe 7
+                    f.visualItems.count { it.isSimilar(f.box) } shouldBe 2 * f.miningBoxParts + 1
                     f.breakMining(f.host)
                     f.items().single().itemStack.isSimilar(f.key) shouldBe true
                     data.has(oldMine) shouldBe false
@@ -250,9 +308,10 @@ class EnchantmentVisibleFindsTest : StringSpec({
     "a partially spawned stone cluster removes every fragment and still pays one saved box" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
-                f.failDisplayAt = 2
+                f.failDisplayAt = f.miningBoxParts - 1
                 f.revealMining()
-                f.handles.size shouldBe 2
+                f.handles.size shouldBe f.miningBoxParts - 1
+                f.outlines.size shouldBe 0
                 f.handles.forEach { verify(exactly = 1) { it.remove() } }
                 f.breakMining(f.host)
                 f.items().single().itemStack.isSimilar(f.box) shouldBe true
@@ -540,6 +599,8 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
     val visualItems = mutableListOf<ItemStack>()
     val visualLocations = mutableListOf<Location>()
     val handles = mutableListOf<PacketItemDisplay>()
+    val outlines = mutableListOf<PacketBlockDisplay>()
+    val sparks = mockk<PaperViewerParticles>(relaxed = true)
     val resolved = mutableListOf<EnchantmentFindReward>()
     val origin: Block = world.getBlockAt(4, 64, 6)
     val host: Block = world.getBlockAt(5, 64, 6)
@@ -566,9 +627,16 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
         host.type = Material.STONE
         every { displays.spawnItem(any(), any()) } answers {
             check(handles.size != failDisplayAt) { "Injected display creation failure" }
-            visualLocations += firstArg<Location>().clone()
+            val at = firstArg<Location>().clone()
+            visualLocations += at
             visualItems += secondArg<ItemStack>().clone()
-            mockk<PacketItemDisplay>(relaxed = true).also { handles += it }
+            mockk<PacketItemDisplay>(relaxed = true).also { display ->
+                every { display.location } answers { at.clone() }
+                handles += display
+            }
+        }
+        every { displays.spawnBlock(any(), any()) } answers {
+            mockk<PacketBlockDisplay>(relaxed = true).also(outlines::add)
         }
         every { displays.closeAsync() } returns CompletableFuture.completedFuture(null)
         finds = newFinds()
@@ -576,7 +644,7 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
     }
 
     fun newFinds() = EnchantmentVisibleFinds(plugin, { kind -> resolved += kind; resolve(kind) }, displays,
-        LifecycleTaskScope(scheduler), { if (it.type == Material.PAPER) "ae" else null }, cleanup, { stopping })
+        LifecycleTaskScope(scheduler), { if (it.type == Material.PAPER) "ae" else null }, cleanup, { stopping }, sparks)
 
     fun newMining(settings: EnchantmentMiningLootSettings = EnchantmentMiningLootSettings(true, setOf("survival"), setOf(Material.STONE), 100.0)) =
         EnchantmentMiningLoot(settings, finds, { natural }, { rolls++; roll })
@@ -589,8 +657,10 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
         block.blockData = (Material.WHEAT.createBlockData() as Ageable).apply { age = maximumAge }
     }
 
+    val miningBoxParts = EnchantmentFindGeometry.mining(BlockFace.WEST, EnchantmentFindReward.LOOTBOX).size
+
     fun assertMiningBoxScenes(count: Int) {
-        visualItems.size shouldBe count * 3
+        visualItems.size shouldBe count * miningBoxParts
         visualItems.all { it.isSimilar(box) } shouldBe true
     }
 

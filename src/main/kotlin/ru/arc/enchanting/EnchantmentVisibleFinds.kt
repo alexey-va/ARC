@@ -1,10 +1,12 @@
 package ru.arc.enchanting
 
 import org.bukkit.Chunk
+import org.bukkit.Color
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.Particle
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
@@ -34,8 +36,10 @@ import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.paper.api.ArcNativeCleanupService
+import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.particle.PaperViewerParticles
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CancellationException
@@ -73,6 +77,7 @@ internal class EnchantmentVisibleFinds(
     private val readTreasureKey: (ItemStack) -> String? = ::readEnchantmentLootboxTreasureKey,
     private val nativeCleanup: ArcNativeCleanupService = requireNotNull(plugin.server.servicesManager.load(ArcNativeCleanupService::class.java)),
     private val serverStopping: () -> Boolean = { plugin.server.isStopping },
+    private val sparks: PaperViewerParticles = PaperViewerParticles(plugin, "ae-visible-finds"),
 ) : Listener, AutoCloseable {
     private data class Policy(val worlds: Set<String>, val materials: Set<Material>)
     private data class ChunkKey(val world: UUID, val x: Int, val z: Int)
@@ -96,7 +101,11 @@ internal class EnchantmentVisibleFinds(
             else "2|$x|$y|$z|${material.name}|${face.name}|${reward.name}|${source.name}|$id"
         fun isAt(block: Block) = block.x == x && block.y == y && block.z == z
     }
-    private data class Scene(val world: World, val find: Find, val handles: List<PacketItemDisplay>)
+    private class Scene(val world: World, val find: Find, val handles: List<PacketItemDisplay>) {
+        var outline: PacketBlockDisplay? = null
+        var nextSpark = 0L
+        var sparkIndex = 0
+    }
     private class Preparation(val expectedState: String)
     private data class BreakCapture(
         val event: BlockBreakEvent, val material: Material, val find: Find?,
@@ -131,6 +140,7 @@ internal class EnchantmentVisibleFinds(
 
     private val policies = mutableMapOf<EnchantmentFindSource, Policy>()
     private val active = LinkedHashMap<Position, Scene>()
+    private var tick = 0L
     private val chunks = mutableMapOf<ChunkKey, ChunkState>()
     private val restores = BudgetedTaskQueue(tasks)
     private val breaks = mutableMapOf<Position, BreakCapture>()
@@ -399,7 +409,23 @@ internal class EnchantmentVisibleFinds(
                 }
             }
             chunks.getOrPut(key.chunk, ::ChunkState).active.add(key)
-            active[key] = Scene(chunk.world, find, created.toList())
+            val scene = Scene(chunk.world, find, created.toList())
+            active[key] = scene
+            if (source == EnchantmentFindSource.MINING && find.reward == EnchantmentFindReward.LOOTBOX) {
+                // Inset the client-only copy 0.002 blocks on each side so the actual surface stays visible.
+                guarded("mining outline", Unit) {
+                    val outline = displays.spawnBlock(anchor, host.blockData)
+                    try {
+                        outline.transformation = Transformation(Vector3f(-.498f), Quaternionf(), Vector3f(.996f), Quaternionf())
+                        outline.viewRange = .25f
+                        outline.glowColorOverride = Color.fromRGB(0xFFBB45)
+                        outline.isGlowing = true
+                        scene.outline = outline
+                    } finally {
+                        if (scene.outline == null) outline.remove()
+                    }
+                }
+            }
         } catch (failure: Throwable) {
             chunks[key.chunk]?.scanned = false
             created.forEach { it.remove() }
@@ -410,6 +436,7 @@ internal class EnchantmentVisibleFinds(
     /** Eight host checks per tick catch explosions, water, growth resets and edits outside Bukkit's ordinary events. */
     private fun reconcileSlice() {
         if (closed) return
+        tick++
         repeat(minOf(HOST_CHECKS_PER_TICK, active.size)) {
             val entry = active.entries.firstOrNull() ?: return
             val key = entry.key
@@ -420,7 +447,13 @@ internal class EnchantmentVisibleFinds(
                 val host = scene.world.getBlockAt(key.x, key.y, key.z)
                 val find = scene.find
                 if (host.chunk.persistentDataContainer.get(find.marker, PersistentDataType.STRING) != find.encoded) return@guarded false
-                if (matches(host, find.source, find)) return@guarded true
+                if (matches(host, find.source, find)) {
+                    if (scene.outline != null && tick >= scene.nextSpark) {
+                        scene.nextSpark = tick + SPARK_INTERVAL
+                        guarded("mining spark", Unit) { sparkle(scene) }
+                    }
+                    return@guarded true
+                }
                 discard(host.chunk, find)
                 false
             }
@@ -428,6 +461,22 @@ internal class EnchantmentVisibleFinds(
                 active.remove(key)
                 active[key] = scene
             } else hide(key)
+        }
+    }
+
+    /** Reuse the bounded host-check loop. Each pulse visits a different embedded item. */
+    private fun sparkle(scene: Scene) {
+        val at = scene.handles[scene.sparkIndex].location
+        scene.sparkIndex = (scene.sparkIndex + 1) % scene.handles.size
+        val find = scene.find
+        val face = find.face
+        // Keep the particle just outside the face even when the item origin is inside the rock.
+        if (face.modX != 0) at.x = find.x + .5 + face.modX * .545
+        if (face.modY != 0) at.y = find.y + .5 + face.modY * .545
+        if (face.modZ != 0) at.z = find.z + .5 + face.modZ * .545
+        for (viewer in scene.world.getNearbyPlayers(at, 12.0)) {
+            sparks.emit(viewer, at, Particle.ELECTRIC_SPARK, 1, .012, .012, .012, .008)
+            sparks.dust(viewer, at, GOLD_DUST, 1, .015, .015, .015, .0)
         }
     }
 
@@ -486,7 +535,9 @@ internal class EnchantmentVisibleFinds(
 
     private fun hide(key: Position) {
         chunks[key.chunk]?.active?.remove(key)
-        active.remove(key)?.handles?.forEach { guarded("remove display", Unit) { it.remove() } }
+        val scene = active.remove(key) ?: return
+        scene.outline?.let { guarded("remove outline", Unit) { it.remove() } }
+        scene.handles.forEach { guarded("remove display", Unit) { it.remove() } }
     }
 
     private fun loaded(block: Block) = block.world.isChunkLoaded(block.x shr 4, block.z shr 4)
@@ -517,6 +568,7 @@ internal class EnchantmentVisibleFinds(
         chunks.clear()
         breaks.clear()
         active.clear()
+        guarded("close sparks", Unit) { sparks.close() }
         // ArcCore's cursor survives Tasks.reset and consumer hotload. It never executes inside the
         // triggering native drop dispatch, so later event cancellation remains authoritative.
         // Full server stop has no next tick; its event loop has already stopped accepting breaks.
@@ -563,6 +615,8 @@ internal class EnchantmentVisibleFinds(
 
         const val MAX_REWARD_BYTES = 65_536
         const val HOST_CHECKS_PER_TICK = 8
+        const val SPARK_INTERVAL = 8L
+        val GOLD_DUST = Particle.DustOptions(Color.fromRGB(0xFFD577), .65f)
         const val MAX_PISTON_BLOCKS = 64 // Native pistons move at most twelve; also bound synthetic events.
         val FACES = setOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN)
         val LEGACY_MARKERS = EnchantmentFindSource.entries.associateWith {

@@ -9,26 +9,55 @@ import org.joml.Vector3f
 import java.nio.file.Files
 import java.nio.file.Path
 
+// Opaque columns of the 32×32 arc:scifichest_4 texture, starting at row 2.
+private val boxPixels = buildList {
+    val rows = listOf(
+        13..16, 12..19, 11..22, 10..25, 9..27, 8..28, 7..29, 6..29, 5..29, 4..29,
+        3..29, 3..29, 3..29, 3..29, 3..29, 3..29, 3..29, 3..29, 3..29,
+        3..28, 3..27, 3..26, 3..25, 3..24, 5..23, 7..22, 12..21, 14..20, 17..19,
+    )
+    rows.forEachIndexed { index, columns ->
+        val y = index + 2
+        for (x in columns) if (y != 27 || x !in 10..11) add((x + .5f) to (y + .5f))
+    }
+}
+
 class EnchantmentFindGeometryTest : StringSpec({
-    "three tilted reward items grow from every stone face with buried roots and visible lids" {
+    "six small reward items spread across each stone face with at least half of each buried" {
+        boxPixels.size shouldBe 594
         for (face in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN)) {
             val normal = Vector3f(face.modX.toFloat(), face.modY.toFloat(), face.modZ.toFloat())
             val poses = EnchantmentFindGeometry.mining(face, EnchantmentFindReward.LOOTBOX)
-            poses.size shouldBe 3
-            (poses.first().scale > poses.drop(1).maxOf { it.scale } * 1.3f) shouldBe true
+            poses.size shouldBe 6
+            // The opaque part of arc:scifichest_4 spans 27 columns in the 32-pixel texture.
+            poses.all { it.scale * 27f / 32f in .14f..0.19f } shouldBe true
+            val centres = poses.map { Vector3f(it.offset).fma(-it.offset.dot(normal), normal) }
+            (centres.minOf { it.length() } in .145f..0.22f) shouldBe true
+            for (axis in 0..2) {
+                if (normal[axis] != 0f) continue
+                (centres.minOf { it[axis] } in -.39f..-.33f) shouldBe true
+                (centres.maxOf { it[axis] } in .33f..0.39f) shouldBe true
+            }
+            for (i in centres.indices) for (j in 0 until i) {
+                (centres[i].distance(centres[j]) > .28f) shouldBe true
+            }
             val directions = poses.map { pose ->
                 // Opaque samples on arc:scifichest_4. Each generated cap is 1/32 from the mid-plane.
                 fun depth(u: Float, v: Float, z: Float = 1f) = Vector3f(u - 16f, 16f - v, z)
                     .div(32f).mul(pose.itemScale()).rotate(pose.rotation).add(pose.offset).dot(normal)
-                (minOf(depth(5f, 26f, -1f), depth(27f, 21f, -1f)) < .48f) shouldBe true
-                (maxOf(depth(3f, 14f), depth(30f, 14f)) in .65f..0.85f) shouldBe true
-                (depth(15f, 2f) > .59f) shouldBe true
-                (depth(23f, 19f) > .51f) shouldBe true
+                val visible = boxPixels.count { (u, v) -> depth(u, v) > .5f }
+                (visible.toFloat() / boxPixels.size in .35f..0.5f) shouldBe true
+                // Every pixel has the same symmetric thickness. Its centre determines the
+                // midpoint of the two depth extremes, which must stay behind the stone.
+                val middle = boxPixels.map { (u, v) -> depth(u, v, 0f) }
+                ((middle.max() + middle.min()) / 2f <= .5f) shouldBe true
+                (depth(15f, 2f) > .51f) shouldBe true
+                (maxOf(depth(23f, 19f), depth(5.5f, 19f)) > .505f) shouldBe true
                 (pose.itemScale().z / pose.scale in 2f..2.5f) shouldBe true
                 Vector3f(0f, 0f, 1f).rotate(pose.rotation)
             }
-            directions.all { it.dot(normal) in .5f..0.91f } shouldBe true
-            directions.any { a -> directions.any { b -> a.dot(b) < .25f } } shouldBe true
+            directions.all { it.dot(normal) in .5f..0.95f } shouldBe true
+            directions.any { a -> directions.any { b -> a.dot(b) < .4f } } shouldBe true
         }
 
         System.getenv("ENCHANTMENT_FIND_PREVIEW_OUTPUT")?.let { destination ->
