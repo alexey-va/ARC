@@ -19,6 +19,10 @@ import ru.arc.util.TextUtils
 import ru.arc.util.withCustomModelData
 import ru.arc.weaving.ASSEMBLY_ID
 import ru.arc.weaving.Cabinet
+import ru.arc.weaving.LoomPattern
+import ru.arc.weaving.LoomType
+import ru.arc.weaving.WorkshopProduct
+import ru.arc.weaving.exchangeWorkshop
 import java.util.concurrent.atomic.AtomicBoolean
 
 class ItemsCatalogGuiController(
@@ -52,6 +56,8 @@ class ItemsCatalogGuiController(
                 render = { entry, rootPage -> rootEntryItem(player, snapshot, entry, rootPage) },
         )
     }
+
+    internal fun openFurniture(player: Player) = openGroup(player, "furniture", 0, 0)
 
     private fun openGroup(
         player: Player,
@@ -303,6 +309,49 @@ class ItemsCatalogGuiController(
         val plan = current.furnitureRecipes[id] ?: return
         if (plan.machine != ASSEMBLY_ID || id !in current.registryItemIds || !plan.allowed(player)) return
         handleItemClick(player, id, CatalogItemClick.Give)
+    }
+
+    internal fun canIssue(player: Player) = active.get() && player.hasPermission(settings.givePermission) &&
+        !service.currentSnapshot()?.furnitureRecipes.isNullOrEmpty()
+
+    /** Restrict command grants to the live furniture catalog, including tools and workshop materials. */
+    internal fun furnitureIds(viewer: Player?): Set<String> {
+        // A refresh retains the old browsing categories but clears the recipe permission index.
+        val snapshot = service.currentSnapshot()?.takeIf { active.get() && it.furnitureRecipes.isNotEmpty() } ?: return emptySet()
+        val all = viewer == null || settings.showAll && viewer.canSee(settings.allPermission)
+        val visible = snapshot.groups.firstOrNull { it.definition.id == "furniture" }?.categories.orEmpty()
+            .filter { all || viewer?.canSee(it.permissions) == true }.flatMapTo(linkedSetOf()) { it.itemIds }
+        if (all) {
+            visible.addAll(snapshot.furnitureRecipes.keys)
+            LoomType.entries.forEach { visible.add(it.id) }
+            WorkshopProduct.entries.forEach { visible.add(it.id) }
+        }
+        visible.removeIf { id ->
+            snapshot.registryItemIds.binarySearch(id) < 0 ||
+                viewer != null && snapshot.furnitureRecipes[id]?.allowed(viewer) == false
+        }
+        return visible
+    }
+
+    /** Stage the whole set using the workshop's native stack merge, then publish one inventory update. */
+    internal fun issueFurniture(recipient: Player, ids: List<String>, fromConsole: Boolean): Boolean {
+        if (!recipient.isOnline || recipient.isDead || ids.isEmpty() || !fromConsole && !canIssue(recipient)) return false
+        val snapshot = service.currentSnapshot() ?: return false
+        if (!furnitureIds(if (fromConsole) null else recipient).containsAll(ids)) return false
+        val inventory = recipient.inventory
+        var storage = inventory.storageContents
+        for (id in ids) {
+            val item = safeItemStack(id)?.takeUnless { it.isEmpty } ?: return false
+            val result = exchangeWorkshop(storage, item, emptyList(), 1, creative = true)
+            if (result !is LoomPattern.Exchange.Ready) return false
+            storage = result.storage
+        }
+        if (!active.get() || service.currentSnapshot() !== snapshot) return false
+        inventory.storageContents = storage
+        for (id in ids) info("Items catalog granted one item: player={} item={}", recipient.uniqueId, id)
+        val name = if (ids.size > 1) "Часовые × ${ids.size}" else Cabinet.byId(ids.single())?.title ?: ids.single()
+        sendConfigured(recipient, settings.givenMessage, name)
+        return true
     }
 
     private fun giveItem(player: Player, namespacedId: String) {

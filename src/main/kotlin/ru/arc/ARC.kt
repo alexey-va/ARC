@@ -21,7 +21,10 @@ import ru.arc.audit.autosell.AutoSellAuditModule
 import ru.arc.commands.XCommand
 import ru.arc.commands.MainMenuCommand
 import ru.arc.commands.arc.ArcCommand
+import ru.arc.commands.arc.BackpackRoot
+import ru.arc.commands.arc.FurnitureRoot
 import ru.arc.commands.arc.LegacySubCommandExecutor
+import ru.arc.commands.arc.OperatorCommand
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.BlokBankSubCommand
 import ru.arc.commands.arc.subcommands.BoardSubCommand
@@ -699,6 +702,9 @@ open class ARC : JavaPlugin() {
             return
         }
         registerCommand("x", XCommand, XCommand)
+        // Keep diagnostics available when a dependency fails to start.
+        registerCommand("arcfurniture", OperatorCommand(FurnitureRoot), null)
+        registerCommand("arcbackpack", OperatorCommand(BackpackRoot), null)
         if (PilloryModule.supported(serverName)) {
             registerCommand("pillory", PilloryCommand, PilloryCommand)
         } else {

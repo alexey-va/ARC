@@ -7,6 +7,7 @@ import ru.arc.backpacks.BackpacksModule
 import ru.arc.board.BoardManager
 import ru.arc.board.boardPublicationPermissions
 import ru.arc.board.agreements.AgreementActions
+import ru.arc.commands.arc.FurnitureRoot
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.AdminSubCommand
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
@@ -45,8 +46,10 @@ internal data class HelpCenterStaffGuide(
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
             when (line.permission) {
                 FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
+                "arc.items.catalog.give" -> FurnitureRoot.canGive(player)
                 GRAVES_ADMIN_PERMISSION -> allowed(line.permission) && GravesModule.isAvailable()
-                BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable()
+                BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable() &&
+                    (line !in backpackEquipment || allowed(AdminSubCommand.permission))
                 "arc.board.publish" -> boardPublicationPermissions.any(::allowed) && canOpenBoard(player)
                 "arc.board.rate.own" -> allowed(line.permission) && canOpenBoard(player)
                 "arcdrawers.admin" -> allowed(line.permission) && Bukkit.getPluginCommand("arcdrawers")?.let { command ->
@@ -158,6 +161,11 @@ internal data class HelpCenterStaffGuide(
             StaffLine("arcbuild.display", "/builder display text Привет", "Создать надпись. Для блоков и предметов есть block и item."),
         ), "spawn")
         private val moderation = listOf(history, penalties, pillory, network)
+        private val backpackEquipment = listOf(
+            StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arcbackpack give mimic 6", "«Мимик» на 108 ячеек. Дизайн и уровень выбирай через Tab."),
+            StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arcbackpack charm step", "Получить чарм «Высокий шаг»."),
+            StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arcbackpack module collector", "Получить модуль «Автосбор»."),
+        )
 
         val all = listOf(
             HelpCenterStaffGuide("admin", "Я Админ",
@@ -175,11 +183,6 @@ internal data class HelpCenterStaffGuide(
                         StaffLine(GRAVES_ADMIN_PERMISSION, "/graves admin [сервер]",
                             "Выбери активную могилу. Можно посмотреть содержимое или телепортироваться к ней. Забрать вещи нельзя."),
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
-                        StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arc furniture bench",
-                            "Открыть книгу верстака без запуска сборки."),
-                        StaffLine("arc.items.catalog.give", "/arc items → Мебель → Авторская мебель",
-                            "Нажми на предмет, чтобы получить комплект. В креативе можно нажать ПКМ по чертежу на сборочном верстаке."),
-                        StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/backpack give", "Получить пустой рюкзак на 9 ячеек."),
                         StaffLine("arc.test", "/arc bladetest", "Взять себе все пять мечей с приёмами. Освободи 5 ячеек."),
                         StaffLine("arc.test", "/arc bladetest dragon", "Один меч себе. Стили — rift, phoenix, lotus, wolf, dragon."),
                         StaffLine("arc.test", "/arc bladetest wolf 60 Ник", "Меч 60-го уровня игроку онлайн. all — весь набор."),
@@ -190,6 +193,16 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),
                         StaffLine("cmi.keepexp", "Опыт", "Тоже остаётся с тобой."),
                     )),
+                    StaffSection("Мебель и часовые", listOf(
+                        StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arcfurniture bench", "Открыть книгу верстака без запуска сборки."),
+                        StaffLine("arc.items.catalog.give", "/arcfurniture catalog",
+                            "Выбери комплект в разделе «Авторская мебель». В креативе работает и ПКМ по чертежу на верстаке."),
+                        StaffLine("arc.items.catalog.give", "/arcfurniture give guards", "Получить всех пятерых часовых."),
+                        StaffLine("arc.items.catalog.give", "/arcfurniture give night_watch", "Получить ночного дозорного. Другие варианты — Tab."),
+                    ), note = "Список команд — /arcfurniture admin или /arcfurnite."),
+                    StaffSection("Рюкзаки", listOf(
+                        StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arcbackpack give", "Получить пустой рюкзак на 9 ячеек."),
+                    ) + backpackEquipment, note = "Список команд — /arcbackpack admin."),
                     boardDisputes,
                     StaffSection("На Выживании", listOf(
                         StaffLine("elitemobs.*", "/em", "Открыть меню EliteMobs."),

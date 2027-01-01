@@ -532,13 +532,42 @@ BetterStructures 2.7.17 строка `BetterStructuresQueues` показывае
 завершение всех этапов генерации.
 
 
-### /arc furniture bench
+### /arcfurniture и /arcbackpack
 
-Открывает игроку с правом `arc.furniture.admin` книгу сборочного верстака.
-Чтобы начать сборку, подойдите к самому верстаку. В творческом режиме
-с отдельным правом `arc.items.catalog.give` можно получить предмет по ПКМ
-на чертеже. Команда `/arc furniture recipes` по-прежнему открывает
-рецепты только для просмотра, в том числе администраторам.
+Для сотрудников. Без аргументов или с `admin` открывается краткая панель.
+Нажмите на команду, чтобы подставить её в чат. Действия можно вводить и после
+`admin`, например `/arcfurnite admin give guards`. В игре предметы выдаются себе.
+В локальной консоли укажите последним точный ник игрока на этом сервере.
+Для рюкзака обязательны и дизайн, и уровень, например `arcbackpack give mimic 6 Steve`.
+Диагностика `arcfurniture debug`
+и `arcbackpack debug` доступна только в локальной консоли.
+
+Для `/arcfurniture` (также `/arcfurnite`) нужно одно из прав `arc.furniture.admin`,
+`arc.items.catalog.give` или `arc.admin`. Отдельные действия проверяют свои права.
+
+| Команда | Действие | Дополнительные условия |
+|---|---|---|
+| `/arcfurniture catalog` | Открыть группу «Мебель» | `arc.items.catalog.use` |
+| `/arcfurniture give guards` | Получить всех пятерых часовых | `arc.items.catalog.use` и `arc.items.catalog.give` |
+| `/arcfurniture give night_watch` | Получить ночного дозорного. Tab подскажет другие предметы. Подойдёт и полный ID `arc:night_watch_cabinet` | Те же права на выдачу |
+| `/arcfurniture give assembly_bench` | Получить сборочный верстак | Те же права на выдачу и видимость предмета в каталоге |
+| `/arcfurniture recipes` | Посмотреть рецепты без сборки и выдачи | Включены рецепты мебели |
+| `/arcfurniture bench` | Открыть книгу сборочного верстака | Включены рецепты мебели и есть `arc.furniture.admin` |
+
+Чтобы начать сборку, подойдите к верстаку. В творческом режиме с правом
+`arc.items.catalog.give` можно получить предмет по ПКМ на чертеже.
+Прежние `/arc furniture bench` и `/arc furniture recipes` сохраняются.
+
+Для `/arcbackpack` нужно `arc.backpack.give` или `arc.admin`. Для выдачи
+стартового рюкзака на 9 ячеек используйте `/arcbackpack give` с правом
+`arc.backpack.give`. Выбор дизайна и уровня (1–6), чармы и модули требуют
+также `arc.admin`. Варианты подскажет Tab.
+
+- `/arcbackpack give mimic 6` — «Мимик» на 108 ячеек.
+- `/arcbackpack charm step` — чарм «Высокий шаг».
+- `/arcbackpack module collector` — модуль «Автосбор».
+
+Прежние `/backpack` и `/arc backpack` работают как раньше.
 
 ### /arc commandhide
 

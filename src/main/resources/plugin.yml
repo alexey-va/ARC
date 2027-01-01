@@ -87,6 +87,15 @@ commands:
   backpack:
     description: Открыть снаряжение рюкзака
     usage: /backpack [open]
+  arcfurniture:
+    aliases: [arcfurnite]
+    description: Управление мебелью и выдача комплектов
+    permission: arc.furniture.admin;arc.items.catalog.give;arc.admin
+    usage: /arcfurniture admin
+  arcbackpack:
+    description: Управление рюкзаками и выдача снаряжения
+    permission: arc.backpack.give;arc.admin
+    usage: /arcbackpack admin
   x:
     description: x
     usage: x

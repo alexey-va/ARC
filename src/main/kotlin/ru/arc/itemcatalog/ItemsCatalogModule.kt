@@ -124,6 +124,7 @@ object ItemsCatalogModule : PluginModule {
     }
 
     internal fun currentSnapshot(): ItemsCatalogSnapshot? = service?.currentSnapshot()
+    internal val furnitureController get() = controller
 
     internal fun activeRewardSettings(): RewardCatalogSettings? = rewardController?.acquisitionSettings()
 

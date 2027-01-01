@@ -49,6 +49,7 @@ import ru.arc.ARC
 import ru.arc.board.BoardManager
 import ru.arc.board.BoardQuote
 import ru.arc.board.boardPublicationPermissions
+import ru.arc.commands.arc.FurnitureRoot
 import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.config.BoardConfig
 import ru.arc.adapt.AdaptDialog
@@ -1993,21 +1994,37 @@ class HelpCenterScreensTest {
             every { BackpacksModule.isAvailable() } returns true
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body() shouldContain "/backpack give"
+            body() shouldContain "/arcbackpack admin"
+            body() shouldContain "/arcbackpack give"
+            body().contains("mimic") shouldBe false
+            body().contains("/arcbackpack charm") shouldBe false
+            body().contains("/arcbackpack module") shouldBe false
             click("back")
             click("search")
-            click("search", "backpack give")
+            click("search", "mimic")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.admin", true)
+            click("search", "mimic")
             click("result_role_admin")
             body() shouldContain "пустой рюкзак на 9 ячеек"
+            body() shouldContain "/arcbackpack give mimic 6"
+            body() shouldContain "/arcbackpack charm step"
+            body() shouldContain "/arcbackpack module collector"
+            body().contains("debug") shouldBe false
             click("back")
             grant.setPermission("arc.backpack.give", false)
             click("result_role_admin")
-            body().contains("/backpack give") shouldBe false
+            body().contains("/arcbackpack give") shouldBe false
+            body().contains("/arcbackpack charm") shouldBe false
+            body().contains("/arcbackpack module") shouldBe false
+            click("back")
+            click("search", "mimic")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
             grant.setPermission("arc.backpack.give", true)
             every { BackpacksModule.isAvailable() } returns false
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body().contains("/backpack give") shouldBe false
+            body().contains("/arcbackpack") shouldBe false
             executed shouldBe emptyList()
         }
     }
@@ -2022,20 +2039,37 @@ class HelpCenterScreensTest {
         every { hook.activeGroups(player) } returns setOf("admin")
         every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
         val grant = player.addAttachment(plugin, "arc.items.catalog.give", true)
-        open(HelpCenterPage.ROOT)
-        click("role_admin")
-        body().contains("Авторская мебель") shouldBe true
-        body().contains("/arc furniture bench") shouldBe false
-        click("back")
-        click("search")
-        click("search", "Авторская мебель")
-        click("result_role_admin")
-        body().contains("ПКМ по чертежу") shouldBe true
-        click("back")
-        grant.setPermission("arc.items.catalog.give", false)
-        click("result_role_admin")
-        body().contains("Авторская мебель") shouldBe false
-        executed shouldBe emptyList()
+        grant.setPermission("arc.items.catalog.use", true)
+        mockkObject(FurnitureRoot) {
+            every { FurnitureRoot.canGive(player) } answers {
+                player.hasPermission("arc.items.catalog.give") && player.hasPermission("arc.items.catalog.use")
+            }
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arcfurniture admin"
+            body() shouldContain "/arcfurnite"
+            body() shouldContain "/arcfurniture catalog"
+            body() shouldContain "Авторская мебель"
+            body() shouldContain "/arcfurniture give guards"
+            body() shouldContain "/arcfurniture give night_watch"
+            body().contains("/arcfurniture bench") shouldBe false
+            body().contains("debug") shouldBe false
+            click("back")
+            click("search")
+            click("search", "guards")
+            click("result_role_admin")
+            body() shouldContain "ПКМ по чертежу"
+            click("back")
+            grant.setPermission("arc.items.catalog.use", false)
+            click("result_role_admin")
+            body().contains("/arcfurniture give") shouldBe false
+            click("back")
+            grant.setPermission("arc.items.catalog.use", true)
+            grant.setPermission("arc.items.catalog.give", false)
+            click("search", "guards")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            executed shouldBe emptyList()
+        }
     }
 
     @Test
@@ -2052,7 +2086,8 @@ class HelpCenterScreensTest {
             every { ItemsCatalogModule.furnitureRecipesEnabled() } returns true
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body() shouldContain "/arc furniture bench"
+            body() shouldContain "/arcfurniture bench"
+            body().contains("/arcfurniture give") shouldBe false
             body().contains("Авторская мебель") shouldBe false
             click("back")
             click("search")
@@ -2063,7 +2098,7 @@ class HelpCenterScreensTest {
             click("back")
             grant.setPermission("arc.furniture.admin", false)
             click("result_role_admin")
-            body().contains("/arc furniture bench") shouldBe false
+            body().contains("/arcfurniture bench") shouldBe false
             click("back")
             click("search", "bench")
             screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
@@ -2071,7 +2106,7 @@ class HelpCenterScreensTest {
             every { ItemsCatalogModule.furnitureRecipesEnabled() } returns false
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body().contains("/arc furniture bench") shouldBe false
+            body().contains("/arcfurniture bench") shouldBe false
             executed shouldBe emptyList()
         }
     }
