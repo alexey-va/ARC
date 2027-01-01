@@ -77,7 +77,9 @@ class BoardBossBarTest : StringSpec({
         ).serializedMessage))
         val width = checkNotNull(DialogTextLayout.naturalWidth(line))
         (width in 269..284) shouldBe true
-        PlainTextComponentSerializer.plainText().serialize(line).endsWith("…  ·  35.18💰  /board") shouldBe true
+        val text = PlainTextComponentSerializer.plainText().serialize(line)
+        text.startsWith("Продать ") shouldBe true
+        text.endsWith("… 35.18💰  /spawn") shouldBe true
     }
 
     "one bar per viewer replaces the previous bar and drains the shared timer on timeout, quit and shutdown" {

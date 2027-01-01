@@ -21,15 +21,22 @@ import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class ContractBoardIntegrationTest : StringSpec({
-    "NPC bars show the whole item and unit price without the buyer or premium" {
+    "NPC bars direct sellers to spawn and keep the desk's full item name" {
         val viewer = mockk<Player>()
-        for ((item, price) in listOf("Книги с пером" to 3518L, "Зачарованное золотое яблоко" to 123456L)) {
+        val examples = listOf(
+            Triple("Книги с пером", 3518L, "Продать · Книги с пером · 35.18💰  /spawn"),
+            Triple("Зачарованное золотое яблоко", 123456L, "Продать · Зачарованное яблоко · 1234.56💰  /spawn"),
+            Triple("Колотый глубинный сланец", 47L, "Продать · Колотый глубинный сланец · 0.47💰  /spawn"),
+            Triple("Колотый глубинный сланец", 123456L, "Продать Колотый глубинный сланец 1234.56💰  /spawn"),
+        )
+        for ((item, price, expected) in examples) {
             val order = ContractBoardCard.Order(
                 view(name = item, group = "bank_orders", base = 3000L, price = price), true, "Писарь Артур",
             )
             val line = boardMessage(order.announcement, BarColor.YELLOW, 10, "arc.chat.notify").component(viewer)
-            PlainTextComponentSerializer.plainText().serialize(line) shouldBe "$item  ·  ${money(price)}💰  /board"
+            PlainTextComponentSerializer.plainText().serialize(line) shouldBe expected
             (checkNotNull(DialogTextLayout.naturalWidth(line)) <= BoardStyle.MAX_TEXT) shouldBe true
+            order.view.displayName shouldBe item
             order.advertiser shouldBe "Писарь Артур"
         }
     }

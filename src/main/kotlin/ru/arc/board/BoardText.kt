@@ -44,14 +44,24 @@ internal fun boardHeadline(author: String, title: String, route: String = "/boar
 }
 
 internal fun contractHeadline(item: String, unitPriceMinor: Long): Component {
+    val action = "Продать"
+    val route = "/spawn"
     val price = money(unitPriceMinor)
-    val name = fitted(item, headlineRoom - lineWidth("$price💰"))
-    val amount = Component.text(price).append(Component.text("💰", NamedTextColor.WHITE))
-    return headlineLine(name, amount, BOARD_WIRE_ROUTE, BoardStyle.OAK)
+    val label = if (item == "Зачарованное золотое яблоко") "Зачарованное яблоко" else item
+    val room = BoardStyle.MAX_TEXT - lineWidth("$action$price💰  $route")
+    val gap = if (lineWidth(label) + 2 * lineWidth(" · ") <= room) " · " else " "
+    val name = fitted(label, room - 2 * lineWidth(gap))
+    val detail = Component.text(name)
+        .append(divider(gap))
+        .append(Component.text(price))
+        .append(Component.text("💰", NamedTextColor.WHITE))
+    return headlineLine(action, detail, route, BoardStyle.OAK, gap)
 }
 
-private fun headlineLine(lead: String, detail: Component, route: String, style: BoardStyle): Component =
+private fun divider(gap: String) = Component.text(gap, TextColor.color(0xAFA899))
+
+private fun headlineLine(lead: String, detail: Component, route: String, style: BoardStyle, gap: String = "  ·  "): Component =
     Component.text(lead, TextColor.color(style.accent))
-        .append(Component.text("  ·  ", TextColor.color(0xAFA899)))
+        .append(divider(gap))
         .append(detail.color(TextColor.color(0xFFF3DC)))
         .append(Component.text("  $route", TextColor.color(0x93E3C5)))
