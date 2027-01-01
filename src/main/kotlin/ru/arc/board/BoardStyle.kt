@@ -21,10 +21,15 @@ internal enum class BoardStyle(val key: BarColor, val title: String, val accent:
 
     val caption get() = Component.text(title, TextColor.color(accent))
 
-    fun frame(content: Component, theme: DialogDecoration?, fullWidth: Boolean = false): Component {
+    fun frame(content: Component, theme: DialogDecoration?, order: Boolean = false): Component {
         if (theme == null) return content
         val width = DialogTextLayout.naturalWidth(content)?.takeIf { it in 1..MAX_TEXT } ?: return content
-        val inner = if (fullWidth) MAX_TEXT else (width + 2 * PADDING).coerceIn(TILE, MAX_TEXT)
+        val padding = if (order) ORDER_PADDING else PADDING
+        val inner = (width + 2 * padding).coerceIn(TILE, MAX_TEXT)
+        return frame(theme, inner) { at(TILE + (inner - width) / 2, content, width) }
+    }
+
+    fun frame(theme: DialogDecoration, inner: Int, draw: DialogDecoration.Row.() -> Unit): Component {
         fun piece(index: Int) = Component.text(Character.toString(0xf9300 + row * 3 + index), NamedTextColor.WHITE)
             .font(Key.key("arc:board")).shadowColor(ShadowColor.none())
         return theme.buttonLabel(inner + 2 * TILE + 4) {
@@ -33,13 +38,14 @@ internal enum class BoardStyle(val key: BarColor, val title: String, val accent:
             // The final opaque tile overlaps its predecessor without crossing either cap.
             for (x in 0 until inner step TILE) at(TILE + minOf(x, inner - TILE), fill, TILE + 1)
             at(TILE + inner, piece(2), TILE + 1)
-            at(TILE + (inner - width) / 2, content, width)
+            draw()
         }
     }
 
     companion object {
         const val TILE = 14
         private const val PADDING = 3
+        private const val ORDER_PADDING = 12
         // Leave four pixels on each side at the minimum 320px GUI width.
         const val MAX_FRAME = 312
         const val MAX_TEXT = MAX_FRAME - 2 * TILE

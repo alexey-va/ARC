@@ -201,6 +201,12 @@ class XMessage(
         @SerializedName("s") val seconds: Int = 0,
         @SerializedName("t") val keepFor: Int = 0,
         @SerializedName("w") val fullWidth: Boolean = false,
+        @SerializedName("o") val order: BoardOrder? = null,
+    )
+
+    data class BoardOrder(
+        @SerializedName("i") val item: String = "",
+        @SerializedName("p") val priceMinor: Long = 0,
     )
 
     data class ToastData(

@@ -4,14 +4,18 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.verify
 import net.kyori.adventure.bossbar.BossBar
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.boss.BarColor
 import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
+import ru.arc.gui.ArcMenus
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.util.Common
 import ru.arc.xserver.XAction
@@ -48,22 +52,121 @@ class BoardBossBarTest : StringSpec({
         }
     }
 
-    "NPC bars centre even short orders in a 312px frame after cross-server delivery" {
+    fun receivedOrder(item: String, price: Long = 3518): XMessage {
+        val message = boardMessage(
+            contractHeadline(item, price), BarColor.YELLOW, 10, "arc.chat.notify", XMessage.BoardOrder(item, price),
+        )
+        return Common.gson.fromJson(Common.gson.toJson(message, XAction::class.java), XAction::class.java) as XMessage
+    }
+
+    fun visibleText(frame: Component): String {
+        val points = PlainTextComponentSerializer.plainText().serialize(frame).codePoints().toArray()
+        val glyphs = points.filter { advance(it) == 0 }.toIntArray()
+        return String(glyphs, 0, glyphs.size)
+    }
+
+    fun artwork(title: Component) = (title as TranslatableComponent).arguments().last().value() as Component
+
+    "NPC bars centre short orders with breathing room and cap the widest at 312 pixels" {
         val viewer = mockk<Player>()
-        for (item in listOf("Книги с пером", "Хлеб", "Колотый глубинный сланец")) {
-            val message = boardMessage(contractHeadline(item, 3518), BarColor.YELLOW, 10, "arc.chat.notify", fullWidth = true)
-            val json = Common.gson.toJson(message, XAction::class.java)
-            val received = Common.gson.fromJson(json, XAction::class.java) as XMessage
+        for ((item, expected) in mapOf("Хлеб" to 219, "Книги с пером" to 268, "Колотый глубинный сланец" to 312)) {
+            val received = receivedOrder(item)
             val data = checkNotNull(received.bossBarData)
             data.fullWidth shouldBe true
             val line = received.component(viewer)
+            OrderMarquee.create(checkNotNull(data.order), theme, line) shouldBe null
             val width = checkNotNull(DialogTextLayout.naturalWidth(line))
             val style = BoardStyle.from(data.color)
             style.frame(line, null, data.fullWidth) shouldBe line
             val frame = style.frame(line, theme, data.fullWidth)
             val points = PlainTextComponentSerializer.plainText().serialize(frame).codePoints().toArray()
-            points.takeWhile { it != 'П'.code }.sumOf(::advance) shouldBe (312 - width) / 2
-            points.sumOf(::advance) + width shouldBe 312
+            points.takeWhile { it != 'П'.code }.sumOf(::advance) shouldBe (expected - width) / 2
+            points.sumOf(::advance) + width shouldBe expected
+        }
+    }
+
+    "a long order scrolls the original item through a fixed window and pauses at both ends" {
+        val item = "Зачарованное золотое яблоко"
+        val received = receivedOrder(item)
+        val order = checkNotNull(received.bossBarData?.order)
+        order.item shouldBe item
+        val fallback = received.component(mockk<Player>())
+        val marquee = checkNotNull(OrderMarquee.create(order, theme, fallback))
+        val plain = PlainTextComponentSerializer.plainText()
+        val windows = (0..120 step 2).map { tick ->
+            val title = marquee.title(tick, 200) as TranslatableComponent
+            title.arguments().first().value() shouldBe fallback
+            val frame = artwork(title)
+            val text = visibleText(frame)
+            val name = text.removePrefix("Продать · ").removeSuffix(" · 35.18💰  /spawn")
+            item.contains(name) shouldBe true
+            name.isNotEmpty() shouldBe true
+            val points = plain.serialize(frame).codePoints().toArray()
+            points.sumOf(::advance) + checkNotNull(DialogTextLayout.naturalWidth(Component.text(text))) shouldBe 312
+            val beforePrice = points.takeWhile { it != '3'.code }.sumOf(::advance)
+            beforePrice + checkNotNull(DialogTextLayout.naturalWidth(Component.text(text.substringBefore("35.18")))) shouldBe 218
+            name
+        }
+        windows[0] shouldBe "Зачарованное золотое ябл"
+        windows[14] shouldBe windows.first()
+        windows[30].endsWith("золотое яблоко") shouldBe true
+        windows[44] shouldBe windows[30]
+        windows.last() shouldBe windows.first()
+    }
+
+    "a wide price and a one second slot still show both ends without chopping a character" {
+        val item = "Начало " + "середина ".repeat(5) + "конец"
+        val fallback = contractHeadline(item, 123456)
+        val marquee = checkNotNull(OrderMarquee.create(XMessage.BoardOrder(item, 123456), theme, fallback))
+        val start = visibleText(artwork(marquee.title(0, 20)))
+        val finish = visibleText(artwork(marquee.title(18, 20)))
+        start.startsWith("Продать · Начало ") shouldBe true
+        finish.endsWith("конец · 1234.56💰  /spawn") shouldBe true
+        OrderMarquee.create(XMessage.BoardOrder("А".repeat(300), 3518), theme, fallback) shouldBe null
+    }
+
+    "one timer moves only overflowing artwork and keeps packless and replacement titles still" {
+        val scheduler = TestTaskScheduler()
+        val tasks = LifecycleTaskScope(scheduler)
+        val announcements = BoardAnnouncements(tasks)
+        val shown = mutableListOf<BossBar>()
+        fun viewer(status: Status?): Player {
+            val player = mockk<Player>(relaxed = true)
+            every { player.uniqueId } returns UUID.randomUUID()
+            every { player.isOnline } returns true
+            every { player.resourcePackStatus } returns status
+            every { player.showBossBar(capture(shown)) } returns Unit
+            return player
+        }
+        val packed = viewer(null)
+        val declined = viewer(Status.DECLINED)
+        val order = receivedOrder("Зачарованное золотое яблоко")
+        val fallback = order.component(packed)
+        try {
+            mockkObject(ArcMenus) {
+                every { ArcMenus.dialogDecoration } returns theme
+                for (player in listOf(packed, declined)) {
+                    announcements.show(player, fallback, checkNotNull(order.bossBarData))
+                }
+                scheduler.timerCount() shouldBe 1
+                val initial = shown[0].name()
+                scheduler.tick(28)
+                shown[0].name() shouldBe initial
+                scheduler.tick(32)
+                visibleText(artwork(shown[0].name())).contains("золотое яблоко") shouldBe true
+                shown[1].name() shouldBe fallback
+                val short = receivedOrder("Книги с пером")
+                announcements.show(packed, short.component(packed), checkNotNull(short.bossBarData))
+                val still = shown.last().name()
+                scheduler.tick(64)
+                shown.last().name() shouldBe still
+                scheduler.tick(136)
+                scheduler.timerCount() shouldBe 0
+                verify(exactly = 2) { packed.showBossBar(any()) }
+            }
+        } finally {
+            announcements.close()
+            tasks.close()
         }
     }
 
