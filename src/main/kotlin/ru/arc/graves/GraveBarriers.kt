@@ -33,6 +33,7 @@ internal class GraveBarriers(
     private val current: (GraveView) -> Boolean,
     private val ready: (UUID) -> Boolean,
     private val open: (Player, UUID) -> Unit,
+    private val claim: (Player, GraveView) -> Unit,
     private val feedback: (Player, String) -> Unit,
     scheduler: TaskScheduler = Tasks.scheduler,
     private val nanoTime: () -> Long = System::nanoTime,
@@ -41,7 +42,7 @@ internal class GraveBarriers(
     private class Viewer(val player: Player, val world: UUID) {
         val cells = linkedMapOf<Cell, GraveMarker>()
         var queued = false
-        var lastOpen: Long? = null
+        var lastInteraction: Long? = null
     }
     private val viewers = mutableMapOf<UUID, Viewer>()
     private val tasks = LifecycleTaskScope(scheduler)
@@ -118,7 +119,7 @@ internal class GraveBarriers(
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     fun interact(event: PlayerInteractEvent) {
-        if (closed || event.action != Action.RIGHT_CLICK_BLOCK) return
+        if (closed || (event.action != Action.RIGHT_CLICK_BLOCK && event.action != Action.LEFT_CLICK_BLOCK)) return
         val clicked = event.clickedBlock ?: return
         val player = event.player
         val viewer = viewers[player.uniqueId]?.takeIf { it.player === player && it.world == player.world.uid } ?: return
@@ -135,11 +136,13 @@ internal class GraveBarriers(
         event.isCancelled = true
         reassert(viewer)
         if (event.hand != EquipmentSlot.HAND || denied) return
-        requestOpen(viewer, marker.grave, listOf(cell))
+        // The client sees a barrier over passable terrain. A break starts with a hit,
+        // but there is no real tombstone block to finish breaking on the server.
+        interact(viewer, marker.grave, listOf(cell), event.action == Action.LEFT_CLICK_BLOCK || player.isSneaking)
     }
 
     /** Called on the Paper thread only for an exact, viewer-owned Yamipa frame ID. */
-    fun interactFrame(player: Player, graveId: UUID) {
+    fun interactFrame(player: Player, graveId: UUID, quickClaim: Boolean = false) {
         if (closed) return
         val viewer = viewers[player.uniqueId]?.takeIf { it.player === player && it.world == player.world.uid } ?: return
         val cells = viewer.cells.filterValues { it.grave.id == graveId }
@@ -150,7 +153,7 @@ internal class GraveBarriers(
             return
         }
         reassert(viewer)
-        requestOpen(viewer, marker.grave, cells.keys)
+        interact(viewer, marker.grave, cells.keys, quickClaim)
     }
 
     private fun discard(viewer: Viewer, graveId: UUID) {
@@ -158,7 +161,7 @@ internal class GraveBarriers(
         cells.forEach { viewer.cells.remove(it); restore(viewer, it) }
     }
 
-    private fun requestOpen(viewer: Viewer, grave: GraveView, cells: Collection<Cell>) {
+    private fun interact(viewer: Viewer, grave: GraveView, cells: Collection<Cell>, quickClaim: Boolean) {
         val player = viewer.player
         if (cells.none { inReach(player, it) } || !ready(player.uniqueId)) {
             feedback(player, "interaction-unavailable")
@@ -166,9 +169,9 @@ internal class GraveBarriers(
         }
         if (grave.ownerId != player.uniqueId) { feedback(player, "not-owner"); return }
         val now = nanoTime()
-        if (viewer.lastOpen?.let { now - it < 250_000_000L } == true) return
-        viewer.lastOpen = now
-        open(player, grave.id)
+        if (viewer.lastInteraction?.let { now - it < 250_000_000L } == true) return
+        viewer.lastInteraction = now
+        if (quickClaim) claim(player, grave) else open(player, grave.id)
     }
 
     private fun inReach(player: Player, cell: Cell): Boolean {

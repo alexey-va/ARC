@@ -6,6 +6,35 @@ import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
 class HelpCenterGuideCatalogTest : StringSpec({
+    "only the stock grave article upgrades to the new pickup controls" {
+        val root = Files.createTempDirectory("arc-help-graves")
+        try {
+            val previous = """
+                <color:#f4bd6a>Где искать</color>
+                После смерти проверьте свои могилы. Когда есть активная могила, главное меню показывает отдельную кнопку для неё. Откройте список и проверьте место и доступные действия.
+
+                <color:#f4bd6a>Что можно вернуть</color>
+                Возврат на прежнее место и могила — разные возможности. Не рассчитывайте на восстановление предметов, которых нет в могиле или другом хранилище.
+            """.trimIndent()
+            val topic = HelpCenterGuideCatalog.byId.getValue("graves")
+            val defaults = topic.defaults
+            topic.actions.first() shouldBe HelpCenterGuideAction.Page(HelpCenterPage.ROOT, "main-menu-label")
+            val local = "$previous\nОсвободите место в инвентаре."
+            for ((before, after) in listOf(previous to defaults.body, local to local)) {
+                ConfigManager.clear()
+                val config = ConfigManager.ofModule(root, "help-center.yml")
+                config.setString("guides.graves.title", "Мои вещи")
+                config.setString("guides.graves.body", before)
+                config.saveStrict()
+                ConfigManager.clear()
+                HelpCenterConfig.load(root).snapshot().guide("graves") shouldBe defaults.copy(title = "Мои вещи", body = after)
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "mandatory pack guide upgrades stock settings while preserving custom labels" {
         val root = Files.createTempDirectory("arc-help-pack")
         try {

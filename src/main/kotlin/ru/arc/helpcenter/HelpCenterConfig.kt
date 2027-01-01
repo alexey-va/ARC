@@ -133,6 +133,15 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            replaceDefault("guides.graves.body", HelpCenterGuideCatalog.byId.getValue("graves").defaults.body,
+                """
+                <color:#f4bd6a>Где искать</color>
+                После смерти проверьте свои могилы. Когда есть активная могила, главное меню показывает отдельную кнопку для неё. Откройте список и проверьте место и доступные действия.
+
+                <color:#f4bd6a>Что можно вернуть</color>
+                Возврат на прежнее место и могила — разные возможности. Не рассчитывайте на восстановление предметов, которых нет в могиле или другом хранилище.
+                """.trimIndent(),
+            )
             val warps = HelpCenterGuideCatalog.byId.getValue("player-warps").defaults
             replaceDefault("guides.player-warps.description", warps.description, "Найти место на сервере или посетить постройку игрока.")
             replaceDefault("guides.player-warps.keywords", warps.keywords, "варпы варп warp warps warby pw точки посетить магазин телепорт энд край end")

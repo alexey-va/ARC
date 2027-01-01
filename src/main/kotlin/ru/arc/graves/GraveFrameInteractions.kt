@@ -17,7 +17,7 @@ import java.util.UUID
 internal class GraveFrameInteractions(
     private val plugin: Plugin,
     private val graveForFrame: (Player, Int) -> UUID?,
-    private val interact: (Player, UUID) -> Unit,
+    private val interact: (Player, UUID, Boolean) -> Unit,
     private val attack: (Player, UUID) -> Unit,
 ) : AutoCloseable {
     @Volatile private var closed = false
@@ -28,17 +28,20 @@ internal class GraveFrameInteractions(
             val id: Int
             val rightClick: Boolean
             val leftClick: Boolean
+            val sneaking: Boolean
             when (event.packetType) {
                 PacketType.Play.Client.INTERACT_ENTITY -> {
                     val packet = WrapperPlayClientInteractEntity(event)
                     id = packet.entityId
                     leftClick = packet.action == WrapperPlayClientInteractEntity.InteractAction.ATTACK
                     rightClick = !leftClick && packet.hand == InteractionHand.MAIN_HAND
+                    sneaking = packet.isSneaking.orElse(false)
                 }
                 PacketType.Play.Client.ATTACK -> {
                     id = WrapperPlayClientAttack(event).entityId
                     rightClick = false
                     leftClick = true
+                    sneaking = false
                 }
                 else -> return
             }
@@ -49,7 +52,7 @@ internal class GraveFrameInteractions(
             try {
                 plugin.server.scheduler.runTask(plugin, Runnable {
                     if (!closed && graveForFrame(player, id) == grave) {
-                        if (leftClick) attack(player, grave) else interact(player, grave)
+                        if (leftClick) attack(player, grave) else interact(player, grave, sneaking)
                     }
                 })
             } catch (_: IllegalPluginAccessException) {

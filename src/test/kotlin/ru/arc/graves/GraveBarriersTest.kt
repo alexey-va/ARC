@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -62,6 +63,76 @@ class GraveBarriersTest : FunSpec({
             f.nanos += 250_000_000L
             f.paper.callEvent(f.click())
             f.opened shouldBe listOf(grave.id, grave.id)
+        }
+    }
+
+    test("one hit or either sneak click collects once in Survival and Creative while ordinary use still previews") {
+        withBarriers { f ->
+            val grave = f.grave()
+            f.barriers.update(f.player, listOf(grave).markers())
+            for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+                every { f.player.gameMode } returns mode
+                for (sneaking in listOf(false, true)) {
+                    every { f.player.isSneaking } returns sneaking
+                    for (action in listOf(Action.LEFT_CLICK_BLOCK, Action.RIGHT_CLICK_BLOCK)) {
+                        f.nanos += 250_000_000L
+                        val hit = f.click(action = action, y = if (sneaking) 65 else 64)
+                        f.paper.callEvent(hit)
+                        hit.isCancelled shouldBe true
+                        f.paper.callEvent(f.click(action = action))
+                        val quick = sneaking || action == Action.LEFT_CLICK_BLOCK
+                        f.barriers.interactFrame(f.player, grave.id, quick)
+                        f.claimed shouldBe if (quick) listOf(grave) else emptyList()
+                        f.opened shouldBe if (quick) emptyList() else listOf(grave.id)
+                        f.claimed.clear()
+                        f.opened.clear()
+                    }
+                }
+            }
+        }
+    }
+
+    test("a quick frame click uses its captured gesture and cannot collect foreign or stale contents") {
+        withBarriers { f ->
+            val own = f.grave()
+            val foreign = f.grave(x = 1, owner = UUID.randomUUID())
+            f.barriers.update(f.player, listOf(own, foreign).markers())
+            f.barriers.interactFrame(f.player, foreign.id, quickClaim = true)
+            f.messages shouldBe listOf("not-owner")
+            f.barriers.interactFrame(f.player, own.id, quickClaim = true)
+            f.barriers.interactFrame(f.player, own.id)
+            f.nanos += 250_000_000L
+            f.current.clear()
+            f.barriers.interactFrame(f.player, own.id, quickClaim = true)
+            f.claimed shouldBe listOf(own)
+            f.opened shouldBe emptyList()
+        }
+    }
+
+    test("break and sneak pickup respect ownership, explicit denial, offhand, reach and replaced terrain") {
+        withBarriers { f ->
+            every { f.player.isSneaking } returns true
+            for (action in listOf(Action.LEFT_CLICK_BLOCK, Action.RIGHT_CLICK_BLOCK)) {
+                f.barriers.update(f.player, listOf(f.grave(owner = UUID.randomUUID())).markers())
+                f.paper.callEvent(f.click(action = action))
+                f.messages.last() shouldBe "not-owner"
+                f.barriers.update(f.player, listOf(f.grave()).markers())
+                f.paper.callEvent(f.click(EquipmentSlot.OFF_HAND, action))
+                f.paper.callEvent(f.click(action = action).apply { setUseItemInHand(Event.Result.DENY) })
+                f.isReady = false
+                f.paper.callEvent(f.click(action = action))
+                f.isReady = true
+                f.position = Location(f.world, 12.0, 64.0, .5)
+                f.paper.callEvent(f.click(action = action))
+                f.position = Location(f.world, .5, 64.0, 2.5)
+                f.materials[Triple(0, 64, 0)] = Material.STONE
+                val real = f.click(action = action)
+                f.paper.callEvent(real)
+                real.isCancelled shouldBe false
+                f.materials.clear()
+                f.claimed shouldBe emptyList()
+                f.opened shouldBe emptyList()
+            }
         }
     }
 
@@ -340,6 +411,7 @@ private class BarrierFixture : AutoCloseable {
     val materials = mutableMapOf<Triple<Int, Int, Int>, Material>()
     val current = mutableMapOf<UUID, GraveView>()
     val opened = mutableListOf<UUID>()
+    val claimed = mutableListOf<GraveView>()
     val messages = mutableListOf<String>()
     val player: Player
     val barriers: GraveBarriers
@@ -356,7 +428,7 @@ private class BarrierFixture : AutoCloseable {
     }
 
     fun createBarriers() = GraveBarriers(plugin, "survival", 32, { current[it.id] == it }, { isReady },
-        { _, id -> opened += id }, { _, key -> messages += key }, scheduler, { nanos })
+        { _, id -> opened += id }, { _, grave -> claimed += grave }, { _, key -> messages += key }, scheduler, { nanos })
 
     fun newPlayer(): Player = mockk<Player>(relaxed = true).also { player ->
         every { player.uniqueId } returns owner
@@ -390,8 +462,8 @@ private class BarrierFixture : AutoCloseable {
         }
     }
 
-    fun click(hand: EquipmentSlot = EquipmentSlot.HAND) = PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK,
-        null, block(), BlockFace.NORTH, hand)
+    fun click(hand: EquipmentSlot = EquipmentSlot.HAND, action: Action = Action.RIGHT_CLICK_BLOCK, y: Int = 64) =
+        PlayerInteractEvent(player, action, null, block(y = y), BlockFace.NORTH, hand)
 
     override fun close() {
         barriers.close()

@@ -15,10 +15,11 @@ Parkour keeps its separate inventory without HuskSync. It reads the same grave
 list, but never applies or advances a shared-inventory checkpoint. Pending
 operations are isolated by inventory profile.
 
-At the grave, right-click the tombstone to open a normal contents chest. The
-item icons are detached read-only copies; **Забрать всё** is the only withdrawal
-action. Crouching does not claim items. Only the owner can withdraw, within six
-blocks on the owning backend. Overflow stays in the same grave.
+At the grave, hit the tombstone once to break it and collect items and XP.
+Sneak + either mouse button also collects directly. Right-click without
+sneaking opens the contents chest with read-only item copies and **Забрать всё**.
+Sneaking alone does nothing. Only the owner can withdraw, within six blocks
+on the owning backend. Overflow stays in the same grave until collected.
 
 `/graves admin [server]` requires `arc.graves.admin` (default: operators) and
 reads all current ACTIVE graves from shared SQL, including offline owners and
@@ -147,9 +148,10 @@ Each viewer receives client-only BARRIER masks only for their allocated selected
 nearby scenes (at most eight, with one tomb per cell). Core transport remains
 asynchronous; allocation is not a native-client rendering acknowledgement. Actual world
 blocks are never written; masks use only loaded, client-sent, passable cells.
-Main-hand right-click opens the owner's contents chest after readiness,
-current-record, expiry, world and reach checks. Foreign clicks disclose no
-inventory. Claims still use the existing owner-only durable flow. Teleport
+Main-hand clicks on the mask and engraving share the same readiness,
+current-record, expiry, world, owner and reach checks. Breaking a recovery
+grave uses the initial left click, without changing the underlying world.
+Foreign clicks disclose no inventory. All pickups use the same durable flow. Teleport
 visits choose a safe adjacent column excluding the target and other local active
 tomb columns. If every bounded candidate is blocked, the visit fails without
 charging the player.

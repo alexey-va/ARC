@@ -111,7 +111,7 @@ internal class GravesRuntime(
     private val adminRequests = GravesAdminRequests()
     private val worldNames: Map<String, String> = ConfigManager.of(plugin.dataPath, "modules/misc.yml").map("world-names")
     private val barriers = GraveBarriers(plugin, server, settings.nearbyGlowRadius, ::currentMarker,
-        owned::playerReady, ::openMarker, ::feedback)
+        owned::playerReady, ::openContents, owned::claim, ::feedback)
     private val hud: GravesHud = GravesHud(plugin, server, settings, onClear = barriers::clear, decorativeBarrier = ::decorativeBarrier)
     internal val decorative: DecorativeGraves = DecorativeGraves(plugin, settings, server,
         plugin.submitBackground { DecorativeGraveStore(plugin.dataPath) }, plugin.backgroundOwner(), epitaphs,
@@ -198,7 +198,7 @@ internal class GravesRuntime(
                 }
                 try {
                     frameInteractions?.close()
-                    frameInteractions = GraveFrameInteractions(plugin, engravings::graveForFrame, barriers::interactFrame, decorative::strikeFrame)
+                    frameInteractions = GraveFrameInteractions(plugin, engravings::graveForFrame, barriers::interactFrame, ::strikeFrame)
                     hud.attachEngravings(engravings)
                     imageOwner = engravings
                     imageRetryTicks = 40L
@@ -261,9 +261,9 @@ internal class GravesRuntime(
             record.x == view.x && record.y == view.y && record.z == view.z
     }
 
-    private fun openMarker(player: Player, grave: UUID) {
-        if (closed || !owned.playerReady(player.uniqueId)) return
-        openContents(player, grave)
+    private fun strikeFrame(player: Player, grave: UUID) {
+        if (owned.find(grave) != null) barriers.interactFrame(player, grave, quickClaim = true)
+        else decorative.strikeFrame(player, grave)
     }
 
     private fun openContents(player: Player, grave: UUID, page: Int = 0) {
