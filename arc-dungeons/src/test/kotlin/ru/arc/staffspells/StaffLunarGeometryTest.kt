@@ -66,10 +66,12 @@ class StaffLunarGeometryTest : FreeSpec({
     "the silver trail joins the moving blade tip and crosses the target below the reticle" {
         fun end(part: StaffDisplayPart, side: Float) =
             part.rotation.transform(Vector3f(0f, 0f, side * part.scale.z)).add(part.center)
-        for (age in 2..8 step 2) {
+        for (age in 0..8 step 2) {
             val parts = staffMeleeDisplayParts(StaffSpell.LUNAR, age, 20, 7.0).associateBy { it.identity }
             val tip = end(parts.getValue("lunar:arc:9"), -.5f)
             val trail = (0..3).map { parts.getValue("lunar:wake:$it") }
+            trail.all { it.visible } shouldBe true
+            if (age == 0) trail.all { it.scale.x < .001f && it.scale.y < .001f } shouldBe true
             (tip.distance(end(trail.first(), -.5f)) < .03f) shouldBe true
             trail.zipWithNext().all { (a, b) -> end(a, .5f).distance(end(b, -.5f)) < .001f } shouldBe true
             if (age == STAFF_MELEE_PEAK_TICK) {

@@ -105,8 +105,11 @@ internal fun staffLunarCut(age: Int, duration: Int, reach: Double): List<StaffDi
     repeat(4) { i ->
         val stroke = link(if (i < 2) Material.SMOOTH_QUARTZ else Material.BLUE_ICE,
             wake(i), wake(i + 1), (.17 - .03 * i) * scale, (.10 - .016 * i) * scale)
-        if (glint > .001f) stroke.scale.mul(glint, glint, 1f) else stroke.scale.mul(.001f)
-        add(stroke.copy(identity = "lunar:wake:$i", visible = glint > .001f))
+        // Seed the full path hair-thin: a newly shown display skips the first interpolation.
+        val active = age == 0 || glint > .001f
+        val thickness = glint.coerceAtLeast(.001f)
+        stroke.scale.mul(thickness, thickness, if (active) 1f else .001f)
+        add(stroke.copy(identity = "lunar:wake:$i", visible = active))
     }
 
     // Peel the tip back to the socket, then extinguish the haft in the same scene.
