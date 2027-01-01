@@ -36,7 +36,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
     ): PaperDialogScreen {
         // Eight rows at 320 × 240, with the last cell reserved for search and help.
         // Short lists have room for the expanded buttons. Larger future catalogues still paginate.
-        if (view.skills.size in (PAGE_SIZE + 1)..23) {
+        if (view.skills.size in 9..23) {
             val heading = "Навыки  ·  Уровень ${view.level}  ·  ${adaptPoints(view.points)}"
             val title = if (AdaptArt.width(heading) <= 180) heading
                 else "Навыки · Ур. ${view.level} · ${adaptPoints(view.points)}"
@@ -55,13 +55,13 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             }
             return screen("adapt.skills", title, emptyList(), buttons, 3, nested)
         }
-        val slice = Slice(view.skills, page)
+        val slice = Slice(view.skills, page, AtlasControls.PAGE_WITH_ACTIONS)
         val ready = view.skills.indexOfFirst { skill -> skill.abilities.any { it.canLearn(skill.level, view.points) } }
         val candidates = view.skills.mapNotNull { it.nextAbility(view.points) }
         val status = when {
             ready >= 0 && slice.entries.any { it.nextAbility(view.points)?.canLearn(it.level, view.points) == true } ->
                 "+ Можно изучить" to GREEN
-            ready >= 0 -> "+ На стр. ${ready / PAGE_SIZE + 1}" to GREEN
+            ready >= 0 -> "+ На стр. ${ready / AtlasControls.PAGE_WITH_ACTIONS + 1}" to GREEN
             view.skills.all { it.abilities.isEmpty() } -> "Нет способностей" to MUTED
             view.skills.all { it.fullyLearned || it.abilities.isEmpty() } -> "✔ Всё изучено" to VIOLET
             candidates.isEmpty() -> "Пока недоступно" to MUTED
@@ -90,8 +90,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         view: AdaptView, skill: AdaptSkillView, page: Int, notice: AdaptSkillNotice?,
         select: (String) -> Unit, turn: (Int) -> Unit,
     ): PaperDialogScreen {
-        val pageSize = abilityPageSize(skill.abilities.size)
-        val slice = Slice(skill.abilities, page, pageSize)
+        val slice = Slice(skill.abilities, page, AtlasControls.PAGE_SIZE)
         val next = skill.nextAbility(view.points)
         val current = skill.xp.takeIf { it.isFinite() && it >= 0 }
         val target = skill.nextXp?.takeIf { it.isFinite() && it > 0 }
@@ -123,8 +122,8 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         val plain = text("$level   ·   $balance", GOLD).appendNewline()
             .append(AdaptArt.plainProgress(amount, ratio, WIDTH - 8)).appendNewline()
             .append(text(hint, WHITE)).appendNewline().append(text(action.first, action.second))
-        // Keep the same two-line panel even on the last page of a six-row grid.
-        val compact = if (slice.pages == 1) skill.abilities.size > 10 else pageSize > 8
+        // Keep the same two-line panel on every page of a long skill.
+        val compact = skill.abilities.size > 10
         val body = when {
             compact -> {
                 val status = when {
@@ -195,7 +194,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
         turn: (Int) -> Unit, change: () -> Unit, notice: String? = null,
     ): PaperDialogScreen {
         val hits = search.results(view)
-        val slice = Slice(hits, page, PAGE_SIZE / 2)
+        val slice = Slice(hits, page, AtlasControls.PAGE_ROWS)
         val summary = if (hits.isEmpty()) {
             val (headline, tip) = when (search.filter) {
                 AdaptFilter.NAME -> if (search.query.isBlank())
@@ -491,7 +490,7 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
     private inline fun picture(plain: Component, draw: () -> Component) =
         if (illustrated) skillPicture(plain, draw()) else plain
 
-    private inner class Slice<T>(all: List<T>, requested: Int, size: Int = PAGE_SIZE) {
+    private inner class Slice<T>(all: List<T>, requested: Int, size: Int) {
         val pages = all.lastIndex.coerceAtLeast(0) / size + 1
         val page = requested.coerceIn(0, pages - 1)
         val entries = all.subList(page * size, minOf((page + 1) * size, all.size))
@@ -517,7 +516,6 @@ internal class AdaptDialogLayout(theme: DialogDecoration?) {
             .append(text("\n\n")).append(status)
 
     private companion object {
-        const val PAGE_SIZE = 8
         private const val WIDTH = 298
         private const val QUERY_LIMIT = 40
         private val SEARCH = PaperDialogInputId.of("skills_search")

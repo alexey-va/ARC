@@ -25,6 +25,7 @@ import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.io.File
+import java.util.UUID
 
 class DungeonAdventureMenusTest : FreeSpec({
     lateinit var paper: MockBukkitTestRuntime
@@ -238,17 +239,19 @@ class DungeonAdventureMenusTest : FreeSpec({
 
     "search filter page and detail return preserve the catalog state" {
         val player = paper.addPlayer("searcher")
-        val (menus, _, screens) = fixture(player, (1..23).map { entry(it) })
+        val (menus, _, screens) = fixture(player, (1..43).map { entry(it) })
         menus.catalog(player)
         screens.last().columns shouldBe 2
-        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 6
+        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 20
         val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
         every { input.text(any()) } returns "Пещера"
         screens.last().buttons.single { it.id.value == "search" }.onClick.handle(input)
         screens.last().inputs.single().initial shouldBe "Пещера"
-        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 4
-        DungeonAtlas.present(screens.last(), true).buttons.size % 2 shouldBe 0
-        screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
+        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 20
+        val filtered = DungeonAtlas.present(screens.last(), true)
+        filtered.buttons.size % 2 shouldBe 0
+        filtered.buttons.indexOfFirst { it.id.value == "dungeon_0" } % filtered.columns shouldBe 0
+        filtered.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_previous", "next")
         screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
         screens.last().buttons.map { it.id.value }.takeLast(2) shouldBe listOf("previous", "next")
         screens.last().buttons.none { it.id.value == "refresh" } shouldBe true
@@ -266,7 +269,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().buttons.map { it.id.value } shouldBe listOf("filter_open", "filter_instanced", "filter_level", "search", "reset_search")
         screens.last().buttons.single { it.id.value == "reset_search" }.onClick.handle(input)
         screens.last().inputs.single().initial shouldBe ""
-        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 6
+        screens.last().buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 20
         screens.last().buttons.none { it.id.value == "reset_search" } shouldBe true
     }
 
@@ -303,62 +306,79 @@ class DungeonAdventureMenusTest : FreeSpec({
         cards().size shouldBe 4
     }
 
-    "the first and sixth pages of 36 separate trips pair arrows and wrap without a refresh button" {
+    "36 filtered trips fit on two pages with one available direction at each end" {
         val player = paper.addPlayer("paginator")
         val (menus, _, screens) = fixture(player, (1..36).map { entry(it, "INSTANCED_DUNGEON") } + entry(37))
         val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
         every { input.text(any()) } returns ""
         val plain = DungeonAtlasTestText()
         fun click(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(input)
-        fun checkPage(page: Int, count: Int) {
+        fun checkPage(page: Int, count: Int, direction: String) {
             val screen = screens.last()
             screen.buttons.count { it.id.value.startsWith("dungeon_") } shouldBe count
-            screen.buttons.size % screen.columns shouldBe 0
-            screen.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
-            screen.buttons.takeLast(2).all { plain.serialize(it.tooltip).contains("страницу") } shouldBe true
+            val presented = DungeonAtlas.present(screen, true)
+            presented.buttons.size % screen.columns shouldBe 0
+            val arrow = screen.buttons.single { it.id.value in setOf("previous", "next") }
+            arrow.id.value shouldBe direction
+            plain.serialize(arrow.tooltip).contains("страницу") shouldBe true
             screen.buttons.none { it.id.value == "refresh" } shouldBe true
             plain.serialize(screen.inputs.single().label) shouldBe "Поиск  ·  Боевой ур. 40  ·  Найдено 36"
-            plain.serialize(screen.title) shouldBe "Каталог данжей · $page / 6"
+            plain.serialize(screen.title) shouldBe "Каталог данжей · $page / 2"
         }
         menus.catalog(player)
         click("filter_instanced")
-        checkPage(1, 6)
-        click("previous")
-        checkPage(6, 6)
+        checkPage(1, 20, "next")
         click("next")
-        checkPage(1, 6)
+        checkPage(2, 16, "previous")
+        click("previous")
+        checkPage(1, 20, "next")
     }
 
-    "the odd last page keeps both framed arrows, wraps to page one and has a distinct back footer" {
+    "the pager keeps its columns, blank fallback and separate back footer on an odd last page" {
         val player = paper.addPlayer("last-page")
         val (menus, _, screens) = fixture(player, (1..53).map { entry(it) })
         val input = mockk<PaperDialogClickContext>(relaxUnitFun = true)
         every { input.text(any()) } returns ""
         val plain = DungeonAtlasTestText()
-        menus.catalog(player)
-        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
-        val last = DungeonAtlas.present(screens.last(), true)
-        last.buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 5
-        last.buttons.takeLast(3).map { it.id.value } shouldBe listOf("fill_previous", "previous", "next")
-        last.buttons.indexOfFirst { it.id.value == "previous" } % last.columns shouldBe 0
-        last.buttons.single { it.id.value == "fill_previous" }.tooltip shouldBe Component.empty()
-        last.buttons.none { it.id.value == "guide" } shouldBe true
-        plain.serialize(last.title) shouldBe "Каталог данжей · 9 / 9"
-        val previous = last.buttons.first { it.id.value == "previous" }
-        val next = last.buttons.last()
-        plain.serialize(previous.label) shouldBe "‹ Страница 8"
-        plain.serialize(next.label) shouldBe "Страница 1 ›"
         val pack = DungeonAtlasTestText(art = true)
+        fun present() = DungeonAtlas.present(screens.last(), true)
+        fun click(id: String) = present().buttons.single { it.id.value == id }.onClick.handle(input)
+        fun checkFiller(screen: PaperDialogScreen, id: String) {
+            val cell = screen.buttons.single { it.id.value == id }
+            cell.tooltip shouldBe Component.empty()
+            plain.serialize(cell.label) shouldBe ""
+            pack.serialize(cell.label).codePoints().anyMatch { it == 0xF9091 } shouldBe true
+            val count = screens.size
+            cell.onClick.handle(input)
+            screens.size shouldBe count
+        }
+        menus.catalog(player)
+        val first = present()
+        first.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_previous", "next")
+        checkFiller(first, "fill_previous")
+        plain.serialize(first.buttons.last().label) shouldBe "Страница 2 ›"
+        pack.serialize(first.buttons.last().label).contains('\uE1D4') shouldBe true
+        click("next")
+        val middle = present()
+        middle.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
+        middle.buttons.takeLast(2).map { plain.serialize(it.label) } shouldBe listOf("‹ Страница 1", "Страница 3 ›")
+        click("next")
+        val last = present()
+        last.buttons.count { it.id.value.startsWith("dungeon_") } shouldBe 13
+        last.buttons.takeLast(3).map { it.id.value } shouldBe listOf("fill_previous", "previous", "fill_tail")
+        last.buttons.indexOfFirst { it.id.value == "previous" } % last.columns shouldBe 0
+        checkFiller(last, "fill_previous")
+        checkFiller(last, "fill_tail")
+        last.buttons.none { it.id.value in setOf("guide", "next") } shouldBe true
+        plain.serialize(last.title) shouldBe "Каталог данжей · 3 / 3"
+        val previous = last.buttons.single { it.id.value == "previous" }
+        plain.serialize(previous.label) shouldBe "‹ Страница 2"
         pack.serialize(previous.label).contains('\uE1D3') shouldBe true
-        pack.serialize(next.label).contains('\uE1D4') shouldBe true
         last.buttons.all { it.width == 143 } shouldBe true
         plain.serialize(last.exitButton!!.label) shouldBe "‹ Назад"
-        next.onClick.handle(input)
-        plain.serialize(screens.last().title) shouldBe "Каталог данжей · 1 / 9"
-        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
-        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(input)
-        plain.serialize(screens.last().title) shouldBe "Каталог данжей · 8 / 9"
-        screens.last().buttons.single { it.id.value == "next" }.onClick.handle(input)
+        click("previous")
+        plain.serialize(screens.last().title) shouldBe "Каталог данжей · 2 / 3"
+        click("next")
         screens.last().exitButton!!.onClick.handle(input)
         screens.last().id shouldBe "dungeon.main"
     }
@@ -413,7 +433,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         verify(exactly = 0) { dungeon.action(any(), any(), any()) }
     }
 
-    "skills paginate all types and refresh native perk selections without losing the page" {
+    "all native skills fit one page and perk selections still refresh in place" {
         val player = paper.addPlayer("perk-selection")
         val (menus, data, screens) = fixture(player, emptyList())
         val skill = DungeonSkillInfo("SKILL_8", "Копья", 40, 1250, 4000, 0.3125)
@@ -421,16 +441,13 @@ class DungeonAdventureMenusTest : FreeSpec({
         every { data.perks(player, skill.id) } returns DungeonSkillPerkView(skill, 3, listOf(perk))
         every { data.togglePerk(player, skill.id, perk.id) } returns DungeonAdventureActionResult.PERK_ACTIVATED
         menus.skills(player)
-        screens.last().buttons.count { it.id.value.startsWith("progression_") } shouldBe 8
-        screens.last().buttons.single { it.id.value == "next" }.onClick.handle(mockk())
-        val lastSkillsPage = screens.last()
-        lastSkillsPage.buttons.count { it.id.value.startsWith("progression_") } shouldBe 3
-        lastSkillsPage.buttons.map { it.id.value }.takeLast(3) shouldBe listOf("books", "previous", "next")
-        val presented = DungeonAtlas.present(lastSkillsPage, true)
+        val overview = screens.last()
+        overview.buttons.count { it.id.value.startsWith("progression_") } shouldBe 11
+        overview.buttons.last().id.value shouldBe "books"
+        val presented = DungeonAtlas.present(overview, true)
         presented.buttons.size % presented.columns shouldBe 0
         presented.buttons.indexOfFirst { it.id.value == "books" } % presented.columns shouldBe 0
-        presented.buttons.none { it.id.value == "refresh" } shouldBe true
-        screens.last().buttons.map { it.id.value }.takeLast(2) shouldBe listOf("previous", "next")
+        presented.buttons.none { it.id.value in setOf("refresh", "previous", "next") } shouldBe true
         screens.last().buttons.single { it.id.value == "progression_skill_8" }.onClick.handle(mockk())
         screens.last().id shouldBe "dungeon.progression.skill_8"
         screens.last().buttons.single { it.id.value == "perks" }.onClick.handle(mockk())
@@ -442,7 +459,30 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().exitButton!!.onClick.handle(mockk())
         screens.last().id shouldBe "dungeon.progression.skill_8"
         screens.last().exitButton!!.onClick.handle(mockk())
-        screens.last().buttons.count { it.id.value.startsWith("progression_") } shouldBe 3
+        screens.last().buttons.map { it.id.value } shouldBe overview.buttons.map { it.id.value }
+    }
+
+    "boss pages refresh in place and clamp to a shorter list without tracking anything" {
+        val player = paper.addPlayer("boss-pager")
+        val (menus, data, screens) = fixture(player, emptyList())
+        val bosses = List(41) { DungeonBossInfo(UUID.randomUUID(), "Босс $it", "Мир", 70) }
+        every { data.bosses(player) } returns bosses
+        fun click(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(mockk())
+        fun controls() = screens.last().buttons.map { it.id.value }.filterNot { it.startsWith("boss_") }
+        menus.bosses(player)
+        screens.last().buttons.count { it.id.value.startsWith("boss_") } shouldBe 20
+        controls() shouldBe listOf("refresh", "next")
+        click("next")
+        controls() shouldBe listOf("refresh", "previous", "next")
+        click("next")
+        controls() shouldBe listOf("refresh", "previous")
+        click("refresh")
+        DungeonAtlasTestText().serialize(screens.last().buttons.first().label) shouldBe "Босс 40"
+        every { data.bosses(player) } returns bosses.take(20)
+        click("refresh")
+        controls() shouldBe listOf("refresh")
+        screens.last().buttons.count { it.id.value.startsWith("boss_") } shouldBe 20
+        verify(exactly = 0) { data.track(any(), any()) }
     }
 
     "single native level is shown as text and passed directly while missing levels cannot start a trip" {
@@ -648,7 +688,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         menus.catalog(player); selected += screens.last()
         screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(mockk(relaxUnitFun = true)); selected += screens.last()
         menus.skills(player); selected += screens.last()
-        screens.last().buttons.single { it.id.value == "next" }.onClick.handle(mockk()); selected += screens.last()
+        screens.last().buttons.single { it.id.value == "progression_skill_8" }.onClick.handle(mockk()); selected += screens.last()
         menus.statistics(player); selected += screens.last()
         every { data.gear(player) } returns DungeonGearView(
             listOf(DungeonAdventureValue("combatLevel", "40"), DungeonAdventureValue("weaponLevel", "42"),
@@ -690,7 +730,7 @@ class DungeonAdventureMenusTest : FreeSpec({
         screens.last().buttons.single { it.id.value == "dungeon_0" }.onClick.handle(click)
         selected += screens.last()
         menus.catalog(player)
-        screens.last().buttons.single { it.id.value == "previous" }.onClick.handle(click)
+        repeat(2) { screens.last().buttons.single { it.id.value == "next" }.onClick.handle(click) }
         selected += screens.last()
         val (portable, _, portableScreens) = fixture(player, emptyList(), portable = true)
         portable.main(player)

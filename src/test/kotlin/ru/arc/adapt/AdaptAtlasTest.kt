@@ -169,29 +169,42 @@ class AdaptAtlasTest : StringSpec({
     }
 
     "each pair routes to the source skill page or exact ability, including the last result after a page turn" {
-        val skills = List(5) { axe.copy(id = "s$it", abilities =
-            List(12) { id -> pickup.copy(id = "other$id", name = "Название $id") } + pickup) }
+        val skills = List(11) { axe.copy(id = "s$it", abilities =
+            List(20) { id -> pickup.copy(id = "other$id", name = "Название $id") } + pickup) }
         val view = profile.copy(skills = skills)
         val query = AdaptSearch(AdaptFilter.NAME, "автосбор")
         val hits = mutableListOf<Pair<AdaptHit, Boolean>>()
         var page = 0
         fun open() = layout.results(view, query, page, { hit, direct -> hits.add(hit to direct) }, { page = it }, {})
         val first = open()
-        first.buttons.size shouldBe 10
-        first.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
-        first.buttons.takeLast(2).map { label(it.label) }.distinct().size shouldBe 2
+        first.buttons.size shouldBe 22
+        first.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_previous", "next")
+        val start = first.buttons[20]
+        start.isDecoration shouldBe true
+        start.tooltip shouldBe Component.empty()
+        label(start.label) shouldBe ""
+        label(start.label, true) shouldContain Character.toString(0xF9091)
+        start.onClick.handle(input(null))
+        page shouldBe 0
         first.buttons.last().onClick.handle(input(null))
         page shouldBe 1
         val last = open()
-        last.buttons.map { it.id.value } shouldBe listOf("skill_0", "ability_0", "previous", "next")
+        last.buttons.map { it.id.value } shouldBe listOf("skill_0", "ability_0", "previous", "fill_next")
         last.buttons.take(2).forEach { it.onClick.handle(input(null)) }
         hits.map { it.second } shouldBe listOf(false, true)
-        hits.map { it.first.skill.id } shouldBe listOf("s4", "s4")
+        hits.map { it.first.skill.id } shouldBe listOf("s10", "s10")
         hits.last().first.ability shouldBe pickup
         hits.last().first.sourcePage shouldBe 1
-        last.buttons.last().onClick.handle(input(null))
+        val end = last.buttons.last()
+        end.isDecoration shouldBe true
+        end.tooltip shouldBe Component.empty()
+        label(end.label) shouldBe ""
+        label(end.label, true) shouldContain Character.toString(0xF9091)
+        end.onClick.handle(input(null))
+        page shouldBe 1
+        last.buttons[2].onClick.handle(input(null))
         page shouldBe 0
-        first.buttons[first.buttons.lastIndex - 1].onClick.handle(input(null))
+        first.buttons.last().onClick.handle(input(null))
         page shouldBe 1
         val empty = layout.results(profile, AdaptSearch(AdaptFilter.NAME, "Нет"), page, { _, _ -> error("stale") },
             {}, { page = 0 })
@@ -199,25 +212,31 @@ class AdaptAtlasTest : StringSpec({
         page shouldBe 0
     }
 
-    "each source page shows each ability once and remains within the native grid budget" {
-        for (n in 0..31) {
+    "each ability appears once across ten-row pages and short skills still fit the smallest viewport" {
+        for (n in 0..42) {
             val skill = axe.copy(abilities = List(n) { pickup.copy(id = "id$it", name = "Имя $it") })
             val selected = mutableListOf<String>()
-            val pages = if (n <= 12) 1 else (n + 9) / 10
+            val pages = ((n + 19) / 20).coerceAtLeast(1)
             for (p in 0 until pages) {
                 val screen = layout.skill(profile, skill, p, null, selected::add, {})
                 val rows = (screen.buttons.size + 1) / 2
                 for (art in listOf(false, true)) {
                     val lines = label(screen.body.single().text, art).lines()
-                    (lines.size * 9 + 8 + 10 + rows * 22 - 2 <= 174) shouldBe true
+                    if (n <= 12) (lines.size * 9 + 8 + 10 + rows * 22 - 2 <= 174) shouldBe true
+                    else lines.size shouldBe 2
                     if (!art) lines.forEach { (AdaptArt.width(it) <= 290) shouldBe true }
                 }
-                screen.buttons.filter { it.id.value.startsWith("ability_") }.forEach {
+                val abilities = screen.buttons.filter { it.id.value.startsWith("ability_") }
+                abilities.size shouldBe minOf(20, n - p * 20)
+                abilities.forEach {
                     AdaptHit(skill, selected.size).sourcePage shouldBe p
                     it.onClick.handle(input(null))
                 }
                 if (pages > 1) {
-                    screen.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
+                    screen.buttons.takeLast(2).map { it.id.value } shouldBe listOf(
+                        if (p == 0) "fill_previous" else "previous",
+                        if (p == pages - 1) "fill_next" else "next",
+                    )
                     screen.buttons.size % 2 shouldBe 0
                 } else {
                     screen.buttons.none { it.id.value in listOf("next", "previous") } shouldBe true
@@ -258,7 +277,7 @@ class AdaptAtlasTest : StringSpec({
         val expert = profile.copy(points = 195, maxPower = 195)
         for (skill in skills) {
             val dense = skill.copy(level = 299, xp = 61000.25, nextXp = 61100.0,
-                abilities = List(18) { pickup.copy(id = "a$it") })
+                abilities = List(21) { pickup.copy(id = "a$it") })
             val last = layout.skill(expert, dense, 1, null, {}, {})
             for (art in listOf(false, true)) {
                 val title = label(last.title, art)

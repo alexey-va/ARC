@@ -124,12 +124,7 @@ internal class DungeonSkillProgressionMenus(
                 add(DungeonAtlas.metric(library, view.books.size.toString()))
             }
             if (ready && pages > 1) {
-                add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие навыки") {
-                    open(player, (page - 1 + pages) % pages)
-                })
-                add(action("next", "next", "<#92bed8>Следующая страница ›", "Следующие навыки") {
-                    open(player, (page + 1) % pages)
-                })
+                addPaging(page, pages, "навыки") { open(player, it) }
             } else if (view.availability == DungeonProgressionAvailability.LOADING || (ready && skills.isEmpty())) {
                 add(refresh { open(player, page) })
             }
@@ -212,8 +207,8 @@ internal class DungeonSkillProgressionMenus(
                 else text("library-store", "<#e8dfd2>Книги хранятся вне инвентаря"),
             ))
         }
-        // A single page has room for full expedition names. Number paged runs consistently across both columns.
-        val wide = pages == 1
+        // Keep full expedition names in short libraries and number larger collections across both columns.
+        val wide = available.size <= 3
         val buttons = buildList {
             listed.forEachIndexed { index, book ->
                 val summary = text("book-summary", "<#c4abff>+<xp> опыта<newline><#e8dfd2>Навыков: <count> · <date>",
@@ -231,10 +226,7 @@ internal class DungeonSkillProgressionMenus(
             }
             if (skillId != null) add(action("all_books", "all-books-short", "<#e5ba73>Все книги ›", "Показать книги для всех навыков") { books(player, overviewPage = overviewPage) })
             if (listed.isEmpty() || feedback != null) add(refresh { books(player, skillId, overviewPage, page) })
-            if (pages > 1) {
-                add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие книги") { books(player, skillId, overviewPage, (page - 1 + pages) % pages) })
-                add(action("next", "next", "<#92bed8>Следующая страница ›", "Следующие книги") { books(player, skillId, overviewPage, (page + 1) % pages) })
-            }
+            addPaging(page, pages, "книги") { books(player, skillId, overviewPage, it) }
         }.map { if (wide) it.copy(width = DungeonAtlas.WIDE) else it }
         show(player, PaperDialogScreen(
             id = "dungeon.progression.books${skillId?.let { ".${it.lowercase(Locale.ROOT)}" }.orEmpty()}",
@@ -291,13 +283,8 @@ internal class DungeonSkillProgressionMenus(
         }
         val buttons = if (attempt != null) emptyList() else buildList {
             add(if (pages > 1) apply else apply.copy(width = DungeonAtlas.WIDE))
-            if (pages > 1) {
-                add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие начисления") {
-                    confirm(player, bookId, skillId, overviewPage, bookPage, requestedGainPage = (page - 1 + pages) % pages)
-                })
-                add(action("next", "next", "<#92bed8>Следующая страница ›", "Следующие начисления") {
-                    confirm(player, bookId, skillId, overviewPage, bookPage, requestedGainPage = (page + 1) % pages)
-                })
+            addPaging(page, pages, "начисления") {
+                confirm(player, bookId, skillId, overviewPage, bookPage, requestedGainPage = it)
             }
         }
         showConfirmation(player, PaperDialogScreen(
@@ -398,10 +385,16 @@ internal class DungeonSkillProgressionMenus(
         PaperDialogActionId.of(id), text(key, fallback), text("$key-tooltip", "<#e8dfd2>$hint"), width = DungeonAtlas.HALF, onClick = { action() },
     )
 
+    private fun MutableList<PaperDialogButton>.addPaging(page: Int, pages: Int, subject: String, openPage: (Int) -> Unit) {
+        if (page > 0) add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие $subject") { openPage(page - 1) })
+        if (page + 1 < pages) add(action("next", "next", "<#92bed8>Следующая страница ›", "Следующие $subject") { openPage(page + 1) })
+    }
+
     companion object {
-        private const val PAGE_SIZE = 8
-        private const val BOOKS_PER_PAGE = 3
-        private const val GAINS_PER_PAGE = 4
+        private const val PAGE_SIZE = DungeonAtlas.CARDS_PER_PAGE
+        private const val BOOKS_PER_PAGE = DungeonAtlas.CARDS_PER_PAGE
+        // Keep all eleven native skill awards together on the confirmation.
+        private const val GAINS_PER_PAGE = 12
         private val BODY_COLOR = TextColor.color(0xe8dfd2)
         private val DATE = DateTimeFormatter.ofPattern("dd.MM").withZone(ZoneId.systemDefault())
     }

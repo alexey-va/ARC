@@ -305,7 +305,7 @@ internal object PylonArt {
         if (note.isNotEmpty()) write(x, note, CYAN)
     }
 
-    /** A 320×240 client has room for 10, 4 or 2 lines above three, five or six action rows. */
+    /** Keep the compact summary above long lists, which scroll on small screens. */
     fun research(
         research: PylonResearch, snapshot: PylonSnapshot, rows: Int, purpose: String, status: String, fallback: Component,
     ): PaperDialogBody {
@@ -327,7 +327,11 @@ internal object PylonArt {
             }
         }
         return strip(purpose, fallback) {
-            totals(price, points, if (snapshot.needsProfile) "  ·  Изучение на Выживании" else "")
+            totals(price, points, when {
+                snapshot.needsProfile -> "  ·  Изучение на Выживании"
+                learned -> "  ·  Изучено"
+                else -> ""
+            })
         }
     }
 

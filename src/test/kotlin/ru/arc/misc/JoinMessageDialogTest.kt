@@ -96,7 +96,7 @@ class JoinMessageDialogTest : FreeSpec({
             data.deleteCustomMessage(secondArg(), thirdArg())
             CompletableFuture.completedFuture(Unit)
         }
-        val entries = (1..13).map {
+        val entries = (1..21).map {
             JoinMessageCatalogEntry(id = "join-$it", message = "<gold>%player_name% <gray>принёс уют $it",
                 permission = if (it == 2) "rank.vip" else null)
         }
@@ -194,27 +194,26 @@ class JoinMessageDialogTest : FreeSpec({
         fun colors(c: Component): List<String> = listOfNotNull(c.color()?.asHexString()?.lowercase()) + c.children().flatMap(::colors)
         colors(buttons.getValue("own_0").label).toSet() shouldBe setOf("#9bd48d")
         colors(buttons.getValue("phrase_0").label).toSet() shouldBe setOf("#ffffff")
-        mapOf("custom" to "#c4a7e7", "switch" to "#e5ba73", "next" to "#92bed8", "previous" to "#92bed8").forEach { (id, color) ->
+        mapOf("custom" to "#c4a7e7", "switch" to "#e5ba73", "next" to "#92bed8").forEach { (id, color) ->
             colors(buttons.getValue(id).label).toSet() shouldBe setOf(color)
         }
         plain(buttons.getValue("own_0").tooltip) shouldContain "● Viewer дома"
     }
 
-    "pagination is always last and wraps both ways including a single page" {
+    "only adjacent pages are actionable, and a single page has no arrows" {
         permissions += JoinMessageDialogs.CUSTOM_PERMISSION
         dialogs.show(player)
-        screen!!.buttons.takeLast(4).map { it.id.value } shouldBe listOf("custom", "switch", "previous", "next")
-        click("previous")
-        plain(screen!!.body[1].text) shouldContain "2/2"
+        screen!!.buttons.takeLast(4).map { it.id.value } shouldBe listOf("custom", "switch", "fill_previous", "next")
+        screen!!.buttons.none { it.id.value == "previous" } shouldBe true
         click("next")
+        plain(screen!!.body[1].text) shouldContain "2/2"
+        screen!!.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "fill_next")
+        screen!!.buttons.none { it.id.value == "next" } shouldBe true
+        click("previous")
         plain(screen!!.body[1].text) shouldContain "1/2"
         click("switch")
-        repeat(2) {
-            click("next")
-            plain(screen!!.body[1].text) shouldContain "1/1"
-            click("previous")
-            plain(screen!!.body[1].text) shouldContain "1/1"
-        }
+        plain(screen!!.body[1].text) shouldContain "1/1"
+        screen!!.buttons.none { it.id.value in setOf("previous", "next", "fill_previous", "fill_next") } shouldBe true
     }
 
     "native join and leave pagers preserve callbacks and export fixture screens without a fabricated footer" {
@@ -230,7 +229,7 @@ class JoinMessageDialogTest : FreeSpec({
             screen = ArcMenus.prepareDialog(checkNotNull(rawScreen), true, close)
             dismiss = arg(4)
         }
-        fun entries(isJoin: Boolean) = (1..25).map { index ->
+        fun entries(isJoin: Boolean) = (1..41).map { index ->
             val templates = if (isJoin) listOf(
                 "<gold>%player_name% <gray>принёс уют $index",
                 "<aqua>%player_name% <gray>вернулся с долгой прогулки $index",
@@ -262,8 +261,11 @@ class JoinMessageDialogTest : FreeSpec({
                 if (original.id.value.startsWith("phrase_")) actual shouldBe original
             }
             val buttons = presented.buttons.associateBy { it.id.value }
-            icons(buttons.getValue("previous")).isEmpty() shouldBe true
-            icons(buttons.getValue("next")).isEmpty() shouldBe true
+            val left = if (name.endsWith("first")) "fill_previous" else "previous"
+            val right = if (name.endsWith("last")) "fill_next" else "next"
+            presented.buttons.takeLast(2).map { it.id.value } shouldBe listOf(left, right)
+            icons(buttons.getValue(left)).isEmpty() shouldBe true
+            icons(buttons.getValue(right)).isEmpty() shouldBe true
             presented.exitButton shouldBe null
             screens[name] = presented
         }
@@ -314,8 +316,8 @@ class JoinMessageDialogTest : FreeSpec({
             dialogs.show(player, startPage = 1)
             val ids = screen!!.buttons.map { it.id.value }
             ids.none { it.startsWith("empty_") } shouldBe true
-            screen!!.buttons.none { plain(it.label).isBlank() } shouldBe true
-            ids.takeLast(2) shouldBe listOf("previous", "next")
+            screen!!.buttons.filterNot { it.id.value.startsWith("fill_") }.none { plain(it.label).isBlank() } shouldBe true
+            ids.takeLast(2) shouldBe listOf("previous", "fill_next")
             click("previous")
             plain(screen!!.body[1].text) shouldContain "1/2"
         }
@@ -324,7 +326,7 @@ class JoinMessageDialogTest : FreeSpec({
     "two-column pages toggle selections and keep page while switching join and leave" {
         dialogs.show(player)
         screen!!.columns shouldBe 2
-        screen!!.buttons.filter { it.id.value.startsWith("phrase_") }.size shouldBe 12
+        screen!!.buttons.filter { it.id.value.startsWith("phrase_") }.size shouldBe 20
         screen!!.buttons.all { it.width == 299 } shouldBe true
         screen!!.buttons.none { it.id.value == "custom" } shouldBe true
         plain(screen!!.buttons.first().label) shouldBe "○ Viewer принёс уют 1"
@@ -340,7 +342,7 @@ class JoinMessageDialogTest : FreeSpec({
         click("phrase_0")
         plain(screen!!.body[1].text) shouldContain "2/2"
         screen!!.buttons.count { it.id.value.startsWith("phrase_") } shouldBe 1
-        click("next")
+        screen!!.buttons.none { it.id.value == "next" } shouldBe true
         click("switch")
         plain(screen!!.title) shouldBe "Сообщения при выходе"
         click("phrase_0")
@@ -360,12 +362,12 @@ class JoinMessageDialogTest : FreeSpec({
                 .map { plain(it.label) }
             if (page < 1) click("next")
         }
-        phrases.size shouldBe 23
-        phrases.distinct().size shouldBe 23
+        phrases.size shouldBe 31
+        phrases.distinct().size shouldBe 31
         phrases.take(10).all { it.startsWith("★") } shouldBe true
         dialogs.show(player, startPage = 0)
         screen!!.buttons.count { it.id.value.startsWith("own_") } shouldBe 10
-        screen!!.buttons.count { it.id.value.startsWith("phrase_") } shouldBe 2
+        screen!!.buttons.count { it.id.value.startsWith("phrase_") } shouldBe 10
         click("own_0")
         plain(screen!!.body[1].text) shouldContain "1/2"
         plain(screen!!.buttons.first().label) shouldBe "★ ○ ● Viewer своя фраза 1"
@@ -391,7 +393,7 @@ class JoinMessageDialogTest : FreeSpec({
         data.customMessages(true) shouldBe setOf("принёс чай")
         plain(screen!!.buttons.first().label) shouldBe "★ [Недоступно] ● Viewer принёс чай"
         screen!!.buttons.none { it.id.value == "custom" } shouldBe true
-        click("next")
+        screen!!.buttons.none { it.id.value == "next" } shouldBe true
         click("switch")
         screen!!.id shouldBe "messages.catalog.leave"
     }

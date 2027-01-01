@@ -13,6 +13,7 @@ import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 import ru.arc.core.sync
 import ru.arc.gui.ArcMenus
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -61,7 +62,7 @@ internal class JoinMessageDialogs(
     private var nextGeneration = 0L
     private var closed = false
     private val width get() = config.int("button-width", 600).coerceIn(300, 1024)
-    private val pageSize get() = config.int("page-size", 12).coerceIn(2, 20)
+    private val pageSize get() = config.int("page-size", 20).coerceIn(2, 20)
 
     fun close() {
         closed = true
@@ -143,12 +144,20 @@ internal class JoinMessageDialogs(
                 selectCatalogMessage(context.player, entry, isJoin, !current, page)
             }
         }
+        val columnWidth = (width - 2) / 2
+        fun filler(id: String) = DialogVillageFiller.inCell(ArcMenus.dialogDecoration, id, columnWidth)
+        if (buttons.size % 2 != 0) buttons += filler("fill_phrases")
         if (player.hasPermission(CUSTOM_PERMISSION)) {
             buttons += button("custom", text("custom-list"), isJoin, custom = true) { showCustom(it.player, isJoin, page) }
         }
         buttons += button("switch", text(if (isJoin) "switch-leave" else "switch-join"), isJoin) { show(it.player, !isJoin) }
-        buttons += button("previous", text("previous"), isJoin) { show(it.player, isJoin, (page + pages - 1) % pages) }
-        buttons += button("next", text("next"), isJoin) { show(it.player, isJoin, (page + 1) % pages) }
+        if (buttons.size % 2 != 0) buttons += filler("fill_utilities")
+        if (pages > 1) {
+            buttons += if (page > 0) button("previous", text("previous"), isJoin) { show(it.player, isJoin, page - 1) }
+                else filler("fill_previous")
+            buttons += if (page + 1 < pages) button("next", text("next"), isJoin) { show(it.player, isJoin, page + 1) }
+                else filler("fill_next")
+        }
         ArcMenus.openDialog(player, PaperDialogScreen(
             id = "messages.catalog.${if (isJoin) "join" else "leave"}",
             title = text(if (isJoin) "join-title" else "leave-title"),
@@ -156,7 +165,7 @@ internal class JoinMessageDialogs(
                 PaperDialogBody(text("catalog-help"), width),
                 PaperDialogBody(text("page", "page" to (page + 1), "pages" to pages, "selected" to selectedCount), width),
             ) + if (total == 0) listOf(PaperDialogBody(text("empty"), width)) else emptyList(),
-            buttons = buttons.map { it.copy(width = (width - 2) / 2) },
+            buttons = buttons.map { it.copy(width = columnWidth) },
             columns = 2,
         ), reopen = { show(player, isJoin, page) }, onDismiss = { invalidate(player) })
     }

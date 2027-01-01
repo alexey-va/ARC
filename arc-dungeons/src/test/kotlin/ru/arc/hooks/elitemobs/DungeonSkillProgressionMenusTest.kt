@@ -31,8 +31,8 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.last.columns shouldBe 2
         fixture.last.body.isEmpty() shouldBe true
         val firstPage = fixture.last.buttons.filter { it.id.value.startsWith("progression_") }
-        firstPage.size shouldBe 8
-        firstPage.map { it.label.variant(false).namedColor("24") }.toSet().size shouldBe 8
+        firstPage.size shouldBe 11
+        firstPage.map { it.label.variant(false).namedColor("24") }.toSet().size shouldBe 11
         firstPage.zip(fixture.view.skills).forEach { (button, entry) ->
             button.width shouldBe 143
             val art = button.label.variant(true).plain()
@@ -65,18 +65,12 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         (tooltip.lines().size <= 10) shouldBe true
         tooltip.contains("Ур. 25 · Раскрыть слабость") shouldBe true
         tooltip.contains("Ур. 30 · +3%") shouldBe true
-        fixture.click("next")
-        val secondPage = fixture.last.buttons.filter { it.id.value.startsWith("progression_") }
-        secondPage.size shouldBe 3
-        (firstPage + secondPage).map { it.id.value } shouldBe fixture.view.skills.map { "progression_${it.skill.id.lowercase()}" }
-        fixture.last.title.plain().contains("2 / 2") shouldBe true
-        fixture.last.buttons.takeLast(3).map { it.id.value } shouldBe listOf("books", "previous", "next")
+        firstPage.map { it.id.value } shouldBe fixture.view.skills.map { "progression_${it.skill.id.lowercase()}" }
+        fixture.last.title.plain() shouldBe "Навыки героя"
+        fixture.last.buttons.last().id.value shouldBe "books"
         val grid = DungeonAtlas.present(fixture.last, back = true).buttons
-        grid.map { it.id.value } shouldBe listOf("progression_spears", "progression_staves", "progression_wands",
-            "fill_books", "books", "fill_previous", "previous", "next")
-        grid.none { it.id.value == "refresh" } shouldBe true
-        fixture.click("next")
-        fixture.last.title.plain().contains("1 / 2") shouldBe true
+        grid.takeLast(4).map { it.id.value } shouldBe listOf("progression_wands", "fill_books", "books", "fill_tail")
+        grid.none { it.id.value in setOf("refresh", "previous", "next") } shouldBe true
     }
 
     "metric cards align different percentages and the level cap at the same pixel before the arrow" {
@@ -199,23 +193,33 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
 
     "a book preview returns to the selected library and skill page without changing XP" {
         val fixture = ProgressionFixture(paper.addPlayer("book-pages"))
-        fixture.view = fixture.view.copy(books = (1..5).map { number ->
+        val extra = List(10) { index ->
+            val sample = fixture.view.skills.first()
+            sample.copy(skill = sample.skill.copy(id = "EXTRA_$index"))
+        }
+        fixture.view = fixture.view.copy(skills = extra + fixture.view.skills, books = (1..22).map { number ->
             allBranchesBook().copy(id = "run-$number", name = "Поход $number")
         })
         fixture.menus.open(fixture.player)
+        fixture.last.buttons.count { it.id.value.startsWith("progression_") } shouldBe 20
+        fixture.last.buttons.none { it.id.value == "previous" } shouldBe true
         fixture.click("next")
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("progression_wands", "books", "previous")
         fixture.click("progression_wands")
         fixture.click("books")
         fixture.last.id shouldBe "dungeon.progression.books.wands"
-        fixture.click("previous")
+        fixture.last.buttons.count { it.id.value.startsWith("book_") } shouldBe 20
+        fixture.last.buttons.none { it.id.value == "previous" } shouldBe true
+        fixture.click("next")
         fixture.bodyText().contains("Страница 2 из 2") shouldBe true
         fixture.last.columns shouldBe 2
-        val fifth = fixture.last.buttons.single { it.id.value == "book_1" }
-        fifth.width shouldBe 143
-        fifth.label.variant(false).plain().startsWith("5  Поход 5") shouldBe true
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("book_0", "book_1", "all_books", "previous")
+        val lastBook = fixture.last.buttons.single { it.id.value == "book_1" }
+        lastBook.width shouldBe 143
+        lastBook.label.variant(false).plain().startsWith("22  Поход 22") shouldBe true
         fixture.click("book_1")
-        fixture.bodyText().contains("Поход 5") shouldBe true
-        fixture.click("next")
+        fixture.bodyText().contains("Поход 22") shouldBe true
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("apply_book")
         fixture.last.exitButton!!.onClick.handle(mockk())
         fixture.last.id shouldBe "dungeon.progression.books.wands"
         fixture.bodyText().contains("Страница 2 из 2") shouldBe true
@@ -223,6 +227,8 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.last.id shouldBe "dungeon.progression.wands"
         fixture.last.exitButton!!.onClick.handle(mockk())
         fixture.last.title.plain().contains("2 / 2") shouldBe true
+        fixture.click("previous")
+        fixture.last.title.plain().contains("1 / 2") shouldBe true
         fixture.consumed.isEmpty() shouldBe true
     }
 
@@ -273,18 +279,38 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.bodyText().contains("Этой книги больше нет") shouldBe false
     }
 
-    "a book covering all native skills paginates the preview and still submits the entire book once" {
+    "a book covering all eleven native skills previews and submits the whole book on one screen" {
         val fixture = ProgressionFixture(paper.addPlayer("all-branches"))
-        fixture.view = fixture.view.copy(books = listOf(allBranchesBook()))
+        val book = allBranchesBook()
+        fixture.view = fixture.view.copy(books = listOf(book))
         fixture.menus.books(fixture.player)
         fixture.click("book_0")
-        fixture.bodyText().contains("1–4 из 11 навыков") shouldBe true
+        book.gains.forEach { fixture.bodyText().contains(it.name) shouldBe true }
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("apply_book")
+        fixture.click("apply_book")
+        fixture.consumed shouldBe listOf("book-1")
+    }
+
+    "a longer preview stops at the boundaries and still applies the entire book once" {
+        val fixture = ProgressionFixture(paper.addPlayer("extra-branches"))
+        val gain = progressionBook().gains.first()
+        val book = progressionBook().copy(gains = (1..25).map { gain.copy(skillId = "SKILL_$it", name = "Навык $it") })
+        fixture.view = fixture.view.copy(books = listOf(book))
+        fixture.menus.books(fixture.player)
+        fixture.click("book_0")
+        fixture.bodyText().contains("1–12 из 25 навыков") shouldBe true
         fixture.bodyText().contains("Применится вся книга") shouldBe true
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("apply_book", "next")
         fixture.click("next")
-        fixture.bodyText().contains("5–8 из 11 навыков") shouldBe true
+        fixture.bodyText().contains("13–24 из 25 навыков") shouldBe true
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("apply_book", "previous", "next")
         fixture.click("next")
-        fixture.bodyText().contains("9–11 из 11 навыков") shouldBe true
-        fixture.bodyText().contains("Жезлы") shouldBe true
+        fixture.bodyText().contains("25–25 из 25 навыков") shouldBe true
+        fixture.bodyText().contains("Навык 25") shouldBe true
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("apply_book", "previous")
+        fixture.click("previous")
+        fixture.bodyText().contains("13–24 из 25 навыков") shouldBe true
+        fixture.consumed.isEmpty() shouldBe true
         fixture.click("apply_book")
         fixture.consumed shouldBe listOf("book-1")
     }
@@ -325,7 +351,7 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.view = fixture.view.copy(books = listOf(allBranchesBook()))
         fixture.menus.books(fixture.player)
         fixture.click("book_0"); selected += fixture.last
-        fixture.view = fixture.view.copy(books = (1..5).map { run ->
+        fixture.view = fixture.view.copy(books = (1..21).map { run ->
             val title = when (run) {
                 2 -> "[Dynamic] The Vampire Manor"
                 3 -> "[lvl 100] The Binder Of Worlds"
@@ -334,9 +360,9 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
             progressionBook().copy(id = "long-name-run-$run", name = title)
         })
         fixture.menus.books(fixture.player); selected += fixture.last
-        fixture.last.buttons.count { it.id.value.startsWith("book_") } shouldBe 3
+        fixture.last.buttons.count { it.id.value.startsWith("book_") } shouldBe 20
         fixture.last.buttons.any { it.id.value == "next" } shouldBe true
-        fixture.last.buttons.take(3).none { it.tooltip.plain().contains("[lvl") || it.tooltip.plain().contains("[Dynamic]") } shouldBe true
+        fixture.last.buttons.take(20).none { it.tooltip.plain().contains("[lvl") || it.tooltip.plain().contains("[Dynamic]") } shouldBe true
         val label = fixture.last.buttons.first().label.variant(true).plain()
         label.contains("Штурм Гладиуса") shouldBe true
         label.contains("[lvl") shouldBe false
@@ -354,11 +380,14 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.complete!!(DungeonProgressionBookResult.PENDING)
         selected += fixture.last
         fixture.last.title.plain() shouldBe "Книги прохождений · Мечи"
-        fixture.last.buttons.count { it.id.value.startsWith("book_") } shouldBe 3
+        fixture.last.buttons.count { it.id.value.startsWith("book_") } shouldBe 20
         fixture.last.buttons.any { it.id.value == "all_books" } shouldBe true
         fixture.bodyText().contains("Книга уже применяется") shouldBe true
+        fixture.click("next"); selected += fixture.last
+        fixture.last.buttons.map { it.id.value } shouldBe listOf("book_0", "all_books", "previous")
         fixture.view = fixture.view.copy(books = listOf(progressionBook()))
         fixture.menus.open(fixture.player, 1); selected += fixture.last
+        fixture.last.title.plain() shouldBe "Навыки героя"
         fixture.view = fixture.view.copy(skills = listOf(progressionSkills().first().copy(maxLevel = 24)))
         fixture.menus.open(fixture.player); selected += fixture.last
         val components = selected.flatMap { screen -> listOf(screen.title) + screen.body.map { it.text } +

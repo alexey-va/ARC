@@ -1,7 +1,7 @@
 # Native Paper dialogs. The catalog and per-phrase permissions come from ProxyARC.
 # Wide buttons use GUI units; adjust for the GUI scale used by your players.
 button-width: 600
-page-size: 12
+page-size: 20
 show-unavailable: true
 default-join-template: '<dark_green>● <green>%player_name% <gray>принёс с собой уют'
 default-leave-template: '<dark_red>● <red>%player_name% <gray>ушёл отдыхать'

@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.NamedTextColor.WHITE
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
+import ru.arc.gui.DialogVillageFiller
 import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogActionId
@@ -15,6 +16,10 @@ import ru.arc.paper.menu.PaperDialogButton
 internal object AtlasControls {
     const val HALF = 143
     const val WIDE = 250
+    // The native dialog scrolls on small screens. Keep the page stable across GUI scales.
+    const val PAGE_ROWS = 10
+    const val PAGE_SIZE = PAGE_ROWS * 2
+    const val PAGE_WITH_ACTIONS = PAGE_SIZE - 2
     private const val EXIT = 92
     private val controls = Key.key("arc:fishing")
     private val theme = DialogDecoration.library()
@@ -37,19 +42,20 @@ internal object AtlasControls {
         at(center - size / 2, piece, size)
     }
 
-    /** At either end both arrows stay in place and the tooltip explains the wrap. */
+    fun filler(id: String, illustrated: Boolean, picture: (Component, Component) -> Component): PaperDialogButton {
+        val cell = DialogVillageFiller.compact(if (illustrated) theme else null, id)
+        return if (illustrated) cell.copy(label = picture(Component.empty(), cell.label)) else cell
+    }
+
+    /** Keep each turn in its own column. The missing direction has no action or tooltip. */
     fun turns(page: Int, pages: Int, illustrated: Boolean, picture: (Component, Component) -> Component,
               click: (Int) -> Unit, directional: Boolean = false): List<PaperDialogButton> {
         if (pages <= 1) return emptyList()
         return listOf(true, false).map { previous ->
-            val to = (page + if (previous) -1 else 1).mod(pages)
-            val label = when {
-                previous && to == pages - 1 -> "На последнюю страницу"
-                !previous && to == 0 -> "На первую страницу"
-                previous -> "Предыдущая страница"
-                else -> "Следующая страница"
-            }
             val id = if (previous) "previous" else "next"
+            val to = if (previous) page - 1 else page + 1
+            if (to !in 0 until pages) return@map filler("fill_$id", illustrated, picture)
+            val label = if (previous) "Предыдущая страница" else "Следующая страница"
             val target = when {
                 !directional -> "Страница ${to + 1}"
                 previous -> "Предыдущая"

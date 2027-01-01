@@ -14,7 +14,6 @@ import ru.arc.paper.menu.*
 import ru.ruscrafting.onboarding.api.PrimisQuestGuidanceService
 import ru.ruscrafting.onboarding.api.PrimisQuestGuidanceService.Stage
 import java.util.Locale
-import kotlin.math.ceil
 
 internal data class DungeonCatalogQuery(
     val search: String = "",
@@ -55,7 +54,7 @@ internal class DungeonAdventureMenus(
 ) {
     private val searchInput = PaperDialogInputId.of("dungeon_search")
     private val levelInput = PaperDialogInputId.of("dungeon_level")
-    private val pageSize = 10
+    private val pageSize = DungeonAtlas.CARDS_PER_PAGE
     private val progression by lazy {
         DungeonSkillProgressionMenus(
             dungeon = dungeon,
@@ -185,14 +184,12 @@ internal class DungeonAdventureMenus(
                 })
             }
         }
-        // Six rows beside the search field at 320×240. Reserve the last row only when paging.
-        val capacity = 12 - (controls.size + 1) / 2 * 2
-        val perPage = if (entries.size <= capacity) capacity else capacity - 2
-        val pages = ((entries.size + perPage - 1) / perPage).coerceAtLeast(1)
+        // Filters and navigation scroll with the cards without changing their page boundaries.
+        val pages = ((entries.size + pageSize - 1) / pageSize).coerceAtLeast(1)
         val query = requested.copy(page = requested.page.coerceIn(0, pages - 1))
-        val listed = entries.drop(query.page * perPage).take(perPage)
-        fun pageButton(next: Boolean): PaperDialogButton {
-            val target = (query.page + (if (next) 1 else -1) + pages) % pages
+        val listed = entries.drop(query.page * pageSize).take(pageSize)
+        fun pageButton(target: Int): PaperDialogButton {
+            val next = target > query.page
             val key = if (next) "next" else "previous"
             val caption = text("catalog-$key", if (next) "<#92bed8>Страница <page> ›" else "<#92bed8>‹ Страница <page>",
                 "page" to Component.text(target + 1))
@@ -222,10 +219,8 @@ internal class DungeonAdventureMenus(
                     if (!entry.permissionGranted) 0xffa099 else if (entry.dynamic) 0x99f1c9 else 0xffdc98,
                     includeTitle = short != full))
             }
-            if (pages > 1) {
-                add(pageButton(next = false))
-                add(pageButton(next = true))
-            }
+            if (query.page > 0) add(pageButton(query.page - 1))
+            if (query.page + 1 < pages) add(pageButton(query.page + 1))
         }
         val inputs = if (allEntries.isEmpty()) emptyList() else listOf(PaperDialogTextInput(searchInput,
             text("search-status", "<white>Поиск  <#e8dfd2>·  Боевой ур. <#86dcf1><level>  <#e8dfd2>·  Найдено <white><count>",
@@ -361,12 +356,9 @@ internal class DungeonAdventureMenus(
                 })
             DungeonAtlas.metric(button, places, lobby.level, if (lobby.waiting) 0x99f1c9 else 0x92bed8)
         }
-        val buttons = if (pages > 1) paginatedButtons(
-            contentButtons,
-            refresh { lobbies(player, content, query, capacity, page) },
-            button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Предыдущие группы") { lobbies(player, content, query, capacity, (page - 1 + pages) % pages) },
-            button("next", "next-label", "<#92bed8>Следующая страница ›", "Следующие группы") { lobbies(player, content, query, capacity, (page + 1) % pages) },
-        ) else contentButtons + refresh { lobbies(player, content, query, capacity, page) }
+        val buttons = paginatedButtons(contentButtons, page, pages, "группы") {
+            lobbies(player, content, query, capacity, it)
+        }
         show(player, PaperDialogScreen(id = "dungeon.catalog.lobbies", title = text("lobbies-title", "<#e5ba73>Группы данжа"),
             body = body, buttons = buttons, exitButton = back { detail(player, content, query) }, columns = 2)) { lobbies(player, content, query, capacity, page) }
     }
@@ -401,12 +393,9 @@ internal class DungeonAdventureMenus(
                     "description" to Component.text(perk.description.map(::clean).joinToString("\n")), "bonus" to Component.text(clean(perk.bonus))),
                 width = 230, onClick = { skillPerks(player, skillId, skillPage, page, resultText(data.togglePerk(player, skillId, perk.id))) })
         }
-        val buttons = if (pages > 1) paginatedButtons(
-            contentButtons,
-            refresh { skillPerks(player, skillId, skillPage, page) },
-            button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Предыдущие перки") { skillPerks(player, skillId, skillPage, (page - 1 + pages) % pages) },
-            button("next", "next-label", "<#92bed8>Следующая страница ›", "Следующие перки") { skillPerks(player, skillId, skillPage, (page + 1) % pages) },
-        ) else contentButtons
+        val buttons = if (pages > 1) paginatedButtons(contentButtons, page, pages, "перки") {
+            skillPerks(player, skillId, skillPage, it)
+        } else contentButtons
         show(player, PaperDialogScreen(id = "dungeon.skill.perks", title = text("skill-perks-title", "<#c4abff><name> · перки",
             "name" to Component.text(clean(view.skill.name))), body = body, buttons = buttons,
             exitButton = back { progression.detail(player, skillId, skillPage) }, columns = 2)) { skillPerks(player, skillId, skillPage, page) }
@@ -478,7 +467,7 @@ internal class DungeonAdventureMenus(
 
     fun bosses(player: Player, requestedPage: Int = 0, feedback: Component? = null) {
         val entries = data.bosses(player)
-        val pages = ceil(entries.size.toDouble() / pageSize).toInt().coerceAtLeast(1)
+        val pages = ((entries.size + pageSize - 1) / pageSize).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
         val body = mutableListOf(PaperDialogBody(text("bosses-intro", "<#e8dfd2>Здесь только живые боссы. Нажмите на цель, чтобы включить указатель; повторное нажатие выключит его."), 468))
         if (entries.isEmpty()) body += PaperDialogBody(text("bosses-empty", "<#e8dfd2>Сейчас нет боссов для отслеживания."), 468)
@@ -489,12 +478,9 @@ internal class DungeonAdventureMenus(
                     "level" to Component.text(boss.level), "world" to Component.text(boss.world)), width = 230,
                 onClick = { bosses(player, page, resultText(data.track(player, boss.id))) })
         }
-        val buttons = if (pages > 1) paginatedButtons(
-            contentButtons,
-            refresh { bosses(player, page) },
-            button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Предыдущие боссы") { bosses(player, (page - 1 + pages) % pages) },
-            button("next", "next-label", "<#92bed8>Следующая страница ›", "Следующие боссы") { bosses(player, (page + 1) % pages) },
-        ) else contentButtons + refresh { bosses(player, page) }
+        val buttons = paginatedButtons(contentButtons, page, pages, "боссы") {
+            bosses(player, it)
+        }
         show(player, PaperDialogScreen(id = "dungeon.bosses", title = text("bosses-title", "<#ffb277>Боссы мира"),
             body = body, buttons = buttons, exitButton = back { main(player) }, columns = 2)) { bosses(player, page) }
     }
@@ -584,10 +570,16 @@ internal class DungeonAdventureMenus(
 
     private fun paginatedButtons(
         content: List<PaperDialogButton>,
-        refresh: PaperDialogButton,
-        previous: PaperDialogButton,
-        next: PaperDialogButton,
-    ): List<PaperDialogButton> = content + listOf(refresh, previous, next)
+        page: Int,
+        pages: Int,
+        subject: String,
+        openPage: (Int) -> Unit,
+    ): List<PaperDialogButton> = buildList {
+        addAll(content)
+        add(refresh { openPage(page) })
+        if (page > 0) add(button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Предыдущие $subject") { openPage(page - 1) })
+        if (page + 1 < pages) add(button("next", "next-label", "<#92bed8>Следующая страница ›", "Следующие $subject") { openPage(page + 1) })
+    }
 
     private fun button(id: String, key: String, fallback: String, hint: String, close: Boolean = false, action: (PaperDialogClickContext) -> Unit) =
         PaperDialogButton(PaperDialogActionId.of(id), text(key, fallback), text("$key-tooltip", "<#e8dfd2>$hint"), width = 230, closeDialogBeforeAction = close, onClick = action)

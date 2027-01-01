@@ -5,9 +5,7 @@ import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status
-import ru.arc.gui.DialogVillageFiller
 import ru.arc.helpcenter.PylonArt.text
-import ru.arc.paper.menu.DialogDecoration
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -67,8 +65,11 @@ internal class PylonPage(val illustrated: Boolean) {
             tip, PylonArt.ROW) { click() }
     }
 
-    fun turns(page: Int, pages: Int, click: (Int) -> Unit) =
-        AtlasControls.turns(page, pages, illustrated, ::pylonPicture, click)
+    fun addTurns(buttons: MutableList<PaperDialogButton>, page: Int, pages: Int, click: (Int) -> Unit) {
+        if (pages <= 1) return
+        finishRow(buttons, "tail")
+        buttons.addAll(AtlasControls.turns(page, pages, illustrated, ::pylonPicture, click))
+    }
 
     fun message(id: String, message: Component, backTo: (() -> Unit)?, actions: List<PaperDialogButton>) =
         decorate(PaperDialogScreen(id = id, title = text("Завод"), body = listOf(PaperDialogBody(message, 274)),
@@ -77,8 +78,7 @@ internal class PylonPage(val illustrated: Boolean) {
     /** Finish a short row before another section or the pair of page turns. */
     fun finishRow(buttons: MutableList<PaperDialogButton>, section: String) {
         if (buttons.size % 2 == 0) return
-        val filler = DialogVillageFiller.compact(if (illustrated) DialogDecoration.library() else null, "fill_$section")
-        buttons.add(if (illustrated) filler.copy(label = pylonPicture(Component.empty(), filler.label)) else filler)
+        buttons.add(AtlasControls.filler("fill_$section", illustrated, ::pylonPicture))
     }
 
     fun decorate(screen: PaperDialogScreen, backTo: (() -> Unit)?): PaperDialogScreen {
@@ -89,12 +89,8 @@ internal class PylonPage(val illustrated: Boolean) {
         }
         val plain = screen.title.color(TextColor.color(PylonArt.CYAN))
         val title = if (illustrated) pylonPicture(plain, PylonArt.title(PlainTextComponentSerializer.plainText().serialize(plain))) else plain
-        val buttons = if (screen.columns != 2 || screen.buttons.size % 2 == 0) screen.buttons else buildList {
-            val end = screen.buttons.indexOfFirst { it.id.value == "previous" }.takeIf { it >= 0 } ?: screen.buttons.size
-            addAll(screen.buttons.take(end))
-            finishRow(this, "tail")
-            addAll(screen.buttons.drop(end))
-        }
+        val buttons = if (screen.columns != 2 || screen.buttons.size % 2 == 0) screen.buttons
+            else screen.buttons.toMutableList().apply { finishRow(this, "tail") }
         return screen.copy(title = title, externalTitle = plain, exitButton = exit, buttons = buttons)
     }
 }

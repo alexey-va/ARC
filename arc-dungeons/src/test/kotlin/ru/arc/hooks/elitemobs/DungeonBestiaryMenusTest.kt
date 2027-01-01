@@ -204,10 +204,10 @@ class DungeonBestiaryMenusTest : FreeSpec({
         detail.body.any { it.width == 468 && plain.serialize(it.text).contains(description) } shouldBe true
     }
 
-    "catalog paginates twelve studied entries and keeps locked records hidden" {
-        val opened = (0 until 13).map { index ->
-            mob("opened_$index.yml", "Открытый противник ${index.toString().padStart(2, '0')}", abilities = if (index == 12) {
-                (1..7).map { fact -> BestiaryFact("Печать стража $fact", "Отталкивает цель $fact и создаёт защитное поле.") }
+    "catalog paginates twenty studied entries and keeps locked records hidden" {
+        val opened = (0 until 21).map { index ->
+            mob("opened_$index.yml", "Открытый противник ${index.toString().padStart(2, '0')}", abilities = if (index == 20) {
+                (1..11).map { fact -> BestiaryFact("Печать стража $fact", "Отталкивает цель $fact и создаёт защитное поле.") }
             } else emptyList())
         }
         val hidden = (0 until 7).map { index ->
@@ -226,15 +226,16 @@ class DungeonBestiaryMenusTest : FreeSpec({
         settle(harness, future, unlockedIds)
         var screen = harness.shown.last().screen
         screen.columns shouldBe 2
-        screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 12
-        screen.buttons.map { it.id.value }.take(12) shouldBe (0 until 12).map { "mob_$it" }
-        screen.buttons.size % screen.columns shouldBe 0
+        screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 20
+        screen.buttons.map { it.id.value }.take(20) shouldBe (0 until 20).map { "mob_$it" }
         screen.buttons.none { plain.serialize(it.label).isBlank() || it.id.value.contains("padding") } shouldBe true
-        screen.buttons.indexOfFirst { it.id.value == "previous" } / screen.columns shouldBe
-            screen.buttons.indexOfFirst { it.id.value == "next" } / screen.columns
+        screen.buttons.none { it.id.value == "previous" } shouldBe true
+        val firstPage = DungeonAtlas.present(screen, back = true)
+        firstPage.buttons.size % screen.columns shouldBe 0
+        firstPage.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_previous", "next")
         var visible = (screen.body.map { plain.serialize(it.text) } + screen.buttons.flatMap { listOf(plain.serialize(it.label), plain.serialize(it.tooltip)) })
             .joinToString("\n")
-        visible.contains("13 / 20") shouldBe true
+        visible.contains("21 / 28") shouldBe true
         hidden.forEach { mob ->
             listOf(mob.id, mob.name, mob.abilities.single().name, mob.abilities.single().description,
                 mob.loot.single().name, mob.loot.single().description, "99%").forEach { visible.contains(it) shouldBe false }
@@ -244,7 +245,9 @@ class DungeonBestiaryMenusTest : FreeSpec({
         screen.buttons.single { it.id.value == "next" }.onClick.handle(click)
         screen = harness.shown.last().screen
         screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 1
-        screen.buttons.map { it.id.value } shouldBe listOf("mob_12", "previous", "next")
+        screen.buttons.map { it.id.value } shouldBe listOf("mob_20", "previous")
+        DungeonAtlas.present(screen, back = true).buttons.map { it.id.value } shouldBe
+            listOf("mob_20", "fill_previous", "previous", "fill_tail")
         screen.buttons.none { plain.serialize(it.label).isBlank() || it.id.value.contains("padding") } shouldBe true
         visible = (screen.body.map { plain.serialize(it.text) } + screen.buttons.flatMap { listOf(plain.serialize(it.label), plain.serialize(it.tooltip)) })
             .joinToString("\n")
@@ -254,35 +257,36 @@ class DungeonBestiaryMenusTest : FreeSpec({
             screen.buttons.none { it.id.value == mob.id } shouldBe true
         }
 
-        screen.buttons.single { it.id.value == "mob_12" }.onClick.handle(click)
+        screen.buttons.single { it.id.value == "mob_20" }.onClick.handle(click)
         var detail = harness.shown.last().screen
         detail.columns shouldBe 2
-        detail.body.count { plain.serialize(it.text).contains("Печать стража") } shouldBe 6
-        detail.body.joinToString("\n") { plain.serialize(it.text) }.contains("Печать стража 7") shouldBe false
-        detail.buttons.map { it.id.value } shouldBe listOf("previous", "next")
+        detail.body.count { plain.serialize(it.text).contains("Печать стража") } shouldBe 10
+        detail.body.joinToString("\n") { plain.serialize(it.text) }.contains("Печать стража 11") shouldBe false
+        detail.buttons.map { it.id.value } shouldBe listOf("next")
         detail.buttons.none { plain.serialize(it.label).isBlank() || it.id.value.contains("padding") } shouldBe true
         detail.buttons.single { it.id.value == "next" }.onClick.handle(click)
         detail = harness.shown.last().screen
         detail.body.count { plain.serialize(it.text).contains("Печать стража") } shouldBe 1
-        detail.body.joinToString("\n") { plain.serialize(it.text) }.contains("Печать стража 7") shouldBe true
+        detail.body.joinToString("\n") { plain.serialize(it.text) }.contains("Печать стража 11") shouldBe true
+        detail.buttons.map { it.id.value } shouldBe listOf("previous")
         detail.buttons.single { it.id.value == "previous" }.onClick.handle(click)
         detail = harness.shown.last().screen
-        detail.body.count { plain.serialize(it.text).contains("Печать стража") } shouldBe 6
+        detail.body.count { plain.serialize(it.text).contains("Печать стража") } shouldBe 10
         detail.exitButton!!.onClick.handle(click)
         screen = harness.shown.last().screen
-        screen.buttons.map { it.id.value } shouldBe listOf("mob_12", "previous", "next")
+        screen.buttons.map { it.id.value } shouldBe listOf("mob_20", "previous")
 
         screen.buttons.single { it.id.value == "previous" }.onClick.handle(click)
         screen = harness.shown.last().screen
-        screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 12
-        screen.buttons.map { it.id.value }.take(12) shouldBe (0 until 12).map { "mob_$it" }
+        screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 20
+        screen.buttons.map { it.id.value }.take(20) shouldBe (0 until 20).map { "mob_$it" }
 
         screen.buttons.single { it.id.value == "next" }.onClick.handle(click)
         harness.shown.last().screen.buttons.count { it.id.value.startsWith("mob_") } shouldBe 1
     }
 
     "history restores the last catalog page even after a failed reload and a retry" {
-        val mobs = List(13) { mob("$it.yml", "Страж $it") }
+        val mobs = List(21) { mob("$it.yml", "Страж $it") }
         val ids = mobs.map(BestiaryMob::id).toSet()
         var future = CompletableFuture.completedFuture(ids)
         val harness = harness({ mobs }, { future })
@@ -293,14 +297,14 @@ class DungeonBestiaryMenusTest : FreeSpec({
         harness.scheduler.executeImmediate()
         click("next")
         val reopenPage = harness.shown.last().reopen!!
-        click("mob_12")
+        click("mob_20")
         future = CompletableFuture.failedFuture(IllegalStateException("store unavailable"))
         reopenPage()
         harness.scheduler.executeImmediate()
         future = CompletableFuture.completedFuture(ids)
         click("retry")
         harness.scheduler.executeImmediate()
-        harness.shown.last().screen.buttons.map { it.id.value } shouldBe listOf("mob_12", "previous", "next")
+        harness.shown.last().screen.buttons.map { it.id.value } shouldBe listOf("mob_20", "previous")
         harness.shown.last().screen.exitButton!!.onClick.handle(mockk())
         returned shouldBe true
     }

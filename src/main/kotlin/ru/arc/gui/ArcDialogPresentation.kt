@@ -30,8 +30,8 @@ internal class ArcDialogPresentation(font: String) {
     fun screen(screen: PaperDialogScreen, footerIsBack: Boolean): PaperDialogScreen {
         val ordered = paginationIds.fold(screen) { current, (previous, next) ->
             PaperDialogNavigation.bottom(current,
-                current.buttons.firstOrNull { it.id.value == previous },
-                current.buttons.firstOrNull { it.id.value == next })
+                current.buttons.firstOrNull { it.id.value == previous || it.id.value == "fill_$previous" },
+                current.buttons.firstOrNull { it.id.value == next || it.id.value == "fill_$next" })
         }
         val enchantments = ordered.id == "help.enchantments" || ordered.id.startsWith("help.enchantments.")
         val grid = if (enchantments && ordered.columns == 2 && ordered.buttons.size % 2 == 1) {

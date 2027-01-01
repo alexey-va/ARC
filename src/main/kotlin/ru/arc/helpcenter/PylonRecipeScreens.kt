@@ -9,6 +9,7 @@ import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
+import ru.arc.ui.AtlasControls
 
 /** Browsing a recipe, its ingredients or its station never changes research progress. */
 internal class PylonRecipeScreens(
@@ -87,7 +88,7 @@ internal class PylonRecipeScreens(
             if (items.isEmpty()) add(ui.action("clear", if (fluids) "Все жидкости" else "Все базовые предметы", PylonArt.GREEN, "book") {
                 basics(player, "", back, fluids = fluids)
             })
-            addAll(ui.turns(page, pages, ::turn))
+            ui.addTurns(this, page, pages, ::turn)
         }
         val title = if (fluids) "Жидкости" else "Базовые предметы"
         show(player, ui.decorate(PaperDialogScreen(id = id, title = text(pageTitle(title, page, pages)),
@@ -124,7 +125,7 @@ internal class PylonRecipeScreens(
                     recipe(player, target, reopen)
                 })
             }
-            addAll(ui.turns(page, pages, ::turnTo))
+            ui.addTurns(this, page, pages, ::turnTo)
         }
         val title = pageTitle("Применение", page, pages)
         val body = if (ui.illustrated) PylonArt.caption(item.name, "Связанные рецепты")
@@ -246,7 +247,7 @@ internal class PylonRecipeScreens(
             if (query.isNotBlank()) add(ui.action("clear", "Все варианты", PylonArt.WOOD, "book", half = true) {
                 sources(player, current, back, trail)
             })
-            addAll(ui.turns(page, pages, ::turn))
+            ui.addTurns(this, page, pages, ::turn)
         }
         val title = pageTitle("Выбор сырья", page, pages)
         val prompt = if (current.result == "fluid:pylon:slurry") "Пульпа · вид и объём" else current.resultName
@@ -325,7 +326,8 @@ internal class PylonRecipeScreens(
     private fun lines(rows: List<Component>) = Component.join(JoinConfiguration.newlines(), rows)
 
     private companion object {
-        const val LIST_SIZE = 10
-        const val SOURCE_SIZE = 8
+        const val LIST_SIZE = AtlasControls.PAGE_SIZE
+        // The source picker also has a text field and a row of filter actions.
+        const val SOURCE_SIZE = LIST_SIZE - 4
     }
 }

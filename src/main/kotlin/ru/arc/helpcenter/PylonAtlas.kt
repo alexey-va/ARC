@@ -12,6 +12,7 @@ import ru.arc.helpcenter.PylonArt.text
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.ui.AtlasControls
 import ru.arc.ui.ControlIcons
 
 /** Each entry has one target. Inspecting it never buys the technology. */
@@ -143,7 +144,7 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
             addAll(basics)
             ui.finishRow(this, "results")
             if (filtered) addAll(ui.utilities(snapshot, search, guide))
-            addAll(ui.turns(page, pages, turn))
+            ui.addTurns(this, page, pages, turn)
         }
         return ui.decorate(PaperDialogScreen(id = "help.pylon.catalog", title = text(numbered(title, page, pages)),
             body = listOf(ui.overview(instruction, snapshot)),
@@ -169,7 +170,7 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
                 add(primary)
             }
             ui.finishRow(this, "study")
-            addAll(ui.turns(page, pages, turn))
+            ui.addTurns(this, page, pages, turn)
         }
         val intro = lines(buildList {
             add(text(purpose))
@@ -213,7 +214,7 @@ internal class PylonAtlas(private val recipes: PylonRecipeScreens) {
     }
 
     companion object {
-        const val SIZE = 10
-        const val ITEMS = 8
+        const val SIZE = AtlasControls.PAGE_SIZE
+        const val ITEMS = AtlasControls.PAGE_WITH_ACTIONS
     }
 }

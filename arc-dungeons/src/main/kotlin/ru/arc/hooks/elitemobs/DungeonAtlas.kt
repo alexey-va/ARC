@@ -22,6 +22,8 @@ internal object DungeonAtlas {
     const val HALF = 143
     const val GRID = 288
     const val WIDE = 250
+    const val ROWS_PER_PAGE = 10
+    const val CARDS_PER_PAGE = ROWS_PER_PAGE * 2
     private const val KEY = "arc.ui.dungeons.atlas"
     private const val CREAM = 0xffe6a5
     private const val MINT = 0x99f1c9
@@ -352,14 +354,17 @@ internal object DungeonAtlas {
     fun present(screen: PaperDialogScreen, back: Boolean): PaperDialogScreen {
         if (!screen.id.startsWith("dungeon.")) return screen
         val wide = screen.columns == 1 && screen.buttons.none { it.id.value == "previous" || it.id.value == "next" }
-        val buttons = buildList {
+        val buttons = buildList<PaperDialogButton> {
             var cardsStarted = false
             for (button in screen.buttons) {
                 val id = button.id.value
                 val firstCard = id.startsWith("dungeon_") && !cardsStarted
                 if (firstCard) cardsStarted = true
-                if (!wide && size % 2 == 1 && (firstCard || id == "previous" || id == "books"))
+                // Keep the pager on its own row, with the forward action always on the right.
+                val nextOnly = id == "next" && lastOrNull()?.id?.value != "previous"
+                if (!wide && size % 2 == 1 && (firstCard || id == "previous" || nextOnly || id == "books"))
                     add(filler("fill_$id"))
+                if (nextOnly) add(filler("fill_previous"))
                 add(action(button, wide = wide))
             }
             if (!wide && size % 2 == 1) add(filler("fill_tail"))

@@ -10,6 +10,7 @@ import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.menu.PaperDialogTextInput
+import ru.arc.ui.AtlasControls
 import ru.arc.ui.ControlIcons
 
 /** A Spawn catalogue can arrive before Survival has published this player's progress. */
@@ -66,7 +67,7 @@ internal class HelpCenterPylonController(
         val hits = if (group == null) searchPylon(snapshot, filter, query)
             else PylonGuide.groups(snapshot.researches)[group].orEmpty().map { PylonHit(it) }
         val basics = PylonRecipeBook.bundled.matchingArticles(filter, query)
-        val size = if (filter != PylonFilter.ALL || query.isNotBlank()) 8 else PylonAtlas.SIZE
+        val size = if (filter != PylonFilter.ALL || query.isNotBlank()) AtlasControls.PAGE_WITH_ACTIONS else PylonAtlas.SIZE
         val pages = pages(hits.size + basics.size, size)
         val page = requested.coerceIn(0, pages - 1)
         fun turn(index: Int) = catalog(player, back, group, filter, query, index, fromSearch)

@@ -161,12 +161,14 @@ internal class DungeonBestiaryMenus(
             )
             DungeonAtlas.card(card, mob.level, shortLabel(mob.name), 0xffcf83)
         }.toMutableList()
-        if (pages > 1) {
+        if (page > 0) {
             cards += button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Показать предыдущих противников") {
-                catalog(player, contentId, dungeonName, mobs, unlockedIds, (page - 1 + pages) % pages, back)
+                catalog(player, contentId, dungeonName, mobs, unlockedIds, page - 1, back)
             }
+        }
+        if (page + 1 < pages) {
             cards += button("next", "next-label", "<#92bed8>Следующая страница ›", "Показать следующих противников") {
-                catalog(player, contentId, dungeonName, mobs, unlockedIds, (page + 1) % pages, back)
+                catalog(player, contentId, dungeonName, mobs, unlockedIds, page + 1, back)
             }
         }
         val title = text("title", "<#ffb277>Бестиарий данжа")
@@ -237,12 +239,14 @@ internal class DungeonBestiaryMenus(
                 detail(player, contentId, dungeonName, mobs, unlockedIds, mob, tab, 0, catalogPage, back)
             }
         }.toMutableList() else mutableListOf()
-        if (pages > 1) {
+        if (page > 0) {
             tabButtons += button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Показать предыдущие сведения", width = detailButtonWidth) {
-                detail(player, contentId, dungeonName, mobs, unlockedIds, mob, activeSection, (page - 1 + pages) % pages, catalogPage, back)
+                detail(player, contentId, dungeonName, mobs, unlockedIds, mob, activeSection, page - 1, catalogPage, back)
             }
+        }
+        if (page + 1 < pages) {
             tabButtons += button("next", "next-label", "<#92bed8>Следующая страница ›", "Показать следующие сведения", width = detailButtonWidth) {
-                detail(player, contentId, dungeonName, mobs, unlockedIds, mob, activeSection, (page + 1) % pages, catalogPage, back)
+                detail(player, contentId, dungeonName, mobs, unlockedIds, mob, activeSection, page + 1, catalogPage, back)
             }
         }
 
@@ -328,8 +332,8 @@ internal class DungeonBestiaryMenus(
     private companion object {
         const val CATALOG_SCREEN = "dungeon.bestiary.catalog"
         const val DETAIL_SCREEN = "dungeon.bestiary.detail"
-        const val CATALOG_PAGE_SIZE = 12
-        const val FACT_PAGE_SIZE = 6
+        const val CATALOG_PAGE_SIZE = DungeonAtlas.CARDS_PER_PAGE
+        const val FACT_PAGE_SIZE = DungeonAtlas.ROWS_PER_PAGE
         const val LABEL_LIMIT = 48
         const val TITLE_NAME_LIMIT = 72
     }

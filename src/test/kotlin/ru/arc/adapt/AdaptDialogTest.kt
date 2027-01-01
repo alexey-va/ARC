@@ -99,16 +99,15 @@ class AdaptDialogTest : StringSpec({
         plain(art(labels[1])) shouldContain Character.toString(0xF5046)
         plain(labels[0]) shouldContain "Топоры"
         plain(labels[1]) shouldContain "Мечи"
-        val skills = List(29) { pickaxe.copy(id = "skill-$it", name = longName, description = description) }
+        val skills = List(41) { pickaxe.copy(id = "skill-$it", name = longName, description = description) }
         val view = profile.copy(skills = skills)
         val root = layout.skills(view, 0, {}, {}, {})
-        root.buttons.size shouldBe 12
-        root.buttons.takeLast(4).map { it.id.value } shouldBe listOf("search", "guide", "previous", "next")
+        root.buttons.size shouldBe 22
+        root.buttons.takeLast(4).map { it.id.value } shouldBe listOf("search", "guide", "fill_previous", "next")
         root.buttons.all { it.width == 143 } shouldBe true
         root.exitButton!!.width shouldBe 92
         root.exitButton!!.closeDialogBeforeAction shouldBe true
-        plain(root.buttons[9].label) shouldBe "Где взять очки"
-        // 2×9 + 8 + 10 + 6×22 − 2 = 166 px. A third line would force scrolling at 320×240.
+        plain(root.buttons[19].label) shouldBe "Где взять очки"
         plain(art(root.body.single().text)).lines().size shouldBe 2
         root.bodyText() shouldContain "Уровень персонажа 14"
         root.bodyText() shouldContain "+ Можно изучить"
@@ -116,7 +115,7 @@ class AdaptDialogTest : StringSpec({
         val last = layout.skills(view, 999, {}, {}, {})
         last.bodyText() shouldContain "+ Можно изучить"
         last.buttons.map { it.id.value } shouldBe listOf("skill_0", "skill_1", "skill_2", "skill_3", "skill_4",
-            "count", "search", "guide", "previous", "next")
+            "count", "search", "guide", "previous", "fill_next")
         last.buttons[5].isDecoration shouldBe true
         val item = last.buttons.first()
         plain(item.label) shouldContain "…"
@@ -231,11 +230,11 @@ class AdaptDialogTest : StringSpec({
         blocked.bodyText() shouldContain "Пока недоступно"
         blocked.buttons.first().label.colorOf("Горное дело") shouldBe 0xFFFFFF
         plain(blocked.buttons.first().tooltip) shouldContain "Добыча жилы · Требуется щит."
-        val skills = List(8) { kinetics.copy(id = "skill-$it") } +
+        val skills = List(18) { kinetics.copy(id = "skill-$it") } +
             pickaxe.copy(abilities = listOf(ability.copy(level = 1))) + List(16) { kinetics.copy(id = "more-$it") }
         val first = root(skills)
         first.bodyText() shouldContain "+ На стр. 2"
-        first.buttons.take(8).forEach { plain(it.label) shouldNotContain "+" }
+        first.buttons.take(18).forEach { plain(it.label) shouldNotContain "+" }
         val second = root(skills, 1)
         second.bodyText() shouldContain "+ Можно изучить"
         second.buttons.first().label.colorOf("+ Горное дело") shouldBe AdaptArt.GREEN
@@ -335,7 +334,7 @@ class AdaptDialogTest : StringSpec({
                         val dialog = AdaptDialog(read = { _, id ->
                             if (!ready) null else {
                                 val abilities = if (id == null) emptyList() else
-                                    List(12) { ability.copy(id = "other-$it") } + ability.copy(level = level)
+                                    List(24) { ability.copy(id = "other-$it") } + ability.copy(level = level)
                                 val skills = List(7) { pickaxe.copy(id = "other-$it") } +
                                     kinetics.copy(abilities = if (id == "kinetics") listOf(jump) else emptyList()) +
                                     pickaxe.copy(abilities = abilities)
@@ -369,7 +368,10 @@ class AdaptDialogTest : StringSpec({
                         press(null, "adapt.skills")
                         shown.buttons.last().id.value shouldBe "search"
                         press("skill_8", "adapt.skill")
+                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_previous", "next")
+                        keys.actions.keys.none { it.value == "previous" || it.value == "fill_previous" } shouldBe true
                         press("next", "adapt.skill")
+                        keys.actions.keys.none { it.value == "next" || it.value == "fill_next" } shouldBe true
                         press("ability_4", "adapt.ability")
                         press("confirm", "adapt.ability")
                         shown.bodyText() shouldContain "Условия изменились."
@@ -379,8 +381,9 @@ class AdaptDialogTest : StringSpec({
                             val spent = press("confirm", "adapt.skill")
                             send(spent)
                             level shouldBe step + 1
-                            shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
-                            shown.bodyText() shouldContain "Вы изучили"
+                            shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "fill_next")
+                            shown.bodyText() shouldContain "✔ Ранг ${step + 1}/3"
+                            plain(skillText(shown.body.single().text).hoverEvent()!!.value() as Component) shouldContain "Вы изучили"
                         }
                         press(null, "adapt.skills")
                         shown.buttons.last().id.value shouldBe "search"
@@ -395,8 +398,9 @@ class AdaptDialogTest : StringSpec({
                         val refunded = press("refund", "adapt.skill")
                         send(refunded)
                         level shouldBe 2
-                        shown.bodyText() shouldContain "Вы вернули 1 очко"
-                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "next")
+                        shown.bodyText() shouldContain "Вернули 1 очко"
+                        plain(skillText(shown.body.single().text).hoverEvent()!!.value() as Component) shouldContain "Вы вернули 1 очко"
+                        shown.buttons.takeLast(2).map { it.id.value } shouldBe listOf("previous", "fill_next")
                         closes shouldBe initialCloses
                     }
                 }

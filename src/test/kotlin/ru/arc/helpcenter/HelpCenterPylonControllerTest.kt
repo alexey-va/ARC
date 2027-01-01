@@ -1,3 +1,5 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE") // Core's non-interactive grid cells.
+
 package ru.arc.helpcenter
 
 import io.kotest.matchers.shouldBe
@@ -26,24 +28,28 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 class HelpCenterPylonControllerTest {
     @Test
     fun `filters and page positions survive three trips through a card and a short final page`() = dialog {
-        val many = (1..9).map { PylonItem("pylon:part_$it", "Деталь $it", "Part $it") }
-        snapshot = PylonSnapshot(2, (1..9).map { baking.copy(id = "pylon:group_$it", name = "Группа $it", items = many) } +
+        val many = (1..19).map { PylonItem("pylon:part_$it", "Деталь $it", "Part $it") }
+        snapshot = PylonSnapshot(2, (1..19).map { baking.copy(id = "pylon:group_$it", name = "Группа $it", items = many) } +
             listOf(baking.copy(cost = 3), tape.copy(learned = true)))
         open()
         click("search")
         click("available")
-        results().size shouldBe 8
+        results().size shouldBe 18
+        ids().takeLast(4) shouldBe listOf("search", "guide", "fill_previous", "next")
+        label("fill_previous") shouldBe ""
         click("next")
         repeat(3) {
-            results() shouldBe listOf("Группа 9 ›")
-            ids().takeLast(2) shouldBe listOf("previous", "next")
+            results() shouldBe listOf("Группа 19 ›")
+            ids().takeLast(2) shouldBe listOf("previous", "fill_next")
             click("result_0")
+            ids().count { it.startsWith("item_") } shouldBe 18
+            ids().takeLast(2) shouldBe listOf("fill_previous", "next")
             click("next")
-            ids().takeLast(2) shouldBe listOf("previous", "next")
+            ids().takeLast(2) shouldBe listOf("previous", "fill_next")
             click("item_0")
-            plain(screen.title) shouldBe "Деталь 9"
+            plain(screen.title) shouldBe "Деталь 19"
             click("back")
-            label("item_0") shouldBe "Деталь 9 ›"
+            label("item_0") shouldBe "Деталь 19 ›"
             click("back")
         }
         click("search")
@@ -54,7 +60,7 @@ class HelpCenterPylonControllerTest {
         click("back")
         click("search")
         click("learned")
-        results().size shouldBe 10
+        results().size shouldBe 20
         click("back")
         click("back")
         click("back")
@@ -218,11 +224,47 @@ class HelpCenterPylonControllerTest {
     }
 
     @Test
+    fun `basic items and uses keep their last page after opening an entry`() = dialog {
+        open()
+        click("basics")
+        ids().count { it.startsWith("basic_") } shouldBe 20
+        ids().takeLast(2) shouldBe listOf("fill_previous", "next")
+        click("next")
+        ids().count { it.startsWith("basic_") } shouldBe 20
+        ids().takeLast(2) shouldBe listOf("previous", "fill_next")
+        val lastItem = tip("basic_19")
+        click("basic_19")
+        click("back")
+        tip("basic_19") shouldBe lastItem
+        click("back")
+        click("search")
+        click("search", "Mixing Pot")
+        click("basic_0")
+        click("uses")
+        ids().count { it.startsWith("use_") } shouldBe 20
+        ids().takeLast(2) shouldBe listOf("fill_previous", "next")
+        click("next")
+        ids().takeLast(2) shouldBe listOf("previous", "next")
+        click("next")
+        ids().takeLast(4) shouldBe listOf("use_4", "fill_tail", "previous", "fill_next")
+        val lastRecipe = tip("use_4")
+        click("use_4")
+        click("back")
+        tip("use_4") shouldBe lastRecipe
+        payments shouldBe emptyList()
+    }
+
+    @Test
     fun `fluid recipes show volume and the whole press list can be filtered by the input`() = dialog(packed = true) {
         open()
         click("guide")
         click("fluids")
         screen.id shouldBe "help.pylon.fluids"
+        ids().count { it.startsWith("basic_") } shouldBe 20
+        ids().takeLast(2) shouldBe listOf("fill_previous", "next")
+        click("next")
+        ids().count { it.startsWith("basic_") } shouldBe 6
+        ids().takeLast(2) shouldBe listOf("previous", "fill_next")
         click("back")
         click("back")
         click("search")
@@ -231,11 +273,17 @@ class HelpCenterPylonControllerTest {
         click("recipe")
         click("variant")
         screen.id shouldBe "help.pylon.sources.0"
-        label("previous") shouldContain "Страница 9"
+        ids().count { it.startsWith("source_") } shouldBe 16
+        ids().takeLast(4) shouldBe listOf("search", "fill_tail", "fill_previous", "next")
         val first = label("source_0")
-        click("previous")
-        label("next") shouldContain "Страница 1"
         click("next")
+        ids().takeLast(4) shouldBe listOf("search", "fill_tail", "previous", "next")
+        label("previous") shouldContain "Страница 1"
+        label("next") shouldContain "Страница 3"
+        repeat(3) { click("next") }
+        ids().count { it.startsWith("source_") } shouldBe 3
+        ids().takeLast(2) shouldBe listOf("previous", "fill_next")
+        repeat(4) { click("previous") }
         label("source_0") shouldBe first
         click("search", "Листва джунглей")
         tip("source_0") shouldContain "Листья тропического дерева"
@@ -265,7 +313,7 @@ class HelpCenterPylonControllerTest {
                 purpose.isNotBlank() shouldBe true
                 (PylonArt.wrap(purpose, 220).size <= 2) shouldBe true
                 (PylonArt.wrap(purpose, 147).size <= 5) shouldBe true
-                if (research.items.size > PylonAtlas.ITEMS) (PylonArt.width(purpose) <= 220) shouldBe true
+                if (research.items.size > 8) (PylonArt.width(purpose) <= 220) shouldBe true
             }
         }
         val visible = all.first().copy(cost = 27)
@@ -345,53 +393,69 @@ class HelpCenterPylonControllerTest {
     }
 
     @Test
-    fun `the largest technology keeps eight items and puts all text on the compact panel`() = dialog(true) {
+    fun `the largest technology shows eighteen items then ten with its learned status on the compact panel`() = dialog(true) {
         val largest = PylonSharedCatalog(pylonDescriptions()).entries.values.maxBy { it.items.size }
         snapshot = PylonSnapshot(0, listOf(largest))
         open()
         click("all")
         click("result_0")
-        ids().count { it.startsWith("item_") } shouldBe 8
+        ids().count { it.startsWith("item_") } shouldBe 18
+        ids().takeLast(2) shouldBe listOf("fill_previous", "next")
         body() shouldContain "\uE190"
         body() shouldContain requireNotNull(PylonGuide.purpose(largest))
         body() shouldContain POINT
         body().lines().size shouldBe 2
         snapshot = snapshot!!.copy(researches = listOf(largest.copy(learned = true)))
         click("next")
-        body() shouldContain "\uE191"
+        ids().count { it.startsWith("item_") } shouldBe 10
+        ids().takeLast(2) shouldBe listOf("previous", "fill_next")
+        body() shouldContain "\uE190"
         body() shouldContain "Изучено"
         body() shouldNotContain "Цена "
-        body().lines().size shouldBe 4
+        body().lines().size shouldBe 2
         payments shouldBe emptyList()
     }
 
     @Test
-    fun `ten technologies per page and wraparound preserve the entry when the resource pack changes`() = dialog(true) {
+    fun `twenty technologies per page retain their order and position when the resource pack changes`() = dialog(true) {
         val all = PylonSharedCatalog(pylonDescriptions()).entries.values.toList()
         snapshot = PylonSnapshot(10, all)
         open()
         click("all")
         val exit = requireNotNull(screen.exitButton)
-        ArcMenus.prepareDialog(screen, true, exit).buttons.map { it.width } shouldBe List(12) { 143 }
-        label("previous") shouldContain "Страница 8"
+        ArcMenus.prepareDialog(screen, true, exit).buttons.map { it.width } shouldBe List(22) { 143 }
+        ids().takeLast(2) shouldBe listOf("fill_previous", "next")
+        button("fill_previous").isDecoration shouldBe true
+        tip("fill_previous") shouldBe ""
+        label("fill_previous") shouldContain Character.toString(0xF9091)
+        useArt = false
+        label("fill_previous") shouldBe ""
+        useArt = true
         label("next") shouldContain "Страница 2"
-        click("previous")
-        results().size shouldBe 2
-        tip("result_0") shouldContain all[70].name
-        (player as AtlasPlayer).pack = Status.DECLINED
-        player.pylonArtwork(true) shouldBe false
-        click("result_0")
-        plain(screen.title) shouldContain all[70].name
-        click("back")
-        tip("result_0") shouldContain all[70].name
-        click("next")
         val titles = buildList {
-            repeat(8) {
+            repeat(4) { page ->
+                results().size shouldBe if (page == 3) 12 else 20
                 results().indices.forEach { index -> add(tip("result_$index").substringBefore('\n')) }
-                click("next")
+                if (page in 1..2) ids().takeLast(2) shouldBe listOf("previous", "next")
+                if (page < 3) click("next")
             }
         }
         titles shouldBe all.map { it.name }
+        ids().takeLast(2) shouldBe listOf("previous", "fill_next")
+        button("fill_next").isDecoration shouldBe true
+        tip("fill_next") shouldBe ""
+        label("fill_next") shouldContain Character.toString(0xF9091)
+        tip("result_0") shouldContain all[60].name
+        (player as AtlasPlayer).pack = Status.DECLINED
+        player.pylonArtwork(true) shouldBe false
+        click("result_0")
+        plain(screen.title) shouldContain all[60].name
+        click("back")
+        tip("result_0") shouldContain all[60].name
+        label("fill_next") shouldBe ""
+        repeat(3) { click("previous") }
+        tip("result_0") shouldContain all.first().name
+        ids().takeLast(2) shouldBe listOf("fill_previous", "next")
         payments shouldBe emptyList()
     }
 

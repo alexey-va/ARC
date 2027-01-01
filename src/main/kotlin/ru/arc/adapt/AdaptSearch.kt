@@ -1,16 +1,11 @@
 package ru.arc.adapt
 
-/** Six rows fit with a short header. A page turn consumes one of those rows. */
-internal fun abilityPageSize(count: Int): Int {
-    if (count <= 12) return 12
-    val pages = (count + 9) / 10
-    return 2 * ((count + 2 * pages - 1) / (2 * pages))
-}
+import ru.arc.ui.AtlasControls
 
 /** A search result links to the ability and to its containing page in the skill. */
 internal data class AdaptHit(val skill: AdaptSkillView, val index: Int) {
     val ability get() = skill.abilities[index]
-    val sourcePage get() = index / abilityPageSize(skill.abilities.size)
+    val sourcePage get() = index / AtlasControls.PAGE_SIZE
 }
 
 internal enum class AdaptFilter(val title: String) {
