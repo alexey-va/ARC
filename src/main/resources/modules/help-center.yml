@@ -483,14 +483,14 @@ text:
   settings-options-scoreboard-title: "<#86dcf1>Информационная панель"
   settings-options-item-info-body: "<#e8dfd2>Показывать название блока или мебели ItemsAdder, на которые вы смотрите.<newline>Технический ID можно включить отдельно. Обычные блоки Minecraft не отображаются."
   settings-options-item-info-title: "<#86dcf1>Информация о блоке"
-  settings-staff-hud-title: "<#86dcf1>Посохи"
-  settings-staff-hud-body: "<#e8dfd2>Режим интерфейса посоха: <mode>.<newline>Для голограммы выберите положение: <placement>.<newline><#e8dfd2>Настройки сохраняются отдельно для вашего игрока."
+  settings-staff-hud-title: "<#86dcf1>Посохи и клинки"
+  settings-staff-hud-body: "<#e8dfd2>Подсказки оружия · <mode><newline>Положение голограммы · <placement>"
   settings-staff-hud-mode-hologram: "<#d7b486>Голограмма"
-  settings-staff-hud-mode-hologram-tooltip: "<#e8dfd2>Показывать способности посоха в виде голограммы."
+  settings-staff-hud-mode-hologram-tooltip: "<#e8dfd2>Показывать приёмы и время до их готовности рядом с прицелом."
   settings-staff-hud-mode-bossbar: "<#d7b486>Боссбар"
-  settings-staff-hud-mode-bossbar-tooltip: "<#e8dfd2>Показывать способности посоха в боссбаре у верхнего края экрана."
+  settings-staff-hud-mode-bossbar-tooltip: "<#e8dfd2>Показывать приёмы и время до их готовности вверху экрана."
   settings-staff-hud-mode-off: "<#e8dfd2>Выключить"
-  settings-staff-hud-mode-off-tooltip: "<#e8dfd2>Скрыть интерфейс способностей посоха."
+  settings-staff-hud-mode-off-tooltip: "<#e8dfd2>Скрыть подсказки посохов и клинков."
   settings-staff-hud-placement-top: "<#d7b486>Вверху экрана"
   settings-staff-hud-placement-top-tooltip: "<#e8dfd2>Размещать голограмму в верхней части поля зрения."
   settings-staff-hud-placement-bottom: "<#d7b486>Внизу экрана"
@@ -994,8 +994,8 @@ text:
   legacy-settings-tablist-tooltip: "<#e6fff3>Личное оформление списка игроков по клавише Tab.<newline><#e8dfd2>Настройте разделы информации и выбор навыков.<newline>Они сохраняются, даже когда оформление выключено.<newline><newline><#d7b486>Нажмите, чтобы включить или выключить оформление<newline>и открыть настройки разделов."
   legacy-settings-item-info: '<italic:false><#86dcf1>О блоках ›'
   legacy-settings-item-info-tooltip: '<#e6fff3>Название блока или мебели ItemsAdder,<newline><#e8dfd2>на которые вы смотрите. Обычные блоки не показываются.<newline><newline><#d7b486>Выберите место отображения, показ ID<newline>и точное положение голограммы.'
-  legacy-settings-staff-hud: '<#d7b486>Посохи ›'
-  legacy-settings-staff-hud-tooltip: '<#e6fff3>Интерфейс способностей боевого посоха.<newline><#e8dfd2>Выберите голограмму, боссбар<newline>или выключите отображение.<newline>Для голограммы можно выбрать положение.<newline><newline><#d7b486>Настройки сохраняются для вашего игрока.'
+  legacy-settings-staff-hud: "<#d7b486>Посохи и клинки ›"
+  legacy-settings-staff-hud-tooltip: "<#e6fff3>Приёмы оружия и время до их готовности.<newline><#e8dfd2>Выберите голограмму или полосу вверху экрана.<newline>Подсказки можно отключить."
   legacy-settings-lands: "<#d7b486>Границы земель ›"
   legacy-settings-lands-tooltip: '<#e6fff3>Подсветка границ территории Lands.<newline><#e8dfd2>Помогает понять, где заканчивается участок<newline>и какие блоки входят в поселение.<newline><newline><#d7b486>Нажмите, чтобы показать границы рядом<newline>или убрать их отображение.'
   legacy-settings-portal-by-other: "<#d7b486>Чужие порталы: <state>"
