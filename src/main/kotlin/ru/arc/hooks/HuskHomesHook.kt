@@ -217,9 +217,10 @@ class HuskHomesHook internal constructor(
         }
     }
 
-    /** Starts HuskHomes' normal teleport flow, including its cross-server portal handoff. */
-    fun teleport(player: Player, destination: ServerLocation): Boolean =
-        HuskHomesTeleporter.teleport(player, destination)
+    /** ARC turns timed teleports into walk-in portals. Both routes use native HuskHomes server transfers. */
+    @JvmOverloads
+    fun teleport(player: Player, destination: ServerLocation, viaPortal: Boolean = true): Boolean =
+        HuskHomesTeleporter.teleport(player, destination, viaPortal)
 
     fun hasHome(player: Player): CompletableFuture<Boolean> {
         val user = HuskHomesAPI.getInstance().adaptUser(player)

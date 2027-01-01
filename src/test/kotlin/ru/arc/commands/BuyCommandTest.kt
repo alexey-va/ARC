@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import ru.arc.commands.arc.ArcCommand
+import ru.arc.commands.arc.CommandConfig
 import ru.arc.commands.arc.LegacySubCommandExecutor
 import ru.arc.helpcenter.HelpCenterModule
 import ru.arc.helpcenter.HelpCenterPage
@@ -39,15 +40,36 @@ class BuyCommandTest : CommandDispatchTestBase() {
     }
 
     @Test
-    fun `empty purchase commands open shops without buying or dispatching a vendor command`() {
+    fun `empty purchase commands open trade without buying or dispatching a vendor command`() {
         HookRegistry.shopPurchaseService = fakeService()
         val player = server.addPlayer()
         mockkObject(HelpCenterModule) {
-            every { HelpCenterModule.open(player, HelpCenterPage.SHOPS) } returns true
+            every { HelpCenterModule.open(player, HelpCenterPage.TRADE) } returns true
             for (route in listOf("buy", "arc buy")) assertTrue(server.dispatchCommand(player, route))
-            verify(exactly = 2) { HelpCenterModule.open(player, HelpCenterPage.SHOPS) }
+            verify(exactly = 2) { HelpCenterModule.open(player, HelpCenterPage.TRADE) }
         }
         assertTrue(purchases.isEmpty())
+    }
+
+    @Test
+    fun `configured purchase permission never blocks browsing and still blocks every item purchase`() {
+        HookRegistry.shopPurchaseService = fakeService()
+        val player = server.addPlayer()
+        val permission = "economyshopgui.shop"
+        player.addAttachment(plugin, permission, false)
+        mockkObject(HelpCenterModule, CommandConfig) {
+            every { CommandConfig.getCommandPermission("buy", null) } returns permission
+            every { HelpCenterModule.open(player, HelpCenterPage.TRADE) } returns true
+            for (route in listOf("buy", "arc buy")) {
+                assertTrue(server.dispatchCommand(player, route))
+                assertTrue(server.dispatchCommand(player, "$route Blocks.12 64"))
+            }
+            verify(exactly = 2) { HelpCenterModule.open(player, HelpCenterPage.TRADE) }
+            assertTrue(purchases.isEmpty())
+            player.addAttachment(plugin, permission, true)
+            assertTrue(server.dispatchCommand(player, "buy Blocks.12 64"))
+            assertEquals(listOf("Blocks.12" to 64), purchases)
+        }
     }
 
     @Test

@@ -259,6 +259,7 @@ internal class HelpCenterController(
             HelpCenterPage.HOMES -> homes.openMine(player)
             HelpCenterPage.PUBLIC_HOMES -> homes.openPublic(player)
             HelpCenterPage.WARPS -> openWarps(player)
+            HelpCenterPage.TRADE -> openCategory(player, HelpCenterCategory.TRADE, returnToRoot = true)
             HelpCenterPage.SHOPS -> if (availableCatalog(player).any { it.id == "shops" }) {
                 shops.open(player, context = null, returnTo = null)
             } else player.sendMessage(text("action-unavailable"))

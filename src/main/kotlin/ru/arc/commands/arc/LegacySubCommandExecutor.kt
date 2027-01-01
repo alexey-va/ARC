@@ -24,7 +24,7 @@ class LegacySubCommandExecutor(
             return true
         }
 
-        if (!sender.hasSubcommandAccess(subCommand)) {
+        if (!sender.hasSubcommandAccess(subCommand, args)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true
         }

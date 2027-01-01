@@ -115,20 +115,20 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
         val target = ServerWarp.CASINO.destination
         target.server shouldBe "spawn"
         target.world shouldBe "rc_atelier_casino"
-        every { hook.teleport(player, target) } returns true
+        every { hook.teleport(player, target, viaPortal = false) } returns true
         try {
             MockBukkit.createMockPlugin("HuskHomes")
             HookRegistry.huskHomesHook = hook
             ARC.serverName = "survival"
             server.dispatchCommand(player, "arc:казино") shouldBe true
-            verify(exactly = 1) { hook.teleport(player, target) }
+            verify(exactly = 1) { hook.teleport(player, target, viaPortal = false) }
             server.dispatchCommand(player, "казино elsewhere") shouldBe true
             ARC.serverName = "spawn"
             server.dispatchCommand(player, "казино") shouldBe true
-            verify(exactly = 1) { hook.teleport(player, any()) }
+            verify(exactly = 1) { hook.teleport(player, any(), any()) }
             server.addSimpleWorld(requireNotNull(target.world))
             server.dispatchCommand(player, "казино") shouldBe true
-            verify(exactly = 2) { hook.teleport(player, target) }
+            verify(exactly = 2) { hook.teleport(player, target, viaPortal = false) }
         } finally {
             ARC.serverName = previousServer
             HookRegistry.huskHomesHook = previousHook

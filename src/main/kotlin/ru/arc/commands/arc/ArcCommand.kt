@@ -190,7 +190,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
         val publicFurnitureAction =
             subCommand === FurnitureSubCommand && FurnitureSubCommand.isPublicAction(subArgs)
         // Guide/gallery/recipes are public. The workbench and cleanup require administrative access.
-        if (!publicFurnitureAction && !sender.hasSubcommandAccess(subCommand)) {
+        if (!publicFurnitureAction && !sender.hasSubcommandAccess(subCommand, subArgs)) {
             sender.sendMessage(CommandConfig.noPermission())
             return true
         }
@@ -286,9 +286,12 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
     }
 }
 
-internal fun CommandSender.hasSubcommandAccess(subCommand: SubCommand): Boolean =
+internal fun CommandSender.hasSubcommandAccess(subCommand: SubCommand, args: Array<String>? = null): Boolean =
     when (subCommand) {
         DebugSubCommand -> isLocalConsole()
         AdminSubCommand -> AdminSubCommand.canUse(this)
+        // Browsing the trade menu uses help access. Purchases and item completion still require shop access.
+        BuySubCommand -> if (this is Player && args?.isEmpty() == true) hasSubcommandAccess(HelpSubCommand)
+            else checkPermission(subCommand.permission)
         else -> checkPermission(subCommand.permission)
     }

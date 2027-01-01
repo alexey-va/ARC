@@ -1412,6 +1412,22 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `trade entry offers the auction even with no player shops and returns to the main menu`() {
+        every { gateway.loadShopWarps(player) } returns emptyList()
+        open(HelpCenterPage.TRADE)
+        screen.id shouldBe "help.category.trade"
+        assertTrue(screen.buttons.any { it.id.value == "command_auction" })
+        assertTrue(screen.buttons.any { it.id.value == "command_shops" })
+        click("back")
+        screen.id shouldBe "help.root"
+        player.addAttachment(paper.createSimplePlugin("NoShops")).setPermission("pw.open", false)
+        open(HelpCenterPage.TRADE)
+        assertFalse(screen.buttons.any { it.id.value == "command_shops" })
+        assertTrue(screen.buttons.any { it.id.value == "command_auction" })
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `shops alias opens the same catalog without a synthetic parent and checks both permissions`() {
         HelpCenterPage.from("shops") shouldBe HelpCenterPage.SHOPS
         HelpCenterPage.from("магазины") shouldBe HelpCenterPage.SHOPS

@@ -38,6 +38,7 @@ enum class HelpCenterPage(vararg val aliases: String) {
     HOMES("homes", "дома", "мои дома"),
     PUBLIC_HOMES("phomes", "public-homes", "публичные дома", "публичныедома"),
     WARPS("warps", "варпы", "варп", "warby"),
+    TRADE("trade", "торговля"),
     SHOPS("shops", "магазины"),
     PRIVAT("privat", "приват", "lands", "земли"),
     ACTIVITIES("activities", "активности", "играть"),

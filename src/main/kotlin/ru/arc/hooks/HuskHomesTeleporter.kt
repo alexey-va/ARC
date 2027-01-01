@@ -11,8 +11,9 @@ import ru.arc.util.Logging.error
 
 /** Shared native teleport entry point; does not install gameplay listeners. */
 object HuskHomesTeleporter {
-    /** Starts HuskHomes' normal teleport flow, including its cross-server portal handoff. */
-    fun teleport(player: Player, destination: ServerLocation): Boolean {
+    /** ARC turns timed teleports into walk-in portals. Both routes use native HuskHomes server transfers. */
+    @JvmOverloads
+    fun teleport(player: Player, destination: ServerLocation, viaPortal: Boolean = true): Boolean {
         val serverName = destination.server?.takeIf { it.isNotBlank() } ?: return false
         val worldName = destination.world?.takeIf { it.isNotBlank() } ?: return false
         if (listOf(destination.x, destination.y, destination.z, destination.yaw.toDouble(), destination.pitch.toDouble()).any { !it.isFinite() }) return false
@@ -31,7 +32,9 @@ object HuskHomesTeleporter {
                 HuskWorld.from(worldName),
                 serverName,
             )
-            api.teleportBuilder(user).target(target).toTimedTeleport().execute()
+            val builder = api.teleportBuilder(user).target(target)
+            val teleport = if (viaPortal) builder.toTimedTeleport() else builder.toTeleport()
+            teleport.execute()
             true
         }.onFailure { failure ->
             error("Could not start HuskHomes teleport for {} to {}", player.name, destination, failure)

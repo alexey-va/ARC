@@ -137,7 +137,7 @@ class BukkitHelpCenterGateway : HelpCenterGateway, AutoCloseable {
     }
 
     override fun travelTo(player: Player, place: ServerWarp): Boolean =
-        HookRegistry.huskHomesHook?.teleport(player, place.destination) == true
+        HookRegistry.huskHomesHook?.teleport(player, place.destination, viaPortal = place != ServerWarp.CASINO) == true
 
     override fun loadWarps(player: Player) = loadWarps(player, shopsOnly = false)
 
