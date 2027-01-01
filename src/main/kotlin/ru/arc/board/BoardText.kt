@@ -43,19 +43,22 @@ internal fun boardHeadline(author: String, title: String, route: String = "/boar
     return headlineLine(byline, Component.text(headline), route, style)
 }
 
+internal fun orderPrefix(gap: String) = Component.text("Продать", TextColor.color(BoardStyle.OAK.accent))
+    .append(divider(gap))
+
+internal fun orderSuffix(price: String, gap: String) = divider(gap)
+    .append(Component.text(price, TextColor.color(0xFFF3DC)))
+    .append(Component.text("💰", NamedTextColor.WHITE))
+    .append(Component.text("  /spawn", TextColor.color(0x93E3C5)))
+
+/** Compact static fallback for receivers without the original order or with unknown glyph metrics. */
 internal fun contractHeadline(item: String, unitPriceMinor: Long): Component {
-    val action = "Продать"
-    val route = "/spawn"
     val price = money(unitPriceMinor)
     val label = if (item == "Зачарованное золотое яблоко") "Зачарованное яблоко" else item
-    val room = BoardStyle.MAX_TEXT - lineWidth("$action$price💰  $route")
+    val room = BoardStyle.MAX_TEXT - lineWidth("Продать${price}💰  /spawn")
     val gap = if (lineWidth(label) + 2 * lineWidth(" · ") <= room) " · " else " "
     val name = fitted(label, room - 2 * lineWidth(gap))
-    val detail = Component.text(name)
-        .append(divider(gap))
-        .append(Component.text(price))
-        .append(Component.text("💰", NamedTextColor.WHITE))
-    return headlineLine(action, detail, route, BoardStyle.OAK, gap)
+    return orderPrefix(gap).append(Component.text(name, TextColor.color(0xFFF3DC))).append(orderSuffix(price, gap))
 }
 
 private fun divider(gap: String) = Component.text(gap, TextColor.color(0xAFA899))
