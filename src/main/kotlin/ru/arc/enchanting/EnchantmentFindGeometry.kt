@@ -13,7 +13,10 @@ internal data class EnchantmentFindPose(
     val offset: Vector3f,
     val rotation: Quaternionf,
     val scale: Float,
-)
+    val thickness: Float = 1f,
+) {
+    fun itemScale() = Vector3f(scale, scale, scale * thickness)
+}
 
 /** Shared by the packet renderer and the source-driven visual export. No animation or particles. */
 internal object EnchantmentFindGeometry {
@@ -22,16 +25,26 @@ internal object EnchantmentFindGeometry {
         val normal = Vector3f(face.modX.toFloat(), face.modY.toFloat(), face.modZ.toFloat())
         // Local -Z points out of the host. The generated item presents its inventory art on +Z.
         val surface = Quaternionf().rotationTo(Vector3f(0f, 0f, -1f), normal)
-        return listOf(when (reward) {
-            // Catch only the bottom of the thin sprite in the rock, leaving the clasp and lid exposed.
-            EnchantmentFindReward.LOOTBOX -> EnchantmentFindPose(
-                normal.mul(.526f), surface.rotateX(radians(-9f)).rotateZ(radians(-7f)).rotateY(radians(180f)), .7f,
-            )
+        if (reward == EnchantmentFindReward.KEY) {
             // The native daily key's broad silhouette lies in its YZ plane.
-            EnchantmentFindReward.KEY -> EnchantmentFindPose(
+            return listOf(EnchantmentFindPose(
                 normal.mul(.515f), surface.rotateY(radians(-9f)).rotateZ(radians(-22f)).rotateY(radians(90f)), .88f,
+            ))
+        }
+
+        // A single find grows out of the seam like a cluster of salt crystals. Each item cuts
+        // through the stone at its own angle. The shapes stay fixed as the player walks past.
+        fun crystal(x: Float, y: Float, depth: Float, size: Float, roll: Float, yaw: Float, pitch: Float) =
+            EnchantmentFindPose(
+                surface.transform(Vector3f(x, y, -depth)),
+                Quaternionf(surface).rotateZ(radians(roll)).rotateY(radians(yaw)).rotateX(radians(pitch)).rotateY(radians(180f)),
+                size, thickness = 2.25f,
             )
-        })
+        return listOf(
+            crystal(-.07f, .14f, .565f, .70f, 12f, -24f, -14f),
+            crystal(.30f, .005f, .574f, .47f, -31f, 39f, -15f),
+            crystal(.02f, -.23f, .592f, .335f, 36f, -42f, -23f),
+        )
     }
 
     /** 26.1.2 block/crop mesh top is 15/16; subtract each mature texture's transparent top rows. */

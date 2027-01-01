@@ -27,7 +27,7 @@ class EnchantmentMiningLootTest : StringSpec({
             EnchantmentFindFixture(paper).use { f ->
                 f.breakMining()
                 f.items().size shouldBe 0
-                f.visualItems.single().isSimilar(f.box) shouldBe true
+                f.assertMiningBoxScenes(1)
                 f.miningClaim() shouldBe null
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe true
                 f.breakMining(f.host)
@@ -72,7 +72,7 @@ class EnchantmentMiningLootTest : StringSpec({
                 f.dispatchBreak(origin, f.mining::onBlockBreak)
                 f.advance()
                 f.rolls shouldBe 2
-                f.visualItems.size shouldBe 2
+                f.assertMiningBoxScenes(2)
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe true
                 f.finds.isFind(host, EnchantmentFindSource.MINING) shouldBe true
                 f.dispatchBreak(host, { f.mining.onBlockBreak(it); f.mining.onBlockBreak(it) })

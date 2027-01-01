@@ -395,7 +395,7 @@ internal class EnchantmentVisibleFinds(
                     shadowStrength = 0f
                     interpolationDuration = 0
                     teleportDuration = 0
-                    transformation = Transformation(Vector3f(), pose.rotation, Vector3f(pose.scale), Quaternionf(0f, 1f, 0f, 0f))
+                    transformation = Transformation(Vector3f(), pose.rotation, pose.itemScale(), Quaternionf(0f, 1f, 0f, 0f))
                 }
             }
             chunks.getOrPut(key.chunk, ::ChunkState).active.add(key)

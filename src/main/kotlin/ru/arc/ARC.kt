@@ -483,6 +483,7 @@ open class ARC : JavaPlugin() {
             moduleDrains += ru.arc.backpacks.BackpacksModule.storageDrained()
             moduleDrains += RedisModule.drained()
             nativeDrains += ru.arc.enchanting.EnchantingModule.drained()
+            nativeDrains += ru.arc.meteor.MeteorModule.drained()
             moduleDrains += ru.arc.scheduled.ScheduledCommandsManager.drained()
             nativeDrains += ru.arc.graves.GravesModule.drained()
             moduleDrains += ru.arc.graves.GravesModule.storageDrained()
@@ -644,6 +645,7 @@ open class ARC : JavaPlugin() {
             InvestigationModule,
             TreasureModule,
             EnchantingModule,
+            ru.arc.meteor.MeteorModule,
             LeafDecayModule,
             PersonalLootModule,
             MobSpawnModule,

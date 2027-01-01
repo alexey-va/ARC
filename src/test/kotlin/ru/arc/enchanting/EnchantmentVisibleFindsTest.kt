@@ -112,18 +112,18 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.revealMining()
                 f.resolved.size shouldBe 1
                 f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
-                verify(exactly = 1) { f.handles.single().remove() }
+                f.handles.size shouldBe 3
+                f.handles.forEach { verify(exactly = 1) { it.remove() } }
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                 f.advance()
-                f.visualItems.size shouldBe 2
+                f.assertMiningBoxScenes(2)
                 f.finds.closeAsync().join()
                 f.resolve = { CompletableFuture.completedFuture(ItemStack(Material.DIAMOND)) }
                 f.finds = f.newFinds()
                 f.mining = f.newMining()
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                 f.advance()
-                f.visualItems.size shouldBe 3
-                f.visualItems.all { it.isSimilar(f.box) } shouldBe true
+                f.assertMiningBoxScenes(3)
                 f.breakMining(f.host)
                 f.items().single().itemStack.type shouldBe Material.PAPER
                 f.items().single().itemStack.itemMeta.displayName() shouldBe Component.text("saved AE box")
@@ -131,8 +131,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.miningClaim() shouldBe null
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                 f.advance()
-                f.visualItems.size shouldBe 3
-                f.visualItems.all { it.isSimilar(f.box) } shouldBe true
+                f.assertMiningBoxScenes(3)
             }
         }
     }
@@ -167,9 +166,10 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.farming().use { farm ->
                     f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                     f.scheduler.tick(4)
-                    f.visualItems.size shouldBe 4
+                    // The fresh stone cluster was shown twice. The saved crop and key each use one display.
+                    f.visualItems.size shouldBe 8
                     f.visualItems.count { it.isSimilar(f.key) } shouldBe 1
-                    f.visualItems.count { it.isSimilar(f.box) } shouldBe 3
+                    f.visualItems.count { it.isSimilar(f.box) } shouldBe 7
                     f.breakMining(f.host)
                     f.items().single().itemStack.isSimilar(f.key) shouldBe true
                     data.has(oldMine) shouldBe false
@@ -209,9 +209,9 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.visualItems.size shouldBe 0
                 pending.complete(f.box)
                 f.scheduler.executeImmediate()
-                f.visualItems.size shouldBe hosts.size
+                f.assertMiningBoxScenes(hosts.size)
                 f.breakMining()
-                f.visualItems.size shouldBe hosts.size + 1
+                f.assertMiningBoxScenes(hosts.size + 1)
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe true
                 f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
@@ -219,7 +219,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.dispatchBreak(f.host, f.mining::onBlockBreak)
                 f.scheduler.tick((hosts.size + 2).toLong())
                 f.items().single().itemStack.isSimilar(f.box) shouldBe true
-                f.visualItems.size shouldBe 2 * hosts.size + 1
+                f.assertMiningBoxScenes(2 * hosts.size + 1)
                 hosts.forEach { f.dispatchBreak(it, f.mining::onBlockBreak) }
                 f.advance()
                 f.items().size shouldBe hosts.size + 1
@@ -232,17 +232,30 @@ class EnchantmentVisibleFindsTest : StringSpec({
     "failed display creation cannot withhold the saved reward or affect the next host" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
-                f.failDisplays = true
+                f.failDisplayAt = 0
                 f.revealMining(EnchantmentFindReward.KEY)
                 f.visualItems.size shouldBe 0
                 f.breakMining(f.host)
                 f.items().single().itemStack.isSimilar(f.key) shouldBe true
-                f.failDisplays = false
+                f.failDisplayAt = null
                 f.host.type = Material.STONE
                 f.breakMining()
-                f.visualItems.single().isSimilar(f.box) shouldBe true
+                f.assertMiningBoxScenes(1)
                 f.breakMining(f.host)
                 f.items().size shouldBe 2
+            }
+        }
+    }
+
+    "a partially spawned stone cluster removes every fragment and still pays one saved box" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                f.failDisplayAt = 2
+                f.revealMining()
+                f.handles.size shouldBe 2
+                f.handles.forEach { verify(exactly = 1) { it.remove() } }
+                f.breakMining(f.host)
+                f.items().single().itemStack.isSimilar(f.box) shouldBe true
             }
         }
     }
@@ -257,7 +270,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.mining.onBlockBreak(event)
                 event.isCancelled = true
                 f.advance()
-                f.visualItems.size shouldBe 2
+                f.assertMiningBoxScenes(2)
                 f.items().size shouldBe 0
                 f.breakMining(f.host)
                 f.items().single().itemStack.isSimilar(f.box) shouldBe true
@@ -276,12 +289,11 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                 f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
                 f.advance()
-                f.visualItems.size shouldBe 1
+                f.assertMiningBoxScenes(1)
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
                 pending.complete(f.key)
                 f.advance()
-                f.visualItems.size shouldBe 2
-                f.visualItems.all { it.isSimilar(f.box) } shouldBe true
+                f.assertMiningBoxScenes(2)
                 f.finds.isFind(f.origin, EnchantmentFindSource.MINING) shouldBe false
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe true
             }
@@ -538,7 +550,7 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
     }
     var rolls = 0
     var roll = 0.0
-    var failDisplays = false
+    var failDisplayAt: Int? = null
     var natural = true
     var stopping = false
     var finds: EnchantmentVisibleFinds
@@ -553,7 +565,7 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
         origin.type = Material.STONE
         host.type = Material.STONE
         every { displays.spawnItem(any(), any()) } answers {
-            check(!failDisplays) { "Injected display creation failure" }
+            check(handles.size != failDisplayAt) { "Injected display creation failure" }
             visualLocations += firstArg<Location>().clone()
             visualItems += secondArg<ItemStack>().clone()
             mockk<PacketItemDisplay>(relaxed = true).also { handles += it }
@@ -575,6 +587,11 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
     fun mature(block: Block) {
         block.type = Material.WHEAT
         block.blockData = (Material.WHEAT.createBlockData() as Ageable).apply { age = maximumAge }
+    }
+
+    fun assertMiningBoxScenes(count: Int) {
+        visualItems.size shouldBe count * 3
+        visualItems.all { it.isSimilar(box) } shouldBe true
     }
 
     fun revealMining(reward: EnchantmentFindReward = EnchantmentFindReward.LOOTBOX) {

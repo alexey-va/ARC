@@ -37,6 +37,7 @@ import ru.arc.commands.arc.subcommands.GiveSubCommand
 import ru.arc.commands.arc.subcommands.GraveSubCommand
 import ru.arc.commands.arc.subcommands.HelpSubCommand
 import ru.arc.commands.arc.subcommands.HuntSubCommand
+import ru.arc.commands.arc.subcommands.MeteorSubCommand
 import ru.arc.commands.arc.subcommands.InvestigationSubCommand
 import ru.arc.commands.arc.subcommands.InvlistSubCommand
 import ru.arc.commands.arc.subcommands.ItemsCatalogSubCommand
@@ -119,6 +120,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
                 FurnitureSubCommand,
                 BrewerySubCommand,
                 HuntSubCommand,
+                MeteorSubCommand,
                 TreasuresSubCommand,
                 ProductPathSubCommand,
                 NpcChatSubCommand,
@@ -289,7 +291,7 @@ class ArcCommand(private val profile: ArcRuntimeProfile = ArcRuntimeProfile.FULL
 internal fun CommandSender.hasSubcommandAccess(subCommand: SubCommand, args: Array<String>? = null): Boolean =
     when (subCommand) {
         DebugSubCommand -> isLocalConsole()
-        AdminSubCommand -> AdminSubCommand.canUse(this)
+        AdminSubCommand, MeteorSubCommand -> AdminSubCommand.canUse(this)
         // Browsing the trade menu uses help access. Purchases and item completion still require shop access.
         BuySubCommand -> if (this is Player && args?.isEmpty() == true) hasSubcommandAccess(HelpSubCommand)
             else checkPermission(subCommand.permission)

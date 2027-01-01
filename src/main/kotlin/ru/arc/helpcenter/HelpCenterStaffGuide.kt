@@ -163,6 +163,11 @@ internal data class HelpCenterStaffGuide(
             HelpCenterStaffGuide("admin", "Я Админ",
                 "Ты хранитель большой красной кнопки. Прежде чем нажать, загляни в историю. Вдруг ещё всё чинится словами?",
                 listOf(
+                    StaffSection("Метеор на Выживании", listOf(
+                        StaffLine(AdminSubCommand.permission, "/arc meteor status", "Узнать место падения и число стражей."),
+                        StaffLine(AdminSubCommand.permission, "/arc meteor start", "Начать настоящий бой с наградой рядом с собой в survival или vanilla."),
+                        StaffLine(AdminSubCommand.permission, "/arc meteor stop", "Убрать метеор и охрану без выдачи шкатулки."),
+                    ), "survival"),
                     StaffSection("Пульт администратора", listOf(
                         StaffLine(AdminSubCommand.permission, "/arc admin", "Проверить готовность сервера и открыть список доступных команд."),
                         StaffLine(AdminSubCommand.permission, "/proxyarc admin", "Число игроков в сети и время до перезапуска прокси."),

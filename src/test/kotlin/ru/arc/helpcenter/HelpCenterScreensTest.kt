@@ -1697,6 +1697,32 @@ class HelpCenterScreensTest {
     }
 
     @Test
+    fun `meteor help follows Survival admin permission in role and search`() {
+        controller.close()
+        controller = newController(paper.createSimplePlugin("MeteorGuide"), ai = false)
+        val hook = mockk<LuckPermsHook>()
+        permissions = hook
+        every { hook.activeGroups(player) } returns setOf("admin")
+        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
+        every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns true
+        open(HelpCenterPage.ROOT)
+        click("role_admin")
+        body() shouldContain "/arc meteor start"
+        body() shouldContain "/arc meteor stop"
+        click("back")
+        click("search")
+        click("search", "/arc meteor")
+        click("result_role_admin")
+        body() shouldContain "/arc meteor status"
+        every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns false
+        open(HelpCenterPage.ROOT)
+        click("search")
+        click("search", "/arc meteor")
+        screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+        executed shouldBe emptyList()
+    }
+
+    @Test
     fun `pillory help follows the network command and staff access in role and search`() {
         controller.close()
         val plugin = paper.createSimplePlugin("PilloryGuide")
