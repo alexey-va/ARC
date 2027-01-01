@@ -93,6 +93,16 @@ class MeteorEventTest : StringSpec({
         }
     }
 
+    "the biomes world uses its loaded Bukkit name, not the backend name" {
+        meteor {
+            every { world.name } returns "survival"
+            event.start() shouldContain "Нужен игрок"
+            every { world.name } returns "world_iris_survival"
+            event.start(player) shouldContain "До падения"
+            lines.single() shouldContain "world_iris_survival   X -19   Y 70   Z 34"
+        }
+    }
+
     "world type, missing site, invalid reward and a partial lease cannot announce a fight" {
         meteor {
             every { player.gameMode } returns GameMode.SPECTATOR

@@ -165,7 +165,7 @@ internal data class HelpCenterStaffGuide(
                 listOf(
                     StaffSection("Метеор на Выживании", listOf(
                         StaffLine(AdminSubCommand.permission, "/arc meteor status", "Узнать место падения и число стражей."),
-                        StaffLine(AdminSubCommand.permission, "/arc meteor start", "Начать настоящий бой с наградой рядом с собой в survival или vanilla."),
+                        StaffLine(AdminSubCommand.permission, "/arc meteor start", "Начать настоящий бой с наградой рядом с собой в мире с биомами или в ванильном мире."),
                         StaffLine(AdminSubCommand.permission, "/arc meteor stop", "Убрать метеор и охрану без выдачи шкатулки."),
                     ), "survival"),
                     StaffSection("Пульт администратора", listOf(

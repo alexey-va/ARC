@@ -98,7 +98,7 @@ internal class MeteorEvent(
                 it.isOnline && !it.isDead && it.world.name in WORLDS &&
                     (it.gameMode == GameMode.SURVIVAL || it === admin && it.gameMode == GameMode.CREATIVE)
             }
-            if (candidates.isEmpty()) return@guarded "Нужен игрок в мире survival или vanilla."
+            if (candidates.isEmpty()) return@guarded "Нужен игрок в мире с биомами или в ванильном мире."
             val site = sites.choose(candidates) ?: return@guarded "Рядом нет безопасной поляны вне приватов."
             val reward = checkNotNull(resolve()?.takeIf { it.amount == 1 && !it.type.isAir }) {
                 "Meteor requires one valid ae_lootbox_enchanted"
@@ -284,6 +284,6 @@ internal class MeteorEvent(
         const val FLIGHT = 6 * 20
         const val INTERVAL = 100L * MINUTE
         const val RETRY = 5L * MINUTE
-        val WORLDS = setOf("survival", "vanilla")
+        val WORLDS = setOf("world_iris_survival", "vanilla")
     }
 }
