@@ -217,6 +217,73 @@ def client_icons(add, clients, supported, refs, art, usage):
             cell(texture, index + style + 6, clasp_height, min(clasp_height, top - 2 * size // 16), 32, 5, 1, 0)
 
 
+def chest_projection(add, clients):
+    # GUI view at 45 degrees around Y, 30 degrees above the horizontal. Each
+    # one-pixel column steps half a pixel along the two receding lid edges.
+    # A strip uses one column of the entity UV, including its transparent
+    # padding. This works even on a single-line button (ascent <= height).
+    for variant, (_, name) in enumerate(CHESTS.values()):
+        texture = "minecraft:entity/chest/" + name
+        # Include the 1px font gap. Every strip must advance by 2 so PylonArt
+        # can place a whole face with a single negative spacer between strips.
+        masks = [
+            Image.open(BytesIO(client.read(f"assets/minecraft/textures/entity/chest/{name}.png")))
+                .convert("RGBA").getchannel("A")
+            for client in clients
+        ]
+        for mode, (_, size, ascent) in enumerate(s for s in SIZES if s[0] in GUIDE_STYLES):
+            first = 0xF4000 + variant * 256 + mode * 64
+            tiny = size == 8
+            half = 3 if tiny else 6
+            planes = {}
+
+            def strip(offset, cols, rows, col, row, height, top):
+                assert ascent - top <= height and 0 <= col < cols and 0 <= row < rows
+                w, h = 64 // cols, 64 // rows
+                bounds = (col * w, row * h, (col + 1) * w, (row + 1) * h)
+                for mask in masks:
+                    box = mask.crop(bounds).getbbox()
+                    assert box and int(box[2] * height / h + 0.5) == 1, (name, mode, offset, box)
+                group = planes.setdefault((cols, rows, height, ascent - top), [])
+                plane = next((p for p in group if (row, col) not in p), None)
+                if plane is None:
+                    plane = {}
+                    group.append(plane)
+                plane[row, col] = chr(first + offset)
+
+            for x in range(half * 2):
+                front = x >= half
+                depth = min(x, half * 2 - 1 - x)
+                # y=14..18 is the rim, y=33..42 the box. Use transparent
+                # padding around both to place the edge at half-pixel intervals.
+                if tiny:
+                    u = x % half
+                    strip(x, 32, 2, 22 + x, 0, (16, 16, 19)[depth], (-5, -6, -8)[depth])
+                    strip(16 + x, 16, 2, 11 + u, 0, (10, 11, 11)[depth], -2)
+                    strip(32 + x, 16, 2, (11 if front else 0) + u, 1, (8, 8, 9)[depth], 3 if depth == 0 else 4)
+                else:
+                    # First paint the upper plane. The two faces cover its
+                    # lower edge. The left side uses the plain wood panel.
+                    top = 4 - depth // 2
+                    edge = 4 + (depth + 1) // 2
+                    height = 17 - depth % 2
+                    u = (0, 1, 2, 4, 5, 6)[x % half]
+                    # At the two shallowest half-steps only the rim is
+                    # visible. Its UV padding gives us a half-height offset.
+                    if depth in (0, 2):
+                        strip(x, 32, 2, 22 if depth else 21, 0, 17, -3 - depth // 2)
+                    else:
+                        strip(x, 32, 4, 14 + x // 2, 0, max(8, ascent - top), top)
+                    strip(16 + x, 32, 2, 21 + u, 0, height, edge - 7)
+                    strip(32 + x, 32, 2, (21 if front else 0) + u, 1, height, edge + 2)
+            strip(48, 32, 6, 1, 0, 5 if tiny else 6, 3 if tiny else 7)
+            for (cols, rows, height, baseline), group in planes.items():
+                for plane in group:
+                    add(texture, height, baseline, [
+                        "".join(plane.get((y, x), "\0") for x in range(cols)) for y in range(rows)
+                    ])
+
+
 def build(ops, clients, check):
     versions = json.loads((ops / "classic/plugins/ARC/scripts/resourcepack_clients.json").read_text())["clients"]
     supported = set.intersection(*(set(client["textures"]) for client in versions))
@@ -356,6 +423,7 @@ def build(ops, clients, check):
         add(*provider)
     assert len(art) <= min(entry[0] for entry in CLIENT_SPRITES.values()), "Published client icon range reached"
     client_icons(add, clients, supported, refs, art, usage)
+    chest_projection(add, clients)
     chars = "".join(row for entry in providers for row in entry["chars"]).replace("\0", "")
     assert len(chars) == len(set(chars)), "Overlapping atlas glyph IDs"
     for name in CRAFT_GUIDE:
@@ -363,6 +431,8 @@ def build(ops, clients, check):
         offsets = GUIDE_STYLES + ((512,) if name in GUIDE_PORTRAITS else ())
         assert all(chr(ICON + offset + art[ref][0]) in chars for offset in offsets), name
     assert max(index for index, _ in art.values()) < 512
+    # Cancel the bitmap provider's 1px character gap inside a continuous face.
+    providers.append(dict(type="space", advances={chr(0xF47FF): -1}))
     font = '{\n  "providers": [\n' + ",\n".join(
         "    " + json.dumps(provider, ensure_ascii=False) for provider in providers) + "\n  ]\n}\n"
     symbols = "".join(f"{key}\t{art[ref][0]}\t{art[ref][1]}\n" for key, ref in sorted(refs.items()))

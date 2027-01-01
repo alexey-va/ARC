@@ -88,6 +88,33 @@ internal object PylonArt {
         return PaperDialogBody(pylonPicture(fallback, Component.join(JoinConfiguration.newlines(), content)), width + 12)
     }
 
+    // A native dialog caption cannot embed an ItemStack. Keep the client's
+    // chest UVs in the pack and draw each face as one tinted run of strips.
+    private fun DialogDecoration.Row.chest(x: Int, ender: Boolean, style: Int, hint: Component?) {
+        val tiny = style == TINY
+        val half = if (tiny) 3 else 6
+        val left = x + if (tiny) 1 else 2
+        val mode = when (style) { GRID -> 1; TINY -> 2; else -> 0 }
+        val base = 0xF4000 + (if (ender) 256 else 0) + mode * 64
+        fun face(start: Int, dx: Int, count: Int, tint: Int, advance: Int = count + 1) {
+            val strip = buildString {
+                repeat(count) { i ->
+                    if (i > 0) appendCodePoint(0xF47FF)
+                    appendCodePoint(base + start + i)
+                }
+            }
+            val image = Component.text(strip, TextColor.color(tint)).font(font).decorations(plain)
+                .shadowColor(ShadowColor.none())
+            at(left + dx, if (hint == null) image else image.hoverEvent(hint), advance)
+        }
+        face(0, 0, half * 2, 0xFFFFFF)
+        for (start in listOf(16, 32)) {
+            face(start, 0, half, 0xBABABA)
+            face(start + half, half, half, 0x858585)
+        }
+        face(48, half + if (tiny) 1 else 2, 1, 0xFFFFFF)
+    }
+
     private fun DialogDecoration.Row.icon(x: Int, ref: String, style: Int = 0, hint: Component? = null) {
         val sprite = sprites[ref] ?: sprites.getValue("book")
         val size = when (style) { LARGE -> 48; TINY -> 8; else -> 16 }
@@ -99,16 +126,7 @@ internal object PylonArt {
             at(left + dx, if (hint == null) image else image.hoverEvent(hint), width + 1)
         }
         when (ref) {
-            "minecraft:chest", "minecraft:ender_chest" -> {
-                // Both faces come from the client entity texture. See scripts/pylon/illustrations.py.
-                val unit = size / 8
-                for (start in listOf(0, 3)) {
-                    part(start, 0, unit)
-                    part(start + 1, unit, 2 * unit)
-                    part(start + 2, 3 * unit, 4 * unit)
-                }
-                part(6, 3 * unit, unit)
-            }
+            "minecraft:chest", "minecraft:ender_chest" -> chest(x, ref == "minecraft:ender_chest", style, hint)
             "minecraft:potion" -> {
                 // The only vanilla potion in this catalogue is Healing.
                 part(1, 0, 12 * size / 16, 0xF82423)

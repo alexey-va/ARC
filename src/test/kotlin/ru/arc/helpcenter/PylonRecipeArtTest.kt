@@ -95,12 +95,18 @@ class PylonRecipeArtTest {
             1, ingredients, listOf("   ", "312", "   "), emptyList(), null, null)
         val (plain, art) = branches(PylonArt.recipe(recipe))
         ingredients.forEach { plain shouldContain it.label }
-        for (style in listOf(0xF3400, 0xF3600)) {
-            val points = art.codePoints().toArray().toList()
-            for (base in listOf(400, 408)) {
-                for (layer in 0..6) points.count { it == style + base + layer } shouldBe 1
+        val points = art.codePoints().toArray().toList()
+        for ((mode, columns) in listOf(1 to 12, 2 to 6)) {
+            for (base in listOf(0xF4000, 0xF4100)) {
+                val start = base + mode * 64
+                for (layer in listOf(0, 16, 32)) {
+                    for (x in 0 until columns) points.count { it == start + layer + x } shouldBe 1
+                }
+                points.count { it == start + 48 } shouldBe 1
             }
-            points.count { it == style + 41 } shouldBe 0
+        }
+        for (style in listOf(0xF3400, 0xF3600)) {
+            points.count { it == style + 41 || it in style + 400..style + 414 } shouldBe 0
             points.count { it == style + 210 } shouldBe 1
         }
     }
