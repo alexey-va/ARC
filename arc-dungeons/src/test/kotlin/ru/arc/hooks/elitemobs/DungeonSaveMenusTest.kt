@@ -24,7 +24,7 @@ class DungeonSaveMenusTest : FreeSpec({
                 val player = mockk<org.bukkit.entity.Player>(relaxed = true)
                 every { player.uniqueId } returns UUID.randomUUID()
                 val dungeon = mockk<EMDungeonQol>(relaxed = true)
-                every { dungeon.panelView(player) } returns view
+                every { dungeon.supplyView(player) } returns view
                 every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(firstArg<String>()) }
                 val offer = SupplyOffer("food", org.bukkit.Material.BREAD, 1, 1.0)
                 val quote = SupplyQuote(offer, org.bukkit.inventory.ItemStack(org.bukkit.Material.BREAD), player.uniqueId)
@@ -281,7 +281,7 @@ class DungeonSaveMenusTest : FreeSpec({
         val shown = mutableListOf<PaperDialogScreen>()
         DungeonSaveMenus(dungeon, adventure = data) { _, screen, _ -> shown += screen }.panel(player)
         shown.single().id shouldBe "dungeon.main"
-        shown.single().columns shouldBe 3
+        shown.single().columns shouldBe 2
         shown.single().buttons.map { it.id.value } shouldBe listOf(
             "catalog", "quests", "party", "classes", "skills", "gear", "bosses", "shop", "lost_loot", "travel", "stats", "guide",
         )

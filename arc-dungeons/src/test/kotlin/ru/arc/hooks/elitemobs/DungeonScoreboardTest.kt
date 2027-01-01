@@ -130,7 +130,8 @@ class DungeonScoreboardTest : FreeSpec({
         val id = UUID.randomUUID()
         every { player.uniqueId } returns id
         val qol = mockk<EMDungeonQol>()
-        var view: DungeonScoreboardView? = DungeonScoreboardView(DungeonVisit("run", instanced = true), false)
+        var view: DungeonScoreboardView? = DungeonScoreboardView(
+            DungeonVisit("run", instanced = true, objective = "Гоблины · 2 / 3"), false)
         every { qol.scoreboardView(player) } answers { view }
         every { qol.text(any(), any(), *anyVararg()) } answers {
             net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(secondArg<String>())
@@ -139,6 +140,7 @@ class DungeonScoreboardTest : FreeSpec({
         board.refresh(listOf(player)); board.value(id, "active") shouldBe "true"
         (1..15).map { board.value(id, "line_$it") }.joinToString("\n") shouldContain "вы вне состава"
         (1..15).map { board.value(id, "line_$it") }.joinToString("\n") shouldContain "Меню похода — для участников"
+        scoreboardLines(board, id).contains("Отдельное прохождение") shouldBe true
         view = null
         board.refresh(listOf(player)); board.value(id, "active") shouldBe "false"
     }
@@ -193,6 +195,51 @@ class DungeonScoreboardTest : FreeSpec({
         lines.count { it.isBlank() } shouldBe 3
         lines.first() shouldBe "Крипта"
         lines.last() shouldBe "Shift + F — меню данжа"
+    }
+
+    "active Mines objectives take priority without changing quest tracking or overflowing a full party frame" {
+        val player = mockk<Player>()
+        val id = UUID.randomUUID()
+        every { player.uniqueId } returns id
+        val qol = mockk<EMDungeonQol>()
+        val mines = DungeonVisit("run", instanced = true, contentId = "the_mines_dungeon",
+            stats = DungeonVisitStats(5, "hard", 20),
+            objective = "Одолейте четырёх стражей и Плетельщицу душ Дайне · 2 / 5")
+        var visit = mines
+        every { qol.scoreboardView(player) } answers { DungeonScoreboardView(visit, true) }
+        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        every { qol.text(any(), any(), *anyVararg()) } answers {
+            val values = thirdArg<Array<out Pair<String, net.kyori.adventure.text.Component>>>()
+            val body = values.fold(secondArg<String>()) { text, (key, value) -> text.replace("<$key>", plain.serialize(value)) }
+            net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(body)
+        }
+        val quest = DungeonQuestInfo(UUID.randomUUID(), "Крушение!", true, false, true, listOf("Найдите маяк"))
+        var questReads = 0
+        val party = DungeonPartyView(available = true, inParty = true,
+            members = List(5) { DungeonPartyMember("Игрок${it + 1}", leader = it == 0, online = true) })
+        val sidebar = mockk<ArcSidebarHandle>(relaxed = true)
+        val frame = slot<ArcSidebarFrame>()
+        val board = DungeonScoreboard(qol, sidebar = sidebar, party = { party },
+            combatClass = { DungeonCombatClass("Оккультист", 39) }, crystals = { "42" },
+            quest = { questReads++; quest })
+
+        board.refresh(listOf(player))
+        verify(exactly = 1) { sidebar.show(player, capture(frame)) }
+        val rows = frame.captured.rows.map(plain::serialize)
+        rows.size shouldBe ArcSidebarFrame.MAX_ROWS
+        rows.take(3) shouldBe listOf("Шахты", "○ Одолейте четырёх стражей и", "Плетельщицу душ Дайне · 2 / 5")
+        rows.joinToString("\n") shouldContain "★ Игрок1"
+        rows.last() shouldBe "Shift + F — меню данжа"
+
+        visit = mines.copy(objective = "Победите противника с необычайно длинным именем на нижнем уровне шахты · 123 / 500")
+        board.refresh(listOf(player))
+        scoreboardLines(board, id)[1] shouldContain "123 / 500"
+        questReads shouldBe 0
+
+        visit = DungeonVisit("open", contentId = "primis_adventure")
+        board.refresh(listOf(player))
+        scoreboardLines(board, id).take(2) shouldBe listOf("Задание · Крушение!", "○ Найдите маяк")
+        questReads shouldBe 1
     }
 
     "tracked quest replaces low-priority dungeon overview and keeps compact goal counters" {

@@ -135,19 +135,10 @@ internal class DungeonBestiaryMenus(
         val pages = pageCount(unlocked, CATALOG_PAGE_SIZE)
         val page = requestedPage.coerceIn(0, pages - 1)
         val pageMobs = unlockedMobs.drop(page * CATALOG_PAGE_SIZE).take(CATALOG_PAGE_SIZE)
-        val body = mutableListOf(
-            PaperDialogBody(text("intro", "<#e8dfd2><name> · изучайте противников после первой победы над ними в этом данже.",
-                "name" to plain(dungeonName)), 468),
-            DungeonDialogStyle.facts(
-                listOf(
-                    text("progress-label", "<#e8dfd2>Изучено") to text("progress-value", "<#ffb277><unlocked> / <total>",
-                        "unlocked" to Component.text(unlocked), "total" to Component.text(orderedMobs.size)),
-                    text("page-label", "<#e8dfd2>Страница") to text("page-value", "<#e8dfd2><current> / <total>",
-                        "current" to Component.text(page + 1), "total" to Component.text(pages)),
-                ),
-                maxWidth = 320,
-            ),
-        )
+        val body = mutableListOf(PaperDialogBody(text("studied",
+            "<#e8dfd2><name> · Изучено <#ffcf83><unlocked> / <total>",
+            "name" to plain(dungeonName), "unlocked" to Component.text(unlocked),
+            "total" to Component.text(orderedMobs.size)), DungeonAtlas.GRID))
         if (orderedMobs.isEmpty()) body += PaperDialogBody(text("catalog-empty", "<#e8dfd2>В этом данже пока нет записей о противниках."), 468)
         else if (unlockedMobs.isEmpty()) body += PaperDialogBody(
             text("catalog-first-victory", "<#e8dfd2>Одержите первую победу над противником в этом данже, чтобы открыть его запись и увидеть способности и добычу."),
@@ -156,18 +147,19 @@ internal class DungeonBestiaryMenus(
 
         val cards = pageMobs.mapIndexed { index, mob ->
             val catalogIndex = page * CATALOG_PAGE_SIZE + index
-            PaperDialogButton(
+            val card = PaperDialogButton(
                 PaperDialogActionId.of("mob_$catalogIndex"),
                 text("mob-label", "<white><name> <#ffb277>· <kind> ›",
                     "name" to plain(shortLabel(mob.name)), "kind" to plain(shortLabel(mob.kind))),
-                text("mob-label-tooltip", "<#e8dfd2>Открыть сведения о противнике: <name>",
-                    "name" to plain(mob.name)),
-                width = 230,
+                text("mob-card-tooltip", "<#ffcf83><name><newline><#e8dfd2><kind> · Уровень <level>",
+                    "name" to plain(mob.name), "kind" to plain(mob.kind), "level" to plain(mob.level)),
+                width = DungeonAtlas.HALF,
                 onClick = {
                     val initialSection = availableSections(mob).firstOrNull() ?: Section.ABILITIES
                     detail(player, contentId, dungeonName, orderedMobs, unlockedIds, mob, initialSection, 0, page, back)
                 },
             )
+            DungeonAtlas.card(card, mob.level, shortLabel(mob.name), 0xffcf83)
         }.toMutableList()
         if (pages > 1) {
             cards += button("previous", "previous-label", "<#92bed8>‹ Предыдущая страница", "Показать предыдущих противников") {
@@ -177,11 +169,12 @@ internal class DungeonBestiaryMenus(
                 catalog(player, contentId, dungeonName, mobs, unlockedIds, (page + 1) % pages, back)
             }
         }
+        val title = text("title", "<#ffb277>Бестиарий данжа")
         show(
             player,
             PaperDialogScreen(
                 id = CATALOG_SCREEN,
-                title = text("title", "<#ffb277>Бестиарий данжа"),
+                title = if (pages == 1) title else title.append(Component.text(" · ${page + 1} / $pages")),
                 body = body,
                 buttons = cards,
                 exitButton = exit(back),
@@ -217,12 +210,11 @@ internal class DungeonBestiaryMenus(
         val page = requestedPage.coerceIn(0, pages - 1)
         val pageFacts = facts.drop(page * FACT_PAGE_SIZE).take(FACT_PAGE_SIZE)
         val body = mutableListOf(
-            DungeonDialogStyle.facts(
+            DungeonAtlas.facts(
                 listOf(
                     text("kind-label", "<#e8dfd2>Тип") to plain(mob.kind),
                     text("level-label", "<#e8dfd2>Уровень") to plain(mob.level),
                 ),
-                maxWidth = 320,
             ),
         )
         if (isShortened(mob.name, TITLE_NAME_LIMIT)) body += PaperDialogBody(plain(compactText(mob.name)), 468)
@@ -236,8 +228,7 @@ internal class DungeonBestiaryMenus(
                 "current" to Component.text(page + 1), "total" to Component.text(pages)), 320)
         }
 
-        val detailColumns = sections.size.coerceIn(2, 3)
-        val detailButtonWidth = if (detailColumns == 2) 230 else 150
+        val detailButtonWidth = DungeonAtlas.HALF
         val tabButtons: MutableList<PaperDialogButton> = if (sections.size > 1) sections.map { tab ->
             val selected = tab == activeSection
             val marker = if (selected) "<#9bd48d>✔" else "<white>○"
@@ -263,7 +254,7 @@ internal class DungeonBestiaryMenus(
                 body = body,
                 buttons = tabButtons,
                 exitButton = exit { catalog(player, contentId, dungeonName, mobs, unlockedIds, catalogPage, back) },
-                columns = detailColumns,
+                columns = 2,
             ),
             { detail(player, contentId, dungeonName, mobs, unlockedIds, mob, activeSection, page, catalogPage, back) },
             {},

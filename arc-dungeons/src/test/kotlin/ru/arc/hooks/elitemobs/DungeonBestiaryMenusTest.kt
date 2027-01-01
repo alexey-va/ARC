@@ -8,7 +8,6 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.entity.Player
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.TestTaskScheduler
@@ -76,7 +75,7 @@ class DungeonBestiaryMenusTest : FreeSpec({
         harness.scheduler.executeImmediate()
     }
 
-    val plain = PlainTextComponentSerializer.plainText()
+    val plain = DungeonAtlasTestText()
 
     "studied entries sort first by normalized name and then by id" {
         val roster = listOf(
@@ -110,6 +109,7 @@ class DungeonBestiaryMenusTest : FreeSpec({
         screen.buttons.none { it.id.value.startsWith("mob_") } shouldBe true
         screen.buttons.none { it.id.value in setOf("previous", "next") } shouldBe true
         harness.shown.size shouldBe 2
+        exportDungeonScreens("undiscovered", listOf(screen))
     }
 
     "unlocked detail separates abilities, loot chances, and notes into readable tabs" {
@@ -126,7 +126,7 @@ class DungeonBestiaryMenusTest : FreeSpec({
         settle(harness, future, setOf(opened.id))
         harness.shown.last().screen.buttons.single { it.id.value == "mob_0" }.onClick.handle(click)
         harness.shown.last().screen.id shouldBe "dungeon.bestiary.detail"
-        harness.shown.last().screen.columns shouldBe 3
+        harness.shown.last().screen.columns shouldBe 2
         harness.shown.last().screen.buttons.none { plain.serialize(it.label).isBlank() || it.id.value.contains("padding") } shouldBe true
         var body = harness.shown.last().screen.body.joinToString("\n") { plain.serialize(it.text) }
         body.contains("Кулак гранита") shouldBe true
@@ -142,6 +142,7 @@ class DungeonBestiaryMenusTest : FreeSpec({
         harness.shown.last().screen.buttons.single { it.id.value == "section_notes" }.onClick.handle(click)
         body = harness.shown.last().screen.body.joinToString("\n") { plain.serialize(it.text) }
         body.contains("Уязвим к холоду") shouldBe true
+        exportDungeonScreens("bestiary", harness.shown.drop(1).map(Shown::screen))
     }
 
     "details default to the first nonempty section and omit empty section controls" {

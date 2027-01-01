@@ -40,14 +40,21 @@ internal class DungeonScoreboard(
             }
             present += player.uniqueId
             val visit = view.visit
-            val trackedQuest = if (view.participant) quest(player)?.takeIf(DungeonQuestInfo::tracked) else null
+            val objective = visit.objective?.takeIf {
+                view.participant && visit.instanced && visit.canResume && !visit.waiting && !visit.starting && it.isNotBlank()
+            }
+            val trackedQuest = if (view.participant && objective == null) quest(player)?.takeIf(DungeonQuestInfo::tracked) else null
             val overview = trackedQuest?.let(::questRows) ?: buildList {
                 addAll(wrapLegacyScoreboardText(legacy.serialize(dungeonDisplayName(visit)), 32, 2))
+                if (objective != null) {
+                    addAll(objectiveRows(objective))
+                    return@buildList
+                }
                 add(line(if (visit.instanced) "instanced" else "open", if (visit.instanced) "<#aaa49a>Отдельное прохождение" else "<#aaa49a>Открытый данж"))
                 add(when {
                     visit.waiting -> line("waiting", "<#f4bd6a>Сбор группы")
                     visit.starting -> line("starting", "<#f4bd6a>Поход начинается…")
-                    visit.canResume -> line("ongoing", "<#9bd48d>Прохождение идёт")
+                    visit.canResume || visit.secondaryWorld -> line("ongoing", "<#9bd48d>Прохождение идёт")
                     else -> line("finished", "<#aaa49a>Поход окончен")
                 })
                 if (!view.participant) add(line("observer", "<#ffb277>Наблюдение <#aaa49a>· <#e8dfd2>вы вне состава"))
@@ -116,6 +123,13 @@ internal class DungeonScoreboard(
     internal fun clear() { snapshots.clear(); sidebar?.close() }
     private fun line(key: String, fallback: String, vararg values: Pair<String, Component>): String =
         legacy.serialize(dungeon.text("scoreboard.$key", fallback, *values))
+
+    private fun objectiveRows(objective: String): List<String> {
+        fun activeGoal(text: String) = line("quest-goal-active", "<#f4bd6a>○ <#e8dfd2><goal>", "goal" to Component.text(text))
+        val rows = wrapLegacyScoreboardText(activeGoal(objective), 32, 3)
+        // The objective replaces the two generic status rows. Keep the counter even for a long native boss name.
+        return if (rows.size <= 2) rows else listOf(activeGoal(compactDungeonQuestText(objective, 30)))
+    }
 
     private fun questRows(quest: DungeonQuestInfo): List<String> {
         val rows = mutableListOf(wrapLegacyScoreboardText(line(

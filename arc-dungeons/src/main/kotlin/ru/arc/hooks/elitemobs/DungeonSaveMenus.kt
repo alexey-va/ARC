@@ -75,48 +75,47 @@ internal class DungeonSaveMenus(
             visit.canResume -> text("panel.ongoing", "<#9bd48d>Прохождение идёт")
             else -> text("panel.finished", "<#e8dfd2>Прохождение остановлено · можно выйти")
         }
-        val body = mutableListOf(
-            PaperDialogBody(text("panel.intro", "<#ffb277><name>", "name" to dungeonDisplayName(visit)), 468),
-        )
-        if (visit.instanced) body += PaperDialogBody(state, 468)
-        if (visit.instanced && visit.canResume && !visit.waiting && !visit.starting) {
-            visit.objective?.takeIf(String::isNotBlank)?.let { objective ->
-                body += PaperDialogBody(text("panel.objective", "<#f4bd6a>Цель <#e8dfd2>· <goal>",
-                    "goal" to Component.text(objective)), 468)
-            }
-        }
         val matchExit = visit.instanced || dungeon.insideInstance(player)
-        val stats = buildList {
-            visit.stats?.levelLabel?.let { add(tableLabel("level", "Уровень") to Component.text(it)) }
-            visit.stats?.difficulty?.let { add(tableLabel("difficulty", "Сложность") to dungeonDifficulty(dungeon, it)) }
-            visit.stats?.playerCount?.let { add(tableLabel("party", "Участники") to Component.text(it)) }
-            if (classView.availability != DungeonClassAvailability.DISABLED) {
-                add(tableLabel("class", "Класс") to classSummary(classView))
-            }
-            add(tableLabel("crystals", "Ваши кристаллы") to (crystals(player)?.let {
-                text("table.crystals-value", "<white>💎</white> <#c7a0e8><value>", "value" to Component.text(it))
-            } ?: text("table.unavailable-value", "Сейчас недоступно")))
-            val quests = readQuests(player, true)
-            add(tableLabel("my-quests", "Мои задания") to when {
-                quests == null -> text("table.loading-value", "Загружается…")
-                quests.isEmpty() -> text("table.no-quests", "Нет активных")
-                else -> text("table.quests-progress", "<ready> / <total> к сдаче",
-                    "ready" to Component.text(quests.count { it.complete }), "total" to Component.text(quests.size))
-            })
-            val goals = quests.orEmpty().flatMap { it.lineStates }.filter { it != DungeonQuestGoalState.NEXT }
-            if (goals.isNotEmpty()) add(tableLabel("quest-goals", "Цели заданий") to
-                text("table.progress-value", "<done> / <total>",
-                    "done" to Component.text(goals.count { it == DungeonQuestGoalState.COMPLETE }),
-                    "total" to Component.text(goals.size)))
-            visit.contentId?.let { contentId ->
-                val progress = bestiaryProgress(player, contentId)
-                if (progress.total > 0) add(tableLabel("bestiary-progress", "Изучено врагов") to
-                    text("table.progress-value", "<done> / <total>",
-                        "done" to (progress.discovered?.let(Component::text) ?: Component.text("…")),
-                        "total" to Component.text(progress.total)))
-            }
+        val activeGoal = visit.objective?.takeIf {
+            visit.instanced && visit.canResume && !visit.waiting && !visit.starting && it.isNotBlank()
         }
-        if (stats.isNotEmpty()) body += DungeonDialogStyle.facts(stats)
+        val visitStats = visit.stats
+        val quests = readQuests(player, true)
+        val readyQuests = quests.orEmpty().count { it.complete }
+        val goals = quests.orEmpty().flatMap { it.lineStates }.filter { it != DungeonQuestGoalState.NEXT }
+        val questHint = when {
+            quests == null -> text("table.loading-value", "Загружается…")
+            quests.isEmpty() -> text("table.no-quests", "Нет активных")
+            else -> text("table.quests-progress", "<ready> / <total> к сдаче",
+                "ready" to Component.text(readyQuests), "total" to Component.text(quests.size))
+        }.let { status ->
+            if (goals.isEmpty()) status else status.appendNewline().append(text("panel.goals-progress",
+                "<#e8dfd2>Цели заданий <#99f1c9><done> / <total>",
+                "done" to Component.text(goals.count { it == DungeonQuestGoalState.COMPLETE }),
+                "total" to Component.text(goals.size)))
+        }
+        val balance = crystals(player)
+        val summary = buildList {
+            add(text("panel.intro", "<#ffb277><name>", "name" to dungeonDisplayName(visit)))
+            when {
+                visit.secondaryWorld -> add(text("panel.secondary-world", "<#e8dfd2>Вернитесь через портал"))
+                activeGoal != null -> add(text("panel.objective", "<#f4bd6a>Цель <#e8dfd2>· <goal>", "goal" to Component.text(activeGoal)))
+                visit.instanced -> add(state)
+            }
+            if (visitStats != null) {
+                val line = DungeonAtlas.together(
+                    visitStats.levelLabel?.let { text("panel.summary-level", "<#ffdc98>Ур. <level>", "level" to Component.text(it)) },
+                    visitStats.difficulty?.let { dungeonDifficulty(dungeon, it) },
+                    visitStats.playerCount?.let { text("panel.count", "<#e8dfd2>Игроков <count>", "count" to Component.text(it)) },
+                )
+                if (line != Component.empty()) add(line)
+            }
+            add(DungeonAtlas.together(
+                if (classView.availability != DungeonClassAvailability.DISABLED) classSummary(classView) else null,
+                text("panel.balance", "<#e8dfd2>Кристаллы <#dab7ff><amount>", "amount" to Component.text(balance ?: "—")),
+            ))
+        }
+        val body = mutableListOf(DungeonAtlas.plate(summary))
         feedback?.let { body += PaperDialogBody(plain(it), 468) }
         show(player, PaperDialogScreen(
             id = "dungeon.panel", title = text("panel.title", "<#ffb277>Панель данжа"), body = body,
@@ -125,7 +124,11 @@ internal class DungeonSaveMenus(
                     dungeon.panelAction(player, view, "start")
                 } else null,
                 if (dungeon.partiesAvailable()) partyButton(player) else null,
-                action("quests", "quests.label", "<#c4a7e7>Задания ›", "quests.local-tooltip", "Принятые и доступные задания этого данжа") { quests(player, here = true) },
+                action("quests", "quests.label", "<#c4a7e7>Задания ›", "quests.local-tooltip",
+                    "Принятые и доступные задания этого данжа") { quests(player, here = true) }.let { button ->
+                    val entry = button.copy(tooltip = button.tooltip.appendNewline().append(questHint))
+                    if (quests.isNullOrEmpty()) entry else DungeonAtlas.metric(entry, "$readyQuests/${quests.size}")
+                },
                 shopButton(player),
                 view.saves?.let {
                     action("saves", "panel.saves-label", "<#c4a7e7>Сохранения ›", "panel.saves-tooltip", "Ваши ручные точки, автосохранения и место прошлого выхода") { open(player) }
@@ -145,13 +148,22 @@ internal class DungeonSaveMenus(
                     action("bestiary", "bestiary.label", "<#c4abff>Бестиарий ›", "bestiary.tooltip",
                         "Изученные противники, способности и шансы добычи. Победите противника, чтобы открыть запись.") {
                         bestiary(player, contentId, plainDungeonQuestText(visit.name ?: "Данж")) { panel(player) }
+                    }.let { button ->
+                        val progress = bestiaryProgress(player, contentId)
+                        if (progress.total <= 0) button else {
+                            val done = progress.discovered?.toString() ?: "…"
+                            val hint = text("panel.bestiary-count", "<#e8dfd2>Изучено врагов <#99f1c9><done> / <total>",
+                                "done" to Component.text(done), "total" to Component.text(progress.total))
+                            DungeonAtlas.metric(button.copy(tooltip = button.tooltip.appendNewline().append(hint)),
+                                "$done/${progress.total}")
+                        }
                     }
                 },
-                action("quit", "panel.quit-label", "<#d7b486>Выйти из данжа",
+                if (!visit.secondaryWorld) action("quit", "panel.quit-label", "<#d7b486>Выйти из данжа",
                     if (matchExit) "panel.quit-tooltip" else "panel.quit-open-tooltip",
                     if (matchExit) "Покинуть текущий поход" else "Вернуться на спавн", close = true) {
                     dungeon.panelAction(player, view, "quit")
-                },
+                } else null,
                 action("global", "adventure.global-label", "<#e5ba73>Главное меню ›", "adventure.global-tooltip", "Каталог данжей, навыки, классы, статистика и боссы") { main(player) },
             ),
             exitButton = if (MenuEscapeBehavior.goesBack(player)) back {} else close(), columns = 2,
@@ -250,8 +262,8 @@ internal class DungeonSaveMenus(
                 "track",
                 if (entry.tracked) "quests.untrack" else "quests.track",
                 if (entry.tracked) "<#f2eee8>Перестать отслеживать" else "<#9bd48d>Отслеживать",
-                if (entry.tracked) "quests.untrack-tooltip" else "quests.track-tooltip",
-                if (entry.tracked) "Убрать задание с табло и компаса" else "Переключить табло и компас на это задание",
+                if (entry.tracked) "quests.stop-tracking-hint" else "quests.tracking-hint",
+                if (entry.tracked) "Отключить отслеживание этого задания" else "Направить компас к заданию. В походе на табло остаётся цель данжа.",
             ) {
                 val result = changeTracking(player, questId, !entry.tracked)
                 if (result == DungeonQuestTrackingChange.LOADING || result == DungeonQuestTrackingChange.MISSING) {
@@ -328,7 +340,7 @@ internal class DungeonSaveMenus(
     internal fun open(player: Player, feedback: Component? = null) {
         val view = dungeon.view(player) ?: run {
             val panel = dungeon.panelView(player)
-            if (panel == null) unavailable(player) else {
+            if (panel == null || panel.visit.secondaryWorld) unavailable(player) else {
                 show(player, PaperDialogScreen(id = "dungeon.saves.unavailable", title = text("saves.dialog.title", "<#c4a7e7>Сохранения"),
                     body = listOfNotNull(PaperDialogBody(availability(dungeon.saveBlockReason(player, null)), 468),
                         feedback?.let { PaperDialogBody(it, 468) }),
@@ -340,7 +352,7 @@ internal class DungeonSaveMenus(
         val body = mutableListOf(
             PaperDialogBody(text("saves.dialog.body", "<#e8dfd2>Ваши места в этом данже. Сохраняется только позиция: добыча и монстры не откатываются."), 468),
             PaperDialogBody(dungeon.autosaveDescription(player), 468),
-            DungeonDialogStyle.facts(saveRows(view)),
+            DungeonAtlas.facts(saveRows(view)),
             PaperDialogBody(availability(blocked), 468),
         )
         if (view.points.none { it.kind == DungeonSaveKind.MANUAL }) body += PaperDialogBody(text("saves.dialog.empty", "<#e8dfd2>Ручных точек пока нет. Сохраните удобное место для возвращения."), 468)
@@ -665,7 +677,7 @@ internal class DungeonSaveMenus(
         rows: List<Pair<Component, Component>>,
         frame: DialogTables.Frame,
         headers: Pair<Component, Component>? = null,
-    ) = DialogTables.body(rows, headers = headers, frame = frame, width = 420, columns = DialogTables.Columns.VALUE_WIDE)
+    ) = DungeonDialogStyle.table(rows, frame, headers, DialogTables.Columns.VALUE_WIDE)
 
     private fun autosaveSettingsButton(player: Player) = action("autosaves", "saves.settings.label", "<#c4a7e7>Автосохранение ›", "saves.settings.tooltip", "Выбрать интервал или отключить автоматические точки") { autosaveSettings(player) }
 
@@ -755,19 +767,21 @@ internal class DungeonSaveMenus(
 
     internal fun party(player: Player, feedback: Component? = null) {
         val view = dungeon.parties.view(player)
-        val body = mutableListOf(
-            PaperDialogBody(text("party.body", "<#e8dfd2>Соберите группу до входа в данж. Приглашённый игрок принимает приглашение здесь же."), 468),
-        )
+        val body = mutableListOf<PaperDialogBody>()
         if (!view.available) body += PaperDialogBody(text("party.unavailable", "<#d7b486>Группы EliteMobs на этом сервере недоступны или у вас нет доступа."), 468)
         else if (view.inParty) {
-            body += table(view.members.map { member ->
+            body += DungeonAtlas.facts(view.members.map { member ->
                 text(if (member.leader) "party.leader" else "party.member",
                     if (member.leader) "<#f4d87a>Лидер" else "<#e8dfd2>Участник") to
-                    text("party.member-value", if (member.online) "<#9bd48d><name>" else "<#aaa49a><name> · не в сети", "name" to Component.text(member.name))
-            }, DialogTables.Frame.ARTIFACT)
+                    if (member.online) text("party.member-value", "<#9bd48d><name>", "name" to Component.text(member.name))
+                    else text("party.member-offline", "<#dbac9f><name>  (не в сети)", "name" to Component.text(member.name))
+            })
             if (view.invitableNames.isNotEmpty()) body += PaperDialogBody(text("party.invitable", "<#e8dfd2>Можно пригласить: <#92bed8><players>",
                 "players" to Component.text(view.invitableNames.joinToString(", "))), 468)
-        } else body += PaperDialogBody(text("party.empty", "<#e8dfd2>Вы пока без группы. Можно создать её самому или принять последнее приглашение."), 468)
+        } else body += DungeonAtlas.plate(listOf(
+            text("party.prepare", "<#ffe6a5>Соберите группу до входа в данж"),
+            text("party.join", "<#e8dfd2>Для вступления нужно приглашение"),
+        ))
         feedback?.let { body += PaperDialogBody(plain(it), 468) }
         val inputs = if (view.available && view.inParty && view.invitableNames.isNotEmpty())
             listOf(PaperDialogTextInput(partyPlayerInput, text("party.player-input", "<#e8dfd2>Ник игрока"), maxLength = 16)) else emptyList()
@@ -815,10 +829,7 @@ internal class DungeonSaveMenus(
 
     private fun tableLabel(key: String, fallback: String) = text("table.$key", fallback)
 
-    private fun table(rows: List<Pair<Component, Component>>, frame: DialogTables.Frame) = DialogTables.body(
-        rows, headers = null,
-        frame = frame, width = 320,
-    )
+    private fun table(rows: List<Pair<Component, Component>>, frame: DialogTables.Frame) = DungeonDialogStyle.table(rows, frame)
 
     private fun saveRows(view: DungeonSaveView) = listOf(
         tableLabel("manual-count", "Ручные точки") to text("table.manual-value", "<value> / 5",
@@ -840,28 +851,49 @@ internal class DungeonSaveMenus(
     private fun close() = action("close", "saves.dialog.close-label", "<#e8dfd2>Закрыть", "saves.dialog.close-tooltip", "Вернуться в игру", close = true) { }.copy(width = 200)
 
     internal fun shop(player: Player, feedback: Component? = null) {
-        val view = dungeon.panelView(player)
-        val body = mutableListOf(
-            PaperDialogBody(text("shop.body", "<#e8dfd2>Нажмите на товар, чтобы сразу купить его за кристаллы EliteMobs. Кейс откроется и выдаст одну награду, привязанную к вам."), 468),
-            PaperDialogBody(balance(player), 468),
-        )
-        feedback?.let { body += PaperDialogBody(it, 468) }
-        show(player, PaperDialogScreen(id = "dungeon.shop", title = text("shop.title", "<#f4d87a>Припасы и кейсы"), body = body,
-            buttons = listOf(skillBoostButton(player)) + dungeon.supplies.list().map { offer ->
-                val quote = dungeon.supplies.quote(player, offer)
-                pointButton("supply_${offer.id}", text("shop.offer-label", "<#f4d87a><name> ×<amount> <#e8dfd2>· 💎 <price> <#f4d87a>›",
-                    "name" to supplyName(offer), "amount" to Component.text(offer.amount), "price" to price(offer.price)),
-                    if (quote == null) text("shop.item-unavailable", "<#e8dfd2>Этот предмет сейчас недоступен. Кристаллы не списываются.") else supplyDescription(offer)) {
-                    if (quote == null) shop(player, text("shop.item-unavailable", "<#e8dfd2>Этот предмет сейчас недоступен. Кристаллы не списываются."))
-                    else {
-                        val result = dungeon.supplies.buy(player, quote, view)
-                        if (result.success) player.playSound(player.location, org.bukkit.Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.65f, 1.2f)
-                        shop(player, supplyResult(result))
-                    }
+        val view = dungeon.supplyView(player)
+        val offers = dungeon.supplies.list().map { offer ->
+            val quote = dungeon.supplies.quote(player, offer)
+            val name = when (offer.id) {
+                "merchant" -> text("shop.scroll-short", "Свиток купца")
+                "enchant_case" -> text("shop.enchant-short", "Кейс чар")
+                "loot_case" -> text("shop.basic-short", "Кейс до ур. 20")
+                "loot_case_large" -> text("shop.large-short", "Кейс до ур. 40")
+                else -> supplyName(offer)
+            }
+            val cost = price(offer.price)
+            val action = pointButton("supply_${offer.id}", text("shop.purchase-line",
+                "<#f4d87a><name> ×<amount> <#e8dfd2>· <price> крист.",
+                "name" to name, "amount" to Component.text(offer.amount), "price" to cost),
+                if (quote == null) supplyUnavailable() else supplyDescription(offer)) {
+                if (quote == null) shop(player, supplyUnavailable())
+                else {
+                    val result = dungeon.supplies.buy(player, quote, view)
+                    if (result.success) player.playSound(player.location, org.bukkit.Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.65f, 1.2f)
+                    shop(player, supplyResult(result))
                 }
-            }, exitButton = back { panel(player) }, columns = 2,
+            }
+            val short = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(name)
+            action to DungeonAtlas.offer(action, "$short ×${offer.amount}", cost.content(), quote != null)
+        }
+        val compact = offers.all { it.second != null }
+        val balance = crystals(player) ?: "—"
+        val body = mutableListOf(DungeonAtlas.plate(listOf(
+            if (compact) text("shop.price-column", "<#e8dfd2>Слева цена в кристаллах · У вас <#dab7ff><amount>",
+                "amount" to Component.text(balance))
+            else text("panel.balance", "<#e8dfd2>Кристаллы <#dab7ff><amount>", "amount" to Component.text(balance)),
+            text("shop.immediate", "<#ffcf83>Покупка сразу по нажатию"),
+            text("shop.case-reward", "<#e8dfd2>Кейс сразу выдаёт личную награду"),
+        )))
+        feedback?.let { body += PaperDialogBody(it, DungeonAtlas.GRID) }
+        show(player, PaperDialogScreen(id = "dungeon.shop", title = text("shop.title", "<#f4d87a>Припасы и кейсы"), body = body,
+            buttons = listOf(skillBoostButton(player)) + offers.map { (full, short) -> if (compact) requireNotNull(short) else full },
+            exitButton = back { panel(player) }, columns = if (compact) 2 else 1,
         )) { shop(player) }
     }
+
+    private fun supplyUnavailable() = text("shop.item-unavailable",
+        "<#e8dfd2>Этот предмет сейчас недоступен. Кристаллы не списываются.")
 
     private fun supplyResult(result: SupplyResult): Component = when (result) {
         SupplyResult.BOUGHT -> text("shop.bought", "<#9bd48d>✔ Покупка завершена. Предмет добавлен в инвентарь.")
@@ -891,9 +923,7 @@ internal class DungeonSaveMenus(
         }
         else -> ""
     })
-    private fun balance(player: Player): Component = text("shop.balance", "<#e8dfd2>Ваши кристаллы: <#c7a0e8>💎 <value>",
-        "value" to Component.text(readDungeonCrystals(player) ?: "—"))
-    private fun price(value: Double): Component = Component.text(value.toBigDecimal().stripTrailingZeros().toPlainString())
+    private fun price(value: Double) = Component.text(value.toBigDecimal().stripTrailingZeros().toPlainString())
 
     private fun saveForm(player: Player, expected: DungeonSaveView, feedback: Component? = null, name: String = "") {
         val body = mutableListOf(PaperDialogBody(text("saves.dialog.save-body", "<#e8dfd2>Введите имя точки. Такое же имя заменит вашу ручную точку."), 468))

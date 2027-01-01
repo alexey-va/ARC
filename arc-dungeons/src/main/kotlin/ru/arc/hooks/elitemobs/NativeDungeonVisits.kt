@@ -4,6 +4,7 @@ import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfig
 import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfigFields
 import com.magmaguy.elitemobs.config.contentpackages.ContentPackagesConfigFields.ContentType
 import com.magmaguy.elitemobs.config.custombosses.CustomBossesConfig
+import com.magmaguy.elitemobs.dungeons.EMPackage
 import com.magmaguy.elitemobs.instanced.dungeons.DungeonKillTargetObjective
 import com.magmaguy.elitemobs.instanced.dungeons.DungeonInstance
 import com.magmaguy.elitemobs.instanced.dungeons.DynamicDungeonInstance
@@ -31,6 +32,7 @@ internal data class DungeonVisit(
     val permission: String? = null,
     val objective: String? = null,
     val starting: Boolean = false,
+    val secondaryWorld: Boolean = false,
 )
 
 internal data class DungeonVisitStats(
@@ -56,6 +58,30 @@ internal fun nativeDungeonSkillArea(player: Player): Boolean {
 // The dynamic template and a still accessible open map can share a world name.
 internal fun openDungeonPackage(packages: Collection<ContentPackagesConfigFields>, worldName: String) =
     packages.firstOrNull { it.worldName == worldName && it.contentType == ContentType.OPEN_DUNGEON }
+
+private val storyPackages = listOf("primis_adventure.yml", "oasis_adventure.yml")
+
+/** Story rooms share the adventure's UI and bestiary. Native portals still own all travel. */
+internal fun nativeSecondaryDungeonVisit(world: World): DungeonVisit? {
+    val installed = EMPackage.getEmPackages()
+    val fields = storyPackages.mapNotNull { id ->
+        installed[id]?.takeIf { it.isInstalled() }?.contentPackagesConfigFields
+    }.singleOrNull {
+        it.contentType == ContentType.OPEN_DUNGEON && !it.worldName.isNullOrBlank() &&
+            it.worldName != world.name && it.wormholeWorldName == world.name
+    } ?: return null
+    return fields.openVisit(entry = null, secondary = true)
+}
+
+private fun ContentPackagesConfigFields.openVisit(entry: Location?, secondary: Boolean = false) =
+    DungeonVisit(if (secondary) "secondary:$filename" else "open", entry = entry,
+        canResume = !secondary, secondaryWorld = secondary,
+        name = dungeonName(filename, name), contentId = filename.removeSuffix(".yml"),
+        lore = dungeonLore(), permission = permission,
+        stats = DungeonVisitStats(
+            level = contentLevel.takeIf { it > 0 },
+            levelRange = dungeonCard(filename)?.levels,
+        ))
 
 private val ENTRY_OFFSETS = buildList {
     for (x in -8..8) for (z in -8..8) for (y in -4..4) add(Triple(x, y, z))
@@ -94,13 +120,7 @@ internal class NativeDungeonVisits(
                 starting = starting)
         }
         val fields = openDungeonPackage(ContentPackagesConfig.getDungeonPackages().values, world.name) ?: return null
-        return DungeonVisit("open", entry = cachedEntry(fields.teleportLocation, world),
-            name = dungeonName(fields.filename, fields.name), contentId = fields.filename.removeSuffix(".yml"),
-            lore = fields.dungeonLore(), permission = fields.permission,
-            stats = DungeonVisitStats(
-                level = fields.contentLevel.takeIf { it > 0 },
-                levelRange = dungeonCard(fields.filename)?.levels,
-            ))
+        return fields.openVisit(cachedEntry(fields.teleportLocation, world))
     }
 
     private fun cachedEntry(authored: Location?, world: World): Location? {

@@ -1,11 +1,11 @@
 package ru.arc.hooks.elitemobs
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.entity.Player
 import ru.arc.dungeons.menu.DungeonsMenus
-import ru.arc.paper.menu.DialogTables
 import ru.arc.paper.menu.PaperDialogActionId
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.paper.menu.PaperDialogButton
@@ -88,48 +88,56 @@ internal class DungeonSkillProgressionMenus(
         val pages = ((view.skills.size + PAGE_SIZE - 1) / PAGE_SIZE).coerceAtLeast(1)
         val page = requestedPage.coerceIn(0, pages - 1)
         val skills = view.skills.drop(page * PAGE_SIZE).take(PAGE_SIZE)
-        val body = mutableListOf<PaperDialogBody>()
-        feedback?.let { body += body(it) }
-        when (view.availability) {
-            DungeonProgressionAvailability.LOADING -> body += body(text("loading", "<#e8dfd2>Данные навыков загружаются. Обновите страницу через несколько секунд."))
-            DungeonProgressionAvailability.DISABLED -> body += body(text("disabled", "<#e8dfd2>Боевые навыки на этом сервере недоступны."))
-            DungeonProgressionAvailability.READY -> {
-                if (skills.isEmpty()) body += body(text("empty", "<#e8dfd2>Список навыков пока недоступен. Попробуйте обновить страницу."))
-                else body += table(skills.map { entry ->
-                    text("overview-name", "<white><name><newline><#c4abff>Уровень <level>",
-                        "name" to skillName(entry), "level" to literal(entry.skill.level).color(skillColor(entry.skill.id))) to
-                        xp(entry).append(Component.newline()).append(nextGoal(entry))
-                }, DialogTables.Frame.EPIC, separators = true, width = 400, columns = DialogTables.Columns.VALUE_WIDE)
+        val ready = view.availability == DungeonProgressionAvailability.READY
+        val body = buildList {
+            feedback?.let { add(body(it)) }
+            when (view.availability) {
+                DungeonProgressionAvailability.LOADING -> add(body(text("loading", "<#e8dfd2>Данные навыков загружаются. Обновите страницу через несколько секунд.")))
+                DungeonProgressionAvailability.DISABLED -> add(body(text("disabled", "<#e8dfd2>Боевые навыки на этом сервере недоступны.")))
+                DungeonProgressionAvailability.READY -> if (skills.isEmpty()) {
+                    add(body(text("empty", "<#e8dfd2>Список навыков пока недоступен. Попробуйте обновить страницу.")))
+                }
             }
         }
-        val buttons = if (view.availability == DungeonProgressionAvailability.DISABLED) emptyList() else buildList {
-            if (view.availability == DungeonProgressionAvailability.READY) skills.forEach { entry ->
-                add(PaperDialogButton(
-                    PaperDialogActionId.of("progression_${entry.skill.id.lowercase(Locale.ROOT)}"),
-                    text("skill-label", "<#c4abff><name> · ур. <level> ›", "name" to skillName(entry), "level" to literal(entry.skill.level).color(skillColor(entry.skill.id))),
-                    skillTooltip(entry), width = OVERVIEW_BUTTON_WIDTH,
-                    onClick = { detail(player, entry.skill.id, page) },
-                ))
+        val buttons = buildList {
+            if (ready) {
+                skills.forEach { entry ->
+                    val skill = entry.skill
+                    val progress = when {
+                        capped(entry) -> "макс."
+                        skill.nextXp <= 0 || !skill.progress.isFinite() -> "—"
+                        else -> "${(skill.progress.coerceIn(0.0, 1.0) * 100).toInt()}%"
+                    }
+                    val tint = skillColor(skill.id)
+                    val button = PaperDialogButton(
+                        PaperDialogActionId.of("progression_${skill.id.lowercase(Locale.ROOT)}"),
+                        skillName(entry),
+                        skillTooltip(entry), width = DungeonAtlas.HALF,
+                        onClick = { detail(player, skill.id, page) },
+                    )
+                    add(DungeonAtlas.metric(button, progress, skill.level, tint.value()))
+                }
+                val library = PaperDialogButton(PaperDialogActionId.of("books"),
+                    text("library-short", "<#c4a7e7>Книги"),
+                    text("library-tooltip", "<#e8dfd2>Личная библиотека: опыт за завершённые инстансы"), width = DungeonAtlas.HALF,
+                    onClick = { books(player, overviewPage = page) })
+                add(DungeonAtlas.metric(library, view.books.size.toString()))
             }
-            if (pages > 1 && view.availability == DungeonProgressionAvailability.READY && skills.size % OVERVIEW_COLUMNS == OVERVIEW_COLUMNS - 1) {
-                add(refresh { open(player, page) }.copy(width = OVERVIEW_BUTTON_WIDTH))
-            }
-            if (view.availability == DungeonProgressionAvailability.READY) add(action("books", "library", "<#c4a7e7>Книги прохождений · <count> ›",
-                "Личная библиотека: опыт за завершённые инстансы") { books(player, overviewPage = page) }.copy(
-                    label = text("library", "<#c4a7e7>Книги прохождений · <count> ›", "count" to literal(view.books.size)), width = OVERVIEW_BUTTON_WIDTH))
-            if (pages > 1 && view.availability == DungeonProgressionAvailability.READY) {
+            if (ready && pages > 1) {
                 add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие навыки") {
                     open(player, (page - 1 + pages) % pages)
-                }.copy(width = OVERVIEW_BUTTON_WIDTH))
+                })
                 add(action("next", "next", "<#92bed8>Следующая страница ›", "Следующие навыки") {
                     open(player, (page + 1) % pages)
-                }.copy(width = OVERVIEW_BUTTON_WIDTH))
-            } else add(refresh { open(player, page) }.copy(width = OVERVIEW_BUTTON_WIDTH))
+                })
+            } else if (view.availability == DungeonProgressionAvailability.LOADING || (ready && skills.isEmpty())) {
+                add(refresh { open(player, page) })
+            }
         }
         show(player, PaperDialogScreen(
-            id = "dungeon.progression", title = if (pages > 1) text("title-page", "<#c4abff>Развитие навыков · <page> / <pages>",
-                "page" to literal(page + 1), "pages" to literal(pages)) else text("title", "<#c4abff>Развитие навыков"),
-            body = body, buttons = buttons, exitButton = back { returnTo(player) }, columns = OVERVIEW_COLUMNS,
+            id = "dungeon.progression", title = if (pages > 1) text("hero-title-page", "<#c4abff>Навыки героя · <page> / <pages>",
+                "page" to literal(page + 1), "pages" to literal(pages)) else text("hero-title", "<#c4abff>Навыки героя"),
+            body = body, buttons = buttons, exitButton = back { returnTo(player) }, columns = 2,
         )) { open(player, page) }
     }
 
@@ -141,38 +149,37 @@ internal class DungeonSkillProgressionMenus(
             return
         }
         val capped = capped(entry)
-        val rows = buildList {
-            add(label("level", "Уровень") to level(entry))
-            add(label("xp", "Опыт уровня") to xp(entry))
+        val bookCount = view.books.count { book -> book.gains.any { it.skillId == skillId } }
+        val stats = buildList {
+            add(label("level", "Уровень").appendSpace().append(level(entry)))
+            add(xp(entry))
             entry.passive?.let { passive ->
-                add(literal(passive.label) to text("passive-value", "<#c4abff>+<percent>% <#e8dfd2>только в данжах", "percent" to percent(passive.percent)))
-                if (passive.nextLevel != null && passive.nextPercent != null) {
-                    add(label("next-passive", "Следующее усиление") to text("next-passive-value", "<#e8dfd2>Ур. <level> · <#c4abff>+<percent>%",
-                        "level" to literal(passive.nextLevel), "percent" to percent(passive.nextPercent)))
-                }
-            }
-            entry.nextUnlock?.let { unlock ->
-                add(label("next-unlock", "Откроется способность") to text("next-unlock-value", "<#e8dfd2><name><newline><#c4abff>На уровне <level>",
-                    "name" to literal(unlock.name), "level" to literal(unlock.requiredLevel)))
+                add(literal(passive.label).color(BODY_COLOR))
+                val value = text("passive-value", "<#c4abff>+<percent>% <#e8dfd2>только в данжах", "percent" to percent(passive.percent))
+                val next = if (capped) null else nextPassive(passive)
+                add(if (next == null) value else value.append(DungeonAtlas.text("   ·   ")).append(next))
             }
         }
-        val body = mutableListOf<PaperDialogBody>()
-        feedback?.let { body += body(it) }
-        body += body(literal(entry.gainDescription))
-        body += DungeonDialogStyle.facts(rows)
-        if (entry.nextUnlock != null) body += body(text("unlock-explanation", "<#e8dfd2><name>: <description>",
-            "name" to literal(entry.nextUnlock.name), "description" to literal(entry.nextUnlock.description)))
-        body += body(when {
-            capped -> text("capped", "<#e8dfd2>Максимальный уровень достигнут. Книги опыта для этого навыка не расходуются.")
-            view.books.none { book -> book.gains.any { it.skillId == skillId } } -> text("no-books", "<#e8dfd2>Для этого навыка пока нет книг прохождений. Книги сохраняют опыт навыков, которые развивались в инстансе.")
-            else -> text("books-available", "<#e8dfd2>Книг для этого навыка: <count>. В каждой — опыт всех освоенных в походе веток.",
-                "count" to literal(view.books.count { book -> book.gains.any { it.skillId == skillId } }))
-        })
+        val body = buildList {
+            feedback?.let { add(body(it)) }
+            add(DungeonAtlas.plate(stats))
+            val lines = buildList {
+                add(literal(entry.gainDescription).color(BODY_COLOR))
+                if (!capped) entry.nextUnlock?.let { unlock ->
+                    add(unlockGoal(unlock).color(skillColor(entry.skill.id)))
+                    if (unlock.description.isNotBlank()) add(literal(unlock.description).color(BODY_COLOR))
+                }
+                if (capped) add(text("capped", "<#e8dfd2>Максимальный уровень достигнут. Книги опыта для этого навыка не расходуются."))
+                else if (bookCount == 0) add(text("no-books-short", "<#e8dfd2>Для этого навыка пока нет книг прохождений."))
+                else add(text("book-count", "<#e8dfd2>Книг для навыка <#c4abff><count>", "count" to literal(bookCount)))
+            }
+            add(body(Component.join(JoinConfiguration.newlines(), lines)))
+        }
         val buttons = buildList {
-            if (!capped && view.books.any { book -> book.gains.any { it.skillId == skillId } }) add(action("books", "books", "<#c4a7e7>Применить книгу ›", "Посмотреть книги прохождений, содержащие опыт этого навыка") {
+            if (!capped && bookCount > 0) add(action("books", "books", "<#c4a7e7>Применить книгу ›", "Посмотреть книги прохождений, содержащие опыт этого навыка") {
                 books(player, skillId, overviewPage)
             })
-            add(action("perks", "perks", "<#c4abff>Способности и перки ›", "Посмотреть, выбрать или выключить способности этого навыка") {
+            add(action("perks", "abilities", "<#c4abff>Способности ›", "Посмотреть, выбрать или выключить способности этого навыка") {
                 openPerks(player, skillId, overviewPage)
             })
         }
@@ -196,33 +203,44 @@ internal class DungeonSkillProgressionMenus(
         val listed = available.drop(page * BOOKS_PER_PAGE).take(BOOKS_PER_PAGE)
         val body = mutableListOf<PaperDialogBody>()
         feedback?.let { body += body(it) }
-        body += body(text("library-intro", "<#e8dfd2>Конспект даёт 10% опыта, заработанного каждым навыком за завершённый инстанс. Книги хранятся здесь, вне инвентаря."))
-        if (listed.isEmpty()) body += body(text("library-empty", "<#e8dfd2>Книг пока нет. Завершите инстанс с боевым опытом, чтобы получить конспект с 10% заработанного опыта."))
-        else body += table(listed.map { book ->
-            literal(book.name) to text("book-summary", "<#c4abff>+<xp> опыта<newline><#e8dfd2>Навыков: <count> · <date>",
-                "xp" to number(book.gains.sumOf { it.xp }), "count" to literal(book.gains.size), "date" to literal(DATE.format(Instant.ofEpochMilli(book.earnedAt))))
-        }, DialogTables.Frame.EPIC, separators = true)
-        if (pages > 1) body += body(text("library-page", "<#e8dfd2>Страница <page> из <pages>", "page" to literal(page + 1), "pages" to literal(pages)))
+        if (listed.isEmpty()) {
+            body += body(text("library-empty", "<#e8dfd2>Книг пока нет. Завершите инстанс с боевым опытом, чтобы получить конспект с 10% заработанного опыта."))
+        } else if (feedback == null) {
+            body += DungeonAtlas.plate(listOf(
+                text("library-share", "<#ffe6a5>В книге 10% опыта за инстанс"),
+                if (pages > 1) text("library-page", "<#e8dfd2>Страница <page> из <pages>", "page" to literal(page + 1), "pages" to literal(pages))
+                else text("library-store", "<#e8dfd2>Книги хранятся вне инвентаря"),
+            ))
+        }
+        // A single page has room for full expedition names. Number paged runs consistently across both columns.
+        val wide = pages == 1
         val buttons = buildList {
             listed.forEachIndexed { index, book ->
-                add(PaperDialogButton(PaperDialogActionId.of("book_$index"),
-                    text("book-label", "<#c4a7e7><name> ›", "name" to literal(book.name)),
-                    text("book-tooltip", "<newline><#e8dfd2>Опыт за завершённый поход.<newline><newline><gains><newline><newline><#c4abff>Проверить начисление перед применением<newline>",
-                        "gains" to gainsSummary(book)), width = BUTTON_WIDTH,
-                    onClick = { confirm(player, book.id, skillId, overviewPage, page) }))
+                val summary = text("book-summary", "<#c4abff>+<xp> опыта<newline><#e8dfd2>Навыков: <count> · <date>",
+                    "xp" to number(book.gains.sumOf { it.xp }), "count" to literal(book.gains.size),
+                    "date" to literal(DATE.format(Instant.ofEpochMilli(book.earnedAt))))
+                val title = dungeonBookName(book.name)
+                val tooltip = summary.appendNewline().appendNewline().append(gainsSummary(book))
+                val button = PaperDialogButton(PaperDialogActionId.of("book_$index"),
+                    text("book-label", "<#c4a7e7><name> ›", "name" to literal(title)), tooltip,
+                    width = if (wide) DungeonAtlas.WIDE else DungeonAtlas.HALF,
+                    onClick = { confirm(player, book.id, skillId, overviewPage, page) })
+                val compact = shortDungeonBookName(title)
+                add(if (wide) button else DungeonAtlas.card(button, (page * BOOKS_PER_PAGE + index + 1).toString(),
+                    compact, 0xffe6a5, includeTitle = compact != title))
             }
-            if (skillId != null) add(action("all_books", "all-books", "<#e5ba73>Все книги прохождений ›", "Показать книги для всех навыков") { books(player, overviewPage = overviewPage) })
+            if (skillId != null) add(action("all_books", "all-books-short", "<#e5ba73>Все книги ›", "Показать книги для всех навыков") { books(player, overviewPage = overviewPage) })
+            if (listed.isEmpty() || feedback != null) add(refresh { books(player, skillId, overviewPage, page) })
             if (pages > 1) {
-                if (size % 2 == 1) add(refresh { books(player, skillId, overviewPage, page) })
                 add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие книги") { books(player, skillId, overviewPage, (page - 1 + pages) % pages) })
                 add(action("next", "next", "<#92bed8>Следующая страница ›", "Следующие книги") { books(player, skillId, overviewPage, (page + 1) % pages) })
-            } else add(refresh { books(player, skillId, overviewPage, page) })
-        }
+            }
+        }.map { if (wide) it.copy(width = DungeonAtlas.WIDE) else it }
         show(player, PaperDialogScreen(
             id = "dungeon.progression.books${skillId?.let { ".${it.lowercase(Locale.ROOT)}" }.orEmpty()}",
             title = if (skill != null) text("library-filtered-title", "<#c4abff>Книги прохождений · <name>", "name" to literal(skill.skill.name))
                 else text("library-title", "<#c4abff>Книги прохождений"), body = body, buttons = buttons,
-            exitButton = back { if (skillId == null) open(player, overviewPage) else detail(player, skillId, overviewPage) }, columns = 2,
+            exitButton = back { if (skillId == null) open(player, overviewPage) else detail(player, skillId, overviewPage) }, columns = if (wide) 1 else 2,
         )) { books(player, skillId, overviewPage, page) }
     }
 
@@ -237,15 +255,20 @@ internal class DungeonSkillProgressionMenus(
         val listed = book.gains.drop(page * GAINS_PER_PAGE).take(GAINS_PER_PAGE)
         val body = mutableListOf<PaperDialogBody>()
         feedback?.let { body += body(it) }
-        body += body(text("confirm-intro", "<#e8dfd2><name><newline>Вся книга будет применена один раз. Опыт получат все перечисленные навыки.", "name" to literal(book.name)))
-        body += table(listed.map { gain ->
-            literal(gain.name) to text("book-gain", "<#c4abff>+<xp> опыта<newline><#e8dfd2>Уровень <before> → <after>",
-                "xp" to number(gain.xp), "before" to literal(gain.levelBefore), "after" to literal(gain.levelAfter))
-        }, DialogTables.Frame.LEGENDARY, separators = true)
-        if (pages > 1) body += body(text("book-gain-page", "<#e8dfd2>Начисления: <from>–<to> из <total> навыков. Применится вся книга.",
-            "from" to literal(page * GAINS_PER_PAGE + 1), "to" to literal(page * GAINS_PER_PAGE + listed.size), "total" to literal(book.gains.size)))
+        body += DungeonAtlas.plate(listOf(
+            literal(dungeonBookName(book.name)).color(TextColor.color(0xffe6a5)),
+            text("confirm-spend", "<#e8dfd2>Конспект спишется один раз"),
+        ))
+        val gains = listed.map { gain ->
+            text("gain-line", "<white><name>   <#c4abff>+<xp> опыта   <#e8dfd2><before> → <after>",
+                "name" to literal(gain.name), "xp" to number(gain.xp), "before" to literal(gain.levelBefore), "after" to literal(gain.levelAfter))
+        }
+        val scope = if (pages > 1) text("gain-range", "<#ffe6a5><from>–<to> из <total> навыков. Применится вся книга.",
+            "from" to literal(page * GAINS_PER_PAGE + 1), "to" to literal(page * GAINS_PER_PAGE + listed.size), "total" to literal(book.gains.size))
+        else text("gain-all", "<#ffe6a5>Опыт получат все перечисленные навыки.")
+        body += body(Component.join(JoinConfiguration.newlines(), gains + scope))
         if (attempt != null) body += body(text("applying", "<#e8dfd2>Применяем книгу. Дождитесь подтверждения начисления."))
-        val apply = action("apply_book", "apply-book", "<#9bd48d>Применить конспект", "Начислить опыт по всем навыкам книги и израсходовать конспект") {
+        val apply = action("apply_book", "apply-short", "<#9bd48d>Применить книгу", "Начислить опыт по всем навыкам книги и израсходовать конспект") {
             if (pending.containsKey(player.uniqueId)) return@action
             val current = preview(player, bookId)
             if (current == null) unavailableBook(player, skillId, overviewPage, bookPage)
@@ -267,6 +290,7 @@ internal class DungeonSkillProgressionMenus(
             }
         }
         val buttons = if (attempt != null) emptyList() else buildList {
+            add(if (pages > 1) apply else apply.copy(width = DungeonAtlas.WIDE))
             if (pages > 1) {
                 add(action("previous", "previous", "<#92bed8>‹ Предыдущая страница", "Предыдущие начисления") {
                     confirm(player, bookId, skillId, overviewPage, bookPage, requestedGainPage = (page - 1 + pages) % pages)
@@ -275,11 +299,10 @@ internal class DungeonSkillProgressionMenus(
                     confirm(player, bookId, skillId, overviewPage, bookPage, requestedGainPage = (page + 1) % pages)
                 })
             }
-            add(apply)
         }
         showConfirmation(player, PaperDialogScreen(
             id = "dungeon.progression.book.confirm", title = text("confirm-title", "<#c4abff>Применение конспекта"),
-            body = body, buttons = buttons, exitButton = back { books(player, skillId, overviewPage, bookPage) }, columns = 1,
+            body = body, buttons = buttons, exitButton = back { books(player, skillId, overviewPage, bookPage) }, columns = if (pages > 1) 2 else 1,
         ), { confirm(player, bookId, skillId, overviewPage, bookPage, requestedGainPage = page) }, {
             if (attempt != null && pending[player.uniqueId] === attempt) pending.remove(player.uniqueId)
         })
@@ -305,49 +328,49 @@ internal class DungeonSkillProgressionMenus(
 
     private fun skillTooltip(entry: DungeonProgressionSkill): Component {
         val blocks = buildList {
-            add(literal(entry.gainDescription))
-            add(text("tooltip-progress", "<#e8dfd2>Уровень <level><newline><xp>", "level" to level(entry), "xp" to xp(entry)))
-            entry.passive?.let { add(text("tooltip-passive", "<#e8dfd2>Только в данжах: <name> <#c4abff>+<percent>%",
-                "name" to literal(it.label), "percent" to percent(it.percent))) }
-            add(nextGoal(entry))
-            add(text("tooltip-open", "<#c4abff>Открыть прогресс, способности и книги прохождений"))
+            add(skillName(entry).append(text("tip-level", "<#e8dfd2> · Ур. <level>", "level" to level(entry))))
+            if (!capped(entry)) add(xp(entry))
+            add(Component.empty())
+            entry.passive?.let { passive ->
+                val current = text("tooltip-passive", "<#e8dfd2>Только в данжах: <name> <#c4abff>+<percent>%",
+                    "name" to literal(passive.label), "percent" to percent(passive.percent))
+                val next = if (capped(entry)) null else nextPassive(passive)
+                add(if (next == null) current else current.appendNewline().append(next))
+            }
+            when {
+                capped(entry) -> add(text("goal-complete", "<#9bd48d>Максимальный уровень"))
+                entry.nextUnlock != null -> add(unlockGoal(entry.nextUnlock))
+                entry.passive?.nextLevel == null -> add(text("goal-none", "<#e8dfd2>Все ступени открыты"))
+            }
         }
-        return Component.newline().append(blocks.reduce { result, block ->
-            result.append(Component.newline()).append(Component.newline()).append(block)
-        }).append(Component.newline()).colorIfAbsent(BODY_COLOR).decoration(TextDecoration.ITALIC, false)
+        return Component.newline().append(Component.join(JoinConfiguration.newlines(), blocks))
+            .appendNewline().colorIfAbsent(BODY_COLOR).decoration(TextDecoration.ITALIC, false)
     }
 
-    private fun nextGoal(entry: DungeonProgressionSkill): Component {
-        val unlock = entry.nextUnlock
-        val passive = entry.passive
-        return when {
-            capped(entry) -> text("goal-complete", "<#9bd48d>Максимальный уровень")
-            passive?.nextLevel != null && passive.nextPercent != null && (unlock == null || passive.nextLevel <= unlock.requiredLevel) ->
-                text("goal-passive", "<#e8dfd2>Ур. <level> · <name> +<percent>%", "level" to literal(passive.nextLevel),
-                    "name" to literal(passive.label), "percent" to percent(passive.nextPercent))
-            unlock != null -> text("goal-unlock", "<#e8dfd2>Ур. <level> · <name>",
-                "level" to literal(unlock.requiredLevel), "name" to literal(unlock.name))
-            else -> text("goal-none", "<#e8dfd2>Все ступени открыты")
-        }
+    private fun nextPassive(passive: DungeonProgressionPassive): Component? {
+        if (passive.nextLevel == null || passive.nextPercent == null) return null
+        return text("next-passive-value", "<#e8dfd2>Ур. <level> · <#c4abff>+<percent>%",
+            "level" to literal(passive.nextLevel), "percent" to percent(passive.nextPercent))
     }
+
+    private fun unlockGoal(unlock: DungeonProgressionUnlock) =
+        text("goal-unlock", "<#e8dfd2>Ур. <level> · <name>",
+            "level" to literal(unlock.requiredLevel), "name" to literal(unlock.name))
 
     private fun capped(entry: DungeonProgressionSkill) = entry.maxLevel?.let { entry.skill.level >= it } == true
     private fun level(entry: DungeonProgressionSkill) = if (entry.maxLevel == null)
         text("level-open", "<#c4abff><level>", "level" to literal(entry.skill.level))
     else text("level-value", "<#c4abff><level> / <max>", "level" to literal(entry.skill.level), "max" to literal(entry.maxLevel))
 
-    private fun xp(entry: DungeonProgressionSkill) = if (capped(entry))
-        text("xp-complete", "<#9bd48d>Навык полностью развит")
-    else text("xp-progress", "<#e8dfd2><current> / <required> опыта",
-        "current" to number(entry.skill.xp), "required" to number(entry.skill.nextXp))
+    private fun xp(entry: DungeonProgressionSkill) = when {
+        capped(entry) -> text("xp-complete", "<#9bd48d>Навык полностью развит")
+        entry.skill.nextXp <= 0 -> text("xp-current", "<#e8dfd2><current> опыта", "current" to number(entry.skill.xp))
+        else -> text("xp-progress", "<#e8dfd2><current> / <required> опыта",
+            "current" to number(entry.skill.xp), "required" to number(entry.skill.nextXp))
+    }
 
-    private fun table(rows: List<Pair<Component, Component>>, frame: DialogTables.Frame, separators: Boolean,
-        width: Int = 320, columns: DialogTables.Columns = DialogTables.Columns.BALANCED) =
-        DialogTables.body(rows.map { (name, value) -> name.colorIfAbsent(BODY_COLOR) to value.colorIfAbsent(BODY_COLOR) },
-            headers = null, frame = frame, width = width, columns = columns,
-            spec = DialogTables.Spec(rowSeparators = separators))
-
-    private fun body(component: Component) = PaperDialogBody(component.colorIfAbsent(BODY_COLOR).decoration(TextDecoration.ITALIC, false), 468)
+    private fun body(component: Component) = PaperDialogBody(
+        component.colorIfAbsent(BODY_COLOR).decoration(TextDecoration.ITALIC, false), DungeonAtlas.GRID)
     private fun label(key: String, fallback: String) = text("fields.$key", "<#e8dfd2>$fallback")
     private fun skillName(entry: DungeonProgressionSkill) = literal(entry.skill.name).color(skillColor(entry.skill.id))
     private fun skillColor(skillId: String) = TextColor.color(when (skillId) {
@@ -372,16 +395,13 @@ internal class DungeonSkillProgressionMenus(
     private fun back(action: () -> Unit) = PaperDialogButton(PaperDialogActionId.of("back"), text("back", "<white>‹ Назад"), width = 200, onClick = { action() })
     private fun refresh(onRefresh: () -> Unit) = action("refresh", "refresh", "<white>Обновить", "Получить текущие уровни и книги прохождений", onRefresh)
     private fun action(id: String, key: String, fallback: String, hint: String, action: () -> Unit) = PaperDialogButton(
-        PaperDialogActionId.of(id), text(key, fallback), text("$key-tooltip", "<#e8dfd2>$hint"), width = BUTTON_WIDTH, onClick = { action() },
+        PaperDialogActionId.of(id), text(key, fallback), text("$key-tooltip", "<#e8dfd2>$hint"), width = DungeonAtlas.HALF, onClick = { action() },
     )
 
     companion object {
-        private const val PAGE_SIZE = 6
-        private const val OVERVIEW_COLUMNS = 3
-        private const val OVERVIEW_BUTTON_WIDTH = 150
+        private const val PAGE_SIZE = 8
         private const val BOOKS_PER_PAGE = 3
         private const val GAINS_PER_PAGE = 4
-        private const val BUTTON_WIDTH = 230
         private val BODY_COLOR = TextColor.color(0xe8dfd2)
         private val DATE = DateTimeFormatter.ofPattern("dd.MM").withZone(ZoneId.systemDefault())
     }

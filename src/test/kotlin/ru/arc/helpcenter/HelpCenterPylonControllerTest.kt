@@ -294,7 +294,10 @@ class HelpCenterPylonControllerTest {
     fun `the factory shows eight groups and one illustrated button per technology or item`() = dialog(true) {
         snapshot = PylonSharedCatalog(pylonDescriptions()).snapshot(PylonProgress(0, emptySet()))
         open()
-        plain(screen.title) shouldContain "Завод"
+        plain(screen.title) shouldContain "ЗАВОД"
+        plain(requireNotNull(screen.externalTitle)) shouldBe "Завод"
+        val sign = (screen.title as TranslatableComponent).arguments()[1].value() as Component
+        sign.children().any { it.font() == Key.key("arc:h3") && plain(it) == "ЗАВОД" } shouldBe true
         body() shouldContain "лупой"
         body() shouldContain "0 из 72"
         body() shouldContain POINT

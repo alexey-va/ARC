@@ -142,6 +142,7 @@ internal interface DungeonAdventureService {
     fun perks(player: Player, skillId: String): DungeonSkillPerkView?
     fun togglePerk(player: Player, skillId: String, perkId: String): DungeonAdventureActionResult
     fun catalog(player: Player): List<DungeonCatalogEntry>
+    fun lootWaits(player: Player, contentId: String): List<DungeonLootWait>
     fun bosses(player: Player): List<DungeonBossInfo>
     fun enter(player: Player, id: String, difficultyId: String?, level: Int?): DungeonAdventureActionResult
     fun lobbies(player: Player, contentId: String): List<DungeonLobbyInfo>
@@ -205,6 +206,8 @@ internal fun skillTypeFromId(skillId: String): SkillType? = try {
 }
 
 internal object NativeDungeonAdventureService : DungeonAdventureService {
+    override fun lootWaits(player: Player, contentId: String) = dungeonLootWaits(player, contentId)
+
     override fun combatLevel(player: Player): Int? =
         if (PlayerData.isDataLoaded(player.uniqueId)) CombatLevelCalculator.calculateCombatLevel(player.uniqueId) else null
 

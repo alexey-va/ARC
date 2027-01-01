@@ -1,81 +1,135 @@
 package ru.arc.hooks.elitemobs
 
-import com.google.gson.GsonBuilder
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
-import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.Path
 
 class DungeonSkillProgressionMenusTest : FreeSpec({
     lateinit var paper: MockBukkitTestRuntime
     beforeEach { paper = MockBukkitTestRuntime.open() }
     afterEach { paper.close() }
 
-    "overview shows current XP and named next benefit before opening a skill" {
+    "one card per skill shows level and progress with or without the pack and exposes exact values on hover" {
         val fixture = ProgressionFixture(paper.addPlayer("overview"))
         fixture.menus.open(fixture.player)
         fixture.last.id shouldBe "dungeon.progression"
+        fixture.last.columns shouldBe 2
+        fixture.last.body.isEmpty() shouldBe true
         val firstPage = fixture.last.buttons.filter { it.id.value.startsWith("progression_") }
-        firstPage.size shouldBe 6
-        val firstPageColors = firstPage.zip(fixture.view.skills).map { (button, entry) -> button.label.namedColor(entry.skill.name) }
-        firstPageColors.none { it == null } shouldBe true
-        firstPageColors.toSet().size shouldBe 6
-        val firstTable = fixture.last.body.single()
-        firstTable.width shouldBe 400
-        val firstRows = firstTable.text.plain().lines()
-        firstRows.size shouldBe 19
-        firstRows.count { '\uE577' in it } shouldBe 5
-        fixture.view.skills.take(6).forEachIndexed { index, entry ->
-            firstRows[1 + index * 3].contains(entry.skill.name) shouldBe true
+        firstPage.size shouldBe 8
+        firstPage.map { it.label.variant(false).namedColor("24") }.toSet().size shouldBe 8
+        firstPage.zip(fixture.view.skills).forEach { (button, entry) ->
+            button.width shouldBe 143
+            val art = button.label.variant(true).plain()
+            val fallback = button.label.variant(false).plain()
+            art.contains('\uE1D1') shouldBe true
+            for (caption in listOf(art, fallback)) {
+                caption.contains("24") shouldBe true
+                caption.contains(entry.skill.name) shouldBe true
+                caption.contains("54%") shouldBe true
+                caption.contains('·') shouldBe false
+            }
+            fallback.codePoints().noneMatch { Character.getType(it) == Character.PRIVATE_USE.toInt() } shouldBe true
+            button.tooltip.plain().contains("3 250 / 6 000 опыта") shouldBe true
         }
-        fixture.bodyText().contains("3 250 / 6 000 опыта") shouldBe true
-        fixture.bodyText().replace(Regex("[\\p{Co}\\s]+"), " ").contains("Ур. 25 · Раскрыть слабость") shouldBe true
-        fixture.last.buttons.single { it.id.value == "books" }.label.plain().contains("1") shouldBe true
-        val tooltip = fixture.last.buttons.first().tooltip.plain()
+        val library = fixture.last.buttons.single { it.id.value == "books" }.label
+        for (art in listOf(false, true)) {
+            val label = library.variant(art).plain()
+            label.contains("Книги") shouldBe true
+            label.contains("1") shouldBe true
+            label.contains('·') shouldBe false
+        }
+        val tooltip = firstPage.first().tooltip.plain()
         tooltip.startsWith('\n') shouldBe true
         tooltip.endsWith('\n') shouldBe true
         tooltip.contains("\n\n") shouldBe true
         tooltip.lines().none { it.startsWith(' ') } shouldBe true
         tooltip.contains("+2%") shouldBe true
         tooltip.contains("Только в данжах") shouldBe true
-        tooltip.contains("бой") shouldBe true
+        // Gain descriptions are on the next screen. Keep the top-row tooltip within a 320×240 GUI.
+        (tooltip.lines().size <= 10) shouldBe true
+        tooltip.contains("Ур. 25 · Раскрыть слабость") shouldBe true
+        tooltip.contains("Ур. 30 · +3%") shouldBe true
         fixture.click("next")
         val secondPage = fixture.last.buttons.filter { it.id.value.startsWith("progression_") }
-        secondPage.size shouldBe 5
-        (firstPage + secondPage).map { it.id.value }.toSet().size shouldBe 11
-        val secondRows = fixture.last.body.single().text.plain().lines()
-        secondRows.size shouldBe 16
-        secondRows.count { '\uE577' in it } shouldBe 4
-        fixture.view.skills.drop(6).forEachIndexed { index, entry ->
-            secondRows[1 + index * 3].contains(entry.skill.name) shouldBe true
-        }
+        secondPage.size shouldBe 3
+        (firstPage + secondPage).map { it.id.value } shouldBe fixture.view.skills.map { "progression_${it.skill.id.lowercase()}" }
         fixture.last.title.plain().contains("2 / 2") shouldBe true
         fixture.last.buttons.takeLast(3).map { it.id.value } shouldBe listOf("books", "previous", "next")
-        fixture.last.buttons.indexOfFirst { it.id.value == "books" } % fixture.last.columns shouldBe 0
+        val grid = DungeonAtlas.present(fixture.last, back = true).buttons
+        grid.map { it.id.value } shouldBe listOf("progression_spears", "progression_staves", "progression_wands",
+            "fill_books", "books", "fill_previous", "previous", "next")
+        grid.none { it.id.value == "refresh" } shouldBe true
         fixture.click("next")
         fixture.last.title.plain().contains("1 / 2") shouldBe true
+    }
+
+    "metric cards align different percentages and the level cap at the same pixel before the arrow" {
+        val fixture = ProgressionFixture(paper.addPlayer("metrics"))
+        val values = listOf(0.0, 0.07, 0.54, 1.0, 0.99, 0.25, Double.NaN, 1.0)
+        val labels = listOf("0%", "7%", "54%", "100%", "99%", "25%", "—", "макс.")
+        fixture.view = fixture.view.copy(skills = progressionSkills().take(values.size).mapIndexed { i, entry ->
+            entry.copy(skill = entry.skill.copy(progress = values[i]), maxLevel = if (i == values.lastIndex) 24 else null)
+        })
+        fixture.menus.open(fixture.player)
+        val cards = fixture.last.buttons.filter { it.id.value.startsWith("progression_") }
+        cards.size shouldBe labels.size
+        // Read actual bitmap advances and signed spaces in the emitted label, independently of the layout code.
+        fun advance(value: String) = value.codePoints().map { point ->
+            when (point) {
+                in 0xF9F00..0xF9F09 -> 1 shl (point - 0xF9F00)
+                in 0xF9F10..0xF9F19 -> -(1 shl (point - 0xF9F10))
+                0xE1D1 -> 142
+                else -> DialogTextLayout.glyphWidth(point.toChar())
+            }
+        }.sum()
+        cards.forEachIndexed { index, button ->
+            val label = button.label.variant(true).plain()
+            val value = labels[index]
+            label.contains(value) shouldBe true
+            advance(label.substringBefore(value) + value) shouldBe 124
+            advance(label.substringBefore(fixture.view.skills[index].skill.name)) shouldBe 38
+            advance(label.substringBefore("›")) shouldBe 133 - advance("›") / 2
+            val plain = button.label.variant(false).plain()
+            plain.contains(value) shouldBe true
+            plain.contains("·") shouldBe false
+        }
+        exportDungeonScreens("progress-values", listOf(fixture.last))
+    }
+
+    "a single card stays on the left and a capped skill never promises another unlock" {
+        val fixture = ProgressionFixture(paper.addPlayer("single"))
+        val skill = progressionSkills().first().copy(maxLevel = 24)
+        fixture.view = fixture.view.copy(skills = listOf(skill))
+        fixture.menus.open(fixture.player)
+        val grid = DungeonAtlas.present(fixture.last, back = true).buttons
+        grid.map { it.id.value } shouldBe listOf("progression_swords", "fill_books", "books", "fill_tail")
+        val first = grid.first()
+        first.label.variant(false).plain().contains("макс.") shouldBe true
+        first.tooltip.plain().contains("Максимальный уровень") shouldBe true
+        first.tooltip.plain().contains("Раскрыть слабость") shouldBe false
+        first.tooltip.plain().contains("Ур. 30") shouldBe false
     }
 
     "skill detail keeps existing perks and shows only supported passive bonuses" {
         val fixture = ProgressionFixture(paper.addPlayer("detail"))
         fixture.menus.open(fixture.player)
-        val swordColor = fixture.last.buttons.single { it.id.value == "progression_swords" }.label.namedColor("Мечи")
+        val swordColor = fixture.last.buttons.single { it.id.value == "progression_swords" }.label.variant(false).namedColor("24")
         fixture.menus.detail(fixture.player, "SWORDS", 1)
         fixture.last.title.namedColor("Мечи") shouldBe swordColor
         fixture.bodyText().contains("Скорость ближних атак") shouldBe true
@@ -117,13 +171,19 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         val fixture = ProgressionFixture(paper.addPlayer("book"))
         fixture.menus.books(fixture.player, "SWORDS")
         fixture.last.title.plain() shouldBe "Книги прохождений · Мечи"
-        fixture.bodyText().contains("10% опыта, заработанного каждым навыком за завершённый инстанс") shouldBe true
+        fixture.bodyText().contains("10% опыта за инстанс") shouldBe true
+        fixture.last.body.size shouldBe 1
+        val book = fixture.last.buttons.single { it.id.value == "book_0" }
+        book.width shouldBe 250
+        book.tooltip.plain().contains("+2 200 опыта") shouldBe true
+        book.tooltip.plain().contains("Мечи: +1 200 опыта") shouldBe true
         fixture.click("book_0")
         fixture.bodyText().contains("Мечи") shouldBe true
         fixture.bodyText().contains("Топоры") shouldBe true
         fixture.bodyText().contains("Броня") shouldBe true
         fixture.bodyText().contains("1 200") shouldBe true
         fixture.bodyText().contains("24 → 25") shouldBe true
+        fixture.bodyText().contains("Конспект спишется один раз") shouldBe true
         val apply = fixture.last.buttons.single { it.id.value == "apply_book" }
         apply.closeDialogBeforeAction shouldBe false
         apply.onClick.handle(mockk())
@@ -135,6 +195,35 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.complete!!(DungeonProgressionBookResult.APPLIED)
         fixture.last.id shouldBe "dungeon.progression.swords"
         fixture.bodyText().contains("+2 200 опыта") shouldBe true
+    }
+
+    "a book preview returns to the selected library and skill page without changing XP" {
+        val fixture = ProgressionFixture(paper.addPlayer("book-pages"))
+        fixture.view = fixture.view.copy(books = (1..5).map { number ->
+            allBranchesBook().copy(id = "run-$number", name = "Поход $number")
+        })
+        fixture.menus.open(fixture.player)
+        fixture.click("next")
+        fixture.click("progression_wands")
+        fixture.click("books")
+        fixture.last.id shouldBe "dungeon.progression.books.wands"
+        fixture.click("previous")
+        fixture.bodyText().contains("Страница 2 из 2") shouldBe true
+        fixture.last.columns shouldBe 2
+        val fifth = fixture.last.buttons.single { it.id.value == "book_1" }
+        fifth.width shouldBe 143
+        fifth.label.variant(false).plain().startsWith("5  Поход 5") shouldBe true
+        fixture.click("book_1")
+        fixture.bodyText().contains("Поход 5") shouldBe true
+        fixture.click("next")
+        fixture.last.exitButton!!.onClick.handle(mockk())
+        fixture.last.id shouldBe "dungeon.progression.books.wands"
+        fixture.bodyText().contains("Страница 2 из 2") shouldBe true
+        fixture.last.exitButton!!.onClick.handle(mockk())
+        fixture.last.id shouldBe "dungeon.progression.wands"
+        fixture.last.exitButton!!.onClick.handle(mockk())
+        fixture.last.title.plain().contains("2 / 2") shouldBe true
+        fixture.consumed.isEmpty() shouldBe true
     }
 
     "changed preview requires another confirmation and vanished book is reported inline" {
@@ -237,12 +326,27 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.menus.books(fixture.player)
         fixture.click("book_0"); selected += fixture.last
         fixture.view = fixture.view.copy(books = (1..5).map { run ->
-            // Longest enabled INSTANCED_DUNGEON name in the tracked package catalog.
-            progressionBook().copy(id = "long-name-run-$run", name = "[lvl 000-020] Primis - Gladius Invasion")
+            val title = when (run) {
+                2 -> "[Dynamic] The Vampire Manor"
+                3 -> "[lvl 100] The Binder Of Worlds"
+                else -> "[lvl 000-020] Primis - Gladius Invasion"
+            }
+            progressionBook().copy(id = "long-name-run-$run", name = title)
         })
         fixture.menus.books(fixture.player); selected += fixture.last
         fixture.last.buttons.count { it.id.value.startsWith("book_") } shouldBe 3
         fixture.last.buttons.any { it.id.value == "next" } shouldBe true
+        fixture.last.buttons.take(3).none { it.tooltip.plain().contains("[lvl") || it.tooltip.plain().contains("[Dynamic]") } shouldBe true
+        val label = fixture.last.buttons.first().label.variant(true).plain()
+        label.contains("Штурм Гладиуса") shouldBe true
+        label.contains("[lvl") shouldBe false
+        val manor = fixture.last.buttons[1]
+        manor.label.variant(true).plain().contains("Вампиры") shouldBe true
+        manor.tooltip.plain().contains("Поместье вампиров") shouldBe true
+        shortDungeonBookName("Книга испытания") shouldBe "Книга испытания"
+        dungeonBookName("&2[Dynamic] &4The Vampire Manor") shouldBe "Поместье вампиров"
+        dungeonBookName("[lvl 100] The Binder Of Worlds") shouldBe "Скрепляющий миры"
+        dungeonBookName("Книга испытания") shouldBe "Книга испытания"
         fixture.click("book_0"); selected += fixture.last
         fixture.menus.books(fixture.player, "SWORDS")
         fixture.click("book_0")
@@ -255,6 +359,8 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
         fixture.bodyText().contains("Книга уже применяется") shouldBe true
         fixture.view = fixture.view.copy(books = listOf(progressionBook()))
         fixture.menus.open(fixture.player, 1); selected += fixture.last
+        fixture.view = fixture.view.copy(skills = listOf(progressionSkills().first().copy(maxLevel = 24)))
+        fixture.menus.open(fixture.player); selected += fixture.last
         val components = selected.flatMap { screen -> listOf(screen.title) + screen.body.map { it.text } +
             screen.buttons.flatMap { listOf(it.label, it.tooltip) } + listOfNotNull(screen.exitButton?.label) }
         val darkNeutral = setOf(0xaaaaaa, 0x555555, 0x666666, 0x808080, 0x8c8c8c, 0x969696)
@@ -266,7 +372,7 @@ class DungeonSkillProgressionMenusTest : FreeSpec({
             component.children().forEach(::inspect)
         }
         components.forEach(::inspect)
-        exportProgressionScreens(selected)
+        exportDungeonScreens("progression", selected)
     }
 })
 
@@ -298,7 +404,7 @@ private class ProgressionFixture(val player: Player) {
         showConfirmation = { _, screen, _, onDismiss -> screens += screen; dismiss = onDismiss },
     )
     fun click(id: String) = last.buttons.single { it.id.value == id }.onClick.handle(mockk())
-    fun bodyText() = last.body.joinToString("\n") { it.text.plain() }
+    fun bodyText() = last.body.joinToString("\n") { it.text.variant(false).plain() }
 }
 
 private fun progressionSkills(): List<DungeonProgressionSkill> = listOf(
@@ -353,50 +459,10 @@ private fun allBranchesBook() = progressionBook().copy(gains = progressionSkills
     DungeonProgressionBookGain(entry.skill.id, entry.skill.name, 100, entry.skill.level, entry.skill.level)
 })
 
+private fun Component.variant(art: Boolean): Component =
+    if (this is TranslatableComponent && key() == "arc.ui.dungeons.atlas") arguments()[if (art) 1 else 0].value() as Component else this
+
 private fun Component.plain() = PlainTextComponentSerializer.plainText().serialize(this)
 private fun Component.namedColor(name: String): Int? =
     if ((this as? TextComponent)?.content() == name && color() != null) color()!!.value()
     else children().firstNotNullOfOrNull { it.namedColor(name) }
-
-private fun exportProgressionScreens(screens: List<PaperDialogScreen>) {
-    val legacy = LegacyComponentSerializer.builder().character('&').hexColors().useUnusualXRepeatedCharacterHexFormat().build()
-    val content = linkedMapOf<String, Map<String, String>>()
-    val glyphs = sortedSetOf<Int>()
-    fun encoded(component: Component): String {
-        fun visit(node: Component) {
-            (node as? TextComponent)?.content()?.codePoints()?.forEach { point ->
-                if (point in 0xE000..0xF8FF || point in 0xF0000..0xFFFFD) glyphs += point
-            }
-            node.children().forEach(::visit)
-        }
-        visit(component)
-        return legacy.serialize(component)
-    }
-    val metadata = screens.mapIndexed { index, screen ->
-        val source = "screen_$index"
-        content[source] = buildMap {
-            put("title", encoded(screen.title))
-            screen.body.forEachIndexed { i, body -> put("body_$i", encoded(body.text)) }
-            screen.buttons.forEachIndexed { i, button -> put("button_$i", encoded(button.label)); put("tip_$i", encoded(button.tooltip)) }
-            screen.exitButton?.let { put("exit", encoded(it.label)) }
-        }
-        mapOf("source" to source, "id" to "${screen.id}-$index", "columns" to screen.columns,
-            "body" to screen.body.mapIndexed { i, body -> mapOf("key" to "body_$i", "width" to body.width) },
-            "buttons" to screen.buttons.mapIndexed { i, button -> mapOf("id" to button.id.value, "key" to "button_$i", "tip" to "tip_$i", "width" to button.width) },
-            "exit" to screen.exitButton?.let { mapOf("width" to it.width) })
-    }
-    glyphs.any { it in 0xE570..0xE59E } shouldBe true
-    val path = Path.of("build/reports/dungeon-progression/content.json")
-    Files.createDirectories(path.parent)
-    Files.writeString(path.resolveSibling("components.json"), GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(
-        screens.mapIndexed { index, screen -> "${screen.id}-$index" to mapOf(
-            "id" to screen.id, "body" to screen.body.map {
-                mapOf("text" to GsonComponentSerializer.gson().serializeToTree(it.text), "width" to it.width)
-            }, "actions" to screen.buttons.map { it.id.value },
-        ) }.toMap(),
-    ))
-    Files.writeString(path, GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create().toJson(mapOf(
-        "content" to content, "screens" to metadata,
-        "glyphs" to glyphs.map { mapOf("character" to String(Character.toChars(it)), "provider" to "minecraft:default") },
-    )))
-}

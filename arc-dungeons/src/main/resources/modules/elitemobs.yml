@@ -48,6 +48,8 @@ dungeon-qol:
     list: '<#92bed8>/dungeon list <#e8dfd2>— открыть список данжей'
     loot: '<#92bed8>/loot <#e8dfd2>— проверить потерянную добычу'
   bestiary:
+    mob-card-tooltip: "<#ffcf83><name><newline><#e8dfd2><kind> · Уровень <level>"
+    studied: "<#e8dfd2><name> · Изучено <#ffcf83><unlocked> / <total>"
     label: '<#c4abff>Бестиарий ›'
     tooltip: 'Изученные противники, способности и шансы добычи'
     discovered: '<#c4abff>Бестиарий: <white><name></white><newline><#e8dfd2>Запись открыта. Способности и добыча — в меню данжа.'
@@ -96,6 +98,8 @@ dungeon-qol:
     section-notes-available: '<white>○ Примечания'
     section-notes-available-tooltip: '<#e8dfd2>Показать раздел «примечания»'
   quests:
+    tracking-hint: 'Направить компас к заданию. В походе на табло остаётся цель данжа.'
+    stop-tracking-hint: 'Отключить отслеживание этого задания'
     here: 'Здесь'
     here-tooltip: 'Принятые и доступные задания этой локации и связанных миров'
     all: 'Все мои'
@@ -299,6 +303,12 @@ dungeon-qol:
     y: 78.0
     z: 267.5
   panel:
+    balance: "<#e8dfd2>Кристаллы <#dab7ff><amount>"
+    bestiary-count: "<#e8dfd2>Изучено врагов <#99f1c9><done> / <total>"
+    count: "<#e8dfd2>Игроков <count>"
+    goals-progress: "<#e8dfd2>Цели заданий <#99f1c9><done> / <total>"
+    secondary-world: "<#e8dfd2>Вернитесь через портал"
+    summary-level: "<#ffdc98>Ур. <level>"
     starting: '<#d7b486>Поход начинается…'
     objective: '<#f4bd6a>Цель <#e8dfd2>· <goal>'
     guide-label: '<white>Гайд ›'
@@ -355,6 +365,20 @@ dungeon-qol:
     list-label: '<#ffb277>Выбрать данж ›'
     about-title: '<#86dcf1>О данже'
   adventure:
+    choose-mode: "<#99f1c9>Выберите сложность для входа"
+    empty-location: "<#e8dfd2>Вход в данжи <#ffcf83>· Телепорты → Гильдия"
+    equipment-name: "<#ffcf83><name><newline><#e8dfd2>Уровень <level> · открыть описание"
+    lobby-join-short: "<#9bd48d>Войти"
+    lobby-watch-short: "<#92bed8>Смотреть"
+    loot-delay: "<#ffcf83>Один враг без добычи ещё <minutes> мин."
+    loot-delays: "<#ffcf83>Врагов без добычи · <count>"
+    loot-soonest: "<#ffcf83>Первый таймер истечёт через <minutes> мин."
+    party-limit: "<#e8dfd2>До <count> игроков"
+    primis-active: "<#ffcf83>Примис <#e8dfd2>· Найдите старосту у маяка"
+    primis-return: "<#ffcf83>Примис <#e8dfd2>· Вернитесь к старпому"
+    primis-start: "<#e8dfd2>Первый поход <#ffcf83>· Каталог → Примис"
+    search-status: "<white>Поиск  <#e8dfd2>·  Боевой ур. <#86dcf1><level>  <#e8dfd2>·  Найдено <white><count>"
+    trip-level: "<#e8dfd2>Ур. <#ffcf83><level>"
     portable-intro: '<#e8dfd2>Входы в данжи находятся в <#ffb277>Гильдии на спавне.'
     portable-guild-label: '<#92bed8>В Гильдию на спавне'
     portable-guild-label-tooltip: '<#e8dfd2>Перейти к порталам и заданиям Гильдии'
@@ -548,6 +572,25 @@ dungeon-qol:
       tripLevel: '<#e8dfd2>Уровень'
       recommendedLevel: '<#e8dfd2>Рекомендуемый уровень'
   progression:
+    abilities: "<#c4abff>Способности ›"
+    abilities-tooltip: "<#e8dfd2>Посмотреть, выбрать или выключить способности этого навыка"
+    all-books-short: "<#e5ba73>Все книги ›"
+    all-books-short-tooltip: "<#e8dfd2>Показать книги для всех навыков"
+    apply-short: "<#9bd48d>Применить книгу"
+    apply-short-tooltip: "<#e8dfd2>Начислить опыт по всем навыкам книги и израсходовать конспект"
+    book-count: "<#e8dfd2>Книг для навыка <#c4abff><count>"
+    confirm-spend: "<#e8dfd2>Конспект спишется один раз"
+    gain-all: "<#ffe6a5>Опыт получат все перечисленные навыки."
+    gain-line: "<white><name>   <#c4abff>+<xp> опыта   <#e8dfd2><before> → <after>"
+    gain-range: "<#ffe6a5><from>–<to> из <total> навыков. Применится вся книга."
+    hero-title: "<#c4abff>Навыки героя"
+    hero-title-page: "<#c4abff>Навыки героя · <page> / <pages>"
+    library-share: "<#ffe6a5>В книге 10% опыта за инстанс"
+    library-short: "<#c4a7e7>Книги"
+    library-store: "<#e8dfd2>Книги хранятся вне инвентаря"
+    no-books-short: "<#e8dfd2>Для этого навыка пока нет книг прохождений."
+    tip-level: "<#e8dfd2> · Ур. <level>"
+    xp-current: "<#e8dfd2><current> опыта"
     all-books: "<#e5ba73>Все книги прохождений ›"
     all-books-tooltip: "<#e8dfd2>Показать книги для всех навыков"
     applied: "<#9bd48d>Конспект применён: +<xp> опыта. Прогресс навыков обновлён."
@@ -621,6 +664,8 @@ dungeon-qol:
       next-unlock: "<#e8dfd2>Откроется способность"
       xp: "<#e8dfd2>Опыт уровня"
   party:
+    join: "<#e8dfd2>Для вступления нужно приглашение"
+    prepare: "<#ffe6a5>Соберите группу до входа в данж"
     title: '<#e5ba73>Группа'
     body: '<#e8dfd2>Соберите группу до входа в данж. Приглашённый игрок принимает приглашение здесь же.'
     unavailable: '<#d7b486>Группы EliteMobs на этом сервере недоступны или у вас нет доступа.'
@@ -628,6 +673,7 @@ dungeon-qol:
     leader: '<#f4d87a>Лидер'
     member: '<#e8dfd2>Участник'
     member-value: '<#9bd48d><name>'
+    member-offline: '<#dbac9f><name>  (не в сети)'
     invitable: '<#e8dfd2>Можно пригласить: <#92bed8><players>'
     player-input: '<#e8dfd2>Ник игрока'
     create-label: '<#9bd48d>Создать группу'
@@ -965,6 +1011,14 @@ dungeon-qol:
     instanced: <#aaa49a>Отдельное прохождение
     open: <#aaa49a>Открытый данж
   shop:
+    basic-short: "Кейс до ур. 20"
+    case-reward: "<#e8dfd2>Кейс сразу выдаёт личную награду"
+    enchant-short: "Кейс чар"
+    immediate: "<#ffcf83>Покупка сразу по нажатию"
+    large-short: "Кейс до ур. 40"
+    price-column: "<#e8dfd2>Слева цена в кристаллах · У вас <#dab7ff><amount>"
+    purchase-line: "<#f4d87a><name> ×<amount> <#e8dfd2>· <price> крист."
+    scroll-short: "Свиток купца"
     body: '<#e8dfd2>Нажмите на товар, чтобы сразу купить его за кристаллы EliteMobs. Кейс откроется и выдаст одну награду, привязанную к вам.'
     title: '<#f4d87a>Припасы и кейсы'
     offer-label: '<#f4d87a><name> ×<amount> <#aaa49a>· 💎 <price> <#f4d87a>›'

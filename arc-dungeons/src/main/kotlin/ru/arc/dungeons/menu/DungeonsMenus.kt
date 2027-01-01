@@ -8,7 +8,7 @@ import org.bukkit.event.inventory.ClickType
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import ru.arc.core.Tasks
-import ru.arc.dungeons.api.ArcDungeonNavigation
+import ru.arc.hooks.elitemobs.DungeonAtlas
 import ru.arc.menu.MenuElementId
 import ru.arc.menu.MenuId
 import ru.arc.menu.MenuRegionId
@@ -87,13 +87,16 @@ object DungeonsMenus {
             closeDialogBeforeAction = true,
             onClick = {},
         )
-        requireNotNull(dialogRuntime) { "ArcDungeons dialog runtime is not initialized" }.openInFlow(
+        val dialogs = requireNotNull(dialogRuntime) { "ArcDungeons dialog runtime is not initialized" }
+        val ordered = PaperDialogNavigation.bottom(
+            MenuEscapeBehavior.apply(screen, escapeGoesBack, close),
+            screen.buttons.firstOrNull { it.id.value == "previous" },
+            screen.buttons.firstOrNull { it.id.value == "next" },
+        )
+        val back = dialogs.willReturnAfterShow(player, ordered, !escapeGoesBack)
+        dialogs.openInFlow(
             player,
-            PaperDialogNavigation.bottom(
-                MenuEscapeBehavior.apply(screen, escapeGoesBack, close),
-                screen.buttons.firstOrNull { it.id.value == "previous" },
-                screen.buttons.firstOrNull { it.id.value == "next" },
-            ),
+            DungeonAtlas.present(ordered, back),
             reopen,
             onDismiss,
             !escapeGoesBack,

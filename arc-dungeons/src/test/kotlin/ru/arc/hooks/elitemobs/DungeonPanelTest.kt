@@ -59,12 +59,14 @@ class DungeonPanelTest : FreeSpec({
         val run = DungeonVisit("mine", instanced = true, objective = "Король")
         every { dungeon.continuation(player) } returns null
         every { dungeon.text(any(), any(), *anyVararg()) } answers { Component.text(firstArg<String>()) }
-        val plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
         val menus = DungeonSaveMenus(dungeon, readQuests = { _, _ -> emptyList() }) { _, screen, _ ->
             val visit = dungeon.panelView(player)!!.visit
-            val keys = screen.body.map { plain.serialize(it.text) }
-            ("panel.starting" in keys) shouldBe visit.starting
-            ("panel.objective" in keys) shouldBe (visit.canResume && !visit.objective.isNullOrBlank())
+            for (pack in listOf(false, true)) {
+                val plain = DungeonAtlasTestText(pack)
+                val keys = screen.body.joinToString("\n") { plain.serialize(it.text) }
+                keys.contains("panel.starting") shouldBe visit.starting
+                keys.contains("panel.objective") shouldBe (visit.canResume && !visit.objective.isNullOrBlank())
+            }
             screen.buttons.none { it.id.value == "start" } shouldBe true
         }
         for (visit in listOf(run.copy(starting = true, canResume = false), run, run.copy(objective = null), run.copy(canResume = false))) {
@@ -73,7 +75,7 @@ class DungeonPanelTest : FreeSpec({
         }
     }
 
-    "panel table shows real quest and bestiary progress without save counts" {
+    "panel cards show real quest and bestiary progress without save counts or false zeroes" {
         val player = paper.addPlayer("progress")
         val world = paper.addSimpleWorld("progress-dungeon")
         val dungeon = mockk<EMDungeonQol>(relaxed = true)
@@ -101,24 +103,34 @@ class DungeonPanelTest : FreeSpec({
             content shouldBe "crypt"
             DungeonBestiaryProgress(discovered, 12)
         }) { _, screen, _ -> shown += screen }
-        fun body(): String = shown.last().body.joinToString("\n") {
-            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it.text)
-        }
+        fun button(id: String) = shown.last().buttons.single { it.id.value == id }
+        fun hint(id: String) = DungeonAtlasTestText().serialize(button(id).tooltip)
         menus.panel(player)
-        listOf("Мои задания", "1 / 2 к сдаче", "Цели заданий", "2 / 3", "Изучено врагов", "7 / 12").forEach {
-            body().contains(it) shouldBe true
+        for (pack in listOf(false, true)) {
+            val plain = DungeonAtlasTestText(pack)
+            for ((id, title, metric) in listOf(Triple("quests", "Задания", "1/2"), Triple("bestiary", "Бестиарий", "7/12"))) {
+                val label = plain.serialize(button(id).label)
+                label.contains(title) shouldBe true
+                label.contains(metric) shouldBe true
+                label.contains("·") shouldBe false
+            }
+            val body = shown.last().body.joinToString("\n") { plain.serialize(it.text) }
+            listOf("Ручные точки", "Автоточки").forEach { body.contains(it) shouldBe false }
         }
-        listOf("Ручные точки", "Автоточки").forEach { body().contains(it) shouldBe false }
+        listOf("1 / 2 к сдаче", "Цели заданий", "2 / 3").forEach { hint("quests").contains(it) shouldBe true }
+        listOf("Изучено врагов", "7 / 12").forEach { hint("bestiary").contains(it) shouldBe true }
         quests = null
         discovered = null
         menus.panel(player)
-        body().contains("Загружается…") shouldBe true
-        body().contains("… / 12") shouldBe true
-        body().contains("Цели заданий") shouldBe false
-        body().contains("0 / 12") shouldBe false
+        hint("quests").contains("Загружается…") shouldBe true
+        hint("bestiary").contains("… / 12") shouldBe true
+        hint("quests").contains("Цели заданий") shouldBe false
+        hint("bestiary").contains("0 / 12") shouldBe false
+        DungeonAtlasTestText().serialize(button("bestiary").label).contains("…/12") shouldBe true
         quests = emptyList()
         menus.panel(player)
-        body().contains("Нет активных") shouldBe true
+        hint("quests").contains("Нет активных") shouldBe true
+        exportDungeonScreens("panel-progress", shown)
     }
 
     "saves action opens the child and child back returns to the root" {

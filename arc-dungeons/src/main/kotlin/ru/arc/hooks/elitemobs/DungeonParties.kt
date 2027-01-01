@@ -34,7 +34,9 @@ internal class DungeonParties {
             inParty = true,
             members = party.membersInDisplayOrder.map { id ->
                 val online = Bukkit.getPlayer(id)
-                DungeonPartyMember(online?.name ?: id.toString().take(8), id == party.leader, online != null)
+                // This snapshot also feeds the sidebar. Only consult the local profile cache on the tick thread.
+                val name = online?.name ?: Bukkit.createProfile(id).apply { completeFromCache() }.name ?: "Игрок"
+                DungeonPartyMember(name, id == party.leader, online != null)
             },
         )
     }

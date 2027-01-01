@@ -9,6 +9,7 @@ import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
 import ru.arc.paper.menu.DialogDecoration
+import ru.arc.paper.menu.DialogHeading
 import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.menu.PaperDialogBody
 import ru.arc.ui.ControlIcons
@@ -133,7 +134,11 @@ internal object PylonArt {
 
     fun title(value: String) = frame(258) {
         at(0, glyph(BASE), 255)
-        center(127, fit(value, 170), CREAM)
+        // H2 pushes the legs of Д into the lower brass rim on this sign.
+        val heading = DialogHeading.H3.apply(text(if (value == "Завод") "ЗАВОД" else value, CREAM))
+        val width = DialogTextLayout.naturalWidth(heading)
+        if (width != null && width in 1..170) at(127 - width / 2, heading, width)
+        else center(127, fit(value, 170), CREAM)
     }
 
     private val pointSprite = sprites.getValue("points")

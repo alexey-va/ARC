@@ -97,7 +97,7 @@ internal class EMDungeonQol(
         offers = { DEFAULT_SUPPLY_OFFERS.filter { config.bool("dungeon-qol.shop.stock.${it.id}.enabled", true) }.map {
             it.copy(amount = config.integer("dungeon-qol.shop.stock.${it.id}.amount", it.amount),
                 price = config.double("dungeon-qol.shop.stock.${it.id}.price", it.price))
-        } }, current = ::panelView,
+        } }, current = ::supplyView,
     ) }
     internal val parties = DungeonParties()
     internal val skillBoosts by lazy { DungeonSkillXpBoosts(offers = {
@@ -147,7 +147,14 @@ internal class EMDungeonQol(
         val boss = event.eliteEntity as? CustomBossEntity ?: return
         if (boss.damagers.isEmpty()) return
         val world = boss.location?.world ?: return
-        val visit = resolve(world) ?: return
+        val visit = resolve(world) ?: run {
+            if (portable) return
+            val secondary = nativeSecondaryDungeonVisit(world) ?: return
+            // Primis also hosts an arena in its story world. Keep match players out of adventure credit.
+            val members = boss.damagers.keys.filterNot { inMatch(it) }.mapTo(mutableSetOf()) { it.uniqueId }
+            if (members.isEmpty()) return
+            secondary.copy(members = members)
+        }
         bestiary.defeated(boss, visit)
     }
 
@@ -230,7 +237,7 @@ internal class EMDungeonQol(
             .decoration(TextDecoration.ITALIC, false)
 
     internal fun context(player: Player): Component {
-        val visit = current(player) ?: return outside()
+        val visit = current(player, includeSecondary = true) ?: return outside()
         val lore = visit.lore.filter { it.isNotBlank() }.take(8).joinToString("\n")
         val description = if (lore.isBlank()) text("context.fallback", "<#e8dfd2>Продвигайтесь осторожно, проверяйте боковые проходы и пополняйте припасы перед сильными противниками.")
             else net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().deserialize(lore.replace('§', '&'))
@@ -286,12 +293,23 @@ internal class EMDungeonQol(
     private fun member(player: Player, visit: DungeonVisit): Boolean =
         visit.members?.contains(player.uniqueId) != false
 
-    private fun current(player: Player): DungeonVisit? =
-        if (!enabled || closed || !player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR) null
-        else resolve(player.world)?.takeIf { member(player, it) }
+    private fun secondaryVisit(player: Player): DungeonVisit? {
+        if (portable || player.gameMode == GameMode.SPECTATOR) return null
+        return nativeSecondaryDungeonVisit(player.world)?.takeUnless { inMatch(player) }
+    }
 
-    internal fun panelView(player: Player): DungeonPanelView? = current(player)?.let {
-        DungeonPanelView(player.world.uid, it, view(player))
+    private fun current(player: Player, includeSecondary: Boolean = false): DungeonVisit? {
+        if (!enabled || closed || !player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR) return null
+        val visit = resolve(player.world) ?: return if (includeSecondary) secondaryVisit(player) else null
+        return visit.takeIf { member(player, it) }
+    }
+
+    internal fun panelView(player: Player): DungeonPanelView? = current(player, includeSecondary = true)?.let {
+        DungeonPanelView(player.world.uid, it, if (it.secondaryWorld) null else view(player))
+    }
+
+    internal fun supplyView(player: Player): DungeonPanelView? = current(player)?.let {
+        DungeonPanelView(player.world.uid, it, null)
     }
 
     internal fun masteryArea(player: Player): Boolean {
@@ -301,7 +319,7 @@ internal class EMDungeonQol(
 
     internal fun usesMenuShortcut(player: Player): Boolean {
         if (!enabled || closed || !player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR) return false
-        return current(player) != null || player.world.name == shopsLocation().world
+        return current(player, includeSecondary = true) != null || player.world.name == shopsLocation().world
     }
 
     /** A league match can occupy an open map. Dungeon clones also restrict non-roster visitors. */
@@ -309,7 +327,7 @@ internal class EMDungeonQol(
 
     internal fun scoreboardView(player: Player): DungeonScoreboardView? {
         if (!enabled || closed || !player.isOnline || player.isDead) return null
-        val visit = resolve(player.world) ?: return null
+        val visit = resolve(player.world) ?: secondaryVisit(player) ?: return null
         val participant = member(player, visit)
         if (!participant && !visit.instanced) return null
         return DungeonScoreboardView(visit, participant)
