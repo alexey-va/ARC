@@ -674,9 +674,10 @@ if [[ "$(cat "${manifest_path}")" == "${remote_manifest}" && "${FORCE_UPLOAD:-0}
       candidate="${publish_paths[$index]}"
       expected_sha="$(sha256sum "${candidate}" | awk '{print $1}')"
       expected_size="$(wc -c < "${candidate}" | tr -d '[:space:]')"
+      # The CLI exposes the same HTTP metadata as Sha256 on Yandex and sha256 on S3.
       if ! object_info="$("${AWS}" s3api head-object --bucket "${S3_BUCKET}" \
         --key "${publish_keys[$index]}" --endpoint-url "${S3_ENDPOINT}" \
-        --query '[ContentLength,Metadata.sha256]' --output text 2>/dev/null)"; then
+        --query '[ContentLength,Metadata.sha256 || Metadata.Sha256]' --output text 2>/dev/null)"; then
         unchanged=0
         break
       fi

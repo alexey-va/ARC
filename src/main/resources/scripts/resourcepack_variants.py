@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from resourcepack_fonts import FontOptimizationError, optimize_fonts
+from resourcepack_fonts import FONT_PATHS, PROVIDER_FIELDS, FontOptimizationError, _texture_path, optimize_fonts
 
 
 SUPPORTED_TARGETS = ("1.21.11", "26.1", "26.2", "26.3")
@@ -30,6 +30,13 @@ MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_REPEATED_BLOCK_WIDTH = 64
 BLOCKS_ATLAS = "assets/minecraft/atlases/blocks.json"
 ITEMS_ATLAS = "assets/minecraft/atlases/items.json"
+IA_OVERLAY_PREFIX = [
+    {"directory": "ia_overlay_1_21_2_plus", "formats": [42, 64], "min_format": 42, "max_format": 9999},
+    {"directory": "ia_overlay_1_21_4_to_5", "formats": [46, 55], "min_format": 46, "max_format": 55},
+    {"directory": "ia_overlay_1_21_4_plus", "formats": [46, 64], "min_format": 46, "max_format": 9999},
+    {"directory": "ia_overlay_1_21_6_plus", "formats": [63, 64], "min_format": 63, "max_format": 9999},
+]
+FONT_SHEET_ROOT = "assets/arc/textures/font/optimized/"
 ITEM_ONLY_TEXTURES = ("freeminecraftmodels:entity/", "elitemobs:items/")
 PORTAL_ITEM_SPRITES = frozenset(
     f"arc:item/merged/origin_gate_portals/portal_{gate}_{size}"
@@ -190,6 +197,11 @@ def _safe_zip_path(name: str) -> bool:
     return not any(part in ("", ".", "..") for part in parts) and ":" not in parts[0]
 
 
+def _has_file_parent(name: str, paths: set[str]) -> bool:
+    parts = name.split("/")
+    return any("/".join(parts[:index]) in paths for index in range(1, len(parts)))
+
+
 def _read_archive(path: Path) -> dict[str, bytes]:
     if path.stat().st_size > MAX_ARCHIVE_BYTES:
         raise PackError(f"input ZIP exceeds {MAX_ARCHIVE_BYTES} bytes")
@@ -227,8 +239,7 @@ def _read_archive(path: Path) -> dict[str, bytes]:
             if not info.is_dir():
                 file_names.add(name)
         for name in file_names:
-            parts = name.split("/")
-            if any("/".join(parts[:index]) in file_names for index in range(1, len(parts))):
+            if _has_file_parent(name, file_names):
                 raise PackError(f"ZIP file path is also used as a parent directory: {name}")
         try:
             bad_member = source.testzip()
@@ -1062,6 +1073,106 @@ def _block_overlay_104(
     }
 
 
+def _universal_font_additions(
+    files: dict[str, bytes], roots: list[str], overrides: set[str],
+) -> tuple[dict[str, bytes], dict[str, Any]]:
+    """Only copy base glyphs when every overlay reads the same cells."""
+    if any(path.startswith(FONT_SHEET_ROOT) for path in files.keys() | overrides):
+        return {}, {}
+    for path in FONT_PATHS:
+        if path not in files or path in overrides or path + ".mcmeta" in overrides:
+            return {}, {}
+        font = _load_json(files[path], path)
+        if not isinstance(font, dict) or set(font) != {"providers"} or not isinstance(font["providers"], list):
+            return {}, {}
+        for provider in font["providers"]:
+            if not isinstance(provider, dict):
+                return {}, {}
+            kind = provider.get("type")
+            if kind in ("reference", "minecraft:reference", "space", "minecraft:space"):
+                continue
+            texture = _texture_path(provider.get("file"))
+            if (kind not in ("bitmap", "minecraft:bitmap") or not set(provider) <= PROVIDER_FIELDS or texture is None
+                    or texture in overrides or texture + ".mcmeta" in overrides):
+                return {}, {}
+
+    optimized, stats = optimize_fonts(files)
+    if not stats["fontsOptimized"]:
+        return {}, stats
+    additions = {name: data for name, data in optimized.items() if files.get(name) != data}
+    if any(name not in FONT_PATHS and not (name.startswith(FONT_SHEET_ROOT) and name.endswith(".png"))
+           for name in additions):
+        return {}, {}
+    sheets = _texture_ids(additions)
+    # Universal atlases still contain directory imports. Check every source
+    # independently, even if a later filter or alias would hide the sprite.
+    for name, data in files.items():
+        if not _atlas_path(name, roots):
+            continue
+        atlas = _load_json(data, name)
+        if not isinstance(atlas, dict) or set(atlas) != {"sources"} or not isinstance(atlas["sources"], list):
+            return {}, {}
+        if any(not _source_is_pure(source) or _evaluate_sources([source], sheets) for source in atlas["sources"]):
+            return {}, {}
+    return additions, stats
+
+
+def _optimize_universal_overlays(files: dict[str, bytes]) -> tuple[dict[str, bytes], dict[str, Any]]:
+    """Keep the original legacy resources and serve two fewer layers from format 63."""
+    try:
+        metadata = _load_json(files.get("pack.mcmeta", b""), "pack.mcmeta")
+        if not isinstance(metadata, dict) or not isinstance(metadata.get("pack"), dict):
+            return files, {}
+        entries = _overlay_entries(metadata)
+    except (PackError, RecursionError):
+        return files, {}
+    if ("filter" in metadata or entries[:4] != IA_OVERLAY_PREFIX
+            or set(metadata["overlays"]) != {"entries"}
+            or any(type(n) is not int for e in entries[:4] for n in (*e["formats"], e["min_format"], e["max_format"]))):
+        return files, {}
+    roots = [_overlay_directory(entry) for entry in entries]
+    if any("/" in root or root == "assets" or root in files for root in roots):
+        return files, {}
+    layers: dict[str, dict[str, bytes]] = {root: {} for root in roots}
+    for name, data in files.items():
+        root, _, relative = name.partition("/")
+        if root in layers:
+            layers[root][relative] = data
+
+    # The intervening 1.21.4–5 layer ends at 55. All later layers retain
+    # their priority, and no copied path may already exist in the target.
+    target = roots[3]
+    additions: dict[str, bytes] = {}
+    for index in (0, 2):
+        layer = layers[roots[index]]
+        if not layer or any(not name.startswith("assets/") or name in additions for name in layer):
+            return files, {}
+        additions.update(layer)
+        entries[index]["formats"][1] = 62
+        entries[index]["max_format"] = 62
+    occupied = layers[target].keys() | additions.keys()
+    if not layers[target].keys().isdisjoint(additions) or any(_has_file_parent(name, occupied) for name in occupied):
+        return files, {}
+
+    stats: dict[str, Any] = {"assetsCopied": len(additions)}
+    overrides = {name for layer in layers.values() for name in layer}
+    try:
+        fonts, font_stats = _universal_font_additions(files, roots, overrides)
+    except FontOptimizationError as exc:
+        raise PackError(f"font optimization failed: {exc}") from exc
+    except (PackError, RecursionError):
+        fonts, font_stats = {}, {}  # Unknown font/atlas data need not prevent the lossless layer copy.
+    with_fonts = occupied | fonts.keys()
+    if not any(_has_file_parent(name, with_fonts) for name in with_fonts):
+        additions.update(fonts)
+        stats.update(font_stats)
+    return {
+        **files,
+        "pack.mcmeta": json.dumps(metadata, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        **{target + "/" + name: data for name, data in additions.items()},
+    }, stats
+
+
 def _validate_declared_pack_range(pack: dict[str, Any], target: tuple[int, int]) -> None:
     if "min_format" in pack or "max_format" in pack:
         lower = _format_key(pack["min_format"]) if pack.get("min_format") is not None else None
@@ -1133,6 +1244,9 @@ def build_variants(input_path: Path, output_dir: Path, catalog_path: Path, uploa
         if overlay_stats:
             universal_stats["format104"] = overlay_stats
             universal_entries = _overlay_entries(_load_json(universal_files["pack.mcmeta"], "pack.mcmeta"))
+    universal_files, combined_stats = _optimize_universal_overlays(universal_files)
+    if combined_stats:
+        universal_stats["format63Plus"] = combined_stats
 
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".resourcepack-variants-", dir=output_dir) as temporary:

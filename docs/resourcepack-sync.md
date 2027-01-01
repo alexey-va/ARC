@@ -47,7 +47,8 @@ Separate S3 objects are not a cross-object atomic transaction: a later failed
 upload does not roll back objects already replaced. Retry republishes the whole
 set; do not treat the old checksum manifest as proof of object consistency.
 An unchanged set skips uploads only after every object passes a size and
-SHA-256 metadata check. Missing or replaced objects trigger a repair upload.
+SHA-256 metadata check. The CLI may expose the digest as either `Sha256`
+or `sha256`. Missing or replaced objects trigger a repair upload.
 
 ## Content optimization and client selection
 
@@ -93,7 +94,7 @@ GUI and entity directory imports, proven item-only aliases and identical
 ItemsAdder scroll sprites used by generated item models in the items atlas.
 References from block models, conflicting aliases or unknown atlas source
 types prevent the corresponding removal. The manifest records the counts
-under `stats.format104`. Every other format keeps its original resource stack.
+under `stats.format104`. This atlas override affects only format 104.0.
 
 When checking a release, read the *effective* atlas through the client's
 ResourceManager. Compare retained sprite IDs, frame data, animation and pixels
@@ -101,7 +102,31 @@ and test the scroll controls in GUI context, including fast and standard
 offsets and the previous, next, back, get and search buttons. Check one older
 format as well. A smaller download alone does not demonstrate lower atlas use.
 
-The same default production flow then calls the bundled `resourcepack_fonts.py`
+### Universal pack from format 63
+
+After preparing the 104.0 atlas, the publisher checks the first four ItemsAdder
+overlays in order. With the known ranges and disjoint assets it copies
+`ia_overlay_1_21_2_plus` and `ia_overlay_1_21_4_plus` into
+`ia_overlay_1_21_6_plus`. The two source layers now end at format 62 in both
+`formats` and `max_format`. Their original files stay in the ZIP. Clients from
+format 63 open two fewer resource layers, while older clients see the same
+assets and layer order. The intervening 1.21.4–5 layer ends at format 55.
+Pack filters, changed layouts or colliding paths prevent this step.
+
+The combined layer can also supply grouped `minecraft:default` and
+`minecraft:uniform` fonts and their new sheets. The publisher checks all
+overlays for font or bitmap overrides and every atlas source for possible
+imports of those sheets. Unknown definitions, overrides and sheet conflicts
+skip the font copy independently. Already grouped fonts need no extra files.
+The base fonts, original PNGs and other layers are retained byte-for-byte.
+`stats.format63Plus` reports the number of assets copied and any font
+optimization counts. The universal layer totals count declared directories,
+including those retained for legacy clients.
+
+### Specialized packs
+
+The four specialized packs start from the original input, independently of
+the universal optimizations. The publisher calls bundled `resourcepack_fonts.py`
 for each catalogued client variant. It groups compatible single-glyph bitmap
 providers in `minecraft:default` and `minecraft:uniform` into content-addressed
 sheets. The transformation runs **after** overlay resolution and atlas-directory
@@ -125,7 +150,8 @@ The optimizer keeps PNGs with animation metadata or other JSON references,
 including atlas registrations and references to their merged paths.
 It reports `fontSourceCopiesRemoved` and `fontSourceBytesRemoved`.
 The latter is the total source PNG byte count before ZIP compression.
-The universal archive keeps its original font definitions, PNGs and overlays.
+The universal archive retains the base definitions and PNGs alongside the
+format 63+ copies described above.
 
 After font processing, the publisher consolidates reviewed private model and
 texture namespaces under `arc` in the four client variants. This reduces the

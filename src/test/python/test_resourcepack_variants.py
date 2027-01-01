@@ -353,6 +353,145 @@ class UniversalBlockOverlayTest(unittest.TestCase):
                 self.assertFalse(any(n.startswith("arc_format_104/") for n in archive.namelist()))
 
 
+class UniversalOverlayOptimizationTest(unittest.TestCase):
+    first = "ia_overlay_1_21_2_plus/"
+    second = "ia_overlay_1_21_4_plus/"
+    target = "ia_overlay_1_21_6_plus/"
+    later = "ia_overlay_modern_atlas/"
+    texture = "assets/arc/textures/font/glyph.png"
+    model = "assets/demo/items/example.json"
+    icon = "assets/demo/textures/icon.png"
+
+    def setUp(self):
+        self.meta = {
+            "pack": {"pack_format": 64, "supported_formats": [32, 64], "min_format": 32, "max_format": 9999},
+            "overlays": {"entries": [
+                {"directory": root, "formats": [low, high], "min_format": low, "max_format": maximum}
+                for root, low, high, maximum in (
+                    ("ia_overlay_1_21_2_plus", 42, 64, 9999),
+                    ("ia_overlay_1_21_4_to_5", 46, 55, 55),
+                    ("ia_overlay_1_21_4_plus", 46, 64, 9999),
+                    ("ia_overlay_1_21_6_plus", 63, 64, 9999),
+                    ("ia_overlay_modern_atlas", 75, 9999, 9999),
+                )
+            ]},
+        }
+        image = io.BytesIO()
+        Image.new("RGBA", (3, 2), (12, 34, 56, 0)).save(image, format="PNG")
+        self.font = json.dumps({"providers": [
+            {"type": "bitmap", "file": "arc:font/glyph.png", "ascent": 7, "chars": [char]} for char in "ab"
+        ]}).encode()
+        self.files = {
+            "pack.mcmeta": json.dumps(self.meta).encode(),
+            self.icon: b"base", self.first + self.icon: b"first", self.later + self.icon: b"later",
+            self.second + self.model: b"{}",
+            "ia_overlay_1_21_4_to_5/assets/demo/items/other.json": b'{"value":1}',
+            self.target + "assets/demo/items/other.json": b'{"value":2}',
+            self.texture: image.getvalue(),
+            **dict.fromkeys(variants.FONT_PATHS, self.font),
+        }
+
+    def test_only_modern_views_use_grouped_fonts_and_two_fewer_layers(self):
+        original = dict(self.files)
+        result, stats = variants._optimize_universal_overlays(self.files)
+        self.assertEqual(self.files, original)
+        self.assertEqual({key for key, data in original.items() if result[key] != data}, {"pack.mcmeta"})
+        self.assertEqual(stats["assetsCopied"], 2)
+        self.assertEqual((stats["fontsOptimized"], stats["fontSheetsAdded"]), (2, 1))
+        self.assertEqual(len(result) - len(original), 5)
+        self.assertTrue(all(name.startswith(self.target) for name in result.keys() - original.keys()))
+        meta = json.loads(result["pack.mcmeta"])
+        expected = json.loads(original["pack.mcmeta"])
+        for i in (0, 2):
+            entry = expected["overlays"]["entries"][i]
+            entry["formats"][1] = entry["max_format"] = 62
+        self.assertEqual(meta, expected)
+        for major in (32, 41, 42, 45, 46, 55, 56, 62, 63, 64, 65, 75, 104, 9999):
+            with self.subTest(major=major):
+                old, _, before = variants._active_layers(original, self.meta, (major, 0))
+                new, _, after = variants._active_layers(result, meta, (major, 0))
+                self.assertEqual(before - after, 2 if major >= 63 else 0)
+                if major >= 63:
+                    old, _ = variants.optimize_fonts(old)
+                self.assertEqual(new, old | {"pack.mcmeta": result["pack.mcmeta"]})
+        self.assertEqual(variants._optimize_universal_overlays(result), (result, {}))
+
+    def test_unknown_ranges_order_filters_and_conflicting_assets_preserve_the_input(self):
+        entries = self.meta["overlays"]["entries"]
+        for patch in (
+            {"filter": {}},
+            {"overlays": {"entries": entries[1:] + entries[:1]}},
+            {"overlays": {"entries": [entries[0], entries[1] | {"max_format": 63}, *entries[2:]]}},
+            {"overlays": {"entries": [entries[0] | {"formats": [42, 63]}, *entries[1:]]}},
+            {"overlays": {"entries": [entries[0] | {"future": True}, *entries[1:]]}},
+            {"overlays": {"entries": [*entries, {"directory": "nested/overlay", "formats": 80}]}},
+        ):
+            with self.subTest(patch=patch):
+                files = self.files | {"pack.mcmeta": json.dumps(self.meta | patch).encode()}
+                self.assertEqual(variants._optimize_universal_overlays(files), (files, {}))
+        for path in (self.first + "readme", self.second + self.icon, self.target + self.model,
+                     self.target + "assets/demo/textures", self.second + self.icon + "/file"):
+            with self.subTest(path=path):
+                files = self.files | {path: b"conflict"}
+                self.assertEqual(variants._optimize_universal_overlays(files), (files, {}))
+
+    def test_unproven_fonts_or_atlases_skip_only_the_font_copy(self):
+        grouped, _ = variants.optimize_fonts(self.files)
+        sheet, = grouped.keys() - self.files.keys()
+        resource = "arc:" + sheet.removeprefix("assets/arc/textures/").removesuffix(".png")
+        default, uniform = variants.FONT_PATHS
+        atlas = self.later + variants.BLOCKS_ATLAS
+        cases = [
+            ("ia_overlay_1_21_4_to_5/" + self.texture, b"other texture"),
+            (self.later + self.texture + ".mcmeta", b"{}"),
+            (self.later + uniform, self.font),
+            (self.target + default, self.font),
+            (self.target + "assets/arc/textures/font", b"conflicting file"),
+            (self.target + default + "/nested", b"conflicting parent"),
+            (self.later + sheet, b"existing texture"), (sheet, b"collision"), (sheet + ".mcmeta", b"{}"),
+            (uniform, b"invalid"), (default, b'{"providers":[{"type":"future"}]}'),
+            (atlas, b"invalid"), (atlas, b'{"sources":[{"type":"future"}]}'),
+            (variants.BLOCKS_ATLAS, b'{"sources":[{"type":"directory","source":"","prefix":""}]}'),
+            (atlas, json.dumps({"sources": [{"type": "single", "resource": resource}]}).encode()),
+        ]
+        for directory in ("font", "font/optimized", "font/optimized/"):
+            cases.append((atlas, json.dumps({"sources": [
+                {"type": "minecraft:directory", "source": directory, "prefix": "custom/"},
+                {"type": "filter", "pattern": {}},
+            ]}).encode()))
+        for path, data in cases:
+            with self.subTest(path=path, data=data[:80]):
+                files = self.files | {path: data}
+                result, stats = variants._optimize_universal_overlays(files)
+                self.assertEqual(stats["assetsCopied"], 2)
+                self.assertEqual(result.keys() - files.keys(), {self.target + self.icon, self.target + self.model})
+                self.assertEqual({k for k in files if result[k] != files[k]}, {"pack.mcmeta"})
+
+    def test_publisher_adds_the_104_atlas_first_and_keeps_specialized_inputs_independent(self):
+        files = self.files | {
+            variants.BLOCKS_ATLAS: b'{"sources":[{"type":"directory","source":"gui","prefix":"gui/"}]}',
+            variants.ITEMS_ATLAS: b'{"sources":[]}',
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            catalog = root / "clients.json"
+            catalog.write_text(json.dumps({"clients": [
+                {"version": "26.4.1", "protocol": 779, "format": [104, 0], "textures": ["minecraft:gui/test"]},
+                {"version": "26.3", "protocol": 777, "format": [97, 1], "textures": []},
+            ]}))
+            write_pack(root / "input.zip", files)
+            result = variants.build_variants(root / "input.zip", root / "packs", catalog, "global.zip")
+            universal, specialized = result["packs"]
+            archive = variants._read_archive(root / "packs/global.zip")
+            self.assertIn("arc_format_104/" + variants.BLOCKS_ATLAS, archive)
+            self.assertEqual(universal["stats"]["format63Plus"]["fontSheetsAdded"], 1)
+            self.assertEqual(universal["stats"]["format104"]["unusedVanillaBlockSourcesRemoved"], 1)
+            client = variants.Client("26.3", 777, [97, 1], (97, 1), frozenset())
+            expected, stats = variants._variant_files(files, self.meta, client)
+            self.assertEqual(specialized["stats"], stats)
+            self.assertEqual(variants._read_archive(root / "packs/global-26.3.zip"), expected)
+
+
 class ResourcePackVariantsTest(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

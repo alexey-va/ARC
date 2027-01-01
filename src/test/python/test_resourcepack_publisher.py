@@ -40,7 +40,10 @@ root = pathlib.Path(os.environ['FAKE_ROOT'])
 if sys.argv[1:3] == ['s3api', 'head-object']:
     path = root / 'bucket' / sys.argv[sys.argv.index('--key') + 1]
     if not path.exists(): sys.exit(1)
-    print(str(path.stat().st_size) + '\\t' + path.with_suffix('.metadata').read_text())
+    query = sys.argv[sys.argv.index('--query') + 1]
+    key = os.environ.get('FAKE_SHA_FIELD', 'sha256')
+    digest = path.with_suffix('.metadata').read_text() if 'Metadata.' + key in query else 'None'
+    print(str(path.stat().st_size) + '\\t' + digest)
     sys.exit(0)
 source, target = sys.argv[3:5]
 if target == '-':
@@ -107,6 +110,19 @@ else: sys.exit(2)
         self.assertEqual(original_notification_sha, hashlib.sha256(original_manifest.encode()).hexdigest())
         self.assertEqual(changed_notification_sha, hashlib.sha256(changed_manifest.encode()).hexdigest())
         self.assertEqual((self.root / "actions").read_text().splitlines(), actions * 2)
+
+    def test_unchanged_yandex_objects_skip_upload_and_notification(self):
+        self.env["FAKE_SHA_FIELD"] = "Sha256"
+        self.publish()
+        actions = (self.root / "actions").read_text()
+        self.publish()
+        self.assertEqual((self.root / "actions").read_text(), actions)
+
+        # A stale digest must still repair a same-size object.
+        pack = self.root / "bucket/RusCraftingResource.zip"
+        pack.with_suffix(".metadata").write_text("0" * 64)
+        self.publish()
+        self.assertEqual((self.root / "actions").read_text(), actions * 2)
 
     def test_failed_variant_upload_never_notifies_or_commits_manifest(self):
         self.env["FAIL_OBJECT"] = "RusCraftingResource-26.3.zip"
