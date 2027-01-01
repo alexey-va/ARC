@@ -7,6 +7,11 @@ available through the `/arc items rewards` direct shortcut, separate from the
 `/arc items` root menu. The shortcut stays available while the ItemsAdder index
 is loading; backend case reward issuance continues to use the same catalogue.
 
+`/arcitems` and `/arcitems rewards` use the same player handlers. Staff can
+use `/arcitems give <namespace:id>` for one item from the live all-items
+index. Both the index and grant permissions are required. The command checks
+recipe access and never accepts a recipient, amount or arbitrary item data.
+
 ## Ammunition
 
 ArcEvents owns the three shapeless workbench recipes. For the matching box

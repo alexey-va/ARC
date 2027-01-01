@@ -96,6 +96,26 @@ commands:
     description: Управление рюкзаками и выдача снаряжения
     permission: arc.backpack.give;arc.admin
     usage: /arcbackpack admin
+  arcitems:
+    description: Каталог предметов и наград
+    permission: arc.items.catalog.use;arc.admin
+    usage: /arcitems [rewards]
+  arcweapons:
+    description: Пробные клинки и посохи
+    permission: arc.test;arc.admin
+    usage: /arcweapons admin
+  arcanchors:
+    description: Путевые якоря и жезлы перехода
+    permission: arc.travelanchors.admin;arc.admin
+    usage: /arcanchors admin
+  arcmeteor:
+    description: Управление метеором на Выживании
+    permission: arc.admin
+    usage: /arcmeteor admin
+  arcnpc:
+    description: Циклы и разговоры жителей Origin
+    permission: arc.admin
+    usage: /arcnpc admin
   x:
     description: x
     usage: x

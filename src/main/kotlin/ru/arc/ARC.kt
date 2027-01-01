@@ -20,20 +20,28 @@ import ru.arc.metrics.ArcTelemetryProviderBridge
 import ru.arc.audit.autosell.AutoSellAuditModule
 import ru.arc.commands.XCommand
 import ru.arc.commands.MainMenuCommand
+import ru.arc.commands.arc.AnchorsRoot
 import ru.arc.commands.arc.ArcCommand
 import ru.arc.commands.arc.BackpackRoot
 import ru.arc.commands.arc.FurnitureRoot
+import ru.arc.commands.arc.ItemsRoot
 import ru.arc.commands.arc.LegacySubCommandExecutor
+import ru.arc.commands.arc.MeteorRoot
+import ru.arc.commands.arc.NpcRoot
 import ru.arc.commands.arc.OperatorCommand
+import ru.arc.commands.arc.WeaponsRoot
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
+import ru.arc.commands.arc.subcommands.BladeTestSubCommand
 import ru.arc.commands.arc.subcommands.BlokBankSubCommand
 import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.commands.arc.subcommands.BuySubCommand
 import ru.arc.commands.arc.subcommands.EliteLootSubCommand
 import ru.arc.commands.arc.subcommands.GiveBoostSubCommand
 import ru.arc.commands.arc.subcommands.HuntSubCommand
+import ru.arc.commands.arc.subcommands.ItemsCatalogSubCommand
 import ru.arc.invsnapshots.InvlistCommand
 import ru.arc.commands.arc.subcommands.SoundFollowSubCommand
+import ru.arc.commands.arc.subcommands.StaffTestSubCommand
 import ru.arc.commands.arc.subcommands.TestSubCommand
 import ru.arc.commands.arc.subcommands.TreasuresSubCommand
 import ru.arc.commands.chat.ChatModeAliasCommand
@@ -589,6 +597,7 @@ open class ARC : JavaPlugin() {
                 ru.arc.misc.JoinMessageGuiFactory.attach(requireNotNull(config.joinMessageDialog))
             }
             ModuleRegistry.reloadAll()
+            if (runtimeProfile == ArcRuntimeProfile.FULL) refreshOperatorPermissions()
             bindTelemetryRegistry(MetricsModule.registry())
             baseSidebar?.refresh()
             tablist?.refresh()
@@ -705,6 +714,12 @@ open class ARC : JavaPlugin() {
         // Keep diagnostics available when a dependency fails to start.
         registerCommand("arcfurniture", OperatorCommand(FurnitureRoot), null)
         registerCommand("arcbackpack", OperatorCommand(BackpackRoot), null)
+        registerCommand("arcitems", OperatorCommand(ItemsRoot), null)
+        registerCommand("arcweapons", OperatorCommand(WeaponsRoot), null)
+        registerCommand("arcanchors", OperatorCommand(AnchorsRoot), null)
+        registerCommand("arcmeteor", OperatorCommand(MeteorRoot), null)
+        registerCommand("arcnpc", OperatorCommand(NpcRoot), null)
+        refreshOperatorPermissions()
         if (PilloryModule.supported(serverName)) {
             registerCommand("pillory", PilloryCommand, PilloryCommand)
         } else {
@@ -783,6 +798,18 @@ open class ARC : JavaPlugin() {
     private fun removeSnapshotInventoryAlias(commandMap: org.bukkit.command.CommandMap, alias: Command) {
         commandMap.knownCommands.filterValues { it === alias }.keys.toList().forEach { commandMap.knownCommands.remove(it) }
         alias.unregister(commandMap)
+    }
+
+    /** Keep Bukkit's initial command tree in sync with configurable /arc action permissions. */
+    internal fun refreshOperatorPermissions() {
+        fun bind(root: String, vararg actions: ru.arc.commands.arc.SubCommand) {
+            val permissions = actions.map { it.permission }
+            getCommand(root)?.permission = if (null in permissions) null
+                else (permissions + "arc.admin").distinct().joinToString(";")
+        }
+        bind("arcitems", ItemsCatalogSubCommand)
+        bind("arcweapons", BladeTestSubCommand, StaffTestSubCommand)
+        bind("arcanchors", ru.arc.travelanchors.TravelAnchorSubCommand)
     }
 
     private fun registerCommand(

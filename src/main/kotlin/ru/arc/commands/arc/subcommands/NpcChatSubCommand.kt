@@ -113,5 +113,5 @@ object NpcChatSubCommand : SubCommand {
             else -> null
         }
 
-    private const val ORIGIN_WORLD = "rc_origin_spawn"
+    internal const val ORIGIN_WORLD = "rc_origin_spawn"
 }

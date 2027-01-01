@@ -19,7 +19,7 @@ internal object FurnitureRoot : OperatorActions {
     override fun allowed(player: Player) = player.hasPermission(FurnitureSubCommand.ADMIN_PERMISSION) ||
         player.hasPermission("arc.items.catalog.give") || player.hasPermission("arc.admin")
 
-    fun canGive(player: Player) = ItemsCatalogModule.furnitureController?.canIssue(player) == true &&
+    fun canGive(player: Player) = ItemsCatalogModule.catalogController?.canIssue(player) == true &&
         player.checkPermission(ItemsCatalogSubCommand.permission)
 
     private fun actions(sender: CommandSender) = buildList {
@@ -34,10 +34,10 @@ internal object FurnitureRoot : OperatorActions {
 
     override fun admin(sender: CommandSender) {
         val snapshot = ItemsCatalogModule.currentSnapshot()
-        if (snapshot?.furnitureRecipes.isNullOrEmpty() || ItemsCatalogModule.furnitureController == null) {
+        if (snapshot?.furnitureRecipes.isNullOrEmpty() || ItemsCatalogModule.catalogController == null) {
             return sender.operatorHeader("Мебель · каталог пока недоступен")
         }
-        val ids = ItemsCatalogModule.furnitureController?.furnitureIds(sender as? Player).orEmpty()
+        val ids = ItemsCatalogModule.catalogController?.furnitureIds(sender as? Player).orEmpty()
         sender.operatorHeader("Мебель · авторских комплектов ${Cabinet.entries.count { it.id in ids }}")
         val actions = actions(sender)
         if ("catalog" in actions) sender.operatorHint("/arcfurniture catalog", "открыть каталог мебели")
@@ -52,9 +52,9 @@ internal object FurnitureRoot : OperatorActions {
 
     override fun debug(sender: ConsoleCommandSender) {
         val snapshot = ItemsCatalogModule.currentSnapshot()
-        val ids = ItemsCatalogModule.furnitureController?.furnitureIds(null).orEmpty()
+        val ids = ItemsCatalogModule.catalogController?.furnitureIds(null).orEmpty()
         val missing = guards.filterNot(ids::contains)
-        sender.sendMessage(Component.text("furniture controller=${ItemsCatalogModule.furnitureController != null} " +
+        sender.sendMessage(Component.text("furniture controller=${ItemsCatalogModule.catalogController != null} " +
             "index=${snapshot != null} recipes=${ItemsCatalogModule.furnitureRecipesEnabled()} " +
             "plans=${snapshot?.furnitureRecipes?.size ?: 0} issues=${snapshot?.issues?.size ?: 0} " +
             "kits=${Cabinet.entries.count { it.id in ids }}/${Cabinet.entries.size} " +
@@ -80,7 +80,7 @@ internal object FurnitureRoot : OperatorActions {
             return sender.operatorHeader("Каталог мебели пока недоступен")
         }
         if (action !in actions(sender)) return sender.sendMessage(CommandConfig.noPermission())
-        val controller = ItemsCatalogModule.furnitureController
+        val controller = ItemsCatalogModule.catalogController
             ?: return sender.operatorHeader("Каталог мебели пока недоступен")
         if (action != "give") {
             if (sender !is Player || args.size != 1) return admin(sender)
@@ -108,7 +108,7 @@ internal object FurnitureRoot : OperatorActions {
         val actions = actions(sender)
         if (args.size == 1) return actions
         if (!args[0].equals("give", true) || "give" !in actions || args.size > 3) return emptyList()
-        val ids = ItemsCatalogModule.furnitureController?.furnitureIds(sender as? Player) ?: return emptyList()
+        val ids = ItemsCatalogModule.catalogController?.furnitureIds(sender as? Player) ?: return emptyList()
         if (args.size == 3) return if (sender.isLocalConsole() && select(args[1].lowercase(), ids) != null)
             onlinePlayerNames() else emptyList()
         val prefix = args[1].lowercase()

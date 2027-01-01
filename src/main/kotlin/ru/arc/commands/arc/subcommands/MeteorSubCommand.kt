@@ -14,7 +14,7 @@ internal object MeteorSubCommand : SubCommand {
     override val playerOnly = false
     override val defaultDescription = "Управление падением метеора на Выживании"
     override val defaultUsage = "/arc meteor [status|start|stop]"
-    private val actions = listOf("status", "start", "stop")
+    val actions = listOf("status", "start", "stop")
 
     override fun isAvailable() = MeteorModule.available()
 

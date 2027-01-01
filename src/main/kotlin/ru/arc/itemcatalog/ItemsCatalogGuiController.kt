@@ -314,6 +314,30 @@ class ItemsCatalogGuiController(
     internal fun canIssue(player: Player) = active.get() && player.hasPermission(settings.givePermission) &&
         !service.currentSnapshot()?.furnitureRecipes.isNullOrEmpty()
 
+    /** A typed ID is no broader than a click in this viewer's “Все предметы” section. */
+    internal fun canIssueById(player: Player): Boolean {
+        val snapshot = service.currentSnapshot() ?: return false
+        return active.get() && settings.showAll && player.canSee(settings.allPermission) &&
+            player.hasPermission(settings.givePermission) && snapshot.registryItemIds.isNotEmpty() &&
+            (!settings.homeLoom || snapshot.furnitureRecipes.isNotEmpty())
+    }
+
+    internal fun suggestIds(player: Player, prefix: String): List<String> {
+        if (!canIssueById(player)) return emptyList()
+        val snapshot = service.currentSnapshot() ?: return emptyList()
+        return snapshot.registryItemIds.asSequence()
+            .filter { it.startsWith(prefix, ignoreCase = true) && snapshot.furnitureRecipes[it]?.allowed(player) != false }
+            .take(100).toList()
+    }
+
+    internal fun issueById(player: Player, id: String) {
+        val snapshot = service.currentSnapshot()
+        if (!player.isOnline || player.isDead || !canIssueById(player) || snapshot == null ||
+            snapshot.registryItemIds.binarySearch(id) < 0 || snapshot.furnitureRecipes[id]?.allowed(player) == false
+        ) return sendConfigured(player, settings.unavailableMessage, id)
+        giveItem(player, id)
+    }
+
     /** Restrict command grants to the live furniture catalog, including tools and workshop materials. */
     internal fun furnitureIds(viewer: Player?): Set<String> {
         // A refresh retains the old browsing categories but clears the recipe permission index.

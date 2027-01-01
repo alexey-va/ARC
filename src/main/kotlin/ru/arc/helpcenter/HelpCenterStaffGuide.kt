@@ -8,14 +8,22 @@ import ru.arc.board.BoardManager
 import ru.arc.board.boardPublicationPermissions
 import ru.arc.board.agreements.AgreementActions
 import ru.arc.commands.arc.FurnitureRoot
+import ru.arc.commands.arc.ItemsRoot
+import ru.arc.commands.arc.NpcRoot
 import ru.arc.commands.arc.subcommands.BackpackSubCommand
 import ru.arc.commands.arc.subcommands.AdminSubCommand
 import ru.arc.commands.arc.subcommands.FurnitureSubCommand
+import ru.arc.commands.arc.subcommands.MeteorSubCommand
 import ru.arc.graves.GRAVES_ADMIN_PERMISSION
 import ru.arc.graves.GravesModule
 import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.pillory.PilloryCommand
 import ru.arc.pillory.PilloryModule
+import ru.arc.commands.arc.WeaponsRoot
+import ru.arc.commands.arc.subcommands.BladeTestSubCommand
+import ru.arc.commands.arc.subcommands.StaffTestSubCommand
+import ru.arc.travelanchors.TravelAnchorSubCommand
+import ru.arc.commands.arc.hasSubcommandAccess
 
 /** Authored examples are text only. One permission check feeds both the page and its search terms. */
 internal data class StaffLine(val permission: String, val example: String, val hint: String)
@@ -38,6 +46,8 @@ internal data class HelpCenterStaffGuide(
 
     fun visibleSections(player: Player, permissions: LuckPermsHook): List<StaffSection> = sections.mapNotNull { section ->
         if (section == pillory) return@mapNotNull section.takeIf { canUsePillory(player) }
+        if (section == items) return@mapNotNull section.takeIf { ItemsRoot.canGive(player) }
+        if (section == meteor && !MeteorSubCommand.isAvailable()) return@mapNotNull null
         if (section == boardDisputes) return@mapNotNull section.takeIf {
             BoardManager.isAvailable() && AgreementActions.canArbitrate(player)
         }
@@ -45,8 +55,15 @@ internal data class HelpCenterStaffGuide(
             fun allowed(node: String) = if (section.server == null) player.hasPermission(node)
                 else permissions.hasPermissionAt(player, node, section.server, section.world)
             when (line.permission) {
+                AdminSubCommand.permission -> when (line) {
+                    in npcCycles -> NpcRoot.canCycle(player)
+                    npcChat -> NpcRoot.canChat(player)
+                    else -> allowed(line.permission)
+                }
                 FurnitureSubCommand.ADMIN_PERMISSION -> FurnitureSubCommand.canShowWorkbench(player)
                 "arc.items.catalog.give" -> FurnitureRoot.canGive(player)
+                "arc.travelanchors.admin" -> TravelAnchorSubCommand.isAvailable() && player.hasSubcommandAccess(TravelAnchorSubCommand)
+                "arc.test" -> WeaponsRoot.canUse(player, if (line == staffSpells) StaffTestSubCommand else BladeTestSubCommand)
                 GRAVES_ADMIN_PERMISSION -> allowed(line.permission) && GravesModule.isAvailable()
                 BackpackSubCommand.GIVE_PERMISSION -> allowed(line.permission) && BackpacksModule.isAvailable() &&
                     (line !in backpackEquipment || allowed(AdminSubCommand.permission))
@@ -161,6 +178,23 @@ internal data class HelpCenterStaffGuide(
             StaffLine("arcbuild.display", "/builder display text Привет", "Создать надпись. Для блоков и предметов есть block и item."),
         ), "spawn")
         private val moderation = listOf(history, penalties, pillory, network)
+        private val meteor = StaffSection("Метеор на Выживании", listOf(
+            StaffLine(AdminSubCommand.permission, "/arcmeteor status", "Узнать место падения и число стражей."),
+            StaffLine(AdminSubCommand.permission, "/arcmeteor start", "Начать настоящий бой с наградой рядом с собой в мире с биомами или в ванильном мире."),
+            StaffLine(AdminSubCommand.permission, "/arcmeteor stop", "Убрать метеор и охрану без выдачи шкатулки."),
+        ), "survival")
+        private val items = StaffSection("Предметы и награды", listOf(
+            StaffLine("arc.items.catalog.give", "/arcitems catalog", "Открыть каталог предметов."),
+            StaffLine("arc.items.catalog.give", "/arcitems rewards", "Открыть сокровищницу наград."),
+            StaffLine("arc.items.catalog.give", "/arcitems give <ID>", "Получить предмет себе. Укажи полный ID из каталога."),
+        ), note = "Список команд — /arcitems admin.")
+        private val staffSpells = StaffLine("arc.test", "/arcweapons staff all [ник]", "Все пробные посохи.")
+        private val npcCycles = listOf(
+            StaffLine(AdminSubCommand.permission, "/arcnpc cycle list", "Посмотреть доступные сцены и циклы."),
+            StaffLine(AdminSubCommand.permission, "/arcnpc cycle status", "Проверить состояние циклов."),
+        )
+        private val npcChat = StaffLine(AdminSubCommand.permission, "/arcnpc chat start <роль>",
+            "Подойди к жителю в Origin и выбери его роль.")
         private val backpackEquipment = listOf(
             StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arcbackpack give mimic 6", "«Мимик» на 108 ячеек. Дизайн и уровень выбирай через Tab."),
             StaffLine(BackpackSubCommand.GIVE_PERMISSION, "/arcbackpack charm step", "Получить чарм «Высокий шаг»."),
@@ -171,11 +205,7 @@ internal data class HelpCenterStaffGuide(
             HelpCenterStaffGuide("admin", "Я Админ",
                 "Ты хранитель большой красной кнопки. Прежде чем нажать, загляни в историю. Вдруг ещё всё чинится словами?",
                 listOf(
-                    StaffSection("Метеор на Выживании", listOf(
-                        StaffLine(AdminSubCommand.permission, "/arc meteor status", "Узнать место падения и число стражей."),
-                        StaffLine(AdminSubCommand.permission, "/arc meteor start", "Начать настоящий бой с наградой рядом с собой в мире с биомами или в ванильном мире."),
-                        StaffLine(AdminSubCommand.permission, "/arc meteor stop", "Убрать метеор и охрану без выдачи шкатулки."),
-                    ), "survival"),
+                    meteor,
                     StaffSection("Пульт администратора", listOf(
                         StaffLine(AdminSubCommand.permission, "/arc admin", "Проверить готовность сервера и открыть список доступных команд."),
                         StaffLine(AdminSubCommand.permission, "/proxyarc admin", "Число игроков в сети и время до перезапуска прокси."),
@@ -183,9 +213,6 @@ internal data class HelpCenterStaffGuide(
                         StaffLine(GRAVES_ADMIN_PERMISSION, "/graves admin [сервер]",
                             "Выбери активную могилу. Можно посмотреть содержимое или телепортироваться к ней. Забрать вещи нельзя."),
                         StaffLine("tab.group.admin", "Меню → Настройки → Настройки администратора", "Невидимость, неуязвимость и наблюдение за чатом и командами."),
-                        StaffLine("arc.test", "/arc bladetest", "Взять себе все пять мечей с приёмами. Освободи 5 ячеек."),
-                        StaffLine("arc.test", "/arc bladetest dragon", "Один меч себе. Стили — rift, phoenix, lotus, wolf, dragon."),
-                        StaffLine("arc.test", "/arc bladetest wolf 60 Ник", "Меч 60-го уровня игроку онлайн. all — весь набор."),
                         StaffLine("huskhomes.command.homelist.other", "Дома и телепорты → Дома игроков",
                             "Найди игрока по нику. В карточке дома можно телепортироваться, изменить доступ, перенести или удалить точку."),
                         StaffLine("justteams.admin", "/team admin", "Управление кланами, их домами и точками телепортации."),
@@ -193,6 +220,18 @@ internal data class HelpCenterStaffGuide(
                         StaffLine("cmi.keepinventory", "После смерти", "Вещи остаются в инвентаре."),
                         StaffLine("cmi.keepexp", "Опыт", "Тоже остаётся с тобой."),
                     )),
+                    items,
+                    StaffSection("Пробное оружие", listOf(
+                        StaffLine("arc.test", "/arcweapons blade all", "Все пять мечей с приёмами. Освободи 5 ячеек."),
+                        StaffLine("arc.test", "/arcweapons blade dragon 60 [ник]", "Меч 60-го уровня. Стили — rift, phoenix, lotus, wolf, dragon."),
+                        staffSpells,
+                    ), note = "Без ника — себе, с ником — игроку онлайн."),
+                    StaffSection("Путевые якоря", listOf(
+                        StaffLine("arc.travelanchors.admin", "/arcanchors give", "Личный якорь."),
+                        StaffLine("arc.travelanchors.admin", "/arcanchors public Ник 2", "Два общих якоря игроку онлайн."),
+                        StaffLine("arc.travelanchors.admin", "/arcanchors staff", "Жезл перехода."),
+                    ), note = "Без ника получишь один предмет себе. После ника можно указать количество."),
+                    StaffSection("Жители Origin", npcCycles + npcChat),
                     StaffSection("Мебель и часовые", listOf(
                         StaffLine(FurnitureSubCommand.ADMIN_PERMISSION, "/arcfurniture bench", "Открыть книгу верстака без запуска сборки."),
                         StaffLine("arc.items.catalog.give", "/arcfurniture catalog",

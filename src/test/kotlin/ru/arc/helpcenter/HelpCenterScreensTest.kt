@@ -50,6 +50,12 @@ import ru.arc.board.BoardManager
 import ru.arc.board.BoardQuote
 import ru.arc.board.boardPublicationPermissions
 import ru.arc.commands.arc.FurnitureRoot
+import ru.arc.commands.arc.ItemsRoot
+import ru.arc.commands.arc.NpcRoot
+import ru.arc.commands.arc.WeaponsRoot
+import ru.arc.commands.arc.subcommands.BladeTestSubCommand
+import ru.arc.commands.arc.subcommands.StaffTestSubCommand
+import ru.arc.travelanchors.TravelAnchorSubCommand
 import ru.arc.commands.arc.subcommands.BoardSubCommand
 import ru.arc.config.BoardConfig
 import ru.arc.adapt.AdaptDialog
@@ -74,6 +80,7 @@ import ru.arc.hooks.luckperms.LuckPermsHook
 import ru.arc.hooks.cmi.IGNORE_ALL
 import ru.arc.hooks.cmi.IgnoreOptions
 import ru.arc.hooks.cmi.IgnoreSettings
+import ru.arc.meteor.MeteorModule
 import ru.arc.pillory.PilloryCommand
 import ru.arc.itemcatalog.ItemsCatalogModule
 import ru.arc.sidebar.SidebarSection
@@ -91,6 +98,7 @@ import ru.arc.rtp.RtpWorldBinding
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.staffspells.api.StaffHudMode
 import ru.arc.staffspells.api.StaffHudPlacement
+import ru.arc.travelanchors.TravelAnchorsModule
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -1697,30 +1705,43 @@ class HelpCenterScreensTest {
         dialogCloses shouldBe 0
     }
 
-    @Test
-    fun `meteor help follows Survival admin permission in role and search`() {
+    private fun adminGuide(plugin: Plugin): LuckPermsHook {
         controller.close()
-        controller = newController(paper.createSimplePlugin("MeteorGuide"), ai = false)
+        controller = newController(plugin, ai = false)
         val hook = mockk<LuckPermsHook>()
         permissions = hook
         every { hook.activeGroups(player) } returns setOf("admin")
         every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
-        every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns true
-        open(HelpCenterPage.ROOT)
-        click("role_admin")
-        body() shouldContain "/arc meteor start"
-        body() shouldContain "/arc meteor stop"
-        click("back")
-        click("search")
-        click("search", "/arc meteor")
-        click("result_role_admin")
-        body() shouldContain "/arc meteor status"
-        every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns false
-        open(HelpCenterPage.ROOT)
-        click("search")
-        click("search", "/arc meteor")
-        screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
-        executed shouldBe emptyList()
+        return hook
+    }
+
+    @Test
+    fun `meteor help follows Survival admin permission in role and search`() {
+        val hook = adminGuide(paper.createSimplePlugin("MeteorGuide"))
+        mockkObject(MeteorModule) {
+            every { MeteorModule.available() } returns true
+            every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns true
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arcmeteor start"
+            body() shouldContain "в мире с биомами или в ванильном мире"
+            body() shouldContain "/arcmeteor stop"
+            body() shouldContain "без выдачи шкатулки"
+            click("back")
+            click("search")
+            click("search", "/arcmeteor")
+            click("result_role_admin")
+            body() shouldContain "/arcmeteor status"
+            click("back")
+            every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns false
+            click("search", "/arcmeteor")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns true
+            every { MeteorModule.available() } returns false
+            click("search", "/arcmeteor")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            executed shouldBe emptyList()
+        }
     }
 
     @Test
@@ -2112,47 +2133,174 @@ class HelpCenterScreensTest {
     }
 
     @Test
-    fun `blade test examples are read only and searchable only by admins with arc test`() {
-        controller.close()
-        val plugin = paper.createSimplePlugin("BladeTestGuide")
-        controller = newController(plugin, ai = false)
-        val hook = mockk<LuckPermsHook>()
-        permissions = hook
-        every { hook.activeGroups(player) } returns setOf("admin")
-        every { hook.hasPermissionAt(player, any(), any(), any()) } returns false
-        val grant = player.addAttachment(plugin, "arc.test", true)
-        val before = player.inventory.storageContents.toList()
-        open(HelpCenterPage.ROOT)
-        click("role_admin")
-        body() shouldContain "пять мечей с приёмами"
-        body() shouldContain "5 ячеек"
-        body() shouldContain "/arc bladetest dragon"
-        body() shouldContain "rift, phoenix, lotus, wolf, dragon"
-        click("back")
-        click("search")
-        click("search", "bladetest")
-        click("result_role_admin")
-        screen.id shouldBe "help.role.admin"
-        body() shouldContain "/arc bladetest wolf 60 Ник"
-        body() shouldContain "all — весь набор"
-        screen.buttons shouldBe emptyList()
-        screen.body.forEach { row ->
-            row.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
-                .none { it.clickEvent() != null } shouldBe true
+    fun `item commands follow catalog issuance independently of furniture in admin help and search`() {
+        val plugin = paper.createSimplePlugin("ItemsGuide")
+        val hook = adminGuide(plugin)
+        val grant = player.addAttachment(plugin, "arc.items.catalog.give", true)
+        grant.setPermission("arc.items.catalog.use", true)
+        mockkObject(ItemsRoot, FurnitureRoot) {
+            every { ItemsRoot.canGive(player) } answers {
+                player.hasPermission("arc.items.catalog.give") && player.hasPermission("arc.items.catalog.use")
+            }
+            every { FurnitureRoot.canGive(player) } returns false
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arcitems admin"
+            body() shouldContain "/arcitems catalog"
+            body() shouldContain "/arcitems rewards"
+            body().contains("/arcfurniture give") shouldBe false
+            click("back")
+            click("search")
+            click("search", "/arcitems")
+            click("result_role_admin")
+            body() shouldContain "/arcitems give <ID>"
+            body() shouldContain "Получить предмет себе"
+            body() shouldContain "полный ID"
+            body().contains("debug") shouldBe false
+            click("back")
+            grant.setPermission("arc.items.catalog.use", false)
+            click("result_role_admin")
+            body().contains("/arcitems") shouldBe false
+            click("back")
+            grant.setPermission("arc.items.catalog.use", true)
+            grant.setPermission("arc.items.catalog.give", false)
+            click("search", "arcitems")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.items.catalog.give", true)
+            every { hook.activeGroups(player) } returns setOf("tester")
+            click("search", "arcitems")
+            screen.buttons.none { it.id.value.startsWith("result_role_") } shouldBe true
+            executed shouldBe emptyList()
         }
-        click("back")
-        grant.setPermission("arc.test", false)
-        click("result_role_admin")
-        body().contains("bladetest") shouldBe false
-        click("back")
-        click("search", "bladetest")
-        screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
-        grant.setPermission("arc.test", true)
-        every { hook.activeGroups(player) } returns setOf("tester")
-        click("search", "bladetest")
-        screen.buttons.none { it.id.value.startsWith("result_role_") } shouldBe true
-        executed shouldBe emptyList()
-        player.inventory.storageContents.toList() shouldBe before
+    }
+
+    @Test
+    fun `travel anchor commands need the module and grant permission in admin help and search`() {
+        val plugin = paper.createSimplePlugin("AnchorCommandsGuide")
+        adminGuide(plugin)
+        val grant = player.addAttachment(plugin, "arc.travelanchors.admin", true)
+        mockkObject(TravelAnchorsModule, TravelAnchorSubCommand) {
+            every { TravelAnchorSubCommand.permission } returns "arc.travelanchors.admin"
+            every { TravelAnchorsModule.isEnabled } returns true
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arcanchors give"
+            body() shouldContain "/arcanchors public Ник 2"
+            body() shouldContain "/arcanchors staff"
+            body() shouldContain "Без ника получишь один предмет себе"
+            click("back")
+            click("search")
+            click("search", "/arcanchors")
+            click("result_role_admin")
+            body() shouldContain "Жезл перехода"
+            click("back")
+            grant.setPermission("arc.travelanchors.admin", false)
+            click("result_role_admin")
+            body().contains("/arcanchors") shouldBe false
+            click("back")
+            click("search", "arcanchors")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.travelanchors.admin", true)
+            every { TravelAnchorSubCommand.permission } returns "arc.anchor.special"
+            click("search", "arcanchors")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.anchor.special", true)
+            every { TravelAnchorsModule.isEnabled } returns false
+            click("search", "arcanchors")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            executed shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `NPC cycles and chat follow their own providers and admin access in role and search`() {
+        val plugin = paper.createSimplePlugin("NpcGuide")
+        adminGuide(plugin)
+        val grant = player.addAttachment(plugin, "arc.admin", true)
+        var cycles = true
+        var chat = false
+        mockkObject(NpcRoot) {
+            every { NpcRoot.canCycle(player) } answers { cycles && player.hasPermission("arc.admin") }
+            every { NpcRoot.canChat(player) } answers { chat && player.hasPermission("arc.admin") }
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "/arcnpc cycle list"
+            body() shouldContain "/arcnpc cycle status"
+            body().contains("/arcnpc chat") shouldBe false
+            click("back")
+            click("search")
+            click("search", "cycle")
+            click("result_role_admin")
+            body() shouldContain "/arcnpc cycle list"
+            click("back")
+            cycles = false
+            chat = true
+            click("result_role_admin")
+            body().contains("/arcnpc cycle") shouldBe false
+            body() shouldContain "/arcnpc chat start <роль>"
+            body().contains("debug") shouldBe false
+            click("back")
+            click("search", "cycle")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            click("search", "arcnpc chat")
+            click("result_role_admin")
+            body() shouldContain "Подойди к жителю"
+            click("back")
+            cycles = true
+            grant.setPermission("arc.admin", false)
+            click("search", "arcnpc")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            executed shouldBe emptyList()
+        }
+    }
+
+    @Test
+    fun `blade test examples are read only and searchable only by admins with arc test`() {
+        mockkObject(WeaponsRoot) {
+            every { WeaponsRoot.canUse(player, BladeTestSubCommand) } answers { player.hasPermission("arc.test") }
+            every { WeaponsRoot.canUse(player, StaffTestSubCommand) } answers { player.hasPermission("arc.staff.special") }
+            val plugin = paper.createSimplePlugin("BladeTestGuide")
+            val hook = adminGuide(plugin)
+            val grant = player.addAttachment(plugin, "arc.test", true)
+            val before = player.inventory.storageContents.toList()
+            open(HelpCenterPage.ROOT)
+            click("role_admin")
+            body() shouldContain "пять мечей с приёмами"
+            body() shouldContain "5 ячеек"
+            body() shouldContain "/arcweapons blade all"
+            body() shouldContain "/arcweapons blade dragon 60 [ник]"
+            body() shouldContain "rift, phoenix, lotus, wolf, dragon"
+            click("back")
+            click("search")
+            click("search", "arcweapons staff")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.staff.special", true)
+            click("search", "arcweapons staff")
+            click("result_role_admin")
+            screen.id shouldBe "help.role.admin"
+            body() shouldContain "/arcweapons staff all [ник]"
+            body() shouldContain "Без ника — себе, с ником — игроку онлайн."
+            body().contains("debug") shouldBe false
+            screen.buttons shouldBe emptyList()
+            screen.body.forEach { row ->
+                row.text.iterable(net.kyori.adventure.text.ComponentIteratorType.DEPTH_FIRST)
+                    .none { it.clickEvent() != null } shouldBe true
+            }
+            click("back")
+            grant.setPermission("arc.test", false)
+            grant.setPermission("arc.staff.special", false)
+            click("result_role_admin")
+            body().contains("/arcweapons") shouldBe false
+            click("back")
+            click("search", "arcweapons")
+            screen.buttons.none { it.id.value == "result_role_admin" } shouldBe true
+            grant.setPermission("arc.test", true)
+            every { hook.activeGroups(player) } returns setOf("tester")
+            click("search", "arcweapons")
+            screen.buttons.none { it.id.value.startsWith("result_role_") } shouldBe true
+            executed shouldBe emptyList()
+            player.inventory.storageContents.toList() shouldBe before
+        }
     }
 
     @Test

@@ -19,7 +19,11 @@ import ru.arc.itemcatalog.*
 import ru.arc.weaving.*
 
 class OperatorCommandTest : CommandDispatchTestBase() {
-    private val roots = listOf("arcfurniture", "arcfurnite", "arcbackpack")
+    private val roots = mapOf(
+        "arcfurniture" to "guardsMissing=", "arcfurnite" to "guardsMissing=", "arcbackpack" to "backpacks=",
+        "arcitems" to "items controller=", "arcweapons" to "weapons=", "arcanchors" to "travelAnchors=",
+        "arcmeteor" to "meteor available=", "arcnpc" to "originProvider=",
+    )
     private val guards = listOf(Cabinet.NIGHT_WATCH, Cabinet.SPEAR_GUARD, Cabinet.FOREST_ARCHER,
         Cabinet.DESERT_GUARD, Cabinet.COPPER_WARDEN)
 
@@ -31,12 +35,12 @@ class OperatorCommandTest : CommandDispatchTestBase() {
         val block = mockk<BlockCommandSender>(relaxed = true)
         for (sender in listOf<CommandSender>(remote, block)) every { sender.hasPermission(any<String>()) } returns true
         mockkObject(ItemsCatalogModule, BackpacksModule) {
-            for (root in roots) {
+            for (root in roots.keys) {
                 val command = requireNotNull(plugin.getCommand(if (root == "arcfurnite") "arcfurniture" else root))
                 assertSame(command, server.commandMap.getCommand(root))
                 assertSame(command, server.commandMap.getCommand("arc:$root"))
                 assertTrue(command.executor is OperatorCommand)
-                assertFalse(command.testPermissionSilent(visitor))
+                assertEquals(root == "arcitems", command.testPermissionSilent(visitor), root)
                 assertTrue(command.testPermissionSilent(admin))
                 val handler = command.executor as OperatorCommand
                 for (sender in listOf<CommandSender>(admin, visitor, remote, block)) {
@@ -45,18 +49,18 @@ class OperatorCommandTest : CommandDispatchTestBase() {
                         assertTrue(handler.onTabComplete(sender, command, root, args + "").isEmpty())
                     }
                 }
-                assertTrue(handler.onTabComplete(visitor, command, root, arrayOf("")).isEmpty())
+                if (root != "arcitems") assertTrue(handler.onTabComplete(visitor, command, root, arrayOf("")).isEmpty())
                 assertTrue(handler.onTabComplete(remote, command, root, arrayOf("")).isEmpty())
             }
             verify(exactly = 0) {
                 BackpacksModule.diagnostics()
                 BackpacksModule.isAvailable()
-                ItemsCatalogModule.furnitureController
+                ItemsCatalogModule.catalogController
                 ItemsCatalogModule.currentSnapshot()
             }
         }
         val console = server.consoleSender
-        for (root in roots) {
+        for ((root, diagnostic) in roots) {
             val command = requireNotNull(server.commandMap.getCommand(root))
             assertTrue("debug" in command.tabComplete(console, root, arrayOf("")))
             assertFalse("debug" in command.tabComplete(admin, root, arrayOf("")))
@@ -64,7 +68,7 @@ class OperatorCommandTest : CommandDispatchTestBase() {
             assertTrue(server.dispatchCommand(console, "$root DeBuG"))
             val lines = generateSequence { console.nextMessage() }.joinToString(" ")
             assertTrue(lines.contains("ARC="), lines)
-            assertTrue(lines.contains(if (root == "arcbackpack") "backpacks=" else "guardsMissing="), lines)
+            assertTrue(lines.contains(diagnostic), lines)
             assertTrue(server.dispatchCommand(console, "$root admin"))
         }
     }
@@ -92,7 +96,7 @@ class OperatorCommandTest : CommandDispatchTestBase() {
         val controller = ItemsCatalogGuiController(settings, service)
         mockkObject(ItemsCatalogModule) {
             every { ItemsCatalogModule.currentSnapshot() } answers { snapshot }
-            every { ItemsCatalogModule.furnitureController } returns controller
+            every { ItemsCatalogModule.catalogController } returns controller
             assertTrue(command.testPermissionSilent(staff))
             fun run(line: String) = assertTrue(server.dispatchCommand(staff, line))
             fun suggest(vararg args: String) = command.tabComplete(staff, "arcfurniture", arrayOf(*args))

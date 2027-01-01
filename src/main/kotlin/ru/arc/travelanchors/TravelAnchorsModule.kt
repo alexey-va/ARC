@@ -953,6 +953,9 @@ object TravelAnchorsModule : PluginModule, Listener {
 
     val isEnabled: Boolean get() = settings != null
 
+    internal fun diagnostics() = "travelAnchors=$isEnabled indexed=${anchors.size} " +
+        "public=${publicAnchors.size} shared=${sharedAnchors.size} networkSnapshots=${networkSnapshots.size}"
+
     override fun init() {
         shutdown()
         val next = TravelAnchorConfig.load(ARC.instance.dataPath)
