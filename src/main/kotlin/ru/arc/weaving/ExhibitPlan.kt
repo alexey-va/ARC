@@ -18,6 +18,11 @@ internal class ExhibitPlan(
         25, 26, 27, 28, 30, 31, 32 -> gothicExhibit(number)
         in 33..36 -> makerExhibit(number)
         in 37..40 -> designerExhibit(number)
+        41 -> Watchman(Cabinet.SPEAR_GUARD)
+        42 -> Watchman(Cabinet.FOREST_ARCHER)
+        43 -> Watchman(Cabinet.NIGHT_WATCH)
+        44 -> Watchman(Cabinet.COPPER_WARDEN)
+        45 -> Watchman(Cabinet.DESERT_GUARD)
         else -> error("Unknown furniture plan $number")
     }
 }

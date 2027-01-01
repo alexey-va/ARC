@@ -8,6 +8,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 import ru.arc.itemcatalog.FurnitureRecipe
+import ru.arc.ui.ControlIcons
 
 /** A kit carries only its design. The person placing it owns the new, empty barrel. */
 internal enum class Cabinet(
@@ -152,7 +153,22 @@ internal enum class Cabinet(
         exhibit = ExhibitPlan(39, 3, 4, "Установи барабан", "Подключи тяги")),
     DRAFTING("arc:drafting_cabinet", "Стол мебельного конструктора", 9, Material.CARTOGRAPHY_TABLE, 0xBCD9FC,
         PANEL, PANEL, PANEL, HINGE, HINGE, "BARREL", "CARTOGRAPHY_TABLE", "GOLD_INGOT", "furnituresplus:amethystfabric",
-        exhibit = ExhibitPlan(40, 5, 4, "Собери рабочее поле", "Установи стойку образцов"));
+        exhibit = ExhibitPlan(40, 5, 4, "Собери рабочее поле", "Установи стойку образцов")),
+    SPEAR_GUARD("arc:spear_guard_cabinet", "Копейщик у ворот", 3, Material.SHIELD, 0xFFA68D,
+        PANEL, PANEL, HINGE, "BARREL", "SHIELD", "STICK", "IRON_INGOT", "furnituresplus:redfabric",
+        exhibit = ExhibitPlan(41, 1, 3, "Закрепи вымпел", "Установи наконечник копья")),
+    FOREST_ARCHER("arc:forest_archer_cabinet", "Лесной лучник", 4, Material.BOW, 0xAADF8E,
+        PANEL, PANEL, HINGE, "BARREL", "BOW", "ARROW", "furnituresplus:greenfabric",
+        exhibit = ExhibitPlan(42, 1, 3, "Вставь стрелы в колчан", "Надень капюшон")),
+    NIGHT_WATCH("arc:night_watch_cabinet", "Ночной дозорный", 2, Material.LANTERN, 0xA7CBFF,
+        PANEL, PANEL, HINGE, "BARREL", "LANTERN", "IRON_NUGGET", "furnituresplus:bluefabric",
+        exhibit = ExhibitPlan(43, 1, 3, "Закрепи воротник", "Надень фуражку")),
+    COPPER_WARDEN("arc:copper_warden_cabinet", "Медный часовой", 6, Material.COPPER_BULB, 0x78E5D2,
+        PANEL, PANEL, PANEL, HINGE, HINGE, "BARREL", "COPPER_BLOCK", "REDSTONE", "SEA_LANTERN",
+        exhibit = ExhibitPlan(44, 1, 3, "Собери поворотный механизм", "Вставь светящуюся линзу")),
+    DESERT_GUARD("arc:desert_guard_cabinet", "Страж пустыни", 5, Material.GOLDEN_SWORD, 0xFFD58D,
+        PANEL, PANEL, PANEL, HINGE, HINGE, "BARREL", "GOLDEN_SWORD", "SMOOTH_SANDSTONE", "furnituresplus:yellowfabric",
+        exhibit = ExhibitPlan(45, 1, 3, "Закрепи маску", "Повяжи тюрбан"));
 
     val number get() = exhibit?.number ?: 0
     val prototype by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { exhibit?.create() }
@@ -187,8 +203,8 @@ internal enum class Cabinet(
 
     fun description(): List<Component> = buildList {
         prototype?.let { model ->
-            add(line(model.hint, accent))
-            add(line("Shift + ПКМ · Личный ящик на 27 мест", 0x9DDCDF))
+            add(instruction(model.hint, accent))
+            add(instruction("Shift + ПКМ · Личный ящик на 27 мест", 0x9DDCDF))
             if (model.publicUse) add(line("Гости могут пользоваться", 0xB8B8B8))
             return@buildList
         }
@@ -235,9 +251,15 @@ internal enum class Cabinet(
                     exhibit != null -> "Shift + ЛКМ по основанию · Снять"
                     else -> "ПКМ по основанию · Открыть ящик"
                 }
-                add(line(control, 0xA6DC98))
+                add(instruction(control, 0xA6DC98))
             })
         }
+    }
+
+    // Retain the exact lore of older kits so they still stack with previously issued items.
+    private fun instruction(text: String, rgb: Int): Component {
+        val label = line(text, rgb)
+        return if (prototype is Watchman) ControlIcons.render(label) else label
     }
 
     private fun line(text: String, rgb: Int) = Component.text(text, TextColor.color(rgb))

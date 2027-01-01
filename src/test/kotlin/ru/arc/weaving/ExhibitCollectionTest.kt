@@ -15,10 +15,10 @@ import java.io.File
 
 class ExhibitCollectionTest : FunSpec({
     val all = Cabinet.entries.filter { it.exhibit != null }
-    test("forty independent mechanisms, fitting instructions, recipes and stable, bounded previews") {
-        all.map { it.number } shouldBe (1..40).toList()
-        Cabinet.entries.map { it.id }.distinct().size shouldBe 49
-        all.map { it.recipe.slots.filterNotNull().sorted() }.distinct().size shouldBe 40
+    test("independent mechanisms, fitting instructions, recipes and stable, bounded previews") {
+        all.map { it.number } shouldBe (1..45).toList()
+        Cabinet.entries.map { it.id }.distinct().size shouldBe 54
+        all.map { it.recipe.slots.filterNotNull().sorted() }.distinct().size shouldBe 45
         val preview = all.map { design ->
             val plan = checkNotNull(design.exhibit)
             val prototype = checkNotNull(design.prototype)

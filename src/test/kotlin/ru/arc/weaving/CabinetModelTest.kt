@@ -184,7 +184,7 @@ class CabinetModelTest : FunSpec({
     }
 })
 
-private fun LoomDisplayPart.corners(face: BlockFace): List<Vector3f> {
+internal fun LoomDisplayPart.corners(face: BlockFace): List<Vector3f> {
     val t = transform(face)
     // Bounds of the baked 1.21.11 models. Partial blocks occupy only part of the unit cube.
     val inset = when {

@@ -32,6 +32,7 @@ internal object ExhibitSettings {
     private fun keys(design: Cabinet): List<String> = when (design.number) {
         in 33..36 -> listOf("maker_work")
         in 37..40 -> listOf("designer")
+        in 41..45 -> listOf("gaze")
         else -> fields[design].orEmpty()
     }
 

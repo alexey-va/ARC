@@ -92,7 +92,7 @@ class CabinetCatalogTest : StringSpec({
                 category()
                 val pages = ids.chunked(45)
                 val purposes = mutableSetOf<String>()
-                pages.map { it.size } shouldBe listOf(45, 4)
+                pages.map { it.size } shouldBe listOf(45, 9)
                 for ((page, items) in pages.withIndex()) {
                     if (page > 0) click(50)
                     items.indices.map { plain.serialize(slot(it).itemMeta.displayName()!!) } shouldBe

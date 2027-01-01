@@ -87,5 +87,10 @@ internal object FurnitureCardLore {
         Cabinet.UPHOLSTERY -> "Кресла с обивкой на твой вкус."
         Cabinet.AUTOMATA -> "Для сборки заводных танцоров."
         Cabinet.DRAFTING -> "Для создания мебели по эскизу."
+        Cabinet.SPEAR_GUARD -> "Рыцарь с копьём и алым щитом."
+        Cabinet.FOREST_ARCHER -> "Лучник в зелёном капюшоне."
+        Cabinet.NIGHT_WATCH -> "Дозорный с горящим фонарём."
+        Cabinet.COPPER_WARDEN -> "Автоматон с бирюзовой оптикой."
+        Cabinet.DESERT_GUARD -> "Часовой с изогнутой саблей."
     }
 }

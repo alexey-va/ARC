@@ -27,7 +27,7 @@ class CabinetTest : FunSpec({
             Cabinet.ARCHIVE.id, Cabinet.RELIQUARY.id, Cabinet.HERBALIST.id, Cabinet.GRAMOPHONE.id,
             Cabinet.LIBRARY.id, Cabinet.CLOCK.id, Cabinet.ORGAN.id,
         ) + Cabinet.entries.filter { it.exhibit != null && WorkshopProduct.RED.id !in it.recipe.slots }.map { it.id }
-        Cabinet.entries.size shouldBe 49
+        Cabinet.entries.size shouldBe 54
         Cabinet.entries.filter { it.exhibit == null }.map { it.level }.sorted() shouldBe listOf(2, 5, 6, 7, 8, 8, 9, 9, 10)
         for (c in Cabinet.entries) {
             val min = xp[c.level - 1]

@@ -46,6 +46,7 @@ import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.paper.api.ArcBlockProtectionService
 import ru.arc.protection.ContainerProtection
+import ru.arc.ui.ControlIcons
 
 /** Placement, inventory, saves and break drops are native. No virtual copy of a player's items exists. */
 internal class CabinetStorage(
@@ -130,12 +131,16 @@ internal class CabinetStorage(
             views.refresh(base)
             if (player.isOnline && base.world.isChunkLoaded(base.x shr 4, base.z shr 4) &&
                 base.cabinetBarrel()?.let(CabinetSite::read) == site
-            ) player.hint(product?.title ?: design.prototype?.hint ?: when (design) {
-                Cabinet.GRAMOPHONE, Cabinet.ORGAN, Cabinet.LIBRARY, Cabinet.CLOCK ->
-                    "ПКМ · Ящик   Shift + ПКМ пустой рукой · ${design.secondaryAction}"
-                Cabinet.THRONE -> "ПКМ по ящику · Открыть   По императору · Сесть"
-                else -> "ПКМ по ящику · Личное хранилище на 27 мест"
-            })
+            ) {
+                if (product != null) return@runLater player.hint(product.title)
+                val hint = design.prototype?.hint ?: when (design) {
+                    Cabinet.GRAMOPHONE, Cabinet.ORGAN, Cabinet.LIBRARY, Cabinet.CLOCK ->
+                        "ПКМ · Ящик   Shift + ПКМ пустой рукой · ${design.secondaryAction}"
+                    Cabinet.THRONE -> "ПКМ по ящику · Открыть   По императору · Сесть"
+                    else -> "ПКМ по ящику · Личное хранилище на 27 мест"
+                }
+                player.sendActionBar(ControlIcons.render(Component.text(hint, NamedTextColor.GOLD)))
+            }
         }
     }
 
