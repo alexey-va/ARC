@@ -4,8 +4,9 @@ import org.bukkit.Location
 import net.kyori.adventure.text.Component
 
 /** Chunk-space geometry; internal shared edges never become a region border. */
-internal data class GuideChunk(val x: Int, val z: Int)
-internal data class GuideEdge(val x: Int, val z: Int, val alongX: Boolean)
+internal sealed interface GuideKey
+internal data class GuideChunk(val x: Int, val z: Int) : GuideKey
+internal data class GuideEdge(val x: Int, val z: Int, val alongX: Boolean) : GuideKey
 
 internal enum class ClaimGuideGridMode { CURRENT_CHUNK, NEARBY_GRID }
 
@@ -76,28 +77,6 @@ internal fun claimGuideWildernessEdges(
         if (east !in free && east !in occupied) add(GuideEdge(chunk.x * 16 + 16, chunk.z * 16, false))
     }
 }.distinct()
-
-/** A free separator stays thin; only a real land perimeter gets a thicker stroke. */
-internal data class GuideBorder(val edge: GuideEdge, val landId: String?)
-
-internal fun claimGuideBorders(
-    visible: Set<GuideChunk>,
-    claims: Map<GuideChunk, String?>,
-    grid: Set<GuideChunk> = visible,
-): List<GuideBorder> {
-    val borders = linkedMapOf<GuideEdge, GuideBorder>()
-    claimGuideGridEdges(grid).forEach {
-        borders[it] = GuideBorder(it, null)
-    }
-    visible.filter { claims[it] != null }.groupBy { claims.getValue(it)!! }.forEach { (land, chunks) ->
-        val interior = chunks.toSet()
-        claimGuideEdges(interior).filter { claims[claimGuideEdgeOutside(it, interior)] != land }.forEach {
-            // A real perimeter is the thick stroke and must replace the thin grid edge.
-            borders[it] = GuideBorder(it, land)
-        }
-    }
-    return borders.values.toList()
-}
 
 internal fun claimGuideBorderY(eyeY: Double, snapBlocks: Int = 0, offset: Double = 0.0): Double {
     val desired = eyeY - 1.0

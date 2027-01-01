@@ -20,7 +20,7 @@ internal class OnboardingConfig private constructor(
     val claimGuideLandWallsEnabled: Boolean get() = source.bool("claim-guide.land-walls-enabled", true)
     val claimGuideGridMode: ClaimGuideGridMode
         get() = ClaimGuideGridMode.valueOf(
-            source.string("claim-guide.grid-mode", "CURRENT_CHUNK").trim().uppercase(Locale.ROOT).replace('-', '_'),
+            source.string("claim-guide.grid-mode", "NEARBY_GRID").trim().uppercase(Locale.ROOT).replace('-', '_'),
         )
 
     fun claimText(key: String): Component = source.component("claim-guide.text.$key", CLAIM_TEXT.getValue(key))

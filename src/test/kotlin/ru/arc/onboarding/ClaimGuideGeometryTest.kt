@@ -2,6 +2,7 @@ package ru.arc.onboarding
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import org.bukkit.Chunk
 import org.bukkit.Location
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -30,21 +31,31 @@ class ClaimGuideGeometryTest : FreeSpec({
         claimGuideGridEdges(grid).size shouldBe 60
         claimGuideIntersections(grid).size shouldBe 36
     }
-    "current chunk grid keeps nearby real land walls and never invents a wall at the view cutoff" {
-        val current = GuideChunk(-1, -1)
-        val visible = claimGuideChunks(current, 2)
-        val claims = mapOf(GuideChunk(0, -1) to "home", GuideChunk(1, -1) to "home")
-        val legacy = claimGuideBorders(visible, claims)
-        val focused = claimGuideBorders(visible, claims,
-            claimGuideGridChunks(current, 2, ClaimGuideGridMode.CURRENT_CHUNK))
-        focused.filter { it.landId != null }.toSet() shouldBe legacy.filter { it.landId != null }.toSet()
-        focused.count { it.landId == "home" } shouldBe 6
-        focused.filter { it.landId == null }.all { it.edge in claimGuideGridEdges(setOf(current)) } shouldBe true
+    "the center of the default 3x3 lattice moves at negative and positive chunk boundaries" {
+        for (center in listOf(GuideChunk(-1, -2), GuideChunk(0, 0), GuideChunk(1, 0))) {
+            val shape = claimGuideShapes(ClaimGuideMap(emptyMap(), emptyMap()), center, 0.0, 0.0,
+                ClaimGuideView(), ClaimGuideGridMode.NEARBY_GRID, walls = true)
+            shape.size shouldBe 24
+            val lines = shape.values.filterIsInstance<GuideShape.Line>()
+            lines.filter { it.focused }.map { it.edge }.toSet() shouldBe claimGuideEdges(setOf(center)).toSet()
+            lines.count { !it.focused } shouldBe 20
+        }
+    }
 
-        val largerLand = claimGuideChunks(current, 3).associateWith { "home" }
-        val inside = claimGuideBorders(visible, largerLand, setOf(current))
-        inside.size shouldBe 4
-        inside.all { it.landId == null } shouldBe true
+    "a sent chunk beyond five rings keeps its true perimeter and never closes a larger land at the cutoff" {
+        val center = GuideChunk(0, 0)
+        val home = GuideLand("home", false)
+        val far = GuideChunk(-8, -2)
+        val outer = GuideChunk(-9, -2)
+        val map = claimGuideMap(setOf(Chunk.getChunkKey(-8, -2))) { if (it == far || it == outer) home else null }
+        map.walls.size shouldBe 3
+        map.walls.containsKey(GuideEdge(-128, -32, false)) shouldBe false
+        map.corners.keys shouldBe setOf(GuideChunk(-7, -2), GuideChunk(-7, -1))
+        for (mode in ClaimGuideGridMode.entries) {
+            val shapes = claimGuideShapes(map, center, 0.0, 0.0, ClaimGuideView(), mode, walls = true)
+            shapes.values.filterIsInstance<GuideShape.Span>().count { !it.detailed } shouldBe 3
+            shapes.values.filterIsInstance<GuideShape.Line>().size shouldBe if (mode == ClaimGuideGridMode.CURRENT_CHUNK) 4 else 24
+        }
     }
     "button gesture accepts either mouse button only while sneaking with the main hand" {
         for (action in org.bukkit.event.block.Action.entries) {
@@ -95,14 +106,19 @@ class ClaimGuideGeometryTest : FreeSpec({
     }
     "free grid never gets a thick perimeter while real land has no internal dividers" {
         val visible = claimGuideChunks(GuideChunk(0, 0), 1)
-        val free = claimGuideBorders(visible, emptyMap())
-        free.size shouldBe 24
-        free.all { it.landId == null } shouldBe true
-        val occupied = mapOf(GuideChunk(0, 0) to "home", GuideChunk(1, 0) to "home")
-        val borders = claimGuideBorders(visible, occupied)
-        borders.filter { it.landId == "home" }.size shouldBe 6
-        borders.single { it.edge == GuideEdge(16, 0, false) }.landId shouldBe null
-        borders.map { it.edge }.distinct().size shouldBe borders.size
+        val sent = visible.mapTo(mutableSetOf()) { Chunk.getChunkKey(it.x, it.z) }
+        val home = GuideLand("home", false)
+        val occupied = mapOf(GuideChunk(0, 0) to home, GuideChunk(1, 0) to home)
+        val map = claimGuideMap(sent) { occupied[it] }
+        val shapes = claimGuideShapes(map, GuideChunk(0, 0), 7.0, 7.0, ClaimGuideView(), ClaimGuideGridMode.NEARBY_GRID, true)
+        shapes.values.filterIsInstance<GuideShape.Span>().size shouldBe 6
+        shapes.values.filterIsInstance<GuideShape.Line>().size shouldBe 18
+        shapes.values.filterIsInstance<GuideShape.Jewel>().size shouldBe 4
+        (shapes[GuideEdge(16, 0, false)] is GuideShape.Line) shouldBe true
+        (shapes[GuideEdge(0, 0, false)] is GuideShape.Span) shouldBe true
+        val flat = claimGuideShapes(map, GuideChunk(0, 0), 7.0, 7.0, ClaimGuideView(), ClaimGuideGridMode.NEARBY_GRID, false)
+        flat.values.filterIsInstance<GuideShape.Line>().count { it.perimeter } shouldBe 6
+        flat.size shouldBe 24
         claimGuideBorderY(70.62) shouldBe 69.62
         claimGuideBorderY(70.62, snapBlocks = 1) shouldBe 69.0
         claimGuideBorderY(70.62, snapBlocks = 2) shouldBe 68.0
@@ -118,10 +134,42 @@ class ClaimGuideGeometryTest : FreeSpec({
         claimGuideIntersections(chunks).contains(GuideChunk(1, 1)) shouldBe true
     }
     "moving the visible window does not invent a border through a larger land" {
-        val claims = claimGuideChunks(GuideChunk(0, 0), 2).associateWith { "home" }
-        val borders = claimGuideBorders(claimGuideChunks(GuideChunk(0, 0), 1), claims)
-        borders.size shouldBe 24
-        borders.all { it.landId == null } shouldBe true
+        val claims = claimGuideChunks(GuideChunk(0, 0), 2)
+        val sent = claimGuideChunks(GuideChunk(0, 0), 1).mapTo(mutableSetOf()) { Chunk.getChunkKey(it.x, it.z) }
+        val map = claimGuideMap(sent) { if (it in claims) GuideLand("home", false) else null }
+        map.walls.isEmpty() shouldBe true
+        map.corners.isEmpty() shouldBe true
+    }
+
+    "a shared edge with a stranger is red in either traversal order and faces the viewer" {
+        val edge = GuideEdge(0, 0, false)
+        val left = GuideChunk(-1, 0)
+        val right = GuideChunk(0, 0)
+        val partial = claimGuideMap(setOf(Chunk.getChunkKey(-1, 0))) {
+            when (it) {
+                left -> GuideLand("member", false)
+                right -> GuideLand("other", true)
+                else -> null
+            }
+        }
+        partial.walls.getValue(edge) shouldBe GuideWall(red = true, anchor = left)
+        for (order in listOf(listOf(left, right), listOf(right, left))) {
+            val sent = order.mapTo(linkedSetOf()) { Chunk.getChunkKey(it.x, it.z) }
+            val map = claimGuideMap(sent) {
+                when (it) {
+                    left -> GuideLand("member", false)
+                    right -> GuideLand("other", true)
+                    else -> null
+                }
+            }
+            map.walls.size shouldBe 7
+            map.walls.getValue(edge).red shouldBe true
+            for (center in order) {
+                val shapes = claimGuideShapes(map, center, center.x * 16.0 + 8, 8.0,
+                    ClaimGuideView(), ClaimGuideGridMode.NEARBY_GRID, true)
+                (shapes.getValue(edge) as GuideShape.Span).positive shouldBe (center == right)
+            }
+        }
     }
 
     "hologram stays in front of the eyes without a target block and leaves the player location unchanged" {

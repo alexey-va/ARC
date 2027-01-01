@@ -18,7 +18,8 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.World
-import org.bukkit.entity.BlockDisplay
+import ru.arc.paper.display.PacketBlockDisplay
+import ru.arc.paper.display.PaperPacketDisplays
 import org.bukkit.entity.Player
 import org.bukkit.entity.TextDisplay
 import org.bukkit.inventory.ItemStack
@@ -56,7 +57,8 @@ class ClaimBlockGuideTest : StringSpec({
             val world = mockk<World>(relaxed = true)
             val player = mockk<Player>(relaxed = true)
             var position = Location(world, -0.5, 64.0, 15.5)
-            val borders = mutableListOf<BlockDisplay>()
+            val borders = mutableListOf<PacketBlockDisplay>()
+            val packets = mockk<PaperPacketDisplays>(relaxed = true)
             val labels = mutableListOf<TextDisplay>()
             val messages = mutableListOf<Component>()
             val hud = mockk<ClaimGuideHud>(relaxed = true)
@@ -83,14 +85,11 @@ class ClaimBlockGuideTest : StringSpec({
             every { player.isDead } returns false
             every { player.isSneaking } returns false
             every { lands.getWorld(world) } returns null
-            every { world.spawn(any<Location>(), eq(BlockDisplay::class.java), any<Consumer<BlockDisplay>>()) } answers {
-                var at = firstArg<Location>().clone()
-                val display = mockk<BlockDisplay>(relaxed = true)
+            every { packets.spawnBlock(any(), any()) } answers {
+                val at = firstArg<Location>().clone()
+                val display = mockk<PacketBlockDisplay>(relaxed = true)
                 every { display.isValid } returns true
-                every { display.world } returns world
                 every { display.location } answers { at.clone() }
-                every { display.teleport(any<Location>()) } answers { at = firstArg<Location>().clone(); true }
-                thirdArg<Consumer<BlockDisplay>>().accept(display)
                 borders += display
                 display
             }
@@ -115,22 +114,27 @@ class ClaimBlockGuideTest : StringSpec({
                 every { LandsUiModule.isLookingAtClaimMenu(player) } returns false
                 every { LandsUiModule.hasClaimMenu(player) } returns false
                 every { LandsUiModule.isAvailable() } returns true
-                val active = ClaimBlockGuide(config, emptySet(), hud).also { guide = it; it.start() }
+                val active = ClaimBlockGuide(config, emptySet(), hud, work = mockk(), displays = packets).also { guide = it; it.start() }
 
                 scheduler.timerCount() shouldBe 1
                 scheduler.tick()
                 active.hasHologram(player) shouldBe true
-                borders.size shouldBe 4
+                borders.size shouldBe 24
                 labels.size shouldBe 1
                 borders.map { it.location.x to it.location.z }.toSet() shouldBe
-                    setOf(-16.0 to 0.0, -16.0 to 16.0, 0.0 to 0.0)
+                    claimGuideGridEdges(claimGuideChunks(GuideChunk(-1, 0), 1)).map { it.x.toDouble() to it.z.toDouble() }.toSet()
+                val viewer = player.uniqueId
+                borders.forEach { display ->
+                    verify(exactly = 1) { display.isVisibleByDefault = false }
+                    verify(exactly = 1) { display.showTo(viewer) }
+                }
                 labels.single().location shouldBe claimGuideLabelLocation(player.eyeLocation)
                 PlainTextComponentSerializer.plainText().serialize(messages.last()) shouldBe
                     "В этом мире приват недоступен\nShift + F - меню"
 
                 position = position.clone().add(0.0, 0.0, -1.0).apply { yaw = 45f }
                 scheduler.tick(4)
-                borders.size shouldBe 4
+                borders.size shouldBe 24
                 labels.size shouldBe 1
                 labels.single().location shouldBe claimGuideLabelLocation(player.eyeLocation)
                 verify(exactly = 2) { lands.getWorld(world) }
@@ -146,7 +150,7 @@ class ClaimBlockGuideTest : StringSpec({
 
                 inventory.setItemInMainHand(claimItem.clone())
                 scheduler.tick(5)
-                borders.size shouldBe 8
+                borders.size shouldBe 48
                 labels.size shouldBe 2
                 failHudCleanup = true
                 inventory.setItemInMainHand(ItemStack(Material.AIR))

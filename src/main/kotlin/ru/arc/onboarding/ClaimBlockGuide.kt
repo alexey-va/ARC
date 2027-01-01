@@ -1,6 +1,7 @@
 package ru.arc.onboarding
 
 import me.angeschossen.lands.api.LandsIntegration
+import me.angeschossen.lands.api.land.Land
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.Color
@@ -8,9 +9,7 @@ import org.bukkit.FluidCollisionMode
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
-import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Display
-import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.entity.TextDisplay
 import org.bukkit.event.EventHandler
@@ -23,15 +22,22 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.joml.Matrix4f
 import ru.arc.ARC
+import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.landsui.LandsUiModule
 import ru.arc.landsui.RegionToolItem
+import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.util.Logging.error
 import java.util.UUID
 
 /** Read-only Lands guidance. All entities are transient and visible to just their owner. */
-internal class ClaimBlockGuide(private val config: OnboardingConfig, particleColors: Set<Int>,
-    private val hud: ClaimGuideHud = ClaimGuideHud()) : Listener, AutoCloseable {
+internal class ClaimBlockGuide(
+    private val config: OnboardingConfig,
+    particleColors: Set<Int>,
+    private val hud: ClaimGuideHud = ClaimGuideHud(),
+    private val work: BudgetedTaskQueue = ARC.instance.nativeWork,
+    private val displays: PaperPacketDisplays = PaperPacketDisplays(ARC.instance, "claim-guide", work),
+) : Listener, AutoCloseable {
     private val integration = LandsIntegration.of(ARC.instance)
     private val tasks = LifecycleTaskScope()
     private val particles = ClaimGuideParticles.create(particleColors)
@@ -41,14 +47,14 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
     private val text = OnboardingConfig.CLAIM_TEXT.keys.associateWith(config::claimText)
     private var tick = 0L
 
-    private class Session(val viewerId: UUID, val world: UUID) {
-        val borders = mutableMapOf<GuideBorder, BlockDisplay>()
-        val posts = mutableMapOf<GuideChunk, BlockDisplay>()
-        val walls = mutableMapOf<GuideBorder, BlockDisplay>()
+    private class Session(val viewerId: UUID, val world: UUID, displays: PaperPacketDisplays, work: BudgetedTaskQueue) {
+        val scene = ClaimGuideScene(displays, viewerId, work)
+        var map = ClaimGuideMap(emptyMap(), emptyMap())
+        var mapCenter: GuideChunk? = null
+        var refreshAt = 0L
         var label: TextDisplay? = null
         var anchor: Location? = null
         var clickAfter = 0L
-        var borderY = Double.NaN
         var successUntil = 0L
         val confirmed = linkedSetOf<GuideChunk>()
         var aimed: GuideChunk? = null
@@ -68,23 +74,12 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
                     }
                     if (tick == 1L || tick % 5L == 0L) update(player, glowing)
                     sessions[player.uniqueId]?.let { session ->
-                        setClaimGuideGlow(session.borders.values + session.posts.values + session.walls.values, glowing)
                         val eye = session.anchor ?: player.eyeLocation
                         val view = view(player)
                         followClaimGuideDisplay(session.label, claimGuideLabelLocation(eye, view.labelOffset))
                         val y = claimGuideBorderY(player.eyeLocation.y, view.snapBlocks, view.gridOffset)
-                        if (session.borderY != y) {
-                            (session.borders.values + session.posts.values + session.walls.values).forEach {
-                                val destination = it.location.apply { this.y = y }
-                                if (view.snapBlocks > 0) {
-                                    it.teleportDuration = 0
-                                    it.teleport(destination)
-                                } else {
-                                    followClaimGuideDisplay(it, destination)
-                                }
-                            }
-                            session.borderY = y
-                        }
+                        session.scene.move(y, view.snapBlocks > 0, glowing, tick)
+                        session.scene.sparkle(player, tick)
                     }
                 } catch (failure: Exception) {
                     // Stop this viewer until reconnect, avoiding a 4 Hz error loop.
@@ -117,9 +112,8 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
             return
         }
         if (session == null) {
-            session = Session(player.uniqueId, player.world.uid).also { it.anchor = player.eyeLocation }
+            session = Session(player.uniqueId, player.world.uid, displays, work).also { it.anchor = player.eyeLocation }
             sessions[player.uniqueId] = session
-
         }
         if (heldRadius != null && heldRadius != session.radius) {
             session.radius = heldRadius
@@ -166,68 +160,31 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
             selected != null -> "expand"
             else -> "free"
         }
-        val currentChunk = GuideChunk(player.location.blockX shr 4, player.location.blockZ shr 4)
+        val at = player.location
+        val current = GuideChunk(at.blockX shr 4, at.blockZ shr 4)
         val view = view(player)
+        if (!claimsAvailable) {
+            session.mapCenter = null
+            session.map = ClaimGuideMap(emptyMap(), emptyMap())
+        } else if (session.mapCenter != current || tick >= session.refreshAt) {
+            // Read only Lands' index. Reuse the footprint and classify each settlement once per snapshot.
+            val access = mutableMapOf<Land, GuideLand>()
+            session.map = claimGuideMap(player.sentChunkKeys) { chunk ->
+                val land = if (chunk in claims) claims[chunk]
+                    else integration.getLandByUnloadedChunk(world, chunk.x, chunk.z)
+                land?.let {
+                    access.getOrPut(it) {
+                        GuideLand(it.ulid.toString(), it.ownerUID != player.uniqueId && player.uniqueId !in it.trustedPlayers)
+                    }
+                }
+            }
+            session.mapCenter = current
+            session.refreshAt = tick + 10
+        }
+        val shapes = claimGuideShapes(session.map, current, at.x, at.z, view,
+            config.claimGuideGridMode, config.claimGuideLandWallsEnabled)
         val gridY = claimGuideBorderY(player.eyeLocation.y, view.snapBlocks, view.gridOffset)
-        val visibleRadius = maxOf(session.radius, view.gridRadius)
-        val visible = claimGuideChunks(currentChunk, visibleRadius)
-        val grid = claimGuideGridChunks(currentChunk, visibleRadius, config.claimGuideGridMode)
-        val nearby = if (claimsAvailable) buildMap {
-            for (x in currentChunk.x - visibleRadius - 1..currentChunk.x + visibleRadius + 1)
-                for (z in currentChunk.z - visibleRadius - 1..currentChunk.z + visibleRadius + 1) {
-                    put(GuideChunk(x, z), integration.getLandByUnloadedChunk(world, x, z))
-                }
-        } else emptyMap()
-        val plan = claimGuideBorders(visible, nearby.mapValues { it.value?.ulid?.toString() }, grid).toSet()
-        val iterator = session.borders.iterator()
-        while (iterator.hasNext()) {
-            val (key, display) = iterator.next()
-            if (key !in plan || !display.isValid) { display.remove(); iterator.remove() }
-        }
-        val wallIterator = session.walls.iterator()
-        while (wallIterator.hasNext()) {
-            val (border, display) = wallIterator.next()
-            if (!config.claimGuideLandWallsEnabled || border !in plan || border.landId == null || !display.isValid) {
-                display.remove()
-                wallIterator.remove()
-            }
-        }
-        val corners = claimGuideIntersections(grid)
-        val postIterator = session.posts.iterator()
-        while (postIterator.hasNext()) {
-            val (corner, display) = postIterator.next()
-            if (!view.showPosts || corner !in corners || !display.isValid) { display.remove(); postIterator.remove() }
-        }
-        if (view.showPosts) corners.forEach { corner ->
-            session.posts.getOrPut(corner) { drawPost(player, corner, gridY, glowing) }
-        }
-        val landsById = nearby.values.filterNotNull().associateBy { it.ulid.toString() }
-        for (border in plan) {
-            val land = border.landId?.let(landsById::get)
-                ?: nearby[GuideChunk(border.edge.x shr 4, border.edge.z shr 4)]
-            val material = when {
-                land == null -> Material.LIGHT_GRAY_CONCRETE
-                land.ownerUID == player.uniqueId || player.uniqueId in land.trustedPlayers -> Material.LIME_CONCRETE
-                else -> Material.RED_CONCRETE
-            }
-            val appearance = if (land == null) view.gridColor.appearance else ClaimGuideGridAppearance(
-                material,
-                claimGuideBorderColor(material),
-            )
-            val display = session.borders.getOrPut(border) { drawBorder(player, border, appearance, gridY, glowing) }
-            if (display.block.material != appearance.material || display.glowColorOverride != appearance.glow) {
-                display.block = appearance.material.createBlockData()
-                display.glowColorOverride = appearance.glow
-            }
-            if (config.claimGuideLandWallsEnabled && border.landId != null) {
-                val wallAppearance = claimGuideWallAppearance(material)
-                val wall = session.walls.getOrPut(border) { drawWall(player, border, wallAppearance, gridY, glowing) }
-                if (wall.block.material != wallAppearance.material || wall.glowColorOverride != wallAppearance.glow) {
-                    wall.block = wallAppearance.material.createBlockData()
-                    wall.glowColorOverride = wallAppearance.glow
-                }
-            }
-        }
+        session.scene.refresh(player, shapes, gridY, view.snapBlocks > 0, glowing, tick)
         session.costLandId = selected?.ulid?.toString()
         session.expansionCost = if (holding && !success && selected != null && placement != null) {
             claimGuideCostText(text.getValue("cost"), LandsUiModule.claimExpansionCost(player, placement.location, session.radius))
@@ -278,100 +235,6 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
         LandsUiModule.openCurrent(player)
     }
 
-    private fun drawBorder(
-        player: Player,
-        border: GuideBorder,
-        appearance: ClaimGuideGridAppearance,
-        y: Double,
-        glowing: Boolean,
-    ): BlockDisplay {
-        // Each entity lives on its world edge. Sliding the visible window never moves retained lines.
-        return player.world.spawn(borderLocation(player.world, border.edge, y), BlockDisplay::class.java) {
-            configure(it)
-            it.block = appearance.material.createBlockData()
-            it.teleportDuration = 0
-            positionBorder(it, border, y)
-            it.isGlowing = glowing
-            it.glowColorOverride = appearance.glow
-        }.also { player.showEntity(ARC.instance, it) }
-    }
-
-    private fun positionBorder(display: BlockDisplay, border: GuideBorder, y: Double) {
-        val edge = border.edge
-        val width = if (border.landId == null) 0.05f else 0.14f
-        val height = if (border.landId == null) 0.045f else 0.20f
-        display.teleportDuration = 0
-        display.teleport(borderLocation(display.world, edge, y))
-        display.setTransformationMatrix(Matrix4f().translation(
-            -if (edge.alongX) 0f else width / 2,
-            -height / 2,
-            -if (edge.alongX) width / 2 else 0f,
-        ).scale(if (edge.alongX) 16f else width, height, if (edge.alongX) width else 16f))
-    }
-
-    private fun borderLocation(world: org.bukkit.World, edge: GuideEdge, y: Double): Location =
-        Location(world, edge.x.toDouble(), y, edge.z.toDouble())
-
-    private fun claimGuideBorderColor(material: Material): Color = when (material) {
-        Material.RED_CONCRETE -> Color.RED
-        Material.LIME_CONCRETE -> Color.LIME
-        else -> Color.fromRGB(165, 190, 205)
-    }
-
-    private fun claimGuideWallAppearance(material: Material): ClaimGuideGridAppearance = when (material) {
-        Material.RED_CONCRETE -> ClaimGuideGridAppearance(Material.RED_STAINED_GLASS, Color.RED)
-        else -> ClaimGuideGridAppearance(Material.LIME_STAINED_GLASS, Color.LIME)
-    }
-
-    private fun drawWall(
-        player: Player,
-        border: GuideBorder,
-        appearance: ClaimGuideGridAppearance,
-        y: Double,
-        glowing: Boolean,
-    ): BlockDisplay = player.world.spawn(borderLocation(player.world, border.edge, y), BlockDisplay::class.java) {
-        configure(it)
-        it.block = appearance.material.createBlockData()
-        it.teleportDuration = 0
-        positionWall(it, border, y)
-        it.isGlowing = glowing
-        it.glowColorOverride = appearance.glow
-    }.also { player.showEntity(ARC.instance, it) }
-
-    private fun positionWall(display: BlockDisplay, border: GuideBorder, y: Double) {
-        val edge = border.edge
-        val thickness = 0.04f
-        display.teleportDuration = 0
-        display.teleport(borderLocation(display.world, edge, y))
-        display.setTransformationMatrix(Matrix4f().translation(
-            -if (edge.alongX) 0f else thickness / 2,
-            0f,
-            -if (edge.alongX) thickness / 2 else 0f,
-        ).scale(if (edge.alongX) 16f else thickness, 3.0f, if (edge.alongX) thickness else 16f))
-    }
-
-    private fun drawPost(player: Player, corner: GuideChunk, y: Double, glowing: Boolean): BlockDisplay {
-        return player.world.spawn(postLocation(player.world, corner, y), BlockDisplay::class.java) {
-            configure(it)
-            it.block = view(player).gridColor.appearance.material.createBlockData()
-            it.teleportDuration = 0
-            positionPost(it, corner, y)
-            it.isGlowing = glowing
-            it.glowColorOverride = view(player).gridColor.appearance.glow
-        }.also { player.showEntity(ARC.instance, it) }
-    }
-
-    private fun positionPost(display: BlockDisplay, corner: GuideChunk, y: Double) {
-        display.teleportDuration = 0
-        display.teleport(postLocation(display.world, corner, y))
-        display.setTransformationMatrix(Matrix4f().translation(
-            -0.025f, 0f, -0.025f,
-        ).scale(0.05f, 8.0f, 0.05f))
-    }
-
-    private fun postLocation(world: org.bukkit.World, corner: GuideChunk, y: Double): Location =
-        Location(world, corner.x * 16.0, y, corner.z * 16.0)
-
     private fun configure(display: Display) {
         display.isPersistent = false
         display.isVisibleByDefault = false
@@ -402,10 +265,6 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
             togglePosts = togglePosts,
         )
         views[player.uniqueId] = after
-        sessions[player.uniqueId]?.let { session ->
-            session.borderY = Double.NaN
-            if (before.gridColor != after.gridColor || before.showPosts != after.showPosts) clearGrid(session)
-        }
         update(player)
     }
 
@@ -418,6 +277,7 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
         if (tick >= session.successUntil) {
             session.confirmed.clear()
         }
+        session.refreshAt = 0L
         session.confirmed += chunk
         session.successUntil = tick + 100
     }
@@ -427,19 +287,11 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
             hud.clear(session.viewerId)
         } finally {
             session.expansionCost = null
-            clearGrid(session)
+            session.scene.close()
+            session.mapCenter = null
             session.label?.remove()
             session.label = null
         }
-    }
-
-    private fun clearGrid(session: Session) {
-        session.borders.values.forEach(Entity::remove)
-        session.borders.clear()
-        session.posts.values.forEach(Entity::remove)
-        session.posts.clear()
-        session.walls.values.forEach(Entity::remove)
-        session.walls.clear()
     }
 
     fun hasHologram(player: Player): Boolean = LandsUiModule.hasClaimMenu(player) ||
@@ -476,8 +328,12 @@ internal class ClaimBlockGuide(private val config: OnboardingConfig, particleCol
     override fun close() {
         tasks.close()
         particles?.close()
-        sessions.values.forEach(::clearVisuals)
-        hud.close()
+        try {
+            sessions.values.forEach(::clearVisuals)
+        } finally {
+            displays.close()
+            hud.close()
+        }
         sessions.clear()
         views.clear()
         failedViewers.clear()
@@ -499,7 +355,7 @@ enum class ClaimGuideGridColor(val appearance: ClaimGuideGridAppearance) {
 data class ClaimGuideView(
     val gridSteps: Int = 0,
     val labelSteps: Int = 0,
-    val gridRadius: Int = 2,
+    val gridRadius: Int = 1,
     val snapBlocks: Int = 1,
     val gridColor: ClaimGuideGridColor = ClaimGuideGridColor.ICE,
     val showPosts: Boolean = false,

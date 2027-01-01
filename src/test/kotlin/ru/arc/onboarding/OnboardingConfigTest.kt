@@ -88,9 +88,9 @@ class OnboardingConfigTest : FreeSpec({
     }
 
     "preserves the independent claim guide settings" {
-        val value = config("claim-guide:\n  land-walls-enabled: false\n  grid-mode: nearby-grid\n")
+        val value = config("claim-guide:\n  land-walls-enabled: false\n  grid-mode: current-chunk\n")
         value.claimGuideLandWallsEnabled shouldBe false
-        value.claimGuideGridMode shouldBe ClaimGuideGridMode.NEARBY_GRID
+        value.claimGuideGridMode shouldBe ClaimGuideGridMode.CURRENT_CHUNK
         value.validate()
     }
 
@@ -109,7 +109,7 @@ class OnboardingConfigTest : FreeSpec({
         }
         value.claimGuideEnabled shouldBe true
         value.claimGuideLandWallsEnabled shouldBe true
-        value.claimGuideGridMode shouldBe ClaimGuideGridMode.CURRENT_CHUNK
+        value.claimGuideGridMode shouldBe ClaimGuideGridMode.NEARBY_GRID
         plain.serialize(value.claimText("world-unavailable")) shouldBe "В этом мире приват недоступен"
         value.validate()
     }
