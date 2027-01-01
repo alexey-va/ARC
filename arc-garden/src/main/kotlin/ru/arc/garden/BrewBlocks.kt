@@ -25,11 +25,15 @@ import org.bukkit.event.block.BlockBurnEvent
 import org.bukkit.event.block.BlockDropItemEvent
 import org.bukkit.event.block.BlockExplodeEvent
 import org.bukkit.event.block.BlockFertilizeEvent
+import org.bukkit.event.block.BlockFormEvent
 import org.bukkit.event.block.BlockFromToEvent
+import org.bukkit.event.block.BlockGrowEvent
+import org.bukkit.event.block.BlockIgniteEvent
 import org.bukkit.event.block.BlockMultiPlaceEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.block.BlockPistonRetractEvent
 import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.block.BlockSpreadEvent
 import org.bukkit.event.entity.EntityChangeBlockEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.InventoryClickEvent
@@ -59,6 +63,8 @@ internal class BrewBlocks(
     val busy: (Block) -> Boolean,
     val use: (Player, Block) -> Unit,
 ) : Listener {
+    var decorate: ((Player, Block) -> Unit)? = null
+
     private val known = mutableMapOf<Pair<UUID, Long>, MutableSet<Block>>()
     private val scanning = mutableSetOf<UUID>()
     private val scanned = mutableSetOf<UUID>()
@@ -146,7 +152,6 @@ internal class BrewBlocks(
                 !barrel.inventory.isEmpty -> "Проверьте предмет станка."
             item.has(DEMO) && !trial -> "Пробный станок доступен только в творческом режиме."
             !root.getRelative(BlockFace.DOWN).type.isSolid -> "Под станком нужна твёрдая опора."
-            !root.getRelative(BlockFace.UP).type.isAir -> "Над станком нужен ещё один свободный блок."
             else -> null
         }
         if (reason != null) {
@@ -154,14 +159,34 @@ internal class BrewBlocks(
             return hint(player, reason)
         }
         val tile = checkNotNull(barrel)
+        val kind = checkNotNull(station)
+        val fittings = KitchenFittings.read(item, kind)
+        val wall = fittings.wall != KitchenWall.NONE
+        if (wall && root.y >= root.world.maxHeight - 2) {
+            event.isCancelled = true
+            return hint(player, "Навесной модуль выше границы мира. Поставьте тумбу ниже.")
+        }
+        val above = root.getRelative(BlockFace.UP)
+        val top = if (wall) above.getRelative(BlockFace.UP) else above
+        if (wall && !GardenAccess.allowed(player, top.location)) {
+            event.isCancelled = true
+            return hint(player, "Здесь нет права поставить навесной модуль над тумбой.")
+        }
+        val occupied = if (!above.type.isAir) above else top
+        if (!occupied.type.isAir) {
+            event.isCancelled = true
+            return player.sendActionBar(Component.text("Место над тумбой занято · ", NamedTextColor.GOLD)
+                .append(Component.translatable(occupied.type.translationKey(), NamedTextColor.WHITE)))
+        }
         // Looking straight up or down must not rotate the entire assembly onto its side.
         val direction = tile.blockData as Directional
         direction.facing = FACINGS[(player.location.yaw / 90f).roundToInt().mod(4)]
         tile.blockData = direction
         tile.persistentDataContainer.apply {
-            set(KIND, PersistentDataType.STRING, checkNotNull(station).name)
+            set(KIND, PersistentDataType.STRING, kind.name)
             set(OWNER, PersistentDataType.STRING, player.uniqueId.toString())
             if (trial) set(DEMO, PersistentDataType.BYTE, 1.toByte())
+            fittings.write(this)
         }
         if (!tile.update(false, false)) {
             event.isCancelled = true
@@ -188,10 +213,13 @@ internal class BrewBlocks(
         event.isCancelled = true
         if (event.hand != EquipmentSlot.HAND) return
         val data = barrel.persistentDataContainer
+        val edit = decorate
         when {
             identify(data) == null -> hint(player, "Запись станка повреждена. Обратитесь к администратору.")
             !allowed(player, block) -> hint(player, "Проверьте расстояние и право строить здесь.")
             data.has(DEMO) && player.gameMode != GameMode.CREATIVE -> hint(player, "Это пробный станок для творческого режима.")
+            edit != null && player.isSneaking && (held == null || held.isAir) &&
+                player.inventory.itemInMainHand.type.isAir && owns(player, data) -> edit(player, block)
             else -> use(player, block)
         }
     }
@@ -223,10 +251,14 @@ internal class BrewBlocks(
         val tile = markedBarrel(block) ?: return
         val data = tile.persistentDataContainer
         val trial = data.has(DEMO)
+        val station = identify(data)
         val reason = when {
-            identify(data) == null -> "Запись станка повреждена. Обратитесь к администратору."
+            station == null -> "Запись станка повреждена. Обратитесь к администратору."
             !allowed(player, block, breaking = true) -> "Здесь нельзя разобрать станок."
             !owns(player, data) -> "Разобрать станок может только его хозяин."
+            KitchenFittings.read(data, station).wall != KitchenWall.NONE &&
+                (block.y >= block.world.maxHeight - 2 || !GardenAccess.allowedBreak(player, block.getRelative(BlockFace.UP, 2).location)) ->
+                "Нет права разобрать навесной модуль."
             reservedBatch(data) || busy(block) -> "Сначала завершите работу и заберите заказ."
             !tile.inventory.isEmpty -> "Внутри остались предметы. Обратитесь к администратору."
             !trial && player.gameMode != GameMode.SURVIVAL -> "Оплаченный станок можно забрать в режиме выживания."
@@ -266,7 +298,8 @@ internal class BrewBlocks(
         event.items.removeIf { entity ->
             if (entity.itemStack.type != Material.BARREL) return@removeIf false
             if (returned || !canReturn) return@removeIf true
-            entity.itemStack = item(checkNotNull(kind))
+            val station = checkNotNull(kind)
+            entity.itemStack = create(station, false, KitchenFittings.read(data, station))
             entity.owner = player.uniqueId
             returned = true
             false
@@ -340,6 +373,18 @@ internal class BrewBlocks(
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun grow(event: BlockGrowEvent) { if (overStation(event.block)) event.isCancelled = true }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun form(event: BlockFormEvent) { if (overStation(event.block)) event.isCancelled = true }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun spread(event: BlockSpreadEvent) { if (overStation(event.block)) event.isCancelled = true }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun ignite(event: BlockIgniteEvent) { if (overStation(event.block)) event.isCancelled = true }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun empty(event: PlayerBucketEmptyEvent) { if (reserved(event.block)) event.isCancelled = true }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -357,7 +402,15 @@ internal class BrewBlocks(
     private fun reserved(block: Block) = indexed(block) && (markedBarrel(block) != null || upper(block))
     private fun protected(block: Block) = indexed(block) && (markedBarrel(block) != null || upper(block) || support(block))
     private fun support(block: Block) = block.y < block.world.maxHeight - 1 && markedBarrel(block.getRelative(BlockFace.UP)) != null
-    private fun upper(block: Block) = block.y > block.world.minHeight && markedBarrel(block.getRelative(BlockFace.DOWN)) != null
+    private fun upper(block: Block): Boolean {
+        if (block.y <= block.world.minHeight) return false
+        if (markedBarrel(block.getRelative(BlockFace.DOWN)) != null) return true
+        if (block.y <= block.world.minHeight + 1) return false
+        // The owner can change a fitting in place. Resolve the third cell from live PDC, not the startup scan.
+        val data = markedBarrel(block.getRelative(BlockFace.DOWN, 2))?.persistentDataContainer ?: return false
+        val station = identify(data) ?: return false
+        return KitchenFittings.read(data, station).wall != KitchenWall.NONE
+    }
 
     private fun hint(player: Player, text: String) = player.sendActionBar(Component.text(text, NamedTextColor.GOLD))
 
@@ -386,11 +439,14 @@ internal class BrewBlocks(
         }
 
         fun station(block: Block): BrewStation? = markedBarrel(block)?.persistentDataContainer?.let(::identify)
+        fun owns(player: Player, block: Block) = markedBarrel(block)?.persistentDataContainer?.let {
+            identify(it) != null && owns(player, it)
+        } == true
         fun demo(block: Block): Boolean = markedBarrel(block)?.persistentDataContainer?.has(DEMO) == true
         fun item(station: BrewStation) = create(station, false)
         fun demoItem(station: BrewStation) = create(station, true)
 
-        private fun create(station: BrewStation, demo: Boolean): ItemStack {
+        private fun create(station: BrewStation, demo: Boolean, fittings: KitchenFittings = KitchenFittings()): ItemStack {
             val (icon, accent) = when (station) {
                 BrewStation.KETTLE -> Material.CAULDRON to 0xffac69
                 BrewStation.VAT -> Material.COMPOSTER to 0xb9d97a
@@ -410,13 +466,21 @@ internal class BrewBlocks(
                     meta.lore(buildList {
                         if (demo) add(text("Пробная модель · Только в творческом режиме", 0xffbf72))
                         if (station.seconds > 0) add(text("${station.action} · ${station.seconds} с", 0xd7d8d1))
-                        add(text("Поставьте на пол. Сверху оставьте место.", 0xb9c4c6))
-                        add(GardenWaterCan.RMB.append(text(if (station == BrewStation.COUNTER)
-                            "  Осмотреть кухню" else "  Работать у станка", 0x9fe5bc)))
+                        if (fittings.sink) add(text("Встроенная мойка", 0x7adce6))
+                        if (fittings.wall != KitchenWall.NONE) add(text(fittings.wall.title, 0xefc288))
+                        val height = if (fittings.wall == KitchenWall.NONE) "два" else "три"
+                        add(text("Над полом нужны $height свободных блока.", 0xb9c4c6))
+                        add(GardenWaterCan.RMB.append(text(when {
+                            fittings.sink -> "  Открыть или закрыть кран"
+                            station == BrewStation.COUNTER -> "  Осмотреть кухню"
+                            else -> "  Работать у станка"
+                        }, 0x9fe5bc)))
+                        add(text("Присядьте и нажмите на тумбу пустой рукой.", 0xb9c4c6))
                     })
                     val data = meta.persistentDataContainer
                     data.set(KIND, PersistentDataType.STRING, station.name)
                     if (demo) data.set(DEMO, PersistentDataType.BYTE, 1.toByte())
+                    fittings.write(data)
                 }
             }
         }

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "ru.ruscrafting.arc"
-version = "0.4.0"
+version = "0.4.1"
 base.archivesName.set("ArcGarden")
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
 kotlin { jvmToolchain(25) }

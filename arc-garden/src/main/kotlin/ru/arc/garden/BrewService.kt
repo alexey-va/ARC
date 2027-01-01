@@ -36,7 +36,7 @@ internal class BrewService(
     private val previews = mutableMapOf<UUID, BrewBatch>()
     private val clicks = GardenClicks(guardTicks = 3)
     private var frame = 0
-    val blocks = BrewBlocks(::add, ::remove, ::busy, ::use)
+    val blocks = BrewBlocks(::add, ::remove, ::busy, ::use).apply { decorate = ::openFittings }
 
     private fun add(block: Block, station: BrewStation) {
         val key = BrewCell(block.location)
@@ -88,12 +88,76 @@ internal class BrewService(
     private fun current(player: Player) = if (player.gameMode == GameMode.CREATIVE) previews[player.uniqueId]
         else BrewReceipt.read(player)
 
+    /** A covered corner can be reached from the section immediately in front of it. */
+    private fun corners(player: Player, module: BrewModule): Map<String, () -> Unit> = buildMap {
+        val mode = player.gameMode
+        for (face in brewFaces) {
+            val side = wallReturnSide(module.front, face)
+            if (side == 0) continue
+            val corner = modules[module.cell.adjacent(face)] ?: continue
+            if (corner.front != face.oppositeFace || !near(player, corner) || !BrewBlocks.owns(player, corner.block)) continue
+            put(if (side > 0) "Угол слева" else "Угол справа") {
+                if (player.gameMode == mode && near(player, module) && BrewBlocks.owns(player, module.block) &&
+                    near(player, corner) && BrewBlocks.owns(player, corner.block) &&
+                    kitchenClear(player.eyeLocation, corner.base.clone().add(0.0, 1.08, 0.0))) {
+                    showFittings(player, corner)
+                } else hint(player, "Угол недоступен · Подойдите к секции заново.")
+            }
+        }
+    }
+
+    /** The base opens the editor. The work surface keeps the order controls. */
+    private fun openFittings(player: Player, block: Block) {
+        val module = modules[BrewCell(block.location)] ?: return
+        if (!clicks.begin(player.uniqueId, Bukkit.getCurrentTick()) || !near(player, module) ||
+            !BrewBlocks.owns(player, block)) return
+        showFittings(player, module)
+    }
+
+    private fun showFittings(player: Player, module: BrewModule) {
+        val block = module.block
+        if (busy(block)) return hint(player, "Сначала завершите работу и заберите заказ.", AMBER)
+        val before = module.fittings
+        val mode = player.gameMode
+        book.fittings(player, module.type, before, corners(player, module)) { next ->
+            if (mode != player.gameMode || !near(player, module) || !BrewBlocks.owns(player, block) ||
+                module.fittings != before || busy(block) || !kitchenClear(player.eyeLocation, module.base.clone().add(0.0, 1.08, 0.0))) {
+                return@fittings hint(player, "Условия изменились · Откройте свободную тумбу заново.")
+            }
+            if (before.wall != next.wall) {
+                if (block.y >= block.world.maxHeight - 2) return@fittings hint(player, "Здесь слишком высоко для полки.")
+                val above = block.getRelative(0, 2, 0)
+                if (!GardenAccess.allowed(player, above.location) ||
+                    before.wall != KitchenWall.NONE && !GardenAccess.allowedBreak(player, above.location)) {
+                    return@fittings hint(player, "Здесь нельзя менять верхний ряд.")
+                }
+                if (next.wall != KitchenWall.NONE && !above.type.isAir) {
+                    return@fittings hint(player, "Освободите место для полки над рабочей поверхностью.", AMBER)
+                }
+            }
+            if (next == before) return@fittings
+            if (!module.fit(next)) return@fittings hint(player, "Не удалось изменить секцию.")
+            player.world.playSound(module.base, Sound.BLOCK_WOOD_PLACE, .5f, 1.22f)
+            hint(player, when {
+                next.wall != before.wall -> next.wall.title
+                next.sink -> "Мойка · Нажмите пустой рукой, чтобы открыть кран"
+                else -> "Столешница"
+            }, MINT)
+        }
+    }
+
     private fun use(player: Player, block: Block) {
         val module = modules[BrewCell(block.location)] ?: return
         if (!clicks.begin(player.uniqueId, Bukkit.getCurrentTick()) || !near(player, module)) return
         if (module.type.kitchen != null) return kitchen.useBuiltIn(player, module)
         if (module.type == BrewStation.COUNTER) {
             if (player.isSneaking && kitchen.neighbours(player, module.base)) return
+            if (module.fittings.sink && player.inventory.itemInMainHand.type.isAir && !player.isSneaking) {
+                val opened = module.toggleTap(clock())
+                val sound = if (opened) Sound.ITEM_BOTTLE_FILL else Sound.BLOCK_LEVER_CLICK
+                player.world.playSound(module.base.clone().add(0.0, 1.3, 0.0), sound, .6f, if (opened) 1.15f else .85f)
+                return
+            }
             val order = current(player)
             if (order != null && order.cell in line(player, module)) return hint(player, order.note(clock()), AMBER)
             return book.kitchen(player)
@@ -280,7 +344,9 @@ internal class BrewService(
             if (module.visible && displays != null) {
                 val faces = brewFaces.filterTo(mutableSetOf()) { module.cell.adjacent(it) in modules }
                 val dish = if (module.type.kitchen == null) null else kitchen.view(module, now)
-                module.draw(displays, faces, now, dish)
+                val next = if (module.fittings.wall != KitchenWall.NONE && module.front in faces)
+                    modules[module.cell.adjacent(module.front)] else null
+                module.draw(displays, faces, now, dish, module.wallReturnTo(next))
             }
             module.batch?.let { pulse(module, it, now) }
         }

@@ -65,6 +65,15 @@ internal class GardenJournal(
         BrewBook(player, dialogs, start).home()
     }
 
+    fun fittings(
+        player: Player, station: BrewStation, current: KitchenFittings,
+        corners: Map<String, () -> Unit> = emptyMap(), change: (KitchenFittings) -> Unit,
+    ) {
+        if (!brewing) return
+        dialogs.beginFlow(player)
+        BrewBook(player, dialogs).fittings(station, current, corners, change)
+    }
+
     fun trophy(player: Player, ingredient: KitchenIngredient, accept: () -> Unit) =
         confirmTrophy(player, dialogs, ingredient, accept)
 

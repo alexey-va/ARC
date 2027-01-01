@@ -15,8 +15,9 @@ internal class BrewModule(
     val block: Block, val type: BrewStation, private val targets: MutableMap<UUID, BrewModule>,
 ) : AutoCloseable {
     val cell = BrewCell(block.location)
+    val front = (block.blockData as? Directional)?.facing?.takeIf { it in brewFaces } ?: BlockFace.SOUTH
     val base = block.location.clone().add(.5, 0.0, .5).apply {
-        yaw = when ((block.blockData as? Directional)?.facing) {
+        yaw = when (front) {
             BlockFace.WEST -> 90f
             BlockFace.NORTH -> 180f
             BlockFace.EAST -> -90f
@@ -34,9 +35,13 @@ internal class BrewModule(
         private set
     var corrupt = false
         private set
+    var fittings: KitchenFittings
+        private set
+    private var tapUntil = 0L
 
     init {
         val data = (block.state as? TileState)?.persistentDataContainer
+        fittings = data?.let { KitchenFittings.read(it, type) } ?: KitchenFittings()
         if (data != null && data.has(brewBatchKey)) {
             if (data.has(brewBatchKey, PersistentDataType.STRING)) {
                 batch = data.get(brewBatchKey, PersistentDataType.STRING)?.let(BrewBatch::read)
@@ -66,6 +71,23 @@ internal class BrewModule(
 
     fun accent() = scene?.accent()
 
+    fun fit(next: KitchenFittings): Boolean {
+        if (corrupt || batch != null || !valid() || next.sink && type != BrewStation.COUNTER) return false
+        val state = block.state as? TileState ?: return false
+        val data = state.persistentDataContainer
+        if (data.has(brewBatchKey) || KitchenFittings.read(data, type) != fittings) return false
+        next.write(data)
+        if (!state.update(false, false)) return false
+        fittings = next
+        tapUntil = 0L
+        return true
+    }
+
+    fun toggleTap(now: Long): Boolean {
+        tapUntil = if (fittings.sink && tapUntil <= now) now + 3_000L else 0L
+        return tapUntil > now
+    }
+
     fun visibility() {
         if (base.getNearbyPlayers(22.0).isEmpty()) {
             close()
@@ -82,10 +104,11 @@ internal class BrewModule(
         }.takeIf { it.isValid }?.also { targets[it.uniqueId] = this }
     }
 
-    fun draw(displays: PaperPacketDisplays, neighbors: Set<BlockFace>, now: Long, dish: BrewDishView?) {
+    fun draw(displays: PaperPacketDisplays, neighbors: Set<BlockFace>, now: Long, dish: BrewDishView?, turn: WallReturn?) {
         val current = batch
         val machine = scene ?: BrewScene(displays, base, type).also { scene = it }
-        machine.update(neighbors, current?.recipe, current?.progress(now) ?: 0.0, current?.beat(now)?.cue == true, dish)
+        machine.update(neighbors, current?.recipe, current?.progress(now) ?: 0.0, current?.beat(now)?.cue == true,
+            dish, fittings, tapUntil > now, turn)
     }
 
     override fun close() {

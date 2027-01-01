@@ -34,9 +34,10 @@ private fun facts(rows: List<Pair<Component, Component>>) = DialogTables.factsBo
 
 private fun button(
     id: String, icon: KitchenIcon, caption: String, hint: String, color: Int = WHITE, width: Int = 149,
-    suffix: Component? = null, close: Boolean = false, action: () -> Unit,
+    suffix: Component? = null, close: Boolean = false, extraHint: Component? = null, action: () -> Unit,
 ) = PaperDialogButton(
-    PaperDialogActionId.of(id), icon.label(text(caption, color), width, suffix), text(hint), width,
+    PaperDialogActionId.of(id), icon.label(text(caption, color), width, suffix),
+    if (extraHint == null) text(hint) else text(hint).append(Component.newline()).append(extraHint), width,
     closeDialogBeforeAction = close,
 ) { action() }
 
@@ -187,25 +188,70 @@ internal class BrewBook(
 
     private fun canTry() = player.isOnline && player.gameMode == GameMode.CREATIVE && gardenWorld(player.world)
 
+    fun fittings(
+        station: BrewStation, current: KitchenFittings, corners: Map<String, () -> Unit> = emptyMap(),
+        change: (KitchenFittings) -> Unit,
+    ) {
+        val counter = station == BrewStation.COUNTER
+        val columns = if (corners.size + (if (counter) 1 else 0) > 1) 2 else 1
+        val width = if (columns == 1) 208 else 149
+        val title = if (counter && current.sink) "Мойка" else station.title
+        val state = panel(
+            text("✔ ", GREEN).append(text(current.wall.title, MINT)).append(text("   ·   Оформление бесплатно")),
+            text("Оставьте над тумбой два свободных блока."),
+        )
+        val adjacent = corners.entries.sortedBy { it.key }.mapIndexed { index, (caption, open) ->
+            button("corner_$index", KitchenIcon.BUILDER, "$caption ›", "Оформить угловую секцию", GOLD, width, action = open)
+        }
+        val options = buildList {
+            if (adjacent.size == 2) addAll(adjacent)
+            if (counter) {
+                val sink = !current.sink
+                add(button("surface", if (sink) KitchenIcon.SINK else KitchenIcon.BUILDER,
+                    if (sink) "Установить мойку" else if (columns == 1) "Вернуть столешницу" else "Снять мойку",
+                    if (sink) "Врезать мойку в столешницу" else "Убрать мойку, сохранив верх", MINT, width, close = true,
+                    extraHint = GardenWaterCan.RMB.append(text(" Пустой рукой — струя.")),
+                ) { change(current.copy(sink = sink)) })
+            }
+            if (adjacent.size == 1) addAll(adjacent)
+            // The installed upper unit is shown above. Offer only different finishes.
+            for (wall in KitchenWall.entries) {
+                if (wall == current.wall) continue
+                val (icon, hint) = when (wall) {
+                    KitchenWall.NONE -> KitchenIcon.CANCEL to "Снять навесную секцию"
+                    KitchenWall.CUPBOARD -> KitchenIcon.CASK to "Повесить шкаф над тумбой"
+                    KitchenWall.DRYER -> KitchenIcon.VAT to "Повесить сушилку для посуды"
+                    KitchenWall.SPICES -> KitchenIcon.POT to "Добавить полку с пряностями"
+                    KitchenWall.HERBS -> KitchenIcon.HERBS to "Повесить полку с зеленью"
+                }
+                add(button(wall.name.lowercase(), icon, wall.title, hint, width = width, close = true) {
+                    change(current.copy(wall = wall))
+                })
+            }
+        }
+        show("fittings", title, listOf(state), options, columns = columns)
+    }
+
     fun modules(notice: Component? = null) {
         val demo = canTry()
         val buy = canBuyGardenService(player)
+        val options = text("Полки для всех тумб · Мойка для столешницы", MINT)
         val plan = panel(
-            text("На одном уровне ставьте модули ").append(text("бок к боку.", GOLD)),
-            text("В углу столешница повернётся сама."),
-            text("Снизу нужна опора, сверху — блок воздуха."),
+            if (demo || buy) text("Ставьте тумбы ").append(text("бок к боку", GOLD)).append(text(" в ряд или углом."))
+            else options,
             notice ?: when {
-                demo -> text("Проба без оплаты, блюд и напитков.", MINT)
-                buy -> text("Слева — блюда, справа — напитки.", MINT)
+                demo -> text("Проба · Полки и мойка для столешницы.", MINT)
+                buy -> options
                 else -> text("Покупка в режиме выживания в мирах огорода.", GOLD)
             },
         )
         val (food, drinks) = BrewStation.entries.partition { it.kitchen != null || it == BrewStation.COUNTER }
         val stations = (0 until maxOf(food.size, drinks.size)).flatMap { i -> listOfNotNull(food.getOrNull(i), drinks.getOrNull(i)) }
-        val body = if (demo || buy) listOf(plan) else listOf(plan, facts(stations.map { text(it.title) to it.cost }))
+        val body = if (demo || buy) listOf(plan, PaperDialogBody(fittingsGesture, WIDTH))
+            else listOf(plan, facts(stations.map { text(it.title) to it.cost }))
         val links = if (!demo && !buy) emptyList() else stations.map { station ->
             val hint = when {
-                station == BrewStation.COUNTER -> "Угол и обзор кухни"
+                station == BrewStation.COUNTER -> "В углу повернётся сама\nМойка по выбору"
                 station.kitchen != null -> "Цельтесь в ромбы · ${station.seconds} с"
                 else -> "${station.action} · ${station.seconds} с"
             }

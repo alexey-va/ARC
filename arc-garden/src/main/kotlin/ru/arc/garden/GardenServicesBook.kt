@@ -84,17 +84,24 @@ private fun purchase(
     val title = station?.title ?: "Найм садовника"
     val intro = when (station) {
         null -> info("Один садовник для вашей фермы.", "Платите один раз. Перенос бесплатный.")
-        is BrewStation -> info("В инвентаре появится один модуль.", when {
-            station == BrewStation.COUNTER -> "В углу столешница повернётся сама."
-            station.kitchen != null -> "Готовьте по меткам на рабочей поверхности."
-            else -> "Модули соединяются боковыми гранями."
-        })
+        is BrewStation -> info(
+            "В инвентаре появится один модуль.",
+            if (station == BrewStation.COUNTER) "В углу столешница повернётся сама."
+            else "Ставьте тумбы бок к боку на одном уровне.",
+            if (station == BrewStation.COUNTER) "Мойка и полки — бесплатно."
+            else "Навесную мебель можно выбрать бесплатно.",
+        )
         is KitchenStation -> info("Один предмет мебели появится в инвентаре.", "Поставьте его там, где можете строить.")
     }
     var confirmed = false
     val screen = PaperDialogScreen(
         id = if (station == null) "garden.hire" else "garden.purchase", title = label(title, GOLD),
         body = listOfNotNull(error?.let { PaperDialogBody(label(it, RED), 300) }, intro,
+            if (station is BrewStation && error == null) {
+                val use = fittingsGesture.append(Component.newline()).append(label("Внизу — оформление, на столешнице — осмотр."))
+                PaperDialogBody(if (station == BrewStation.COUNTER) use.append(Component.newline())
+                    .append(GardenWaterCan.RMB).append(label(" Пустой рукой по мойке — включить воду.")) else use, 300)
+            } else null,
             PaperDialogBody(priceLabel("К оплате · $price"), 300)),
         columns = 2, buttons = listOf(
             PaperDialogButton(PaperDialogActionId.of("pay"),

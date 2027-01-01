@@ -18,6 +18,45 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import kotlin.math.abs
 
 class BrewSceneTest : FunSpec({
+    test("the top and bottom rails close both inside turns at every heading and stop at our cell boundary") {
+        withBrewBase { base ->
+            val angles = mapOf(BlockFace.SOUTH to 0f, BlockFace.WEST to 90f,
+                BlockFace.NORTH to 180f, BlockFace.EAST to -90f)
+            for ((front, yaw) in angles) for ((other, nextYaw) in angles) {
+                val side = wallReturnSide(front, other)
+                fun rails(origin: Location, turn: Int) = BrewSceneLayout(origin, BrewStation.COUNTER,
+                    emptySet(), null, false, fittings = KitchenFittings(true, KitchenWall.HERBS), turn = WallReturn(turn, true))
+                    .frame(0.0, 0, false, null).parts.associateBy { it.key }
+                val main = rails(base.clone().apply { this.yaw = yaw }, side)
+                if (other == front || other == front.oppositeFace) {
+                    main.keys.none { it.startsWith("wall-turn-") } shouldBe true
+                    continue
+                }
+                val next = rails(base.clone().add(front.direction).apply { this.yaw = nextYaw }, 0)
+                fun extent(piece: ScenePart<String>, axis: BlockFace): Pair<Double, Double> {
+                    val coords = (0..7).map { i ->
+                        val v = piece.worldPoint(corner(i))
+                        (v.x - base.x) * axis.modX + (v.z - base.z) * axis.modZ
+                    }
+                    return coords.min() to coords.max()
+                }
+                fun near(a: Double, b: Double) = (abs(a - b) < .00001) shouldBe true
+                for (id in listOf("cornice", "sill", "board")) {
+                    val part = main.getValue("wall-turn-$id")
+                    val previous = main.getValue("wall-$id")
+                    val following = next.getValue("wall-$id")
+                    val (start, end) = extent(part, front)
+                    near(start, extent(previous, front).second)
+                    near(end, .5)
+                    near(end, extent(following, front).first)
+                    near(extent(part, other).first, extent(following, other).first)
+                    near(extent(part, other).second, extent(following, other).second)
+                    near(part.pose.location().y, following.pose.location().y)
+                }
+            }
+        }
+    }
+
     test("the operator side follows persisted Bukkit yaw and local links follow world neighbours") {
         withBrewBase { base ->
             val headings = mapOf(0f to BlockFace.SOUTH, 90f to BlockFace.WEST, 180f to BlockFace.NORTH,

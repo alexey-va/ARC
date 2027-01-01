@@ -21,6 +21,8 @@ internal class BrewSceneLayout(
     val recipe: BrewRecipe?,
     val ready: Boolean,
     val dish: BrewDishView? = null,
+    val fittings: KitchenFittings = KitchenFittings(),
+    val turn: WallReturn? = null,
     produce: (String) -> ItemStack? = KitchenFood::example,
     model: (String) -> ItemStack? = ::kitchenModel,
 ) {
@@ -31,7 +33,15 @@ internal class BrewSceneLayout(
     private val fixed = buildList<ScenePart<String>> {
         painter.draw(this) {
             cabinet()
-            if (worktop) worktop() else equipment()
+            when {
+                fittings.sink -> sink()
+                worktop -> worktop()
+                else -> equipment()
+            }
+            if (fittings.wall != KitchenWall.NONE) {
+                wallUnit(fittings.wall)
+                if (turn != null) wallReturn(turn.side, turn.board)
+            }
             if (ready && recipe != null && recipe.stages.last() == station) {
                 val drink = ItemStack(Material.POTION)
                 drink.editMeta(PotionMeta::class.java) { it.color = Color.fromRGB(recipe.color) }
@@ -42,13 +52,15 @@ internal class BrewSceneLayout(
         }
     }
 
-    fun frame(progress: Double, tick: Long, cue: Boolean, sinceHit: Long?): SceneFrame<String> {
+    fun frame(progress: Double, tick: Long, cue: Boolean, sinceHit: Long?, flowing: Boolean = false): SceneFrame<String> {
         val fraction = progress.coerceIn(0.0, 1.0).toFloat()
         val impulse = if (sinceHit != null && sinceHit in 0..15L) sin(PI * sinceHit / 16).toFloat() else 0f
         val parts = buildList {
             addAll(fixed)
             painter.draw(this, tick, fraction, impulse) {
-                if (worktop) {
+                if (fittings.sink) {
+                    if (flowing) sinkFlow()
+                } else if (worktop) {
                     worktopFrame()
                 } else {
                     process()
@@ -73,6 +85,8 @@ internal class BrewSceneLayout(
     }
 
     fun outlet() = if (dish == null) painter.at(.285f, 1.315f, .412f) else accentPoint()
+
+    fun basin() = painter.at(.105f, 1.23f, .09f)
 
     fun vent(): Location = with(painter) {
         when (station) {

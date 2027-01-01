@@ -36,7 +36,7 @@ private fun panel(vararg lines: Component?) = DialogTables.filledBody(
 internal enum class KitchenIcon(val point: Int, val advance: Int) {
     POT(0xE508, 15), GRILL(0xE5C1, 16), TABLE(0x10A021, 17), GUIDE(0x10A01C, 16), SHOP(0x10A013, 17),
     VAT(0xE521, 15), STILL(0xE506, 16), CASK(0x10A01F, 17), BUILDER(0xE519, 16),
-    ACCEPT(0xF9060, 14), CANCEL(0xF9063, 14);
+    SINK(0x10A01D, 15), HERBS(0x10A003, 17), ACCEPT(0xF9060, 14), CANCEL(0xF9063, 14);
 
     fun label(caption: Component, width: Int = BUTTON, suffix: Component? = null): Component {
         val fallback = if (suffix == null) caption else caption.append(Component.space()).append(suffix)
@@ -134,14 +134,18 @@ internal fun kitchenBook(
     ))
 }
 
+private fun control(key: String, fallback: String, glyph: String) = Component.translatable(
+    "arc.ui.control.$key", fallback, text(glyph, WHITE).font(Style.DEFAULT_FONT).decoration(TextDecoration.BOLD, false),
+)
+
+private val shift = control("shift", "Shift", "\uE53D")
+private val shiftRight get() = shift.append(text(" + ")).append(GardenWaterCan.RMB)
+internal val fittingsGesture get() = shiftRight.append(text(" Пустой рукой по низу своей тумбы."))
+
 private fun cookingGuide(brewing: Boolean, builtIn: Boolean): PaperDialogScreen {
-    fun control(key: String, fallback: String, glyph: String) = Component.translatable(
-        "arc.ui.control.$key", fallback, text(glyph, WHITE).font(Style.DEFAULT_FONT).decoration(TextDecoration.BOLD, false),
-    )
     val right = GardenWaterCan.RMB
     val click = if (builtIn) right else control("lmb", "ЛКМ", "\uE53B").append(text(" или ")).append(right)
-    val shift = control("shift", "Shift", "\uE53D")
-    val reset = if (builtIn) shift.append(text(" + ")).append(right)
+    val reset = if (builtIn) shiftRight
         else shift.append(text(" + (")).append(click).append(text(")"))
     return PaperDialogScreen(
         id = "garden.kitchen.controls", title = text("Как готовить", GOLD), buttons = emptyList(),

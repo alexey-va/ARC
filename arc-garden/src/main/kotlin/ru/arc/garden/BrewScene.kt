@@ -19,26 +19,34 @@ internal class BrewScene(
     private var layout: BrewSceneLayout? = null
     private var lastHit: Long? = null
     private var lastSteam: Long? = null
+    private var tapOpen = false
     private var closed = false
 
     fun update(
         neighbors: Set<BlockFace>, recipe: BrewRecipe?, progress: Double, cue: Boolean, dish: BrewDishView? = null,
+        fittings: KitchenFittings = KitchenFittings(), flowing: Boolean = false, turn: WallReturn? = null,
     ) {
         if (closed) return
         val old = layout
         val fraction = dish?.progress ?: progress
         val ready = (recipe != null || dish != null) && fraction >= 1.0
         // The moving kitchen target is a private overlay. It never invalidates public furniture or its models.
-        val same = old != null && old.recipe == recipe && old.ready == ready && old.neighbors == neighbors &&
+        val same = old != null && old.fittings == fittings && old.turn == turn &&
+            old.recipe == recipe && old.ready == ready && old.neighbors == neighbors &&
             old.dish?.products == dish?.products && old.dish?.recipe == dish?.recipe &&
             old.dish?.let { it.progress < 0 } == dish?.let { it.progress < 0 }
         // Idle equipment and an uncollected bottle cost no recurring geometry or item lookups.
-        if (same && !old.running && scene.isValid()) return
-        val next = if (same) old else BrewSceneLayout(base, station, neighbors, recipe, ready, dish)
+        if (same && !old.running && tapOpen == flowing && scene.isValid()) {
+            if (flowing) splash(old)
+            return
+        }
+        val next = if (same) old else BrewSceneLayout(base, station, neighbors, recipe, ready, dish, fittings, turn)
         if (old?.recipe != recipe || old?.dish?.recipe != dish?.recipe) lastHit = null
         val tick = base.world.gameTime
-        scene.apply(next.frame(fraction, tick, cue, lastHit?.let { tick - it }))
+        scene.apply(next.frame(fraction, tick, cue, lastHit?.let { tick - it }, flowing))
         layout = next
+        tapOpen = flowing
+        if (flowing) splash(next)
         if (ready && old?.running == true && old.recipe == recipe && old.dish?.recipe == dish?.recipe) {
             val at = next.outlet()
             at.world.playSound(at, Sound.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.BLOCKS, .55f, 1.45f)
@@ -55,6 +63,11 @@ internal class BrewScene(
             BrewStation.VAT -> vent.world.spawnParticle(Particle.BUBBLE_POP, vent, 2, .035, .02, .035, .01)
             BrewStation.CASK -> vent.world.spawnParticle(Particle.FALLING_NECTAR, vent, 1, .0, .0, .0, .0)
         }
+    }
+
+    private fun splash(sink: BrewSceneLayout) {
+        val at = sink.basin()
+        at.world.spawnParticle(Particle.SPLASH, at, 3, .035, .012, .035, .018)
     }
 
     /** Called only for an accepted action. The service remains the sole owner of recipe progress. */

@@ -20,12 +20,15 @@ import org.bukkit.event.Event
 import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDropItemEvent
+import org.bukkit.event.block.BlockFromToEvent
+import org.bukkit.event.block.BlockGrowEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.inventory.InventoryOpenEvent
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerBucketEmptyEvent
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.inventory.EquipmentSlot
@@ -125,6 +128,113 @@ class BrewBlocksTest : FunSpec({
             place(ItemStack(Material.STONE), above, Material.STONE).isCancelled shouldBe true
             place(ItemStack(Material.STONE), root.getRelative(BlockFace.NORTH), Material.STONE).isCancelled shouldBe false
             clicks.size shouldBe 6
+        }
+    }
+
+    test("only the owner's empty main hand while sneaking edits a base after access checks") {
+        withCellar {
+            place().isCancelled shouldBe false
+            BrewBlocks.owns(owner, root) shouldBe true
+            BrewBlocks.owns(guest, root) shouldBe false
+            BrewBlocks.owns(owner, below) shouldBe false
+            owner.isSneaking = true
+            click()
+            clicks shouldBe listOf(owner to root) // No editor installed.
+            clicks.clear()
+            val edits = mutableListOf<Pair<Player, Block>>()
+            listener.decorate = { player, block -> edits += player to block }
+            click().useInteractedBlock() shouldBe Event.Result.DENY
+            click(hand = EquipmentSlot.OFF_HAND)
+            click(held = ItemStack(Material.STICK))
+            guest.isSneaking = true
+            click(player = guest)
+            owner.isSneaking = false
+            click()
+            owner.isSneaking = true
+            denied += GardenPos(above.location)
+            click()
+            clicks shouldBe listOf(owner to root, guest to root, owner to root)
+            edits shouldBe listOf(owner to root)
+        }
+    }
+
+    test("a sink and each wall style stay on the one returned station and survive moving it to another cell") {
+        withCellar {
+            val station = BrewStation.COUNTER
+            for (wall in KitchenWall.entries) {
+                val fittings = KitchenFittings(sink = true, wall = wall)
+                place(BrewBlocks.item(station)).isCancelled shouldBe false
+                attach(fittings)
+                val stack = collect()
+                val meta = stack.itemMeta
+                KitchenFittings.read(meta.persistentDataContainer, station) shouldBe fittings
+                val lore = checkNotNull(meta.lore()).map { PlainTextComponentSerializer.plainText().serialize(it) }
+                lore.any { "мойка" in it.lowercase() } shouldBe true
+                lore.any { wall.title in it } shouldBe (wall != KitchenWall.NONE)
+                lore.any { "Присядьте и нажмите на тумбу пустой рукой" in it } shouldBe true
+                val next = root.getRelative(BlockFace.EAST)
+                place(stack, next).isCancelled shouldBe false
+                BrewBlocks.station(next) shouldBe station
+                BrewBlocks.owns(owner, next) shouldBe true
+                KitchenFittings.read((next.state as Barrel).persistentDataContainer, station) shouldBe fittings
+                collect(next).isSimilar(stack) shouldBe true
+            }
+        }
+    }
+
+    test("a paid hanging fitting needs one additional authorised air cell, keeping the item intact on every veto") {
+        withCellar {
+            val station = BrewStation.STILL
+            val wall = KitchenFittings(wall = KitchenWall.SPICES)
+            place(BrewBlocks.item(station)).isCancelled shouldBe false
+            attach(wall)
+            val top = above.getRelative(BlockFace.UP)
+            denied += GardenPos(top.location)
+            click()
+            clicks shouldBe listOf(owner to root) // A previously paid order can still be collected.
+            breakEvent(owner).isCancelled shouldBe true
+            denied.clear()
+            val item = collect()
+            val original = item.clone()
+            top.type = Material.GLASS
+            place(item).isCancelled shouldBe true
+            BrewBlocks.station(root) shouldBe null
+            top.type = Material.AIR
+            denied += GardenPos(top.location)
+            place(item).isCancelled shouldBe true
+            denied.clear()
+            val high = world.getBlockAt(root.x, world.maxHeight - 2, root.z)
+            high.getRelative(BlockFace.DOWN).type = Material.STONE
+            owner.teleport(high.location)
+            place(item, high).isCancelled shouldBe true
+            place(BrewBlocks.item(station), high).isCancelled shouldBe false
+            owner.teleport(Location(world, 4.5, 65.0, 6.5))
+            item.isSimilar(original) shouldBe true
+            item.amount shouldBe 1
+            place(item).isCancelled shouldBe false
+            KitchenFittings.read((root.state as Barrel).persistentDataContainer, station) shouldBe wall
+        }
+    }
+
+    test("the third cell follows live wall changes through construction, growth, buckets, flow and piston movement") {
+        withCellar {
+            place(BrewBlocks.item(BrewStation.COUNTER)).isCancelled shouldBe false
+            val top = above.getRelative(BlockFace.UP)
+            val side = top.getRelative(BlockFace.WEST).apply { type = Material.STONE }
+            val piston = side.getRelative(BlockFace.WEST).apply { type = Material.PISTON }
+            for (wall in listOf(KitchenWall.NONE, KitchenWall.CUPBOARD, KitchenWall.NONE)) {
+                attach(KitchenFittings(sink = true, wall = wall))
+                val reserved = wall != KitchenWall.NONE
+                paper.callEvent(BlockGrowEvent(top, top.state)).isCancelled shouldBe reserved
+                paper.callEvent(BlockFromToEvent(side, top)).isCancelled shouldBe reserved
+                paper.callEvent(PlayerBucketEmptyEvent(owner, top, side, BlockFace.EAST, Material.WATER_BUCKET,
+                    ItemStack(Material.BUCKET), EquipmentSlot.HAND)).isCancelled shouldBe reserved
+                paper.callEvent(BlockPistonExtendEvent(piston, listOf(side), BlockFace.EAST)).isCancelled shouldBe reserved
+                place(ItemStack(Material.STONE), top, Material.STONE).isCancelled shouldBe reserved
+                top.type = Material.AIR
+                place(ItemStack(Material.GLASS), above, Material.GLASS).isCancelled shouldBe true
+                above.type = Material.AIR
+            }
         }
     }
 
@@ -337,8 +447,23 @@ private class CellarFixture(val paper: MockBukkitTestRuntime) {
 
     fun click(
         block: Block = root, face: BlockFace = BlockFace.UP,
-        hand: EquipmentSlot = EquipmentSlot.HAND, held: ItemStack? = null,
-    ) = paper.callEvent(PlayerInteractEvent(owner, Action.RIGHT_CLICK_BLOCK, held, block, face, hand))
+        hand: EquipmentSlot = EquipmentSlot.HAND, held: ItemStack? = null, player: Player = owner,
+    ) = paper.callEvent(PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, held, block, face, hand))
+
+    fun attach(fittings: KitchenFittings) {
+        val state = root.state as Barrel
+        fittings.write(state.persistentDataContainer)
+        state.update(false, false) shouldBe true
+    }
+
+    fun collect(block: Block = root): ItemStack {
+        breakEvent(owner, block).isCancelled shouldBe false
+        val snapshot = block.state
+        block.type = Material.AIR
+        val drops = mutableListOf(vanillaDrop())
+        paper.callEvent(BlockDropItemEvent(block, snapshot, owner, drops))
+        return drops.single().itemStack
+    }
 
     fun breakEvent(player: Player, block: Block = root, drops: Boolean = true) =
         paper.callEvent(BlockBreakEvent(block, player).also { it.isDropItems = drops })
