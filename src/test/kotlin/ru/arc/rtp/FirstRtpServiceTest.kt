@@ -100,7 +100,7 @@ class FirstRtpServiceTest :
                     dispatch = { error("must not dispatch") },
                 )
 
-            result shouldBe FirstRtpResult.Rejected("плагин RTP не включён")
+            result shouldBe FirstRtpResult.Rejected("телепортация временно недоступна")
             RtpRespawnTracker.consume("Steve", RtpProvider.LEAFRTP).shouldBeFalse()
         }
 
@@ -115,7 +115,7 @@ class FirstRtpServiceTest :
                     dispatch = { false },
                 )
 
-            result shouldBe FirstRtpResult.Rejected("RTP provider отклонил команду")
+            result shouldBe FirstRtpResult.Rejected("телепортация временно недоступна")
             RtpRespawnTracker.consume("Steve", RtpProvider.BETTERRTP).shouldBeFalse()
         }
 

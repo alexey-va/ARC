@@ -4,16 +4,17 @@ import ru.arc.ARC
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
 
-// The proxy and LeafRTP keep their public "survival" selector across world changes.
+// The proxy wire format and LeafRTP keep "survival" across world changes.
 // Permissions, the allowlist, and first-visit state always use the Bukkit name.
 internal const val SURVIVAL_SELECTOR = "survival"
+internal val russianRtpSelectors = mapOf("ваниль" to "vanilla", "добыча" to "mining", "биомы" to SURVIVAL_SELECTOR)
 
 internal fun Config.survivalRtpWorld(): String =
     string("rtp-respawn.survival-world", SURVIVAL_SELECTOR).trim().lowercase()
 
 /** Public selector to Bukkit world, in the order used by the travel menus. */
 internal class RtpWorldBinding(
-    private val survivalWorld: String = SURVIVAL_SELECTOR,
+    val survivalWorld: String = SURVIVAL_SELECTOR,
     private val allowedWorlds: Set<String> = setOf(SURVIVAL_SELECTOR, "mining", "vanilla"),
 ) {
     val destinations = buildMap {
@@ -25,13 +26,16 @@ internal class RtpWorldBinding(
 
     val defaultSelector: String? = SURVIVAL_SELECTOR.takeIf { it in destinations } ?: destinations.keys.firstOrNull()
 
+    fun allows(worldName: String): Boolean = worldName.trim().lowercase() in allowedWorlds
+
+    fun russianChoices(available: (String) -> Boolean = { true }): List<String> =
+        russianRtpSelectors.mapNotNull { (name, selector) ->
+            name.takeIf { destinations[selector]?.let(available) == true }
+        }
+
     fun networkWorld(requested: String, currentWorld: String): String? = when (requested) {
-        NetworkRtpRequest.CURRENT_WORLD ->
-            currentWorld.trim().lowercase().takeIf { it in allowedWorlds }
-                ?: allowedWorlds.singleOrNull()
-                ?: destinations["vanilla"]?.takeIf { SURVIVAL_SELECTOR !in destinations }
+        NetworkRtpRequest.CURRENT_WORLD -> currentWorld.trim().lowercase().takeIf { it in allowedWorlds }
         SURVIVAL_SELECTOR -> destinations[SURVIVAL_SELECTOR]
-            ?: survivalWorld.takeIf { allowedWorlds.singleOrNull() == it }
         else -> requested.takeIf { it in allowedWorlds }
     }
 }

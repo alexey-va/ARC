@@ -6,6 +6,7 @@ import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.ConfigManager
 import ru.arc.util.Logging.error
+import ru.arc.util.Logging.warn
 
 enum class RtpProvider(val pluginName: String) {
     BETTERRTP("BetterRTP"),
@@ -31,6 +32,11 @@ sealed interface FirstRtpResult {
     data class Rejected(val reason: String) : FirstRtpResult
 }
 
+internal fun unavailableRtp(diagnostic: String): FirstRtpResult.Rejected {
+    warn(diagnostic)
+    return FirstRtpResult.Rejected("телепортация временно недоступна")
+}
+
 /**
  * Starts the provider-specific RTP command and, when requested, correlates the
  * provider completion event with ARC's respawn update.
@@ -47,9 +53,7 @@ object FirstRtpService {
         val survivalWorld = config.survivalRtpWorld()
         val provider =
             RtpProvider.parse(configuredProvider)
-                ?: return FirstRtpResult.Rejected(
-                    "неизвестный RTP provider '$configuredProvider' (ожидается betterrtp или leafrtp)",
-                )
+                ?: return unavailableRtp("Unknown RTP provider '$configuredProvider'")
 
         return start(
             provider = provider,
@@ -74,7 +78,7 @@ object FirstRtpService {
         dispatch: (String) -> Boolean,
     ): FirstRtpResult {
         if (!isPluginEnabled(provider.pluginName)) {
-            return FirstRtpResult.Rejected("плагин ${provider.pluginName} не включён")
+            return unavailableRtp("RTP plugin ${provider.pluginName} is disabled")
         }
 
         if ((setRespawn || persist) && RtpRespawnTracker.hasPending(player.name)) {
@@ -102,7 +106,7 @@ object FirstRtpService {
 
         if (!dispatched) {
             if (setRespawn || persist) RtpRespawnTracker.cancel(player.name)
-            return FirstRtpResult.Rejected("RTP provider отклонил команду")
+            return unavailableRtp("First RTP command unavailable for $provider in ${world.name}")
         }
 
         return FirstRtpResult.Started(provider, command)

@@ -5,6 +5,7 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.ConfigManager
+import ru.arc.util.Logging.warn
 
 /** Starts a normal player RTP while preserving provider cooldowns and checks. */
 object RegularRtpService {
@@ -16,18 +17,16 @@ object RegularRtpService {
     ): FirstRtpResult {
         val config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
         val configuredProvider = config.string("rtp-respawn.provider", "betterrtp")
-        val survivalWorld = config.survivalRtpWorld()
+        val worlds = config.rtpWorldBinding()
         val provider =
             RtpProvider.parse(configuredProvider)
-                ?: return FirstRtpResult.Rejected(
-                    "неизвестный RTP provider '$configuredProvider' (ожидается betterrtp или leafrtp)",
-                )
+                ?: return unavailableRtp("Unknown RTP provider '$configuredProvider'")
         if (!Bukkit.getPluginManager().isPluginEnabled(provider.pluginName)) {
-            return FirstRtpResult.Rejected("плагин ${provider.pluginName} не включён")
+            return unavailableRtp("RTP plugin ${provider.pluginName} is disabled")
         }
         return start(
             provider, player, world, serverTransfer,
-            survivalWorld = survivalWorld,
+            worlds = worlds,
             destinationAllowed = {
                 Bukkit.getPluginManager().isPluginEnabled("LuckPerms") &&
                     apiAvailable("net.luckperms.api.LuckPerms") &&
@@ -35,7 +34,7 @@ object RegularRtpService {
             },
             startLeafTransfer = {
                 if (apiAvailable("io.github.dailystruggle.rtp.api.RTPAPI")) {
-                    LeafRtpTransfer.start(player, world, survivalWorld, onFailure)
+                    LeafRtpTransfer.start(player, world, worlds.survivalWorld, onFailure)
                 } else {
                     FirstRtpResult.Rejected("телепортация временно недоступна")
                 }
@@ -49,19 +48,28 @@ object RegularRtpService {
         player: Player,
         world: World,
         serverTransfer: Boolean,
-        survivalWorld: String = SURVIVAL_SELECTOR,
+        worlds: RtpWorldBinding = RtpWorldBinding(),
         destinationAllowed: () -> Boolean,
         startLeafTransfer: () -> FirstRtpResult,
         dispatch: (String) -> Boolean,
     ): FirstRtpResult {
-        if (provider == RtpProvider.LEAFRTP && serverTransfer && !player.hasPermission("rtp.use")) {
-            if (!destinationAllowed()) return FirstRtpResult.Rejected("нет доступа к выбранному направлению")
+        if (provider == RtpProvider.LEAFRTP && !player.hasPermission("rtp.use")) {
+            // Paper hides /rtp in the End and Nether, even after ARC has resolved a valid destination.
+            // A denial inside an open world still applies to direct requests there.
+            val transfer = serverTransfer || !worlds.allows(player.world.name)
+            if (!transfer || !worlds.allows(world.name) || !destinationAllowed()) {
+                return FirstRtpResult.Rejected("нет доступа к выбранному направлению")
+            }
             return startLeafTransfer()
         }
-        val command = buildCommand(provider, player, world, survivalWorld)
-        if (!dispatch(command)) {
-            return FirstRtpResult.Rejected("RTP provider отклонил команду")
+        val command = buildCommand(provider, player, world, worlds.survivalWorld)
+        val dispatched = try {
+            dispatch(command)
+        } catch (failure: org.bukkit.command.CommandException) {
+            warn("RTP command failed in {} through {}: {}", world.name, provider, failure.message)
+            return FirstRtpResult.Rejected("телепортация временно недоступна")
         }
+        if (!dispatched) return unavailableRtp("RTP command unavailable for $provider in ${world.name}")
         return FirstRtpResult.Started(provider, command)
     }
 

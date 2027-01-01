@@ -20,6 +20,7 @@ import ru.arc.rtp.PlayerRtpState
 import ru.arc.rtp.RegularRtpService
 import ru.arc.rtp.RtpPlayerRegistry
 import ru.arc.rtp.rtpWorldBinding
+import ru.arc.rtp.rtpWorldMessage
 import ru.arc.util.Logging.error
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
@@ -91,10 +92,16 @@ class PluginMessenger : PluginMessageListener {
     ) {
         if (!player.isOnline) return
         val config = ConfigManager.of(ARC.instance.dataPath, "modules/misc.yml")
-        val worldName = config.rtpWorldBinding().networkWorld(request.worldName, player.world.name)
+        val worlds = config.rtpWorldBinding()
+        val worldName = worlds.networkWorld(request.worldName, player.world.name)
         if (worldName == null) {
-            player.sendMessage(TextUtil.mm("<red>Для этого мира RTP недоступен."))
-            warn("Rejected network RTP request {} for disallowed world {}", request.requestId, request.worldName)
+            val choices = worlds.russianChoices { Bukkit.getWorld(it) != null }
+            if (request.worldName == NetworkRtpRequest.CURRENT_WORLD) {
+                player.sendMessage(rtpWorldMessage(choices))
+            } else {
+                player.sendMessage(rtpWorldMessage(choices, "В выбранный мир сейчас нельзя переместиться."))
+                warn("Rejected network RTP request {} for disallowed world {}", request.requestId, request.worldName)
+            }
             return
         }
         val world = Bukkit.getWorld(worldName)
@@ -173,23 +180,28 @@ class PluginMessenger : PluginMessageListener {
         world: org.bukkit.World,
         worldName: String,
     ) {
+        val sourceWorld = player.world.name
         fun reportFailure(reason: String) {
             player.sendMessage(TextUtil.mm("<red>Не удалось запустить RTP: <white>$reason"))
             warn(
-                "Regular network RTP request {} rejected for {}: {}",
+                "Regular network RTP request {} rejected for {} from {} to {}: {}",
                 request.requestId,
                 player.name,
+                sourceWorld,
+                worldName,
                 reason,
             )
         }
         when (val result = RegularRtpService.start(player, world, request.mode.serverTransfer, ::reportFailure)) {
             is FirstRtpResult.Started ->
                 info(
-                    "Regular network RTP request {} submitted for {} in {} through {}",
+                    "Regular network RTP request {} submitted for {} from {} to {} through {} ({})",
                     request.requestId,
                     player.name,
+                    sourceWorld,
                     worldName,
                     result.provider,
+                    result.command,
                 )
 
             is FirstRtpResult.Rejected -> reportFailure(result.reason)

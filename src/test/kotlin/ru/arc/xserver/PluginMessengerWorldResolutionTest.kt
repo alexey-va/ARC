@@ -30,23 +30,29 @@ class PluginMessengerWorldResolutionTest :
             RtpWorldBinding().networkWorld(NetworkRtpRequest.CURRENT_WORLD, "Vanilla") shouldBe "vanilla"
         }
 
-        "a bare request from Iris uses the only open destination without rewriting explicit worlds" {
+        "a bare request outside the only open world never chooses it for the player" {
             val allowed = setOf("vanilla")
             val iris = "world_iris_survival"
             val worlds = RtpWorldBinding("vanilla", allowed)
-            worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe "vanilla"
-            worlds.networkWorld("survival", iris) shouldBe "vanilla"
+            worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe null
+            worlds.networkWorld("survival", iris) shouldBe null
+            worlds.networkWorld("vanilla", iris) shouldBe "vanilla"
+            worlds.russianChoices() shouldBe listOf("ваниль")
             worlds.networkWorld("mining", iris) shouldBe null
             RtpWorldBinding(iris, allowed + iris).networkWorld(NetworkRtpRequest.CURRENT_WORLD, iris) shouldBe iris
         }
 
-        "the two-world pause redirects only bare requests outside the open worlds" {
+        "during the pause the End and Nether require an explicit choice of an open world" {
             val iris = "world_iris_survival"
             for (binding in listOf(iris, "survival", "vanilla")) {
                 val worlds = RtpWorldBinding(binding, setOf("vanilla", "mining"))
                 for (from in listOf(iris, "vanilla_nether", "nether", "world_the_end")) {
-                    worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, from) shouldBe "vanilla"
+                    worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, from) shouldBe null
+                    worlds.networkWorld("vanilla", from) shouldBe "vanilla"
+                    worlds.networkWorld("mining", from) shouldBe "mining"
                 }
+                worlds.russianChoices() shouldBe listOf("ваниль", "добыча")
+                worlds.russianChoices { it == "mining" } shouldBe listOf("добыча")
                 worlds.networkWorld(NetworkRtpRequest.CURRENT_WORLD, " Mining ") shouldBe "mining"
                 worlds.networkWorld("survival", "mining") shouldBe null
                 worlds.networkWorld(iris, "vanilla") shouldBe null
@@ -56,6 +62,11 @@ class PluginMessengerWorldResolutionTest :
 
         "preserves an explicitly requested world" {
             RtpWorldBinding().networkWorld("mining", "vanilla") shouldBe "mining"
+            val iris = "world_iris_survival"
+            val worlds = RtpWorldBinding(iris, setOf("vanilla", "mining", iris))
+            worlds.russianChoices() shouldBe listOf("ваниль", "добыча", "биомы")
+            worlds.russianChoices { it == iris } shouldBe listOf("биомы")
+            worlds.networkWorld("survival", "world_the_end") shouldBe iris
         }
 
         "routes an ordinary first world RTP through the tracked first flow" {
