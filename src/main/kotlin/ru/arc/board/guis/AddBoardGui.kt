@@ -151,7 +151,7 @@ internal class BoardEditor(
         val cost = terms(quote).appendNewline().append(label("Оформление  ")).append(style.caption)
         val screen = PaperDialogScreen(
             id = "board.preview", title = heading("Предпросмотр"),
-            body = listOf(PaperDialogBody(headline, 300), panel(display.append(cost))),
+            body = listOf(PaperDialogBody(headline, BoardStyle.MAX_FRAME + 8), panel(display.append(cost))),
             buttons = listOf(
                 action("publish", label(if (editing) "Сохранить за " else "Опубликовать за ", GREEN)
                     .append(coins(quote.costMinor)), BoardIcon.SAVE, 212) { submit(draft, quote) },

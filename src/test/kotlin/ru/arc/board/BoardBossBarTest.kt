@@ -25,13 +25,14 @@ class BoardBossBarTest : StringSpec({
             for (title in listOf("Ищу", "Куплю 10 стаков дуба", "Ш".repeat(40))) {
                 val line = boardHeadline("Test", title, style = style)
                 val width = checkNotNull(DialogTextLayout.naturalWidth(line))
-                (width + 28 <= 296) shouldBe true
+                val inner = minOf(width + 6, 284)
+                (width <= inner) shouldBe true
                 style.frame(line, null) shouldBe line
                 val frame = style.frame(line, theme)
                 val codes = PlainTextComponentSerializer.plainText().serialize(frame).codePoints().toArray()
                 val base = 0xf9300 + style.row * 3
                 codes.count { it == base } shouldBe 1
-                codes.count { it == base + 1 } shouldBe (width + 13) / 14
+                codes.count { it == base + 1 } shouldBe (inner + 13) / 14
                 codes.count { it == base + 2 } shouldBe 1
                 val shifts = codes.sumOf { c -> when (c) {
                     in 0xF9F00..0xF9F0F -> 1 shl (c - 0xF9F00)
@@ -39,7 +40,7 @@ class BoardBossBarTest : StringSpec({
                     in base..base + 2 -> 15
                     else -> 0
                 } }
-                shifts shouldBe 28
+                width + shifts shouldBe inner + 28
             }
         }
     }
@@ -67,7 +68,16 @@ class BoardBossBarTest : StringSpec({
         val label = PlainTextComponentSerializer.plainText().serialize(headline)
         label.contains("…") shouldBe true
         label.endsWith("  /board") shouldBe true
-        (checkNotNull(DialogTextLayout.naturalWidth(headline)) <= 296) shouldBe true
+        (checkNotNull(DialogTextLayout.naturalWidth(headline)) <= 284) shouldBe true
+    }
+
+    "the wider bar preserves the full price and command when an NPC item must be shortened" {
+        val line = boardBarComponent(checkNotNull(boardMessage(
+            contractHeadline("Ш".repeat(60), 3518L), BarColor.YELLOW, 10, "arc.chat.notify",
+        ).serializedMessage))
+        val width = checkNotNull(DialogTextLayout.naturalWidth(line))
+        (width in 269..284) shouldBe true
+        PlainTextComponentSerializer.plainText().serialize(line).endsWith("…  ·  35.18💰  /board") shouldBe true
     }
 
     "one bar per viewer replaces the previous bar and drains the shared timer on timeout, quit and shutdown" {

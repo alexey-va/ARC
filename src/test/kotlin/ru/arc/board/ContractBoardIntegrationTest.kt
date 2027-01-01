@@ -4,7 +4,10 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.longs.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
+import org.bukkit.boss.BarColor
+import org.bukkit.entity.Player
 import ru.arc.contracts.api.ArcContractsService
 import ru.arc.contracts.api.ArcContractsService.ContractMode as ContractsMode
 import org.bukkit.plugin.ServicePriority
@@ -14,9 +17,23 @@ import io.mockk.mockkObject
 import ru.arc.config.BoardConfig
 import ru.arc.contracts.api.ArcContractsService.ContractView as ResourceContractView
 import ru.arc.util.TextUtil
+import ru.arc.paper.menu.DialogTextLayout
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class ContractBoardIntegrationTest : StringSpec({
+    "NPC bars show the whole item and unit price without the buyer or premium" {
+        val viewer = mockk<Player>()
+        for ((item, price) in listOf("Книги с пером" to 3518L, "Зачарованное золотое яблоко" to 123456L)) {
+            val order = ContractBoardCard.Order(
+                view(name = item, group = "bank_orders", base = 3000L, price = price), true, "Писарь Артур",
+            )
+            val line = boardMessage(order.announcement, BarColor.YELLOW, 10, "arc.chat.notify").component(viewer)
+            PlainTextComponentSerializer.plainText().serialize(line) shouldBe "$item  ·  ${money(price)}💰  /board"
+            (checkNotNull(DialogTextLayout.naturalWidth(line)) <= BoardStyle.MAX_TEXT) shouldBe true
+            order.advertiser shouldBe "Писарь Артур"
+        }
+    }
+
     "projects only open contracts and hides future completed and expired windows" {
         val cards =
             ContractBoardCards.build(
@@ -183,6 +200,7 @@ class ContractBoardIntegrationTest : StringSpec({
 
 private fun view(
     id: String = "road_stone",
+    name: String = "Камень для тракта",
     status: String = "open",
     endsAt: Long = 2_000L,
     remaining: Long = 145L,
@@ -193,7 +211,7 @@ private fun view(
     minimumSubmissionPayoutMinor: Long = price,
     windowStartsAt: Long = 1_000L,
 ) = ResourceContractView(
-    id, "Камень для тракта", "minecraft:cobblestone", "server_envelope", status,
+    id, name, "minecraft:cobblestone", "server_envelope", status,
     windowStartsAt, endsAt, price, 50_000L, 12_500L, 1_250L, 200L, 50L, 5L, remaining, 3,
     group, base, minSubmissionQuantity, minimumSubmissionPayoutMinor,
 )

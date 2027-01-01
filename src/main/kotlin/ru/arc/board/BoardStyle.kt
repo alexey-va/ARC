@@ -24,7 +24,7 @@ internal enum class BoardStyle(val key: BarColor, val title: String, val accent:
     fun frame(content: Component, theme: DialogDecoration?): Component {
         if (theme == null) return content
         val width = DialogTextLayout.naturalWidth(content)?.takeIf { it in 1..MAX_TEXT } ?: return content
-        val inner = maxOf(width, TILE)
+        val inner = (width + 2 * PADDING).coerceIn(TILE, MAX_TEXT)
         fun piece(index: Int) = Component.text(Character.toString(0xf9300 + row * 3 + index), NamedTextColor.WHITE)
             .font(Key.key("arc:board")).shadowColor(ShadowColor.none())
         return theme.buttonLabel(inner + 2 * TILE + 4) {
@@ -39,7 +39,10 @@ internal enum class BoardStyle(val key: BarColor, val title: String, val accent:
 
     companion object {
         const val TILE = 14
-        const val MAX_TEXT = 296 - 2 * TILE
+        private const val PADDING = 3
+        // Leave four pixels on each side at the minimum 320px GUI width.
+        const val MAX_FRAME = 312
+        const val MAX_TEXT = MAX_FRAME - 2 * TILE
         fun from(key: BarColor?) = entries.firstOrNull { it.key == key } ?: OAK
     }
 }

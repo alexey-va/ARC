@@ -1,6 +1,7 @@
 package ru.arc.board
 
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import ru.arc.paper.menu.DialogTextLayout
 import java.text.Normalizer
@@ -33,13 +34,24 @@ private fun fitted(text: String, width: Int): String {
     return text.take(low).trimEnd() + suffix
 }
 
-internal fun boardHeadline(author: String, title: String, commandOnNewLine: Boolean = false, route: String = "/board", style: BoardStyle = BoardStyle.OAK): Component {
-    // The minimum vanilla GUI is 320 px wide. Keep the route visible even for wide Cyrillic titles.
-    val room = BoardStyle.MAX_TEXT - lineWidth("  ·    /board")
-    val byline = fitted(author, (room - lineWidth(title)).coerceAtLeast(72))
-    val headline = fitted(title, room - lineWidth(byline))
-    return Component.text(byline, TextColor.color(style.accent))
-        .append(Component.text("  ·  ", TextColor.color(0xAFA899)))
-        .append(Component.text(headline, TextColor.color(0xFFF3DC)))
-        .append(Component.text((if (commandOnNewLine) "\n" else "  ") + route, TextColor.color(0x93E3C5)))
+// Budget for the visible command even when the network carries its longer alias.
+private val headlineRoom by lazy { BoardStyle.MAX_TEXT - lineWidth("  ·    /board") }
+
+internal fun boardHeadline(author: String, title: String, route: String = "/board", style: BoardStyle = BoardStyle.OAK): Component {
+    val byline = fitted(author, (headlineRoom - lineWidth(title)).coerceAtLeast(72))
+    val headline = fitted(title, headlineRoom - lineWidth(byline))
+    return headlineLine(byline, Component.text(headline), route, style)
 }
+
+internal fun contractHeadline(item: String, unitPriceMinor: Long): Component {
+    val price = money(unitPriceMinor)
+    val name = fitted(item, headlineRoom - lineWidth("$price💰"))
+    val amount = Component.text(price).append(Component.text("💰", NamedTextColor.WHITE))
+    return headlineLine(name, amount, BOARD_WIRE_ROUTE, BoardStyle.OAK)
+}
+
+private fun headlineLine(lead: String, detail: Component, route: String, style: BoardStyle): Component =
+    Component.text(lead, TextColor.color(style.accent))
+        .append(Component.text("  ·  ", TextColor.color(0xAFA899)))
+        .append(detail.color(TextColor.color(0xFFF3DC)))
+        .append(Component.text("  $route", TextColor.color(0x93E3C5)))
