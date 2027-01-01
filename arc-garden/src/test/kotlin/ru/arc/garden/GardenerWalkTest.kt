@@ -265,7 +265,7 @@ private class WalkFixture(val paper: MockBukkitTestRuntime, val player: Player) 
         every { farmer.isValid } returns true
         every { farmer.location } answers { feet.clone() }
         every { farmer.eyeLocation } answers { feet.clone().add(0.0, 1.62, 0.0) }
-        every { farmer.setRotation(any(), any()) } answers {
+        every { farmer.setRotation(any<Float>(), any<Float>()) } answers {
             feet = feet.clone().apply { yaw = firstArg(); pitch = secondArg() }
         }
         every { farmer.teleport(any<Location>()) } answers {
