@@ -131,8 +131,9 @@ internal class GraveBarriers(
             if (viewer.cells.isEmpty()) viewers.remove(player.uniqueId, viewer)
             return
         }
-        // Paper tracks block and item denial independently. Never lift an explicit item denial.
-        val denied = event.useItemInHand() == Event.Result.DENY
+        // Paper may deny block use alone on a right-click over air. A denied hit is never a break.
+        val denied = event.useItemInHand() == Event.Result.DENY ||
+            (event.action == Action.LEFT_CLICK_BLOCK && event.useInteractedBlock() == Event.Result.DENY)
         event.isCancelled = true
         reassert(viewer)
         if (event.hand != EquipmentSlot.HAND || denied) return
@@ -163,13 +164,14 @@ internal class GraveBarriers(
 
     private fun interact(viewer: Viewer, grave: GraveView, cells: Collection<Cell>, quickClaim: Boolean) {
         val player = viewer.player
+        // A duplicate frame packet can arrive while the first pickup has locked the inventory.
+        val now = nanoTime()
+        if (viewer.lastInteraction?.let { now - it < 250_000_000L } == true) return
         if (cells.none { inReach(player, it) } || !ready(player.uniqueId)) {
             feedback(player, "interaction-unavailable")
             return
         }
         if (grave.ownerId != player.uniqueId) { feedback(player, "not-owner"); return }
-        val now = nanoTime()
-        if (viewer.lastInteraction?.let { now - it < 250_000_000L } == true) return
         viewer.lastInteraction = now
         if (quickClaim) claim(player, grave) else open(player, grave.id)
     }

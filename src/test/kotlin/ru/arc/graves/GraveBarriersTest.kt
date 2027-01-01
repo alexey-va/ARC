@@ -100,7 +100,11 @@ class GraveBarriersTest : FunSpec({
             f.barriers.interactFrame(f.player, foreign.id, quickClaim = true)
             f.messages shouldBe listOf("not-owner")
             f.barriers.interactFrame(f.player, own.id, quickClaim = true)
+            f.isReady = false
+            f.barriers.interactFrame(f.player, own.id, quickClaim = true)
             f.barriers.interactFrame(f.player, own.id)
+            f.messages shouldBe listOf("not-owner")
+            f.isReady = true
             f.nanos += 250_000_000L
             f.current.clear()
             f.barriers.interactFrame(f.player, own.id, quickClaim = true)
@@ -119,6 +123,9 @@ class GraveBarriersTest : FunSpec({
                 f.barriers.update(f.player, listOf(f.grave()).markers())
                 f.paper.callEvent(f.click(EquipmentSlot.OFF_HAND, action))
                 f.paper.callEvent(f.click(action = action).apply { setUseItemInHand(Event.Result.DENY) })
+                if (action == Action.LEFT_CLICK_BLOCK) {
+                    f.paper.callEvent(f.click(action = action).apply { setUseInteractedBlock(Event.Result.DENY) })
+                }
                 f.isReady = false
                 f.paper.callEvent(f.click(action = action))
                 f.isReady = true
