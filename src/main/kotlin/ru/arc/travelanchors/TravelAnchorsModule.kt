@@ -5,10 +5,8 @@ import com.jeff_media.customblockdata.CustomBlockData
 import dev.lone.itemsadder.api.CustomStack
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.format.TextColor
 import net.kyori.adventure.text.format.TextDecoration
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.FluidCollisionMode
@@ -78,17 +76,7 @@ import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
-import ru.arc.paper.menu.DialogDecoration
-import ru.arc.paper.menu.DialogTextLayout
-import ru.arc.paper.menu.PaperDialogClickContext
-import ru.arc.paper.menu.PaperDialogNavigation
-import ru.arc.paper.menu.PaperDialogActionId
-import ru.arc.paper.menu.PaperDialogBody
-import ru.arc.paper.menu.DialogTables
-import ru.arc.paper.menu.PaperDialogButton
-import ru.arc.paper.menu.PaperDialogInputId
 import ru.arc.paper.menu.PaperDialogScreen
-import ru.arc.paper.menu.PaperDialogTextInput
 import ru.arc.util.ItemStackDslBuilder
 import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
@@ -129,13 +117,10 @@ private val ANCHOR_ITEM_KEY = NamespacedKey("arc", "travel_anchor_item")
 private val SHARED_ANCHOR_ITEM_KEY = NamespacedKey("arc", "travel_anchor_shared_item")
 private val STAFF_ITEM_KEY = NamespacedKey("arc", "travel_anchor_staff")
 private val ITEM_OWNER_KEY = NamespacedKey("arc", "travel_anchor_item_owner")
-private val NAME_INPUT = PaperDialogInputId.of("anchor_name")
-private val ACCESS_INPUT = PaperDialogInputId.of("anchor_access")
 private const val TELEPORT_COOLDOWN_MILLIS = 500L
-private const val MAX_ANCHOR_NAME_LENGTH = 32
-private const val MAX_ACCESS_INPUT_LENGTH = 1024
+internal const val MAX_ANCHOR_NAME_LENGTH = 32
+internal const val MAX_ACCESS_INPUT_LENGTH = 1024
 private const val MAX_GIVE_AMOUNT = 4096
-private const val NETWORK_PAGE_SIZE = 10
 private const val ADMIN_PERMISSION = "arc.travelanchors.admin"
 private const val PROXY_DEPTH = 0.03f
 private const val OCCLUDED_PROXY_CLEARANCE = 0.06
@@ -250,13 +235,11 @@ internal fun travelAnchorExpandedSelectionDot(
     return cos((baseAngle + apparentRadius).coerceAtMost(Math.PI))
 }
 
-internal fun travelAnchorAdminAllows(isAdmin: Boolean, ordinaryAccess: Boolean): Boolean = isAdmin || ordinaryAccess
-
-internal fun travelAnchorAccessDecision(shared: Boolean, isAdmin: Boolean, ordinaryAccess: Boolean): Boolean =
-    shared || travelAnchorAdminAllows(isAdmin, ordinaryAccess)
+internal fun travelAnchorAccessDecision(shared: Boolean, ordinaryAccess: Boolean): Boolean =
+    shared || ordinaryAccess
 
 internal fun travelAnchorEditDecision(shared: Boolean, isAdmin: Boolean, ownerMatches: Boolean): Boolean =
-    if (shared) isAdmin else travelAnchorAdminAllows(isAdmin, ownerMatches)
+    if (shared) isAdmin else ownerMatches
 
 internal fun travelAnchorBreakAllowed(ownsAnchor: Boolean, ownsLand: Boolean): Boolean = ownsAnchor || ownsLand
 
@@ -809,215 +792,12 @@ private data class TravelAnchorSettings(
     private fun ItemStackDslBuilder.configuredItem(key: String, modelData: Int, ownerName: String? = null) {
         display(source.string("items.$key.name", ""))
         loreComponents(source.stringList("items.$key.lore").map { line ->
-            TextUtil.mm(line, true).replaceText {
+            ControlIcons.render(TextUtil.mm(line, true)).replaceText {
                 it.matchLiteral("%owner%").replacement(Component.text(ownerName.orEmpty()))
             }
         })
         if (modelData > 0) modelData(modelData)
         hideAll()
-    }
-}
-
-internal class TravelAnchorDialogs(
-    private val source: Config,
-    private val worldNames: Map<String, String> = emptyMap(),
-) {
-    private fun text(key: String, vararg replacements: Pair<String, String>): Component {
-        var text = TextUtil.mm(source.string("naming.dialog.$key", ""), true)
-        replacements.forEach { (placeholder, value) ->
-            text = text.replaceText { it.matchLiteral(placeholder).replacement(Component.text(value)) }
-        }
-        return text.decoration(TextDecoration.ITALIC, false)
-    }
-
-    fun materialName(material: Material): String =
-        source.string("naming.dialog.material-names.${material.name}", material.name.lowercase().replace('_', ' '))
-
-    private fun panel(content: Component, width: Int = 380): PaperDialogBody =
-        if (ArcMenus.dialogDecoration == null) PaperDialogBody(content, width)
-        else DialogTables.filledBody(listOf(listOf(content)), null, width, listOf(1), DialogTables.PanelSkin.NAVY)
-
-    private fun button(
-        id: String,
-        label: Component,
-        width: Int = 210,
-        close: Boolean = false,
-        tooltip: Component = Component.empty(),
-        action: (PaperDialogClickContext) -> Unit = {},
-    ) = PaperDialogButton(PaperDialogActionId.of(id), label, tooltip, width, close, action)
-
-    private fun back(page: String) = button("back_from_anchor_$page", text("back"))
-    private fun close(page: String) = button("close_anchor_$page", text("close"), close = true)
-
-    fun settings(
-        anchor: TravelAnchorNetworkEntry,
-        material: Material,
-        guests: Int,
-        portals: Boolean?,
-        rename: () -> Unit,
-        appearance: () -> Unit,
-        access: () -> Unit,
-        sharing: () -> Unit,
-        effects: () -> Unit,
-        network: () -> Unit,
-    ): PaperDialogScreen {
-        val decorated = ArcMenus.dialogDecoration != null
-        fun label(key: String, icon: DialogDecoration.FieldIcon) =
-            if (decorated) DialogDecoration.fieldLabel(icon, text(key)) else text(key)
-        fun value(s: String) = Component.text(s, TextColor.color(0xffffff)).decoration(TextDecoration.ITALIC, false)
-        val groups = listOf(
-            DialogTables.FactsGroup(text("overview-name", "%name%" to anchor.name), listOf(
-                label("owner-label", DialogDecoration.FieldIcon.PLAYER) to
-                    if (anchor.shared) text("owner-none") else value(anchor.owner),
-                label("world-label", DialogDecoration.FieldIcon.WORLD) to
-                    value(listOf(anchor.server, anchor.world).filter(String::isNotBlank).joinToString(" / ")),
-                label("coords-label", DialogDecoration.FieldIcon.COORDINATES) to value("${anchor.x}, ${anchor.y}, ${anchor.z}"),
-            )),
-            DialogTables.FactsGroup(text("overview-settings"), buildList {
-                add(text("block-label") to value(materialName(material)))
-                add(text("access-label") to text(when {
-                    anchor.shared -> "shared-state"
-                    anchor.public -> "public-state"
-                    else -> "private-state"
-                }))
-                if (!anchor.shared && portals != null) add(text("portals-label") to text(if (portals) "portals-on" else "portals-off"))
-            }),
-        )
-        val summary = if (decorated) {
-            DialogTables.groupedFactsBody(groups, DialogTables.PanelSpec(DialogTables.PanelSkin.NAVY, 432, 2, true))
-        } else {
-            PaperDialogBody(Component.join(JoinConfiguration.newlines(), groups.flatMap { group ->
-                listOf(group.title) + group.facts.map { (key, value) -> key.append(Component.text("  ")).append(value) }
-            }), 420)
-        }
-        return PaperDialogScreen(
-            id = "travel-anchors.settings",
-            title = text("title"),
-            body = listOf(summary),
-            buttons = buildList {
-                add(button("edit_name", text("name-button")) { rename() })
-                add(button("edit_material", text("material-button")) { appearance() })
-                if (!anchor.shared) {
-                    add(button("edit_access", text("access-button", "%count%" to guests.toString())) { access() })
-                    add(button("edit_public", text("public-button")) { sharing() })
-                    if (portals != null) add(button("edit_portals", text("portals-button")) { effects() })
-                }
-                add(button("view_network", text("network-button")) { network() })
-            },
-            exitButton = close("menu"),
-            columns = 2,
-        )
-    }
-
-    fun name(value: String, invalid: Boolean, save: (String?) -> Unit): PaperDialogScreen {
-        val limit = "%limit%" to MAX_ANCHOR_NAME_LENGTH.toString()
-        // The native input counts UTF-16 units. Existing names may contain supplementary characters.
-        val draft = value.take(MAX_ANCHOR_NAME_LENGTH * 2)
-        return PaperDialogScreen(
-            id = "travel-anchors.name",
-            title = text("name-title"),
-            body = buildList {
-                add(panel(text("name-body", limit), 320))
-                if (invalid) add(PaperDialogBody(text("invalid", limit), 320))
-            },
-            inputs = listOf(PaperDialogTextInput(NAME_INPUT, text("input"), draft, 320, maxOf(MAX_ANCHOR_NAME_LENGTH, draft.length))),
-            buttons = listOf(button("save_anchor_name", text("save")) { save(it.text(NAME_INPUT)) }),
-            exitButton = back("name"),
-        )
-    }
-
-    fun material(
-        selected: Material,
-        options: List<Material>,
-        refresh: () -> Unit,
-        change: (Material) -> Unit,
-    ) = PaperDialogScreen(
-        id = "travel-anchors.material",
-        title = text("material-title"),
-        body = listOf(panel(text("material-body", "%material%" to materialName(selected)), 384)),
-        buttons = options.map { material ->
-            val active = material == selected
-            val label = text(if (active) "material-selected" else "material-unselected", "%material%" to materialName(material))
-            button("anchor_material_${material.name.lowercase()}", label, width = 186) {
-                if (active) refresh() else change(material)
-            }
-        },
-        exitButton = back("material"),
-        columns = 2,
-    )
-
-    fun access(value: String, invalid: Boolean, public: Boolean, save: (String?) -> Unit): PaperDialogScreen {
-        val fits = value.length <= MAX_ACCESS_INPUT_LENGTH
-        return PaperDialogScreen(
-            id = "travel-anchors.access",
-            title = text("access-title"),
-            body = buildList {
-                val warning = if (public) Component.newline().append(text("access-public")) else Component.empty()
-                add(panel(text("access-body").append(warning), 430))
-                if (!fits || invalid) add(PaperDialogBody(text(if (fits) "access-invalid" else "access-too-long"), 420))
-            },
-            inputs = if (!fits) emptyList() else listOf(PaperDialogTextInput(ACCESS_INPUT, text("access"), value, 420, MAX_ACCESS_INPUT_LENGTH)),
-            buttons = if (!fits) emptyList() else listOf(button("save_anchor_access", text("save")) { save(it.text(ACCESS_INPUT)) }),
-            exitButton = back("access"),
-        )
-    }
-
-    fun sharing(enabled: Boolean, toggle: () -> Unit) = PaperDialogScreen(
-        id = "travel-anchors.public",
-        title = text("public-title"),
-        body = listOf(panel(text(if (enabled) "public-body-on" else "public-body-off"))),
-        buttons = listOf(button("toggle_anchor_public", text(if (enabled) "make-private" else "make-public")) { toggle() }),
-        exitButton = back("public"),
-    )
-
-    fun portals(enabled: Boolean, toggle: () -> Unit) = PaperDialogScreen(
-        id = "travel-anchors.portals",
-        title = text("portals-title"),
-        body = listOf(panel(text(if (enabled) "portals-body-on" else "portals-body-off"))),
-        buttons = listOf(button("toggle_anchor_portals", text(if (enabled) "portals-enabled" else "portals-disabled")) { toggle() }),
-        exitButton = back("portals"),
-    )
-
-    fun saving(screen: PaperDialogScreen) =
-        screen.copy(body = listOf(PaperDialogBody(text("saving"))), inputs = emptyList(), buttons = emptyList())
-
-    fun network(
-        owner: String?,
-        entries: List<TravelAnchorNetworkEntry>,
-        page: Int,
-        fromSettings: Boolean,
-        navigate: (Int) -> Unit,
-        teleport: (TravelAnchorNetworkEntry) -> Unit,
-    ): PaperDialogScreen {
-        val pageCount = maxOf(1, (entries.size + NETWORK_PAGE_SIZE - 1) / NETWORK_PAGE_SIZE)
-        val currentPage = page.coerceIn(0, pageCount - 1)
-        val pageEntries = entries.drop(currentPage * NETWORK_PAGE_SIZE).take(NETWORK_PAGE_SIZE)
-        val screen = PaperDialogScreen(
-            id = "travel-anchors.network",
-            title = text(if (owner == null) "destination-title" else "network-title"),
-            body = listOf(panel(text(
-                (if (owner == null) "destination" else "network") + (if (entries.isEmpty()) "-empty" else "-body"),
-                "%owner%" to owner.orEmpty(), "%count%" to entries.size.toString(),
-                "%page%" to (currentPage + 1).toString(), "%pages%" to pageCount.toString(),
-            ), 436)),
-            buttons = pageEntries.mapIndexed { index, entry ->
-                val name = entry.name.ifBlank { source.string("naming.default-name", "Путевой якорь") }
-                val world = if (owner == null) WorldNames.configured(entry.world, worldNames) else null
-                val caption = world?.let { PlainTextComponentSerializer.plainText().serialize(TextUtil.legacy(it)) }
-                val long = text("network-target", "%world%" to (caption ?: entry.world), "%name%" to name)
-                val label = if ((DialogTextLayout.naturalWidth(long) ?: Int.MAX_VALUE) <= 236) long
-                    else Component.text(name, TextColor.color(0xffffff)).decoration(TextDecoration.ITALIC, false)
-                val tip = text("network-tooltip", "%server%" to entry.server, "%world%" to entry.world,
-                    "%coords%" to "${entry.x}, ${entry.y}, ${entry.z}", "%name%" to name)
-                button("network_anchor_${currentPage}_$index", label, 248, close = true, tooltip = tip) { teleport(entry) }
-            },
-            exitButton = if (fromSettings) back("network") else close("network"),
-            columns = 2,
-        )
-        return PaperDialogNavigation.bottom(screen,
-            if (currentPage > 0) button("network_previous", text("previous-page"), 248) { navigate(currentPage - 1) } else null,
-            if (currentPage + 1 < pageCount) button("network_next", text("next-page"), 248) { navigate(currentPage + 1) } else null,
-        )
     }
 }
 
@@ -1162,6 +942,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     private val anchorMaterials = mutableMapOf<TravelAnchorPosition, Material>()
     private val publicAnchors = mutableSetOf<TravelAnchorPosition>()
     private val sharedAnchors = mutableSetOf<TravelAnchorPosition>()
+    private val routes = mutableMapOf<TravelAnchorPosition, TravelAnchorRoutes>()
     private val sharedAccess = mutableMapOf<String, MutableSet<String>>()
     private val portalDisabledOwners = mutableSetOf<String>()
     private val networkSnapshots = mutableMapOf<String, TravelAnchorNetworkSnapshot>()
@@ -1240,6 +1021,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         anchorMaterials.clear()
         publicAnchors.clear()
         sharedAnchors.clear()
+        routes.clear()
         sharedAccess.clear()
         portalDisabledOwners.clear()
         networkSnapshots.clear()
@@ -1381,7 +1163,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val position = TravelAnchorPosition.of(event.block)
         val ownsAnchor = ownsAnchor(event.player, position)
         val ownsLand = HookRegistry.landsHook?.isLandOwner(event.player, event.block.location) == true
-        if (travelAnchorBreakAllowed(ownsAnchor, ownsLand)) {
+        if (event.player.hasPermission(ADMIN_PERMISSION) || travelAnchorBreakAllowed(ownsAnchor, ownsLand)) {
             if (ownsAnchor) claimAnchor(event.block, event.player)
             return
         }
@@ -1452,11 +1234,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                     claimAnchor(checkNotNull(clickedAnchor), event.player)
                     openAnchorMenu(event.player, position)
                 } else {
-                    openNetworkDialog(
-                        event.player,
-                        anchorOwners[position] ?: event.player.name,
-                        returnTo = null,
-                    )
+                    openNetworkDialog(event.player, position, fromSettings = false)
                 }
                 return
             }
@@ -1475,7 +1253,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             player.sendActionBar(settings?.message("no-target") ?: Component.empty())
             return
         }
-        teleport(player, target)
+        teleport(player, target, source = source?.takeUnless { museumPeer(it) != null })
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -1494,13 +1272,14 @@ object TravelAnchorsModule : PluginModule, Listener {
         val elevatorTarget = findVerticalTarget(player, source, upward = false)
         val target = travelAnchorSneakTarget(aimed, elevatorTarget)
         if (target == null) {
+            if (routes[source]?.active?.isEmpty() == true) return
             if (!denyBlockedVerticalTarget(player, source, upward = false)) {
                 ArcMenus.beginDialogFlow(player)
                 openDestinations(player, source)
             }
             return
         }
-        teleport(player, target.target, target.enforceCooldown)
+        teleport(player, target.target, target.enforceCooldown, source = source.takeIf { aimed != null })
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -1615,14 +1394,23 @@ object TravelAnchorsModule : PluginModule, Listener {
             if (peer.block()?.let(::isMuseumPad) != true) return emptyList()
             listOf(listOf(peer))
         }
+        val allowed = routes[source]?.active
+        if (allowed != null && allowed.isEmpty()) return emptyList()
+        val remoteGroups = mutableListOf<Pair<TravelAnchorPosition, World>>()
         val local = groups.asSequence()
-            .filter { it.first().worldId == player.world.uid && !travelAnchorGroupContainsSource(it, source) }
+            .filterNot { travelAnchorGroupContainsSource(it, source) }
             .mapNotNull { positions ->
+                val world = Bukkit.getWorld(positions.first().worldId) ?: return@mapNotNull null
+                if (!current.allowsWorld(world.name)) return@mapNotNull null
                 val members = travelAnchorDisplayMembers(
-                    positions.filter { canAccess(player, it) },
+                    positions.filter { (allowed == null || it.routeKey(world) in allowed) && canAccess(player, it) },
                     current.maximumGroupBlocks,
                 )
                 if (members.isEmpty()) return@mapNotNull null
+                if (world.uid != player.world.uid) {
+                    remoteGroups += members.first() to world
+                    return@mapNotNull null
+                }
                 val center = Location(
                     player.world,
                     members.sumOf { it.x + 0.5 } / members.size,
@@ -1631,7 +1419,11 @@ object TravelAnchorsModule : PluginModule, Listener {
                 )
                 val delta = center.toVector().subtract(eye.toVector())
                 val distanceSquared = delta.lengthSquared()
-                if (distanceSquared <= 0.01 || distanceSquared > current.range * current.range) return@mapNotNull null
+                if (distanceSquared > current.range * current.range) {
+                    if (source != null) remoteGroups += members.first() to world
+                    return@mapNotNull null
+                }
+                if (distanceSquared <= 0.01) return@mapNotNull null
                 val dot = direction.dot(delta.normalize())
                 if (dot < current.visibleDot) return@mapNotNull null
                 val actualDistance = sqrt(distanceSquared)
@@ -1679,18 +1471,11 @@ object TravelAnchorsModule : PluginModule, Listener {
                     displayScale = displayScale,
                     occluded = occludedDisplayDistance != null,
                 )
-            }
+            }.toList()
 
-        // One icon per accessible remote group, with no chunk lookups or distances
-        // between unrelated coordinate systems. Keep its real position for teleport.
-        val remote = groups.asSequence()
-            .filter { it.first().worldId != player.world.uid }
-            .mapNotNull { group -> group.firstOrNull { canAccess(player, it) } }
-            .mapNotNull { position ->
-                val world = Bukkit.getWorld(position.worldId) ?: return@mapNotNull null
-                if (!current.allowsWorld(world.name)) return@mapNotNull null
-                position to world
-            }
+        // Distant destinations join the same fixed sky rows as other worlds.
+        // Allocate slots before view-cone filtering so turning never rearranges them.
+        val remote = remoteGroups
             .groupBy { (_, world) ->
                 when (world.environment) {
                     World.Environment.NETHER, World.Environment.THE_END -> world.environment
@@ -1714,7 +1499,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                     )
                 }
             }
-        val candidates = (local + remote.asSequence()).toList()
+        val candidates = local + remote
         if (candidates.size <= current.maximumTargets) return candidates
         return candidates.sortedWith(compareByDescending<TravelAnchorRenderCandidate> { it.dot }
             .thenBy { it.distanceSquared }).take(current.maximumTargets)
@@ -1872,11 +1657,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val current = settings ?: return
         val block = editableAnchor(player, position) ?: return
         val owner = anchorOwners[position] ?: player.name
-        val entry = TravelAnchorNetworkEntry(
-            ARC.serverName.orEmpty(), block.world.name, position.x, position.y, position.z,
-            displayName(owner), anchorNames[position] ?: current.defaultAnchorName(),
-            public = position in publicAnchors, shared = position in sharedAnchors,
-        )
+        val entry = anchorEntry(position, block.world).copy(owner = displayName(owner))
         val screen = current.dialogs.settings(
             entry, anchorMaterials[position] ?: current.displayMaterial, accessFor(owner).size,
             portals = portalsEnabled(owner).takeIf { current.teleportPortal != null && networkStore != null },
@@ -1885,7 +1666,9 @@ object TravelAnchorsModule : PluginModule, Listener {
             access = { openAccessDialog(player, position) },
             sharing = { openPublicDialog(player, position) },
             effects = { openPortalsDialog(player, position) },
-            network = { openNetworkDialog(player, owner, position) },
+            network = { openNetworkDialog(player, position, fromSettings = true) },
+            selectedCount = routes[position]?.active?.size,
+            routes = { openRoutes(player, position) },
         )
         ArcMenus.openDialog(player, screen, reopen = { openAnchorMenu(player, position) })
     }
@@ -2018,41 +1801,107 @@ object TravelAnchorsModule : PluginModule, Listener {
         ArcMenus.openDialog(player, screen)
     }
 
-    private fun openDestinations(player: Player, source: TravelAnchorPosition, page: Int = 0) {
-        val current = settings ?: return
-        val entries = groups().asSequence()
-            .filterNot { travelAnchorGroupContainsSource(it, source) }
-            .mapNotNull { group -> group.firstOrNull { canAccess(player, it) } }
-            .mapNotNull { position ->
-                val world = Bukkit.getWorld(position.worldId) ?: return@mapNotNull null
-                if (!current.allowsWorld(world.name)) return@mapNotNull null
-                TravelAnchorNetworkEntry(
-                    ARC.serverName.orEmpty(), world.name, position.x, position.y, position.z,
-                    anchorOwners[position].orEmpty(), anchorNames[position] ?: current.defaultAnchorName(),
-                    shared = position in sharedAnchors,
-                )
+    private fun anchorEntry(position: TravelAnchorPosition, world: World) = TravelAnchorNetworkEntry(
+        ARC.serverName.orEmpty(), world.name, position.x, position.y, position.z,
+        anchorOwners[position].orEmpty(), anchorNames[position] ?: checkNotNull(settings).defaultAnchorName(),
+        public = position in publicAnchors, shared = position in sharedAnchors,
+    )
+
+    private fun sourceAvailable(player: Player, source: TravelAnchorPosition, atFeet: Boolean): Boolean {
+        if (!isFeatureAvailable(player) || source !in anchors) return false
+        if (atFeet) return anchorBelow(player) == source
+        return canAccess(player, source) && source.block()?.let(::isAnchor) == true
+    }
+
+    private fun routeOptions(
+        player: Player, source: TravelAnchorPosition, filter: Set<String>? = null,
+        groupLocal: Boolean = false,
+    ): List<TravelAnchorNetworkEntry> {
+        val current = settings ?: return emptyList()
+        fun matches(entry: TravelAnchorNetworkEntry) = filter == null || entry.routeKey in filter
+
+        val entries = buildList {
+            for (group in groups()) {
+                if (travelAnchorGroupContainsSource(group, source)) continue
+                val world = Bukkit.getWorld(group.first().worldId) ?: continue
+                if (!current.allowsWorld(world.name)) continue
+                for (position in group) {
+                    if (!canAccess(player, position)) continue
+                    val entry = anchorEntry(position, world)
+                    if (!matches(entry)) continue
+                    add(entry)
+                    if (groupLocal) break
+                }
             }
-            .sortedWith(compareBy(TravelAnchorNetworkEntry::world, TravelAnchorNetworkEntry::name))
-            .toList()
-        fun atSource() = isFeatureAvailable(player) && anchorBelow(player) == source
-        ArcMenus.openDialog(player, current.dialogs.network(
-            null, entries, page, fromSettings = false,
-            navigate = { if (atSource()) openDestinations(player, source, it) else ArcMenus.closeDialog(player) },
-            teleport = { entry ->
-                val world = Bukkit.getWorld(entry.world)
-                val target = world?.let { TravelAnchorPosition(it.uid, entry.x, entry.y, entry.z) }
-                if (atSource() && target != null && target in anchors) teleport(player, target)
-                else player.sendActionBar(current.message("unavailable"))
+            for (snapshot in networkSnapshots.values) {
+                if (snapshot.server.equals(ARC.serverName, ignoreCase = true)) continue
+                for (entry in snapshot.anchors) {
+                    if (matches(entry) && networkEntryAllows(player, entry)) add(entry)
+                }
+            }
+        }
+        return entries.sortedWith(compareBy(TravelAnchorNetworkEntry::server, TravelAnchorNetworkEntry::world, TravelAnchorNetworkEntry::name))
+    }
+
+    private fun openRoutes(player: Player, position: TravelAnchorPosition, page: Int = 0) {
+        val current = settings ?: return
+        val block = editableAnchor(player, position) ?: return
+        val source = anchorEntry(position, block.world)
+        val options = routeOptions(player, position)
+        val previous = routes[position] ?: TravelAnchorRoutes()
+        val selected = previous.active?.let { keys -> options.filterTo(linkedSetOf()) { it.routeKey in keys } }
+        val missing = previous.active.orEmpty() - selected.orEmpty().map { it.routeKey }
+
+        fun update(next: TravelAnchorRoutes, valid: (List<TravelAnchorNetworkEntry>) -> Boolean = { true }) {
+            if (settings !== current) return
+            val target = editableAnchor(player, position) ?: return
+            if (anchorEntry(position, target.world).owner != source.owner ||
+                (routes[position] ?: TravelAnchorRoutes()) != previous ||
+                !valid(routeOptions(player, position))) {
+                openRoutes(player, position, page)
+                return
+            }
+            next.save(CustomBlockData(target, ARC.instance))
+            routes[position] = next
+            openRoutes(player, position, page)
+        }
+
+        ArcMenus.openDialog(player, current.dialogs.routes(
+            source, options, selected, page,
+            navigate = { openRoutes(player, position, it) },
+            toggleFilter = { update(previous.copy(enabled = !previous.enabled)) },
+            toggleEntry = { entry -> update(previous.toggle(entry)) { entry in it } },
+            unavailable = missing.size,
+            clearUnavailable = {
+                update(previous.copy(selected = previous.selected - missing)) { latest ->
+                    latest.none { it.routeKey in missing }
+                }
             },
         ))
     }
 
-    private fun openNetworkDialog(player: Player, owner: String, returnTo: TravelAnchorPosition?, page: Int = 0) {
+    private fun openDestinations(player: Player, source: TravelAnchorPosition, page: Int = 0) =
+        openNetworkDialog(player, source, fromSettings = false, page = page, atFeet = true)
+
+    private fun openNetworkDialog(
+        player: Player, source: TravelAnchorPosition, fromSettings: Boolean, page: Int = 0, atFeet: Boolean = false,
+    ) {
         val current = settings ?: return
+        if (!sourceAvailable(player, source, atFeet)) return ArcMenus.closeDialog(player)
+        fun entries() = routeOptions(player, source, routes[source]?.active, groupLocal = atFeet)
+        val options = entries()
+        if (atFeet && routes[source]?.active != null && options.isEmpty()) return ArcMenus.closeDialog(player)
+        val owner = anchorOwners[source]?.takeIf { identity ->
+            !atFeet && options.all { it.owner.equals(identity, ignoreCase = true) }
+        }
         val screen = current.dialogs.network(
-            displayName(owner), networkEntriesFor(owner), page, returnTo != null,
-            navigate = { openNetworkDialog(player, owner, returnTo, it) },
-            teleport = { teleportNetwork(player, it) },
+            owner?.let(::displayName), options, page, fromSettings,
+            navigate = { openNetworkDialog(player, source, fromSettings, it, atFeet) },
+            teleport = { entry ->
+                if (settings === current && sourceAvailable(player, source, atFeet) && entry in entries()) {
+                    teleportNetwork(player, entry, source, atFeet)
+                } else player.sendActionBar(current.message("unavailable"))
+            },
         )
         ArcMenus.openDialog(player, screen)
     }
@@ -2112,32 +1961,20 @@ object TravelAnchorsModule : PluginModule, Listener {
         publishNetworkSnapshot()
     }
 
-    private fun networkEntriesFor(owner: String): List<TravelAnchorNetworkEntry> {
-        val server = ARC.serverName.orEmpty()
-        val snapshots = networkSnapshots.toMutableMap().apply {
-            put(server.lowercase(), localNetworkSnapshot())
-        }
-        return snapshots.values.asSequence()
-            .flatMap { it.anchors.asSequence() }
-            .filter { it.shared || it.owner.equals(owner, ignoreCase = true) }
-            .sortedWith(compareBy(TravelAnchorNetworkEntry::server, TravelAnchorNetworkEntry::world, TravelAnchorNetworkEntry::name))
-            .toList()
-    }
-
-    private fun teleportNetwork(player: Player, entry: TravelAnchorNetworkEntry) {
+    private fun teleportNetwork(player: Player, entry: TravelAnchorNetworkEntry, source: TravelAnchorPosition, atFeet: Boolean) {
         val current = settings ?: return
-        if (!networkEntryAllows(player, entry)) {
-            sendDenial(player, "no-permission", "%owner%" to displayName(entry.owner))
-            return
-        }
-        if (entry.server.equals(ARC.serverName, ignoreCase = true)) {
+        if (entry.server.equals(ARC.serverName.orEmpty(), ignoreCase = true)) {
             val world = Bukkit.getWorld(entry.world)
             val position = world?.let { TravelAnchorPosition.of(it.uid, entry.x, entry.y, entry.z) }
             if (position == null || position !in anchors) {
                 player.sendActionBar(current.message("unavailable"))
                 return
             }
-            teleport(player, position)
+            teleport(player, position, source = source, atFeet = atFeet)
+            return
+        }
+        if (!networkEntryAllows(player, entry)) {
+            sendDenial(player, "no-permission", "%owner%" to displayName(entry.owner))
             return
         }
         if (player.isInsideVehicle) {
@@ -2155,7 +1992,8 @@ object TravelAnchorsModule : PluginModule, Listener {
             yaw = player.location.yaw,
             pitch = player.location.pitch,
         )
-        if (HookRegistry.huskHomesHook?.teleport(player, destination) != true) {
+        // A walk-in portal would allow a second player to use the initiator's access.
+        if (HookRegistry.huskHomesHook?.teleport(player, destination, viaPortal = false) != true) {
             player.sendActionBar(current.message("cross-server-unavailable"))
             return
         }
@@ -2164,8 +2002,18 @@ object TravelAnchorsModule : PluginModule, Listener {
         player.sendActionBar(current.message("cross-server-started", "%server%" to entry.server))
     }
 
-    private fun teleport(player: Player, position: TravelAnchorPosition, enforceCooldown: Boolean = true) {
+    private fun teleport(
+        player: Player, position: TravelAnchorPosition, enforceCooldown: Boolean = true,
+        source: TravelAnchorPosition? = null, atFeet: Boolean = true,
+    ) {
         val current = settings ?: return
+        val world = Bukkit.getWorld(position.worldId)
+        val allowed = routes[source]?.active
+        if (world == null || (source != null && !sourceAvailable(player, source, atFeet)) ||
+            (allowed != null && position.routeKey(world) !in allowed)) {
+            player.sendActionBar(current.message("unavailable"))
+            return
+        }
         if (!canAccess(player, position)) {
             sendDenial(player, "no-permission", "%owner%" to displayName(anchorOwners[position] ?: "не указан"))
             return
@@ -2176,17 +2024,12 @@ object TravelAnchorsModule : PluginModule, Listener {
             player.sendActionBar(current.message("leave-vehicle"))
             return
         }
-        val world = Bukkit.getWorld(position.worldId)
-        if (world == null) {
-            player.sendActionBar(current.message("unavailable"))
-            return
-        }
         if (!world.isChunkLoaded(position.chunkX, position.chunkZ)) {
             val request = Any()
             pendingTeleports[player.uniqueId] = request
             world.getChunkAtAsync(position.chunkX, position.chunkZ, false).whenComplete { chunk, failure ->
                 if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
-                Bukkit.getScheduler().runTask(ARC.instance, Runnable {
+                Tasks.scheduler.runSync(Runnable {
                     if (!pendingTeleports.remove(player.uniqueId, request)) return@Runnable
                     if (!player.isOnline || !ARC.instance.isEnabled || settings !== current || !isFeatureAvailable(player)) return@Runnable
                     if (failure != null || chunk == null) {
@@ -2201,7 +2044,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                         player.sendActionBar(current.message("unavailable"))
                         return@Runnable
                     }
-                    teleport(player, position, enforceCooldown)
+                    teleport(player, position, enforceCooldown, source, atFeet)
                 })
             }
             return
@@ -2482,7 +2325,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     private fun grantPublicAccess(player: Player, position: TravelAnchorPosition) {
         val current = settings ?: return
         val owner = anchorOwners[position] ?: return
-        if (identityAllows(owner, player) || player.hasPermission(ADMIN_PERMISSION)) return
+        if (identityAllows(owner, player)) return
         val pendingKey = owner.lowercase() to player.name.lowercase()
         if (!pendingAccessGrants.add(pendingKey)) return
         accessForMutable(owner).add(player.name.lowercase())
@@ -2543,6 +2386,8 @@ object TravelAnchorsModule : PluginModule, Listener {
                 ?.let(::normalizeTravelAnchorName)
             if (name != null && anchorNames.put(position, name) != name) changed = true
             val data = CustomBlockData(block, ARC.instance)
+            val filter = TravelAnchorRoutes.read(data)
+            if (filter == null) routes.remove(position) else routes[position] = filter
             val storedOwner = data.get(ANCHOR_OWNER_KEY, PersistentDataType.STRING)
             val owner = storedOwner?.takeIf(String::isNotBlank)?.let(::normalizeOwnerIdentity)
             if (owner != null && anchorOwners.put(position, owner) != owner) changed = true
@@ -2818,6 +2663,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             remove(ANCHOR_MATERIAL_KEY)
             remove(ANCHOR_PUBLIC_KEY)
             remove(ANCHOR_SHARED_KEY)
+            remove(ANCHOR_ROUTES_KEY)
         }
         removeAnchor(TravelAnchorPosition.of(block))
     }
@@ -2829,6 +2675,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         anchorMaterials.remove(position)
         publicAnchors.remove(position)
         sharedAnchors.remove(position)
+        routes.remove(position)
         displays.values.forEach { playerDisplays ->
             playerDisplays.keys
                 .filter { it.group == position || it.member == position }
@@ -2897,7 +2744,6 @@ object TravelAnchorsModule : PluginModule, Listener {
     private fun canAccess(player: Player, position: TravelAnchorPosition): Boolean =
         travelAnchorAccessDecision(
             position in sharedAnchors,
-            player.hasPermission(ADMIN_PERMISSION),
             ordinaryAccess(player, anchorOwners[position]),
         )
 
@@ -2909,7 +2755,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         )
 
     private fun networkEntryAllows(player: Player, entry: TravelAnchorNetworkEntry): Boolean =
-        travelAnchorAccessDecision(entry.shared, player.hasPermission(ADMIN_PERMISSION), ordinaryAccess(player, entry.owner))
+        travelAnchorAccessDecision(entry.shared, ordinaryAccess(player, entry.owner))
 
     private fun ordinaryAccess(player: Player, owner: String?): Boolean =
         travelAnchorAccessAllows(

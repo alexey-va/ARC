@@ -47,6 +47,43 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 
 class TravelAnchorDimensionTest : FunSpec({
+    test("an administrator sees the same picker as a player without access to a private anchor") {
+        withAnchors {
+            val home = addSimpleWorld("vanilla")
+            val other = addSimpleWorld("world_the_end")
+            val player = addPlayer("AnchorAdmin")
+            val start = Location(home, 0.5, 81.0, 0.5, 180f, 0f)
+            player.teleport(start)
+            place(home.getBlockAt(0, 80, 0), player)
+            place(other.getBlockAt(1500, 80, 0), addPlayer("PrivateOwner"))
+            val screens = mutableListOf<PaperDialogScreen>()
+            mockkObject(ArcMenus) {
+                every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screens += secondArg<PaperDialogScreen>() }
+                for (admin in listOf(false, true)) {
+                    player.addAttachment(ARC.instance, "arc.travelanchors.admin", admin)
+                    player.hasPermission("arc.travelanchors.admin") shouldBe admin
+                    TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(player, true))
+                    screens.last().buttons.isEmpty() shouldBe true
+                }
+            }
+        }
+    }
+
+    test("a distant vanilla target has an upper marker even when standing in vanilla") {
+        withClearSight {
+            val vanilla = addSimpleWorld("vanilla")
+            val owner = addPlayer("FarOwner")
+            place(vanilla.getBlockAt(0, 80, 0), owner)
+            place(vanilla.getBlockAt(4000, 90, 0), owner)
+            owner.teleport(Location(vanilla, 0.5, 81.0, 0.5, 0f, -24f))
+            mockkObject(ArcMenus) {
+                every { ArcMenus.openDialog(owner, any(), any(), any(), any()) } returns Unit
+                TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(owner, true))
+                owner.location.x shouldBe 4000.5
+            }
+        }
+    }
+
     test("Shift and staff reach a different overworld even outside local targeting range") {
         withClearSight {
             val source = addSimpleWorld("vanilla")
@@ -100,7 +137,7 @@ class TravelAnchorDimensionTest : FunSpec({
                 place(other.getBlockAt(4000, 90, 0), player)
                 shift()
                 screens.size shouldBe 2
-                val choice = screens.last().buttons.single()
+                val choice = screens.last().buttons.single { it.id.value == "network_anchor_0_0" }
                 plain.serialize(choice.tooltip) shouldContain "4000, 90, 0"
                 choice.onClick.handle(mockk())
                 player.world.uid shouldBe other.uid
@@ -112,6 +149,179 @@ class TravelAnchorDimensionTest : FunSpec({
                 screens.size shouldBe 2
             }
         }
+    }
+
+    for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
+        test("directions on one source survive a reload, never grant access and leave the lift usable in $mode") {
+            withClearSight {
+                val vanilla = addSimpleWorld("vanilla")
+                val other = addSimpleWorld("world_the_end")
+                val player = addPlayer("RoutePlayer")
+                player.gameMode = mode
+                val source = vanilla.getBlockAt(0, 80, 0)
+                val first = vanilla.getBlockAt(12, 80, 0)
+                val second = other.getBlockAt(10, 80, 0)
+                val start = Location(vanilla, 0.5, 81.0, 0.5, 180f, 0f)
+                player.teleport(start)
+                listOf(source, first, second).forEach { place(it, player) }
+                place(other.getBlockAt(20, 80, 0), addPlayer("PrivateOwner"))
+                player.addAttachment(ARC.instance, "arc.travelanchors.admin", true)
+                val screens = mutableListOf<PaperDialogScreen>()
+                mockkObject(ArcMenus) {
+                    every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screens += secondArg<PaperDialogScreen>() }
+                    fun press(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(mockk())
+                    fun click(block: Block) = TravelAnchorsModule.onInteract(PlayerInteractEvent(
+                        player, Action.RIGHT_CLICK_BLOCK, null, block, BlockFace.UP, EquipmentSlot.HAND,
+                    ))
+                    fun shift() = TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(player, true))
+                    fun choices() = screens.last().buttons.filter { it.id.value.startsWith("network_anchor_") }
+                    fun saved() = TravelAnchorRoutes.read(CustomBlockData(source, ARC.instance))
+                    saved() shouldBe null
+                    shift()
+                    choices().size shouldBe 2
+                    click(source)
+                    press("edit_routes")
+                    screens.last().buttons.count { it.id.value.startsWith("route_anchor_") } shouldBe 2
+                    press("toggle_anchor_filter")
+                    saved()?.active shouldBe emptySet()
+                    val before = screens.size
+                    shift()
+                    screens.size shouldBe before
+                    press("route_anchor_0_1")
+                    saved()?.active shouldBe setOf(TravelAnchorPosition.of(second).routeKey(other))
+                    press("toggle_anchor_filter")
+                    saved()?.active shouldBe null
+                    shift()
+                    choices().size shouldBe 2
+                    click(source)
+                    press("edit_routes")
+                    press("toggle_anchor_filter")
+                    TravelAnchorsModule.reload()
+                    shift()
+                    choices().size shouldBe 1
+                    PlainTextComponentSerializer.plainText().serialize(choices().single().tooltip) shouldContain "10, 80, 0"
+                    val oldChoice = choices().single()
+                    click(source)
+                    press("view_network")
+                    choices().size shouldBe 1
+                    click(first)
+                    press("view_network")
+                    choices().size shouldBe 2
+                    click(source)
+                    press("edit_routes")
+                    press("route_anchor_0_1")
+                    saved()?.active shouldBe emptySet()
+                    oldChoice.onClick.handle(mockk())
+                    player.world.uid shouldBe vanilla.uid
+                    place(vanilla.getBlockAt(0, 70, 0), player)
+                    player.teleport(start.clone().also { it.yaw = 0f; it.pitch = -24f })
+                    shift()
+                    player.location.y shouldBe 71.0
+                    player.world.uid shouldBe vanilla.uid
+                    player.gameMode shouldBe mode
+                }
+            }
+        }
+    }
+
+    test("placing a neighbour before a selected member does not hide it from the route editor") {
+        withClearSight {
+            val home = addSimpleWorld("vanilla")
+            val player = addPlayer("GroupOwner")
+            val start = home.getBlockAt(0, 80, 0)
+            val chosen = home.getBlockAt(12, 80, 0)
+            place(start, player)
+            place(chosen, player)
+            player.teleport(Location(home, 0.5, 81.0, 0.5, 180f, 0f))
+            val screens = mutableListOf<PaperDialogScreen>()
+            mockkObject(ArcMenus) {
+                every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screens += secondArg<PaperDialogScreen>() }
+                fun press(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(mockk())
+                fun edit() {
+                    TravelAnchorsModule.onInteract(PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null,
+                        start, BlockFace.UP, EquipmentSlot.HAND))
+                    press("edit_routes")
+                }
+                edit()
+                press("route_anchor_0_0")
+                place(home.getBlockAt(11, 80, 0), player)
+                edit()
+                val plain = PlainTextComponentSerializer.plainText()
+                val selected = screens.last().buttons.single { plain.serialize(it.tooltip).contains("12, 80, 0") }
+                plain.serialize(selected.label) shouldContain "✔"
+                selected.onClick.handle(mockk())
+                TravelAnchorRoutes.read(CustomBlockData(start, ARC.instance))?.active shouldBe emptySet()
+            }
+        }
+    }
+
+    test("a removed destination stays anonymous and can be cleared without disabling the filter") {
+        withClearSight {
+            val home = addSimpleWorld("vanilla")
+            val player = addPlayer("RouteOwner")
+            player.gameMode = GameMode.CREATIVE
+            val start = home.getBlockAt(0, 80, 0)
+            val chosen = home.getBlockAt(12, 80, 0)
+            place(start, player)
+            place(chosen, player)
+            player.teleport(Location(home, 0.5, 81.0, 0.5, 180f, 0f))
+            val screens = mutableListOf<PaperDialogScreen>()
+            mockkObject(ArcMenus) {
+                every { ArcMenus.openDialog(player, any(), any(), any(), any()) } answers { screens += secondArg<PaperDialogScreen>() }
+                fun press(id: String) = screens.last().buttons.single { it.id.value == id }.onClick.handle(mockk())
+                fun edit() {
+                    TravelAnchorsModule.onInteract(PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null,
+                        start, BlockFace.UP, EquipmentSlot.HAND))
+                    press("edit_routes")
+                }
+                edit()
+                press("route_anchor_0_0")
+                TravelAnchorsModule.onBreak(BlockBreakEvent(chosen, player))
+                edit()
+                val plain = PlainTextComponentSerializer.plainText()
+                screens.last().buttons.none { plain.serialize(it.tooltip).contains("12, 80, 0") } shouldBe true
+                val count = screens.size
+                TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(player, true))
+                screens.size shouldBe count
+                press("clear_unavailable")
+                TravelAnchorRoutes.read(CustomBlockData(start, ARC.instance))?.active shouldBe emptySet()
+                screens.last().buttons.none { it.id.value == "clear_unavailable" } shouldBe true
+            }
+        }
+    }
+
+    test("an empty filter on the lower floor permits jumping and is removed with its source") {
+        withClearSight {
+            val vanilla = addSimpleWorld("vanilla")
+            val player = addPlayer("LiftOwner")
+            player.gameMode = GameMode.CREATIVE
+            val lower = vanilla.getBlockAt(0, 70, 0)
+            val upper = vanilla.getBlockAt(0, 80, 0)
+            place(lower, player)
+            place(upper, player)
+            TravelAnchorRoutes(enabled = true).save(CustomBlockData(lower, ARC.instance))
+            TravelAnchorsModule.reload()
+            val start = Location(vanilla, 0.5, 71.0, 0.5)
+            player.teleport(start)
+            val jump = mockk<com.destroystokyo.paper.event.player.PlayerJumpEvent>()
+            every { jump.player } returns player
+            every { jump.from } returns start
+            TravelAnchorsModule.onJump(jump)
+            player.location.y shouldBe 81.0
+            TravelAnchorsModule.onBreak(BlockBreakEvent(lower, player))
+            TravelAnchorRoutes.read(CustomBlockData(lower, ARC.instance)) shouldBe null
+            place(lower, player)
+            TravelAnchorRoutes.read(CustomBlockData(lower, ARC.instance)) shouldBe null
+        }
+    }
+
+    test("route identity survives a rename and separates worlds and servers") {
+        val anchor = TravelAnchorNetworkEntry("survival", "vanilla", -5, 60, 10, "Owner", "Дом")
+        val selected = TravelAnchorRoutes().toggle(anchor)
+        selected.active shouldBe setOf(anchor.copy(name = "Домик").routeKey)
+        (anchor.copy(server = "spawn").routeKey in selected.selected) shouldBe false
+        (anchor.copy(world = "world_the_end").routeKey in selected.selected) shouldBe false
+        selected.toggle(anchor).active shouldBe emptySet()
     }
 
     test("middle click selects a usable anchor and only Creative can make a new personal one") {

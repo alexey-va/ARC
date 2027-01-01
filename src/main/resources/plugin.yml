@@ -391,7 +391,7 @@ permissions:
     description: Open the furniture workbench book and manage ItemsAdder furniture cleanup
     default: op
   arc.travelanchors.admin:
-    description: Give, edit and use every ARC travel anchor
+    description: Give travel items, manage shared anchors and remove anchors
     default: op
   arc.product.path:
     description: Choose a recommended RusCrafting starter path

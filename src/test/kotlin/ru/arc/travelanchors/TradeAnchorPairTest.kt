@@ -48,7 +48,7 @@ class TradeAnchorPairTest : FunSpec({
                             pair.persistentDataContainer.get(itemMarker, PersistentDataType.BYTE) shouldBe 1.toByte()
                             val plain = PlainTextComponentSerializer.plainText()
                             pair.itemMeta.lore().orEmpty().joinToString("\n", transform = plain::serialize) shouldContain
-                                "Владелец: тот, кто установит"
+                                "Владелец   тот, кто установит"
 
                             val world = paper.addSimpleWorld("trade-anchors")
                             val first = paper.addPlayer("FirstOwner")

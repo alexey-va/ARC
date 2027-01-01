@@ -15,32 +15,44 @@ import ru.arc.config.Config
 import ru.arc.gui.ArcMenus
 import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
+import ru.arc.ui.MenuControls
 import java.nio.file.Files
 import java.nio.file.Path
 
 class TravelAnchorDialogsTest : FunSpec({
     val config = Config(Path.of("src/main/resources"), "modules/teleport-anchors.yml")
-    val dialogs = TravelAnchorDialogs(config)
+    val dialogs = TravelAnchorDialogs(config, mapOf("world" to "&7Обычный мир", "mining" to "&eМир майнинга"))
     val anchor = TravelAnchorNetworkEntry("survival", "world", -129, 70, 248, "GrocerMC", "Дом у водопада")
     val materials = config.stringList("visual.allowed-block-materials").map(Material::valueOf)
     fun plain(value: Component) = PlainTextComponentSerializer.plainText().serialize(value)
-    fun settings(entry: TravelAnchorNetworkEntry, portals: Boolean? = true) = dialogs.settings(
-        entry, Material.CRYING_OBSIDIAN, 2, portals, {}, {}, {}, {}, {}, {},
+    fun settings(entry: TravelAnchorNetworkEntry, portals: Boolean? = true, count: Int? = null) = dialogs.settings(
+        entry, Material.CRYING_OBSIDIAN, 2, portals, {}, {}, {}, {}, {}, {}, count, {},
     )
 
     test("shared anchors and unavailable portal effects expose no invalid destinations") {
         val root = settings(anchor.copy(name = "<red>%owner%"))
         plain(root.body.single().text) shouldContain "<red>%owner%"
         root.buttons.map { it.id.value } shouldBe listOf(
-            "edit_name", "edit_material", "edit_access", "edit_public", "edit_portals", "view_network",
+            "edit_name", "edit_material", "edit_access", "edit_public", "edit_portals", "view_network", "edit_routes", "fill_settings",
         )
-        root.buttons.all { !it.closeDialogBeforeAction && plain(it.label).endsWith(" ›") } shouldBe true
+        root.buttons.dropLast(1).all { !it.closeDialogBeforeAction && plain(it.label).endsWith(" ›") } shouldBe true
         root.exitButton!!.closeDialogBeforeAction shouldBe true
         settings(anchor, null).buttons.none { it.id.value == "edit_portals" } shouldBe true
         val shared = settings(anchor.copy(shared = true))
-        shared.buttons.map { it.id.value } shouldBe listOf("edit_name", "edit_material", "view_network")
+        shared.buttons.map { it.id.value } shouldBe listOf("edit_name", "edit_material", "edit_routes", "view_network")
         plain(shared.body.single().text) shouldContain "Для всех"
         plain(shared.body.single().text).contains(anchor.owner) shouldBe false
+        for (entry in listOf(anchor, anchor.copy(shared = true))) {
+            for (portals in listOf(null, false, true)) {
+                val open = settings(entry, portals)
+                val limited = settings(entry, portals, 0)
+                val marker = open.buttons.indexOfFirst { it.id.value == "edit_routes" }
+                limited.buttons[marker].id.value shouldBe "edit_routes"
+                limited.buttons.none { it.id.value == "view_network" } shouldBe true
+                plain(limited.body.single().text) shouldContain "Только лифт"
+                limited.buttons.size % 2 shouldBe 0
+            }
+        }
     }
 
     test("selected material refreshes the same screen without writing and a different option commits once") {
@@ -91,7 +103,7 @@ class TravelAnchorDialogsTest : FunSpec({
         first.buttons.last().closeDialogBeforeAction shouldBe false
         first.buttons.last().onClick.handle(click)
         val second = view()
-        second.buttons.map { it.id.value } shouldBe listOf("network_anchor_1_0", "network_anchor_1_1", "network_previous")
+        second.buttons.map { it.id.value } shouldBe listOf("network_anchor_1_0", "network_anchor_1_1", "network_previous", "fill_network_next")
         second.exitButton!!.closeDialogBeforeAction shouldBe false
         plain(second.buttons.first().label) shouldContain "<red>%world%"
         plain(second.buttons.first().tooltip) shouldContain "10, 70, 248"
@@ -101,15 +113,128 @@ class TravelAnchorDialogsTest : FunSpec({
         dialogs.network(anchor.owner, emptyList(), 0, false, {}, {}).exitButton!!.closeDialogBeforeAction shouldBe true
     }
 
+    test("modes and entries dispatch independently and never teleport or close") {
+        val targets = listOf(anchor.copy(name = "Шахта", x = 1), anchor.copy(name = "Берег", x = 2))
+        val click = mockk<PaperDialogClickContext>()
+        val turns = mutableListOf<Int>()
+        var switches = 0
+        val changes = mutableListOf<TravelAnchorNetworkEntry>()
+        fun screen(selected: Set<TravelAnchorNetworkEntry>?) = dialogs.routes(anchor, targets, selected, 0,
+            { turns += it }, { switches++ }, { changes += it })
+        val all = screen(null)
+        all.id shouldBe "travel-anchors.routes"
+        all.buttons.map { it.id.value } shouldBe listOf(
+            "anchor_filter_selected", "toggle_anchor_filter", "route_anchor_0_0", "route_anchor_0_1")
+        all.buttons.all { !it.closeDialogBeforeAction } shouldBe true
+        all.exitButton!!.closeDialogBeforeAction shouldBe false
+        plain(all.buttons[2].tooltip) shouldContain "Оставить только этот якорь"
+        all.buttons[0].onClick.handle(click)
+        turns shouldBe listOf(0)
+        switches shouldBe 0
+        all.buttons[2].onClick.handle(click)
+        changes shouldBe listOf(targets[0])
+        all.buttons[1].onClick.handle(click)
+        switches shouldBe 1
+        val lift = screen(emptySet())
+        plain(lift.body.single().text) shouldContain "Только лифт"
+        plain(lift.buttons[2].label) shouldBe "○ Шахта"
+        val chosen = screen(setOf(targets[0]))
+        plain(chosen.buttons[2].label) shouldBe "✔ Шахта"
+        plain(chosen.buttons[2].tooltip) shouldContain "Убрать из списка"
+        plain(chosen.buttons[3].tooltip) shouldContain "Добавить в список"
+        chosen.buttons[2].onClick.handle(click)
+        chosen.buttons[3].onClick.handle(click)
+        changes shouldBe listOf(targets[0], targets[0], targets[1])
+        chosen.buttons[0].onClick.handle(click)
+        switches shouldBe 2
+    }
+
+    test("a short last page keeps labels, literal details, empty slots and both page turns in their columns") {
+        val targets = List(17) { anchor.copy(name = "<red>%world%" + "Ж".repeat(20), world = "mining", x = it) }
+        val click = mockk<PaperDialogClickContext>()
+        var page = -1
+        val changes = mutableListOf<TravelAnchorNetworkEntry>()
+        fun screen() = dialogs.routes(anchor, targets, emptySet(), page, { page = it }, {}, { changes += it })
+        val first = screen()
+        first.buttons.takeLast(2).map { it.id.value } shouldBe listOf("fill_routes_previous", "routes_next")
+        first.buttons.last().onClick.handle(click)
+        page shouldBe 1
+        val middle = screen()
+        middle.buttons.takeLast(2).map { it.id.value } shouldBe listOf("routes_previous", "routes_next")
+        middle.buttons.last().onClick.handle(click)
+        page shouldBe 2
+        val last = screen()
+        last.buttons.drop(2).map { it.id.value } shouldBe listOf(
+            "route_anchor_2_0", "fill_routes", "routes_previous", "fill_routes_next")
+        val item = last.buttons[2]
+        plain(item.label) shouldContain "…"
+        plain(item.tooltip) shouldContain targets.last().name
+        plain(item.tooltip) shouldContain "Мир майнинга"
+        plain(item.tooltip) shouldContain "16, 70, 248"
+        for (filler in last.buttons.filter { it.id.value.startsWith("fill_") }) {
+            filler.label shouldBe Component.empty()
+            filler.tooltip shouldBe Component.empty()
+            filler.onClick.handle(click)
+        }
+        page shouldBe 2
+        changes.isEmpty() shouldBe true
+        item.onClick.handle(click)
+        changes shouldBe listOf(targets.last())
+        last.buttons[4].onClick.handle(click)
+        page shouldBe 1
+        val empty = dialogs.routes(anchor, emptyList(), null, 999, {}, {}, {})
+        empty.buttons.size shouldBe 2
+        plain(empty.body.single().text) shouldContain "Других доступных якорей"
+    }
+
+    test("unavailable routes are counted and cleared together without disclosing their identity") {
+        var clears = 0
+        fun open(size: Int, selected: Set<TravelAnchorNetworkEntry>?, page: Int = 0) =
+            dialogs.routes(anchor, List(size) { anchor.copy(x = it) }, selected, page, {}, {}, {},
+                unavailable = 3, clearUnavailable = { clears++ })
+        val disappeared = open(0, emptySet())
+        plain(disappeared.body.single().text) shouldContain "3 из 3"
+        plain(disappeared.body.single().text) shouldContain "Из них недоступно 3"
+        plain(disappeared.body.single().text).contains("Только лифт") shouldBe false
+        val clear = disappeared.buttons.single { it.id.value == "clear_unavailable" }
+        plain(clear.label) shouldBe "Убрать недоступные"
+        plain(clear.tooltip) shouldBe "Недоступных направлений   3"
+        clear.closeDialogBeforeAction shouldBe false
+        clear.onClick.handle(mockk<PaperDialogClickContext>())
+        clears shouldBe 1
+        open(8, null).buttons.none { it.id.value == "clear_unavailable" } shouldBe true
+        open(8, emptySet()).buttons.none { it.id.value == "clear_unavailable" } shouldBe true
+        open(8, emptySet(), 1).buttons.drop(2).map { it.id.value } shouldBe
+            listOf("clear_unavailable", "fill_routes", "routes_previous", "fill_routes_next")
+        open(7, emptySet()).buttons.last().id.value shouldBe "clear_unavailable"
+    }
+
     test("export production dialog models with their resolved native components") {
         ArcMenus.configureDialogDecoration("arc:dialog_ui")
         try {
-            val destinations = listOf("Деревня", "Дом у водопада", "Зачарование", "Каменоломня",
-                "Маяк", "Морской порт", "Обсерватория", "Склад", "Тайный сад", "Ферма", "Шахта")
-                .mapIndexed { i, name -> anchor.copy(name = name, x = i * 725) }
+            val destinations = listOf(
+                "Деревня", "Причал", "Зачарование", "Каменоломня", "Маяк", "Морской порт", "Обсерватория",
+                "Склад", "Тайный сад", "Ферма", "Шахта", "Портал в Энд", "Храм", "Кузница", "Лесопилка", "Башня",
+                "Загородная резиденция у заката",
+            ).mapIndexed { i, name -> anchor.copy(name = name, x = i * 725, world = if (i == 4) "mining" else "world") }
+            val chosen = setOf(destinations[1], destinations[4], destinations[6])
+            fun routes(entries: List<TravelAnchorNetworkEntry>, selected: Set<TravelAnchorNetworkEntry>?, page: Int = 0) =
+                dialogs.routes(anchor, entries, selected, page, {}, {}, {})
             val screens = linkedMapOf(
                 "anchor" to settings(anchor),
                 "shared" to settings(anchor.copy(shared = true)),
+                "disabled" to settings(anchor, null, 3),
+                "lift" to settings(anchor, count = 0),
+                "long" to settings(anchor.copy(name = "Ж".repeat(32), x = -29999999, y = -60, z = -29999999)),
+                "routes" to routes(destinations, chosen),
+                "all" to routes(destinations, null),
+                "none" to routes(destinations, emptySet()),
+                "empty" to routes(emptyList(), null),
+                "single" to routes(destinations.take(1), destinations.take(1).toSet()),
+                "missing" to dialogs.routes(anchor, emptyList(), emptySet(), 0, {}, {}, {}, unavailable = 3),
+                "mixed" to dialogs.routes(anchor, destinations.take(7), chosen, 0, {}, {}, {}, unavailable = 2),
+                "middle" to routes(destinations, chosen, 1),
+                "last" to routes(destinations, chosen, 2),
                 "name" to dialogs.name(anchor.name, false) {},
                 "material" to dialogs.material(Material.CRYING_OBSIDIAN, materials, {}) {},
                 "access" to dialogs.access("Alexey, RiverFox", false, false) {},
@@ -117,20 +242,39 @@ class TravelAnchorDialogsTest : FunSpec({
                 "public" to dialogs.sharing(true) {},
                 "private" to dialogs.sharing(false) {},
                 "portals" to dialogs.portals(true) {},
-                "network" to dialogs.network(anchor.owner, destinations, 0, true, {}, {}),
-                "last" to dialogs.network(anchor.owner, destinations, 1, true, {}, {}),
-            ).mapValues { (_, screen) -> ArcMenus.prepareDialog(screen, true, screen.exitButton!!) }
-            val summary = plain(screens.getValue("anchor").body.single().text)
-            summary.codePoints().anyMatch { it in 0x100000..0x101fff } shouldBe true
-            summary.codePoints().anyMatch { it == 0x10a005 } shouldBe true
+                "network" to dialogs.network(anchor.owner, destinations.take(11), 0, true, {}, {}),
+                "lastnet" to dialogs.network(anchor.owner, destinations.take(11), 1, true, {}, {}),
+                "emptydest" to dialogs.network(null, emptyList(), 0, false, {}, {}),
+            ).mapValues { (_, screen) -> MenuControls.decorate(ArcMenus.prepareDialog(screen, true, screen.exitButton!!)) }
+            val serializer = GsonComponentSerializer.gson()
+            for (screen in screens.values) {
+                serializer.serialize(screen.exitButton!!.label) shouldContain "arc.ui.skills.atlas"
+                val labels = screen.buttons
+                if (screen.columns == 2) {
+                    labels.size % 2 shouldBe 0
+                    labels.all { it.width == 143 } shouldBe true
+                }
+                for (button in labels) {
+                    val id = button.id.value
+                    val art = serializer.serialize(button.label)
+                    when {
+                        id.startsWith("fill_") -> {
+                            button.tooltip shouldBe Component.empty()
+                            art shouldContain Character.toString(0xF9091)
+                        }
+                        id.endsWith("_next") || id.endsWith("_previous") -> art shouldContain "arc:fishing"
+                        else -> art shouldContain "arc:dialog_button_icons"
+                    }
+                }
+            }
             fun export(serialize: (Component) -> Any) = screens.mapValues { (_, screen) -> mapOf(
                 "title" to serialize(screen.title), "columns" to screen.columns,
                 "body" to screen.body.map { mapOf("text" to serialize(it.text), "width" to it.width) },
                 "inputs" to screen.inputs.map { mapOf("id" to it.id.value, "label" to serialize(it.label),
-                    "initial" to it.initial, "width" to it.width) },
+                    "initial" to it.initial, "width" to it.width, "maxLength" to it.maxLength) },
                 "buttons" to screen.buttons.map { mapOf("id" to it.id.value, "text" to serialize(it.label),
                     "tooltip" to serialize(it.tooltip), "width" to it.width) },
-                "exit" to screen.exitButton?.let { mapOf("text" to serialize(it.label), "width" to it.width) },
+                "exit" to screen.exitButton?.let { mapOf("id" to it.id.value, "text" to serialize(it.label), "width" to it.width) },
             ) }
             val folder = Files.createDirectories(Path.of("build/reports/travel-anchors"))
             val gson = GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create()

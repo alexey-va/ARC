@@ -2704,7 +2704,7 @@ class HelpCenterScreensTest {
             assertEquals("help.guide.$topic", screen.id)
             when (topic) {
                 "anchors" -> {
-                    listOf("Ежедневный тайник", "Недельная реликвия", "Кейс Мастера", "талисман", "в одном мире", "Shift", "Лифт")
+                    listOf("Ежедневный тайник", "Недельная реликвия", "Кейс Мастера", "талисман", "в разных мирах", "Shift", "Лифт", "Направления", "По списку")
                         .forEach { assertTrue(body().contains(it), it) }
                     assertFalse(body().contains("/arc anchor"))
                 }

@@ -173,14 +173,15 @@ class TravelAnchorTargetingTest : FunSpec({
         travelAnchorDenialMessage(featureAvailable = true, ownerAllowed = true) shouldBe null
     }
 
-    test("admins bypass anchor ownership without changing ordinary access") {
-        travelAnchorAdminAllows(isAdmin = true, ordinaryAccess = false) shouldBe true
-        travelAnchorAdminAllows(isAdmin = false, ordinaryAccess = true) shouldBe true
-        travelAnchorAdminAllows(isAdmin = false, ordinaryAccess = false) shouldBe false
+    test("staff status does not make a guest the owner of a private anchor") {
+        travelAnchorEditDecision(shared = false, isAdmin = true, ownerMatches = false) shouldBe false
+        travelAnchorEditDecision(shared = false, isAdmin = false, ownerMatches = true) shouldBe true
+        travelAnchorAccessDecision(shared = false, ordinaryAccess = false) shouldBe false
+        travelAnchorAccessDecision(shared = false, ordinaryAccess = true) shouldBe true
     }
 
     test("shared anchors are usable by everyone but editable only by admins") {
-        travelAnchorAccessDecision(shared = true, isAdmin = false, ordinaryAccess = false) shouldBe true
+        travelAnchorAccessDecision(shared = true, ordinaryAccess = false) shouldBe true
         travelAnchorEditDecision(shared = true, isAdmin = false, ownerMatches = true) shouldBe false
         travelAnchorEditDecision(shared = true, isAdmin = true, ownerMatches = false) shouldBe true
     }
