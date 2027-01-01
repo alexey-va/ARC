@@ -6,6 +6,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.mockk.*
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
@@ -266,6 +267,13 @@ class JoinMessageDialogTest : FreeSpec({
             presented.buttons.takeLast(2).map { it.id.value } shouldBe listOf(left, right)
             icons(buttons.getValue(left)).isEmpty() shouldBe true
             icons(buttons.getValue(right)).isEmpty() shouldBe true
+            for (filler in presented.buttons.filter { it.id.value.startsWith("fill_") }) {
+                val face = filler.label as TranslatableComponent
+                face.fallback() shouldBe "%s"
+                face.arguments().first().value() shouldBe Component.empty()
+                plain(face.arguments().last().value() as Component) shouldContain Character.toString(0xF9090)
+                filler.tooltip shouldBe Component.empty()
+            }
             presented.exitButton shouldBe null
             screens[name] = presented
         }

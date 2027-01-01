@@ -145,7 +145,13 @@ internal class JoinMessageDialogs(
             }
         }
         val columnWidth = (width - 2) / 2
-        fun filler(id: String) = DialogVillageFiller.inCell(ArcMenus.dialogDecoration, id, columnWidth)
+        fun filler(id: String): PaperDialogButton {
+            val theme = ArcMenus.dialogDecoration
+            val cell = DialogVillageFiller.inCell(theme, id, columnWidth)
+            // The proxy can serve a plain client even when the server has enabled artwork.
+            return if (theme == null) cell else cell.copy(label =
+                Component.translatable("arc.ui.skills.atlas", "%s", Component.empty(), cell.label))
+        }
         if (buttons.size % 2 != 0) buttons += filler("fill_phrases")
         if (player.hasPermission(CUSTOM_PERMISSION)) {
             buttons += button("custom", text("custom-list"), isJoin, custom = true) { showCustom(it.player, isJoin, page) }
