@@ -30,6 +30,7 @@ import ru.arc.util.TextUtil
 import ru.arc.util.WorldNames
 
 private val NAME_INPUT = PaperDialogInputId.of("anchor_name")
+private val GUESTS_INPUT = PaperDialogInputId.of("anchor_guests")
 private val ACCESS_INPUT = PaperDialogInputId.of("anchor_access")
 private const val NETWORK_PAGE_SIZE = 10
 private const val PANEL_WIDTH = 300
@@ -171,8 +172,8 @@ internal class TravelAnchorDialogs(
                 add(link("edit_material", "material", 0x10A01B,
                     text("material-tip", "%material%" to materialName(material)), open = appearance))
                 if (!anchor.shared) {
-                    add(link("edit_access", "access", 0x10A012, value = AdaptArt.text(guests, AdaptArt.GOLD), open = access))
-                    add(link("edit_public", "public", 0x10A000, text(if (anchor.public) "public-on" else "public-off"),
+                    add(link("edit_access", "access", 0x10A012, text("players-tip"), AdaptArt.text(guests, AdaptArt.GOLD), access))
+                    add(link("edit_public", "public", 0x10A000, text(if (anchor.public) "auto-on" else "auto-off"),
                         mark(anchor.public), sharing))
                     if (portals != null) add(link("edit_portals", "portals", 0x10A011,
                         text(if (portals) "portals-on" else "portals-off"), mark(portals), effects))
@@ -235,26 +236,47 @@ internal class TravelAnchorDialogs(
         columns = 2,
     ).banner()
 
-    fun access(value: String, invalid: Boolean, public: Boolean, save: (String?) -> Unit): PaperDialogScreen {
-        val fits = value.length <= MAX_ACCESS_INPUT_LENGTH
+    fun access(
+        anchorName: String,
+        local: String,
+        network: String,
+        invalid: Boolean,
+        public: Boolean,
+        save: (String?, String?) -> Unit,
+    ): PaperDialogScreen {
+        val editLocal = local.length <= MAX_ACCESS_INPUT_LENGTH
+        val editNetwork = network.length <= MAX_ACCESS_INPUT_LENGTH
+        val fields = buildList {
+            if (editLocal) add(PaperDialogTextInput(GUESTS_INPUT, text("players-local"), local, WIDE, MAX_ACCESS_INPUT_LENGTH))
+            if (editNetwork) add(PaperDialogTextInput(ACCESS_INPUT, text("players-network"), network, WIDE, MAX_ACCESS_INPUT_LENGTH))
+        }
+        val lines = buildList {
+            add(text("overview-name", "%name%" to anchorName.ifBlank { source.string("naming.default-name", "Путевой якорь") }))
+            if (fields.isNotEmpty()) add(text(if (editLocal && editNetwork && !invalid) "players-guide" else "access"))
+            if (public) add(text("players-auto"))
+            if (!editLocal) add(text("players-local-locked"))
+            if (!editNetwork) add(text("players-network-locked"))
+            if (invalid) add(text("players-invalid"))
+        }
         return PaperDialogScreen(
             id = "travel-anchors.access",
-            title = text("access-title"),
-            body = buildList {
-                val warning = if (public) Component.newline().append(text("access-public")) else Component.empty()
-                add(panel(text("access-body").append(warning)))
-                if (!fits || invalid) add(panel(text(if (fits) "access-invalid" else "access-too-long")))
-            },
-            inputs = if (!fits) emptyList() else listOf(PaperDialogTextInput(ACCESS_INPUT, text("access"), value, WIDE, MAX_ACCESS_INPUT_LENGTH)),
-            buttons = if (!fits) emptyList() else listOf(action("save_anchor_access", text("save"), 0xF9065, true) { save(it.text(ACCESS_INPUT)) }),
+            title = text("players-title"),
+            body = listOf(panel(Component.join(JoinConfiguration.newlines(), lines))),
+            inputs = fields,
+            buttons = if (fields.isEmpty()) emptyList() else listOf(action("save_anchor_access", text("players-save"), 0xF9065, true) {
+                // Null signals an incomplete response. Only intentionally hidden fields keep their saved value.
+                val guests = if (editLocal) it.text(GUESTS_INPUT) else local
+                val members = if (editNetwork) it.text(ACCESS_INPUT) else network
+                save(guests, members)
+            }),
             exitButton = back("access"),
         ).banner()
     }
 
     fun sharing(enabled: Boolean, toggle: () -> Unit) = PaperDialogScreen(
         id = "travel-anchors.public",
-        title = text("public-title"),
-        body = listOf(panel(text(if (enabled) "public-body-on" else "public-body-off"))),
+        title = text("auto-title"),
+        body = listOf(panel(text(if (enabled) "auto-body-on" else "auto-body-off"))),
         buttons = listOf(action("toggle_anchor_public", text(if (enabled) "make-private" else "make-public"),
             0x10A000, !enabled) { toggle() }),
         exitButton = back("public"),

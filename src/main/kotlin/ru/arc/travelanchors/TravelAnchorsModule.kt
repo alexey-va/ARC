@@ -943,6 +943,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     private val publicAnchors = mutableSetOf<TravelAnchorPosition>()
     private val sharedAnchors = mutableSetOf<TravelAnchorPosition>()
     private val routes = mutableMapOf<TravelAnchorPosition, TravelAnchorRoutes>()
+    private val guests = TravelAnchorGuests()
     private val sharedAccess = mutableMapOf<String, MutableSet<String>>()
     private val portalDisabledOwners = mutableSetOf<String>()
     private val networkSnapshots = mutableMapOf<String, TravelAnchorNetworkSnapshot>()
@@ -992,10 +993,13 @@ object TravelAnchorsModule : PluginModule, Listener {
                 },
                 onPortalsEnabled = ::setPortalsEnabledLocal,
             ).also { store ->
+                // Local fallback copies must never re-grant a network invitation revoked while offline.
+                val legacy = sharedAccess.toMap()
+                sharedAccess.clear()
                 store.start()
-                sharedAccess.forEach { (owner, players) ->
+                legacy.forEach { (owner, players) ->
                     val networkOwner = networkPlayerName(owner) ?: return@forEach
-                    players.mapNotNull(::networkPlayerName).forEach { player -> store.grantAccess(networkOwner, player) }
+                    store.seedAccess(networkOwner, players.mapNotNullTo(linkedSetOf(), ::networkPlayerName))
                 }
             }
             publishNetworkSnapshot()
@@ -1025,6 +1029,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         publicAnchors.clear()
         sharedAnchors.clear()
         routes.clear()
+        guests.clear()
         sharedAccess.clear()
         portalDisabledOwners.clear()
         networkSnapshots.clear()
@@ -1100,6 +1105,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val shared = event.itemInHand.hasMarker(SHARED_ANCHOR_ITEM_KEY)
         blockData.set(ANCHOR_BLOCK_KEY, PersistentDataType.BYTE, 1.toByte())
         val position = TravelAnchorPosition.of(event.blockPlaced)
+        guests.remove(position)
         if (shared) {
             blockData.set(ANCHOR_SHARED_KEY, PersistentDataType.BYTE, 1.toByte())
             blockData.remove(ANCHOR_OWNER_KEY)
@@ -1662,7 +1668,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val owner = anchorOwners[position] ?: player.name
         val entry = anchorEntry(position, block.world).copy(owner = displayName(owner))
         val screen = current.dialogs.settings(
-            entry, anchorMaterials[position] ?: current.displayMaterial, accessFor(owner).size,
+            entry, anchorMaterials[position] ?: current.displayMaterial, (guests.players(position, owner) + accessFor(owner)).size,
             portals = portalsEnabled(owner).takeIf { current.teleportPortal != null && networkStore != null },
             rename = { openNameDialog(player, position) },
             appearance = { openMaterialDialog(player, position) },
@@ -1708,27 +1714,48 @@ object TravelAnchorsModule : PluginModule, Listener {
         })
     }
 
-    private fun openAccessDialog(player: Player, position: TravelAnchorPosition, invalid: Boolean = false, initial: String? = null) {
+    private fun openAccessDialog(
+        player: Player, position: TravelAnchorPosition,
+        draft: Pair<String, String>? = null,
+    ) {
         val current = settings ?: return
         if (editableAnchor(player, position) == null) return
-        if (position in sharedAnchors) return openAnchorMenu(player, position)
-        val owner = anchorOwners[position] ?: player.name
-        val value = initial ?: accessFor(owner).map(::displayName).sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString(", ")
+        val owner = anchorOwners[position] ?: return openAnchorMenu(player, position)
+        val before = guests.players(position, owner)
+        val beforeNetwork = accessFor(owner).toSet()
+        val localText = before.sorted().joinToString(", ").takeIf { it.length <= MAX_ACCESS_INPUT_LENGTH }
+            ?: before.sorted().joinToString(",")
+        val networkText = beforeNetwork.map(::displayName).sortedWith(String.CASE_INSENSITIVE_ORDER).joinToString(", ")
+        val name = anchorNames[position] ?: current.defaultAnchorName()
         lateinit var screen: PaperDialogScreen
-        screen = current.dialogs.access(value, invalid, position in publicAnchors) { raw ->
-            val players = raw?.let(::normalizeTravelAnchorAccessNames)
-            if (players == null) {
-                openAccessDialog(player, position, invalid = true, initial = raw)
-                return@access
+        screen = current.dialogs.access(name, draft?.first ?: localText, draft?.second ?: networkText,
+            draft != null, position in publicAnchors) { local, network ->
+            if (settings !== current || editableAnchor(player, position) == null) return@access
+            if (local == null || network == null) return@access openAccessDialog(player, position)
+            if (position in sharedAnchors || anchorOwners[position] != owner) return@access openAnchorMenu(player, position)
+            if (guests.players(position, owner) != before || accessFor(owner) != beforeNetwork) {
+                player.sendActionBar(current.message("access-changed"))
+                return@access openAccessDialog(player, position)
             }
-            if (editableAnchor(player, position) == null) return@access
-            if (position in sharedAnchors || anchorOwners[position] != owner) {
-                openAnchorMenu(player, position)
-                return@access
+            val names = normalizeTravelAnchorAccessNames(local)?.mapTo(linkedSetOf(), String::lowercase)
+            // Never rewrite the network list on a local edit, including uneditable legacy entries.
+            val everyone = if (network == networkText) beforeNetwork
+                else normalizeTravelAnchorAccessNames(network)?.mapTo(linkedSetOf(), String::lowercase)
+            if (names == null || everyone == null) return@access openAccessDialog(player, position, local to network)
+            // An uninvited visitor on an auto-granting anchor would immediately get the whole network.
+            if (position in publicAnchors && (before + beforeNetwork).any { it !in names && it !in everyone }) {
+                player.sendActionBar(current.message("access-disable-auto"))
+                return@access openAnchorMenu(player, position)
             }
+
+            if (before != names) guests.replace(position, owner, names)
+            // Saving again also retries a failed guest publication without rewriting network access.
+            val localWrite = publishNetworkSnapshot()
+            val networkWrite = if (beforeNetwork != everyone) setSharedAccess(owner, everyone)
+                else CompletableFuture.completedFuture(networkStore != null)
             var visible = true
             ArcMenus.openDialog(player, current.dialogs.saving(screen), onDismiss = { visible = false })
-            setSharedAccess(owner, players.mapTo(linkedSetOf()) { it.lowercase() }).whenComplete { synced, failure ->
+            networkWrite.thenCombine(localWrite) { synced, _ -> synced }.whenComplete { synced, failure ->
                 if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
                 Tasks.scheduler.runSync(Runnable {
                     if (!ARC.instance.isEnabled || settings !== current || !player.isOnline) return@Runnable
@@ -1811,7 +1838,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     )
 
     private fun sourceAvailable(player: Player, source: TravelAnchorPosition, atFeet: Boolean): Boolean {
-        if (!isFeatureAvailable(player) || source !in anchors) return false
+        if (!isFeatureAvailable(player) || source !in anchors || player.world.uid != source.worldId) return false
         if (atFeet) return anchorBelow(player) == source
         return canAccess(player, source) && source.block()?.let(::isAnchor) == true
     }
@@ -1976,10 +2003,31 @@ object TravelAnchorsModule : PluginModule, Listener {
             teleport(player, position, source = source, atFeet = atFeet)
             return
         }
-        if (!networkEntryAllows(player, entry)) {
-            sendDenial(player, "no-permission", "%owner%" to displayName(entry.owner))
-            return
+        if (player.uniqueId in pendingTeleports) return
+        if (entry.shared || identityAllows(entry.owner, player)) return transfer(player, entry)
+        // A remote catalog may still be showing a guest whose invitation has just been revoked.
+        val store = networkStore ?: return
+        val request = Any()
+        pendingTeleports[player.uniqueId] = request
+        val allowedNow = if (player.name.lowercase() in entry.guests.orEmpty()) store.allowsGuest(entry, player.name)
+            else store.allowsNetworkGuest(entry.owner, player.name)
+        allowedNow.orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).whenComplete { allowed, failure ->
+            if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
+            Tasks.scheduler.runSync(Runnable {
+                if (!pendingTeleports.remove(player.uniqueId, request)) return@Runnable
+                if (!player.isOnline || settings !== current || networkStore !== store) return@Runnable
+                if (failure != null || allowed != true || !sourceAvailable(player, source, atFeet) ||
+                    entry !in routeOptions(player, source, routes[source]?.active)) {
+                    player.sendActionBar(current.message("unavailable"))
+                    return@Runnable
+                }
+                transfer(player, entry)
+            })
         }
+    }
+
+    private fun transfer(player: Player, entry: TravelAnchorNetworkEntry) {
+        val current = settings ?: return
         if (player.isInsideVehicle) {
             player.sendActionBar(current.message("leave-vehicle"))
             return
@@ -2508,6 +2556,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                 ownersChanged = (anchorOwners.remove(position) != null) || ownersChanged
             }
         }
+        guests.load(world, anchorOwners)
         if (ownersChanged) persistAnchorOwners(world.uid)
         if (materialsChanged) persistAnchorMaterials(world.uid)
     }
@@ -2589,8 +2638,12 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun setSharedAccess(owner: String, players: Set<String>): CompletableFuture<Boolean> {
-        setSharedAccessLocal(owner, players)
-        val store = networkStore ?: return CompletableFuture.completedFuture(false)
+        val store = networkStore
+        if (store == null) {
+            setSharedAccessLocal(owner, players)
+            return CompletableFuture.completedFuture(false)
+        }
+        // The store calls onAccess only after a successful write. A failed edit stays retryable.
         val networkOwner = networkPlayerName(owner)
             ?: return CompletableFuture.failedFuture(IllegalArgumentException("Anchor owner is not a valid player name: $owner"))
         val networkPlayers = players.mapNotNullTo(linkedSetOf(), ::networkPlayerName)
@@ -2646,16 +2699,17 @@ object TravelAnchorsModule : PluginModule, Listener {
                     name = anchorNames[position] ?: current?.defaultAnchorName().orEmpty(),
                     public = position in publicAnchors,
                     shared = shared,
+                    guests = guests.players(position, owner).ifEmpty { null },
                 )
             },
         )
     }
 
-    private fun publishNetworkSnapshot() {
-        val store = networkStore ?: return
+    private fun publishNetworkSnapshot(): CompletableFuture<Unit> {
+        val store = networkStore ?: return CompletableFuture.completedFuture(Unit)
         val snapshot = localNetworkSnapshot()
         networkSnapshots[snapshot.server.lowercase()] = snapshot
-        store.publish(snapshot)
+        return store.publish(snapshot)
     }
 
     private fun removeAnchor(block: Block) {
@@ -2679,6 +2733,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         publicAnchors.remove(position)
         sharedAnchors.remove(position)
         routes.remove(position)
+        guests.remove(position)
         displays.values.forEach { playerDisplays ->
             playerDisplays.keys
                 .filter { it.group == position || it.member == position }
@@ -2747,8 +2802,13 @@ object TravelAnchorsModule : PluginModule, Listener {
     private fun canAccess(player: Player, position: TravelAnchorPosition): Boolean =
         travelAnchorAccessDecision(
             position in sharedAnchors,
-            ordinaryAccess(player, anchorOwners[position]),
+            ordinaryAccess(player, anchorOwners[position]) || isGuest(player, position),
         )
+
+    private fun isGuest(player: Player, position: TravelAnchorPosition): Boolean {
+        val names = guests.players(position, anchorOwners[position])
+        return names.isNotEmpty() && player.name.lowercase() in names
+    }
 
     private fun ownsAnchor(player: Player, position: TravelAnchorPosition): Boolean =
         travelAnchorEditDecision(
@@ -2758,7 +2818,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         )
 
     private fun networkEntryAllows(player: Player, entry: TravelAnchorNetworkEntry): Boolean =
-        travelAnchorAccessDecision(entry.shared, ordinaryAccess(player, entry.owner))
+        travelAnchorAccessDecision(entry.shared, ordinaryAccess(player, entry.owner) || player.name.lowercase() in entry.guests.orEmpty())
 
     private fun ordinaryAccess(player: Player, owner: String?): Boolean =
         travelAnchorAccessAllows(

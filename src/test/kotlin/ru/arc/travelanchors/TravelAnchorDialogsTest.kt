@@ -26,7 +26,7 @@ class TravelAnchorDialogsTest : FunSpec({
     val materials = config.stringList("visual.allowed-block-materials").map(Material::valueOf)
     fun plain(value: Component) = PlainTextComponentSerializer.plainText().serialize(value)
     fun settings(entry: TravelAnchorNetworkEntry, portals: Boolean? = true, count: Int? = null) = dialogs.settings(
-        entry, Material.CRYING_OBSIDIAN, 2, portals, {}, {}, {}, {}, {}, {}, count, {},
+        entry, Material.CRYING_OBSIDIAN, 3, portals, {}, {}, {}, {}, {}, {}, count, {},
     )
 
     test("shared anchors and unavailable portal effects expose no invalid destinations") {
@@ -36,6 +36,9 @@ class TravelAnchorDialogsTest : FunSpec({
             "edit_name", "edit_material", "edit_access", "edit_public", "edit_portals", "view_network", "edit_routes", "fill_settings",
         )
         root.buttons.dropLast(1).all { !it.closeDialogBeforeAction && plain(it.label).endsWith(" ›") } shouldBe true
+        plain(root.buttons[2].label) shouldBe "Игроки 3 ›"
+        plain(root.buttons[2].tooltip) shouldContain "Кто может пользоваться"
+        plain(root.buttons[6].tooltip) shouldContain "Куда можно перейти"
         root.exitButton!!.closeDialogBeforeAction shouldBe true
         settings(anchor, null).buttons.none { it.id.value == "edit_portals" } shouldBe true
         val shared = settings(anchor.copy(shared = true))
@@ -72,24 +75,62 @@ class TravelAnchorDialogsTest : FunSpec({
         writes shouldBe listOf(Material.AMETHYST_BLOCK)
     }
 
-    test("invalid edits keep their drafts and malformed or missing submissions cannot erase access") {
+    test("local and network drafts stay ordered and missing fields remain distinct from intentional removal") {
         val unicode = "🌊".repeat(32)
         dialogs.name(unicode, false) {}.inputs.single().initial shouldBe unicode
         val draft = "GrocerMC, bad-name"
-        var submitted: String? = "unexpected"
-        val screen = dialogs.access(draft, true, true) { submitted = it }
-        screen.inputs.single().initial shouldBe draft
-        plain(screen.body.last().text) shouldContain "от 3 до 16"
+        val answers = mutableListOf<Pair<String?, String?>>()
+        val screen = dialogs.access("<red>Причал", draft, "Mila", true, true) { local, network -> answers += local to network }
+        plain(screen.title) shouldBe "Игроки"
+        screen.inputs.map { it.id.value } shouldBe listOf("anchor_guests", "anchor_access")
+        screen.inputs.map { plain(it.label) } shouldBe listOf("Только этот якорь", "Все мои якоря")
+        screen.inputs.map { it.initial } shouldBe listOf(draft, "Mila")
+        val body = plain(screen.body.single().text)
+        body shouldContain "<red>Причал"
+        body shouldContain "Ники через запятую"
+        body shouldContain "от 3 до 16"
+        body shouldContain "Автодоступ открывает посетителям всю сеть"
+        body shouldContain "Перед отзывом доступа отключите его"
+        plain(screen.buttons.single().label) shouldBe "Сохранить"
         val click = mockk<PaperDialogClickContext>()
-        every { click.text(any()) } returns null
+        val (local, network) = screen.inputs
+        every { click.text(local.id) } returns "Fox"
+        every { click.text(network.id) } returns null
         screen.buttons.single().onClick.handle(click)
-        submitted shouldBe null
+        every { click.text(local.id) } returns null
+        every { click.text(network.id) } returns "Mila"
+        screen.buttons.single().onClick.handle(click)
+        answers shouldBe listOf("Fox" to null, null to "Mila")
+        every { click.text(local.id) } returns ""
+        screen.buttons.single().onClick.handle(click)
+        answers.last() shouldBe ("" to "Mila")
         normalizeTravelAnchorAccessNames(" , , ") shouldBe null
         normalizeTravelAnchorAccessNames("") shouldBe emptyList()
-        val large = dialogs.access("Alexey, ".repeat(150), false, false) {}
-        large.inputs.isEmpty() shouldBe true
-        large.buttons.isEmpty() shouldBe true
         dialogs.saving(screen).buttons.isEmpty() shouldBe true
+    }
+
+    test("an oversized list is preserved verbatim while the other can still be edited") {
+        val large = "Alexey, ".repeat(150)
+        val saved = mutableListOf<Pair<String?, String?>>()
+        fun open(local: String, network: String) = dialogs.access(anchor.name, local, network, false, false) { a, b -> saved += a to b }
+        val screen = open("Mila", large)
+        val field = screen.inputs.single()
+        field.id.value shouldBe "anchor_guests"
+        plain(screen.body.single().text) shouldContain "«Все мои якоря» слишком длинный"
+        plain(screen.body.single().text).contains("верхнее") shouldBe false
+        plain(open("Mila", "Alexey").body.single().text) shouldContain "перенесите ник из нижнего поля в верхнее"
+        val click = mockk<PaperDialogClickContext>()
+        every { click.text(field.id) } returns "Fox"
+        screen.buttons.single().onClick.handle(click)
+        saved shouldBe listOf("Fox" to large)
+        open(large, "").inputs.single().id.value shouldBe "anchor_access"
+        open(large, large).buttons.isEmpty() shouldBe true
+        open("", "a".repeat(MAX_ACCESS_INPUT_LENGTH)).inputs.size shouldBe 2
+        for (enabled in listOf(false, true)) {
+            val warning = plain(dialogs.sharing(enabled) {}.body.single().text)
+            warning shouldContain "все ваши якоря"
+            warning shouldContain "«Только этот якорь» сохранят прежний доступ"
+        }
     }
 
     test("network keeps long names literal, places pagers last and only a destination closes the flow") {
@@ -222,6 +263,7 @@ class TravelAnchorDialogsTest : FunSpec({
                 dialogs.routes(anchor, entries, selected, page, {}, {}, {})
             val screens = linkedMapOf(
                 "anchor" to settings(anchor),
+                "autoanchor" to settings(anchor.copy(public = true)),
                 "shared" to settings(anchor.copy(shared = true)),
                 "disabled" to settings(anchor, null, 3),
                 "lift" to settings(anchor, count = 0),
@@ -237,8 +279,10 @@ class TravelAnchorDialogsTest : FunSpec({
                 "last" to routes(destinations, chosen, 2),
                 "name" to dialogs.name(anchor.name, false) {},
                 "material" to dialogs.material(Material.CRYING_OBSIDIAN, materials, {}) {},
-                "access" to dialogs.access("Alexey, RiverFox", false, false) {},
-                "invalid" to dialogs.access("Alexey, River-Fox", true, true) {},
+                "access" to dialogs.access(anchor.name, "RiverFox, Mila", "Alexey", false, false) { _, _ -> },
+                "autoguests" to dialogs.access(anchor.name, "RiverFox, Mila", "Alexey", false, true) { _, _ -> },
+                "invalid" to dialogs.access(anchor.name, "River-Fox", "Alexey", true, true) { _, _ -> },
+                "locked" to dialogs.access(anchor.name, "RiverFox", "Alexey, ".repeat(150), false, true) { _, _ -> },
                 "public" to dialogs.sharing(true) {},
                 "private" to dialogs.sharing(false) {},
                 "portals" to dialogs.portals(true) {},

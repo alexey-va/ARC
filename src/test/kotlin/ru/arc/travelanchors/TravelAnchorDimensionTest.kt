@@ -42,6 +42,7 @@ import ru.arc.gui.ArcMenus
 import ru.arc.paper.display.PacketBlockDisplay
 import ru.arc.paper.display.PacketTextDisplay
 import ru.arc.paper.display.PaperPacketDisplays
+import ru.arc.paper.menu.PaperDialogClickContext
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
@@ -147,6 +148,80 @@ class TravelAnchorDimensionTest : FunSpec({
                 shift()
                 player.location.y shouldBe 71.0
                 screens.size shouldBe 2
+            }
+        }
+    }
+
+    test("one access form moves a guest between a single anchor and its owner's network") {
+        withClearSight {
+            val world = addSimpleWorld("vanilla")
+            val owner = addPlayer("AnchorOwner")
+            val guest = addPlayer("AnchorGuest")
+            val start = Location(world, 0.5, 81.0, 0.5, 180f, 0f)
+            val invited = world.getBlockAt(12, 80, 0)
+            place(world.getBlockAt(0, 80, 0), guest)
+            place(invited, owner)
+            place(world.getBlockAt(24, 80, 0), owner)
+            guest.teleport(start)
+            val screens = mutableListOf<PaperDialogScreen>()
+            mockkObject(ArcMenus) {
+                every { ArcMenus.openDialog(any(), any(), any(), any(), any()) } answers { screens += secondArg<PaperDialogScreen>() }
+                fun press(id: String, click: PaperDialogClickContext = mockk()) =
+                    screens.last().buttons.single { it.id.value == id }.onClick.handle(click)
+                fun interact(player: Player) = TravelAnchorsModule.onInteract(PlayerInteractEvent(
+                    player, Action.RIGHT_CLICK_BLOCK, null, invited, BlockFace.UP, EquipmentSlot.HAND,
+                ))
+                fun save(local: String?, network: String?) {
+                    interact(owner)
+                    press("edit_access")
+                    screens.last().inputs.map { it.id.value }.toSet() shouldBe setOf("anchor_guests", "anchor_access")
+                    val click = mockk<PaperDialogClickContext>()
+                    every { click.text(any()) } answers {
+                        // PaperDialogInputId is an inline class, so MockK receives the underlying string.
+                        when (firstArg<String>()) {
+                            "anchor_guests" -> local
+                            "anchor_access" -> network
+                            else -> error("Unexpected anchor input")
+                        }
+                    }
+                    press("save_anchor_access", click)
+                }
+                fun choices() = run {
+                    screens.clear()
+                    TravelAnchorsModule.onSneak(PlayerToggleSneakEvent(guest, true))
+                    screens.single().id shouldBe "travel-anchors.network"
+                    screens.single().buttons.filter { it.id.value.startsWith("network_anchor_") }
+                }
+                val name = guest.name.lowercase()
+                save(name, "")
+                val plain = PlainTextComponentSerializer.plainText()
+                plain.serialize(choices().single().tooltip) shouldContain "12, 80, 0"
+                TravelAnchorsModule.reload()
+                save("", null)
+                val stale = choices().single()
+                plain.serialize(stale.tooltip) shouldContain "12, 80, 0"
+                save("", "")
+                stale.onClick.handle(mockk())
+                guest.location.x shouldBe start.x
+                choices().isEmpty() shouldBe true
+                save("", name)
+                choices().size shouldBe 2
+                save(name, "")
+                choices().single().onClick.handle(mockk())
+                guest.location.x shouldBe 12.5
+                interact(owner)
+                press("edit_public")
+                press("toggle_anchor_public")
+                interact(guest)
+                // Revoking here would let the public anchor grant the guest the entire network.
+                save("", "")
+                interact(guest)
+                guest.teleport(start)
+                choices().size shouldBe 1
+                owner.gameMode = GameMode.CREATIVE
+                TravelAnchorsModule.onBreak(BlockBreakEvent(invited, owner))
+                place(invited, owner)
+                choices().isEmpty() shouldBe true
             }
         }
     }

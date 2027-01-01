@@ -1,5 +1,6 @@
 package ru.arc.travelanchors
 
+import com.google.gson.JsonElement
 import ru.arc.network.BackendServerId
 import ru.arc.network.NetworkPlayerName
 import ru.arc.redis.RedisOperations
@@ -9,6 +10,7 @@ import ru.arc.redis.safety.BoundedJsonCodec
 import ru.arc.redis.safety.JsonArrayContract
 import ru.arc.redis.safety.JsonObjectContract
 import ru.arc.redis.safety.JsonResourceBounds
+import ru.arc.redis.safety.JsonRootContract
 import ru.arc.redis.safety.RedisHashDecision
 import ru.arc.redis.safety.RedisHashUpdateResult
 import ru.arc.redis.safety.RedisHashUpdater
@@ -17,6 +19,7 @@ import ru.arc.util.Logging.error
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class TravelAnchorNetworkEntry(
@@ -29,6 +32,7 @@ internal data class TravelAnchorNetworkEntry(
     val name: String = "",
     val public: Boolean = false,
     val shared: Boolean = false,
+    val guests: Set<String>? = null,
 )
 
 internal data class TravelAnchorNetworkSnapshot(
@@ -65,6 +69,9 @@ internal class TravelAnchorNetworkStore(
     private val closed = AtomicBoolean(false)
     private val serverId = BackendServerId.of(localServer.trim().lowercase(Locale.ROOT)).value
     private val snapshotUpdater = RedisHashUpdater(redis, ANCHORS_HASH, SNAPSHOT_CODEC)
+    private val guestUpdater = RedisHashUpdater(redis, GUESTS_HASH, GUEST_CODEC)
+    private var lastPublication = CompletableFuture.completedFuture(Unit)
+    private val refreshes = ConcurrentHashMap<String, Long>()
     private val accessUpdater = RedisHashUpdater(redis, ACCESS_HASH, ACCESS_CODEC)
     private val topic = ValidatedRedisTopic.open(
         redis = redis,
@@ -84,20 +91,16 @@ internal class TravelAnchorNetworkStore(
     )
 
     fun start() {
-        redis.loadMap(ANCHORS_HASH).whenComplete { values, failure ->
-            if (failure != null) {
-                error("TRAVEL_ANCHORS phase=REDIS reason=anchor-catalog-load-failed", failure)
-                return@whenComplete
+        val guests = redis.loadMap(GUESTS_HASH).exceptionally { failure ->
+            error("TRAVEL_ANCHORS phase=REDIS reason=guest-catalog-load-failed", failure)
+            emptyMap()
+        }
+        redis.loadMap(ANCHORS_HASH).thenCombine(guests) { values, byServer ->
+            values.forEach { (field, raw) ->
+                decodeSnapshot(field, raw, byServer[field])?.let { applySnapshot(it, 0L) }
             }
-            values.orEmpty().mapNotNull { (field, raw) ->
-                runCatching {
-                    SNAPSHOT_CODEC.decode(raw).also { snapshot ->
-                        require(snapshot.server.key() == field) { "Anchor snapshot server does not match its Redis field" }
-                    }
-                }
-                    .onFailure { error("TRAVEL_ANCHORS phase=REDIS reason=invalid-anchor-snapshot field={}", field, it) }
-                    .getOrNull()
-            }.forEach(::applySnapshot)
+        }.whenComplete { _, failure ->
+            if (failure != null) error("TRAVEL_ANCHORS phase=REDIS reason=anchor-catalog-load-failed", failure)
         }
         redis.loadMap(ACCESS_HASH).whenComplete { values, failure ->
             if (failure != null) {
@@ -118,41 +121,88 @@ internal class TravelAnchorNetworkStore(
         }
     }
 
+    // Serialize writes so a slow grant cannot overwrite a later revocation.
+    @Synchronized
     fun publish(snapshot: TravelAnchorNetworkSnapshot): CompletableFuture<Unit> {
-        val field = snapshot.server.key()
-        return snapshotUpdater.update(field) { RedisHashDecision.Write(snapshot) }
-            .thenApply { result ->
-                when (result) {
-                    is RedisHashUpdateResult.Changed -> publishEvent("anchors", field)
-                    is RedisHashUpdateResult.Unchanged -> Unit
-                    is RedisHashUpdateResult.Rejected -> throw IllegalStateException(
-                        "Travel-anchor catalog update was unexpectedly rejected",
-                    )
-                    is RedisHashUpdateResult.Contended -> throw IllegalStateException(
-                        "Travel-anchor catalog update remained contended after ${result.attempts} attempts",
-                    )
+        lastPublication = lastPublication.handle { _, _ -> Unit }.thenCompose {
+            val field = snapshot.server.key()
+            // Old readers reject unknown fields. Keep their catalog intact and revoke guests first.
+            val guests = snapshot.copy(anchors = snapshot.anchors.filter { !it.guests.isNullOrEmpty() })
+            guestUpdater.update(field) { RedisHashDecision.Write(guests) }.thenCompose { guestResult ->
+                val guestsChanged = guestResult.changed()
+                val catalog = snapshot.copy(anchors = snapshot.anchors.map { it.copy(guests = null) })
+                snapshotUpdater.update(field) { RedisHashDecision.Write(catalog) }.thenApply { result ->
+                    if (result.changed() || guestsChanged) publishEvent("anchors", field)
                 }
             }
-            .whenComplete { _, failure ->
-                if (failure != null) {
-                    error("TRAVEL_ANCHORS phase=REDIS reason=anchor-catalog-save-failed server={}", snapshot.server, failure)
-                }
+        }.whenComplete { _, failure ->
+            if (failure != null) {
+                error("TRAVEL_ANCHORS phase=REDIS reason=anchor-catalog-save-failed server={}", snapshot.server, failure)
             }
+        }
+        return lastPublication
     }
 
-    fun replaceAccess(owner: String, players: Set<String>): CompletableFuture<Set<String>> {
+    private fun RedisHashUpdateResult<*>.changed(): Boolean = when (this) {
+        is RedisHashUpdateResult.Changed -> true
+        is RedisHashUpdateResult.Unchanged -> false
+        is RedisHashUpdateResult.Rejected -> throw IllegalStateException("Travel-anchor catalog update was unexpectedly rejected")
+        is RedisHashUpdateResult.Contended -> throw IllegalStateException(
+            "Travel-anchor catalog update remained contended after $attempts attempts",
+        )
+    }
+
+    /** Recheck a remote guest against both current records before dispatching a transfer. */
+    fun allowsGuest(entry: TravelAnchorNetworkEntry, playerName: String): CompletableFuture<Boolean> {
+        val player = NetworkPlayerName.parseOrNull(playerName)?.value?.lowercase(Locale.ROOT)
+        if (closed.get() || player == null || entry.shared || BackendServerId.parseOrNull(entry.server) == null) {
+            return CompletableFuture.completedFuture(false)
+        }
+        val revision = refreshes[entry.server]
+        val target = entry.copy(guests = null)
+        return readSnapshot(entry.server).thenApply { current ->
+            !closed.get() && revision == refreshes[entry.server] && current?.anchors.orEmpty().any {
+                player in it.guests.orEmpty() && it.copy(guests = null) == target
+            }
+        }.exceptionally { failure ->
+            error("TRAVEL_ANCHORS phase=REDIS reason=guest-check-failed server={}", entry.server, failure)
+            false
+        }
+    }
+
+    fun allowsNetworkGuest(owner: String, playerName: String): CompletableFuture<Boolean> {
+        val field = NetworkPlayerName.parseOrNull(owner)?.value?.lowercase(Locale.ROOT)
+        val player = NetworkPlayerName.parseOrNull(playerName)?.value?.lowercase(Locale.ROOT)
+        if (closed.get() || field == null || player == null) return CompletableFuture.completedFuture(false)
+        return redis.loadMapEntries(ACCESS_HASH, field).thenApply { values ->
+            !closed.get() && values.singleOrNull()?.let { raw ->
+                ACCESS_CODEC.decode(raw).players.any { it.equals(player, ignoreCase = true) }
+            } == true
+        }.exceptionally { failure ->
+            error("TRAVEL_ANCHORS phase=REDIS reason=access-check-failed owner={}", field, failure)
+            false
+        }
+    }
+
+    /** Migrate local data once. Even an empty Redis list is authoritative after a revocation. */
+    fun seedAccess(owner: String, players: Set<String>): CompletableFuture<Set<String>> =
+        writeAccess(owner, players, onlyIfMissing = true)
+
+    fun replaceAccess(owner: String, players: Set<String>): CompletableFuture<Set<String>> =
+        writeAccess(owner, players, onlyIfMissing = false)
+
+    private fun writeAccess(owner: String, players: Set<String>, onlyIfMissing: Boolean): CompletableFuture<Set<String>> {
         val field = owner.playerKey()
         val normalized = players.mapTo(sortedSetOf()) { it.playerKey() }
         return accessUpdater.update(field) { current ->
-            RedisHashDecision.Write(TravelAnchorAccessSnapshot(normalized, current?.portalsDisabled ?: false))
+            if (onlyIfMissing && current != null) RedisHashDecision.Reject
+            else RedisHashDecision.Write(TravelAnchorAccessSnapshot(normalized, current?.portalsDisabled ?: false))
         }
             .thenApply { result ->
                 val snapshot = when (result) {
                     is RedisHashUpdateResult.Changed -> requireNotNull(result.after)
                     is RedisHashUpdateResult.Unchanged -> result.current
-                    is RedisHashUpdateResult.Rejected -> throw IllegalStateException(
-                        "Travel-anchor access replacement was unexpectedly rejected",
-                    )
+                    is RedisHashUpdateResult.Rejected -> requireNotNull(result.current)
                     is RedisHashUpdateResult.Contended -> throw IllegalStateException(
                         "Travel-anchor access replacement remained contended after ${result.attempts} attempts",
                     )
@@ -222,22 +272,41 @@ internal class TravelAnchorNetworkStore(
     }
 
     private fun loadSnapshot(server: String) {
-        redis.loadMapEntries(ANCHORS_HASH, server).whenComplete { values, failure ->
+        val revision = refreshes.merge(server, 1L, Long::plus)!!
+        readSnapshot(server).whenComplete { snapshot, failure ->
             if (failure != null) {
                 error("TRAVEL_ANCHORS phase=REDIS reason=anchor-refresh-failed server={}", server, failure)
-                return@whenComplete
-            }
-            values.firstOrNull()?.let { raw ->
-                runCatching {
-                    SNAPSHOT_CODEC.decode(raw).also { snapshot ->
-                        require(snapshot.server.key() == server) { "Anchor snapshot server does not match its Redis field" }
-                    }
-                }
-                    .onFailure { error("TRAVEL_ANCHORS phase=REDIS reason=invalid-anchor-snapshot server={}", server, it) }
-                    .getOrNull()
-                    ?.let(::applySnapshot)
+            } else if (snapshot != null) {
+                applySnapshot(snapshot, revision)
             }
         }
+    }
+
+    private fun readSnapshot(server: String): CompletableFuture<TravelAnchorNetworkSnapshot?> {
+        val guests = redis.loadMapEntries(GUESTS_HASH, server).exceptionally { failure ->
+            error("TRAVEL_ANCHORS phase=REDIS reason=guest-refresh-failed server={}", server, failure)
+            emptyList()
+        }
+        return redis.loadMapEntries(ANCHORS_HASH, server).thenCombine(guests) { values, guestValues ->
+            values.singleOrNull()?.let { decodeSnapshot(server, it, guestValues.singleOrNull()) }
+        }
+    }
+
+    private fun decodeSnapshot(server: String, raw: String, guestRaw: String?): TravelAnchorNetworkSnapshot? {
+        val snapshot = runCatching {
+            SNAPSHOT_CODEC.decode(raw).also { require(it.server == server) { "Anchor snapshot server mismatch" } }
+        }.onFailure { error("TRAVEL_ANCHORS phase=REDIS reason=invalid-anchor-snapshot server={}", server, it) }
+            .getOrNull() ?: return null
+        if (guestRaw == null) return snapshot
+        return runCatching {
+            val guests = GUEST_CODEC.decode(guestRaw)
+            require(guests.server == server) { "Anchor guest server mismatch" }
+            // Bind each list to the exact anchor, including its world, coordinates and current owner.
+            val byAnchor = guests.anchors.associateBy { it.copy(guests = null) }
+            require(byAnchor.size == guests.anchors.size) { "Duplicate anchor guest lists" }
+            snapshot.copy(anchors = snapshot.anchors.map { byAnchor[it] ?: it })
+        }.onFailure { error("TRAVEL_ANCHORS phase=REDIS reason=invalid-guest-snapshot server={}", server, it) }
+            .getOrDefault(snapshot)
     }
 
     private fun loadAccess(owner: String) {
@@ -258,8 +327,10 @@ internal class TravelAnchorNetworkStore(
         }
     }
 
-    private fun applySnapshot(snapshot: TravelAnchorNetworkSnapshot) {
-        if (!closed.get()) runMain(Runnable { if (!closed.get()) onSnapshot(snapshot) })
+    private fun applySnapshot(snapshot: TravelAnchorNetworkSnapshot, revision: Long) {
+        if (!closed.get()) runMain(Runnable {
+            if (!closed.get() && refreshes.getOrDefault(snapshot.server, 0L) == revision) onSnapshot(snapshot)
+        })
     }
 
     private fun applyAccess(owner: String, snapshot: TravelAnchorAccessSnapshot) {
@@ -285,6 +356,7 @@ internal class TravelAnchorNetworkStore(
 
     companion object {
         internal const val ANCHORS_HASH = "arc.travel-anchors.catalog.v1"
+        internal const val GUESTS_HASH = "arc.travel-anchors.guests.v1"
         internal const val ACCESS_HASH = "arc.travel-anchors.access.v1"
         internal const val CHANNEL = "arc.travel-anchors.update.v1"
 
@@ -292,12 +364,25 @@ internal class TravelAnchorNetworkStore(
             allowedFields = setOf("server", "world", "x", "y", "z", "owner", "name", "public", "shared"),
             requiredFields = setOf("server", "world", "x", "y", "z", "owner", "name", "public"),
         )
-        private val SNAPSHOT_CODEC = BoundedJsonCodec(
+        private const val MAX_GUESTS = (MAX_ACCESS_INPUT_LENGTH + 1) / 4 // Three-character names and commas.
+        private val GUEST_ENTRY_CONTRACT = ENTRY_CONTRACT.copy(
+            allowedFields = ENTRY_CONTRACT.allowedFields + "guests",
+            requiredFields = ENTRY_CONTRACT.requiredFields + "guests",
+            fieldContracts = mapOf("guests" to JsonArrayContract(1, MAX_GUESTS, object : JsonRootContract {
+                override fun validate(value: JsonElement) {
+                    require(value.isJsonPrimitive && value.asJsonPrimitive.isString) { "Expected a guest name" }
+                }
+            })),
+        )
+        private val SNAPSHOT_CODEC = snapshotCodec(ENTRY_CONTRACT)
+        private val GUEST_CODEC = snapshotCodec(GUEST_ENTRY_CONTRACT)
+
+        private fun snapshotCodec(contract: JsonObjectContract) = BoundedJsonCodec(
             gson = Common.gson,
             type = TravelAnchorNetworkSnapshot::class.java,
             rootContract = JsonObjectContract(
                 allowedFields = setOf("server", "anchors"),
-                fieldContracts = mapOf("anchors" to JsonArrayContract(maxEntries = 10_000, elementContract = ENTRY_CONTRACT)),
+                fieldContracts = mapOf("anchors" to JsonArrayContract(maxEntries = 10_000, elementContract = contract)),
             ),
             bounds = JsonResourceBounds(maxCharacters = 1_000_000, maxContainerEntries = 10_000),
             validate = { snapshot ->
@@ -309,6 +394,14 @@ internal class TravelAnchorNetworkStore(
                     require(entry.shared || NetworkPlayerName.parseOrNull(entry.owner) != null) { "Unsafe anchor owner" }
                     require(!entry.shared || entry.owner.isEmpty()) { "Shared anchor must not have an owner" }
                     require(entry.name.length in 1..32 && entry.name.none(Character::isISOControl)) { "Unsafe anchor name" }
+                    entry.guests?.let { players ->
+                        require(!entry.shared) { "Shared anchor must not have guests" }
+                        require(players.size in 1..MAX_GUESTS) { "Anchor guest list is too large" }
+                        require(players.all { NetworkPlayerName.parseOrNull(it) != null && it == it.lowercase(Locale.ROOT) }) {
+                            "Unsafe player in anchor guest list"
+                        }
+                        require(normalizeTravelAnchorAccessNames(players.joinToString(",")) != null) { "Invalid anchor guest list" }
+                    }
                 }
             },
         )
