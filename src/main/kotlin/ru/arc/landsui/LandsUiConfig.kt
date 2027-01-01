@@ -108,6 +108,7 @@ class LandsUiConfig(private val config: Config) {
             "territory-map-far" to "<#f4d87a>Вы за краем карты",
             "territory-map-world" to "<#f4d87a>Вы в другом мире",
             "territory-map-legend" to "<edge>  <#e8dfd2>Граница поселения<newline><inner>  <#e8dfd2>Внутренний чанк<newline><outside>  <#e8dfd2>За границей<newline><newline><#86dcf1>↑ Север  <#e8dfd2>1 клетка = 1 чанк",
+            "territory-map-legend-close" to "<edge><edge>  <#e8dfd2>Граница поселения<newline><edge><edge><newline><newline><inner><inner>  <#e8dfd2>Внутренний чанк<newline><inner><inner><newline><newline><outside><outside>  <#e8dfd2>За границей<newline><outside><outside><newline><newline><#86dcf1>↑ Север  <#e8dfd2>2×2 = 1 чанк",
             "rule-plant" to "Посадка растений",
             "rule-harvest" to "Сбор урожая",
             "rule-trample_farmland" to "Вытаптывание грядок",
