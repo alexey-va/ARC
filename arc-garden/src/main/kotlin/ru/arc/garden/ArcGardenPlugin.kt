@@ -27,6 +27,8 @@ open class ArcGardenPlugin : JavaPlugin() {
     private var runtime: PaperPluginRuntime? = null
     private var journal: GardenJournal? = null
     private var garden: GardenListener? = null
+    private var kitchen: KitchenService? = null
+    private var gardener: GardenerService? = null
     private var displays: PaperPacketDisplays? = null
     private var store: GardenStore? = null
     private lateinit var messages: LocalizedMiniMessage
@@ -63,7 +65,18 @@ open class ArcGardenPlugin : JavaPlugin() {
         storage.tick = garden::tick
         server.pluginManager.registerEvents(storage, this)
         server.worlds.forEach(storage::open)
-        journal = GardenJournal(this, garden::discoveries, GardenSeeds::heldName, GardenSeeds::rename)
+        val workers = GardenerService(storage, garden::waterBed, GardenPayments::hired).also { gardener = it }
+        server.pluginManager.registerEvents(workers, this)
+        server.pluginManager.registerEvents(GardenerGuard, this)
+        server.onlinePlayers.forEach(workers::join)
+        owner.tasks.runTimer(2L, 2L, workers::tick)
+        val book = GardenJournal(this, garden::discoveries, GardenSeeds::heldName, GardenSeeds::rename, workers)
+        journal = book
+        val counters = KitchenService(book, displays).also { kitchen = it }
+        server.pluginManager.registerEvents(counters, this)
+        server.pluginManager.registerEvents(KitchenAim(counters::aim), this)
+        server.worlds.filter(::gardenWorld).forEach { counters.open(it, work) }
+        owner.tasks.runTimer(5L, 5L, counters::tick)
         checkNotNull(getCommand("garden")).apply {
             setExecutor(this@ArcGardenPlugin)
             tabCompleter = this@ArcGardenPlugin
@@ -92,7 +105,12 @@ open class ArcGardenPlugin : JavaPlugin() {
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         val action = args.firstOrNull()?.lowercase()
         if (action != "admin" && action != "debug" && action != "reload") {
-            if (sender is Player) journal?.open(sender) else sender.sendMessage("Садовую книгу можно открыть в игре.")
+            if (sender !is Player) sender.sendMessage("Садовую книгу можно открыть в игре.")
+            else when (action) {
+                "kitchen", "кухня" -> journal?.kitchen(sender)
+                "gardener", "садовник" -> journal?.gardener(sender)
+                else -> journal?.open(sender)
+            }
             return true
         }
         val allowed = when (action) {
@@ -150,6 +168,10 @@ open class ArcGardenPlugin : JavaPlugin() {
         }
         if (args.size != 1) return emptyList()
         return buildList {
+            if (sender is Player) {
+                add("kitchen")
+                add("gardener")
+            }
             if (sender.admin()) add("admin")
             if (sender.localConsole()) add("debug")
             if (sender.canReload()) add("reload")
@@ -158,6 +180,10 @@ open class ArcGardenPlugin : JavaPlugin() {
 
     override fun onDisable() {
         HandlerList.unregisterAll(this)
+        kitchen?.close()
+        kitchen = null
+        gardener?.close()
+        gardener = null
         journal?.close()
         journal = null
         garden?.finishBreaks()

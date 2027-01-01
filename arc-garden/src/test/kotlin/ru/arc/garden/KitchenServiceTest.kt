@@ -1,0 +1,103 @@
+package ru.arc.garden
+
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import org.bukkit.GameMode
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.entity.ItemDisplay
+import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
+import ru.arc.paper.testing.MockBukkitTestRuntime
+import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
+import java.util.UUID
+
+class KitchenServiceTest : FunSpec({
+    test("restoring a paid station checks the chef, the exact receipt and a bowl before one serving") {
+        kitchenFixture {
+            KitchenReceipt.save(owner, root.uniqueId, order)
+            show(order)
+            clickGuest()
+            guest.inventory.itemInMainHand.type shouldBe Material.BOWL
+            owner.inventory.setItemInMainHand(null)
+            serve()
+            KitchenReceipt.read(owner, root.uniqueId) shouldBe order
+            owner.inventory.setItemInMainHand(ItemStack(Material.BOWL))
+            owner.gameMode = GameMode.CREATIVE
+            serve()
+            owner.inventory.itemInMainHand.type shouldBe Material.BOWL
+            owner.gameMode = GameMode.SURVIVAL
+            serve()
+            owner.inventory.itemInMainHand.type shouldBe Material.RABBIT_STEW
+            KitchenReceipt.read(owner, root.uniqueId) shouldBe null
+            KitchenReceipt.cooked(owner) shouldBe setOf(KitchenRecipe.PERCH_SOUP.name)
+            root.persistentDataContainer.has(key) shouldBe false
+        }
+    }
+
+    test("a stale world checkpoint cannot pay out an already served dish") {
+        kitchenFixture {
+            show(order)
+            serve()
+            owner.inventory.itemInMainHand.type shouldBe Material.BOWL
+            root.persistentDataContainer.has(key) shouldBe false
+            KitchenReceipt.cooked(owner) shouldBe emptySet()
+        }
+    }
+
+    test("a saved inventory can recover its order from a missing world checkpoint") {
+        kitchenFixture {
+            KitchenReceipt.save(owner, root.uniqueId, order)
+            KitchenReceipt.read(owner, UUID.randomUUID()) shouldBe null
+            serve()
+            owner.inventory.itemInMainHand.type shouldBe Material.RABBIT_STEW
+            KitchenReceipt.read(owner, root.uniqueId) shouldBe null
+            owner.inventory.setItemInMainHand(ItemStack(Material.BOWL))
+            show(order)
+            serve()
+            owner.inventory.itemInMainHand.type shouldBe Material.BOWL
+        }
+    }
+})
+
+private fun kitchenFixture(run: KitchenFixture.() -> Unit) = failOnUnsupportedMockBukkitOperation {
+    MockBukkitTestRuntime.open().use { KitchenFixture(it).run() }
+}
+
+private class KitchenFixture(val paper: MockBukkitTestRuntime) {
+    val owner = paper.addPlayer("Chef")
+    val guest = paper.addPlayer("Friend")
+    private val world = paper.addSimpleWorld("vanilla")
+    private val stove = Location(world, .5, 65.0, .5)
+    val root = mockk<ItemDisplay>()
+    val order = KitchenBatch(owner.uniqueId, KitchenRecipe.PERCH_SOUP, System.currentTimeMillis() - 30_000L)
+    val key = NamespacedKey("arcgarden", "meal")
+
+    init {
+        GardenAccess.install(paper.createSimplePlugin("KitchenTest"))
+        world.loadChunk(0, 0)
+        for (player in listOf(owner, guest)) {
+            player.teleport(stove)
+            player.gameMode = GameMode.SURVIVAL
+            player.inventory.setItemInMainHand(ItemStack(Material.BOWL))
+        }
+        every { root.uniqueId } returns UUID.randomUUID()
+        every { root.isValid } returns true
+        every { root.location } answers { stove.clone() }
+        every { root.world } returns world
+        every { root.persistentDataContainer } returns world.getChunkAt(0, 0).persistentDataContainer
+    }
+
+    fun show(order: KitchenBatch) = root.persistentDataContainer.set(key, PersistentDataType.STRING, order.encode())
+    fun serve() = click(false)
+    fun clickGuest() = click(true)
+
+    private fun click(asGuest: Boolean) {
+        KitchenService(mockk(relaxed = true), null).use {
+            it.aim(if (asGuest) guest else owner, root, KitchenStation.POT, false) shouldBe true
+        }
+    }
+}

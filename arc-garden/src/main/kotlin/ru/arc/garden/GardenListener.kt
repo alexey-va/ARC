@@ -124,7 +124,7 @@ internal class GardenListener(
         player.swingMainHand()
     }
 
-    private fun waterBed(player: Player?, at: Location, amount: Int): Boolean {
+    internal fun waterBed(player: Player?, at: Location, amount: Int): Boolean {
         val data = store.get(at) ?: return false
         val bed = data.beds[GardenPos(at)] ?: return false
         if (player != null && !allowed(player, at)) return false
@@ -585,14 +585,15 @@ internal class GardenListener(
 
 
 /** The state belongs to this player session only, with at most one entry per participant. */
-internal class GardenClicks {
+internal class GardenClicks(private val guardTicks: Int = 1) {
     private data class Click(val tick: Int, val supply: Boolean)
     private val last = mutableMapOf<UUID, Click>()
     fun useSupply(player: UUID, tick: Int) { last[player] = Click(tick, true) }
     fun supplyUsed(player: UUID, tick: Int) = last[player]?.let { it.tick == tick && it.supply } == true
     fun used(player: UUID, tick: Int) = last[player]?.tick == tick
+    fun recent(player: UUID, tick: Int) = last[player]?.let { tick - it.tick in 0 until guardTicks } == true
     fun begin(player: UUID, tick: Int): Boolean {
-        if (last[player]?.tick == tick) return false
+        if (recent(player, tick)) return false
         last[player] = Click(tick, false)
         return true
     }

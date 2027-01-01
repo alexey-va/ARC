@@ -42,6 +42,7 @@ internal class GardenJournal(
     private val discoveries: (Player) -> Set<String>,
     private val heldVariety: (Player) -> String? = { null },
     private val rename: (Player, String, String) -> Boolean = { _, _, _ -> false },
+    private val worker: GardenerService? = null,
 ) : AutoCloseable {
     private val dialogs = PaperDialogRuntime(plugin)
 
@@ -50,8 +51,23 @@ internal class GardenJournal(
         cover(player)
     }
 
+    fun kitchen(player: Player, station: KitchenStation? = null, selected: List<String> = emptyList()) {
+        dialogs.beginFlow(player)
+        kitchenBook(player, dialogs, station, selected)
+    }
+
+    fun trophy(player: Player, ingredient: KitchenIngredient, accept: () -> Unit) =
+        confirmTrophy(player, dialogs, ingredient, accept)
+
+    fun gardener(player: Player) {
+        dialogs.beginFlow(player)
+        worker?.let { gardenerBook(player, dialogs, it) }
+    }
+
     private fun cover(player: Player): Unit = show(player) {
-        home(heldVariety(player)) { expected ->
+        home(heldVariety(player), { kitchenBook(player, dialogs) }, {
+            worker?.let { gardenerBook(player, dialogs, it) }
+        }) { expected ->
             if (heldVariety(player) == expected) nameVariety(player, expected, dialogs, rename)
             else cover(player)
         }
@@ -66,7 +82,7 @@ internal class GardenJournal(
     override fun close() = dialogs.close()
 }
 
-private fun closeOnEscape(player: Player) =
+internal fun closeOnEscape(player: Player) =
     player.server.pluginManager.isPluginEnabled("LuckPerms") &&
         player.server.servicesManager.load(LuckPerms::class.java)?.userManager?.getUser(player.uniqueId)
             ?.cachedData?.metaData?.getMetaValue("arc-menu-escape") == "close"
@@ -174,7 +190,9 @@ internal class GardenPages(
         id = "garden.$id", title = text(title, color), body = body, columns = 2, buttons = links.filterNotNull(),
     )
 
-    fun home(held: String?, edit: (String) -> Unit): PaperDialogScreen {
+    fun home(
+        held: String?, kitchen: () -> Unit = {}, gardener: () -> Unit = {}, edit: (String) -> Unit,
+    ): PaperDialogScreen {
         val advice = when {
             crops.isEmpty() -> panel(
                 text("Список растений временно недоступен.", GOLD),
@@ -202,6 +220,10 @@ internal class GardenPages(
             link("tools", "Инструменты", "Что взять в руку и куда нажать", MINT) { tools() },
             link("care", "Полив и уход", "Что делать, если рост остановился", BLUE) { care() },
             link("trade", "Торговля", "Плоды для Матео и сорта для игроков", GOLD) { trade() },
+            PaperDialogButton(PaperDialogActionId.of("kitchen"), text("Кухня ›", GOLD),
+                text("Котелок, гриль, поварской стол и девять рецептов"), BUTTON) { kitchen() },
+            PaperDialogButton(PaperDialogActionId.of("gardener"), text("Садовник ›", GREEN),
+                text("Нанять помощника и выбрать место на ферме"), BUTTON) { gardener() },
         )
     }
 

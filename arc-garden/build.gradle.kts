@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "ru.ruscrafting.arc"
-version = "0.2.0"
+version = "0.3.0"
 base.archivesName.set("ArcGarden")
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
 kotlin { jvmToolchain(25) }
@@ -19,7 +19,7 @@ repositories {
             includeGroupByRegex("org[.]enginehub([.].*)?")
         }
     }
-    maven("https://jitpack.io") { content { includeGroup("com.github.LoneDev6"); includeGroup("com.github.angeschossen") } }
+    maven("https://jitpack.io") { content { includeGroup("com.github.MilkBowl"); includeGroup("com.github.LoneDev6"); includeGroup("com.github.angeschossen") } }
     maven("https://repo.codemc.io/repository/maven-public/") { content { includeGroup("com.github.retrooper") } }
     maven("https://repo.papermc.io/repository/maven-public/")
 }
@@ -40,12 +40,14 @@ dependencies {
     compileOnly(libs.com.sk89q.worldedit.worldedit.bukkit)
     compileOnly(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
     compileOnly(libs.net.luckperms.api)
+    compileOnly(libs.com.github.milkbowl.vaultapi) { isTransitive = false }
     compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     compileOnly(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
 
     testImplementation(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
     testImplementation(libs.net.luckperms.api)
+    testImplementation(libs.com.github.milkbowl.vaultapi) { isTransitive = false }
     testImplementation(libs.test.packetevents.spigot) { exclude(group = "io.netty") }
     testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.100")

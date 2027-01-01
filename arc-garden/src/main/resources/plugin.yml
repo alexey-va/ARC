@@ -2,9 +2,9 @@ name: ArcGarden
 version: '${version}'
 main: ru.arc.garden.ArcGardenPlugin
 api-version: '1.21'
-description: Грядки, полив, урожай, селекция и Садовая книга
+description: Грядки, полив, урожай, селекция, садовник и походная кухня
 depend: [ArcCore, ItemsAdder]
-softdepend: [LuckPerms, ARC, Lands, WorldGuard, packetevents]
+softdepend: [LuckPerms, ARC, Lands, WorldGuard, Vault, packetevents]
 commands:
   garden:
     description: Открыть Садовую книгу
