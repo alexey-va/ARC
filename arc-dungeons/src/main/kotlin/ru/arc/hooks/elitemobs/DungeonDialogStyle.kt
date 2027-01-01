@@ -39,7 +39,8 @@ internal object DungeonDialogStyle {
         val font = if (point == 0x10A001) "arc:dialog_field_icons" else "minecraft:default"
         val symbol = Component.text(Character.toString(point), NamedTextColor.WHITE)
             .font(Key.key(font)).decoration(TextDecoration.ITALIC, false)
-        return DungeonAtlas.picture(label, symbol.append(Component.space()).append(label))
+        // The crown font only contains icons. Keep the space and name outside its style.
+        return DungeonAtlas.picture(label, Component.textOfChildren(symbol, Component.space(), label))
     }
 
     private fun badge(mode: DungeonDifficultyInfo) = when (mode.name) {

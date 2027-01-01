@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
@@ -512,6 +513,38 @@ class DungeonAdventureMenusTest : FreeSpec({
         }
         verify(exactly = 1) { data.enter(player, dungeon.id, "hard_id", 45) }
         verify(exactly = 1) { selected.reportOutcome("requested", null, "dungeon:${dungeon.id}") }
+    }
+
+    "catalogue difficulty icons do not change the font of the space or the mode name" {
+        fun checkFont(node: Component, inherited: String = "minecraft:default") {
+            val font = node.font()?.asString() ?: inherited
+            if (node is TextComponent && node.content().any { it.isLetter() || it == ' ' }) {
+                font shouldBe "minecraft:default"
+            }
+            node.children().forEach { checkFont(it, font) }
+        }
+        val art = DungeonAtlasTestText(art = true)
+        val modes = listOf("Лёгкая", "Обычная", "Средняя", "Сложная", "Мифическая", "Истребление", "Легендарная")
+        for (name in modes) {
+            val hint = DungeonDialogStyle.modeHint(DungeonDifficultyInfo("mode", name, null))
+            DungeonAtlasTestText().serialize(hint) shouldBe name
+            art.serialize(hint).substringAfter(' ') shouldBe name
+            checkFont(art.visible(hint))
+        }
+        val map = entry(1, "INSTANCED_DUNGEON", "Легенды гильдии").copy(
+            id = "spn_legends_of_the_guild.yml", level = 150, lowestLevel = 150, highestLevel = 150,
+            description = listOf("Пройдите испытание гильдии и победите последнего противника."),
+            difficulties = listOf("Лёгкая", "Обычная", "Легендарная").mapIndexed { i, label ->
+                DungeonDifficultyInfo(i.toString(), label, null)
+            },
+        )
+        val player = paper.addPlayer("legend-hint")
+        val (menus, _, screens) = fixture(player, listOf(map))
+        menus.catalog(player)
+        val tip = screens.last().buttons.single { it.id.value == "dungeon_0" }.tooltip
+        art.serialize(tip).lines().last().substringAfter(' ') shouldBe "Легендарная"
+        checkFont(art.visible(tip))
+        exportDungeonScreens("legend-hint", listOf(screens.last()))
     }
 
     "a compact map hint shows the full title once and keeps each difficulty on its own row" {
