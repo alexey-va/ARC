@@ -8,6 +8,9 @@ import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
 import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -31,6 +34,18 @@ open class PortableDungeonTestPlugin : ArcDungeonsPlugin() {
 }
 
 class ArcDungeonsPortableProfileTest {
+    // Survival's CMI aliases run at LOW. A handled command must not also route to the guild.
+    private class GuildAliases : Listener {
+        val routed = mutableListOf<String>()
+
+        @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+        fun onCommand(event: PlayerCommandPreprocessEvent) {
+            if (event.message.substringBefore(' ').lowercase() !in setOf("/em", "/elitemobs")) return
+            routed += event.message
+            event.isCancelled = true
+        }
+    }
+
     @Test
     fun `only the configured Survival role suppresses local dungeon hosting`() {
         runsLocalDungeons("survival") shouldBe false
@@ -70,7 +85,11 @@ class ArcDungeonsPortableProfileTest {
                         it.isCancelled = cancelled
                         manager.callEvent(it)
                     }
-                command("/em").isCancelled shouldBe false
+                val aliases = GuildAliases()
+                manager.registerEvents(aliases, plugin)
+                command("/em")
+                aliases.routed shouldBe listOf("/em")
+                aliases.routed.clear()
                 player.addAttachment(plugin, "elitemobs.command", true)
                 mockkObject(DungeonsMenus)
                 try {
@@ -80,10 +99,11 @@ class ArcDungeonsPortableProfileTest {
                         shown += secondArg<PaperDialogScreen>()
                     }
                     command("/em", cancelled = true)
-                    command("/em shareitem").isCancelled shouldBe false
+                    command("/em shareitem")
                     command("/elitemobs:em").isCancelled shouldBe false
                     for (rootCommand in listOf("/em", "/EliteMobs")) {
                         command(rootCommand).isCancelled shouldBe true
+                        aliases.routed shouldBe listOf("/em shareitem")
                         shown.last().id shouldBe "dungeon.main"
                         val actions = shown.last().buttons.map { it.id.value }
                         ("skills" in actions && "travel" in actions && "catalog" !in actions) shouldBe true
@@ -91,10 +111,12 @@ class ArcDungeonsPortableProfileTest {
                     shown.size shouldBe 2
                     verify(exactly = 2) { DungeonsMenus.beginDialogFlow(player) }
                     invoke("closeNative")
-                    command("/em").isCancelled shouldBe false
+                    command("/em")
+                    aliases.routed shouldBe listOf("/em shareitem", "/em")
                     invoke("initializeDungeonQol")
                     command("/em").isCancelled shouldBe true
                     shown.size shouldBe 3
+                    aliases.routed shouldBe listOf("/em shareitem", "/em")
                     scheduler.timerCount() shouldBe 0
                 } finally {
                     unmockkObject(DungeonsMenus)

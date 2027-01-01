@@ -473,7 +473,8 @@ internal class EMDungeonQol(
 
     /** Both roles handle bare roots. Only the host registers the run listeners on the outer class. */
     internal inner class MenuShortcut : Listener {
-        @EventHandler(ignoreCancelled = true)
+        // Survival's CMI guild aliases run at LOW. Leave every subcommand and denied root to them.
+        @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
         fun openEliteMobsMenu(event: PlayerCommandPreprocessEvent) {
             val command = event.message.trim()
             if (!command.equals("/em", true) && !command.equals("/elitemobs", true)) return
