@@ -144,6 +144,79 @@ def check_shared_resources(pack):
             raise SystemExit(f"Shared atlas controls changed: {pack} / {texture}")
 
 
+# Separate codepoints keep the existing research, machine and old client mappings intact.
+# The shared bitmap sheets also contain entries called "bread", "hopper", "chest" etc.
+# Only vanilla item IDs use this range. All image data stays in the player's client.
+CLIENT_SPRITES = {
+    # index, texture, columns, rows, column, row
+    "barrel": (384, "block/barrel_top", 1, 1, 0, 0),
+    "bread": (385, "item/bread", 1, 1, 0, 0),
+    "bricks": (386, "block/bricks", 1, 1, 0, 0),
+    "furnace": (387, "block/furnace_front", 1, 1, 0, 0),
+    "glass_pane": (388, "block/glass", 1, 1, 0, 0),
+    "hopper": (389, "item/hopper", 1, 1, 0, 0),
+    "tnt": (390, "block/tnt_side", 1, 1, 0, 0),
+    "wither_skeleton_skull": (391, "entity/skeleton/wither_skeleton", 8, 4, 1, 1),
+    "seagrass": (392, "block/seagrass", 1, 18, 0, 0),
+    "magma_block": (393, "block/magma", 1, 3, 0, 0),
+    "potion": (394, "item/potion", 1, 1, 0, 0),
+}
+CHESTS = {"chest": (400, "normal"), "ender_chest": (408, "ender")}
+SIZES = [(0, 16, 12), (512, 48, 0), (1024, 16, 8), (1536, 8, 8)]
+
+
+def client_icons(add, clients, supported, refs, art, usage):
+    def modes(key):
+        for style, size, ascent in SIZES:
+            if key in usage[style] or (key.removeprefix("minecraft:") in CRAFT_GUIDE and style in GUIDE_STYLES):
+                yield style, size, ascent
+
+    def cell(texture, index, height, ascent, cols, rows, x, y):
+        # BitmapProvider skips NUL cells. Only the selected UV region becomes a glyph.
+        assert "minecraft:" + texture in supported and ascent <= height
+        chars = ["\0" * cols for _ in range(rows)]
+        chars[y] = "\0" * x + chr(ICON + index) + "\0" * (cols - x - 1)
+        add("minecraft:" + texture, height, ascent, chars)
+
+    def verify(texture, cols, rows, x, y, side=16):
+        widths = set()
+        for client in clients:
+            with Image.open(BytesIO(client.read(f"assets/minecraft/textures/{texture}.png"))) as image:
+                assert image.size == (cols * side, rows * side), (texture, image.size)
+                region = (x * side, y * side, (x + 1) * side, (y + 1) * side)
+                box = image.convert("RGBA").crop(region).getchannel("A").getbbox()
+                assert box, texture
+                widths.add(box[2] * 16 // side)
+        assert len(widths) == 1, (texture, widths)
+        return widths.pop()
+
+    for name, (index, texture, cols, rows, x, y) in CLIENT_SPRITES.items():
+        key = "minecraft:" + name
+        refs[key] = key
+        art[key] = (index, verify(texture, cols, rows, x, y, 8 if name == "wither_skeleton_skull" else 16))
+        for style, size, ascent in modes(key):
+            cell(texture, index + style, size, ascent, cols, rows, x, y)
+            if name == "potion":
+                cell("item/potion_overlay", index + style + 1, size, ascent, 1, 1, 0, 0)
+
+    # A chest is an entity model. Its front spans x=42..55, with the lid at y=14..18
+    # and the body at y=33..42. Power-of-two slices line up at higher resolutions too.
+    # Transparent padding lets the client align the lid and clasp at the text baseline.
+    for name, (index, variant) in CHESTS.items():
+        texture = "entity/chest/" + variant
+        key = "minecraft:" + name
+        refs[key] = key
+        art[key] = (index, 14)
+        verify(texture, 1, 1, 0, 0, 64)
+        for style, size, ascent in modes(key):
+            top = ascent - size // 16
+            for i, (cols, col) in enumerate(((32, 21), (16, 11), (8, 6))):
+                cell(texture, index + style + i, size * 2, top + 14 * size // 16, cols, 2, col, 0)
+                cell(texture, index + style + 3 + i, size, top - 4 * size // 16, cols, 4, col, 2)
+            clasp_height = 12 * size // 16
+            cell(texture, index + style + 6, clasp_height, min(clasp_height, top - 2 * size // 16), 32, 5, 1, 0)
+
+
 def build(ops, clients, check):
     versions = json.loads((ops / "classic/plugins/ARC/scripts/resourcepack_clients.json").read_text())["clients"]
     supported = set.intersection(*(set(client["textures"]) for client in versions))
@@ -228,14 +301,16 @@ def build(ops, clients, check):
     research = {row[4] for row in rows}
     ingredients = {part["id"] for recipe in recipes for part in recipe["ingredients"]}
     outputs = {recipe["result"] for recipe in recipes}
-    styles = {
-        0: {refs[key] for key in (research | outputs | ingredients)} | set(technologies.values()),
-        512: {refs[key] for key in (research | outputs)},
-        1024: {refs[part["id"]] for recipe in recipes
+    usage = {
+        0: research | outputs | ingredients,
+        512: research | outputs,
+        1024: {part["id"] for recipe in recipes
                if recipe["shape"] or recipe["type"] == "minecraft:crafting_shapeless"
                for part in recipe["ingredients"]},
-        1536: {refs[key] for key in ingredients},
+        1536: ingredients,
     }
+    styles = {style: {refs[key] for key in keys} for style, keys in usage.items()}
+    styles[0].update(technologies.values())
 
     catalogue = set(refs.values())
     guide = {}
@@ -252,7 +327,7 @@ def build(ops, clients, check):
             bbox = image.crop((x, y, x + 16, y + 16)).getchannel("A").getbbox()
             assert bbox and name not in art, name
             art[name] = (first + i, bbox[2])
-        for offset, height, ascent in [(0, 16, 12), (512, 48, 0), (1024, 16, 8), (1536, 8, 8)]:
+        for offset, height, ascent in SIZES:
             if columns == 1 and names[0] not in styles[offset]:
                 if offset in guide.get(names[0], ()):
                     extra_providers.append((texture, height, ascent, [chr(ICON + offset + first)]))
@@ -279,11 +354,15 @@ def build(ops, clients, check):
         register(texture, [name], native[0], 1)
     for provider in extra_providers:
         add(*provider)
-    chars = "".join(row for entry in providers for row in entry["chars"])
+    assert len(art) <= min(entry[0] for entry in CLIENT_SPRITES.values()), "Published client icon range reached"
+    client_icons(add, clients, supported, refs, art, usage)
+    chars = "".join(row for entry in providers for row in entry["chars"]).replace("\0", "")
     assert len(chars) == len(set(chars)), "Overlapping atlas glyph IDs"
-    for name, offsets in guide.items():
-        assert all(chr(ICON + offset + art[name][0]) in chars for offset in offsets), name
-    assert len(art) <= 512
+    for name in CRAFT_GUIDE:
+        ref = refs["minecraft:" + name]
+        offsets = GUIDE_STYLES + ((512,) if name in GUIDE_PORTRAITS else ())
+        assert all(chr(ICON + offset + art[ref][0]) in chars for offset in offsets), name
+    assert max(index for index, _ in art.values()) < 512
     font = '{\n  "providers": [\n' + ",\n".join(
         "    " + json.dumps(provider, ensure_ascii=False) for provider in providers) + "\n  ]\n}\n"
     symbols = "".join(f"{key}\t{art[ref][0]}\t{art[ref][1]}\n" for key, ref in sorted(refs.items()))

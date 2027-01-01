@@ -116,7 +116,7 @@ minecraft:arrow	119	15
 minecraft:azalea_leaves	120	16
 minecraft:azure_bluet	121	12
 minecraft:bamboo	122	15
-minecraft:barrel	17	14
+minecraft:barrel	384	16
 minecraft:beetroot	123	13
 minecraft:beetroot_seeds	124	14
 minecraft:birch_leaves	125	16
@@ -129,10 +129,10 @@ minecraft:blue_dye	132	16
 minecraft:blue_ice	133	16
 minecraft:blue_orchid	134	15
 minecraft:bookshelf	135	16
-minecraft:bread	1	15
+minecraft:bread	385	15
 minecraft:brewing_stand	138	14
 minecraft:brick	139	16
-minecraft:bricks	58	16
+minecraft:bricks	386	16
 minecraft:brown_mushroom	140	12
 minecraft:bucket	141	14
 minecraft:bundle	313	14
@@ -142,7 +142,7 @@ minecraft:cauldron	144	13
 minecraft:charcoal	145	15
 minecraft:cherry_leaves	146	16
 minecraft:cherry_sapling	147	15
-minecraft:chest	41	15
+minecraft:chest	400	14
 minecraft:chiseled_quartz_block	148	16
 minecraft:chiseled_stone_bricks	149	16
 minecraft:clay	150	16
@@ -170,7 +170,7 @@ minecraft:dispenser	169	16
 minecraft:dropper	309	16
 minecraft:emerald	170	13
 minecraft:end_stone	173	16
-minecraft:ender_chest	41	15
+minecraft:ender_chest	408	14
 minecraft:ender_pearl	174	15
 minecraft:feather	308	15
 minecraft:fern	176	15
@@ -178,10 +178,10 @@ minecraft:fire_charge	177	14
 minecraft:flint	178	15
 minecraft:flint_and_steel	179	15
 minecraft:flowering_azalea_leaves	181	16
-minecraft:furnace	28	15
+minecraft:furnace	387	16
 minecraft:glass	182	16
 minecraft:glass_bottle	183	13
-minecraft:glass_pane	39	15
+minecraft:glass_pane	388	16
 minecraft:glistering_melon_slice	184	15
 minecraft:glowstone	185	16
 minecraft:glowstone_dust	186	14
@@ -192,7 +192,7 @@ minecraft:gravel	198	16
 minecraft:gunpowder	199	14
 minecraft:hay_block	200	16
 minecraft:heavy_core	201	16
-minecraft:hopper	4	15
+minecraft:hopper	389	15
 minecraft:iron_bars	203	16
 minecraft:iron_block	204	16
 minecraft:iron_hoe	208	14
@@ -210,7 +210,7 @@ minecraft:lever	223	9
 minecraft:lilac	225	14
 minecraft:lily_of_the_valley	226	13
 minecraft:lily_pad	227	15
-minecraft:magma_block	228	14
+minecraft:magma_block	393	16
 minecraft:magma_cream	228	14
 minecraft:mangrove_leaves	229	16
 minecraft:melon	231	16
@@ -241,7 +241,7 @@ minecraft:piston	255	16
 minecraft:pitcher_plant	256	13
 minecraft:poppy	257	12
 minecraft:potato	258	14
-minecraft:potion	23	14
+minecraft:potion	394	13
 minecraft:pumpkin	260	16
 minecraft:pumpkin_seeds	259	14
 minecraft:quartz	261	15
@@ -261,7 +261,7 @@ minecraft:repeater	274	14
 minecraft:rose_bush	276	15
 minecraft:rotten_flesh	277	16
 minecraft:sand	278	16
-minecraft:seagrass	218	15
+minecraft:seagrass	392	15
 minecraft:short_grass	279	16
 minecraft:shroomlight	280	16
 minecraft:slime_ball	281	14
@@ -283,7 +283,7 @@ minecraft:sweet_berries	293	15
 minecraft:tall_grass	294	15
 minecraft:target	295	16
 minecraft:terracotta	296	16
-minecraft:tnt	19	15
+minecraft:tnt	390	16
 minecraft:torchflower	297	16
 minecraft:torchflower_seeds	298	15
 minecraft:tripwire_hook	310	11
@@ -292,7 +292,7 @@ minecraft:water_bucket	300	14
 minecraft:wheat	301	16
 minecraft:wheat_seeds	302	14
 minecraft:white_tulip	303	11
-minecraft:wither_skeleton_skull	56	15
+minecraft:wither_skeleton_skull	391	16
 minecraft:wooden_axe	305	14
 mold	59	16
 monitor	74	15

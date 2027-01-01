@@ -92,8 +92,30 @@ internal object PylonArt {
         val sprite = sprites[ref] ?: sprites.getValue("book")
         val size = when (style) { LARGE -> 48; TINY -> 8; else -> 16 }
         val ink = sprite.width(style)
-        val icon = glyph(ICON + style + sprite.index)
-        at(x + (size - ink) / 2, if (hint == null) icon else icon.hoverEvent(hint), ink + 1)
+        val left = x + (size - ink) / 2
+        fun part(offset: Int, dx: Int, width: Int, tint: Int? = null) {
+            val icon = glyph(ICON + style + sprite.index + offset)
+            val image = if (tint == null) icon else icon.color(TextColor.color(tint))
+            at(left + dx, if (hint == null) image else image.hoverEvent(hint), width + 1)
+        }
+        when (ref) {
+            "minecraft:chest", "minecraft:ender_chest" -> {
+                // Both faces come from the client entity texture. See scripts/pylon/illustrations.py.
+                val unit = size / 8
+                for (start in listOf(0, 3)) {
+                    part(start, 0, unit)
+                    part(start + 1, unit, 2 * unit)
+                    part(start + 2, 3 * unit, 4 * unit)
+                }
+                part(6, 3 * unit, unit)
+            }
+            "minecraft:potion" -> {
+                // The only vanilla potion in this catalogue is Healing.
+                part(1, 0, 12 * size / 16, 0xF82423)
+                part(0, 0, ink)
+            }
+            else -> part(0, 0, ink)
+        }
     }
 
     fun width(s: String) = DialogTextLayout.naturalWidth(text(s)) ?: Int.MAX_VALUE

@@ -74,6 +74,12 @@ class RecipeCatalogueTest(unittest.TestCase):
             self.assertTrue(0 <= int(index) < 512 and 1 <= int(ink) <= 16)
             pictures[key] = index
         self.assertFalse(set(RESEARCH) - pictures.keys())
+        # A server machine and its vanilla ingredient may share a name, never a drawing.
+        sheet_indices = {index for key, index in pictures.items() if ":" not in key}
+        for key, index in pictures.items():
+            if key.startswith("minecraft:"):
+                self.assertNotIn(index, sheet_indices, key)
+        self.assertNotEqual(pictures["minecraft:chest"], pictures["minecraft:ender_chest"])
         self.assertTrue({"minecraft:diamond_block", "minecraft:netherite_ingot"} <= pictures.keys())
         counts = Counter(row["result"] for row in ROWS)
         for row in ROWS:

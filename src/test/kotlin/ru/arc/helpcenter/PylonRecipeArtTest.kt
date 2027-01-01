@@ -33,7 +33,7 @@ class PylonRecipeArtTest {
             return art
         }
         val barrel = entry("minecraft:barrel", "1 отделение")
-        barrel.xOf(Character.toString(0xF3011)) shouldBe 9
+        barrel.xOf(Character.toString(0xF3180)) shouldBe 8
         val priced = entry("tech/pylon:vacuum_hoppers_2", "Вакуумные воронки II", "Вакуумный сбор II", price = 15)
         priced.xOf("15") shouldBe 4
         priced.xOf(Character.toString(0xF3628)) shouldBe 18
@@ -78,13 +78,32 @@ class PylonRecipeArtTest {
             in 0xF9F10..0xF9F19 -> -(1 shl (point - 0xF9F10))
             0xE1D0, 0xE1D1 -> 142
             0xF2004, 0xF2005 -> 249
-            0xF3011 -> 15 // Barrel
+            0xF3180 -> 17 // Vanilla barrel top
             0xF301B -> 17 // Book
             0xF304D, 0xF300D -> 16 // Hydraulic breaker and solar purifier
             0xF3628 -> 9 // Research point
             else -> DialogTextLayout.glyphWidth(point.toChar())
         }
     }.sum()
+
+    @Test
+    fun `chest faces stay distinct in the crafting grid and ingredient list without changing the text`() {
+        val ingredients = listOf(PylonIngredient("minecraft:chest", "Сундук", "1"),
+            PylonIngredient("minecraft:ender_chest", "Эндер-сундук", "1"),
+            PylonIngredient("minecraft:iron_ingot", "Железный слиток", "1"))
+        val recipe = PylonRecipe("example", "minecraft:crafting_shaped", "Верстак", "test", "Пример",
+            1, ingredients, listOf("   ", "312", "   "), emptyList(), null, null)
+        val (plain, art) = branches(PylonArt.recipe(recipe))
+        ingredients.forEach { plain shouldContain it.label }
+        for (style in listOf(0xF3400, 0xF3600)) {
+            val points = art.codePoints().toArray().toList()
+            for (base in listOf(400, 408)) {
+                for (layer in 0..6) points.count { it == style + base + layer } shouldBe 1
+            }
+            points.count { it == style + 41 } shouldBe 0
+            points.count { it == style + 210 } shouldBe 1
+        }
+    }
 
     @Test
     fun `shapeless examples fill individual slots and keep the original ingredient totals`() {
