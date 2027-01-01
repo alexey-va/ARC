@@ -363,6 +363,8 @@ open class ArcDungeonsPlugin : JavaPlugin() {
             listen(PrimisOnboardingListener(this))
             listen(EliteMobsEventAnnouncementGuard())
             listen(PrimisPassages)
+        } else {
+            listen(SurvivalEliteCombat(this))
         }
         val progressionOwner = DungeonProgression(sync = { emSync },
             text = { key, fallback -> qol.text("progression.$key", fallback) },

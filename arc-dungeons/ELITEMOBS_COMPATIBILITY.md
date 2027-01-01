@@ -14,6 +14,22 @@ enchantments, shop resets, synchronization and the existing lost-loot mailbox
 remain available. Spawn and unrecognized roles retain full hosting. World
 names and dungeon YAML toggles do not select a server role.
 
+### Survival combat
+
+Only the portable role installs `SurvivalEliteCombat`. Elite enemies retain
+80% of their native health multiplier and deal 80% of their usual damage in
+`PlayerDamagedByEliteMobEvent`. Class minions keep their own balance.
+The listener adjusts the native maximum and preserves the fraction of health
+remaining. A mob that appeared before registration gets the change on first
+contact. Chunk and world unloads preserve the adjustment so a resumed fight
+keeps its remaining HP. The original multiplier is restored before the native
+XP handler and on phase changes so a new phase can set its own value.
+
+EliteMobs 10.9.28 ignores the baseline health argument in
+`LevelScaling.calculateMobHealth`. Its scaled combat uses the multiplier to
+derive a simulated pool for the attacker. Keep native damage-to-elite
+settings unchanged to avoid applying the reduction twice.
+
 ## Audited artifacts
 
 Official `com.magmaguy:EliteMobs` runtime JARs from

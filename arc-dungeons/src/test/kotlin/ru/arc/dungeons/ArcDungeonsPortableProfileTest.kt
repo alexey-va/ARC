@@ -21,6 +21,7 @@ import ru.arc.dungeons.menu.DungeonsMenus
 import ru.arc.hooks.elitemobs.DungeonSharedSkillXp
 import ru.arc.hooks.elitemobs.EMHook
 import ru.arc.hooks.elitemobs.EMListener
+import ru.arc.hooks.elitemobs.SurvivalEliteCombat
 import ru.arc.paper.menu.PaperDialogScreen
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import ru.arc.staffspells.BladeCombat
@@ -72,6 +73,7 @@ class ArcDungeonsPortableProfileTest {
                 val qol = requireNotNull(plugin.dungeonQol)
                 val listeners = field("nativeListeners").get(plugin) as List<*>
                 listeners.any { it is EMListener } shouldBe true
+                listeners.filterIsInstance<SurvivalEliteCombat>().size shouldBe 1
                 listeners.any { it is BladeCombat } shouldBe true
                 listeners.any { it is DungeonSharedSkillXp } shouldBe true
                 listeners.any { it === qol || it === qol.teleporter || it === plugin.progression } shouldBe false
