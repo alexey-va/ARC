@@ -97,11 +97,14 @@ class DungeonPanelTest : FreeSpec({
                 listOf("Цель", "Цель"), listOf(DungeonQuestGoalState.COMPLETE, DungeonQuestGoalState.ACTIVE)),
         )
         var discovered: Int? = 7
+        var total = 12
+        val classes = mockk<DungeonClassService>()
+        every { classes.view(player) } returns DungeonClassesView(DungeonClassAvailability.READY)
         val shown = mutableListOf<PaperDialogScreen>()
-        val menus = DungeonSaveMenus(dungeon, readQuests = { _, here -> here shouldBe true; quests }, bestiaryProgress = { owner, content ->
+        val menus = DungeonSaveMenus(dungeon, classService = classes, readQuests = { _, here -> here shouldBe true; quests }, bestiaryProgress = { owner, content ->
             owner shouldBe player
             content shouldBe "crypt"
-            DungeonBestiaryProgress(discovered, 12)
+            DungeonBestiaryProgress(discovered, total)
         }) { _, screen, _ -> shown += screen }
         fun button(id: String) = shown.last().buttons.single { it.id.value == id }
         fun hint(id: String) = DungeonAtlasTestText().serialize(button(id).tooltip)
@@ -130,6 +133,22 @@ class DungeonPanelTest : FreeSpec({
         quests = emptyList()
         menus.panel(player)
         hint("quests").contains("Нет активных") shouldBe true
+        // The live Primis catalogue is wider than the small fixture even on a first visit.
+        total = 238
+        for (count in listOf(0, 238, null)) {
+            discovered = count
+            menus.panel(player)
+            val counter = "${count ?: "…"}/238"
+            for (pack in listOf(true, false)) {
+                val plain = DungeonAtlasTestText(pack)
+                val label = plain.serialize(button("bestiary").label)
+                label.contains(if (pack) "Враги" else "Бестиарий") shouldBe true
+                label.contains(counter) shouldBe true
+                label.removeSuffix(" ›").replace(counter, "").contains("…") shouldBe false
+                shown.last().body.any { plain.serialize(it.text).contains("Класс не выбран") } shouldBe true
+            }
+            hint("bestiary").contains("Бестиарий") shouldBe true
+        }
         exportDungeonScreens("panel-progress", shown)
     }
 

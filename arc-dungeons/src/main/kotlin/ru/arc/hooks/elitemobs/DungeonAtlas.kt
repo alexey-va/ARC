@@ -202,11 +202,13 @@ internal object DungeonAtlas {
         value: String,
         level: Int? = null,
         tint: Int = CREAM,
+        shortName: Component? = null,
     ): PaperDialogButton {
         val name = plain.serialize(button.label).removeSuffix(" ›")
         val amountWidth = width(value)
         val start = VALUE_END - amountWidth
-        val caption = fit(name, start - NAME_X - 5)
+        val room = start - NAME_X - 5
+        val caption = fit(if (shortName != null && width(name) > room) plain.serialize(shortName) else name, room)
         val art = frame(HALF) {
             at(-1, glyph(0xE1D1), HALF - 1)
             if (level != null) center(16, fit(level.toString(), 30), tint) else buttonIcon(icons.getValue(button.id.value))
@@ -221,7 +223,7 @@ internal object DungeonAtlas {
             .append(text(" ".repeat(spaces) + value, CREAM))
             .append(text(" ›", MINT))
         return button.copy(width = HALF, label = picture(fallback, art),
-            tooltip = if (caption != name || label != name) withName(button) else button.tooltip)
+            tooltip = if (caption != name || label != name) withName(button.copy(label = text(name))) else button.tooltip)
     }
 
     /** A supply purchase is immediate. Fall back to the full-width shop if any price or quantity cannot fit. */

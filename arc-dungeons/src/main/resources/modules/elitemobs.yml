@@ -305,6 +305,8 @@ dungeon-qol:
   panel:
     balance: "<#e8dfd2>Кристаллы <#dab7ff><amount>"
     bestiary-count: "<#e8dfd2>Изучено врагов <#99f1c9><done> / <total>"
+    bestiary-short: "Враги"
+    no-class: "<#ffffff>Класс не выбран"
     count: "<#e8dfd2>Игроков <count>"
     goals-progress: "<#e8dfd2>Цели заданий <#99f1c9><done> / <total>"
     secondary-world: "<#e8dfd2>Вернитесь через портал"

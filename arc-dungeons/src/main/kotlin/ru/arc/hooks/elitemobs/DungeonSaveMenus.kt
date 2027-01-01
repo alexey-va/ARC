@@ -155,7 +155,7 @@ internal class DungeonSaveMenus(
                             val hint = text("panel.bestiary-count", "<#e8dfd2>Изучено врагов <#99f1c9><done> / <total>",
                                 "done" to Component.text(done), "total" to Component.text(progress.total))
                             DungeonAtlas.metric(button.copy(tooltip = button.tooltip.appendNewline().append(hint)),
-                                "$done/${progress.total}")
+                                "$done/${progress.total}", shortName = text("panel.bestiary-short", "Враги"))
                         }
                     }
                 },
@@ -616,7 +616,7 @@ internal class DungeonSaveMenus(
         DungeonClassAvailability.READY -> view.activeForm?.let {
             text("classes.summary", "<#ffffff><name> · <level> ур.",
                 "name" to Component.text(it.name), "level" to Component.text(it.level))
-        } ?: text("classes.none", "<#ffffff>Не выбран")
+        } ?: text("panel.no-class", "<#ffffff>Класс не выбран")
     }
 
     private fun classAdminGrantMessage(result: DungeonClassGrantResult): Component = when (result.status) {
