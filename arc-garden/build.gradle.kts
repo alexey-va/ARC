@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "ru.ruscrafting.arc"
-version = "0.3.0"
+version = "0.4.0"
 base.archivesName.set("ArcGarden")
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
 kotlin { jvmToolchain(25) }
@@ -22,6 +22,7 @@ repositories {
     maven("https://jitpack.io") { content { includeGroup("com.github.MilkBowl"); includeGroup("com.github.LoneDev6"); includeGroup("com.github.angeschossen") } }
     maven("https://repo.codemc.io/repository/maven-public/") { content { includeGroup("com.github.retrooper") } }
     maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://repo.william278.net/releases/") { content { includeGroup("net.william278.husksync") } }
 }
 
 dependencies {
@@ -43,6 +44,7 @@ dependencies {
     compileOnly(libs.com.github.milkbowl.vaultapi) { isTransitive = false }
     compileOnly("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    compileOnly("net.william278.husksync:husksync-bukkit:3.8.7+1.21.8") { isTransitive = false }
     compileOnly(libs.com.github.retrooper.packetevents.spigot) { exclude(group = "io.netty") }
 
     testImplementation(libs.com.github.lonedev6.api.itemsadder) { isTransitive = false }
@@ -51,6 +53,9 @@ dependencies {
     testImplementation(libs.test.packetevents.spigot) { exclude(group = "io.netty") }
     testImplementation("ru.ruscrafting.arc:arc-core-paper-api:2.7.100")
     testImplementation("ru.ruscrafting.arc:arc-core-paper-testing:2.7.100")
+    testImplementation("net.william278.husksync:husksync-bukkit:3.8.7+1.21.8") { isTransitive = false }
+    // HuskSync's broker type is part of the mocked plugin API. Match arc-core-redis.
+    testRuntimeOnly("redis.clients:jedis:5.2.0") { isTransitive = false }
     testImplementation("io.kotest:kotest-runner-junit5:6.0.7")
     testImplementation("io.kotest:kotest-assertions-core:6.0.7")
     testImplementation("io.mockk:mockk:1.14.7")

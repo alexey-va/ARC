@@ -1,5 +1,8 @@
 package ru.arc.garden
 
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.TextColor
+import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
@@ -55,8 +58,14 @@ internal fun kitchenPortion(
     return after
 }
 
+internal enum class KitchenBeat(val bit: Int, val side: Double, val window: IntRange) {
+    FIRST(1, -1.0, 8..<29), SECOND(2, 1.0, 36..<62),
+}
+
 /** Once started, only the paid order survives on its furniture root. Elapsed time needs no chunk ticket. */
-internal data class KitchenBatch(val owner: UUID, val recipe: KitchenRecipe, val start: Long, val stirred: Boolean = false) {
+internal data class KitchenBatch(
+    val owner: UUID, val recipe: KitchenRecipe, val start: Long, val stirred: Boolean = false, val hits: Int = 0,
+) {
     private val duration get() = recipe.station.seconds * 1000L
     private fun elapsed(now: Long) = (now - start).coerceAtLeast(0L) + (if (stirred) duration / 4 else 0L)
     fun progress(now: Long) = (elapsed(now).toDouble() / duration).coerceAtMost(1.0)
@@ -65,16 +74,44 @@ internal data class KitchenBatch(val owner: UUID, val recipe: KitchenRecipe, val
     fun stir(now: Long) = if (canStir(now)) copy(stirred = true) else this
     fun canServe(player: UUID, now: Long) = left(now) == 0L && owner == player
     fun abandoned(now: Long) = now - start >= 86_400_000L
-    fun encode() = "1|$owner|${recipe.name}|$start|${if (stirred) 1 else 0}"
+    val mastered get() = hits == 3
+
+    // The existing one-off time saving must never jump over either cue.
+    fun beat(now: Long): KitchenBeat? {
+        val age = now - start
+        if (age !in 0L..<duration) return null
+        val percent = (age * 100 / duration).toInt()
+        return KitchenBeat.entries.firstOrNull { hits and it.bit == 0 && percent in it.window }
+    }
+
+    fun hit(player: UUID, now: Long, target: KitchenBeat) =
+        if (owner == player && beat(now) == target) copy(hits = hits or target.bit) else this
+
+    fun dish() = KitchenFood.serve(recipe).apply {
+        if (mastered) editMeta { meta ->
+            val mark = Component.text("★ Мастерская подача", TextColor.color(0xffdb87)).decoration(TextDecoration.ITALIC, false)
+            meta.lore(meta.lore().orEmpty() + mark)
+        }
+    }
+
+    fun encode(): String {
+        val order = "$owner|${recipe.name}|$start|${if (stirred) 1 else 0}"
+        return if (hits == 0) "1|$order" else "2|$order|$hits"
+    }
 
     companion object {
         fun read(raw: String): KitchenBatch? {
-            val fields = raw.split('|', limit = 6)
-            if (fields.size != 5 || fields[0] != "1" || fields[4] !in listOf("0", "1")) return null
+            val fields = raw.split('|', limit = 7)
+            val hits = when {
+                fields.size == 5 && fields[0] == "1" -> 0
+                fields.size == 6 && fields[0] == "2" -> fields[5].toIntOrNull()?.takeIf { it in 0..3 } ?: return null
+                else -> return null
+            }
+            if (fields[4] !in listOf("0", "1")) return null
             val owner = runCatching { UUID.fromString(fields[1]) }.getOrNull() ?: return null
             val recipe = KitchenRecipe.entries.find { it.name == fields[2] } ?: return null
             val start = fields[3].toLongOrNull()?.takeIf { it > 0 } ?: return null
-            return KitchenBatch(owner, recipe, start, fields[4] == "1")
+            return KitchenBatch(owner, recipe, start, fields[4] == "1", hits)
         }
     }
 }

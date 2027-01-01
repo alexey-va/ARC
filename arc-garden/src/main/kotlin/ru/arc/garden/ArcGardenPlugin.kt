@@ -8,6 +8,8 @@ import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.command.RemoteConsoleCommandSender
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
+import java.util.function.BiFunction
 import org.bukkit.event.HandlerList
 import org.bukkit.plugin.java.JavaPlugin
 import ru.arc.config.Config
@@ -23,7 +25,14 @@ import ru.arc.paper.runtime.PaperPluginRuntime
 import ru.arc.text.ConfigLocaleCatalog
 import ru.arc.text.LocalizedMiniMessage
 
-open class ArcGardenPlugin : JavaPlugin() {
+open class ArcGardenPlugin : JavaPlugin(), BiFunction<String, Int, ItemStack?> {
+    private var brewery: Brewery? = null
+
+    /** Optional drink factory for the arcade. A shop sample can never count as a handmade bottle. */
+    override fun apply(recipe: String, quality: Int): ItemStack? = createDrink(recipe, quality)
+
+    fun createDrink(recipe: String, quality: Int): ItemStack? = brewery?.sample(recipe, quality)
+
     private var runtime: PaperPluginRuntime? = null
     private var journal: GardenJournal? = null
     private var garden: GardenListener? = null
@@ -70,14 +79,24 @@ open class ArcGardenPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(GardenerGuard, this)
         server.onlinePlayers.forEach(workers::join)
         owner.tasks.runTimer(2L, 2L, workers::tick)
-        val book = GardenJournal(this, garden::discoveries, GardenSeeds::heldName, GardenSeeds::rename, workers)
+        val brewing = server.pluginManager.getPlugin("BreweryX") == null
+        val book = GardenJournal(this, garden::discoveries, GardenSeeds::heldName, GardenSeeds::rename, workers, brewing = brewing)
         journal = book
         val counters = KitchenService(book, displays).also { kitchen = it }
         server.pluginManager.registerEvents(counters, this)
         server.pluginManager.registerEvents(KitchenAim(counters::aim), this)
         server.worlds.filter(::gardenWorld).forEach { counters.open(it, work) }
         owner.tasks.runTimer(5L, 5L, counters::tick)
-        checkNotNull(getCommand("garden")).apply {
+        if (brewing) {
+            brewery = Brewery(this, owner, work, book, counters, displays)
+        } else {
+            // A rollback must not turn paid equipment into unprotected vanilla containers.
+            server.pluginManager.registerEvents(BrewBlocks({ _, _ -> }, {}, { false }) { player, _ ->
+                player.sendMessage("Пивоварня пока недоступна.")
+            }, this)
+            logger.warning("BreweryX detected. ArcGarden brewing and drink effects are disabled.")
+        }
+        for (name in listOf("garden", "brew")) checkNotNull(getCommand(name)).apply {
             setExecutor(this@ArcGardenPlugin)
             tabCompleter = this@ArcGardenPlugin
         }
@@ -92,7 +111,7 @@ open class ArcGardenPlugin : JavaPlugin() {
                 dependencies = dependencies,
             )
         }
-        owner.ready("perennials" to GardenSpecies.entries.size)
+        owner.ready("perennials" to GardenSpecies.entries.size, "drinks" to if (brewery == null) 0 else BrewRecipe.entries.size)
         owner.reportHealthEvery(12000L)
     }
 
@@ -103,10 +122,15 @@ open class ArcGardenPlugin : JavaPlugin() {
         (this is Player && isOnline && hasPermission("customcrops.command.reload"))
 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
+        if (command.name == "brew") {
+            brewery?.command(sender, args, sender.localConsole()) ?: sender.sendMessage("Пивоварня пока недоступна.")
+            return true
+        }
         val action = args.firstOrNull()?.lowercase()
         if (action != "admin" && action != "debug" && action != "reload") {
             if (sender !is Player) sender.sendMessage("Садовую книгу можно открыть в игре.")
             else when (action) {
+                "brew", "пивоварня" -> if (brewery != null) journal?.brew(sender) else sender.sendMessage("Пивоварня пока недоступна.")
                 "kitchen", "кухня" -> journal?.kitchen(sender)
                 "gardener", "садовник" -> journal?.gardener(sender)
                 else -> journal?.open(sender)
@@ -163,6 +187,15 @@ open class ArcGardenPlugin : JavaPlugin() {
     }
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
+        if (command.name == "brew") {
+            val options = when {
+                args.size == 1 && sender is Player -> listOf("info", "quiet", "help")
+                args.size == 1 && sender.localConsole() -> listOf("give")
+                args.size == 2 && sender.localConsole() -> BrewRecipe.entries.map { it.id }
+                else -> emptyList()
+            }
+            return options.filter { it.startsWith(args.lastOrNull().orEmpty(), ignoreCase = true) }
+        }
         if (args.size == 2 && args[0].equals("debug", true) && sender.localConsole()) {
             return listOf("data", "worlds").filter { it.startsWith(args[1], ignoreCase = true) }
         }
@@ -170,6 +203,7 @@ open class ArcGardenPlugin : JavaPlugin() {
         return buildList {
             if (sender is Player) {
                 add("kitchen")
+                if (brewery != null) add("brew")
                 add("gardener")
             }
             if (sender.admin()) add("admin")
@@ -180,6 +214,8 @@ open class ArcGardenPlugin : JavaPlugin() {
 
     override fun onDisable() {
         HandlerList.unregisterAll(this)
+        brewery?.close()
+        brewery = null
         kitchen?.close()
         kitchen = null
         gardener?.close()

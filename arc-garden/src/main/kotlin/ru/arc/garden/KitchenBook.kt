@@ -33,51 +33,65 @@ private fun panel(vararg lines: Component?) = DialogTables.filledBody(
 )
 
 // ArcGarden's Core 2.7.100 predates iconButtonLabel. Use its native row layout and the pack's advances.
-private enum class ButtonIcon(val point: Int, val advance: Int) {
-    POT(0xE508, 15), GRILL(0xE5C1, 16), TABLE(0x10A021, 17), GUIDE(0x10A01C, 16), SHOP(0x10A013, 17);
+internal enum class KitchenIcon(val point: Int, val advance: Int) {
+    POT(0xE508, 15), GRILL(0xE5C1, 16), TABLE(0x10A021, 17), GUIDE(0x10A01C, 16), SHOP(0x10A013, 17),
+    VAT(0xE521, 15), STILL(0xE506, 16), CASK(0x10A01F, 17), BUILDER(0xE519, 16),
+    ACCEPT(0xF9060, 14), CANCEL(0xF9063, 14);
 
-    fun label(caption: Component): Component {
-        val width = DialogTextLayout.naturalWidth(caption) ?: return caption
-        if (width > BUTTON - 34) return caption
+    fun label(caption: Component, width: Int = BUTTON, suffix: Component? = null): Component {
+        val fallback = if (suffix == null) caption else caption.append(Component.space()).append(suffix)
+        val length = DialogTextLayout.naturalWidth(caption) ?: return fallback
+        val right = if (suffix == null) 0 else DialogTextLayout.naturalWidth(suffix) ?: return fallback
+        if (length + right + (if (suffix == null) 0 else 12) > width - 34) return fallback
         val icon = text(Character.toString(point), WHITE).font(Key.key("arc:dialog_button_icons"))
             .decoration(TextDecoration.BOLD, false).shadowColor(ShadowColor.none())
-        return DialogDecoration.library().buttonLabel(BUTTON) {
-            at(10, icon, advance)
-            at(30, caption, width)
+        return DialogDecoration.library().buttonLabel(width) {
+            at(if (advance == 14) 11 else 10, icon, advance)
+            at(30, caption, length)
+            if (suffix != null) at(width - 10 - right, suffix, right)
         }
     }
 }
 
-private fun link(id: String, icon: ButtonIcon, label: Component, hint: String, action: () -> Unit) =
+private fun link(id: String, icon: KitchenIcon, label: Component, hint: String, action: () -> Unit) =
     PaperDialogButton(PaperDialogActionId.of(id), icon.label(label.append(text(" ›", WHITE))), text(hint), BUTTON) { action() }
 
 /** Reading recipes keeps the original visit and never reserves items or starts a batch. */
 internal fun kitchenBook(
     player: Player, dialogs: PaperDialogRuntime, station: KitchenStation? = null, selected: List<String> = emptyList(),
+    brewing: Boolean = true, builtIn: Boolean = false,
 ) {
     fun show(page: PaperDialogScreen) = dialogs.openInFlow(player, page, null, {}, closeOnEscape(player))
     val cooked = KitchenReceipt.cooked(player)
-    val controls = link("controls", ButtonIcon.GUIDE, text("Как готовить", WHITE), "Выбор продуктов, помощь друга и подача") {
-        show(cookingGuide())
+    val controls = link("controls", KitchenIcon.GUIDE, text("Как готовить", WHITE), "Выбор продуктов, помощь друга и подача") {
+        show(cookingGuide(brewing, builtIn))
     }
     if (station == null) {
         val links = KitchenStation.entries.map { item ->
             val icon = when (item) {
-                KitchenStation.POT -> ButtonIcon.POT
-                KitchenStation.GRILL -> ButtonIcon.GRILL
-                KitchenStation.TABLE -> ButtonIcon.TABLE
+                KitchenStation.POT -> KitchenIcon.POT
+                KitchenStation.GRILL -> KitchenIcon.GRILL
+                KitchenStation.TABLE -> KitchenIcon.TABLE
             }
             val dishes = item.matches(emptyList()).joinToString("\n") { if (it.name in cooked) "✔ ${it.title}" else it.title }
-            link(item.name.lowercase(), icon, text(item.title, WHITE), dishes) { kitchenBook(player, dialogs, item) }
+            link(item.name.lowercase(), icon, text(item.title, WHITE), dishes) { kitchenBook(player, dialogs, item, brewing = brewing) }
+        }
+        val drinks = if (!brewing) emptyList() else {
+            val book = BrewBook(player, dialogs)
+            listOf(
+                link("brew", KitchenIcon.POT, text("Напитки", GOLD), "Рецепты напитков и этапы варки") { book.home() },
+                book.moduleLink("brew_modules"),
+            )
         }
         return show(PaperDialogScreen(
-            id = "garden.kitchen", title = text("Походная кухня", GOLD), columns = 2,
+            id = "garden.kitchen", title = text("Кухня", GOLD), columns = 2,
             body = listOf(panel(
                 if (cooked.isEmpty()) text("Готовьте из своего ").append(text("улова и урожая", MINT)).append(text("."))
                 else text("Приготовлено блюд · ").append(text("${cooked.size} / ${KitchenRecipe.entries.size}", GREEN)),
-                text("Мебель можно купить на странице рецептов."),
+                if (brewing) text("У гарнитура и походной мебели одни рецепты.")
+                else text("Мебель можно купить на странице рецептов."),
             )),
-            buttons = links + controls,
+            buttons = links + controls + drinks,
         ))
     }
 
@@ -89,12 +103,13 @@ internal fun kitchenBook(
         }
         text(recipe.title, if (recipe.name in cooked) GREEN else GOLD) to Component.join(JoinConfiguration.separator(text(" + ")), products)
     }
-    val price = text(station.price.toString(), GOLD).append(text("💰", WHITE))
+    val fixture: GardenFixture = if (builtIn) BrewStation.entries.single { it.kitchen == station } else station
+    val price = text(fixture.price.toString(), GOLD).append(text("💰", WHITE))
     val buy = if (!canBuyGardenService(player)) null else link(
-        "buy", ButtonIcon.SHOP, text("Купить за ", GOLD).append(price), "${station.title} · Подтвердить покупку на следующей странице",
+        "buy", KitchenIcon.SHOP, text("Купить за ", GOLD).append(price), "${fixture.title} · Подтвердить покупку на следующей странице",
     ) {
-        if (canBuyGardenService(player)) buyStation(player, dialogs, station)
-        else kitchenBook(player, dialogs, station, selected)
+        if (canBuyGardenService(player)) buyStation(player, dialogs, fixture)
+        else kitchenBook(player, dialogs, station, selected, brewing, builtIn)
     }
     val serving = when {
         player.gameMode == GameMode.CREATIVE -> text("В творческом режиме нет расхода и выдачи.")
@@ -102,7 +117,7 @@ internal fun kitchenBook(
         else -> text("Заберите порцию ").append(text("пустой рукой", MINT)).append(text("."))
     }
     show(PaperDialogScreen(
-        id = "garden.kitchen.${station.name.lowercase()}", title = text("${station.title} · ${station.seconds} с", GOLD),
+        id = "garden.kitchen.${station.name.lowercase()}", title = text("${fixture.title} · ${station.seconds} с", GOLD),
         body = listOf(
             DialogTables.factsBody(recipes, DialogTables.FactsLayout.ROWS,
                 DialogTables.PanelSpec(DialogTables.PanelSkin.EVERGREEN, WIDTH, 1, true)),
@@ -119,28 +134,33 @@ internal fun kitchenBook(
     ))
 }
 
-private fun cookingGuide(): PaperDialogScreen {
+private fun cookingGuide(brewing: Boolean, builtIn: Boolean): PaperDialogScreen {
     fun control(key: String, fallback: String, glyph: String) = Component.translatable(
         "arc.ui.control.$key", fallback, text(glyph, WHITE).font(Style.DEFAULT_FONT).decoration(TextDecoration.BOLD, false),
     )
     val right = GardenWaterCan.RMB
-    val either = control("lmb", "ЛКМ", "\uE53B").append(text(" или ")).append(right)
-    val reset = control("shift", "Shift", "\uE53D").append(text(" + (")).append(either).append(text(")"))
+    val click = if (builtIn) right else control("lmb", "ЛКМ", "\uE53B").append(text(" или ")).append(right)
+    val shift = control("shift", "Shift", "\uE53D")
+    val reset = if (builtIn) shift.append(text(" + ")).append(right)
+        else shift.append(text(" + (")).append(click).append(text(")"))
     return PaperDialogScreen(
         id = "garden.kitchen.controls", title = text("Как готовить", GOLD), buttons = emptyList(),
         body = listOf(
             panel(
                 text("До старта продукты остаются в инвентаре."),
                 text("Для трофейной рыбы нужно подтверждение.", GOLD),
+                if (brewing && !builtIn) text("На гарнитуре работает правая кнопка мыши.", MINT) else null,
             ),
             PaperDialogBody(Component.join(JoinConfiguration.newlines(),
                 right.append(text(" Пустой рукой по мебели — рецепты.")),
-                either.append(text(" По очереди выберите каждый продукт.")),
+                click.append(text(" По очереди выберите каждый продукт.")),
                 reset.append(text(" Пустая рука — сбросить выбор.")),
-                either.append(text(" Пустой рукой — начать готовку.", MINT)),
-                either.append(text(" На 30–80% — ускорить пустой рукой.")),
+                click.append(text(" Пустой рукой — начать готовку.", MINT)),
+                click.append(text(" На 30–80% — ускорить пустой рукой.")),
                 text("Ускорить можно один раз. Друг тоже может помочь."),
-                either.append(text(" Забрать из котелка миской,")),
+                click.append(text(" Попадите по обоим ромбам", GOLD)),
+                text("для мастерской подачи.", GOLD),
+                click.append(text(if (builtIn) " Забрать с плиты миской," else " Забрать из котелка миской,")),
                 text("с гриля или стола — пустой рукой."),
             ), WIDTH),
         ),

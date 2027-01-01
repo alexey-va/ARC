@@ -11,6 +11,7 @@ import org.bukkit.SoundCategory
 import org.bukkit.entity.Display
 import org.bukkit.entity.Entity
 import org.bukkit.entity.ItemDisplay
+import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
@@ -23,24 +24,56 @@ import ru.arc.paper.scene.SceneFrame
 import ru.arc.paper.scene.ScenePart
 import ru.arc.paper.scene.ScenePose
 import ru.arc.paper.scene.SceneTextStyle
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** One public, packet-only layer on the ItemsAdder furniture. The kitchen owns the five-tick clock. */
+/** Public food and a cook-only cue share the kitchen's five-tick clock. */
 internal class KitchenScene(
-    displays: PaperPacketDisplays,
-    private val root: Entity,
+    private val displays: PaperPacketDisplays,
+    private val root: KitchenRoot,
     private val station: KitchenStation,
 ) : AutoCloseable {
+    constructor(displays: PaperPacketDisplays, entity: Entity, station: KitchenStation) :
+        this(displays, KitchenFurniture(entity), station)
+
     private val scene = PacketDisplayScene<String>(displays)
+    private var cue: PacketDisplayScene<String>? = null
+    private var marked: KitchenBeat? = null
     private var cooking: KitchenRecipe? = null
     private var served: KitchenRecipe? = null
     private var servedAt: Location? = null
     private var lastAccent: Long? = null
     private var lastSteam: Long? = null
     private var closed = false
+
+    fun mark(player: Player, beat: KitchenBeat) {
+        if (closed || !root.isValid) return
+        val origin = root.location
+        val layout = KitchenLayout(origin, station, root is KitchenWorktop)
+        if (marked != beat) {
+            val point = layout.target(beat)
+            if (!GardenAccess.allowed(player, point) || !kitchenClear(player.eyeLocation, point)) return clearMark()
+            player.playSound(origin, Sound.BLOCK_NOTE_BLOCK_HAT, .45f, if (beat == KitchenBeat.FIRST) 1.1f else 1.5f)
+            player.sendActionBar(GardenWaterCan.RMB.append(Component.text(
+                " Пустой рукой по ромбу · ${station.action}", TextColor.color(0xffdb87),
+            )))
+        }
+        val layer = cue ?: PacketDisplayScene<String>(displays).also { cue = it }
+        layer.apply(layout.cue(player.uniqueId, beat, origin.world.gameTime))
+        marked = beat
+    }
+
+    fun target(beat: KitchenBeat) = if (marked == beat && cue?.isValid() == true)
+        KitchenLayout(root.location, station, root is KitchenWorktop).target(beat) else null
+
+    fun clearMark() {
+        cue?.close()
+        cue = null
+        marked = null
+    }
 
     fun update(ingredients: List<ItemStack>, recipe: KitchenRecipe?, progress: Double, stirred: Boolean) {
         if (closed) return
@@ -99,12 +132,15 @@ internal class KitchenScene(
     override fun close() {
         if (closed) return
         closed = true
+        clearMark()
         scene.close()
     }
 }
 
 /** Coordinates are measured above the centred furniture entity, including its legacy HEAD transform. */
-internal class KitchenLayout(private val origin: Location, private val station: KitchenStation) {
+internal class KitchenLayout(
+    private val origin: Location, private val station: KitchenStation, private val builtIn: Boolean = false,
+) {
     private val yaw = Math.toRadians(origin.yaw.toDouble())
     private val right = cos(yaw)
     private val forward = sin(yaw)
@@ -117,6 +153,35 @@ internal class KitchenLayout(private val origin: Location, private val station: 
         KitchenStation.POT -> at(0.0, 1.48, .0)
         KitchenStation.GRILL -> at(.0, 1.06, -.48)
         KitchenStation.TABLE -> at(.0, 1.09, .0)
+    }
+
+    // Keep both centres inside the temporary interaction box at every placement yaw.
+    fun target(beat: KitchenBeat) = if (builtIn) when (station) {
+        KitchenStation.POT -> at(.195 * beat.side, 1.675, .285)
+        KitchenStation.GRILL -> at(.245 * beat.side, 1.395, .32)
+        KitchenStation.TABLE -> at(.26 * beat.side, 1.29, .30)
+    } else when (station) {
+        KitchenStation.POT -> at(.205 * beat.side, 1.54, -.27)
+        KitchenStation.GRILL -> at(.26 * beat.side, 1.255, -.49)
+        KitchenStation.TABLE -> at(.30 * beat.side, 1.15, -.24)
+    }
+
+    fun cue(chef: UUID, beat: KitchenBeat, tick: Long): SceneFrame<String> {
+        val point = target(beat)
+        val pulse = 1f + .10f * sin(tick * PI / 10).toFloat()
+        // Nested face-on diamonds share one centre. Depth, rather than glow, keeps the cue behind walls.
+        fun diamond(key: String, material: Material, size: Float, depth: Float): ScenePart.Block<String> {
+            val rotation = Quaternionf().rotateZ((PI / 4).toFloat())
+            val scale = Vector3f(size * pulse, size * pulse, depth)
+            val shift = rotation.transform(Vector3f(scale).mul(-.5f))
+            val pose = ScenePose(point, Transformation(shift, rotation, scale, Quaternionf()))
+            return ScenePart.Block(key, pose, LABEL, material.createBlockData())
+        }
+        return SceneFrame(listOf(
+            diamond("edge", Material.BROWN_TERRACOTTA, .182f, .012f),
+            diamond("gold", Material.GOLD_BLOCK, .151f, .024f),
+            diamond("light", Material.OCHRE_FROGLIGHT, .082f, .036f),
+        ), SceneAudience.Private(chef))
     }
 
     fun frame(
@@ -228,4 +293,12 @@ internal class KitchenLayout(private val origin: Location, private val station: 
         val LABEL = FIXED.copy(billboard = Display.Billboard.CENTER, brightness = Display.Brightness(15, 15))
         val TEXT = SceneTextStyle(lineWidth = 320, background = Color.fromARGB(120, 27, 21, 17), shadowed = true)
     }
+}
+
+/** Match the fixed centre of the pulsing diamond, with a small allowance for the crosshair. */
+internal fun kitchenOnTarget(eye: Location, centre: Location, reach: Double): Boolean {
+    if (eye.world !== centre.world || !reach.isFinite() || reach <= .0) return false
+    val offset = centre.toVector().subtract(eye.toVector())
+    val depth = eye.direction.dot(offset)
+    return depth > .0 && depth <= reach && offset.lengthSquared() - depth * depth <= .155 * .155
 }

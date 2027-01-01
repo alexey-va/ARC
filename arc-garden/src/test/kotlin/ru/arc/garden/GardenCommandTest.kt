@@ -55,7 +55,7 @@ class GardenCommandTest : FunSpec({
                         consoleText().contains("version=") shouldBe false
                         complete(guest, "re") shouldBe emptyList()
                         complete(rcon, "re") shouldBe emptyList()
-                        complete(admin, "") shouldBe listOf("kitchen", "gardener", "admin", "reload")
+                        complete(admin, "") shouldBe listOf("kitchen", "brew", "gardener", "admin", "reload")
                         complete(console, "") shouldBe listOf("admin", "debug", "reload")
                         complete(console, "debug", "") shouldBe listOf("data", "worlds")
                         run(admin, "AdMiN")
@@ -77,7 +77,7 @@ class GardenCommandTest : FunSpec({
                         consoleText() shouldContain "ARCGARDEN_WORLDS"
                         run(console, "reload")
                         consoleText() shouldContain "Идёт обновление культур"
-                        complete(guest, "") shouldBe listOf("kitchen", "gardener")
+                        complete(guest, "") shouldBe listOf("kitchen", "brew", "gardener")
                         run(guest, "kitchen")
                         run(guest, "садовник")
                         run(guest)

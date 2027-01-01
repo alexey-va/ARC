@@ -2,10 +2,14 @@ name: ArcGarden
 version: '${version}'
 main: ru.arc.garden.ArcGardenPlugin
 api-version: '1.21'
-description: Грядки, полив, урожай, селекция, садовник и походная кухня
+description: Грядки, полив, урожай, селекция, садовник, кухня и пивоварня
 depend: [ArcCore, ItemsAdder]
-softdepend: [LuckPerms, ARC, Lands, WorldGuard, Vault, packetevents]
+softdepend: [LuckPerms, ARC, Lands, WorldGuard, Vault, packetevents, HuskSync]
 commands:
+  brew:
+    description: Открыть книгу напитков
+    aliases: [пивоварня, brewery, breweryx]
+    usage: /brew
   garden:
     description: Открыть Садовую книгу
     aliases: [сад, огород, customcrops, ccrops]

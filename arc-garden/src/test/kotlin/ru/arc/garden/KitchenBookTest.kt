@@ -23,12 +23,21 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class KitchenBookTest : FunSpec({
+    test("kitchen keeps its existing pages but offers no drink purchases while brewing is disabled") {
+        val book = KitchenVisit()
+        kitchenBook(book.player, book.dialogs, brewing = false)
+        book.page.buttons.map { it.id.value } shouldBe listOf("pot", "grill", "table", "controls")
+        book.follow("pot").id shouldBe "garden.kitchen.pot"
+    }
+
     test("kitchen opens all nine live recipes and the correct purchase confirmation in the existing flow") {
         for (station in KitchenStation.entries) {
             val book = KitchenVisit()
             val home = book.page
             home.id shouldBe "garden.kitchen"
-            home.buttons.size shouldBe 4
+            plain(home.title) shouldBe "Кухня"
+            plain(home.button("brew_modules").label) shouldContain "Собрать кухню"
+            home.buttons.map { it.id.value } shouldBe listOf("pot", "grill", "table", "controls", "brew", "brew_modules")
             inspect("home", home)
             val id = station.name.lowercase()
             val card = book.follow(id)
@@ -53,6 +62,27 @@ class KitchenBookTest : FunSpec({
             verify(exactly = 1) { book.dialogs.back(book.player) }
             verify(exactly = 0) { book.dialogs.beginFlow(any()) }
             verify(exactly = 0) { book.player.performCommand(any()) }
+        }
+    }
+
+    test("fitted worktops keep their own titles and purchase the matching module with right-click controls") {
+        for (module in BrewStation.entries.filter { it.kitchen != null }) {
+            val book = KitchenVisit()
+            val station = requireNotNull(module.kitchen)
+            kitchenBook(book.player, book.dialogs, station, builtIn = true)
+            val page = book.page
+            plain(page.title) shouldBe "${module.title} · ${station.seconds} с"
+            plain(page.button("buy").tooltip) shouldContain module.title
+            inspect("fitted-${module.name.lowercase()}", page)
+            plain(book.follow("buy").title) shouldBe module.title
+            kitchenBook(book.player, book.dialogs, station, builtIn = true)
+            val guide = book.follow("controls")
+            val json = gson.serialize(guide.body.last().text)
+            json shouldContain "arc.ui.control.rmb"
+            ("arc.ui.control.lmb" in json) shouldBe false
+            guide.contents() shouldContain "с плиты миской"
+            guide.contents() shouldContain "мастерской подачи"
+            inspect("fitted-guide", guide)
         }
     }
 
@@ -156,6 +186,10 @@ private fun inspect(name: String, screen: PaperDialogScreen) {
         val width = requireNotNull(DialogTextLayout.naturalWidth(Component.text(plain(button.label))))
         (width in 1..button.width - 34) shouldBe true
     }
+    exportGardenDialog("kitchen-$name", screen)
+}
+
+internal fun exportGardenDialog(name: String, screen: PaperDialogScreen) {
     val directory = System.getenv("GARDEN_DIALOG_PREVIEW")?.let(Path::of) ?: return
     Files.createDirectories(directory)
     fun json(value: Component) = gson.serializeToTree(value)
@@ -164,5 +198,5 @@ private fun inspect(name: String, screen: PaperDialogScreen) {
         "body" to screen.body.map { mapOf("contents" to json(it.text), "width" to it.width) },
         "buttons" to screen.buttons.map { mapOf("label" to json(it.label), "tooltip" to json(it.tooltip), "width" to it.width) },
     )
-    Files.writeString(directory.resolve("kitchen-$name.json"), Gson().toJson(export))
+    Files.writeString(directory.resolve("$name.json"), Gson().toJson(export))
 }

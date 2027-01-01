@@ -3,8 +3,8 @@ package ru.arc.garden
 import org.bukkit.Material
 
 internal enum class KitchenStation(
-    val furnitureId: String, val title: String, val seconds: Int, val action: String, val price: Int,
-) {
+    override val furnitureId: String, override val title: String, val seconds: Int, val action: String, override val price: Int,
+) : GardenFixture {
     POT("elitecreatures:forest_camp_pot", "Котелок", 18, "Помешать", 600),
     GRILL("elitecreatures:restaurant_grill_meat", "Гриль", 14, "Перевернуть", 600),
     TABLE("elitecreatures:forest_table_small", "Поварской стол", 10, "Нарезать", 350);

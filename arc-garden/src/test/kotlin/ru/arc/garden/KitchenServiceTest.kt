@@ -61,6 +61,31 @@ class KitchenServiceTest : FunSpec({
             owner.inventory.itemInMainHand.type shouldBe Material.BOWL
         }
     }
+
+    test("an ordinary stir still saves exactly a quarter without any display provider") {
+        kitchenFixture {
+            val cooking = order.copy(start = System.currentTimeMillis() - 8_000L)
+            KitchenReceipt.save(owner, root.uniqueId, cooking)
+            show(cooking)
+            owner.inventory.setItemInMainHand(null)
+            serve()
+            val faster = cooking.copy(stirred = true)
+            KitchenReceipt.read(owner, root.uniqueId) shouldBe faster
+            root.persistentDataContainer.get(key, PersistentDataType.STRING) shouldBe faster.encode()
+        }
+    }
+
+    test("a newer receipt keeps both hits when the station was last saved on the first beat") {
+        kitchenFixture {
+            val mastered = order.copy(stirred = true, hits = 3)
+            KitchenReceipt.save(owner, root.uniqueId, mastered)
+            show(order.copy(hits = 1))
+            serve()
+            owner.inventory.itemInMainHand shouldBe mastered.dish()
+            root.persistentDataContainer.has(key) shouldBe false
+            KitchenReceipt.read(owner, root.uniqueId) shouldBe null
+        }
+    }
 })
 
 private fun kitchenFixture(run: KitchenFixture.() -> Unit) = failOnUnsupportedMockBukkitOperation {

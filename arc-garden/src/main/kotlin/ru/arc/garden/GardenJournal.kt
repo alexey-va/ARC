@@ -43,6 +43,7 @@ internal class GardenJournal(
     private val heldVariety: (Player) -> String? = { null },
     private val rename: (Player, String, String) -> Boolean = { _, _, _ -> false },
     private val worker: GardenerService? = null,
+    private val brewing: Boolean = true,
 ) : AutoCloseable {
     private val dialogs = PaperDialogRuntime(plugin)
 
@@ -51,9 +52,17 @@ internal class GardenJournal(
         cover(player)
     }
 
-    fun kitchen(player: Player, station: KitchenStation? = null, selected: List<String> = emptyList()) {
+    fun kitchen(
+        player: Player, station: KitchenStation? = null, selected: List<String> = emptyList(), builtIn: Boolean = false,
+    ) {
         dialogs.beginFlow(player)
-        kitchenBook(player, dialogs, station, selected)
+        kitchenBook(player, dialogs, station, selected, brewing, builtIn)
+    }
+
+    fun brew(player: Player, start: ((BrewRecipe) -> Unit)? = null) {
+        if (!brewing) return
+        dialogs.beginFlow(player)
+        BrewBook(player, dialogs, start).home()
     }
 
     fun trophy(player: Player, ingredient: KitchenIngredient, accept: () -> Unit) =
@@ -65,7 +74,7 @@ internal class GardenJournal(
     }
 
     private fun cover(player: Player): Unit = show(player) {
-        home(heldVariety(player), { kitchenBook(player, dialogs) }, {
+        home(heldVariety(player), { kitchenBook(player, dialogs, brewing = brewing) }, {
             worker?.let { gardenerBook(player, dialogs, it) }
         }) { expected ->
             if (heldVariety(player) == expected) nameVariety(player, expected, dialogs, rename)

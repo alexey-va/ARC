@@ -74,24 +74,32 @@ internal fun gardenerBook(
     dialogs.openInFlow(player, screen, { gardenerBook(player, dialogs, worker) }, {}, closeOnEscape(player))
 }
 
-internal fun buyStation(player: Player, dialogs: PaperDialogRuntime, station: KitchenStation) =
+internal fun buyStation(player: Player, dialogs: PaperDialogRuntime, station: GardenFixture) =
     purchase(player, dialogs, station)
 
 private fun purchase(
-    player: Player, dialogs: PaperDialogRuntime, station: KitchenStation?, error: String? = null,
+    player: Player, dialogs: PaperDialogRuntime, station: GardenFixture?, error: String? = null,
 ) {
     val price = station?.price ?: GARDENER_PRICE
     val title = station?.title ?: "Найм садовника"
-    val intro = if (station == null) info("Один садовник для вашей фермы.", "Платите один раз. Перенос бесплатный.")
-    else info("Один предмет мебели появится в инвентаре.", "Поставьте его там, где можете строить.")
+    val intro = when (station) {
+        null -> info("Один садовник для вашей фермы.", "Платите один раз. Перенос бесплатный.")
+        is BrewStation -> info("В инвентаре появится один модуль.", when {
+            station == BrewStation.COUNTER -> "В углу столешница повернётся сама."
+            station.kitchen != null -> "Готовьте по меткам на рабочей поверхности."
+            else -> "Модули соединяются боковыми гранями."
+        })
+        is KitchenStation -> info("Один предмет мебели появится в инвентаре.", "Поставьте его там, где можете строить.")
+    }
     var confirmed = false
     val screen = PaperDialogScreen(
         id = if (station == null) "garden.hire" else "garden.purchase", title = label(title, GOLD),
         body = listOfNotNull(error?.let { PaperDialogBody(label(it, RED), 300) }, intro,
             PaperDialogBody(priceLabel("К оплате · $price"), 300)),
         columns = 2, buttons = listOf(
-            PaperDialogButton(PaperDialogActionId.of("pay"), priceLabel("Оплатить · $price"),
-                label("Списать $price монет один раз"), 151) {
+            PaperDialogButton(PaperDialogActionId.of("pay"),
+                KitchenIcon.ACCEPT.label(label("Оплатить", GREEN), suffix = priceLabel(price.toString())),
+                label("Списать $price монет один раз"), 149) {
                 if (confirmed) return@PaperDialogButton
                 confirmed = true
                 val failure = if (station == null) GardenPayments.hire(player) else GardenPayments.buy(player, station)
@@ -105,7 +113,8 @@ private fun purchase(
                     }
                 }
             },
-            button("cancel", "Отмена", "Вернуться без оплаты", WARM) { dialogs.back(player) },
+            PaperDialogButton(PaperDialogActionId.of("cancel"), KitchenIcon.CANCEL.label(label("Отмена", 0xFFFFFF)),
+                label("Вернуться без оплаты"), 149) { dialogs.back(player) },
         ),
     )
     dialogs.openInFlow(player, screen, null, {}, closeOnEscape(player))

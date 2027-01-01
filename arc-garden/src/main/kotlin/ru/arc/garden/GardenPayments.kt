@@ -20,10 +20,16 @@ private const val REVIEW = "Платёж требует проверки. Обр
 internal fun canBuyGardenService(player: Player) =
     player.isOnline && player.gameMode == GameMode.SURVIVAL && gardenWorld(player.world)
 
+internal sealed interface GardenFixture {
+    val title: String
+    val price: Int
+    val furnitureId: String
+}
+
 /** Called from a single-use dialog confirmation. A Vault callback can re-enter on the same tick. */
 internal object GardenPayments {
     private val active = mutableSetOf<UUID>()
-    private val completed = mutableSetOf<Pair<UUID, KitchenStation?>>()
+    private val completed = mutableSetOf<Pair<UUID, GardenFixture?>>()
     private var tick = 0
 
     fun hired(player: Player): Boolean {
@@ -32,11 +38,12 @@ internal object GardenPayments {
     }
 
     fun hire(player: Player): String? = purchase(player, null)
-    fun buy(player: Player, station: KitchenStation): String? = purchase(player, station)
+    fun buy(player: Player, station: GardenFixture): String? = purchase(player, station)
 
-    private fun purchase(player: Player, station: KitchenStation?): String? {
+    private fun purchase(player: Player, station: GardenFixture?): String? {
         if (!Bukkit.isPrimaryThread()) return UNAVAILABLE
         if (!canBuyGardenService(player)) return "Покупки доступны в режиме выживания в мирах огорода."
+        if (station is BrewStation && Bukkit.getPluginManager().getPlugin("BreweryX") != null) return UNAVAILABLE
         val id = player.uniqueId
         val now = Bukkit.getCurrentTick()
         if (now != tick) {
@@ -53,8 +60,10 @@ internal object GardenPayments {
             if (!Bukkit.getPluginManager().isPluginEnabled("Vault")) return UNAVAILABLE
             Class.forName("net.milkbowl.vault.economy.Economy", false, javaClass.classLoader)
             val slot = if (station == null) null else {
-                val item = CustomStack.getInstance(station.furnitureId)?.itemStack
-                    ?.takeUnless { it.type.isAir } ?: return "Эта мебель пока недоступна."
+                val item = when (station) {
+                    is BrewStation -> BrewBlocks.item(station)
+                    is KitchenStation -> CustomStack.getInstance(station.furnitureId)?.itemStack
+                }?.takeUnless { it.type.isAir } ?: return "Эта мебель пока недоступна."
                 FurnitureSlot.find(player, item) ?: return "Освободите место в инвентаре."
             }
             val result = GardenVault.purchase(player, station, slot)
@@ -78,7 +87,7 @@ internal object GardenPayments {
 }
 
 /** Snapshot exactly one storage slot. Never drop paid furniture or overwrite a changed slot. */
-private class FurnitureSlot(val index: Int, val before: ItemStack?, val after: ItemStack) {
+internal class FurnitureSlot(val index: Int, val before: ItemStack?, val after: ItemStack) {
     fun current(player: Player) = player.inventory.getItem(index)?.takeUnless { it.type.isAir }
 
     companion object {
@@ -98,7 +107,7 @@ private class FurnitureSlot(val index: Int, val before: ItemStack?, val after: I
 
 /** Keep optional Vault types out of the always-loaded class. All amounts are whole coins. */
 private object GardenVault {
-    fun purchase(player: Player, station: KitchenStation?, slot: FurnitureSlot?): String? {
+    fun purchase(player: Player, station: GardenFixture?, slot: FurnitureSlot?): String? {
         val service = Bukkit.getServicesManager().getRegistration(Economy::class.java) ?: return UNAVAILABLE
         val economy = service.provider
         if (!service.plugin.isEnabled || !economy.isEnabled) return UNAVAILABLE
