@@ -89,14 +89,16 @@ class StaffMeleeGeometryTest : FreeSpec({
 
             val contact = frames[STAFF_MELEE_PEAK_TICK / StaffSpellDisplayEffects.FRAME_TICKS]
             val landed = frames[STAFF_MELEE_CONTACT_TICK / StaffSpellDisplayEffects.FRAME_TICKS]
-            (abs(meleeTestBounds(contact).maxZ - 7.0f) < 0.002f) shouldBe true
-            val contactMinZ = meleeTestBounds(contact).minZ
+            val footprint = meleeTestBounds(contact)
             if (spell == StaffSpell.LUNAR) {
-                (contactMinZ >= 1.4f && contactMinZ < 6.0f) shouldBe true
+                // At ground level the outer edge projects just short of the eye-centred radius.
+                (footprint.maxZ in 6.95f..7.002f && footprint.minZ in 1.4f..2f) shouldBe true
+                samePose(contact, landed) shouldBe false
             } else {
-                (contactMinZ in 1.7f..2.6f) shouldBe true
+                (abs(footprint.maxZ - 7.0f) < 0.002f) shouldBe true
+                (footprint.minZ in 1.7f..2.6f) shouldBe true
+                samePose(contact, landed) shouldBe true
             }
-            samePose(contact, landed) shouldBe true
             (frames.last().maxOf { it.scale.length() } < 0.01f) shouldBe true
             staffMeleeDisplayParts(spell, STAFF_MELEE_EFFECT_TICKS, STAFF_MELEE_EFFECT_TICKS, 7.0) shouldBe emptyList()
         }
@@ -200,29 +202,21 @@ class StaffMeleeGeometryTest : FreeSpec({
         (lunar.first().scale.x < lunar[lunar.size / 2].scale.x) shouldBe true
         val earlyLunar = staffMeleeDisplayParts(StaffSpell.LUNAR, 2, 16, 7.0)
         (lunar.any { part -> part.center.distance(earlyLunar.single { it.identity == part.identity }.center) > .6f }) shouldBe true
-        staffMeleeDisplayParts(StaffSpell.LUNAR, 8, 16, 7.0)
-            .filter { it.identity?.startsWith("lunar:echo:") == true }
-            .all { it.scale.x > staffMeleeDisplayParts(StaffSpell.LUNAR, 6, 16, 7.0)
-                .single { previous -> previous.identity == it.identity }.scale.x } shouldBe true
-        val orderedArc = lunar.sortedBy { it.identity!!.substringAfterLast(':').toInt() }
-        val left = orderedArc.first().center
-        val crown = orderedArc[orderedArc.size / 2].center
-        val right = orderedArc.last().center
-        (crown.z > maxOf(left.z, right.z) + 0.7f) shouldBe true
-        (left.y > right.y + 1.3f) shouldBe true
-        (crown.x < minOf(left.x, right.x) - 2.0f) shouldBe true
-        (meleeTestBounds(lunar).maxY - meleeTestBounds(lunar).minY > 2.4f) shouldBe true
-
-
+        val heel = lunar.first().center
+        val crown = lunar.maxBy { it.center.y }.center
+        val tip = lunar.last().center
+        (crown.z > maxOf(heel.z, tip.z) + 1.2f) shouldBe true
+        (crown.y > heel.y + .65f && crown.y > tip.y + 1.9f) shouldBe true
+        (tip.x - heel.x > 4.6f) shouldBe true
     }
 
-    "the central reticle remains clear while the lunar crescent has an upright hollow center" {
+    "the central reticle remains clear beneath the hook at contact" {
         meleeSpells.forEach { spell ->
             val parts = staffMeleeDisplayParts(spell, 4, 16, 7.0)
             val centerCorridor = parts.filter { abs(it.center.x) < 0.9f }
             centerCorridor.isNotEmpty() shouldBe true
             if (spell == StaffSpell.LUNAR) {
-                parts.filter { it.identity?.startsWith("lunar:arc:") == true }.none { part ->
+                parts.none { part ->
                     val bounds = meleeTestBounds(listOf(part))
                     bounds.minX < .2f && bounds.maxX > -.2f && bounds.minY < .40f && bounds.maxY > .10f
                 } shouldBe true

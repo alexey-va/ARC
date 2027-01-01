@@ -2,6 +2,8 @@ package ru.arc.staffspells
 
 import io.kotest.core.spec.style.FreeSpec
 import io.kotest.matchers.shouldBe
+import org.joml.Vector3f
+import kotlin.math.abs
 
 class StaffLunarGeometryTest : FreeSpec({
     "secondary crescents crumble after contact while the bounded shard field remains" {
@@ -44,7 +46,40 @@ class StaffLunarGeometryTest : FreeSpec({
         }
     }
 
-    "the lower horn vanishes while the high edge stays intact for the last glint" {
+    "the scythe sweeps across both flanks without pausing or stretching at contact" {
+        fun pose(age: Int) = staffMeleeDisplayParts(StaffSpell.LUNAR, age, staffMeleeDuration(StaffSpell.LUNAR), 7.0)
+            .associateBy { it.identity }
+        val frames = (0..10 step 2).map(::pose)
+        val x = frames.map { (it.getValue("lunar:arc:4").center.x + it.getValue("lunar:arc:5").center.x) / 2 }
+        (x.first() < -3.5f && x.last() > 3.5f && x.zipWithNext().all { (a, b) -> b > a }) shouldBe true
+        (abs(x[2]) < .25f && x[2] - x[1] > 2.5f && x[3] - x[2] > 2.5f) shouldBe true
+        val windup = frames[1]
+        (windup.getValue("lunar:edge:0").center.length() > windup.getValue("lunar:edge:7").center.length()) shouldBe true
+        val lengths = frames.take(5).map { frame ->
+            val hinge = frame.getValue("lunar:star:v").center
+            (hinge.distance(frame.getValue("lunar:arc:0").center) < .5f) shouldBe true
+            hinge.distance(frame.getValue("lunar:haft:grip").center)
+        }
+        (lengths.min() > 3f && lengths.max() - lengths.min() < .001f) shouldBe true
+    }
+
+    "the silver trail joins the moving blade tip and crosses the target below the reticle" {
+        fun end(part: StaffDisplayPart, side: Float) =
+            part.rotation.transform(Vector3f(0f, 0f, side * part.scale.z)).add(part.center)
+        for (age in 2..8 step 2) {
+            val parts = staffMeleeDisplayParts(StaffSpell.LUNAR, age, 20, 7.0).associateBy { it.identity }
+            val tip = end(parts.getValue("lunar:arc:9"), -.5f)
+            val trail = (0..3).map { parts.getValue("lunar:wake:$it") }
+            (tip.distance(end(trail.first(), -.5f)) < .03f) shouldBe true
+            trail.zipWithNext().all { (a, b) -> end(a, .5f).distance(end(b, -.5f)) < .001f } shouldBe true
+            if (age == STAFF_MELEE_PEAK_TICK) {
+                val cut = end(trail[1], .5f)
+                (abs(cut.x) < .12f && cut.y in -1f..-.3f && abs(cut.z - 4.5f) < .1f) shouldBe true
+            }
+        }
+    }
+
+    "the tip recedes toward the socket for the last glint" {
         fun arc(age: Int) = staffMeleeDisplayParts(StaffSpell.LUNAR, age, 20, 7.0)
             .filter { it.identity?.startsWith("lunar:arc:") == true }
         val contact = arc(6)
@@ -52,7 +87,7 @@ class StaffLunarGeometryTest : FreeSpec({
         fading.map { it.identity } shouldBe contact.map { it.identity }
         (fading.first().scale.length() > .5f) shouldBe true
         (fading.last().scale.length() < .01f) shouldBe true
-        (fading.first().center.y > fading.last().center.y + 1.3f) shouldBe true
+        (fading.first().scale.distance(contact.first().scale) < .001f) shouldBe true
     }
 
     "an early wall turn lights the same gold hinge and reverses the two blade colours" {

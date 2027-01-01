@@ -43,6 +43,10 @@ internal fun staffMeleeDisplayParts(
     if (spell == StaffSpell.FROST) return staffFrostFanParts(ageTicks, endTick, targetReach)
 
     val progress = smoothMelee(ageTicks.toDouble() / STAFF_MELEE_PEAK_TICK)
+    if (spell == StaffSpell.LUNAR) {
+        val blade = staffLunarCut(ageTicks, endTick, targetReach)
+        return blade + staffMeleeEdge(spell, targetReach, ageTicks, progress, blade)
+    }
     val followThrough = smoothMelee((ageTicks - STAFF_MELEE_CONTACT_TICK).toDouble() / 2.0)
     val shape = meleeShape(spell, progress, followThrough)
     if (shape.isEmpty() || shape.size > MAX_PARTS) return emptyList()
@@ -68,10 +72,8 @@ internal fun staffMeleeDisplayParts(
         )).coerceAtLeast(0.001)
     }
 
-    val fitted = shape.mapIndexed { index, part ->
-        val opacity = if (spell == StaffSpell.LUNAR) staffLunarCutFade(index, fade, followThrough)
-            else fade.toFloat()
-        val scaleFactor = (fit * opacity).coerceAtLeast(0.001f)
+    val fitted = shape.map { part ->
+        val scaleFactor = (fit * fade.toFloat()).coerceAtLeast(0.001f)
         part.copy(
             center = Vector3f(
                 part.center.x * fit,
@@ -106,10 +108,10 @@ private fun staffMeleeEdge(spell: StaffSpell, reach: Double, age: Int, progress:
             add(part.copy(identity = id, visible = life * progress > .001))
         }
         if (spell == StaffSpell.LUNAR) {
-            // The silver cut races right to left across the floor beneath the upright crescent.
+            // The silver cut races right to left across the floor beneath the moving hook.
             fun rim(i: Int): Vector3f {
                 val turn = i / 4.0 - 1.0
-                val advance = progress + turn * .76 * progress * (1.0 - progress)
+                val advance = progress - turn * .76 * progress * (1.0 - progress)
                 return point(turn, -.99 - .15 * abs(turn), advance + (1.0 - advance) * 3.2 / reach)
             }
             repeat(8) { i ->
@@ -149,7 +151,9 @@ internal fun staffMeleeParticles(
     }
     if (spell !in STAFF_MELEE_SPELLS || ageTicks !in listOf(2, 4, 6) ||
         ageTicks > MELEE_PARTICLE_STOP_TICK || durationTicks <= ageTicks) return emptyList()
-    val parts = staffMeleeDisplayParts(spell, ageTicks, durationTicks, reach)
+    // Emissions are immediate, while a sent display pose reaches its destination two ticks later.
+    val pose = if (spell == StaffSpell.LUNAR) ageTicks - StaffSpellDisplayEffects.FRAME_TICKS else ageTicks
+    val parts = staffMeleeDisplayParts(spell, pose, durationTicks, reach)
     if (parts.isEmpty()) return emptyList()
     val samples = when (spell) {
         StaffSpell.FAULT -> listOf(
@@ -169,7 +173,7 @@ internal fun staffMeleeParticles(
             surfaceSample(parts, "lunar:arc:7", Particle.DUST_COLOR_TRANSITION, 1,
                 staffFade(0xbac3ec, 0xfaf7e9, 0.8f), Vector(0.025, 0.025, 0.025)),
             surfaceSample(parts, "lunar:arc:9", Particle.END_ROD, 1, spread = Vector(0.035, 0.035, 0.035)),
-            surfaceSample(parts, "lunar:arc:11", Particle.END_ROD, 1, spread = Vector(0.035, 0.035, 0.035)),
+            surfaceSample(parts, "lunar:star:v", Particle.END_ROD, 1, spread = Vector(0.035, 0.035, 0.035)),
         )
 
         StaffSpell.TIDE -> listOf(
@@ -331,8 +335,6 @@ private fun meleeShape(spell: StaffSpell, progress: Double, followThrough: Doubl
                 )
             }
         }
-
-        StaffSpell.LUNAR -> addAll(staffLunarCut(p, follow))
 
         StaffSpell.TIDE -> {
             // The body advances as one overlapping water wall, rises into a curled crest, then

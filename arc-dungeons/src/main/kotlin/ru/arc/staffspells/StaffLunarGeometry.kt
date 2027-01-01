@@ -59,25 +59,64 @@ private fun MutableList<StaffDisplayPart>.moonStar(id: String, center: Vector3f,
     add(StaffDisplayPart(material, center, Vector3f(1.16f, .16f, .16f).mul(size), rotation, identity = "$id:h"))
 }
 
-internal fun staffLunarCut(progress: Double, follow: Double): List<StaffDisplayPart> = buildList(40) {
-    // Melee owns the reach fitting and sends the contact pose two ticks before damage.
-    val sweep = sin(progress * PI).toFloat()
-    val p = progress.toFloat()
-    val f = follow.toFloat()
-    val size = .08f + .92f * p
-    val blade = MoonBlade(Vector3f(-.42f + sweep * 1.58f - .88f * p - .75f * f, .1f + .23f * sweep - .04f * p,
-        1.44f + 1.6f * p), Vector3f(-.85f, -.045f, .73f), Vector3f(.016f + .08f * f, .966f, .09f), size)
-    blade.draw(this, 12, 1.51f, 3.04f, .83f, blueBlade, arrayOf("lunar:arc:", "lunar:echo:", "lunar:spine:"))
-    moonStar("lunar:star", blade.point(-1.54f, .12f), .37f * size, Material.OCHRE_FROGLIGHT)
-    moonStar("lunar:cut", Vector3f(0f, -.25f, .69f), .92f * (2 * p - 1).coerceAtLeast(0f) * (1 - f), Material.SMOOTH_QUARTZ,
-        Quaternionf().rotationZ(-1.11f))
-}
+/**
+ * A rigid scythe pivots above the grip. The send at age four crosses the aim line
+ * at tick six on the client. Keep turning through contact, including on a miss.
+ */
+internal fun staffLunarCut(age: Int, duration: Int, reach: Double): List<StaffDisplayPart> = buildList(40) {
+    val strike = (age.toDouble() / STAFF_MELEE_PEAK_TICK).coerceIn(0.0, 1.0)
+    val exit = ((age - STAFF_MELEE_PEAK_TICK) / 6.0).coerceIn(0.0, 1.0)
+    val turn = if (age <= STAFF_MELEE_PEAK_TICK) -56.0 * cos(strike * PI / 2)
+        else 54.0 * (1.0 - (1.0 - exit) * (1.0 - exit) * (1.0 - exit))
+    val yaw = Math.toRadians(turn).toFloat()
+    val scale = (reach / 7.0).toFloat()
+    val lift = (1.0 - strike).toFloat()
+    val rotation = Quaternionf().rotationY(yaw).rotateZ(.27f * lift + .14f * exit.toFloat())
+    val pivot = Vector3f(0f, .17f * lift, 2.13f * scale)
+    fun point(x: Float, y: Float, z: Float) = rotation.transform(Vector3f(x, y, z).mul(scale)).add(pivot)
 
-// Chords are ordered top to bottom. Extinguish the low horn first without recycling its handles.
-internal fun staffLunarCutFade(index: Int, fade: Double, follow: Double): Float {
-    val visibility = if (index >= 36 || fade <= .001) fade else (fade * 12 - (index / 3)).coerceIn(0.0, 1.0)
-    val gleam = if (index < 36 && index % 3 == 1) .83 + .17 * follow else 1.0
-    return (visibility * gleam).toFloat().coerceAtLeast(.001f)
+    // One silver edge, a blue bevel and a dark back all turn around the same gold socket.
+    val depth = 2.60f
+    val radius = 2.42f
+    val blade = MoonBlade(point(.20f, 1.24f, 4.68f), rotation.transform(Vector3f(.08f, .64f, .80f)),
+        rotation.transform(Vector3f(-1f, .275f, .11f)), scale)
+    val segments = 10
+    blade.draw(this, segments, radius, depth, .90f, blueBlade, arrayOf("lunar:arc:", "lunar:echo:", "lunar:spine:"))
+
+    val grip = point(-.40f, -.82f, -.48f)
+    val heel = blade.point(-depth, radius)
+    fun shaft(id: String, from: Float, to: Float, width: Double, material: Material) {
+        add(link(material, Vector3f(grip).lerp(heel, from), Vector3f(grip).lerp(heel, to),
+            width * scale, width * scale).copy(identity = "lunar:haft:$id"))
+    }
+    shaft("grip", 0f, .28f, .16, Material.BLUE_CONCRETE)
+    shaft("band", .28f, .36f, .21, Material.GOLD_BLOCK)
+    shaft("pole", .36f, .91f, .17, Material.LAPIS_BLOCK)
+    shaft("socket", .91f, 1.06f, .31, Material.GOLD_BLOCK)
+    moonStar("lunar:star", heel, .50f * scale, Material.OCHRE_FROGLIGHT, rotation)
+
+    // The thin wake follows the tip through the victim, beneath the reticle.
+    val tip = blade.point(-depth, -radius).sub(pivot)
+    fun wake(i: Int): Vector3f {
+        val inset = 1f - .05f * i * (5 - i)
+        return Vector3f(tip).rotateY(-.39f * i).mul(inset).add(pivot)
+    }
+    val glint = (strike * (1.0 - moonEase((age - 5) / 5.0))).toFloat()
+    repeat(4) { i ->
+        val stroke = link(if (i < 2) Material.SMOOTH_QUARTZ else Material.BLUE_ICE,
+            wake(i), wake(i + 1), (.17 - .03 * i) * scale, (.10 - .016 * i) * scale)
+        if (glint > .001f) stroke.scale.mul(glint, glint, 1f) else stroke.scale.mul(.001f)
+        add(stroke.copy(identity = "lunar:wake:$i", visible = glint > .001f))
+    }
+
+    // Peel the tip back to the socket, then extinguish the haft in the same scene.
+    val span = (duration - StaffSpellDisplayEffects.FRAME_TICKS - STAFF_MELEE_FADE_START_TICK).coerceAtLeast(1)
+    val fade = moonEase((age - STAFF_MELEE_FADE_START_TICK).toDouble() / span)
+    if (fade > 0) forEachIndexed { index, part ->
+        val segment = index / blueBlade.size
+        val left = if (segment < segments) ((1 - fade) * segments - segment).coerceAtMost(1.0) else 1 - fade
+        part.scale.mul(left.coerceAtLeast(.001).toFloat())
+    }
 }
 
 private val iceJaw = arrayOf(Material.SMOOTH_QUARTZ, Material.BLUE_CONCRETE)
