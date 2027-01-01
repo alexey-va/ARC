@@ -7,7 +7,8 @@ async function seed(endpoint, playerName) {
   const entry = (id, message) => ({ id, message, displayName: id, material: 'PAPER', rank: 'Для всех' });
   const catalog = { catalogId: 'catalog', schemaVersion: 1, revision: 'join-e2e', updatedAt: Date.now(),
     joinPrefix: '<green>● ', leavePrefix: '<red>◆ ',
-    join: Array.from({ length: 13 }, (_, i) => entry(`join_${i}`, `%player_name% фраза ${i}`)),
+    // One personal message plus twenty shared phrases leaves one phrase on page two.
+    join: Array.from({ length: 20 }, (_, i) => entry(`join_${i}`, `%player_name% фраза ${i}`)),
     leave: [entry('leave_0', '%player_name% ушёл')] };
   const personal = { player: playerName, joinMessages: ['%player_name% legacy welcome'], leaveMessages: [],
     customJoinMessages: ['legacy welcome'], customLeaveMessages: [], timestamp: Date.now() };
@@ -31,6 +32,13 @@ test('native join editor replaces and removes the full prefix and persists the s
   player.bot._client.on('show_dialog', observe);
   const actions = () => [...(dialog?.actions ?? []), dialog?.exit_action].filter(Boolean);
   const button = key => actions().find(action => action.action?.id?.endsWith(`/${key}`));
+  function checkCatalog(count, direction) {
+    // Ignore decorative cells without an action and keep the history footer separate.
+    const ids = dialog.actions.map(a => a.action?.id?.split('/').pop()).filter(Boolean);
+    assert.equal(ids.length, count + 3);
+    assert.ok(ids.slice(0, count).every(id => /^(own|phrase)_\d+$/.test(id)));
+    assert.deepEqual(ids.slice(count), ['custom', 'switch', direction]);
+  }
   const ready = key => waitUntil(() => !!button(key), { signal, timeout: 15000, message: `Native dialog missing ${key}` });
   async function click(key, destination, input) {
     const action = button(key); assert.ok(action, `No ${key} action`);
@@ -49,12 +57,13 @@ test('native join editor replaces and removes the full prefix and persists the s
     assert.equal(plain(dialog.title), 'Сообщения при входе');
     // The native codec omits columns when it equals the default (two).
     assert.equal(dialog.columns ?? 2, 2);
-    assert.equal(actions().filter(a => /\/(own|phrase)_/.test(a.action?.id ?? '')).length, 12);
-    assert.deepEqual(actions().filter(a => !/arc_history_exit|close/.test(a.action?.id ?? '')).slice(-4).map(a => a.action.id.split('/').pop()), ['custom', 'switch', 'previous', 'next']);
+    checkCatalog(20, 'next');
     assert.match(plain(button('own_0').label), /★ ✔ ● .*legacy welcome/);
-    await click('previous', 'previous');
+    await click('next', 'previous');
     assert.match(plain(dialog.body[1].contents), /2\/2/);
-    await click('next', 'own_0');
+    checkCatalog(1, 'previous');
+    assert.match(plain(button('phrase_0').label), /фраза 19$/);
+    await click('previous', 'own_0');
     assert.match(plain(dialog.body[1].contents), /1\/2/);
     await click('custom', 'custom_0');
     await click('custom_0', 'edit');
