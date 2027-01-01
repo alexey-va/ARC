@@ -67,11 +67,11 @@ internal class GardenJournal(
 
     fun fittings(
         player: Player, station: BrewStation, current: KitchenFittings,
-        corners: Map<String, () -> Unit> = emptyMap(), change: (KitchenFittings) -> Unit,
+        corners: Map<String, () -> Unit>, tap: (() -> Unit)?, change: (KitchenFittings) -> Unit,
     ) {
         if (!brewing) return
         dialogs.beginFlow(player)
-        BrewBook(player, dialogs).fittings(station, current, corners, change)
+        BrewBook(player, dialogs).fittings(station, current, corners, tap, change)
     }
 
     fun trophy(player: Player, ingredient: KitchenIngredient, accept: () -> Unit) =

@@ -100,7 +100,7 @@ internal class BrewService(
                 if (player.gameMode == mode && near(player, module) && BrewBlocks.owns(player, module.block) &&
                     near(player, corner) && BrewBlocks.owns(player, corner.block) &&
                     kitchenClear(player.eyeLocation, corner.base.clone().add(0.0, 1.08, 0.0))) {
-                    showFittings(player, corner)
+                    showFittings(player, corner, fromCorner = true)
                 } else hint(player, "Угол недоступен · Подойдите к секции заново.")
             }
         }
@@ -114,16 +114,24 @@ internal class BrewService(
         showFittings(player, module)
     }
 
-    private fun showFittings(player: Player, module: BrewModule) {
+    private fun showFittings(player: Player, module: BrewModule, fromCorner: Boolean = false) {
         val block = module.block
         if (busy(block)) return hint(player, "Сначала завершите работу и заберите заказ.", AMBER)
         val before = module.fittings
         val mode = player.gameMode
-        book.fittings(player, module.type, before, corners(player, module)) { next ->
-            if (mode != player.gameMode || !near(player, module) || !BrewBlocks.owns(player, block) ||
-                module.fittings != before || busy(block) || !kitchenClear(player.eyeLocation, module.base.clone().add(0.0, 1.08, 0.0))) {
-                return@fittings hint(player, "Условия изменились · Откройте свободную тумбу заново.")
-            }
+        fun usable(): Boolean {
+            if (mode == player.gameMode && near(player, module) && BrewBlocks.owns(player, block) &&
+                module.fittings == before && !busy(block) &&
+                kitchenClear(player.eyeLocation, module.base.clone().add(0.0, 1.08, 0.0))) return true
+            hint(player, "Условия изменились · Откройте свободную тумбу заново.")
+            return false
+        }
+        // The adjacent worktop targets can screen the entire basin when viewed from the floor.
+        val tap: (() -> Unit)? = if (fromCorner && before.sink) {
+            { if (usable() && player.inventory.itemInMainHand.type.isAir) toggleTap(module) }
+        } else null
+        book.fittings(player, module.type, before, corners(player, module), tap) { next ->
+            if (!usable()) return@fittings
             if (before.wall != next.wall) {
                 if (block.y >= block.world.maxHeight - 2) return@fittings hint(player, "Здесь слишком высоко для полки.")
                 val above = block.getRelative(0, 2, 0)
@@ -146,6 +154,12 @@ internal class BrewService(
         }
     }
 
+    private fun toggleTap(module: BrewModule) {
+        val opened = module.toggleTap(clock())
+        val sound = if (opened) Sound.ITEM_BOTTLE_FILL else Sound.BLOCK_LEVER_CLICK
+        module.base.world.playSound(module.base.clone().add(0.0, 1.3, 0.0), sound, .6f, if (opened) 1.15f else .85f)
+    }
+
     private fun use(player: Player, block: Block) {
         val module = modules[BrewCell(block.location)] ?: return
         if (!clicks.begin(player.uniqueId, Bukkit.getCurrentTick()) || !near(player, module)) return
@@ -153,10 +167,7 @@ internal class BrewService(
         if (module.type == BrewStation.COUNTER) {
             if (player.isSneaking && kitchen.neighbours(player, module.base)) return
             if (module.fittings.sink && player.inventory.itemInMainHand.type.isAir && !player.isSneaking) {
-                val opened = module.toggleTap(clock())
-                val sound = if (opened) Sound.ITEM_BOTTLE_FILL else Sound.BLOCK_LEVER_CLICK
-                player.world.playSound(module.base.clone().add(0.0, 1.3, 0.0), sound, .6f, if (opened) 1.15f else .85f)
-                return
+                return toggleTap(module)
             }
             val order = current(player)
             if (order != null && order.cell in line(player, module)) return hint(player, order.note(clock()), AMBER)

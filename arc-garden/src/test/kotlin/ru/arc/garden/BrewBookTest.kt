@@ -184,6 +184,19 @@ class BrewBookTest : FunSpec({
         verify(exactly = 0) { visit.player.inventory }
     }
 
+    test("the recessed sink tap can be operated through its corner without removing any fittings") {
+        val visit = BrewVisit()
+        var toggles = 0
+        BrewBook(visit.player, visit.dialogs).fittings(BrewStation.COUNTER, KitchenFittings(true, KitchenWall.DRYER),
+            tap = { toggles++ }) { error("Tap changed the fittings") }
+        val page = visit.page
+        page.columns shouldBe 2
+        page.button("tap").closeDialogBeforeAction shouldBe true
+        visit.click("tap", page)
+        toggles shouldBe 1
+        inspect("fittings-hidden-sink", page)
+    }
+
     test("a neighbouring front opens the named corner without changing or closing the current section") {
         val visit = BrewVisit()
         val book = BrewBook(visit.player, visit.dialogs)

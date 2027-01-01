@@ -32,7 +32,7 @@ class BrewServiceTest : FunSpec({
             install(3, 5, BrewStation.GRILL, BlockFace.EAST)
             val corners = slot<Map<String, () -> Unit>>()
             val edit = slot<(KitchenFittings) -> Unit>()
-            every { book.fittings(eq(owner), any(), any(), capture(corners), capture(edit)) } returns Unit
+            every { book.fittings(eq(owner), any(), any(), capture(corners), any(), capture(edit)) } returns Unit
             fun open(): () -> Unit {
                 paper.server.scheduler.performTicks(4L)
                 checkNotNull(service.blocks.decorate)(owner, base)
@@ -43,7 +43,7 @@ class BrewServiceTest : FunSpec({
             edit.captured(KitchenFittings(wall = KitchenWall.SPICES))
             wall = true
             first()
-            verify(exactly = 0) { book.fittings(eq(owner), eq(BrewStation.PREP), any(), any(), any()) }
+            verify(exactly = 0) { book.fittings(eq(owner), eq(BrewStation.PREP), any(), any(), any(), any()) }
             wall = false
             open().invoke()
             edit.captured(KitchenFittings(wall = KitchenWall.HERBS))
@@ -55,7 +55,7 @@ class BrewServiceTest : FunSpec({
             service.blocks.removed(hidden)
             service.blocks.added(hidden, BrewStation.PREP)
             old()
-            verify(exactly = 1) { book.fittings(eq(owner), eq(BrewStation.PREP), any(), any(), any()) }
+            verify(exactly = 1) { book.fittings(eq(owner), eq(BrewStation.PREP), any(), any(), any(), any()) }
         }
     }
 
@@ -128,7 +128,7 @@ class BrewServiceTest : FunSpec({
             val block = install(4, 4, BrewStation.PREP)
             val option = KitchenFittings(wall = KitchenWall.HERBS)
             checkNotNull(service.blocks.decorate)(guest, block)
-            verify(exactly = 0) { book.fittings(eq(guest), any(), any(), any(), any()) }
+            verify(exactly = 0) { book.fittings(eq(guest), any(), any(), any(), any(), any()) }
             val edit = change(block)
             owner.gameMode = GameMode.CREATIVE
             edit(option)
@@ -291,7 +291,7 @@ private class BrewFixture(val paper: MockBukkitTestRuntime) {
 
     fun change(block: Block): (KitchenFittings) -> Unit {
         val edit = slot<(KitchenFittings) -> Unit>()
-        every { book.fittings(eq(owner), any(), any(), any(), capture(edit)) } returns Unit
+        every { book.fittings(eq(owner), any(), any(), any(), any(), capture(edit)) } returns Unit
         paper.server.scheduler.performTicks(4L)
         checkNotNull(service.blocks.decorate)(owner, block)
         return edit.captured

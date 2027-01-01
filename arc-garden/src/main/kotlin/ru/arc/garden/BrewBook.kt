@@ -190,10 +190,10 @@ internal class BrewBook(
 
     fun fittings(
         station: BrewStation, current: KitchenFittings, corners: Map<String, () -> Unit> = emptyMap(),
-        change: (KitchenFittings) -> Unit,
+        tap: (() -> Unit)? = null, change: (KitchenFittings) -> Unit,
     ) {
         val counter = station == BrewStation.COUNTER
-        val columns = if (corners.size + (if (counter) 1 else 0) > 1) 2 else 1
+        val columns = if (tap != null || corners.size + (if (counter) 1 else 0) > 1) 2 else 1
         val width = if (columns == 1) 208 else 149
         val title = if (counter && current.sink) "Мойка" else station.title
         val state = panel(
@@ -216,6 +216,10 @@ internal class BrewBook(
             if (surface != null && adjacent.size < 2) {
                 // Leave the left or right slot for the corresponding neighbour.
                 add(if ("Угол слева" in corners) 1 else 0, surface)
+            }
+            if (tap != null && current.sink) {
+                add(button("tap", KitchenIcon.SINK, "Кран", "Открыть или закрыть воду", MINT, width,
+                    close = true, action = tap))
             }
             // The installed upper unit is shown above. Offer only different finishes.
             for (wall in KitchenWall.entries) {
