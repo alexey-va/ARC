@@ -88,10 +88,15 @@ internal class GardenerService(
     }
 
     private val workers = mutableMapOf<UUID, Worker>()
+    private val refusals = GardenClicks(guardTicks = 4)
     private var now = 0L
 
     @EventHandler fun joined(event: PlayerJoinEvent) = join(event.player)
-    @EventHandler(priority = EventPriority.LOWEST) fun quit(event: PlayerQuitEvent) = leave(event.player)
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun quit(event: PlayerQuitEvent) {
+        refusals.forget(event.player.uniqueId)
+        leave(event.player)
+    }
     @EventHandler fun change(event: PlayerChangedWorldEvent) { workers[event.player.uniqueId]?.hide() }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -344,7 +349,9 @@ internal class GardenerService(
         val worker = workers[player.uniqueId]
         val walk = worker?.walk
         if (worker == null || walk == null || walk.entityId != target.uniqueId) {
-            reject(player, "Подбодрить садовника может только хозяин.")
+            if (refusals.begin(player.uniqueId, now.toInt())) {
+                reject(player, "Подбодрить садовника может только хозяин.")
+            }
             return
         }
         if (now < worker.encourageAt || !player.isOnline || player.world !== target.world ||

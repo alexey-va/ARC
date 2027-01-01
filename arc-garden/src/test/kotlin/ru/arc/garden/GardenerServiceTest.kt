@@ -8,6 +8,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.verify
 import io.mockk.Runs
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
@@ -137,6 +138,21 @@ class GardenerServiceTest : FunSpec({
             run(1)
             service.status(owner) shouldBe null
             calls.size shouldBe 0
+        }
+    }
+
+    test("a guest right click can send two entity events but only one refusal") {
+        withGardener {
+            service.place(owner) shouldBe true
+            val guest = mockk<Player>(relaxed = true)
+            every { guest.uniqueId } returns UUID.randomUUID()
+            val aimed = PlayerInteractAtEntityEvent(guest, actor, Vector(), EquipmentSlot.HAND)
+            val general = PlayerInteractEntityEvent(guest, actor, EquipmentSlot.HAND)
+            service.interactAt(aimed)
+            service.interact(general)
+            aimed.isCancelled shouldBe true
+            general.isCancelled shouldBe true
+            verify(exactly = 1) { guest.sendActionBar(any<Component>()) }
         }
     }
 
