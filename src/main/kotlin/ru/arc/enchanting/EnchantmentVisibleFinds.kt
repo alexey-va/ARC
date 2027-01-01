@@ -25,12 +25,12 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.inventory.ItemStack
-import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.paper.api.ArcNativeCleanupService
@@ -38,6 +38,7 @@ import ru.arc.paper.display.PacketItemDisplay
 import ru.arc.paper.display.PaperPacketDisplays
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.function.BooleanSupplier
 import java.util.logging.Level
@@ -59,9 +60,9 @@ internal fun validateEnchantmentFindChances(boxPercent: Double, keyPercent: Doub
 
 /**
  * Main-thread owner of persistent host-bound finds and their client-only displays.
- * At most one find per source/chunk, 128 loaded scenes (256 item displays) and 128 preparations.
- * Old chunk quotas are reserved at reveal. A claim removes its durable find before spawning its
- * exact saved reward: uncertain spawn outcomes are never replayed. Native chunk/item saves retain
+ * Each host has its own marker and saved item. Old single-find records stay claimable in place.
+ * A claim removes its exact marker before spawning the saved reward. Uncertain spawn outcomes
+ * are never replayed. Native chunk/item saves retain
  * vanilla crash/backup boundaries; this is not an atomic cross-inventory crash journal.
  */
 internal class EnchantmentVisibleFinds(
@@ -69,32 +70,43 @@ internal class EnchantmentVisibleFinds(
     private val createReward: (EnchantmentFindReward) -> CompletableFuture<ItemStack?>,
     private val displays: PaperPacketDisplays = PaperPacketDisplays(plugin, "ae-visible-finds"),
     private val tasks: LifecycleTaskScope = LifecycleTaskScope(),
-    private val clockMillis: () -> Long = System::currentTimeMillis,
     private val readTreasureKey: (ItemStack) -> String? = ::readEnchantmentLootboxTreasureKey,
     private val nativeCleanup: ArcNativeCleanupService = requireNotNull(plugin.server.servicesManager.load(ArcNativeCleanupService::class.java)),
     private val serverStopping: () -> Boolean = { plugin.server.isStopping },
 ) : Listener, AutoCloseable {
-    private data class Policy(val worlds: Set<String>, val materials: Set<Material>, val cooldownSeconds: Long)
-    private data class FindKey(val world: UUID, val chunkX: Int, val chunkZ: Int, val source: EnchantmentFindSource)
-    private data class Position(val world: UUID, val x: Int, val y: Int, val z: Int)
+    private data class Policy(val worlds: Set<String>, val materials: Set<Material>)
+    private data class ChunkKey(val world: UUID, val x: Int, val z: Int)
+    private data class Position(val world: UUID, val x: Int, val y: Int, val z: Int) {
+        val chunk get() = ChunkKey(world, x shr 4, z shr 4)
+    }
+    private class ChunkState {
+        val active = mutableSetOf<Position>()
+        val preparing = mutableMapOf<Position, Preparation>()
+        var scanned = false
+    }
     private data class Find(
         val x: Int, val y: Int, val z: Int, val material: Material, val face: BlockFace,
-        val reward: EnchantmentFindReward, val createdAt: Long,
+        val reward: EnchantmentFindReward, val source: EnchantmentFindSource,
+        val id: String = UUID.randomUUID().toString(), val legacy: Boolean = false,
     ) {
-        fun encode() = listOf("1", x, y, z, material.name, face.name, reward.name, createdAt).joinToString("|")
+        val marker = if (legacy) LEGACY_MARKERS.getValue(source) else markerKey(x, y, z)
+        val rewardKey = if (legacy) NamespacedKey("arc", "ae_${source.name.lowercase(Locale.ROOT)}_find_item_v1")
+            else NamespacedKey("arc", "ae_find_item_v2_${suffix(x, y, z)}")
+        val encoded = if (legacy) "1|$x|$y|$z|${material.name}|${face.name}|${reward.name}|$id"
+            else "2|$x|$y|$z|${material.name}|${face.name}|${reward.name}|${source.name}|$id"
         fun isAt(block: Block) = block.x == x && block.y == y && block.z == z
     }
     private data class Scene(val world: World, val find: Find, val handles: List<PacketItemDisplay>)
-    private data class Preparation(val find: Find, val expectedState: String)
+    private class Preparation(val expectedState: String)
     private data class BreakCapture(
-        val event: BlockBreakEvent, val source: EnchantmentFindSource, val find: Find?,
+        val event: BlockBreakEvent, val material: Material, val find: Find?,
         val canClaim: Boolean, val creativeTestBreak: Boolean, val afterAccepted: () -> Unit, var drop: BlockDropItemEvent? = null,
     )
     /** Detached native claim: no retired runtime, tasks, configuration, factories or global bindings. */
     private data class ClaimReceipt(
         val event: BlockBreakEvent, val drop: BlockDropItemEvent?, val canClaim: Boolean,
         val creativeTestBreak: Boolean,
-        val find: Find, val marker: NamespacedKey, val rewardKey: NamespacedKey, val reward: ItemStack?,
+        val find: Find, val reward: ItemStack?,
     ) {
         /** Returns true only when this exact durable find was consumed. */
         fun settle(): Boolean {
@@ -104,9 +116,9 @@ internal class EnchantmentVisibleFinds(
             if (creativeTestBreak && !block.type.isAir) return false
             if (drop == null && block.type == find.material) return false
             val data = block.chunk.persistentDataContainer
-            if (data.get(marker, PersistentDataType.STRING) != find.encode()) return false
-            data.remove(marker)
-            data.remove(rewardKey)
+            if (data.get(find.marker, PersistentDataType.STRING) != find.encoded) return false
+            data.remove(find.marker)
+            data.remove(find.rewardKey)
             if (canClaim && event.isDropItems && drop != null && !drop.isCancelled &&
                 drop.blockState.type == find.material && reward != null) {
                 // The player was eligible at the accepted break. Disconnecting during stop does not revoke it.
@@ -118,12 +130,11 @@ internal class EnchantmentVisibleFinds(
     }
 
     private val policies = mutableMapOf<EnchantmentFindSource, Policy>()
-    private val active = LinkedHashMap<FindKey, Scene>()
-    private val preparing = mutableMapOf<FindKey, Preparation>()
+    private val active = LinkedHashMap<Position, Scene>()
+    private val chunks = mutableMapOf<ChunkKey, ChunkState>()
+    private val restores = BudgetedTaskQueue(tasks)
     private val breaks = mutableMapOf<Position, BreakCapture>()
     private val loggedFailures = mutableSetOf<String>()
-    private var attemptTick: Int? = null
-    private val attemptedPlayers = mutableSetOf<UUID>()
     private var closed = false
     private var drain: CompletableFuture<Void>? = null
     @Volatile private var retiredClaims: List<ClaimReceipt> = emptyList()
@@ -133,41 +144,34 @@ internal class EnchantmentVisibleFinds(
     }
 
     fun register(settings: EnchantmentMiningLootSettings) {
-        if (settings.survivalBackend) policies[EnchantmentFindSource.MINING] = Policy(settings.worldNames, settings.materials, 0)
+        if (settings.survivalBackend) policies[EnchantmentFindSource.MINING] = Policy(settings.worldNames, settings.materials)
     }
 
     fun register(settings: EnchantmentFarmingLootSettings) {
-        if (settings.survivalBackend) policies[EnchantmentFindSource.FARMING] =
-            Policy(settings.worldNames, settings.materials, settings.cooldownSeconds)
+        if (settings.survivalBackend) policies[EnchantmentFindSource.FARMING] = Policy(settings.worldNames, settings.materials)
     }
 
     fun isFind(block: Block, source: EnchantmentFindSource): Boolean = guarded("read find", false) {
-        loaded(block) && read(block.chunk, source)?.isAt(block) == true
+        loaded(block) && read(block, source) != null
     }
 
     fun available(block: Block, source: EnchantmentFindSource): Boolean {
         if (closed || !loaded(block) || !validHost(block, source)) return false
-        val key = key(block.chunk, source)
-        if (key in preparing || active.size >= MAX_ACTIVE) return false
+        val key = position(block)
+        if (key in active || key in breaks || chunks[key.chunk]?.preparing?.containsKey(key) == true) return false
         val data = block.chunk.persistentDataContainer
-        return !data.has(marker(source)) && quotaAvailable(data, source)
-    }
-
-    /** Mining and farming share one manual discovery attempt per player per server tick. */
-    fun admitRoll(player: UUID, tick: Int): Boolean {
-        if (closed) return false
-        if (attemptTick != tick) { attemptTick = tick; attemptedPlayers.clear() }
-        return attemptedPlayers.add(player)
+        return data.isEmpty || !data.has(markerKey(block.x, block.y, block.z)) &&
+            LEGACY_MARKERS.values.none { read(block.chunk, it)?.isAt(block) == true }
     }
 
     /** Captures provenance before eco's deferred cleanup; final native break AND drop must succeed. */
     fun captureBreak(event: BlockBreakEvent, source: EnchantmentFindSource, canClaim: Boolean,
                      creativeTestBreak: Boolean = false, afterAccepted: () -> Unit = {}) {
-        if (closed || event.isCancelled || !loaded(event.block) || breaks.size >= MAX_PENDING) return
+        if (closed || event.isCancelled || !loaded(event.block)) return
         val position = position(event.block)
         if (position in breaks) return
-        val find = read(event.block.chunk, source)?.takeIf { it.isAt(event.block) }
-        val capture = BreakCapture(event, source, find, canClaim, creativeTestBreak, afterAccepted)
+        val find = read(event.block, source)
+        val capture = BreakCapture(event, event.block.type, find, canClaim, creativeTestBreak, afterAccepted)
         breaks[position] = capture
         tasks.runLater(1) {
             if (closed || breaks.remove(position) !== capture) return@runLater
@@ -181,17 +185,18 @@ internal class EnchantmentVisibleFinds(
         if (capture.event.player.uniqueId == event.player.uniqueId) capture.drop = event
     }
 
-    /** No quota or world mutation occurs until the exact native reward is ready and the host is revalidated. */
+    /** A pending reward reserves only its host. The item and marker are saved after revalidation. */
     fun reveal(block: Block, source: EnchantmentFindSource, face: BlockFace, reward: EnchantmentFindReward,
                stillEligible: (Block) -> Boolean = { true }) {
         guarded("prepare find", Unit) {
-            if (!available(block, source) || preparing.size >= MAX_PENDING || !stillEligible(block)) return@guarded
+            if (!available(block, source) || !stillEligible(block)) return@guarded
             val world = block.world
-            val key = key(block.chunk, source)
-            val now = clockMillis()
-            if (now < 0) return@guarded
-            val find = Find(block.x, block.y, block.z, block.type, face, reward, now)
-            val preparation = Preparation(find, block.blockData.asString)
+            val key = position(block)
+            val chunkKey = key.chunk
+            val state = chunks.getOrPut(chunkKey, ::ChunkState)
+            val preparing = state.preparing
+            val find = Find(block.x, block.y, block.z, block.type, face, reward, source)
+            val preparation = Preparation(block.blockData.asString)
             preparing[key] = preparation
             val future = try { createReward(reward) } catch (failure: Throwable) {
                 preparing.remove(key, preparation)
@@ -201,23 +206,22 @@ internal class EnchantmentVisibleFinds(
             val timeout = tasks.runLater(200) { preparing.remove(key, preparation) }
             future.whenCompleteSync(tasks) { item, failure ->
                 timeout?.cancel()
-                if (closed || preparing[key] !== preparation) return@whenCompleteSync
+                if (closed || chunks[chunkKey] !== state || preparing[key] !== preparation) return@whenCompleteSync
                 preparing.remove(key)
                 guarded("materialize find", Unit) {
                     if (failure != null) throw IllegalStateException("Reward preparation failed", failure)
                     if (item == null || item.type.isAir || item.amount != 1 ||
                         (reward == EnchantmentFindReward.LOOTBOX && !isEnchantmentLootbox(item, readTreasureKey))) return@guarded
-                    if (!world.isChunkLoaded(key.chunkX, key.chunkZ)) return@guarded
+                    if (!world.isChunkLoaded(chunkKey.x, chunkKey.z)) return@guarded
                     val host = world.getBlockAt(find.x, find.y, find.z)
                     if (host.blockData.asString != preparation.expectedState || !available(host, source) || !stillEligible(host)) return@guarded
                     val bytes = item.serializeAsBytes()
                     check(bytes.size in 1..MAX_REWARD_BYTES) { "Find reward exceeds its chunk payload limit" }
-                    // All final checks, reservation and marker writes share the owning thread.
+                    // All final checks and marker writes share the owning thread.
                     if (closed || !available(host, source) || host.blockData.asString != preparation.expectedState) return@guarded
                     val data = host.chunk.persistentDataContainer
-                    reserveQuota(data, source)
-                    data.set(rewardKey(source), PersistentDataType.BYTE_ARRAY, bytes)
-                    data.set(marker(source), PersistentDataType.STRING, find.encode())
+                    data.set(find.rewardKey, PersistentDataType.BYTE_ARRAY, bytes)
+                    data.set(find.marker, PersistentDataType.STRING, find.encoded)
                     show(host.chunk, source, find, item)
                 }
             }
@@ -230,26 +234,29 @@ internal class EnchantmentVisibleFinds(
         if (event.isCancelled || !loaded(block)) return
         val drop = capture.drop
         val player = event.player
-        val accepted = capture.canClaim && event.isDropItems && drop != null && !drop.isCancelled &&
+        val accepted = capture.canClaim && event.isDropItems && drop != null && !drop.isCancelled && drop.blockState.type == capture.material &&
             (!capture.creativeTestBreak || block.type.isAir) && player.isOnline &&
             (player.gameMode == GameMode.SURVIVAL || capture.creativeTestBreak && player.gameMode == GameMode.CREATIVE) &&
             player.world.uid == block.world.uid
         val find = capture.find
         if (find != null) {
-            if (detachClaim(capture)?.settle() == true) active.remove(key(block.chunk, capture.source))?.handles?.forEach { it.remove() }
+            if (detachClaim(capture)?.settle() == true) hide(position(block))
         } else if (accepted) capture.afterAccepted()
     }
 
     private fun detachClaim(capture: BreakCapture): ClaimReceipt? {
         val find = capture.find ?: return null
         val block = capture.event.block
-        if (!loaded(block) || read(block.chunk, capture.source) != find) return null
-        val bytes = block.chunk.persistentDataContainer.get(rewardKey(capture.source), PersistentDataType.BYTE_ARRAY)
-        val reward = bytes?.takeIf { it.size in 1..MAX_REWARD_BYTES }?.let { ItemStack.deserializeBytes(it) }?.takeIf {
+        if (!loaded(block) || block.chunk.persistentDataContainer.get(find.marker, PersistentDataType.STRING) != find.encoded) return null
+        return ClaimReceipt(capture.event, capture.drop, capture.canClaim, capture.creativeTestBreak,
+            find, savedReward(block.chunk, find))
+    }
+
+    private fun savedReward(chunk: Chunk, find: Find): ItemStack? {
+        val bytes = chunk.persistentDataContainer.get(find.rewardKey, PersistentDataType.BYTE_ARRAY)
+        return bytes?.takeIf { it.size in 1..MAX_REWARD_BYTES }?.let { ItemStack.deserializeBytes(it) }?.takeIf {
             !it.type.isAir && it.amount == 1 && (find.reward != EnchantmentFindReward.LOOTBOX || isEnchantmentLootbox(it, readTreasureKey))
         }
-        return ClaimReceipt(capture.event, capture.drop, capture.canClaim, capture.creativeTestBreak,
-            find, marker(capture.source), rewardKey(capture.source), reward)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -257,7 +264,9 @@ internal class EnchantmentVisibleFinds(
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onChunkUnload(event: ChunkUnloadEvent) {
-        for (source in policies.keys) active.remove(key(event.chunk, source))?.handles?.forEach { it.remove() }
+        val state = chunks.remove(key(event.chunk)) ?: return
+        state.preparing.clear()
+        state.active.forEach(::hide)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -299,41 +308,65 @@ internal class EnchantmentVisibleFinds(
 
     private fun invalidate(block: Block) = guarded("invalidate host", Unit) {
         if (!loaded(block)) return@guarded
+        val key = position(block)
+        chunks[key.chunk]?.preparing?.remove(key)
         for (source in policies.keys) {
-            val key = key(block.chunk, source)
-            if (preparing[key]?.find?.isAt(block) == true) preparing.remove(key)
-            if (read(block.chunk, source)?.isAt(block) == true) discard(block.chunk, source)
+            read(block, source)?.let { discard(block.chunk, it) }
         }
     }
 
-    private fun tracked(block: Block, source: EnchantmentFindSource) =
-        loaded(block) && (isFind(block, source) || preparing[key(block.chunk, source)]?.find?.isAt(block) == true)
+    private fun tracked(block: Block, source: EnchantmentFindSource): Boolean {
+        if (!loaded(block)) return false
+        val key = position(block)
+        return chunks[key.chunk]?.preparing?.containsKey(key) == true || isFind(block, source)
+    }
 
     private fun restoreAt(location: Location) {
         val world = location.world ?: return
         if (!closed && world.isChunkLoaded(location.blockX shr 4, location.blockZ shr 4)) restore(location.chunk)
     }
 
-    private fun restore(chunk: Chunk) = guarded("restore find", Unit) {
-        if (closed) return@guarded
-        for (source in policies.keys) {
-            if (!allowsWorld(chunk.world, source)) continue
-            val key = key(chunk, source)
-            if (key in active || active.size >= MAX_ACTIVE) continue
-            val find = read(chunk, source) ?: continue
-            val block = chunk.world.getBlockAt(find.x, find.y, find.z)
-            if (!matches(block, source, find)) { discard(chunk, source); continue }
-            val bytes = chunk.persistentDataContainer.get(rewardKey(source), PersistentDataType.BYTE_ARRAY) ?: continue
-            if (bytes.size !in 1..MAX_REWARD_BYTES) continue
-            val item = ItemStack.deserializeBytes(bytes)
-            if (item.type.isAir || item.amount != 1) continue
-            show(chunk, source, find, item)
+    /** Scan once per loaded chunk. Deserializing saved items and creating scenes share one tick budget. */
+    private fun restore(chunk: Chunk) = guarded("scan find markers", Unit) {
+        if (closed || policies.keys.none { allowsWorld(chunk.world, it) }) return@guarded
+        val key = key(chunk)
+        if (chunks[key]?.scanned == true || chunk.persistentDataContainer.isEmpty) return@guarded
+        val state = chunks.getOrPut(key, ::ChunkState)
+        val markers = chunk.persistentDataContainer.keys.filter {
+            it.namespace == "arc" && (it.key.startsWith(MARKER_PREFIX) || it in LEGACY_MARKERS.values)
+        }.iterator()
+        state.scanned = true
+        if (!markers.hasNext()) return@guarded
+        restores.submit({ chunks[key] === state && chunk.world.isChunkLoaded(key.x, key.z) }) {
+            val marker = markers.next()
+            guarded("restore find", Unit) { restoreFind(chunk, marker) }
+            !markers.hasNext()
+        }.whenComplete { _, failure ->
+            if (failure != null && failure !is CancellationException) {
+                state.scanned = false
+                report("restore chunk", failure)
+            }
         }
+        Unit
+    }
+
+    private fun restoreFind(chunk: Chunk, marker: NamespacedKey) {
+        val find = read(chunk, marker) ?: return
+        val key = Position(chunk.world.uid, find.x, find.y, find.z)
+        if (key in active) return
+        val block = chunk.world.getBlockAt(find.x, find.y, find.z)
+        if (!matches(block, find.source, find)) {
+            // A captured break owns disposal until all native listeners have had their say.
+            if (key !in breaks) discard(chunk, find)
+            return
+        }
+        val item = savedReward(chunk, find) ?: return
+        show(chunk, find.source, find, item)
     }
 
     private fun show(chunk: Chunk, source: EnchantmentFindSource, find: Find, reward: ItemStack) {
-        val key = key(chunk, source)
-        if (closed || key in active || active.size >= MAX_ACTIVE) return
+        val key = Position(chunk.world.uid, find.x, find.y, find.z)
+        if (closed || key in active) return
         val host = chunk.world.getBlockAt(find.x, find.y, find.z)
         val anchor = Location(chunk.world, find.x + .5, find.y + .5, find.z + .5)
         val poses = if (source == EnchantmentFindSource.MINING) EnchantmentFindGeometry.mining(find.face, find.reward) else {
@@ -346,11 +379,10 @@ internal class EnchantmentVisibleFinds(
             }
             EnchantmentFindGeometry.farming(top, find.reward, find.face)
         }
-        val visual = if (find.reward == EnchantmentFindReward.LOOTBOX) ItemStack(Material.CHEST) else reward
         val created = mutableListOf<PacketItemDisplay>()
         try {
             for (pose in poses) {
-                val display = displays.spawnItem(anchor.clone().add(pose.offset.x.toDouble(), pose.offset.y.toDouble(), pose.offset.z.toDouble()), visual)
+                val display = displays.spawnItem(anchor.clone().add(pose.offset.x.toDouble(), pose.offset.y.toDouble(), pose.offset.z.toDouble()), reward)
                 created += display
                 display.apply {
                     itemDisplayTransform = ItemDisplay.ItemDisplayTransform.NONE
@@ -366,8 +398,10 @@ internal class EnchantmentVisibleFinds(
                     transformation = Transformation(Vector3f(), pose.rotation, Vector3f(pose.scale), Quaternionf(0f, 1f, 0f, 0f))
                 }
             }
+            chunks.getOrPut(key.chunk, ::ChunkState).active.add(key)
             active[key] = Scene(chunk.world, find, created.toList())
         } catch (failure: Throwable) {
+            chunks[key.chunk]?.scanned = false
             created.forEach { it.remove() }
             throw failure
         }
@@ -380,18 +414,20 @@ internal class EnchantmentVisibleFinds(
             val entry = active.entries.firstOrNull() ?: return
             val key = entry.key
             val scene = entry.value
-            active.remove(key)
-            guarded("reconcile host", Unit) {
-                if (!scene.world.isChunkLoaded(key.chunkX, key.chunkZ)) return@guarded
-                val chunk = scene.world.getChunkAt(key.chunkX, key.chunkZ)
-                val host = scene.world.getBlockAt(scene.find.x, scene.find.y, scene.find.z)
-                if (position(host) in breaks) { active[key] = scene; return@guarded }
-                if (read(chunk, key.source) == scene.find && matches(host, key.source, scene.find)) active[key] = scene
-                else {
-                    if (read(chunk, key.source) == scene.find) discard(chunk, key.source)
-                }
+            val keep = guarded("reconcile host", false) {
+                if (!scene.world.isChunkLoaded(key.x shr 4, key.z shr 4)) return@guarded false
+                if (key in breaks) return@guarded true
+                val host = scene.world.getBlockAt(key.x, key.y, key.z)
+                val find = scene.find
+                if (host.chunk.persistentDataContainer.get(find.marker, PersistentDataType.STRING) != find.encoded) return@guarded false
+                if (matches(host, find.source, find)) return@guarded true
+                discard(host.chunk, find)
+                false
             }
-            if (key !in active) scene.handles.forEach { it.remove() }
+            if (keep) {
+                active.remove(key)
+                active[key] = scene
+            } else hide(key)
         }
     }
 
@@ -409,43 +445,52 @@ internal class EnchantmentVisibleFinds(
     private fun allowsWorld(world: World, source: EnchantmentFindSource) =
         world.name.lowercase(Locale.ROOT) in policies[source]?.worlds.orEmpty()
 
-    private fun quotaAvailable(data: PersistentDataContainer, source: EnchantmentFindSource): Boolean {
-        if (source == EnchantmentFindSource.MINING) return !data.has(enchantmentMiningChunkClaimKey)
-        val now = clockMillis()
-        if (now < 0) return false
-        if (!data.has(enchantmentFarmingChunkClaimKey)) return true
-        val claimed = data.get(enchantmentFarmingChunkClaimKey, PersistentDataType.LONG) ?: return false
-        return claimed >= 0 && claimed <= now && now - claimed >= (policies[source]?.cooldownSeconds ?: Long.MAX_VALUE / 1_000) * 1_000L
+    private fun read(block: Block, source: EnchantmentFindSource): Find? {
+        val chunk = block.chunk
+        if (chunk.persistentDataContainer.isEmpty) return null
+        val find = read(chunk, markerKey(block.x, block.y, block.z)) ?: read(chunk, LEGACY_MARKERS.getValue(source))
+        return find?.takeIf { it.source == source && it.isAt(block) }
     }
 
-    private fun reserveQuota(data: PersistentDataContainer, source: EnchantmentFindSource) {
-        if (source == EnchantmentFindSource.MINING) data.set(enchantmentMiningChunkClaimKey, PersistentDataType.BYTE, 1.toByte())
-        else data.set(enchantmentFarmingChunkClaimKey, PersistentDataType.LONG, clockMillis())
-    }
-
-    private fun read(chunk: Chunk, source: EnchantmentFindSource): Find? {
-        if (!allowsWorld(chunk.world, source)) return null
-        val raw = chunk.persistentDataContainer.get(marker(source), PersistentDataType.STRING) ?: return null
+    private fun read(chunk: Chunk, marker: NamespacedKey): Find? {
+        val data = chunk.persistentDataContainer
+        if (!data.has(marker, PersistentDataType.STRING)) return null
+        val raw = data.get(marker, PersistentDataType.STRING) ?: return null
         if (raw.length > 192) return null
         val parts = raw.split('|')
-        if (parts.size != 8 || parts[0] != "1") return null
-        return runCatching {
-            Find(parts[1].toInt(), parts[2].toInt(), parts[3].toInt(), Material.valueOf(parts[4]),
-                BlockFace.valueOf(parts[5]), EnchantmentFindReward.valueOf(parts[6]), parts[7].toLong()).takeIf {
-                it.x shr 4 == chunk.x && it.z shr 4 == chunk.z && it.y in chunk.world.minHeight..<chunk.world.maxHeight &&
-                    it.createdAt >= 0 && it.material in policies[source]!!.materials && it.face in FACES
+        return try {
+            val legacy = parts[0] == "1"
+            val source = if (legacy) {
+                if (parts.size != 8 || parts[7].toLong() < 0) return null
+                LEGACY_MARKERS.entries.firstOrNull { it.value == marker }?.key ?: return null
+            } else {
+                if (parts.size != 9 || parts[0] != "2" || UUID.fromString(parts[8]).toString() != parts[8]) return null
+                EnchantmentFindSource.valueOf(parts[7])
             }
-        }.getOrNull()
+            if (!allowsWorld(chunk.world, source)) return null
+            Find(parts[1].toInt(), parts[2].toInt(), parts[3].toInt(), Material.valueOf(parts[4]),
+                BlockFace.valueOf(parts[5]), EnchantmentFindReward.valueOf(parts[6]), source, parts.last(), legacy).takeIf {
+                it.x shr 4 == chunk.x && it.z shr 4 == chunk.z && it.y in chunk.world.minHeight..<chunk.world.maxHeight &&
+                    it.marker == marker && it.encoded == raw && it.material in policies.getValue(source).materials && it.face in FACES
+            }
+        } catch (_: IllegalArgumentException) { null }
     }
 
-    private fun discard(chunk: Chunk, source: EnchantmentFindSource) {
-        active.remove(key(chunk, source))?.handles?.forEach { it.remove() }
-        chunk.persistentDataContainer.remove(marker(source))
-        chunk.persistentDataContainer.remove(rewardKey(source))
+    private fun discard(chunk: Chunk, find: Find) {
+        val data = chunk.persistentDataContainer
+        if (data.get(find.marker, PersistentDataType.STRING) != find.encoded) return
+        data.remove(find.marker)
+        data.remove(find.rewardKey)
+        hide(Position(chunk.world.uid, find.x, find.y, find.z))
+    }
+
+    private fun hide(key: Position) {
+        chunks[key.chunk]?.active?.remove(key)
+        active.remove(key)?.handles?.forEach { guarded("remove display", Unit) { it.remove() } }
     }
 
     private fun loaded(block: Block) = block.world.isChunkLoaded(block.x shr 4, block.z shr 4)
-    private fun key(chunk: Chunk, source: EnchantmentFindSource) = FindKey(chunk.world.uid, chunk.x, chunk.z, source)
+    private fun key(chunk: Chunk) = ChunkKey(chunk.world.uid, chunk.x, chunk.z)
     private fun position(block: Block) = Position(block.world.uid, block.x, block.y, block.z)
 
     private inline fun <T> guarded(reason: String, fallback: T, action: () -> T): T = try { action() }
@@ -467,10 +512,10 @@ internal class EnchantmentVisibleFinds(
         closed = true
         val claims = breaks.values.mapNotNull { guarded("detach claim", null) { detachClaim(it) } }
         retiredClaims = claims
+        restores.close()
         tasks.close()
-        preparing.clear()
+        chunks.clear()
         breaks.clear()
-        attemptedPlayers.clear()
         active.clear()
         // ArcCore's cursor survives Tasks.reset and consumer hotload. It never executes inside the
         // triggering native drop dispatch, so later event cancellation remains authoritative.
@@ -510,19 +555,21 @@ internal class EnchantmentVisibleFinds(
             }
             return try {
                 if (stopping) {
-                    while (!step.asBoolean) { /* At most MAX_PENDING native receipts; shutdown cannot promise another tick. */ }
+                    while (!step.asBoolean) { /* Shutdown cannot promise another tick. */ }
                     CompletableFuture.completedFuture(null)
                 } else cleanup.submit("ARC:ae-find-claims", step).toCompletableFuture()
             } catch (failure: Throwable) { CompletableFuture.failedFuture(failure) }
         }
 
-        const val MAX_ACTIVE = 128
-        const val MAX_PENDING = 128
         const val MAX_REWARD_BYTES = 65_536
         const val HOST_CHECKS_PER_TICK = 8
         const val MAX_PISTON_BLOCKS = 64 // Native pistons move at most twelve; also bound synthetic events.
         val FACES = setOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN)
-        fun marker(source: EnchantmentFindSource) = NamespacedKey("arc", "ae_${source.name.lowercase(Locale.ROOT)}_find_v1")
-        fun rewardKey(source: EnchantmentFindSource) = NamespacedKey("arc", "ae_${source.name.lowercase(Locale.ROOT)}_find_item_v1")
+        val LEGACY_MARKERS = EnchantmentFindSource.entries.associateWith {
+            NamespacedKey("arc", "ae_${it.name.lowercase(Locale.ROOT)}_find_v1")
+        }
+        const val MARKER_PREFIX = "ae_find_v2_"
+        fun suffix(x: Int, y: Int, z: Int) = "${x and 15}_${y}_${z and 15}"
+        fun markerKey(x: Int, y: Int, z: Int) = NamespacedKey("arc", "$MARKER_PREFIX${suffix(x, y, z)}")
     }
 }

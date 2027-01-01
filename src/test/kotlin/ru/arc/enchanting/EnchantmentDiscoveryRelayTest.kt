@@ -110,7 +110,7 @@ class EnchantmentDiscoveryRelayTest : FreeSpec({
         val mutableWorlds = mutableSetOf("survival")
         var mining: EnchantmentMiningLootSettings? = EnchantmentMiningLootSettings(true, setOf("survival"), setOf(Material.STONE), 0.05)
         var worldCaches: EnchantmentWorldCacheSettings? = EnchantmentWorldCacheSettings(true, true, mutableWorlds, 2_000)
-        val farming = EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), 0.05, 86_400L)
+        val farming = EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), 0.05, 0L)
         val original = source.relay(mining = { mining }, worldCaches = { worldCaches }, farming = { farming })
         viewer.relay().use { receiver ->
             try {
@@ -119,7 +119,7 @@ class EnchantmentDiscoveryRelayTest : FreeSpec({
                 val first = source.lastPublished()
                 viewer.deliver(first)
                 receiver.snapshot()?.mining?.chancePercent shouldBe 0.05
-                receiver.snapshot()?.farming?.cooldownSeconds shouldBe 86_400L
+                receiver.snapshot()?.farming?.cooldownSeconds shouldBe 0L
                 val detached = requireNotNull(original.snapshot())
                 mutableWorlds.clear()
                 requireNotNull(detached.worldCaches).worldNames shouldBe setOf("survival")
@@ -164,12 +164,13 @@ class EnchantmentDiscoveryRelayTest : FreeSpec({
         source.relay(
             mining = { EnchantmentMiningLootSettings(true, setOf("survival"), setOf(Material.STONE), .02, .001, odds, setOf("GrocerMC")) },
             worldCaches = { EnchantmentWorldCacheSettings(true, true, setOf("survival"), 128, mapOf("GrocerMC" to 1), setOf("GrocerMC")) },
-            farming = { EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), .01, 86_400, .0005, odds, setOf("GrocerMC")) },
+            farming = { EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), .01, 0L, .0005, odds, setOf("GrocerMC")) },
         ).use {
             source.scheduler.executeImmediate()
             val public = source.lastPublished()
             public.mining?.chancePercent shouldBe .02
             public.farming?.chancePercent shouldBe .01
+            public.farming?.cooldownSeconds shouldBe 0L
             public.worldCaches?.chanceDenominator shouldBe 128
             source.redis.getPublishedMessages().toString().lowercase().contains("grocermc") shouldBe false
             source.redis.getPublishedMessages().toString().contains("creative") shouldBe false
@@ -225,15 +226,18 @@ class EnchantmentDiscoveryRelayTest : FreeSpec({
             relay.snapshot()?.visibleFinds shouldBe true
             relay.snapshot()?.mining?.keyChancePercent shouldBe 0.001
             relay.snapshot()?.farming?.keyChancePercent shouldBe 0.0005
+            relay.snapshot()?.farming?.cooldownSeconds shouldBe 86_400L
             EnchantmentDiscoveryCodec.codec.encode(base).contains("keyChance") shouldBe false
 
             fixture.time++
-            fixture.deliver(base.copy(sentAtMillis = fixture.time))
+            fixture.deliver(base.copy(sentAtMillis = fixture.time, farming = requireNotNull(base.farming).copy(cooldownSeconds = 0L)))
             relay.snapshot()?.visibleFinds shouldBe false
             fixture.deliverMetadata(metadata) // An old annotation cannot certify a newer source generation.
             relay.snapshot()?.visibleFinds shouldBe false
             fixture.deliverMetadata(metadata.copy(sentAtMillis = fixture.time))
             relay.snapshot()?.visibleFinds shouldBe true
+            relay.snapshot()?.farming?.keyChancePercent shouldBe 0.0005
+            relay.snapshot()?.farming?.cooldownSeconds shouldBe 0L
             fixture.time += EnchantmentDiscoveryRelay.STALE_MILLIS
             relay.snapshot() shouldBe null
         }
@@ -268,7 +272,9 @@ class EnchantmentDiscoveryRelayTest : FreeSpec({
             encoded.replace("\"chanceDenominator\":2000", "\"chanceDenominator\":0"),
             encoded.replace("\"chanceDenominator\":2000", "\"chanceDenominator\":2000.5"),
             encoded.replace("\"chanceDenominator\":2000", "\"chanceDenominator\":4294967297"),
-            encoded.replace("\"cooldownSeconds\":86400", "\"cooldownSeconds\":0"),
+            encoded.replace("\"cooldownSeconds\":86400", "\"cooldownSeconds\":-1"),
+            encoded.replace("\"cooldownSeconds\":86400", "\"cooldownSeconds\":0.5"),
+            encoded.replace("\"cooldownSeconds\":86400", "\"cooldownSeconds\":\"0\""),
             encoded.replace("\"cooldownSeconds\":86400", "\"cooldownSeconds\":31536001"),
             encoded.replace("\"sentAtMillis\":50000", "\"sentAtMillis\":\"50000\""),
             encoded.replace("\"worldNames\":[\"survival\"]", "\"worldNames\":[\"survival\",\"survival\"]"),

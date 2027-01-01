@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.ComponentIteratorType
+import net.kyori.adventure.text.TranslatableComponent
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer
@@ -367,7 +368,7 @@ class HelpCenterEnchantmentsJourneyTest {
         controller.openTopic(player, HelpCenterEnchantmentGuideTopic.BASE_BOX) {}
         click("sources")
         screens["ae-discovery-summary"] = screen
-        assertTrue(body().contains("Ищите тайники на поверхности."), body())
+        assertTrue(body().contains("На поверхности нажмите ПКМ по шкатулке."), body())
         for (id in listOf("ae-acquisition", "ae-discovery-summary")) {
             val view = screens.getValue(id)
             val panel = view.body.single()
@@ -375,11 +376,13 @@ class HelpCenterEnchantmentsJourneyTest {
             val paragraphs = plain(panel.text).replace(Regex("\\p{Co}"), "").trim().split(Regex("\\n\\s*\\n"))
             assertEquals(3, paragraphs.size, paragraphs.toString())
             val lines = paragraphs.flatMap { it.lines() }.map { it.trim() }
-            assertEquals(5, lines.size, lines.toString())
-            assertEquals("Копайте руду или собирайте урожай.", lines[1])
-            assertEquals("Рядом может появиться шкатулка.", lines[2])
-            assertEquals("Убивайте монстров.", lines[3])
-            assertEquals("Мобы из спавнеров не считаются.", lines[4])
+            assertEquals(listOf(
+                "Добывайте камень и руду киркой.",
+                "Собирайте спелый урожай вручную.",
+                "Сломайте блок, где видна шкатулка.",
+                "Убивайте монстров.",
+                "Мобы из спавнеров не считаются.",
+            ), lines.drop(1))
             assertFalse(lines.any { "%" in it || "чанк" in it || "попыт" in it })
             assertFalse(view.buttons.any { it.id.value in setOf("next", "previous") })
         }
@@ -388,6 +391,10 @@ class HelpCenterEnchantmentsJourneyTest {
         val gson = GsonComponentSerializer.gson()
         val presentation = ArcDialogPresentation("arc:dialog_ui")
         val prepared = screens.mapValues { (_, raw) -> MenuControls.decorate(presentation.screen(raw, footerIsBack = true)) }
+        val collect = prepared.getValue("ae-discovery-summary").body.single().text
+            .iterable(ComponentIteratorType.DEPTH_FIRST).filterIsInstance<TranslatableComponent>()
+            .single { it.key() == "arc.ui.control.rmb" }
+        assertEquals("ПКМ", collect.fallback())
         val eternal = prepared.getValue("ae-search-eternal")
         assertEquals(2, eternal.columns)
         assertEquals(

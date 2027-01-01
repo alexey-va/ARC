@@ -304,7 +304,7 @@ loot:
   # Only listed names are matched (case-insensitive). Omitted activities use ordinary odds.
   # Creative stays ineligible unless that named profile explicitly sets allow-creative: true
   # and configures the activity. Adventure/Spectator are always excluded; OP grants no opt-in.
-  # Chunk quotas, cooldowns, natural-block and mature-crop requirements still apply.
+  # Natural-block and mature-crop requirements still apply.
   test-overrides:
     enabled: false
     players: {}
@@ -320,7 +320,7 @@ loot:
     #       chance-percent: 100
     #       key-chance-percent: 0
     # 100/0 selects boxes; use 0/100 for native case_daily keys. Disable after QA.
-  # One shared find per chunk; Fortune and repeat placements do not multiply the reward.
+  # Manual mining of natural stone and ores with a pickaxe.
   mining-cache:
     enabled: true
     chance-percent: 0.02
@@ -330,17 +330,16 @@ loot:
       COPPER_ORE, DEEPSLATE_COPPER_ORE, GOLD_ORE, DEEPSLATE_GOLD_ORE, REDSTONE_ORE,
       DEEPSLATE_REDSTONE_ORE, LAPIS_ORE, DEEPSLATE_LAPIS_ORE, DIAMOND_ORE,
       DEEPSLATE_DIAMOND_ORE, EMERALD_ORE, DEEPSLATE_EMERALD_ORE]
-  # A selected explored chunk gets one bounded surface placement attempt.
+  # Exploring eligible chunks can reveal surface caches.
   world-cache:
     enabled: true
     one-in: 128
     worlds: [survival, vanilla]
-  # Manual harvest of fully grown crops; a find reserves its chunk for all players for one day.
+  # Manual harvest of fully grown crops.
   farming-cache:
     enabled: true
     chance-percent: 0.01
     key-chance-percent: 0.0005
-    cooldown-seconds: 86400
     worlds: [survival, vanilla, world, survival_nether, vanilla_nether, world_nether]
     materials: [WHEAT, CARROTS, POTATOES, BEETROOTS, COCOA, NETHER_WART]
   group-weights:

@@ -6,7 +6,7 @@ import java.util.Properties
 
 /** Match individual bundled fields, so a custom title never prevents an untouched article from upgrading. */
 internal object HelpCenterCopyUpgrade {
-    private val previous = listOf("1.4.700", "1.4.704", "1.4.747").map { version ->
+    private val previous = listOf("1.4.700", "1.4.704", "1.4.747", "1.4.774").map { version ->
         val source = HelpCenterCopyUpgrade::class.java.getResourceAsStream("/helpcenter/guide-defaults-$version.properties")
         Properties().apply { requireNotNull(source).use { load(it) } }
     }

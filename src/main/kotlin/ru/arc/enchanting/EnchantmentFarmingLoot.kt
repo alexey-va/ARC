@@ -1,9 +1,7 @@
 package ru.arc.enchanting
 
-import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Material
-import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Ageable
@@ -16,13 +14,14 @@ import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ThreadLocalRandom
 
-/** A detached generation; boxes and keys share the existing chunk cooldown. */
+/** A detached generation of per-harvest discovery chances. */
 internal class EnchantmentFarmingLootSettings(
     val survivalBackend: Boolean,
     worldNames: Set<String>,
     materials: Set<Material>,
     val chancePercent: Double,
-    val cooldownSeconds: Long,
+    /** Retained for older settings and discovery payloads. Gameplay ignores this field. */
+    val cooldownSeconds: Long = 0,
     val keyChancePercent: Double = 0.0,
     testOverrides: Map<String, EnchantmentFindChances> = emptyMap(),
     creativeTestPlayers: Set<String> = emptySet(),
@@ -37,7 +36,7 @@ internal class EnchantmentFarmingLootSettings(
         require(worldNames.none(String::isBlank)) { "Farming loot world names must not be blank" }
         require(this.worldNames.size == worldNames.size) { "Farming loot world names must be unique ignoring case" }
         require(materials.all { it.isBlock && !it.isAir }) { "Farming loot materials must be non-air blocks" }
-        require(cooldownSeconds in 1L..31_536_000L) { "Farming loot cooldown must be between 1 and 31536000 seconds" }
+        require(cooldownSeconds in 0L..31_536_000L) { "Legacy farming loot cooldown must be between 0 and 31536000 seconds" }
     }
 
     fun allowsWorld(worldName: String): Boolean = survivalBackend && worldName.lowercase(Locale.ROOT) in worldNames
@@ -48,14 +47,11 @@ internal class EnchantmentFarmingLootSettings(
         allowsEnchantmentFindGameMode(playerName, gameMode, creativeTestPlayers)
 }
 
-internal val enchantmentFarmingChunkClaimKey = NamespacedKey("arc", "ae_farming_lootbox_at_v1")
-
 /** Only manual mature-crop harvest attempts reveal a prop on an adjacent still-grown plant. */
 internal class EnchantmentFarmingLoot(
     private val settings: EnchantmentFarmingLootSettings,
     private val finds: EnchantmentVisibleFinds,
     private val nextDouble: () -> Double = { ThreadLocalRandom.current().nextDouble() },
-    private val currentTick: () -> Int = Bukkit::getCurrentTick,
 ) : Listener, AutoCloseable {
     private var closed = false
     private var failureReported = false
@@ -81,7 +77,6 @@ internal class EnchantmentFarmingLoot(
             val chances = settings.chancesFor(player.name)
             if (chances.chancePercent + chances.keyChancePercent == 0.0 ||
                 !finds.available(block, EnchantmentFindSource.FARMING)) return@safely
-            if (!finds.admitRoll(player.uniqueId, currentTick())) return@safely
             val reward = enchantmentFindReward(nextDouble(), chances.chancePercent, chances.keyChancePercent) ?: return@safely
             finds.captureBreak(event, EnchantmentFindSource.FARMING, true, creativeTestBreak) {
                 safely {
@@ -89,7 +84,7 @@ internal class EnchantmentFarmingLoot(
                     val candidates = NEIGHBOURS.mapNotNull { (dx, dz) ->
                         val x = block.x + dx
                         val z = block.z + dz
-                        if (x shr 4 != block.x shr 4 || z shr 4 != block.z shr 4) null
+                        if (!block.world.isChunkLoaded(x shr 4, z shr 4)) null
                         else block.world.getBlockAt(x, block.y, z).takeIf {
                             it.type in settings.materials && mature(it) && finds.available(it, EnchantmentFindSource.FARMING)
                         }

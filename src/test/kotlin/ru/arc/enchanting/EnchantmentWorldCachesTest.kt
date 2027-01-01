@@ -7,7 +7,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import net.kyori.adventure.text.Component
-import org.bukkit.Bukkit
 import org.bukkit.Chunk
 import org.bukkit.GameMode
 import org.bukkit.HeightMap
@@ -17,40 +16,36 @@ import org.bukkit.NamespacedKey
 import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.block.Block
-import org.bukkit.block.Chest
+import org.bukkit.entity.Interaction
 import org.bukkit.entity.Player
+import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerMoveEvent
+import org.bukkit.event.world.ChunkLoadEvent
+import org.bukkit.event.world.ChunkUnloadEvent
+import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.PlayerInventory
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import ru.arc.core.TestTaskScheduler
+import ru.arc.paper.display.PaperPacketDisplays
 import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.logging.Logger
 
 class EnchantmentWorldCachesTest : StringSpec({
-    "chunk selection is stable and keeps negative coordinates and every neighbour inside its chunk" {
-        val world = UUID.fromString("b490ca0c-9c54-4c81-aa89-34da92e4aef4")
-        val columns = mutableSetOf<EnchantmentWorldCacheColumn>()
-        for (x in listOf(-1000, -2, -1, 0, 1, 1000)) for (z in listOf(-1000, -1, 0, 1000)) {
-            val column = requireNotNull(enchantmentWorldCacheColumn(world, x, z, 1))
-            column shouldBe enchantmentWorldCacheColumn(world, x, z, 1)
-            (column.x shr 4) shouldBe x
-            (column.z shr 4) shouldBe z
-            ((column.x and 15) in 2..13) shouldBe true
-            ((column.z and 15) in 2..13) shouldBe true
-            for (offset in -1..1) {
-                ((column.x + offset) shr 4) shouldBe x
-                ((column.z + offset) shr 4) shouldBe z
-            }
-            columns += column
+    "each new entry rolls once, including a return to the same negative chunk" {
+        for (x in listOf(-1000, -1, 0, 1000)) for (z in listOf(-1000, -1, 0, 1000)) {
+            val rolls = ArrayDeque(listOf(127, 0, 0, 11))
+            enchantmentWorldCacheColumn(x, z, 128) { rolls.removeFirst() } shouldBe null
+            val hit = requireNotNull(enchantmentWorldCacheColumn(x, z, 128) { rolls.removeFirst() })
+            hit.x shouldBe 16 * x + 2
+            hit.z shouldBe 16 * z + 13
+            rolls.isEmpty() shouldBe true
         }
-        columns.size shouldBe 24
-        val chosen = (0..1023).mapNotNull { enchantmentWorldCacheColumn(world, it, -1, 128) }
-        (chosen.size in 1..100) shouldBe true
-        chosen shouldBe (0..1023).mapNotNull { enchantmentWorldCacheColumn(world, it, -1, 128) }
-        shouldThrow<IllegalArgumentException> { enchantmentWorldCacheColumn(world, 0, 0, 0) }
+        shouldThrow<IllegalArgumentException> { enchantmentWorldCacheColumn(0, 0, 0) { 0 } }
     }
 
     "only the explicit natural ground palette is accepted" {
@@ -81,42 +76,150 @@ class EnchantmentWorldCachesTest : StringSpec({
         }
     }
 
-    "a surface probe commits its marker before applying one named chest with one AE box" {
+    "the real preset is displayed above natural ground and exactly one of two players can take it" {
         MockBukkitTestRuntime.open().use {
             CacheFixture().use { f ->
                 val player = f.player(-1, -2)
+                val other = f.player(-1, -2, name = "Other")
                 f.enter(player)
-                f.markers.size shouldBe 0
                 f.scheduler.tick()
-                f.heights shouldBe 1
                 f.markers.keys shouldBe setOf(-1 to -2)
-                f.applied.size shouldBe 1
-                val chest = f.applied.single()
-                chest.name shouldBe Component.text("Таинственный тайник чар")
-                chest.items.filterNotNull().filterNot { it.type.isAir } shouldBe listOf(f.reward)
-                chest.items[13] shouldBe f.reward
-                (chest.items[13] === f.reward) shouldBe false
-                chest.markerExisted shouldBe true
-                verify(exactly = 0) { f.world.getChunkAtAsync(any<Int>(), any<Int>(), any<Boolean>()) }
+                val target = f.applied.single()
+                target.location shouldBe player.location
+                target.item shouldBe f.reward
+                (target.item === f.reward) shouldBe false
+                f.types.size shouldBe 0
                 f.blockReads.all { (x, _, z) -> (x shr 4) == -1 && (z shr 4) == -2 } shouldBe true
+                f.click(player, target, hand = EquipmentSlot.OFF_HAND)
+                f.click(player, target, cancelled = true)
+                f.received.size shouldBe 0
+                f.click(player, target)
+                f.click(other, target)
+                f.click(player, target)
+                f.received shouldBe listOf(player.uniqueId to f.reward)
+                f.markers.size shouldBe 0
+                target.closed shouldBe true
+                verify(exactly = 1) { target.hitbox.remove() }
+                verify(exactly = 0) { f.world.getChunkAtAsync(any<Int>(), any<Int>(), any<Boolean>()) }
             }
         }
     }
 
-    "empty broken and missing chests never regenerate even in a fresh controller" {
+    "an old chest marker cannot block a new find and collecting permits another roll on re-entry" {
         MockBukkitTestRuntime.open().use {
             CacheFixture().use { f ->
                 val player = f.player(2, 3)
+                f.legacyMarker = true
+                f.enter(player)
+                f.scheduler.tick()
                 f.enter(player)
                 f.scheduler.tick()
                 f.applied.size shouldBe 1
-                val target = f.applied.single().location
-                f.types[Triple(target.blockX, target.blockY, target.blockZ)] = Material.AIR
+                f.click(player, f.applied.single())
+                f.enter(player)
+                f.scheduler.tick()
+                f.applied.size shouldBe 2
+                f.click(player, f.applied.last())
+                f.received.size shouldBe 2
+                f.rewardCalls shouldBe 2
+            }
+        }
+    }
+
+    "a full inventory keeps the box for a later click and a reentrant click cannot duplicate it" {
+        MockBukkitTestRuntime.open().use {
+            CacheFixture().use { f ->
+                val player = f.player(0, 0)
+                f.enter(player)
+                f.scheduler.tick()
+                val target = f.applied.single()
+                f.full = true
+                f.click(player, target)
+                f.received.size shouldBe 0
+                f.markers.size shouldBe 1
+                target.closed shouldBe false
+                f.full = false
+                f.whenGiving = { f.click(player, target) }
+                f.click(player, target)
+                f.received.size shouldBe 1
+                f.markers.size shouldBe 0
+            }
+        }
+    }
+
+    "an occupied support, claim, blocked sight or wrong mode denies collection" {
+        MockBukkitTestRuntime.open().use {
+            CacheFixture().use { f ->
+                val player = f.player(0, 0)
+                f.enter(player)
+                f.scheduler.tick()
+                val target = f.applied.single()
+                f.unclaimed = { false }
+                f.click(player, target)
+                f.unclaimed = { true }
+                every { player.gameMode } returns GameMode.SPECTATOR
+                f.click(player, target)
+                every { player.gameMode } returns GameMode.SURVIVAL
+                f.canSee = false
+                f.click(player, target)
+                f.canSee = true
+                val at = target.location
+                f.types[Triple(at.blockX, at.blockY, at.blockZ)] = Material.GLASS
+                f.click(player, target)
+                f.received.size shouldBe 0
+                f.controller.start()
+                f.scheduler.tick(10)
+                target.closed shouldBe true
+                f.markers.size shouldBe 0
+            }
+        }
+    }
+
+    "unload and ARC reload restore exactly the same unopened item and reject stale click targets" {
+        MockBukkitTestRuntime.open().use {
+            CacheFixture().use { f ->
+                val player = f.player(0, 0)
+                f.enter(player)
+                f.scheduler.tick()
+                val original = f.applied.single()
+                val chunk = f.chunk(0, 0)
+                f.controller.onChunkUnload(ChunkUnloadEvent(chunk))
+                original.closed shouldBe true
+                f.controller.onChunkLoad(ChunkLoadEvent(chunk, false))
+                f.applied.size shouldBe 2
+                val restored = f.applied.last()
+                restored.item shouldBe original.item
                 f.controller.close()
+                restored.closed shouldBe true
                 f.controller = f.newController()
-                repeat(3) { f.enter(player); f.scheduler.tick() }
+                every { f.world.loadedChunks } returns arrayOf(chunk)
+                f.controller.start()
+                f.applied.size shouldBe 3
+                f.rewardCalls shouldBe 1
+                f.click(player, original)
+                f.click(player, restored)
+                f.received.size shouldBe 0
+                f.click(player, f.applied.last())
+                f.received shouldBe listOf(player.uniqueId to f.reward)
+                f.controller.onChunkLoad(ChunkLoadEvent(chunk, false))
+                f.applied.size shouldBe 3
+            }
+        }
+    }
+
+    "failed scene setup removes its target without consuming future entries" {
+        MockBukkitTestRuntime.open().use {
+            CacheFixture().use { f ->
+                val player = f.player(0, 0)
+                f.failScene = true
+                f.enter(player)
+                f.scheduler.tick()
+                f.markers.size shouldBe 0
+                verify(exactly = 1) { f.hitboxes.single().remove() }
+                f.failScene = false
+                f.enter(player)
+                f.scheduler.tick()
                 f.applied.size shouldBe 1
-                f.heights shouldBe 1
             }
         }
     }
@@ -138,7 +241,7 @@ class EnchantmentWorldCachesTest : StringSpec({
         }
     }
 
-    "unsafe terrain unavailable provenance and protected volume are permanent failed surface attempts" {
+    "unsafe ground and protected space never replace terrain or reserve a chunk" {
         MockBukkitTestRuntime.open().use {
             for (case in listOf("placed", "unknown-protection", "ground-claim", "head-claim", "water", "grass", "container", "roof", "border")) {
                 CacheFixture().use { f ->
@@ -156,7 +259,7 @@ class EnchantmentWorldCachesTest : StringSpec({
                     }
                     f.enter(f.player(0, 0))
                     f.scheduler.tick()
-                    f.markers.keys shouldBe setOf(0 to 0)
+                    f.markers.size shouldBe 0
                     f.applied.size shouldBe 0
                     f.rewardCalls shouldBe 0
                 }
@@ -164,7 +267,7 @@ class EnchantmentWorldCachesTest : StringSpec({
         }
     }
 
-    "invalid empty overflow and unavailable presets never create a chest or drop a replacement" {
+    "invalid empty overflow and unavailable presets never create a target or drop a replacement" {
         MockBukkitTestRuntime.open().use {
             for (case in listOf("empty", "air", "amount", "overflow", "not-ae", "wrong-key", "reader-failure", "unavailable")) {
                 CacheFixture().use { f ->
@@ -183,7 +286,7 @@ class EnchantmentWorldCachesTest : StringSpec({
                     }
                     f.enter(f.player(0, 0))
                     f.scheduler.tick()
-                    f.markers.keys shouldBe setOf(0 to 0)
+                    f.markers.size shouldBe 0
                     f.applied.size shouldBe 0
                     f.types.size shouldBe 0
                     verify(exactly = 0) { f.world.dropItemNaturally(any(), any()) }
@@ -204,12 +307,12 @@ class EnchantmentWorldCachesTest : StringSpec({
                 f.scheduler.tick()
                 f.applied.size shouldBe 0
                 f.types[Triple(column.x, 65, column.z)] shouldBe Material.DIAMOND_BLOCK
-                f.markers.keys shouldBe setOf(0 to 0)
+                f.markers.size shouldBe 0
             }
         }
     }
 
-    "queue deduplicates bounds pending work to 64 and processes one candidate per tick" {
+    "queue spreads work across ticks without dropping the sixty-fifth eligible entry" {
         MockBukkitTestRuntime.open().use {
             CacheFixture().use { f ->
                 f.natural = false
@@ -221,12 +324,11 @@ class EnchantmentWorldCachesTest : StringSpec({
                 f.heights shouldBe 1
                 f.scheduler.tick(63)
                 f.heights shouldBe 64
-                f.markers.size shouldBe 64
+                f.markers.size shouldBe 0
                 ((64 to 0) in f.markers) shouldBe false
-                f.enter(players.last())
                 f.scheduler.tick()
                 f.heights shouldBe 65
-                f.markers.size shouldBe 65
+                f.markers.size shouldBe 0
                 f.applied.size shouldBe 0
             }
         }
@@ -245,7 +347,7 @@ class EnchantmentWorldCachesTest : StringSpec({
                 f.scheduler.tick()
                 f.heights shouldBe 0
                 f.markers.size shouldBe 0
-                verify(exactly = 0) { f.world.getChunkAt(any<Int>(), any<Int>()) }
+                if (case == "unloaded") verify(exactly = 1) { f.world.getChunkAt(any<Int>(), any<Int>()) }
             }
         }
     }
@@ -282,11 +384,11 @@ class EnchantmentWorldCachesTest : StringSpec({
         }
     }
 
-    "a named personal denominator admits Creative exploration without changing ordinary chunk selection or refilling" {
+    "a named personal denominator admits Creative exploration while a public miss stays a miss" {
         MockBukkitTestRuntime.open().use {
             CacheFixture(EnchantmentWorldCacheSettings(true, true, setOf("survival"), 128,
                 mapOf("GrocerMC" to 1), setOf("GROCermc"))).use { f ->
-                val chunkX = (0..1024).first { enchantmentWorldCacheColumn(f.worldId, it, 0, 128) == null }
+                val chunkX = 3
                 f.enter(f.player(chunkX, 0, name = "OrdinaryPlayer"))
                 val unlisted = f.player(chunkX, 0, name = "OtherAdmin")
                 every { unlisted.gameMode } returns GameMode.CREATIVE
@@ -306,7 +408,8 @@ class EnchantmentWorldCachesTest : StringSpec({
                 f.controller = f.newController()
                 f.enter(player)
                 f.scheduler.tick()
-                f.applied.size shouldBe 1
+                f.applied.size shouldBe 2
+                f.applied.last().item shouldBe f.reward
                 f.rewardCalls shouldBe 1
             }
         }
@@ -371,11 +474,11 @@ class EnchantmentWorldCachesTest : StringSpec({
     }
 })
 
-/** Records the verified Paper snapshot-copy boundary; MockBukkit 4.116.1 does not implement copy(Location). */
+/** Records the native interaction and packet scene separately from the durable item. */
 private class CacheFixture(
     val settings: EnchantmentWorldCacheSettings = EnchantmentWorldCacheSettings(true, true, setOf("survival"), 1),
 ) : AutoCloseable {
-    data class Applied(val location: Location, val name: Component?, val items: List<ItemStack?>, val markerExisted: Boolean)
+    data class Applied(val location: Location, val hitbox: Interaction, val item: ItemStack, var closed: Boolean = false)
     val worldId = UUID.fromString("cce4558f-c5ef-4866-9e37-168b648927b2")
     val world = mockk<World>()
     val plugin = mockk<Plugin>()
@@ -383,12 +486,20 @@ private class CacheFixture(
     val scheduler = TestTaskScheduler()
     val locations = mutableMapOf<UUID, Location>()
     val players = mutableMapOf<UUID, Player>()
-    val markers = mutableMapOf<Pair<Int, Int>, Byte>()
+    val markers = mutableMapOf<Pair<Int, Int>, ByteArray>()
+    val hitboxes = mutableListOf<Interaction>()
+    val received = mutableListOf<Pair<UUID, ItemStack>>()
+    var full = false
+    var canSee = true
+    var failScene = false
+    var legacyMarker = false
+    var whenGiving: () -> Unit = {}
+    private val chunks = mutableMapOf<Pair<Int, Int>, Chunk>()
     val types = mutableMapOf<Triple<Int, Int, Int>, Material>()
     val blockReads = mutableListOf<Triple<Int, Int, Int>>()
     val applied = mutableListOf<Applied>()
-    val reward = ItemStack(Material.PAPER)
-    var readTreasureKey: (ItemStack) -> String? = { if (it === reward) "ae" else null }
+    val reward = ItemStack(Material.PAPER).apply { editMeta { it.displayName(Component.text("AE find")) } }
+    var readTreasureKey: (ItemStack) -> String? = { if (it == reward) "ae" else null }
     var resolve: () -> List<ItemStack> = { listOf(reward) }
     var unclaimed: (Location) -> Boolean? = { true }
     var natural = true
@@ -404,6 +515,8 @@ private class CacheFixture(
         every { plugin.server } returns server
         every { plugin.logger } returns mockk<Logger>(relaxed = true)
         every { server.getWorld(worldId) } returns world
+        every { server.worlds } returns listOf(world)
+        every { world.loadedChunks } returns emptyArray()
         every { server.getPlayer(any<UUID>()) } answers { players[firstArg()] }
         every { world.uid } returns worldId
         every { world.name } returns "survival"
@@ -417,7 +530,7 @@ private class CacheFixture(
         controller = newController()
     }
 
-    fun column(x: Int, z: Int): EnchantmentWorldCacheColumn = requireNotNull(enchantmentWorldCacheColumn(worldId, x, z, 1))
+    fun column(x: Int, z: Int): EnchantmentWorldCacheColumn = EnchantmentWorldCacheColumn(x * 16 + 7, z * 16 + 7)
 
     fun player(chunkX: Int, chunkZ: Int, y: Double = 65.0, name: String = "Finder"): Player {
         val player = mockk<Player>()
@@ -431,12 +544,30 @@ private class CacheFixture(
         every { player.gameMode } returns GameMode.SURVIVAL
         every { player.isOnline } returns true
         every { player.isDead } returns false
+        every { player.world } returns world
+        every { player.hasLineOfSight(any<org.bukkit.entity.Entity>()) } answers { canSee }
+        val inventory = mockk<PlayerInventory>()
+        every { player.inventory } returns inventory
+        every { inventory.addItem(any<ItemStack>()) } answers {
+            val item = firstArg<Array<ItemStack>>().single()
+            whenGiving()
+            if (full) hashMapOf(0 to item) else {
+                received += id to item.clone()
+                hashMapOf()
+            }
+        }
+        every { player.playSound(any<Location>(), any<String>(), any<Float>(), any<Float>()) } returns Unit
+        every { player.sendActionBar(any<Component>()) } returns Unit
         return player
     }
 
     fun enter(player: Player, cancelled: Boolean = false) {
         val to = player.location
         controller.onMove(PlayerMoveEvent(player, to.clone().subtract(16.0, 0.0, 0.0), to).also { it.isCancelled = cancelled })
+    }
+
+    fun click(player: Player, target: Applied, hand: EquipmentSlot = EquipmentSlot.HAND, cancelled: Boolean = false) {
+        controller.onUse(PlayerInteractEntityEvent(player, target.hitbox, hand).also { it.isCancelled = cancelled })
     }
 
     fun newController(): EnchantmentWorldCaches = EnchantmentWorldCaches(
@@ -446,16 +577,44 @@ private class CacheFixture(
         isUnclaimed = { unclaimed(it) },
         resolveReward = { rewardCalls++; resolve() },
         scheduler = scheduler,
-        createChestState = ::chest,
+        displays = mockk<PaperPacketDisplays>().also { every { it.closeAsync() } returns CompletableFuture.completedFuture(null) },
+        nextInt = { bound -> when (bound) { 1 -> 0; 12 -> 5; else -> bound - 1 } },
+        spawnInteraction = {
+            val hitbox = mockk<Interaction>()
+            every { hitbox.uniqueId } returns UUID.randomUUID()
+            every { hitbox.isValid } returns true
+            every { hitbox.remove() } returns Unit
+            hitboxes += hitbox
+            hitbox
+        },
+        showScene = { base, item ->
+            check(!failScene)
+            val view = Applied(base.clone(), hitboxes.last(), item)
+            applied += view
+            AutoCloseable { view.closed = true }
+        },
         readTreasureKey = { this.readTreasureKey(it) },
     )
 
-    private fun chunk(x: Int, z: Int): Chunk {
+    fun chunk(x: Int, z: Int): Chunk = chunks.getOrPut(x to z) {
         val key = x to z
         val data = mockk<PersistentDataContainer>()
-        every { data.has(any<NamespacedKey>()) } answers { key in markers }
-        every { data.set(any<NamespacedKey>(), PersistentDataType.BYTE, any<Byte>()) } answers { markers[key] = thirdArg() }
-        return mockk<Chunk>().also { every { it.persistentDataContainer } returns data }
+        every { data.has(any<NamespacedKey>()) } answers {
+            when (firstArg<NamespacedKey>().key) {
+                "ae_world_cache_inspected" -> legacyMarker
+                "ae_surface_find_v1" -> key in markers
+                else -> false
+            }
+        }
+        every { data.set(any(), PersistentDataType.BYTE_ARRAY, any<ByteArray>()) } answers { markers[key] = thirdArg() }
+        every { data.get(any(), PersistentDataType.BYTE_ARRAY) } answers { markers[key] }
+        every { data.remove(any<NamespacedKey>()) } answers { markers.remove(key); Unit }
+        mockk<Chunk>().also { chunk ->
+            every { chunk.x } returns x
+            every { chunk.z } returns z
+            every { chunk.world } returns world
+            every { chunk.persistentDataContainer } returns data
+        }
     }
 
     private fun block(x: Int, y: Int, z: Int): Block {
@@ -463,24 +622,6 @@ private class CacheFixture(
         blockReads += key
         return mockk<Block>().also { block ->
             every { block.type } answers { types[key] ?: if (y == 64) Material.GRASS_BLOCK else Material.AIR }
-        }
-    }
-
-    private fun chest(location: Location): Chest {
-        val inventory = Bukkit.createInventory(null, 27)
-        var name: Component? = null
-        return mockk<Chest>().also { chest ->
-            every { chest.type } returns Material.CHEST
-            every { chest.isPlaced } returns true
-            every { chest.location } returns location.clone()
-            every { chest.lootTable = null } answers { }
-            every { chest.customName(any()) } answers { name = firstArg() }
-            every { chest.snapshotInventory } returns inventory
-            every { chest.update(true, false) } answers {
-                applied += Applied(location.clone(), name, inventory.contents.map { it?.clone() }, (location.blockX shr 4 to (location.blockZ shr 4)) in markers)
-                types[Triple(location.blockX, location.blockY, location.blockZ)] = Material.CHEST
-                true
-            }
         }
     }
 

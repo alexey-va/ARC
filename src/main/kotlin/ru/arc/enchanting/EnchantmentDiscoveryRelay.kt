@@ -43,6 +43,7 @@ internal data class EnchantmentFarmingDiscoveryState(
     val worldNames: List<String>,
     val materials: List<String>,
     val chancePercent: Double,
+    // Keep positive values from earlier publishers. Zero means no cooldown.
     val cooldownSeconds: Long,
 )
 
@@ -126,7 +127,7 @@ internal object EnchantmentDiscoveryCodec {
             require(it.materials.size <= 256 && it.materials.distinct().size == it.materials.size)
             require(it.materials.all { material -> material.matches(Regex("[A-Z][A-Z0-9_]{0,63}")) })
             require(it.chancePercent.isFinite() && it.chancePercent in 0.0..100.0)
-            require(it.cooldownSeconds in 1L..31_536_000L)
+            require(it.cooldownSeconds in 0L..31_536_000L)
         }
     }
 

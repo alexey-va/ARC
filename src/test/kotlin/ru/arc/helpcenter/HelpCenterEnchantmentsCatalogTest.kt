@@ -68,6 +68,33 @@ class HelpCenterEnchantmentsCatalogTest : StringSpec({
         catalog.search("", HelpCenterEnchantmentsEquipment.OTHER) shouldBe emptyList()
     }
 
+    "stock discovery hints update on existing servers while custom copy survives reload" {
+        val root = Files.createTempDirectory("arc-enchantments-find-copy")
+        try {
+            ConfigManager.clear()
+            val config = ConfigManager.ofModule(root, "enchantments-guide.yml")
+            config.setString("ui.source-world-cache", "<color:#e8dfd2>Ищите <color:#d6a5ff>тайники<color:#e8dfd2> на поверхности.")
+            config.setString("ui.acquisition-activities", "<#e8dfd2>Копайте <#d6a5ff>руду<#e8dfd2> или собирайте <#d6a5ff>урожай<#e8dfd2>.<newline>Рядом может появиться шкатулка.<newline><newline>Убивайте <#d6a5ff>монстров<#e8dfd2>.<newline>Мобы из спавнеров не считаются.")
+            config.saveStrict()
+
+            ConfigManager.clear()
+            val updated = HelpCenterEnchantmentsGuideConfig.load(root).snapshot()
+            updated.text("ui.source-world-cache").contains("ПКМ") shouldBe true
+            updated.text("ui.acquisition-activities").contains("Сломайте блок") shouldBe true
+            val customized = ConfigManager.ofModule(root, "enchantments-guide.yml")
+            customized.setString("ui.source-world-cache", "Ищите шкатулки на острове.")
+            customized.saveStrict()
+
+            ConfigManager.clear()
+            val reloaded = HelpCenterEnchantmentsGuideConfig.load(root).snapshot()
+            reloaded.text("ui.source-world-cache") shouldBe "Ищите шкатулки на острове."
+            reloaded.text("ui.acquisition-activities").contains("Сломайте блок") shouldBe true
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "bundled guide explains special items and active enchantment routes" {
         val root = Files.createTempDirectory("arc-enchantments-guide")
         try {

@@ -20,23 +20,18 @@ internal object EnchantmentFindGeometry {
     fun mining(face: BlockFace, reward: EnchantmentFindReward): List<EnchantmentFindPose> {
         require(face in FACES) { "A mining find needs one exposed cardinal block face" }
         val normal = Vector3f(face.modX.toFloat(), face.modY.toFloat(), face.modZ.toFloat())
-        // A vanilla chest's latch faces -Z; keep that face toward the newly opened space.
+        // Local -Z points out of the host. The generated item presents its inventory art on +Z.
         val surface = Quaternionf().rotationTo(Vector3f(0f, 0f, -1f), normal)
-        fun pose(x: Float, y: Float, depth: Float, scale: Float, pitch: Float, yaw: Float, roll: Float): EnchantmentFindPose {
-            val offset = surface.transform(Vector3f(x, y, -depth))
-            val rotation = Quaternionf(surface).mul(Quaternionf().rotationXYZ(radians(pitch), radians(yaw), radians(roll)))
-            return EnchantmentFindPose(offset, rotation, scale)
-        }
-        return when (reward) {
-            EnchantmentFindReward.LOOTBOX -> listOf(
-                pose(-0.18f, 0.12f, 0.49f, 0.43f, -12f, 12f, -15f),
-                pose(0.22f, -0.20f, 0.49f, 0.29f, 10f, -18f, 18f),
+        return listOf(when (reward) {
+            // Catch only the bottom of the thin sprite in the rock, leaving the clasp and lid exposed.
+            EnchantmentFindReward.LOOTBOX -> EnchantmentFindPose(
+                normal.mul(.526f), surface.rotateX(radians(-9f)).rotateZ(radians(-7f)).rotateY(radians(180f)), .7f,
             )
-            // The native daily key's broad silhouette lies in its YZ plane, not the chest's XY plane.
-            EnchantmentFindReward.KEY -> listOf(pose(0f, 0f, 0.515f, 0.88f, 0f, -9f, -22f).also {
-                it.rotation.rotateY(radians(90f))
-            })
-        }
+            // The native daily key's broad silhouette lies in its YZ plane.
+            EnchantmentFindReward.KEY -> EnchantmentFindPose(
+                normal.mul(.515f), surface.rotateY(radians(-9f)).rotateZ(radians(-22f)).rotateY(radians(90f)), .88f,
+            )
+        })
     }
 
     /** 26.1.2 block/crop mesh top is 15/16; subtract each mature texture's transparent top rows. */
@@ -60,11 +55,11 @@ internal object EnchantmentFindGeometry {
         }
         val surface = Quaternionf().rotationY(radians(yaw))
         val key = reward == EnchantmentFindReward.KEY
-        val scale = if (key) 0.68f else 0.34f
+        val scale = if (key) 0.68f else 0.46f
         val rotation = if (key) Quaternionf().rotationXYZ(radians(-8f), radians(18f), radians(-62f)).rotateY(radians(90f))
-            else Quaternionf().rotationXYZ(radians(-8f), radians(24f), radians(-12f))
+            else Quaternionf().rotationXYZ(radians(14f), radians(7f), radians(-6f)).rotateY(radians(180f))
         return listOf(EnchantmentFindPose(
-            surface.transform(Vector3f(0f, cropTop - 0.5f - 0.13f, if (key) -0.20f else -0.10f)),
+            surface.transform(Vector3f(0f, cropTop - 0.5f - (if (key) .13f else .08f), if (key) -.20f else -.27f)),
             Quaternionf(surface).mul(rotation),
             scale,
         ))

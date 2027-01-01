@@ -10,21 +10,17 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class EnchantmentFindGeometryTest : StringSpec({
-    "both mining chests cross their supporting plane on every face" {
+    "one reward sprite projects from every stone face with its clasp and lid outside" {
         for (face in listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN)) {
             val normal = Vector3f(face.modX.toFloat(), face.modY.toFloat(), face.modZ.toFloat())
-            val poses = EnchantmentFindGeometry.mining(face, EnchantmentFindReward.LOOTBOX)
-            poses.size shouldBe 2
-            for (pose in poses) {
-                val depths = buildList {
-                    // Closed vanilla chest body, after item-centre translation.
-                    for (x in listOf(-0.4375f, 0.4375f)) for (y in listOf(-0.5f, 0.375f)) for (z in listOf(-0.4375f, 0.4375f)) {
-                        add(Vector3f(x, y, z).mul(pose.scale).rotate(pose.rotation).add(pose.offset).dot(normal))
-                    }
-                }
-                (depths.min() < 0.5f && depths.max() > 0.5f) shouldBe true
-                (depths.max() < 0.8f) shouldBe true
-            }
+            val pose = EnchantmentFindGeometry.mining(face, EnchantmentFindReward.LOOTBOX).single()
+            // Opaque edge samples on the 32px arc:scifichest_4 image. The front cap is at Z = 8.5/16.
+            fun depth(u: Float, v: Float) = Vector3f(u - 16f, 16f - v, 1f)
+                .mul(pose.scale / 32f).rotate(pose.rotation).add(pose.offset).dot(normal)
+            (depth(18f, 31f) in .45f..<.5f) shouldBe true
+            (depth(20f, 18f) > .52f) shouldBe true
+            (depth(15f, 2f) in 0.56f..0.75f) shouldBe true
+            (Vector3f(0f, 0f, 1f).rotate(pose.rotation).dot(normal) > .9f) shouldBe true
         }
 
         System.getenv("ENCHANTMENT_FIND_PREVIEW_OUTPUT")?.let { destination ->
@@ -41,10 +37,16 @@ class EnchantmentFindGeometryTest : StringSpec({
             val output = Path.of(destination)
             Files.createDirectories(output.parent)
             Files.writeString(output, GsonBuilder().setPrettyPrinting().create().toJson(mapOf(
-                "source" to "EnchantmentFindGeometry: actual packet-renderer poses; vanilla CHEST in NONE context",
+                "source" to "EnchantmentFindGeometry and EnchantmentWorldCacheScene, reward stack in NONE context",
+                "box" to "arc:scifichest_4",
+                "surface" to EnchantmentWorldCacheScene.boxPose(),
+                "surfaceCenterY" to EnchantmentWorldCacheScene.boxCenterY,
+                "surfaceBlocks" to EnchantmentWorldCacheScene.baseParts().map { (material, transform) ->
+                    mapOf("material" to material.name, "transform" to transform)
+                },
                 "mining" to export(EnchantmentFindGeometry.mining(BlockFace.NORTH, EnchantmentFindReward.LOOTBOX)),
                 "farming" to export(EnchantmentFindGeometry.farming(EnchantmentFindGeometry.cropVisualTop(Material.WHEAT)!!, EnchantmentFindReward.LOOTBOX)),
-                "shortCrop" to export(EnchantmentFindGeometry.farming(EnchantmentFindGeometry.cropVisualTop(Material.POTATOES)!!, EnchantmentFindReward.LOOTBOX)),
+                "shortCrop" to export(EnchantmentFindGeometry.farming(EnchantmentFindGeometry.cropVisualTop(Material.BEETROOTS)!!, EnchantmentFindReward.LOOTBOX)),
                 "keyMining" to export(EnchantmentFindGeometry.mining(BlockFace.NORTH, EnchantmentFindReward.KEY)),
                 "keyFarming" to export(EnchantmentFindGeometry.farming(EnchantmentFindGeometry.cropVisualTop(Material.WHEAT)!!, EnchantmentFindReward.KEY)),
                 "keyFarmingWest" to export(EnchantmentFindGeometry.farming(EnchantmentFindGeometry.cropVisualTop(Material.WHEAT)!!, EnchantmentFindReward.KEY, BlockFace.WEST)),
@@ -77,6 +79,10 @@ class EnchantmentFindGeometryTest : StringSpec({
             (Vector3f(1f, 0f, 0f).rotate(pose.rotation).dot(normal) > .9f) shouldBe true
             (pose.offset.dot(normal) > .19f) shouldBe true
             (kotlin.math.abs(pose.offset.y - .3075f) < .0001f) shouldBe true
+            val box = EnchantmentFindGeometry.farming(9f / 16f, EnchantmentFindReward.LOOTBOX, face).single()
+            (Vector3f(0f, 0f, 1f).rotate(box.rotation).dot(normal) > .9f) shouldBe true
+            (box.offset.dot(normal) > .2f) shouldBe true
+            (box.offset.y + box.scale * 14f / 32f > 9f / 16f - .5f) shouldBe true
         }
     }
 })

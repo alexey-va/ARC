@@ -1,9 +1,7 @@
 package ru.arc.enchanting
 
-import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.Material
-import org.bukkit.NamespacedKey
 import org.bukkit.Tag
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
@@ -16,7 +14,7 @@ import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ThreadLocalRandom
 
-/** A detached generation; both reward kinds share the existing permanent chunk allowance. */
+/** A detached generation of per-break discovery chances. */
 internal class EnchantmentMiningLootSettings(
     val survivalBackend: Boolean,
     worldNames: Set<String>,
@@ -46,15 +44,12 @@ internal class EnchantmentMiningLootSettings(
         allowsEnchantmentFindGameMode(playerName, gameMode, creativeTestPlayers)
 }
 
-internal val enchantmentMiningChunkClaimKey = NamespacedKey("arc", "ae_mining_lootbox_claim_v1")
-
 /** A successful manual mine exposes a visible find on one natural neighbour, never an immediate extra drop. */
 internal class EnchantmentMiningLoot(
     private val settings: EnchantmentMiningLootSettings,
     private val finds: EnchantmentVisibleFinds,
     private val isNaturalBlock: (Block) -> Boolean = { false },
     private val nextDouble: () -> Double = { ThreadLocalRandom.current().nextDouble() },
-    private val currentTick: () -> Int = Bukkit::getCurrentTick,
 ) : Listener, AutoCloseable {
     private var closed = false
     private var failureReported = false
@@ -81,7 +76,6 @@ internal class EnchantmentMiningLoot(
             val chances = settings.chancesFor(player.name)
             if (chances.chancePercent + chances.keyChancePercent == 0.0 ||
                 !finds.available(block, EnchantmentFindSource.MINING)) return@safely
-            if (!finds.admitRoll(player.uniqueId, currentTick())) return@safely
             val reward = enchantmentFindReward(nextDouble(), chances.chancePercent, chances.keyChancePercent) ?: return@safely
             finds.captureBreak(event, EnchantmentFindSource.MINING, true, creativeTestBreak) {
                 safely {
@@ -90,7 +84,7 @@ internal class EnchantmentMiningLoot(
                         val x = block.x + direction.modX
                         val y = block.y + direction.modY
                         val z = block.z + direction.modZ
-                        if (x shr 4 != block.x shr 4 || z shr 4 != block.z shr 4 || y !in block.world.minHeight..<block.world.maxHeight) null
+                        if (y !in block.world.minHeight..<block.world.maxHeight || !block.world.isChunkLoaded(x shr 4, z shr 4)) null
                         else block.world.getBlockAt(x, y, z).takeIf {
                             it.type in settings.materials && finds.available(it, EnchantmentFindSource.MINING) && isNaturalBlock(it)
                         }?.let { it to direction.oppositeFace }

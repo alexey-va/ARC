@@ -10,36 +10,37 @@ import org.bukkit.persistence.PersistentDataType
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class EnchantmentFarmingLootTest : StringSpec({
-    "farming settings retain the shared cooldown and exclusive key probability" {
+    "farming settings accept disabled and legacy cooldowns while validating exclusive odds" {
         val worlds = mutableSetOf(" Survival ")
         val settings = EnchantmentFarmingLootSettings(true, worlds, setOf(Material.WHEAT), .01, 86_400, .0005)
         worlds.clear()
         settings.allowsWorld("SURVIVAL") shouldBe true
         settings.keyChancePercent shouldBe .0005
-        shouldThrow<IllegalArgumentException> { EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), .01, 0) }
+        settings.cooldownSeconds shouldBe 86_400L
+        EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), .01, 0).cooldownSeconds shouldBe 0L
+        shouldThrow<IllegalArgumentException> { EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), .01, -1) }
         shouldThrow<IllegalArgumentException> { EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), 100.0, 86_400, 1.0) }
     }
 
-    "manual mature harvest reveals one hanging chest on the next grown plant and reserves its day" {
+    "manual mature harvest reveals the exact box and a new harvest can immediately find another" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
                 f.mature(f.origin); f.mature(f.host)
                 f.farming().use { farm ->
                     f.breakBlock(f.origin, farm::onBlockBreak)
                     f.items().size shouldBe 0
-                    f.visualItems.map { it.type } shouldBe listOf(Material.CHEST)
-                    f.farmingClaim() shouldBe f.now
+                    f.visualItems.single().isSimilar(f.box) shouldBe true
+                    f.farmingClaim() shouldBe null
                     f.finds.isFind(f.host, EnchantmentFindSource.FARMING) shouldBe true
                     f.breakBlock(f.host, farm::onBlockBreak)
                     f.items().single().itemStack.type shouldBe Material.PAPER
                     f.mature(f.origin); f.mature(f.host)
                     f.breakBlock(f.origin, farm::onBlockBreak)
-                    f.resolved.size shouldBe 1
-                    f.now += 86_400_000L
-                    f.mature(f.origin)
-                    f.breakBlock(f.origin, farm::onBlockBreak)
                     f.resolved.size shouldBe 2
-                    f.farmingClaim() shouldBe f.now
+                    f.breakBlock(f.host, farm::onBlockBreak)
+                    f.items().size shouldBe 2
+                    f.rolls shouldBe 2
+                    f.farmingClaim() shouldBe null
                 }
             }
         }
@@ -65,38 +66,51 @@ class EnchantmentFarmingLootTest : StringSpec({
         }
     }
 
-    "legacy future corrupt and unexpired cooldown markers deny both rewards" {
+    "legacy future corrupt and unexpired cooldown markers are ignored and left untouched" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
-                f.mature(f.origin); f.mature(f.host)
                 f.farming().use { farm ->
-                    for (timestamp in listOf(f.now, f.now + 1, -1L)) {
+                    for (timestamp in listOf(System.currentTimeMillis(), Long.MAX_VALUE, -1L)) {
                         f.host.chunk.persistentDataContainer.set(enchantmentFarmingChunkClaimKey, PersistentDataType.LONG, timestamp)
-                        f.mature(f.origin)
+                        f.mature(f.origin); f.mature(f.host)
                         f.breakBlock(f.origin, farm::onBlockBreak)
+                        f.finds.isFind(f.host, EnchantmentFindSource.FARMING) shouldBe true
+                        f.breakBlock(f.host, farm::onBlockBreak)
+                        f.farmingClaim() shouldBe timestamp
                     }
                     f.host.chunk.persistentDataContainer.set(enchantmentFarmingChunkClaimKey, PersistentDataType.STRING, "unknown")
-                    f.mature(f.origin)
+                    f.mature(f.origin); f.mature(f.host)
                     f.breakBlock(f.origin, farm::onBlockBreak)
-                    f.resolved.size shouldBe 0
-                    f.visualItems.size shouldBe 0
+                    f.breakBlock(f.host, farm::onBlockBreak)
+                    f.host.chunk.persistentDataContainer.get(enchantmentFarmingChunkClaimKey, PersistentDataType.STRING) shouldBe "unknown"
+                    f.items().size shouldBe 4
+                    f.rolls shouldBe 4
                 }
             }
         }
     }
 
-    "a key uses the same daily reservation and remains the exact native item" {
+    "a key remains the exact native item with a second unclaimed key on another plant" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
                 f.mature(f.origin); f.mature(f.host)
                 val settings = EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), 0.0, 86_400, 100.0)
                 f.farming(settings).use { farm ->
                     f.breakBlock(f.origin, farm::onBlockBreak)
-                    f.resolved shouldBe listOf(EnchantmentFindReward.KEY)
-                    f.visualItems.single().type shouldBe Material.TRIPWIRE_HOOK
-                    f.farmingClaim() shouldBe f.now
+                    f.mature(f.origin)
+                    val second = f.world.getBlockAt(f.origin.x - 1, f.origin.y, f.origin.z)
+                    f.mature(second)
+                    f.breakBlock(f.origin, farm::onBlockBreak)
+                    f.resolved shouldBe listOf(EnchantmentFindReward.KEY, EnchantmentFindReward.KEY)
+                    f.visualItems.size shouldBe 2
+                    f.visualItems.all { it.isSimilar(f.key) } shouldBe true
+                    f.farmingClaim() shouldBe null
                     f.breakBlock(f.host, farm::onBlockBreak)
                     f.items().single().itemStack.isSimilar(f.key) shouldBe true
+                    f.finds.isFind(second, EnchantmentFindSource.FARMING) shouldBe true
+                    f.breakBlock(second, farm::onBlockBreak)
+                    f.items().size shouldBe 2
+                    f.rolls shouldBe 2
                 }
             }
         }
@@ -120,7 +134,7 @@ class EnchantmentFarmingLootTest : StringSpec({
         }
     }
 
-    "named farming test odds work with a zero base and retain maturity claims and daily quota" {
+    "named farming odds work with a zero base and still require maturity for repeated finds" {
         for (chances in listOf(EnchantmentFindChances(100.0, 0.0), EnchantmentFindChances(0.0, 100.0))) {
             MockBukkitTestRuntime.open().use { paper ->
                 EnchantmentFindFixture(paper).use { f ->
@@ -141,22 +155,22 @@ class EnchantmentFarmingLootTest : StringSpec({
                         f.breakBlock(f.origin, farm::onBlockBreak)
                         val reward = if (chances.chancePercent == 100.0) EnchantmentFindReward.LOOTBOX else EnchantmentFindReward.KEY
                         f.resolved shouldBe listOf(reward)
-                        f.farmingClaim() shouldBe f.now
+                        f.farmingClaim() shouldBe null
                         f.items().size shouldBe 0
                         f.breakBlock(f.host, farm::onBlockBreak)
                         f.items().single().itemStack.isSimilar(if (reward == EnchantmentFindReward.KEY) f.key else f.box) shouldBe true
                         f.rolls shouldBe 1
                         f.mature(f.origin); f.mature(f.host)
                         f.breakBlock(f.origin, farm::onBlockBreak)
-                        f.resolved shouldBe listOf(reward)
-                        f.rolls shouldBe 1
+                        f.resolved shouldBe listOf(reward, reward)
+                        f.rolls shouldBe 2
                     }
                 }
             }
         }
     }
 
-    "named Creative farming still requires maturity and reserves one daily find for either native reward" {
+    "named Creative farming still requires maturity and can find either reward again immediately" {
         for (chances in listOf(EnchantmentFindChances(100.0, 0.0), EnchantmentFindChances(0.0, 100.0))) {
             MockBukkitTestRuntime.open().use { paper ->
                 EnchantmentFindFixture(paper).use { f ->
@@ -171,14 +185,14 @@ class EnchantmentFarmingLootTest : StringSpec({
                         f.breakBlock(f.origin, farm::onBlockBreak)
                         val reward = if (chances.keyChancePercent == 100.0) EnchantmentFindReward.KEY else EnchantmentFindReward.LOOTBOX
                         f.resolved shouldBe listOf(reward)
-                        f.farmingClaim() shouldBe f.now
+                        f.farmingClaim() shouldBe null
                         f.items().size shouldBe 0
                         f.breakBlock(f.host, farm::onBlockBreak)
                         f.items().single().itemStack.isSimilar(if (reward == EnchantmentFindReward.KEY) f.key else f.box) shouldBe true
                         f.mature(f.origin); f.mature(f.host)
                         f.breakBlock(f.origin, farm::onBlockBreak)
-                        f.resolved shouldBe listOf(reward)
-                        f.rolls shouldBe 1
+                        f.resolved shouldBe listOf(reward, reward)
+                        f.rolls shouldBe 2
                     }
                 }
             }

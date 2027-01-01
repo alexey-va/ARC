@@ -40,7 +40,26 @@ class EnchantmentVisibleFindsTest : StringSpec({
         enchantmentFindReward(0.0, 0.0, 0.0) shouldBe null
     }
 
-    "async key preparation coalesces a chunk and revalidates the host before reserving anything" {
+    "missed rolls schedule no break tasks for either manual source" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                f.mining.close()
+                f.mining = f.newMining(EnchantmentMiningLootSettings(true, setOf("survival"), setOf(Material.STONE), .02))
+                f.roll = .9
+                val crop = f.world.getBlockAt(8, 64, 6)
+                f.mature(crop)
+                f.farming(EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), .01)).use { farm ->
+                    f.dispatchBreak(f.origin, f.mining::onBlockBreak)
+                    f.dispatchBreak(crop, farm::onBlockBreak)
+                    f.rolls shouldBe 2
+                    f.scheduler.pendingCount() shouldBe 0
+                    f.resolved.size shouldBe 0
+                }
+            }
+        }
+    }
+
+    "async key preparation coalesces one host and revalidates the host before reserving anything" {
         MockBukkitTestRuntime.open().use { paper ->
             EnchantmentFindFixture(paper).use { f ->
                 val pending = CompletableFuture<ItemStack?>()
@@ -93,22 +112,178 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.revealMining()
                 f.resolved.size shouldBe 1
                 f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
-                f.handles.take(2).forEach { verify(exactly = 1) { it.remove() } }
+                verify(exactly = 1) { f.handles.single().remove() }
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
-                f.visualItems.size shouldBe 4
+                f.advance()
+                f.visualItems.size shouldBe 2
                 f.finds.closeAsync().join()
                 f.resolve = { CompletableFuture.completedFuture(ItemStack(Material.DIAMOND)) }
                 f.finds = f.newFinds()
                 f.mining = f.newMining()
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
-                f.visualItems.size shouldBe 6
+                f.advance()
+                f.visualItems.size shouldBe 3
+                f.visualItems.all { it.isSimilar(f.box) } shouldBe true
                 f.breakMining(f.host)
                 f.items().single().itemStack.type shouldBe Material.PAPER
                 f.items().single().itemStack.itemMeta.displayName() shouldBe Component.text("saved AE box")
                 f.resolved.size shouldBe 1
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
                 f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
-                f.visualItems.size shouldBe 6
+                f.advance()
+                f.visualItems.size shouldBe 3
+                f.visualItems.all { it.isSimilar(f.box) } shouldBe true
+            }
+        }
+    }
+
+    "old unclaimed finds coexist with fresh hosts and keep the exact saved items through a reload" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                val data = f.host.chunk.persistentDataContainer
+                val crop = f.world.getBlockAt(9, 64, 6)
+                f.mature(crop)
+                val oldMine = NamespacedKey("arc", "ae_mining_find_v1")
+                val oldMineItem = NamespacedKey("arc", "ae_mining_find_item_v1")
+                val oldFarm = NamespacedKey("arc", "ae_farming_find_v1")
+                val oldFarmItem = NamespacedKey("arc", "ae_farming_find_item_v1")
+                data.set(oldMine, PersistentDataType.STRING, "1|5|64|6|STONE|WEST|KEY|1000000000")
+                data.set(oldMineItem, PersistentDataType.BYTE_ARRAY, f.key.serializeAsBytes())
+                data.set(oldFarm, PersistentDataType.STRING, "1|9|64|6|WHEAT|EAST|LOOTBOX|1000000000")
+                data.set(oldFarmItem, PersistentDataType.BYTE_ARRAY, f.box.serializeAsBytes())
+                data.set(enchantmentMiningChunkClaimKey, PersistentDataType.BYTE, 1.toByte())
+                data.set(enchantmentFarmingChunkClaimKey, PersistentDataType.LONG, Long.MAX_VALUE)
+                // A legacy host stays occupied even before its display is restored.
+                f.finds.reveal(f.host, EnchantmentFindSource.MINING, BlockFace.EAST, EnchantmentFindReward.LOOTBOX)
+                f.resolved.size shouldBe 0
+                val fresh = f.world.getBlockAt(3, 64, 6).apply { type = Material.STONE }
+                f.breakMining()
+                f.finds.isFind(fresh, EnchantmentFindSource.MINING) shouldBe true
+                f.resolved shouldBe listOf(EnchantmentFindReward.LOOTBOX)
+                f.mining.close()
+                f.finds.closeAsync().join()
+                f.finds = f.newFinds()
+                f.mining = f.newMining()
+                f.farming().use { farm ->
+                    f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
+                    f.scheduler.tick(4)
+                    f.visualItems.size shouldBe 4
+                    f.visualItems.count { it.isSimilar(f.key) } shouldBe 1
+                    f.visualItems.count { it.isSimilar(f.box) } shouldBe 3
+                    f.breakMining(f.host)
+                    f.items().single().itemStack.isSimilar(f.key) shouldBe true
+                    data.has(oldMine) shouldBe false
+                    data.has(oldMineItem) shouldBe false
+                    f.finds.isFind(fresh, EnchantmentFindSource.MINING) shouldBe true
+                    f.breakBlock(crop, farm::onBlockBreak)
+                    data.has(oldFarm) shouldBe false
+                    data.has(oldFarmItem) shouldBe false
+                    f.breakMining(fresh)
+                    f.items().count { it.itemStack.isSimilar(f.box) } shouldBe 2
+                    f.items().size shouldBe 3
+                    f.resolved.size shouldBe 1
+                    f.miningClaim() shouldBe 1.toByte()
+                    f.farmingClaim() shouldBe Long.MAX_VALUE
+                }
+            }
+        }
+    }
+
+    "more than 128 simultaneous breaks preparations and active hosts can coexist and restore without loss" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                val pending = CompletableFuture<ItemStack?>()
+                f.resolve = { pending }
+                val hosts = (0..128).map { i ->
+                    val x = i % 5 * 3 + 1
+                    val z = (i / 5) % 5 * 3 + 1
+                    val y = 80 + i / 25 * 3
+                    val origin = f.world.getBlockAt(x, y, z).apply { type = Material.STONE }
+                    val host = f.world.getBlockAt(x + 1, y, z).apply { type = Material.STONE }
+                    f.dispatchBreak(origin, f.mining::onBlockBreak)
+                    host
+                }
+                f.advance()
+                f.rolls shouldBe hosts.size
+                f.resolved.size shouldBe hosts.size
+                f.visualItems.size shouldBe 0
+                pending.complete(f.box)
+                f.scheduler.executeImmediate()
+                f.visualItems.size shouldBe hosts.size
+                f.breakMining()
+                f.visualItems.size shouldBe hosts.size + 1
+                f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe true
+                f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
+                f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
+                // A player can claim a saved item while the chunk's display queue is still pending.
+                f.dispatchBreak(f.host, f.mining::onBlockBreak)
+                f.scheduler.tick((hosts.size + 2).toLong())
+                f.items().single().itemStack.isSimilar(f.box) shouldBe true
+                f.visualItems.size shouldBe 2 * hosts.size + 1
+                hosts.forEach { f.dispatchBreak(it, f.mining::onBlockBreak) }
+                f.advance()
+                f.items().size shouldBe hosts.size + 1
+                f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe false
+                f.rolls shouldBe hosts.size + 1
+            }
+        }
+    }
+
+    "failed display creation cannot withhold the saved reward or affect the next host" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                f.failDisplays = true
+                f.revealMining(EnchantmentFindReward.KEY)
+                f.visualItems.size shouldBe 0
+                f.breakMining(f.host)
+                f.items().single().itemStack.isSimilar(f.key) shouldBe true
+                f.failDisplays = false
+                f.host.type = Material.STONE
+                f.breakMining()
+                f.visualItems.single().isSimilar(f.box) shouldBe true
+                f.breakMining(f.host)
+                f.items().size shouldBe 2
+            }
+        }
+    }
+
+    "a cancelled break during queued restore leaves the original find visible and claimable" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                f.revealMining()
+                f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
+                f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
+                val event = BlockBreakEvent(f.host, f.player)
+                f.mining.onBlockBreak(event)
+                event.isCancelled = true
+                f.advance()
+                f.visualItems.size shouldBe 2
+                f.items().size shouldBe 0
+                f.breakMining(f.host)
+                f.items().single().itemStack.isSimilar(f.box) shouldBe true
+            }
+        }
+    }
+
+    "unloading a chunk retires its preparations and queued restores without touching a new generation" {
+        MockBukkitTestRuntime.open().use { paper ->
+            EnchantmentFindFixture(paper).use { f ->
+                f.revealMining()
+                val pending = CompletableFuture<ItemStack?>()
+                f.resolve = { pending }
+                f.finds.reveal(f.origin, EnchantmentFindSource.MINING, BlockFace.EAST, EnchantmentFindReward.KEY)
+                f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
+                f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
+                f.finds.onChunkUnload(ChunkUnloadEvent(f.host.chunk, true))
+                f.advance()
+                f.visualItems.size shouldBe 1
+                f.finds.onChunkLoad(ChunkLoadEvent(f.host.chunk, false))
+                pending.complete(f.key)
+                f.advance()
+                f.visualItems.size shouldBe 2
+                f.visualItems.all { it.isSimilar(f.box) } shouldBe true
+                f.finds.isFind(f.origin, EnchantmentFindSource.MINING) shouldBe false
+                f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe true
             }
         }
     }
@@ -126,7 +301,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.breakMining(f.host, cancelDrop = true)
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe false
                 f.items().size shouldBe 0
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
     }
@@ -157,7 +332,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.advance()
                 f.items().size shouldBe if (cancelAfterClose) 0 else 1
                 f.resolved.size shouldBe 1
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
     }
@@ -205,7 +380,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.finds.flushRetiredClaimsForServerStop()
                 f.items().size shouldBe if (cancelAfterClose) 0 else 1
                 f.resolved.size shouldBe 1
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
     }
@@ -218,7 +393,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.breakMining(f.host, emitDrop = false)
                 f.items().size shouldBe 0
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe false
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
         MockBukkitTestRuntime.open().use { paper ->
@@ -230,7 +405,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.advance()
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe false
                 f.items().size shouldBe 0
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
     }
@@ -257,7 +432,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                     }
                     f.advance()
                     f.items().size shouldBe 0
-                    f.miningClaim() shouldBe 1.toByte()
+                    f.miningClaim() shouldBe null
                 }
             }
         }
@@ -314,7 +489,7 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.advance()
                 f.items().size shouldBe if (veto == "none") 1 else 0
                 f.resolved.size shouldBe 1
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
     }
@@ -328,11 +503,14 @@ class EnchantmentVisibleFindsTest : StringSpec({
                 f.finds.isFind(f.host, EnchantmentFindSource.MINING) shouldBe false
                 f.handles.forEach { verify(exactly = 1) { it.remove() } }
                 f.items().size shouldBe 0
-                f.miningClaim() shouldBe 1.toByte()
+                f.miningClaim() shouldBe null
             }
         }
     }
 })
+
+internal val enchantmentMiningChunkClaimKey = NamespacedKey("arc", "ae_mining_lootbox_claim_v1")
+internal val enchantmentFarmingChunkClaimKey = NamespacedKey("arc", "ae_farming_lootbox_at_v1")
 
 /** Real chunk PDC/item serialization; only the shared packet renderer is recorded. */
 internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoCloseable {
@@ -358,9 +536,9 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
     var resolve: (EnchantmentFindReward) -> CompletableFuture<ItemStack?> = {
         CompletableFuture.completedFuture(if (it == EnchantmentFindReward.LOOTBOX) box.clone() else key.clone())
     }
-    var now = 1_000_000_000L
-    var tick = 0
     var rolls = 0
+    var roll = 0.0
+    var failDisplays = false
     var natural = true
     var stopping = false
     var finds: EnchantmentVisibleFinds
@@ -375,6 +553,7 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
         origin.type = Material.STONE
         host.type = Material.STONE
         every { displays.spawnItem(any(), any()) } answers {
+            check(!failDisplays) { "Injected display creation failure" }
             visualLocations += firstArg<Location>().clone()
             visualItems += secondArg<ItemStack>().clone()
             mockk<PacketItemDisplay>(relaxed = true).also { handles += it }
@@ -385,13 +564,13 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
     }
 
     fun newFinds() = EnchantmentVisibleFinds(plugin, { kind -> resolved += kind; resolve(kind) }, displays,
-        LifecycleTaskScope(scheduler), { now }, { if (it.type == Material.PAPER) "ae" else null }, cleanup, { stopping })
+        LifecycleTaskScope(scheduler), { if (it.type == Material.PAPER) "ae" else null }, cleanup, { stopping })
 
     fun newMining(settings: EnchantmentMiningLootSettings = EnchantmentMiningLootSettings(true, setOf("survival"), setOf(Material.STONE), 100.0)) =
-        EnchantmentMiningLoot(settings, finds, { natural }, { rolls++; 0.0 }, { tick })
+        EnchantmentMiningLoot(settings, finds, { natural }, { rolls++; roll })
 
     fun farming(settings: EnchantmentFarmingLootSettings = EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), 100.0, 86_400)) =
-        EnchantmentFarmingLoot(settings, finds, { rolls++; 0.0 }, { tick })
+        EnchantmentFarmingLoot(settings, finds, { rolls++; roll })
 
     fun mature(block: Block) {
         block.type = Material.WHEAT
@@ -408,15 +587,19 @@ internal class EnchantmentFindFixture(paper: MockBukkitTestRuntime) : AutoClosea
         breakBlock(block, mining::onBlockBreak, cancelDrop, emitDrop)
 
     fun breakBlock(block: Block, listener: (BlockBreakEvent) -> Unit, cancelDrop: Boolean = false, emitDrop: Boolean = true) {
+        dispatchBreak(block, listener, cancelDrop, emitDrop)
+        advance()
+    }
+
+    fun dispatchBreak(block: Block, listener: (BlockBreakEvent) -> Unit, cancelDrop: Boolean = false, emitDrop: Boolean = true) {
         val state = block.state
         val event = BlockBreakEvent(block, player)
         listener(event)
         block.type = Material.AIR
         if (emitDrop) finds.onBlockDrop(BlockDropItemEvent(block, state, player, mutableListOf()).also { it.isCancelled = cancelDrop })
-        advance()
     }
 
-    fun advance() { tick++; scheduler.tick(); scheduler.executeImmediate(); cleanupScheduler.tick() }
+    fun advance() { scheduler.tick(); scheduler.executeImmediate(); cleanupScheduler.tick() }
     fun items(): List<Item> = world.entities.filterIsInstance<Item>()
     fun miningClaim(): Byte? = host.chunk.persistentDataContainer.get(enchantmentMiningChunkClaimKey, PersistentDataType.BYTE)
     fun farmingClaim(): Long? = host.chunk.persistentDataContainer.get(enchantmentFarmingChunkClaimKey, PersistentDataType.LONG)

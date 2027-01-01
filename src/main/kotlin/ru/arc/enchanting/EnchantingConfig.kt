@@ -65,7 +65,7 @@ internal class EnchantingConfig(private val config: Config) {
             requireNotNull(Material.matchMaterial(name.trim())) { "Unknown farming cache material: $name" }
         }.toSet(),
         chancePercent = config.double("loot.farming-cache.chance-percent"),
-        cooldownSeconds = config.long("loot.farming-cache.cooldown-seconds"),
+        cooldownSeconds = 0L,
         keyChancePercent = config.double("loot.farming-cache.key-chance-percent", 0.0),
         testOverrides = findTestOverrides.farming,
         creativeTestPlayers = findTestOverrides.farmingCreativePlayers,

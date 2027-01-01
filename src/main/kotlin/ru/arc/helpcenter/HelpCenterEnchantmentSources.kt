@@ -183,10 +183,12 @@ internal object HelpCenterEnchantmentSources {
                 if (topic == "overview") related += "ae_lootbox"
             }
             snapshot.farmingCache?.takeIf { it.survivalBackend && it.worldNames.isNotEmpty() && it.materials.isNotEmpty() && it.chancePercent > 0.0 }?.let {
-                facts += fact(if (snapshot.visibleFinds) "farming-find" else "farming-cache",
-                    mapOf("chance" to number(it.chancePercent), "worlds" to it.worldNames.sorted().joinToString(", "),
-                        "cooldown" to helpCooldown(it.cooldownSeconds)) +
-                        if (snapshot.visibleFinds) mapOf("key_chance" to number(it.keyChancePercent)) else emptyMap())
+                facts += fact(if (snapshot.visibleFinds) "farming-find" else "farming-cache", buildMap {
+                    put("chance", number(it.chancePercent))
+                    put("worlds", it.worldNames.sorted().joinToString(", "))
+                    if (it.cooldownSeconds > 0) put("cooldown", helpCooldown(it.cooldownSeconds))
+                    if (snapshot.visibleFinds) put("key_chance", number(it.keyChancePercent))
+                })
                 it.materials.map { material -> material.name }.sorted().chunked(4).forEach { materials ->
                     facts += fact("farming-cache-materials", "materials" to materials.joinToString(","))
                 }

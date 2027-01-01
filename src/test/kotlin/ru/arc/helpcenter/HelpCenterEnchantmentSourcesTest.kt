@@ -241,6 +241,14 @@ class HelpCenterEnchantmentSourcesTest : StringSpec({
         current.single("farming-cache").values["cooldown"] shouldBe "1d"
         current.single("farming-cache-materials").values["materials"] shouldBe "CARROTS,WHEAT"
 
+        val unrestricted = EnchantmentFarmingLootSettings(true, setOf("survival"), setOf(Material.WHEAT), 0.01, 0, 0.0005)
+        val visible = HelpCenterEnchantmentSources.describe("ae_lootbox", snapshot.copy(farmingCache = unrestricted, visibleFinds = true))
+        visible.single("farming-find").values shouldBe mapOf(
+            "chance" to "0,01", "worlds" to "survival", "key_chance" to "0,0005",
+        )
+        val cached = HelpCenterEnchantmentSources.describe("ae_lootbox", snapshot.copy(farmingCache = unrestricted))
+        cached.single("farming-cache").values.containsKey("cooldown") shouldBe false
+
         val changed = HelpCenterEnchantmentSources.describe("ae_lootbox", snapshot.copy(
             miningCache = EnchantmentMiningLootSettings(true, setOf("vanilla"), setOf(Material.STONE), 0.1),
             worldCache = EnchantmentWorldCacheSettings(true, true, setOf("vanilla"), 64),

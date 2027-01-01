@@ -13,16 +13,24 @@ class EnchantingConfigTest : StringSpec({
         try {
             val file = root.resolve("modules/enchanting.yml")
             Files.createDirectories(file.parent)
-            Files.writeString(file, "book:\n  name-prefix: 'Своя книга'\noperator-note: 'keep'\n")
+            Files.writeString(file, """
+                book:
+                  name-prefix: 'Своя книга'
+                operator-note: 'keep'
+                loot:
+                  farming-cache:
+                    cooldown-seconds: 86400
+            """.trimIndent())
             ConfigManager.clear()
             val loaded = EnchantingConfig.load(root)
             ConfigManager.ofModule(root, "enchanting.yml").string("book.name-prefix") shouldBe "Своя книга"
             loaded.shopPriceMinor("SIMPLE", 2) shouldBe 600_000L
             loaded.lootSettings.naturalKillBoxPercent shouldBe 0.3
+            loaded.farmingCacheSettings.cooldownSeconds shouldBe 0L
             val first = Files.readString(file)
             ConfigManager.ofModule(root, "enchanting.yml").string("operator-note") shouldBe "keep"
             ConfigManager.clear()
-            EnchantingConfig.load(root)
+            EnchantingConfig.load(root).farmingCacheSettings.cooldownSeconds shouldBe 0L
             Files.readString(file) shouldBe first
         } finally {
             ConfigManager.clear()
@@ -62,6 +70,8 @@ class EnchantingConfigTest : StringSpec({
             loaded.miningCacheSettings.testOverrides shouldBe emptyMap()
             loaded.farmingCacheSettings.testOverrides shouldBe emptyMap()
             val fileConfig = ConfigManager.ofModule(root, "enchanting.yml")
+            fileConfig.map<Any?>("loot.farming-cache").containsKey("cooldown-seconds") shouldBe false
+            loaded.farmingCacheSettings.cooldownSeconds shouldBe 0L
             fileConfig.setStructured("loot.test-overrides", mapOf(
                 "enabled" to true,
                 "players" to mapOf("CodexQA_728" to mapOf(

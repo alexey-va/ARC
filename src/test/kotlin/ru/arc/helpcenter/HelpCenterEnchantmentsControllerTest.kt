@@ -376,7 +376,9 @@ class HelpCenterEnchantmentsControllerTest {
         val originalBody = body()
         val originalButtons = screen.buttons.map { it.id.value }
         assertTrue(originalBody.contains("Ищите лут в данжах."))
-        assertTrue(originalBody.contains("Копайте руду или собирайте урожай"))
+        assertTrue(originalBody.contains("Добывайте камень и руду киркой."))
+        assertTrue(originalBody.contains("Собирайте спелый урожай вручную."))
+        assertTrue(originalBody.contains("Сломайте блок, где видна шкатулка."))
         assertTrue(originalBody.contains("Мобы из спавнеров не считаются."))
         assertFalse(originalBody.contains("%"))
         sourceResult = CompletableFuture.completedFuture(sourceReport("3,31"))

@@ -164,8 +164,10 @@ object EnchantingModule : PluginModule {
             val settings = config.worldCacheSettings
             if (settings.enabled && settings.survivalBackend && Bukkit.getPluginManager().isPluginEnabled("eco")) {
                 val listener = EnchantmentWorldCaches(settings, isNaturalBlock = ::isUnmarkedBlock)
-                try { Bukkit.getPluginManager().registerEvents(listener, ARC.instance) }
-                catch (failure: Throwable) { listener.close(); throw failure }
+                try {
+                    Bukkit.getPluginManager().registerEvents(listener, ARC.instance)
+                    listener.start()
+                } catch (failure: Throwable) { listener.close(); throw failure }
                 worldCaches = listener
             }
         }
@@ -236,7 +238,12 @@ object EnchantingModule : PluginModule {
             catch (failure: Exception) { nativeDrain = CompletableFuture.allOf(nativeDrain, CompletableFuture.failedFuture<Void>(failure)) }
             catch (failure: LinkageError) { nativeDrain = CompletableFuture.allOf(nativeDrain, CompletableFuture.failedFuture<Void>(failure)) }
         }
-        worldCaches?.let { HandlerList.unregisterAll(it); it.close() }
+        worldCaches?.let {
+            val retired = try { it.closeAsync() }
+            catch (failure: Exception) { CompletableFuture.failedFuture<Void>(failure) }
+            catch (failure: LinkageError) { CompletableFuture.failedFuture<Void>(failure) }
+            nativeDrain = CompletableFuture.allOf(nativeDrain, retired)
+        }
         worldCaches = null
         creativeWhiteScrollGuard?.close()
         creativeWhiteScrollGuard = null
