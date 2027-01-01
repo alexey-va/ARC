@@ -7,8 +7,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
 import org.bukkit.GameMode
+import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.World
 import org.bukkit.block.Barrel
+import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Item
 import org.bukkit.entity.Player
@@ -24,6 +27,7 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.io.File
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.atan2
 
 class WatchmanTest : FunSpec({
     val guards = listOf(Cabinet.SPEAR_GUARD, Cabinet.FOREST_ARCHER, Cabinet.NIGHT_WATCH,
@@ -40,6 +44,8 @@ class WatchmanTest : FunSpec({
             var now = 0L
             every { c.base } returns base
             every { c.owner } returns owner.uniqueId
+            every { c.nearby } returns emptyList()
+            every { c.at(any(), any(), any()) } returns base.location
             every { c.now } answers { now }
             val key = exhibitKey("gaze")
             val string = PersistentDataType.STRING
@@ -60,7 +66,7 @@ class WatchmanTest : FunSpec({
                 model.click(c, ExhibitClick(owner, true, .0, 1.6, .0))
                 data.has(key) shouldBe false
                 val click = ExhibitClick(owner, false, .0, 1.6, .0)
-                for ((mode, angle) in listOf("FRONT" to 0f, "LEFT" to .58f, "RIGHT" to -.58f)) {
+                for ((mode, angle) in listOf("FOLLOW" to 0f, "FRONT" to 0f, "LEFT" to .58f, "RIGHT" to -.58f)) {
                     model.click(c, click)
                     repeat(10) { now += 4; model.tick(c) }
                     yaw(model) shouldBe angle
@@ -81,6 +87,100 @@ class WatchmanTest : FunSpec({
                 }
                 check(sweep.containsAll(listOf(-.58f, 0f, .58f)))
                 check(sweep.zipWithNext().all { (a, b) -> abs(b - a) <= .146f })
+            }
+        }
+    }
+
+    test("follow tracks a visible passer across every facing and clears the gaze on departure") {
+        MockBukkitTestRuntime.open().use { paper ->
+            val world = mockk<World>()
+            every { world.uid } returns UUID.randomUUID()
+            val base = mockk<Block>()
+            every { base.world } returns world
+            every { base.x } returns 12
+            every { base.y } returns 60
+            every { base.z } returns -7
+            val saved = mockk<ExhibitContext>()
+            every { saved.base } returns base
+            every { saved.now } returns 0L
+            every { saved.read("gaze") } returns "FOLLOW"
+            fun passer(): Player {
+                val p = mockk<Player>()
+                every { p.server } returns paper.server
+                every { p.uniqueId } returns UUID.randomUUID()
+                every { p.isOnline } returns true
+                every { p.isDead } returns false
+                every { p.gameMode } returns GameMode.SURVIVAL
+                every { p.isInvisible } returns false
+                every { p.isVisibleByDefault } returns true
+                every { p.hasMetadata(any()) } returns false
+                every { p.getMetadata("vanished") } returns emptyList()
+                every { p.location } answers { p.eyeLocation.clone().subtract(0.0, 1.62, 0.0) }
+                every { p.hasLineOfSight(any<Location>()) } returns true
+                return p
+            }
+            val first = passer()
+            val second = passer()
+            var crowd = listOf(first)
+            every { world.getNearbyPlayers(any<Location>(), 9.0) } answers { crowd }
+            for (face in listOf(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.WEST, BlockFace.EAST)) {
+                val site = CabinetSite(Cabinet.NIGHT_WATCH, UUID.randomUUID(), face)
+                val c = ExhibitContext(base, site, mockk())
+                val model = c.model
+                model.load(saved)
+                fun yaw() = ExhibitFrame().also(model::draw).boxes.first { it.key.startsWith("head-") }.yaw
+                fun settle(expected: Double) {
+                    repeat(10) {
+                        val before = yaw()
+                        model.tick(c)
+                        check(abs(yaw() - before) <= .146f)
+                    }
+                    yaw() shouldBe expected.toFloat()
+                    model.tick(c) shouldBe false
+                }
+                crowd = listOf(first)
+                for (x in listOf(-3, -1, 0, 1, 3)) {
+                    every { first.eyeLocation } returns c.at(x, 1.62, 2)
+                    settle(atan2(x.toDouble(), 2.04).coerceIn(-.58, .58))
+                }
+                every { second.eyeLocation } returns c.at(-2.9, 1.62, 2)
+                crowd = listOf(second, first)
+                settle(.58)
+                every { second.eyeLocation } returns c.at(-1, 1.62, 1)
+                settle(-.58)
+                every { second.hasLineOfSight(any<Location>()) } returns false
+                settle(.58)
+                every { second.hasLineOfSight(any<Location>()) } returns true
+                every { second.isVisibleByDefault } returns false
+                settle(.58)
+                every { second.isVisibleByDefault } returns true
+                every { second.isInvisible } returns true
+                settle(.58)
+                every { second.isInvisible } returns false
+                every { second.gameMode } returns GameMode.SPECTATOR
+                settle(.58)
+                every { second.gameMode } returns GameMode.CREATIVE
+                settle(-.58)
+                model.leave(first.uniqueId)
+                model.redrawAfterLeave shouldBe false
+                yaw() shouldBe -.58f
+                model.leave(second.uniqueId)
+                model.redrawAfterLeave shouldBe true
+                yaw() shouldBe 0f
+                every { second.eyeLocation } returns c.at(-1, 1.62, -1)
+                every { first.eyeLocation } returns c.at(3, 1.62, 7.8)
+                settle(0.0)
+                every { first.eyeLocation } returns c.at(3, 1.62, 2)
+                settle(.58)
+                crowd = emptyList()
+                settle(0.0)
+                crowd = listOf(first)
+                settle(.58)
+                model.rest()
+                model.redrawAfterLeave shouldBe true
+                yaw() shouldBe 0f
+                model.rest()
+                model.redrawAfterLeave shouldBe false
             }
         }
     }
