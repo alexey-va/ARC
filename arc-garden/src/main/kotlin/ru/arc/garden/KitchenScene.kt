@@ -80,7 +80,7 @@ internal class KitchenScene(
         if (!root.isValid) return close()
         val origin = root.location
         val ready = recipe?.takeIf { progress >= 1.0 }
-        // A paid meal can stay on a loaded station for hours. Don't keep rebuilding its displays.
+        // A ready tray or meal can stay on a loaded station for hours. Don't keep rebuilding its displays.
         if (ready != null && ready == served && origin == servedAt && scene.isValid()) return
         val layout = KitchenLayout(origin, station)
         val tick = origin.world.gameTime
@@ -190,6 +190,7 @@ internal class KitchenLayout(
     ): SceneFrame<String> {
         val active = recipe != null && progress >= 0.0
         val ready = active && progress >= 1.0
+        val transfer = ready && station != recipe.stages.last()
         val parts = mutableListOf<ScenePart<String>>()
         if (ingredients.isEmpty() && !active) return SceneFrame(parts, PUBLIC)
         val time = if (active && !ready) tick else 0L
@@ -222,45 +223,53 @@ internal class KitchenLayout(
                 // The client animates its coals and flames without fire, damage or block changes.
                 if (active && !ready) block("hearth", Material.CAMPFIRE, -.01, .18, .0, .61f, .35f, .61f, HOT)
                 // Inner rim ±.244 at 1.426, underside of the suspension bar at 1.751.
-                val soup = when (recipe) {
-                    KitchenRecipe.COMPOTE -> Material.RED_TERRACOTTA
-                    KitchenRecipe.CHOWDER -> Material.ORANGE_TERRACOTTA
-                    else -> Material.YELLOW_TERRACOTTA
-                }
-                block("broth", soup, -.01, 1.36, .0, .47f, .06f, .47f)
+                block("broth", recipe.broth, -.01, 1.36, .0, .47f, .06f, .47f)
                 food.forEachIndexed { i, stack ->
                     val angle = 2 * PI * i / food.size + time * .055 + toss * .7
                     val radius = if (food.size == 1) .0 else .14
+                    val lift = if (food.size == 4) .015 - .036 * sin(angle) else .0
                     item("food-$i", stack, -.01 + radius * cos(angle),
-                        1.49 + .019 * sin(2 * angle) + .08 * toss, radius * sin(angle), .225f)
+                        1.49 + lift + .019 * sin(2 * angle) + .08 * toss, radius * sin(angle),
+                        if (food.size == 4) .185f else .225f)
                 }
                 // Offset the bowl from the vertical hanger when viewed straight on.
-                if (ready) item("dish", KitchenFood.serve(requireNotNull(recipe)), .09, 1.575, .0, .36f)
+                if (ready && !transfer) item("dish", KitchenFood.serve(recipe), .09, 1.575, .0, .36f)
             }
             KitchenStation.GRILL -> {
                 // The permanent spit fills the middle. IA yaw faces away from the placing player. Use the near rail.
                 food.forEachIndexed { i, stack ->
-                    item("food-$i", stack, (i - middle) * .44, 1.13 + .28 * toss, -.48 - .13 * toss,
+                    val spacing = if (food.size == 4) .35 else .44
+                    item("food-$i", stack, (i - middle) * spacing, 1.13 + .28 * toss, -.48 - .13 * toss,
                         .33f, .22 + 2 * PI * turn)
                 }
-                if (ready) item("dish", KitchenFood.serve(requireNotNull(recipe)), .0, 1.27, -.49, .56f)
+                if (ready && !transfer) item("dish", KitchenFood.serve(recipe), .0, 1.27, -.49, .56f)
             }
             KitchenStation.TABLE -> {
                 // The table ends at .959. Food lies on a raised cutting board up to the final plating.
-                if (ready) {
+                if (ready && !transfer) {
                     block("plate", Material.SMOOTH_QUARTZ, .0, .983, .0, .77f, .048f, .61f)
-                    item("dish", KitchenFood.serve(requireNotNull(recipe)), .0, 1.26, .0, .52f)
-                } else {
+                    item("dish", KitchenFood.serve(recipe), .0, 1.26, .0, .52f)
+                } else if (!ready) {
                     block("board", Material.BIRCH_PLANKS, .0, .991, .0, 1.30f, .064f, .73f)
+                    val spacing = if (food.size == 4) .315 else .4
                     food.forEachIndexed { i, stack ->
-                        item("food-$i", stack, (i - middle) * .4, 1.04 + .055 * toss, .0, .39f, -PI / 2)
+                        item("food-$i", stack, (i - middle) * spacing, 1.04 + .055 * toss, .0,
+                            if (food.size == 4) .31f else .39f, -PI / 2)
                     }
                     val lift = if (active) .08 * (1 - cos(time * PI / 7.5)) else .0
-                    val cut = if (active) .4 * middle * sin(time * .08) else .58
+                    val cut = if (active) spacing * middle * sin(time * .08) else .58
                     block("blade", Material.IRON_BLOCK, cut, 1.083 + lift, .0, .035f, .12f, .38f)
                     block("grip", Material.DARK_OAK_PLANKS, cut, 1.11 + lift, .31, .06f, .065f, .25f)
                 }
             }
+        }
+        if (transfer) {
+            val anchor = when (station) {
+                KitchenStation.POT -> at(-.01, 1.426, .0)
+                KitchenStation.GRILL -> at(.0, .987, -.49)
+                KitchenStation.TABLE -> at(.0, .959, .0)
+            }
+            parts.kitchenTray(anchor, (PI - yaw).toFloat(), ingredients, FIXED)
         }
         if (active) {
             val y = when (station) {
@@ -269,8 +278,13 @@ internal class KitchenLayout(
                 KitchenStation.TABLE -> 1.67
             }
             val seconds = ceil((1.0 - progress) * station.seconds - 1e-8).toInt().coerceAtLeast(1)
-            val state = if (ready) "Готово" else "$seconds с"
+            val state = when {
+                transfer -> "${recipe.stages.indexOf(station) + 1}/${recipe.stages.size}"
+                ready -> "Готово"
+                else -> "$seconds с"
+            }
             val action = when {
+                transfer -> "На поднос"
                 ready -> if (station == KitchenStation.POT) "Миска" else "Забрать"
                 !stirred && progress in 0.30..0.80 -> station.action
                 else -> null

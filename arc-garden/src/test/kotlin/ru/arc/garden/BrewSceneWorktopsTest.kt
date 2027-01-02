@@ -13,7 +13,7 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import kotlin.math.abs
 
 class BrewSceneWorktopsTest : FunSpec({
-    test("each compact station shows selected ingredients, cooking and exactly one real serving for all nine meals") {
+    test("each compact station shows the ingredients, then a tray between stages and a single serving at the end") {
         withWorktop { base ->
             for (recipe in KitchenRecipe.entries) {
                 val module = BrewStation.entries.single { it.kitchen == recipe.station }
@@ -23,13 +23,36 @@ class BrewSceneWorktopsTest : FunSpec({
                 val selected = worktop(base, module, choice)
                 selected.count { it.key.startsWith("product-") } shouldBe 1
                 val active = BrewDishView(recipe.ingredients, recipe, .35, -1)
-                val cooking = worktop(base, module, active)
-                cooking.count { it.key.startsWith("product-") } shouldBe recipe.ingredients.size
-                cooking.none { it.key == "meal" } shouldBe true
-                val done = worktop(base, module, active.copy(progress = 1.0, target = null))
-                done.none { it.key.startsWith("product-") || it.key == "cleaver" } shouldBe true
-                val meal = done.filterIsInstance<ScenePart.Item<String>>().single { it.key == "meal" }
-                meal.item().isSimilar(KitchenFood.serve(recipe)) shouldBe true
+                val order = (1..recipe.ingredients.size).toList()
+                for (stage in recipe.stages) {
+                    val surface = BrewStation.entries.single { it.kitchen == stage }
+                    val cooking = worktop(base, surface, active)
+                    cooking.filterIsInstance<ScenePart.Item<String>>().filter { it.key.startsWith("product-") }
+                        .map { it.item().amount } shouldBe order
+                    cooking.none { it.key == "meal" || it.key.startsWith("tray") } shouldBe true
+                    if (stage == KitchenStation.POT) {
+                        val stock = cooking.filterIsInstance<ScenePart.Block<String>>().single { it.key == "stock" }
+                        stock.block().material shouldBe recipe.broth
+                    }
+                    val done = worktop(base, surface, active.copy(progress = 1.0, target = null))
+                    done.none { it.key.startsWith("product-") || it.key == "cleaver" } shouldBe true
+                    val items = done.filterIsInstance<ScenePart.Item<String>>()
+                    if (stage != recipe.stages.last()) {
+                        done.none { it.key in setOf("meal", "dish-plate", "garnish") } shouldBe true
+                        done.count { it.key == "tray" && it is ScenePart.Block } shouldBe 1
+                        items.filter { it.key.startsWith("tray-food-") }.map { it.item().amount } shouldBe order
+                    } else {
+                        done.none { it.key.startsWith("tray") } shouldBe true
+                        val meal = items.single { it.key == "meal" }
+                        meal.item().isSimilar(KitchenFood.serve(recipe)) shouldBe true
+                        if (stage != KitchenStation.POT) {
+                            val garnish = items.single { it.key == "garnish" }
+                            val id = recipe.ingredients[garnish.item().amount - 1]
+                            (id in setOf("egg", "wheat", "bread", "sugar", "potato")) shouldBe false
+                            kitchenFishLabel(id) shouldBe null
+                        }
+                    }
+                }
             }
         }
     }
@@ -63,12 +86,28 @@ class BrewSceneWorktopsTest : FunSpec({
                     val cycle = recipe?.let { BrewDishView(it.ingredients, it, .5, null) }
                     for (tick in 0L..92L step 4) {
                         val parts = worktop(base, module, cycle, tick, (tick % 20L) / 16f, models = tick % 8 == 0L)
-                        parts.map { it.key }.distinct().size shouldBe parts.size
-                        for (part in parts) for (point in bounds(part)) {
-                            check(abs(point.x) <= .501f && abs(point.z) <= .501f && point.y in 1.079f..1.96f) {
-                                "$module ${part.key} @ $tick, yaw $heading: $point"
-                            }
-                        }
+                        checkWorktopBounds(parts, "$module @ $tick, yaw $heading")
+                    }
+                }
+            }
+        }
+    }
+
+    test("four ingredients, their flip and the transfer tray stay over the owning worktop at every heading") {
+        withWorktop { base ->
+            for (heading in listOf(0f, 90f, 180f, 270f)) {
+                base.yaw = heading
+                for (station in KitchenStation.entries) {
+                    val module = BrewStation.entries.single { it.kitchen == station }
+                    val recipe = KitchenRecipe.entries.first {
+                        it.ingredients.size == 4 && station in it.stages.dropLast(1)
+                    }
+                    for (step in 0..5) {
+                        val view = BrewDishView(recipe.ingredients, recipe, if (step == 5) 1.0 else .45, null)
+                        val parts = worktop(base, module, view, step * 4L, (step % 5) * .25f)
+                        val food = parts.filter { it.key.startsWith("product-") || it.key.startsWith("tray-food-") }
+                        food.map { it.pose.location() }.distinct().size shouldBe 4
+                        checkWorktopBounds(parts, "$module @ $step, yaw $heading")
                     }
                 }
             }
@@ -84,12 +123,24 @@ private fun worktop(
     base: Location, module: BrewStation, view: BrewDishView? = null,
     tick: Long = 0L, impulse: Float = 0f, models: Boolean = true,
 ): List<ScenePart<String>> {
+    // Encode the input slot in the stack size to catch lost, duplicated or substituted ingredients.
     val builder = BrewSceneBuilder(base, module, setOf(BlockFace.NORTH, BlockFace.EAST), null,
-        view?.progress == 1.0, view, { ItemStack(Material.APPLE) }) { name ->
+        view?.progress == 1.0, view, produce = { id ->
+            ItemStack(Material.APPLE, requireNotNull(view).products.indexOf(id) + 1)
+        }) { name ->
         if (models && name in setOf("elitecreatures:restaurant_table_soup", "elitecreatures:restaurant_drink"))
             ItemStack(Material.PAPER) else null
     }
     return buildList { builder.draw(this, tick = tick, impulse = impulse) { worktop(); worktopFrame() } }
+}
+
+private fun checkWorktopBounds(parts: List<ScenePart<String>>, context: String) {
+    parts.map { it.key }.distinct().size shouldBe parts.size
+    for (part in parts) for (point in bounds(part)) {
+        check(abs(point.x) <= .501f && abs(point.z) <= .501f && point.y in 1.079f..1.96f) {
+            "$context, ${part.key}: $point"
+        }
+    }
 }
 
 private fun bounds(part: ScenePart<String>): List<Vector3f> {

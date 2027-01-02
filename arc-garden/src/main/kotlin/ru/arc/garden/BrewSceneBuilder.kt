@@ -91,6 +91,9 @@ internal class BrewSceneBuilder(
 
     fun serving(recipe: KitchenRecipe): ItemStack = KitchenFood.serve(recipe)
 
+    fun tray(products: List<String>, y: Float, z: Float) =
+        parts.kitchenTray(at(0f, y, z), yaw, products.mapNotNull(::ingredient), LIT)
+
     fun block(
         key: String, material: Material, x: Float, y: Float, z: Float, w: Float, h: Float, d: Float,
         rotation: Quaternionf = Quaternionf(), style: SceneDisplayStyle = FIXED,

@@ -81,6 +81,7 @@ internal data class BrewBuzzState(val dose: BrewBuzzDose? = null, val quiet: Boo
 
 /** A null read means the session is unavailable. An empty state means it is ready and sober. */
 internal interface BrewBuzzStore : AutoCloseable {
+    fun inventoryReady(player: Player): Boolean = true
     fun read(player: Player, now: Long): BrewBuzzState?
     fun save(player: Player, state: BrewBuzzState): Boolean
     fun restorePending(restore: (Player) -> Unit) {}
@@ -135,6 +136,8 @@ internal class BrewBuzz(
     private var store: BrewBuzzStore? = LocalBrewBuzz
     private var started = false
     private var closed = false
+
+    fun inventoryReady(player: Player) = store?.inventoryReady(player) == true
 
     fun connect(plugin: Plugin) {
         val sync = plugin.server.pluginManager.getPlugin("HuskSync") ?: return

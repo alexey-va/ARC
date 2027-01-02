@@ -84,6 +84,7 @@ open class ArcGardenPlugin : JavaPlugin(), BiFunction<String, Int, ItemStack?> {
         journal = book
         val counters = KitchenService(book, displays).also { kitchen = it }
         server.pluginManager.registerEvents(counters, this)
+        server.pluginManager.registerEvents(KitchenEffects, this)
         server.pluginManager.registerEvents(KitchenAim(counters::aim), this)
         server.worlds.filter(::gardenWorld).forEach { counters.open(it, work) }
         owner.tasks.runTimer(5L, 5L, counters::tick)
@@ -111,7 +112,8 @@ open class ArcGardenPlugin : JavaPlugin(), BiFunction<String, Int, ItemStack?> {
                 dependencies = dependencies,
             )
         }
-        owner.ready("perennials" to GardenSpecies.entries.size, "drinks" to if (brewery == null) 0 else BrewRecipe.entries.size)
+        owner.ready("perennials" to GardenSpecies.entries.size, "dishes" to KitchenRecipe.entries.size,
+            "drinks" to if (brewery == null) 0 else BrewRecipe.entries.size)
         owner.reportHealthEvery(12000L)
     }
 

@@ -89,6 +89,8 @@ internal class BrewBuzzSync(
         }
     }
 
+    override fun inventoryReady(player: Player) = access { unlocked(player) != null } == true
+
     override fun read(player: Player, now: Long): BrewBuzzState? = access {
         val user = unlocked(player) ?: return@access null
         val stored = user.customDataStore[KEY] ?: return@access BrewBuzzState()

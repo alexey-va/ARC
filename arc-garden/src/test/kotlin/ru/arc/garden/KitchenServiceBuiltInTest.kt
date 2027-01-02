@@ -27,6 +27,128 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import java.util.UUID
 
 class KitchenServiceBuiltInTest : FunSpec({
+    test("one debit, two persistent transfers, one serving, even with a wrong target or a locked inventory") {
+        withWorktop {
+            val recipe = KitchenRecipe.PIKE_PIE
+            val table = place(BrewStation.PREP)
+            val pot = place(BrewStation.HOB, x = 5)
+            val grill = place(BrewStation.GRILL, x = 6)
+            choose(table, recipe, quality = 2)
+            kitchen.inventoryReady = { false }
+            click(table)
+            for (slot in 0..3) owner.inventory.getItem(slot)?.amount shouldBe 2
+            kitchen.inventoryReady = { true }
+            click(table)
+            for (slot in 0..3) owner.inventory.getItem(slot)?.amount shouldBe 1
+            val id = KitchenWorktop(table).uniqueId
+            val first = requireNotNull(KitchenReceipt.read(owner, id))
+            first.quality shouldBe 2
+            now += 10_000L
+            click(table, 0)
+            kitchenTray(owner) shouldBe null
+            click(table)
+            kitchenTray(owner) shouldBe first
+            kitchen.occupied(table) shouldBe false
+            KitchenReceipt.has(owner, id) shouldBe false
+            owner.gameMode = GameMode.CREATIVE
+            click(pot)
+            kitchen.occupied(pot) shouldBe false
+            owner.gameMode = GameMode.SURVIVAL
+            click(grill)
+            kitchenTray(owner) shouldBe first
+            kitchen.occupied(grill) shouldBe false
+            kitchen.close()
+            KitchenService(book, null) { now }.use { restored ->
+                restored.attach(pot)
+                restored.attach(grill)
+                fun use(module: BrewModule) {
+                    ticks()
+                    restored.useBuiltIn(owner, module)
+                }
+                now += 200_000L
+                use(pot)
+                kitchenTray(owner) shouldBe null
+                val second = requireNotNull(KitchenReceipt.read(owner, KitchenWorktop(pot).uniqueId))
+                second shouldBe first.advance(KitchenStation.POT, now)
+                use(pot)
+                kitchenTray(owner) shouldBe null
+                now += 18_000L
+                use(pot)
+                kitchenTray(owner) shouldBe second
+                KitchenReceipt.cooked(owner) shouldBe emptySet()
+                use(grill)
+                now += 14_000L
+                restored.inventoryReady = { false }
+                use(grill)
+                restored.occupied(grill) shouldBe true
+                restored.inventoryReady = { true }
+                use(grill)
+                owner.inventory.itemInMainHand shouldBe KitchenFood.serve(recipe, 0, 2)
+                KitchenReceipt.cooked(owner) shouldBe setOf(recipe.name)
+                restored.occupied(grill) shouldBe false
+                owner.inventory.heldItemSlot = 7
+                use(grill)
+                owner.inventory.itemInMainHand.type.isAir shouldBe true
+                for (slot in 0..3) owner.inventory.getItem(slot)?.amount shouldBe 1
+            }
+        }
+    }
+
+    test("a single tray exchanges two ready orders without losing either or requiring another station") {
+        withWorktop {
+            val pot = place(BrewStation.HOB)
+            val table = place(BrewStation.PREP, x = 5)
+            choose(pot, KitchenRecipe.CANDIED_PINEAPPLE)
+            click(pot)
+            choose(table, KitchenRecipe.VARENYKY)
+            click(table)
+            now += 18_000L
+            click(pot)
+            kitchenTray(owner)?.recipe shouldBe KitchenRecipe.CANDIED_PINEAPPLE
+            click(table)
+            kitchenTray(owner)?.recipe shouldBe KitchenRecipe.VARENYKY
+            kitchen.view(table, now)?.recipe shouldBe KitchenRecipe.CANDIED_PINEAPPLE
+            click(pot)
+            kitchenTray(owner) shouldBe null
+            now += 18_000L
+            click(table)
+            owner.inventory.itemInMainHand shouldBe KitchenFood.serve(KitchenRecipe.CANDIED_PINEAPPLE)
+            click(pot, 7)
+            kitchen.occupied(pot) shouldBe true
+            owner.inventory.setItem(7, ItemStack(Material.BOWL))
+            click(pot, 7)
+            owner.inventory.itemInMainHand shouldBe KitchenFood.serve(KitchenRecipe.VARENYKY)
+            KitchenReceipt.cooked(owner).size shouldBe 2
+        }
+    }
+
+    test("trial transfers cannot give actual portions or replace the Survival tray") {
+        withWorktop {
+            val table = place(BrewStation.PREP)
+            val grill = place(BrewStation.GRILL, x = 5)
+            choose(table, KitchenRecipe.VARENYKY)
+            click(table)
+            now += 10_000L
+            click(table)
+            val paid = requireNotNull(kitchenTray(owner))
+            owner.gameMode = GameMode.CREATIVE
+            choose(table, KitchenRecipe.PIZZA)
+            click(table)
+            now += 10_000L
+            click(table)
+            click(grill)
+            kitchen.occupied(grill) shouldBe true
+            now += 14_000L
+            click(grill)
+            kitchen.occupied(grill) shouldBe false
+            owner.inventory.itemInMainHand.type.isAir shouldBe true
+            for (slot in 0..2) owner.inventory.getItem(slot)?.amount shouldBe 2
+            owner.gameMode = GameMode.SURVIVAL
+            kitchenTray(owner) shouldBe paid
+            KitchenReceipt.cooked(owner) shouldBe emptySet()
+        }
+    }
+
     test("real gestures can miss, stir and then complete both private cues on the same paid portion") {
         withWorktop(interactive = true) {
             val module = place(BrewStation.PREP)
@@ -204,15 +326,18 @@ private class WorktopFixture(private val paper: MockBukkitTestRuntime, interacti
     fun tags() = (block.state as TileState).persistentDataContainer
     fun reload(type: BrewStation) = BrewModule(block, type, mutableMapOf()).also(kitchen::attach)
 
-    fun place(type: BrewStation, demo: Boolean = false): BrewModule {
+    fun place(type: BrewStation, demo: Boolean = false, x: Int = 4): BrewModule {
+        val block = world.getBlockAt(x, 65, 4)
         block.type = Material.AIR
         block.type = Material.BARREL
         val state = block.state as TileState
         state.persistentDataContainer.set(NamespacedKey("arcgarden", "brew_station"), string, type.name)
         if (demo) state.persistentDataContainer.set(NamespacedKey("arcgarden", "brew_demo"), PersistentDataType.BYTE, 1)
         state.update(false, false) shouldBe true
-        return reload(type)
+        return BrewModule(block, type, mutableMapOf()).also(kitchen::attach)
     }
+
+    fun ticks() = paper.performTicks(4L)
 
     fun click(module: BrewModule, slot: Int = 8) {
         paper.performTicks(4L)
@@ -225,11 +350,11 @@ private class WorktopFixture(private val paper: MockBukkitTestRuntime, interacti
         owner.teleport(owner.location.setDirection(point.toVector().subtract(owner.eyeLocation.toVector())))
     }
 
-    fun choose(module: BrewModule, recipe: KitchenRecipe) {
-        val products = listOf(Material.CARROT, Material.APPLE, Material.POTATO)
+    fun choose(module: BrewModule, recipe: KitchenRecipe, quality: Int = 0) {
+        val products = listOf(Material.CARROT, Material.APPLE, Material.POTATO, Material.EGG)
         every { KitchenFood.read(any()) } answers {
             val index = products.indexOf(firstArg<ItemStack>().type)
-            recipe.ingredients.getOrNull(index)?.let { KitchenIngredient(it) }
+            recipe.ingredients.getOrNull(index)?.let { KitchenIngredient(it, quality = if (index == 1) quality else 0) }
         }
         for (i in recipe.ingredients.indices) {
             owner.inventory.setItem(i, ItemStack(products[i], 2))

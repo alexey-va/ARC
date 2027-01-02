@@ -274,6 +274,7 @@ private fun reader(mode: GameMode = GameMode.SURVIVAL) = mockk<Player> {
     every { world.name } returns "vanilla"
     every { gameMode } returns mode
     every { persistentDataContainer.get(any(), PersistentDataType.STRING) } returns null
+    every { persistentDataContainer.has(any(), PersistentDataType.STRING) } returns false
 }
 
 private class BrewVisit(val player: Player = reader()) {

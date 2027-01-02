@@ -19,11 +19,11 @@ import ru.arc.paper.testing.failOnUnsupportedMockBukkitOperation
 import kotlin.math.abs
 
 class KitchenSceneTest : FunSpec({
-    test("each recipe shows the exact selection, timed action and only the served item at completion") {
+    test("each furniture stage shows the exact selection, timed action and only serves on the last station") {
         withFurniture { origin ->
             val plain = PlainTextComponentSerializer.plainText()
-            for (recipe in KitchenRecipe.entries) {
-                val layout = KitchenLayout(origin, recipe.station)
+            for (recipe in KitchenRecipe.entries) for ((index, station) in recipe.stages.withIndex()) {
+                val layout = KitchenLayout(origin, station)
                 val inputs = recipe.ingredients.mapIndexed { i, _ -> ItemStack(Material.APPLE, i + 1) }
                 fun parts(progress: Double, stirred: Boolean = false) =
                     layout.frame(inputs, recipe, progress, stirred, 45, null).parts
@@ -35,19 +35,44 @@ class KitchenSceneTest : FunSpec({
                 selecting.none { it is ScenePart.Text } shouldBe true
                 selecting.none { it.key == "hearth" } shouldBe true
                 val hearth = parts(.4).filterIsInstance<ScenePart.Block<String>>().singleOrNull { it.key == "hearth" }
-                hearth?.block()?.material shouldBe (if (recipe.station == KitchenStation.POT) Material.CAMPFIRE else null)
+                hearth?.block()?.material shouldBe (if (station == KitchenStation.POT) Material.CAMPFIRE else null)
                 parts(1.0).none { it.key == "hearth" } shouldBe true
                 for (p in listOf(.29, .30, .80, .81)) {
                     val text = status(p)
                     text.children().contains(GardenWaterCan.RMB) shouldBe (p in 0.30..0.80)
-                    plain.serialize(text).contains(recipe.station.action) shouldBe (p in 0.30..0.80)
+                    plain.serialize(text).contains(station.action) shouldBe (p in 0.30..0.80)
                 }
                 status(.6, true).children().contains(GardenWaterCan.RMB) shouldBe false
-                val result = parts(1.0).filterIsInstance<ScenePart.Item<String>>().single()
-                result.item() shouldBe KitchenFood.serve(recipe)
-                val instruction = if (recipe.station == KitchenStation.POT) "Миска" else "Забрать"
-                plain.serialize(status(1.0)).endsWith(instruction) shouldBe true
+                val done = parts(1.0)
+                val items = done.filterIsInstance<ScenePart.Item<String>>()
+                val instruction = plain.serialize(status(1.0))
+                if (index < recipe.stages.lastIndex) {
+                    done.none { it.key == "dish" || it.key == "plate" || it.key == "blade" } shouldBe true
+                    done.count { it.key == "tray" } shouldBe 1
+                    items.map { it.item() } shouldBe inputs
+                    instruction.contains("${index + 1}/${recipe.stages.size}") shouldBe true
+                    instruction.endsWith("На поднос") shouldBe true
+                } else {
+                    done.none { it.key.startsWith("tray") } shouldBe true
+                    items.single().item() shouldBe KitchenFood.serve(recipe)
+                    instruction.endsWith(if (station == KitchenStation.POT) "Миска" else "Забрать") shouldBe true
+                }
             }
+        }
+    }
+
+    test("the pot retains its original three soups and tints the new stocks") {
+        withFurniture { origin ->
+            val layout = KitchenLayout(origin, KitchenStation.POT)
+            val stocks = KitchenRecipe.entries.filter { KitchenStation.POT in it.stages }.associateWith { recipe ->
+                val frame = layout.frame(listOf(ItemStack(Material.APPLE)), recipe, .4, false, 1, null)
+                val stock = frame.parts.filterIsInstance<ScenePart.Block<String>>().single { it.key == "broth" }
+                stock.block().material.also { it shouldBe recipe.broth }
+            }
+            stocks.getValue(KitchenRecipe.PERCH_SOUP) shouldBe Material.YELLOW_TERRACOTTA
+            stocks.getValue(KitchenRecipe.COMPOTE) shouldBe Material.RED_TERRACOTTA
+            stocks.getValue(KitchenRecipe.CHOWDER) shouldBe Material.ORANGE_TERRACOTTA
+            (stocks.values.distinct().size >= 5) shouldBe true
         }
     }
 

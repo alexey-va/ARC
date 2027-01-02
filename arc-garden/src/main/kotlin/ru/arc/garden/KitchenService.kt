@@ -1,5 +1,6 @@
 package ru.arc.garden
 
+import dev.lone.itemsadder.api.CustomFurniture
 import dev.lone.itemsadder.api.Events.FurnitureBreakEvent
 import dev.lone.itemsadder.api.Events.FurnitureInteractEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
@@ -20,6 +21,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerGameModeChangeEvent
 import org.bukkit.event.player.PlayerInteractAtEntityEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerQuitEvent
@@ -35,6 +37,12 @@ private const val GREEN = 0xA7E591
 private const val GOLD = 0xFFDB87
 private const val WARM = 0xF9E8D0
 
+private val KitchenStation.label get() = when (this) {
+    KitchenStation.TABLE -> "Стол"
+    KitchenStation.POT -> "Плита или котелок"
+    KitchenStation.GRILL -> "Гриль"
+}
+
 /** Only an active station owns a scene. Inventory is never escrowed in a task or an unloaded entity. */
 internal class KitchenService(
     private val book: GardenJournal, private val displays: PaperPacketDisplays?,
@@ -45,6 +53,8 @@ internal class KitchenService(
     private val active = mutableMapOf<UUID, Counter>()
     private val worktops = mutableMapOf<BrewCell, KitchenWorktop>()
     private val surfaces = mutableMapOf<UUID, Counter>()
+    private val trays = KitchenTrays()
+    var inventoryReady: (Player) -> Boolean = { true }
 
     private inner class Counter(val root: KitchenRoot, val order: KitchenOrder) {
         private var surface: Interaction? = null
@@ -146,8 +156,12 @@ internal class KitchenService(
 
     private fun restore(root: KitchenRoot, station: KitchenStation? = null): Counter? {
         val paid = root.stored()?.let(KitchenBatch::read) ?: return null
-        if (station != null && paid.recipe.station != station) return null
-        val counter = Counter(root, KitchenOrder(paid.owner, paid.recipe.station, false))
+        if (station != null && paid.station != station) return null
+        if (station == null && root is KitchenFurniture) {
+            val furniture = CustomFurniture.byAlreadySpawned(root.entity) ?: return null
+            if (furniture.entity?.uniqueId != root.uniqueId || furniture.namespacedID != paid.station.furnitureId) return null
+        }
+        val counter = Counter(root, KitchenOrder(paid.owner, paid.station, false))
         counter.batch = paid
         counter.announced = paid.left(clock()) == 0L
         active[root.uniqueId] = counter
@@ -211,7 +225,13 @@ internal class KitchenService(
         // Idle decorations still break normally. A serving cannot be destroyed by attacking the model.
         val furniture = KitchenFurniture(root)
         if (left && root.uniqueId !in active && furniture.stored() == null &&
-            KitchenReceipt.read(player, root.uniqueId) == null && KitchenFood.read(player.inventory.itemInMainHand) == null) return false
+            !KitchenReceipt.has(player, root.uniqueId) && KitchenFood.read(player.inventory.itemInMainHand) == null) {
+            if (player.inventory.itemInMainHand.type.isAir && trays.has(player)) {
+                hint(player, "Поставьте поднос правой кнопкой", GOLD)
+                return true
+            }
+            return false
+        }
         use(player, furniture, station)
         return true
     }
@@ -232,32 +252,35 @@ internal class KitchenService(
     private fun use(player: Player, root: KitchenRoot, station: KitchenStation) {
         if (!clicks.begin(player.uniqueId, Bukkit.getCurrentTick())) return
         if (!allowed(player, root)) return hint(player, "Проверьте расстояние и право строить здесь.")
+        if (!inventoryReady(player)) return hint(player, "Инвентарь ещё загружается · Попробуйте через секунду")
         var current = active[root.uniqueId] ?: restore(root, station)
+        if (current != null && current.order.station != station) return damaged(player)
+        val stored = root.stored()
+        if (stored != null && (current?.batch == null || KitchenBatch.read(stored) != current.batch)) return damaged(player)
         // The entity and the inventory can be checkpointed in either order. The chef's receipt
         // accompanies the inventory and authorizes exactly one serving at this particular station.
         val paid = current?.batch
         if (current?.order?.creative != true && (current == null || paid?.owner == player.uniqueId)) {
             val receipt = KitchenReceipt.read(player, root.uniqueId)
+            if (receipt == null && KitchenReceipt.has(player, root.uniqueId) ||
+                receipt != null && receipt.station != station) return damaged(player)
             if (paid != null && receipt == null) {
                 if (!root.write(null)) return storageFailure(player)
                 release(root)
                 return hint(player, "У этой порции уже нет заказа.")
             }
-            if (receipt != null && receipt.recipe.station == station &&
-                (paid == null || receipt.start != paid.start || receipt.recipe != paid.recipe)) {
+            if (receipt != null && (paid == null || stored == null || receipt.start != paid.start ||
+                    receipt.recipe != paid.recipe || receipt.stage != paid.stage)) {
                 if (!root.write(receipt)) return storageFailure(player)
                 release(root)
                 current = restore(root, station)
-            } else if (receipt != null && paid != null && paid != receipt &&
-                receipt.start == paid.start && receipt.recipe == paid.recipe) {
+            } else if (receipt != null && paid != null && paid != receipt) {
                 // A restart may have saved the inventory and the matching root on different beats.
-                val latest = paid.copy(stirred = paid.stirred || receipt.stirred, hits = paid.hits or receipt.hits)
+                val latest = receipt.copy(stirred = paid.stirred || receipt.stirred, hits = paid.hits or receipt.hits)
                 if (paid != latest && !current.save(latest)) return storageFailure(player)
                 if (receipt != latest) KitchenReceipt.save(player, root.uniqueId, latest)
             }
         }
-        if (current == null && root.stored() != null)
-            return hint(player, "Не удалось прочитать заказ. Позовите администратора.")
         if (current?.batch != null) return cook(player, current)
         if (current != null && current.order.owner != player.uniqueId)
             return hint(player, "Здесь уже выбирают продукты.")
@@ -270,6 +293,7 @@ internal class KitchenService(
         }
         if (hand.type.isAir) {
             if (current == null && player.isSneaking && neighbours(player, root.location)) return
+            if (current == null && !player.isSneaking && trays.has(player)) return resume(player, root, station)
             if (current?.order?.recipe == null)
                 return book.kitchen(player, station, current?.order?.ids.orEmpty(), builtIn = root is KitchenWorktop)
             return start(player, current)
@@ -277,7 +301,7 @@ internal class KitchenService(
         val ingredient = KitchenFood.read(hand)
             ?: return hint(player, "Возьмите продукт или откройте рецепты пустой рукой.")
         val counter = current ?: Counter(root, KitchenOrder(player.uniqueId, station, creative))
-        val choice = KitchenChoice(ingredient.id, inventory.heldItemSlot, hand.asOne())
+        val choice = KitchenChoice(ingredient.id, inventory.heldItemSlot, hand.asOne(), ingredient.quality)
         if (station.matches(counter.order.ids + choice.id).isEmpty()) {
             val other = KitchenRecipe.entries.filter { choice.id in it.ingredients }.map { it.station.title }.distinct()
             val message = if (station.title in other) "Не подходит к выбранным продуктам"
@@ -287,7 +311,7 @@ internal class KitchenService(
         if (ingredient.trophyMm == null) return add(player, counter, choice)
         book.trophy(player, ingredient) {
             val live = active[root.uniqueId]
-            if (!allowed(player, root) || live !== current || counter.batch != null ||
+            if (!allowed(player, root) || !inventoryReady(player) || live !== current || counter.batch != null ||
                 root.stored() != null || creative != (player.gameMode == GameMode.CREATIVE) ||
                 inventory.heldItemSlot != choice.slot || !inventory.itemInMainHand.isSimilar(choice.item)) {
                 hint(player, "Выбор изменился · Снова укажите рыбу.")
@@ -307,11 +331,17 @@ internal class KitchenService(
         counter.items = order.choices.map { it.item }
         player.playSound(player.location, Sound.ITEM_BUNDLE_INSERT, .6f, .8f + order.choices.size * .15f)
         val ready = order.recipe
-        if (ready != null) return hint(player, "${ready.title} · Начать пустой рукой", GREEN, action = true)
-        val missing = order.matches.map { recipe ->
+        if (ready != null) {
+            val route = if (ready.stages.size == 1) "" else " · ${ready.stages.size} этапа"
+            return hint(player, "${ready.title}$route · Начать пустой рукой", GREEN, action = true)
+        }
+        val matches = order.matches
+        val missing = matches.take(2).map { recipe ->
             (recipe.ingredients - order.ids.toSet()).joinToString(" + ", transform = ::kitchenLabel)
         }.joinToString(" или ")
-        hint(player, "Добавьте · $missing", GOLD)
+        if (matches.size > 2 || missing.length > 38)
+            hint(player, "Подходит рецептов · ${matches.size} · Список пустой рукой", GOLD, action = true)
+        else hint(player, "Добавьте · $missing", GOLD)
     }
 
     private fun start(player: Player, counter: Counter) {
@@ -323,7 +353,7 @@ internal class KitchenService(
             release(counter.root)
             return hint(player, "Состав изменился · Выберите продукты заново.")
         }
-        val next = KitchenBatch(order.owner, recipe, clock())
+        val next = KitchenBatch(order.owner, recipe, clock(), quality = order.choices.maxOf { it.quality })
         if (!counter.save(next)) return storageFailure(player)
         if (!order.creative) {
             try {
@@ -336,15 +366,52 @@ internal class KitchenService(
                 throw failure
             }
         }
+        started(player, counter, next)
+    }
+
+    private fun started(player: Player, counter: Counter, batch: KitchenBatch) {
         counter.accent()
-        val mode = if (order.creative) " · Проба без выдачи" else ""
-        hint(player, "${recipe.title} · ${recipe.station.seconds} с$mode", GOLD)
+        val mode = if (counter.order.creative) " · Проба без выдачи" else ""
+        val step = if (batch.recipe.stages.size == 1) "" else " · ${batch.stage + 1}/${batch.recipe.stages.size}"
+        hint(player, "${batch.recipe.title}$step · ${batch.station.seconds} с$mode", GOLD)
+    }
+
+    private fun resume(player: Player, root: KitchenRoot, station: KitchenStation, outgoing: KitchenBatch? = null) {
+        val tray = trays[player] ?: return damaged(player)
+        val next = tray.advance(station, clock())
+            ?: return hint(player, "${tray.recipe.title} · Дальше → ${tray.next?.label}", GOLD)
+        val counter = Counter(root, KitchenOrder(player.uniqueId, station, player.gameMode == GameMode.CREATIVE))
+        if (!counter.save(next)) return storageFailure(player)
+        trays.place(player, root.uniqueId, next, outgoing)
+        if (outgoing != null) release(root)
+        active[root.uniqueId] = counter
+        if (outgoing == null) started(player, counter, next) else {
+            counter.accent()
+            hint(player, "${next.recipe.title} · ${next.station.seconds} с   Поднос → ${outgoing.next?.label}", GREEN)
+        }
+    }
+
+    private fun lift(player: Player, counter: Counter, batch: KitchenBatch) {
+        if (!player.inventory.itemInMainHand.type.isAir) return hint(player, "На поднос · Нажмите пустой рукой", GOLD)
+        if (trays.has(player)) {
+            val tray = trays[player] ?: return damaged(player)
+            // Two dishes can need each other's only worktop. Exchange, without ever creating a second tray.
+            if (tray.next == batch.station) return resume(player, counter.root, batch.station, batch)
+            return hint(player, "Поднос занят · ${tray.recipe.title} → ${tray.next?.label}", GOLD)
+        }
+        if (!counter.order.creative && !counter.root.write(null)) return storageFailure(player)
+        trays.lift(player, counter.root.uniqueId, batch)
+        release(counter.root)
+        player.playSound(player.location, Sound.ITEM_BUNDLE_INSERT, .8f, 1.25f)
+        hint(player, "На подносе · ${batch.recipe.title} → ${batch.next?.label}", GREEN)
     }
 
     private fun cook(player: Player, counter: Counter) {
         val batch = counter.batch ?: return
         val now = clock()
-        val station = batch.recipe.station
+        val station = batch.station
+        if (counter.order.creative != (player.gameMode == GameMode.CREATIVE))
+            return hint(player, if (counter.order.creative) "Здесь идёт проба." else "Продолжите в режиме выживания.")
         val inventory = player.inventory
         val hand = inventory.itemInMainHand
         if (batch.left(now) > 0) {
@@ -366,7 +433,7 @@ internal class KitchenService(
                 counter.accent()
                 val result = when {
                     next.mastered -> "★ Мастерская подача"
-                    hit -> "Точно · 1 из 2"
+                    hit -> "Точно · ${next.marks} из ${next.totalMarks}"
                     else -> "Быстрее"
                 }
                 hint(player, "$result · Осталось ${next.left(now)} с", if (next.mastered) GOLD else GREEN)
@@ -376,7 +443,7 @@ internal class KitchenService(
             else hint(player, "${batch.recipe.title} · ${batch.left(now)} с")
             return
         }
-        if (!batch.canServe(player.uniqueId, now)) {
+        if (!batch.canCollect(player.uniqueId, now)) {
             if (batch.abandoned(now) && GardenAccess.allowedBreak(player, counter.root.location)) {
                 if (!player.isSneaking || !hand.type.isAir) return hint(player, "Присядьте и нажмите пустой рукой, чтобы освободить место.")
                 if (!counter.root.write(null)) return storageFailure(player)
@@ -385,6 +452,7 @@ internal class KitchenService(
             }
             return hint(player, "Порцию заберёт повар.")
         }
+        if (batch.next != null) return lift(player, counter, batch)
         if (counter.order.creative) {
             release(counter.root)
             return hint(player, "Проба завершена · Продукты остались у вас", GREEN)
@@ -425,6 +493,10 @@ internal class KitchenService(
             }
             if (batch != null && !counter.announced && batch.left(now) == 0L) {
                 counter.announced = true
+                val next = batch.next
+                if (next != null) Bukkit.getPlayer(batch.owner)?.takeIf { allowed(it, root) }?.let {
+                    hint(it, "Пустой рукой на поднос → ${next.label}", GOLD, action = true)
+                }
                 if (displays == null) at.world.playSound(at, Sound.BLOCK_NOTE_BLOCK_BELL, .7f, 1.4f)
             }
             if (root is KitchenFurniture) counter.showSurface()
@@ -448,6 +520,8 @@ internal class KitchenService(
 
     private fun storageFailure(player: Player) = hint(player, "Не удалось сохранить заказ · Попробуйте ещё раз.")
 
+    private fun damaged(player: Player) = hint(player, "Не удалось прочитать заказ. Позовите администратора.")
+
     private fun release(root: KitchenRoot) { active.remove(root.uniqueId)?.hide() }
 
     @EventHandler
@@ -456,7 +530,11 @@ internal class KitchenService(
     @EventHandler
     fun changed(event: PlayerChangedWorldEvent) = leave(event.player)
 
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun mode(event: PlayerGameModeChangeEvent) = leave(event.player)
+
     private fun leave(player: Player) {
+        trays.forget(player)
         clicks.forget(player.uniqueId)
         active.values.filter { it.order.owner == player.uniqueId && (it.batch == null || it.order.creative) }
             .forEach { release(it.root) }
@@ -465,6 +543,7 @@ internal class KitchenService(
     override fun close() {
         active.values.forEach { it.hide() }
         active.clear()
+        trays.clear()
         worktops.clear()
     }
 }

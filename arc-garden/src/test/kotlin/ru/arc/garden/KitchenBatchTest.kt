@@ -27,8 +27,8 @@ class KitchenBatchTest : FunSpec({
         clicks.begin(chef, 46) shouldBe true
     }
 
-    test("nine distinct unordered recipes with no ambiguous complete order") {
-        KitchenStation.entries.map { it.matches(emptySet()).size } shouldBe listOf(3, 3, 3)
+    test("sixty distinct unordered recipes with no ambiguous complete order") {
+        KitchenStation.entries.map { it.matches(emptySet()).size } shouldBe listOf(20, 20, 20)
         KitchenStation.entries.map { it.furnitureId }.distinct().size shouldBe 3
         for (recipe in KitchenRecipe.entries) {
             recipe.station.matches(recipe.ingredients.reversed()) shouldBe listOf(recipe)
@@ -45,21 +45,57 @@ class KitchenBatchTest : FunSpec({
             order.stir(start + duration * 29 / 100) shouldBe order
             order.stir(start + duration * 81 / 100) shouldBe order
             order.progress(start - 200) shouldBe 0.0
-            order.canServe(chef, start + duration - 1) shouldBe false
-            order.canServe(chef, start + duration) shouldBe true
+            order.canCollect(chef, start + duration - 1) shouldBe false
+            order.canCollect(chef, start + duration) shouldBe true
             val saved = order.stir(start + duration / 2)
             saved.stir(start + duration / 2) shouldBe saved
             val read = KitchenBatch.read(saved.encode())!!
             read shouldBe saved
             read.progress(start + duration / 2) shouldBe .75
-            read.canServe(chef, start + duration * 3 / 4) shouldBe true
-            read.canServe(other, start + 86_399_999) shouldBe false
-            read.canServe(other, start + 86_400_000) shouldBe false
+            read.canCollect(chef, start + duration * 3 / 4) shouldBe true
+            read.canCollect(other, start + 86_399_999) shouldBe false
+            read.canCollect(other, start + 86_400_000) shouldBe false
             read.abandoned(start + 86_400_000) shouldBe true
         }
         for (data in listOf("", "garbage", "1|$chef|SARDINE|-1|1", "2|$chef|FRUIT|1|0", "1|$chef|CARP|3|9")) {
             KitchenBatch.read(data) shouldBe null
         }
+    }
+
+    test("every transfer follows the recipe in order and starts a fresh timer without losing prior cues") {
+        for (recipe in KitchenRecipe.entries) {
+            var batch = KitchenBatch(chef, recipe, start, quality = recipe.maxQuality)
+            for ((step, station) in recipe.stages.withIndex()) {
+                batch.station shouldBe station
+                batch.stage shouldBe step
+                batch.priorHits shouldBe step * 2
+                batch.hits shouldBe 0
+                batch.stirred shouldBe false
+                batch.quality shouldBe recipe.maxQuality
+                KitchenBatch.read(batch.encode()) shouldBe batch
+                val finish = batch.start + station.seconds * 1000L
+                for (target in KitchenStation.entries) {
+                    batch.advance(target, finish - 1) shouldBe null
+                    if (target != batch.next) batch.advance(target, finish) shouldBe null
+                }
+                val ready = batch.copy(hits = 3, stirred = true)
+                ready.mastered shouldBe (step == recipe.stages.lastIndex)
+                if (ready.next != null) {
+                    runCatching { ready.dish() }.exceptionOrNull()!!::class shouldBe IllegalStateException::class
+                    batch = requireNotNull(ready.advance(requireNotNull(ready.next), finish + 30_000L))
+                    batch.start shouldBe finish + 30_000L
+                }
+            }
+        }
+    }
+
+    test("corrupt steps, marks, grades and legacy receipts for multi-stage dishes are never accepted") {
+        val prefix = "3|$chef|PIKE_PIE|$start|1|3"
+        for (suffix in listOf("", "|0|0", "|-1|0|0", "|3|0|0", "|1|3|0", "|0|1|0", "|1|-1|0",
+            "|1|1|3", "|1|1|-1", "|1|1|0|extra", "|one|0|0")) KitchenBatch.read(prefix + suffix) shouldBe null
+        KitchenBatch.read("1|$chef|PIKE_PIE|$start|0") shouldBe null
+        KitchenBatch.read("2|$chef|PIKE_PIE|$start|0|3") shouldBe null
+        KitchenBatch.read("2|$chef|PERCH_SOUP|$start|0|3") shouldBe KitchenBatch(chef, KitchenRecipe.PERCH_SOUP, start, hits = 3)
     }
 
     test("choosing never escrows a stack and changing the trophy invalidates the entire debit") {

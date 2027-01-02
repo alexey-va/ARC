@@ -40,12 +40,12 @@ class KitchenMasteryTest : FunSpec({
             faster.hit(chef, at(40), first) shouldBe faster
             val both = faster.hit(chef, at(40), second)
             both shouldBe one.stir(at(40)).hit(chef, at(40), second)
-            both.mastered shouldBe true
+            both.mastered shouldBe (order.next == null)
             both.beat(at(45)) shouldBe null
-            both.canServe(chef, at(75) - 1) shouldBe false
-            both.canServe(chef, at(75)) shouldBe true
-            order.canServe(chef, at(100) - 1) shouldBe false
-            order.canServe(chef, at(100)) shouldBe true
+            both.canCollect(chef, at(75) - 1) shouldBe false
+            both.canCollect(chef, at(75)) shouldBe true
+            order.canCollect(chef, at(100) - 1) shouldBe false
+            order.canCollect(chef, at(100)) shouldBe true
             val missed = order.hit(chef, at(40), second)
             missed.mastered shouldBe false
             for (batch in listOf(order, one, missed, both)) KitchenBatch.read(batch.encode()) shouldBe batch
@@ -61,20 +61,25 @@ class KitchenMasteryTest : FunSpec({
         KitchenBatch.read("$old|3") shouldBe null
     }
 
-    test("the mark is the only change to an earned serving") {
+    test("a serving reflects all stations and the best crop, including a missed early cue") {
         failOnUnsupportedMockBukkitOperation {
             MockBukkitTestRuntime.open().use {
                 for (recipe in KitchenRecipe.entries) {
-                    val batch = KitchenBatch(chef, recipe, start)
-                    val plain = KitchenFood.serve(recipe)
-                    batch.dish() shouldBe plain
-                    batch.copy(hits = 2).dish() shouldBe plain
+                    val stage = recipe.stages.lastIndex
+                    val quality = minOf(1, recipe.maxQuality)
+                    val batch = KitchenBatch(chef, recipe, start, stage = stage, priorHits = stage * 2, quality = quality)
+                    batch.dish() shouldBe KitchenFood.serve(recipe, stage * 2, quality)
+                    batch.copy(hits = 2).dish() shouldBe KitchenFood.serve(recipe, stage * 2 + 1, quality)
                     val earned = batch.copy(hits = 3).dish()
+                    earned shouldBe KitchenFood.serve(recipe, batch.totalMarks, quality)
+                    if (stage > 0) {
+                        val late = batch.copy(hits = 3, priorHits = stage * 2 - 1)
+                        late.mastered shouldBe false
+                        late.dish() shouldBe batch.copy(hits = 2).dish()
+                    }
                     val lore = requireNotNull(earned.itemMeta.lore())
                     PlainTextComponentSerializer.plainText().serialize(lore.last()) shouldBe "★ Мастерская подача"
                     lore.last().decoration(TextDecoration.ITALIC) shouldBe TextDecoration.State.FALSE
-                    earned.editMeta { meta -> meta.lore(lore.dropLast(1)) }
-                    earned shouldBe plain
                 }
             }
         }

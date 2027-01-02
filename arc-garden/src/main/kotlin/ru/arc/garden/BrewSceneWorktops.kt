@@ -109,13 +109,8 @@ internal fun BrewSceneBuilder.worktopFrame() {
     val current = dish
     if (station == BrewStation.PREP && !ready) cut()
     if (station == BrewStation.HOB && current != null && (running || ready)) {
-        val broth = when (current.recipe) {
-            KitchenRecipe.COMPOTE -> Material.RED_TERRACOTTA
-            KitchenRecipe.CHOWDER -> Material.ORANGE_TERRACOTTA
-            else -> Material.YELLOW_TERRACOTTA
-        }
         // The soup model's highest garnish sits at Y=1.579. Leave the ladle at the back free.
-        block("stock", broth, 0f, 1.574f, -.038f, .479f, .021f, .479f, style = LIT)
+        block("stock", current.recipe.broth, 0f, 1.574f, -.038f, .479f, .021f, .479f, style = LIT)
     }
     if (current == null || station.kitchen == null) return
     if (ready) {
@@ -123,7 +118,11 @@ internal fun BrewSceneBuilder.worktopFrame() {
         val y = when (station) {
             BrewStation.HOB -> 1.581f
             BrewStation.GRILL -> 1.239f
-            else -> 1.15f
+            else -> 1.146f
+        }
+        if (station.kitchen != recipe.stages.last()) {
+            tray(current.products, y, if (station == BrewStation.HOB) .157f else .064f)
+            return
         }
         if (station != BrewStation.HOB) {
             block("dish-plate", Material.SMOOTH_QUARTZ, 0f, y + .024f, .047f, .68f, .048f, .488f)
@@ -131,8 +130,7 @@ internal fun BrewSceneBuilder.worktopFrame() {
         val bowl = station == BrewStation.HOB
         val size = if (bowl) .357f else .382f
         val centre = y + if (bowl) .154f else .149f
-        val side = if (recipe == KitchenRecipe.FRUIT) "grape" else recipe.ingredients.last()
-        if (!bowl) ingredient(side)?.let { garnish ->
+        if (!bowl) recipe.garnish?.let(::ingredient)?.let { garnish ->
             item("garnish", garnish, .189f, y + .09f, .066f, .174f, .174f, .174f,
                 Quaternionf().rotateY(-.31f).rotateX(-1.07f), LIT)
         }
@@ -141,6 +139,7 @@ internal fun BrewSceneBuilder.worktopFrame() {
         return
     }
     val products = current.products
+    val full = products.size == 4
     val centre = (products.size - 1) * .5f
     val time = if (running) (tick % 1200L).toFloat() else 0f
     products.forEachIndexed { index, id ->
@@ -149,21 +148,32 @@ internal fun BrewSceneBuilder.worktopFrame() {
         when (station) {
             BrewStation.HOB -> {
                 val angle = TURN * (index.toFloat() / products.size + time / 60f) + .82f * impulse
-                val radius = if (products.size == 1) 0f else .123f
-                val height = 1.627f + .015f * sin(angle * 2f) + .077f * impulse
-                item(key, stack, radius * cos(angle), height, -.038f + radius * sin(angle), .187f, .187f, .187f,
+                // Bring the far pair to the surface during the stir so all four icons remain readable.
+                val radius = when {
+                    products.size == 1 -> 0f
+                    full -> .144f
+                    else -> .123f
+                }
+                val rise = if (full) .011f - .034f * sin(angle) else 0f
+                val height = 1.627f + rise + .015f * sin(angle * 2f) + .077f * impulse
+                val size = if (full) .166f else .187f
+                item(key, stack, radius * cos(angle), height, -.038f + radius * sin(angle), size, size, size,
                     Quaternionf().rotateX(-.65f), LIT)
             }
             BrewStation.GRILL -> {
-                val size = if (products.size == 3) .284f else .35f
+                val size = if (products.size >= 3) .284f else .35f
+                val x = if (full) (index % 2 - .5f) * .344f else (index - centre) * .285f
+                val z = if (full) (.5f - index / 2) * .308f + .02f else .067f
                 // Arc peaks on the flip, and ends back on the same lateral slot of the grate.
                 val lift = impulse * .247f
-                item(key, stack, (index - centre) * .285f, 1.276f + lift, .067f, size, size, size,
+                item(key, stack, x, 1.276f + lift, z, size, size, size,
                     Quaternionf().rotateX(-1.28f + (PI.toFloat() * impulse)), LIT)
             }
             BrewStation.PREP -> {
-                val size = if (products.size == 3) .25f else .315f
-                item(key, stack, (index - centre) * .247f, 1.168f + .054f * impulse, .138f, size, size, size,
+                val size = if (products.size >= 3) .25f else .315f
+                val x = if (full) (index % 2 - .5f) * .32f else (index - centre) * .247f
+                val z = if (full) (.5f - index / 2) * .268f + .066f else .138f
+                item(key, stack, x, 1.168f + .054f * impulse, z, size, size, size,
                     Quaternionf().rotateX(-TURN * .25f), LIT)
             }
             else -> Unit

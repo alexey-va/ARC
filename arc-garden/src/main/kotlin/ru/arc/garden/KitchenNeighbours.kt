@@ -112,7 +112,11 @@ internal fun kitchenNeighbours(
         val order = if (module.root == null) BrewReceipt.nearby(player, module.at) else {
             cooking(module.root)?.takeIf { it.owner == player.uniqueId }?.let {
                 val remaining = it.left(now)
-                it.recipe.title + if (remaining > 0) " · $remaining с" else " · Готово"
+                it.recipe.title + when {
+                    remaining > 0 -> " · $remaining с"
+                    it.next != null -> " → ${it.next?.title}"
+                    else -> " · Готово"
+                }
             }
         }
         links += module to order

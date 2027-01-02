@@ -239,7 +239,7 @@ internal class GardenPages(
             link("care", "Полив и уход", "Что делать, если рост остановился", BLUE) { care() },
             link("trade", "Торговля", "Плоды для Матео и сорта для игроков", GOLD) { trade() },
             PaperDialogButton(PaperDialogActionId.of("kitchen"), text("Кухня ›", GOLD),
-                text("Котелок, гриль, поварской стол и девять рецептов"), BUTTON) { kitchen() },
+                text("Рецептов · ${KitchenRecipe.entries.size} · Подбор по продукту и эффекту"), BUTTON) { kitchen() },
             PaperDialogButton(PaperDialogActionId.of("gardener"), text("Садовник ›", GREEN),
                 text("Нанять помощника и выбрать место на ферме"), BUTTON) { gardener() },
         )

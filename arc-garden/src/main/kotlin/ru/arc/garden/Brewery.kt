@@ -23,6 +23,7 @@ internal class Brewery(
 
     init {
         buzz.connect(plugin)
+        kitchen.inventoryReady = buzz::inventoryReady
         val server = plugin.server
         for (listener in listOf(this, buzz, BrewItems, BrewCreativeGuard, production, production.blocks)) {
             server.pluginManager.registerEvents(listener, plugin)

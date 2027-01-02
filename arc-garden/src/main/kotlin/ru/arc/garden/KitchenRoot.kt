@@ -64,7 +64,7 @@ internal class KitchenWorktop(val module: BrewModule) : KitchenRoot {
     }
 
     override fun write(order: KitchenBatch?): Boolean {
-        if (!isValid || module.demo || module.corrupt || order != null && order.recipe.station != module.type.kitchen) return false
+        if (!isValid || module.demo || module.corrupt || order != null && order.station != module.type.kitchen) return false
         val state = module.block.state as? TileState ?: return false
         val tags = state.persistentDataContainer
         if (!tags.matches()) return false
