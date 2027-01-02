@@ -22,11 +22,12 @@ class OptionalQuestConfigTest : FreeSpec({
     }
 
     "arrival areas use all three coordinates and the exact configured world" {
-        val area = OptionalQuestArea("rc_atelier_casino", 0.0, 63.0, 0.0, 50.0, 68.0, 52.0)
-        area.contains("RC_ATELIER_CASINO", 4.5, 65.0, 22.2) shouldBe true
-        area.contains("rc_atelier_casino", 4.5, 49.0, 22.2) shouldBe false
-        area.contains("rc_atelier_casino", 51.0, 65.0, 22.2) shouldBe false
-        area.contains("another_casino", 4.5, 65.0, 22.2) shouldBe false
+        val area = OptionalQuestArea("rc_atelier_palace", 10.5, 6.0, 50.5, 22.5, 9.0, 62.5)
+        area.contains("RC_ATELIER_PALACE", 10.5, 6.0, 56.5) shouldBe true
+        area.contains("rc_atelier_palace", 10.5, 14.0, 56.5) shouldBe false
+        area.contains("rc_atelier_palace", 22.6, 6.0, 56.5) shouldBe false
+        area.contains("rc_atelier_casino", 10.5, 6.0, 56.5) shouldBe false
+        area.contains("rc_atelier_laguna", 10.5, 6.0, 56.5) shouldBe false
         shouldThrow<IllegalArgumentException> { OptionalQuestArea("world", 0.0, 3.0, 0.0, 1.0, 2.0, 1.0) }
     }
 

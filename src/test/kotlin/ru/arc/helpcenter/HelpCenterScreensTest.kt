@@ -544,13 +544,13 @@ class HelpCenterScreensTest {
         screen.buttons.count { it.id.value.startsWith("warp_") } shouldBe 15
         screen.body.isEmpty() shouldBe true
         screen.buttons.size shouldBe 24
-        screen.buttons.takeLast(3).map { it.id.value } shouldBe listOf("fill_previous", "warps_page", "warps_next")
+        screen.buttons.takeLast(3).map { it.id.value } shouldBe listOf("fill_warps_previous", "warps_page", "warps_next")
         click("server_warps_center")
         capture("warps-both")
         click("server_warps")
         click("warps_next")
         capture("warps-players-last")
-        screen.buttons.takeLast(3).map { it.id.value } shouldBe listOf("warps_previous", "warps_page", "fill_next")
+        screen.buttons.takeLast(3).map { it.id.value } shouldBe listOf("warps_previous", "warps_page", "fill_warps_next")
         val last = screen.buttons.single { it.id.value == "warp_0" }
         plain(last.label) shouldContain "…"
         plain(last.tooltip) shouldContain names.last()
@@ -1723,15 +1723,17 @@ class HelpCenterScreensTest {
             every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns true
             open(HelpCenterPage.ROOT)
             click("role_admin")
-            body() shouldContain "/arcmeteor start"
-            body() shouldContain "в мире с биомами или в ванильном мире"
-            body() shouldContain "/arcmeteor stop"
-            body() shouldContain "без выдачи шкатулки"
+            body() shouldContain "/arcmeteors types"
+            body() shouldContain "виды метеоров и состав добычи"
+            body() shouldContain "/arcmeteors start [ember|frost|void]"
+            body() shouldContain "Без типа метеор случайный"
+            body() shouldContain "/arcmeteors stop"
+            body() shouldContain "Убрать метеор и охрану без награды"
             click("back")
             click("search")
             click("search", "/arcmeteor")
             click("result_role_admin")
-            body() shouldContain "/arcmeteor status"
+            body() shouldContain "/arcmeteors status"
             click("back")
             every { hook.hasPermissionAt(player, "arc.admin", "survival", null) } returns false
             click("search", "/arcmeteor")
@@ -3413,6 +3415,8 @@ class HelpCenterScreensTest {
         paper.performTicks(2)
         click("result_guide_casino")
         screen.id shouldBe "help.guide.casino"
+        body() shouldContain "На первом этаже слева от входа — слоты, справа — бильярд"
+        body() shouldContain "Покерные столы — на втором этаже слева"
         every { gateway.serverWarps(player) } returns emptyList()
         click("place_casino")
         verify(exactly = 0) { gateway.travelTo(any(), any()) }

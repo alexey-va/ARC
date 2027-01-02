@@ -143,7 +143,7 @@ class OptionalQuestDialogTest : FreeSpec({
             val active = dialog.screen(casino, current)
             active.buttons.map { it.id.value } shouldBe listOf(action, "track")
             val content = plain(active.body.single().text)
-            content shouldNotContain "Нижний этаж"
+            content shouldNotContain "Первый этаж"
             if (route == CasinoRoute.LOCATE) {
                 plain(active.buttons.first().label) shouldBe "Показать вход"
                 plain(active.buttons.first().tooltip) shouldContain "20 секунд"
@@ -159,8 +159,20 @@ class OptionalQuestDialogTest : FreeSpec({
         plain(dialog.screen(casino, current).buttons.single().label) shouldBe "Начать здесь"
         current = current!!.copy(accepted = true)
         val inside = dialog.screen(casino, current)
-        plain(inside.body.single().text) shouldContain "Нижний этаж"
+        plain(inside.body.single().text) shouldContain "Первый этаж · слоты"
         inside.buttons.map { it.id.value } shouldBe listOf("track")
+    }
+
+    "each saved casino visit advances to the next hall across two floors" {
+        val casino = OptionalQuestKind.CASINO
+        val offer = view(casino).copy(accepted = false)
+        plain(dialog.screen(casino, offer).body.single().text) shouldContain "два этажа казино"
+        plain(dialog.screen(casino, offer.copy(casinoRoute = CasinoRoute.LOCATE)).body.single().text) shouldContain "оба этажа"
+        val progress = view(casino, setOf(OptionalQuestStep.CASINO_GROUND_VISITED)).copy(casinoRoute = CasinoRoute.INSIDE)
+        plain(dialog.screen(casino, progress).body.single().text) shouldContain "Первый этаж · бильярд"
+        val upstairs = progress.copy(steps = progress.steps + OptionalQuestStep.CASINO_MIDDLE_VISITED)
+        plain(dialog.screen(casino, upstairs).body.single().text) shouldContain "Второй этаж · покер"
+        plain(dialog.screen(casino, view(casino, casino.steps).copy(completed = true)).body.single().text) shouldContain "оба этажа"
     }
 
     "moving between casino routes invalidates both old acceptance and old travel" {

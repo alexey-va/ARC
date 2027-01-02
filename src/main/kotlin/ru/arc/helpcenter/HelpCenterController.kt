@@ -1252,7 +1252,7 @@ internal class HelpCenterController(
                     fun pageLink(direction: String, page: Int) =
                         if (page in 0 until pages) contextButton("warps_$direction", text("warps-page-$direction-label")) {
                             openWarps(player, current.copy(page = page), it)
-                        } else DialogVillageFiller.narrow(theme, "fill_$direction")
+                        } else DialogVillageFiller.narrow(theme, "fill_warps_$direction")
                     grid += pageLink("previous", current.page - 1)
                     grid += PaperDialogButton.decoration(PaperDialogActionId.of("warps_page"),
                         text("warps-page", "page" to (current.page + 1).toString(), "pages" to pages.toString()), width)

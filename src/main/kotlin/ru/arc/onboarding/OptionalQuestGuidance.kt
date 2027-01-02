@@ -8,6 +8,7 @@ import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.config.Config
 import ru.arc.config.ConfigManager
+import ru.arc.helpcenter.ServerWarp
 import ru.ruscrafting.onboarding.api.PrimisQuestGuidanceService
 
 /** Uses the same persisted Origin entrance anchors and native Primis quest authority. */
@@ -20,7 +21,7 @@ internal class OptionalQuestGuidance(private val config: OptionalQuestConfig) : 
         val location = player.location
         val world = location.world ?: return CasinoRoute.RETURN_TO_SPAWN
         return when (world.name) {
-            "rc_atelier_casino" -> CasinoRoute.INSIDE
+            ServerWarp.CASINO.destination.world -> CasinoRoute.INSIDE
             // Denizen's /rccasino uses its own interaction point beside the visible portal.
             "rc_origin_spawn" -> if (location.distanceSquared(Location(world, -35.0, 68.0, 33.5)) <= 25.0)
                 CasinoRoute.ENTER else CasinoRoute.LOCATE

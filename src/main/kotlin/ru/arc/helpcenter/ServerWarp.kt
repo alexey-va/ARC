@@ -19,7 +19,7 @@ enum class ServerWarp(
     BANK("bank", -56.5, 72.0, 14.5, 90f),
     MUSEUM("museum", -2.5, 72.0, -41.5, 180f),
     GUILD("guild", 55.5, 72.5, 34.5, -90f),
-    CASINO("casino", 31.5, 65.0, 44.5, 180f, "rc_atelier_casino"),
+    CASINO("casino", 55.5, 6.0, 60.5, 180f, "rc_atelier_palace"),
     END("end", 0.5, 52.0, 0.5, 0f, world = "world_the_end", server = "survival");
 
     val destination = ServerLocation(server, world, x, y, z, yaw, 0f)

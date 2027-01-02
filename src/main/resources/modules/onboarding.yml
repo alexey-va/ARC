@@ -19,31 +19,31 @@ optional-quests:
   arrivals:
     guild-visited: {world: em_adventurers_guild}
     primis-visited: {world: em_primis}
-    # Authored check-in areas around existing casino game anchors, not whole-floor wall bounds.
+    # Keep the persisted step IDs. The check-ins follow the aisles by slots, billiards, then poker.
     casino-ground-visited:
-      world: rc_atelier_casino
-      min-x: 13.5
-      max-x: 25.5
-      min-y: 33.0
-      max-y: 36.0
-      min-z: 20.5
-      max-z: 32.5
+      world: rc_atelier_palace
+      min-x: 10.5
+      max-x: 22.5
+      min-y: 6.0
+      max-y: 9.0
+      min-z: 50.5
+      max-z: 62.5
     casino-middle-visited:
-      world: rc_atelier_casino
-      min-x: 8.5
-      max-x: 20.5
-      min-y: 49.0
-      max-y: 52.0
-      min-z: 17.5
-      max-z: 29.5
+      world: rc_atelier_palace
+      min-x: 84.5
+      max-x: 96.5
+      min-y: 6.0
+      max-y: 9.0
+      min-z: 50.5
+      max-z: 62.5
     casino-upper-visited:
-      world: rc_atelier_casino
-      min-x: -3.5
-      max-x: 8.5
-      min-y: 65.0
-      max-y: 68.0
-      min-z: 29.7
-      max-z: 41.7
+      world: rc_atelier_palace
+      min-x: 10.5
+      max-x: 22.5
+      min-y: 14.0
+      max-y: 17.0
+      min-z: 18.5
+      max-z: 30.5
     farm-visited:
       world: sp11
       min-x: 109.0

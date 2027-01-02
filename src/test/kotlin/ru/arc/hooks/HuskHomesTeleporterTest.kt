@@ -24,7 +24,7 @@ class HuskHomesTeleporterTest : FreeSpec({
             val builder = mockk<TeleportBuilder>()
             val teleport = mockk<Teleport>()
             val target = slot<Target>()
-            every { Bukkit.getWorld("rc_atelier_casino") } returns null
+            every { Bukkit.getWorld("rc_atelier_palace") } returns null
             every { HuskHomesAPI.getInstance() } returns api
             every { api.adaptUser(player) } returns user
             every { api.teleportBuilder(user) } returns builder
@@ -36,8 +36,10 @@ class HuskHomesTeleporterTest : FreeSpec({
             HuskHomesTeleporter.teleport(player, casino, viaPortal = false) shouldBe true
             val position = target.captured as Position
             position.server shouldBe "spawn"
-            position.world.name shouldBe "rc_atelier_casino"
-            listOf(position.x, position.y, position.z) shouldBe listOf(31.5, 65.0, 44.5)
+            position.world.name shouldBe "rc_atelier_palace"
+            listOf(position.x, position.y, position.z) shouldBe listOf(55.5, 6.0, 60.5)
+            position.yaw shouldBe 180f
+            position.pitch shouldBe 0f
             verify(exactly = 1) { teleport.execute() }
             verify(exactly = 0) { builder.toTimedTeleport() }
         } finally {

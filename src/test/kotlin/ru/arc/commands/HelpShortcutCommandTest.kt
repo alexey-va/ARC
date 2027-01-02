@@ -107,28 +107,31 @@ class HelpShortcutCommandTest : CommandDispatchTestBase() {
     }
 
     @Test
-    fun `casino uses the checked public warp on both backends and never accepts a destination argument`() {
+    fun `casino uses the same palace entrance on every backend and never accepts a destination argument`() {
         val player = server.addPlayer("Visitor")
         val previousHook = HookRegistry.huskHomesHook
         val previousServer = ARC.serverName
         val hook = mockk<HuskHomesHook>()
         val target = ServerWarp.CASINO.destination
         target.server shouldBe "spawn"
-        target.world shouldBe "rc_atelier_casino"
+        target.world shouldBe "rc_atelier_palace"
         every { hook.teleport(player, target, viaPortal = false) } returns true
         try {
             MockBukkit.createMockPlugin("HuskHomes")
             HookRegistry.huskHomesHook = hook
-            ARC.serverName = "survival"
-            server.dispatchCommand(player, "arc:казино") shouldBe true
-            verify(exactly = 1) { hook.teleport(player, target, viaPortal = false) }
+            for (backend in listOf("survival", "parkour")) {
+                ARC.serverName = backend
+                server.dispatchCommand(player, "arc:казино") shouldBe true
+            }
+            verify(exactly = 2) { hook.teleport(player, target, viaPortal = false) }
             server.dispatchCommand(player, "казино elsewhere") shouldBe true
             ARC.serverName = "spawn"
+            server.addSimpleWorld("rc_atelier_casino")
             server.dispatchCommand(player, "казино") shouldBe true
-            verify(exactly = 1) { hook.teleport(player, any(), any()) }
+            verify(exactly = 2) { hook.teleport(player, any(), any()) }
             server.addSimpleWorld(requireNotNull(target.world))
             server.dispatchCommand(player, "казино") shouldBe true
-            verify(exactly = 2) { hook.teleport(player, target, viaPortal = false) }
+            verify(exactly = 3) { hook.teleport(player, target, viaPortal = false) }
         } finally {
             ARC.serverName = previousServer
             HookRegistry.huskHomesHook = previousHook

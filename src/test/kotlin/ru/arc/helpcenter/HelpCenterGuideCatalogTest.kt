@@ -6,6 +6,35 @@ import ru.arc.config.ConfigManager
 import java.nio.file.Files
 
 class HelpCenterGuideCatalogTest : StringSpec({
+    "casino directions upgrade stock fields and keep local guide edits" {
+        val root = Files.createTempDirectory("arc-help-casino")
+        try {
+            val previous = """
+                <color:#f4bd6a>Перед ставкой</color>
+                Команда /казино перенесёт вас к игровым столам. Выберите стол или автомат. Перед подтверждением прочитайте правила и проверьте ставку.
+
+                <color:#f4bd6a>Игра с друзьями</color>
+                Пригласите друзей за стол через меню игры. Выигрыш не гарантирован.
+            """.trimIndent()
+            val defaults = HelpCenterGuideCatalog.byId.getValue("casino").defaults
+            val local = "$previous\nМестные правила."
+            for ((before, after) in listOf(previous to defaults.body, local to local)) {
+                ConfigManager.clear()
+                val config = ConfigManager.ofModule(root, "help-center.yml")
+                config.setString("guides.casino.title", "Наше казино")
+                config.setString("guides.casino.description", "Найти физический стол и посмотреть правила игры.")
+                config.setString("guides.casino.keywords", "казино карты дурак боулинг рулетка блекджек блэкджек покер слоты автоматы ставка игры")
+                config.setString("guides.casino.body", before)
+                config.saveStrict()
+                ConfigManager.clear()
+                HelpCenterConfig.load(root).snapshot().guide("casino") shouldBe defaults.copy(title = "Наше казино", body = after)
+            }
+        } finally {
+            ConfigManager.clear()
+            root.toFile().deleteRecursively()
+        }
+    }
+
     "only the stock grave article upgrades to the new pickup controls" {
         val root = Files.createTempDirectory("arc-help-graves")
         try {

@@ -133,6 +133,19 @@ class HelpCenterConfig(private val config: Config) {
                 config.setString(path, replacement)
                 changed = true
             }
+            val casino = HelpCenterGuideCatalog.byId.getValue("casino").defaults
+            replaceDefault("guides.casino.description", casino.description, "Найти физический стол и посмотреть правила игры.")
+            replaceDefault("guides.casino.keywords", casino.keywords,
+                "казино карты дурак боулинг рулетка блекджек блэкджек покер слоты автоматы ставка игры")
+            replaceDefault("guides.casino.body", casino.body,
+                """
+                <color:#f4bd6a>Перед ставкой</color>
+                Команда /казино перенесёт вас к игровым столам. Выберите стол или автомат. Перед подтверждением прочитайте правила и проверьте ставку.
+
+                <color:#f4bd6a>Игра с друзьями</color>
+                Пригласите друзей за стол через меню игры. Выигрыш не гарантирован.
+                """.trimIndent(),
+            )
             replaceDefault("guides.graves.body", HelpCenterGuideCatalog.byId.getValue("graves").defaults.body,
                 """
                 <color:#f4bd6a>Где искать</color>

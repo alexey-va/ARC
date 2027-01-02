@@ -204,13 +204,16 @@ arming requires an accepted, unfinished casino journey.
   recover a missed acknowledgement from EliteMobs' own restored
   `elitequest.primis_main_quest_1.yml` metadata. An operator or wildcard
   permission is not completion evidence. Native Primis rewards are unchanged.
-- Casino: check in near poker on the lower floor `(19.5, 33, 26.5)`, billiards
-  on the middle floor `(14.5, 49, 23.5)`, and slots on the upper floor
-  `(2.5, 65, 35.7)` in `rc_atelier_casino`. Each authored area is ±6 blocks in
-  X/Z and from its floor Y through Y+3; these are check-in areas, not building
-  wall bounds. Only actual presence after acceptance credits a visit. Complete
-  the one-time slots, blackjack, and Plinko trials through their physical game
-  controls. ArcCasino owns admissions, money, and durable terminal receipts.
+- Casino uses the same `rc_atelier_palace` world as `ServerWarp.CASINO`.
+  The foyer at `(55.5, 6, 60.5)` grants no visits. On the first floor, check
+  in at the slots on the left `(16.5, 6, 56.5)` and the billiards table on the
+  right `(90.5, 6, 56.5)`. Take the stairs to the second-floor poker tables
+  `(16.5, 14, 24.5)`. Each aisle covers ±6 blocks in X/Z and floor Y through
+  Y+3. Only presence after acceptance credits a visit. The saved ground,
+  middle and upper visit IDs still count in that order. The three lanes
+  reached through the right gallery are for bowling and grant no quest steps.
+  Complete the one-time slots, blackjack, and Plinko trials through their
+  physical controls. ArcCasino owns admissions, money, and durable receipts.
 - Farm: enter the `sp11` farm footprint, X `109..298`, Y `-64..139`, Z
   `363..575`, and contribute to a completed commercial farm shift.
   `FarmShiftCoordinator` retains the first commercial event ID for each positive

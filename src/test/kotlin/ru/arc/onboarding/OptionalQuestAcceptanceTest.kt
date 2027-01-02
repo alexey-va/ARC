@@ -370,18 +370,35 @@ class OptionalQuestAcceptanceTest : FreeSpec({
         }
     }
 
-    "an accepted casino quest can be reopened on the current floor without another trip" {
+    "the palace foyer grants no visits and the three aisles advance the existing casino journey" {
         questAcceptance {
             val casino = OptionalQuestKind.CASINO
             open(casino)
             click("accept")
-            val world = paper.addSimpleWorld("rc_atelier_casino")
-            player.teleport(Location(world, 50.0, 60.0, 50.0)) shouldBe true
+            val world = paper.addSimpleWorld("rc_atelier_palace")
+            player.teleport(Location(world, 55.5, 6.0, 60.5, 180f, 0f)) shouldBe true
             open(casino)
             view(casino)?.casinoRoute shouldBe CasinoRoute.INSIDE
             trackingSave.complete(null)
-            flush()
+            advanceTicks(20)
             view(casino)?.steps shouldBe emptySet()
+            commands shouldBe emptyList()
+            val visits = linkedMapOf(
+                OptionalQuestStep.CASINO_GROUND_VISITED to Location(world, 16.5, 6.0, 56.5),
+                OptionalQuestStep.CASINO_MIDDLE_VISITED to Location(world, 90.5, 6.0, 56.5),
+                OptionalQuestStep.CASINO_UPPER_VISITED to Location(world, 16.5, 14.0, 24.5),
+            )
+            val seen = mutableSetOf<OptionalQuestStep>()
+            for ((step, aisle) in visits) {
+                OptionalOnboardingService.refreshTracking(player)
+                waypoint shouldBe aisle.clone().add(0.0, 1.0, 0.0)
+                player.teleport(aisle) shouldBe true
+                advanceTicks(20)
+                seen += step
+                view(casino)?.steps shouldBe seen
+                store.load(player.uniqueId, casino).join()?.steps shouldBe seen
+            }
+            view(casino)?.completed shouldBe false
             commands shouldBe emptyList()
         }
     }
@@ -457,8 +474,8 @@ class OptionalQuestAcceptanceTest : FreeSpec({
             click("casino_locate")
             waypoint?.x shouldBe -33.15
             if (arrived) {
-                val casino = paper.addSimpleWorld("rc_atelier_casino")
-                player.teleport(Location(casino, 50.0, 60.0, 50.0)) shouldBe true
+                val casino = paper.addSimpleWorld("rc_atelier_palace")
+                player.teleport(Location(casino, 55.5, 6.0, 60.5)) shouldBe true
                 OptionalOnboardingService.resume(player)
             } else {
                 trackedQuest = null
