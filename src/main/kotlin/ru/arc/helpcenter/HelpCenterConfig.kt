@@ -336,8 +336,26 @@ class HelpCenterConfig(private val config: Config) {
                 "Расширьте рюкзак с 9 до 108 ячеек. На последнем уровне четыре страницы по 27.",
                 "Надеть рюкзак и открыть его содержимое.", "В рюкзаке 9 ячеек. С улучшениями их станет 18 или 27.",
             )
+            val singleShiftBackpack = """
+                Сделайте рюкзак <color:#f4bd6a>I уровня</color> на верстаке.
+                <color:#85dfc4>/backpack</color> — надеть и улучшить рюкзак.
+                Там же можно бесплатно сменить облик и узнать мир и координаты рюкзака.
+
+                <color:#f4bd6a>В воздухе</color>
+                <color:#85dfc4>ПКМ</color> — меню рюкзака в руке.
+                <color:#85dfc4>Shift + ПКМ</color> — открыть рюкзак в руке.
+                <color:#85dfc4>Shift + ЛКМ</color> — пустой рукой открыть надетый.
+                <color:#b6cddd>Смена клавиш в «Настройках» → «Управление».</color>
+
+                <color:#f4bd6a>На земле</color>
+                <color:#85dfc4>Shift + ПКМ</color> — поставить на блок сверху.
+                <color:#b6cddd>Пустой рукой поставите надетый рюкзак.</color>
+                <color:#85dfc4>ПКМ</color> — открыть вещи.
+                <color:#85dfc4>ЛКМ</color> — открыть настройки.
+                <color:#85dfc4>Shift + ПКМ</color> — надеть рюкзак с земли.
+            """.trimIndent()
             replaceDefault("guides.backpack.body", defaults.body,
-                defaults.body.replace("надеть рюкзак с земли", "забрать рюкзак с земли"),
+                singleShiftBackpack, singleShiftBackpack.replace("надеть рюкзак с земли", "забрать рюкзак с земли"),
                 """
                 <color:#f4bd6a>На верстаке</color>
                 Положите <color:#f4bd6a>сундук</color> в центр, <color:#f4bd6a>нить</color> над ним, а в остальные ячейки — по куску <color:#f4bd6a>кожи</color>.

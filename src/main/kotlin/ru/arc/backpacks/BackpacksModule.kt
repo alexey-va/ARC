@@ -2,6 +2,7 @@ package ru.arc.backpacks
 
 import dev.lone.itemsadder.api.Events.ItemsAdderLoadDataEvent
 import io.papermc.paper.event.packet.PlayerChunkLoadEvent
+import io.papermc.paper.event.player.PlayerArmSwingEvent
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
@@ -35,6 +36,8 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerRespawnEvent
+import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -89,6 +92,7 @@ object BackpacksModule : PluginModule {
     internal fun diagnostics(): String = runtime?.diagnostics() ?: "backpacks=off"
     internal val activeItems: BackpackItems? get() = runtime?.items
     internal val wardrobeRuntime: BackpacksRuntime? get() = runtime?.takeIf { Bukkit.isPrimaryThread() }
+    internal fun isStorageOpen(player: Player) = runtime?.isStorageOpen(player) == true
     fun openEquipped(player: Player): Boolean = runtime?.openEquipped(player) ?: false
     fun openManagement(player: Player): Boolean = runtime?.openManagement(player) ?: false
     internal fun placedLocation(player: Player): BackpackPlacement? = runtime?.placedLocation(player)
@@ -114,7 +118,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
     private val automation = BackpackAutomation(plugin, slots, items, storage, protection, tasks)
     private val placed = mutableMapOf<UUID, BackpackDisplays.Placed>()
     private val waitingForChunk = mutableMapOf<UUID, BackpackPlacement>()
-    private val dropTicks = mutableMapOf<UUID, Int>()
+    private val openGesture = WornBackpackGesture()
     private val targets = mutableMapOf<Int, UUID>()
     private val recipeKey = NamespacedKey(plugin, "wearable_backpack")
     private val recipes = listOf(recipeKey) + BackpackCharm.entries.map { it.key } + BackpackModuleType.entries.map { it.key }
@@ -158,6 +162,8 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         screens.open(player, latest)
         return true
     }
+
+    fun isStorageOpen(player: Player) = storage.isOpen(player)
 
     fun openEquipped(player: Player): Boolean {
         if (!canUse(player)) return false
@@ -615,24 +621,42 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         }
     }
 
-    // Dropping the last item can send an empty-hand swing before the next tick.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onSwing(event: PlayerArmSwingEvent) {
+        displays.swing(event.player)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onSneak(event: PlayerToggleSneakEvent) {
+        if (event.isSneaking) openGesture.press(event.player)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onTeleport(event: PlayerTeleportEvent) {
+        openGesture.reset(event.player)
+        displays.resetMotion(event.player)
+    }
+
+    // Dropping an item can also send a swing. Discard both halves of the gesture.
     @EventHandler(priority = EventPriority.MONITOR)
     fun onDrop(event: PlayerDropItemEvent) {
-        dropTicks[event.player.uniqueId] = event.player.ticksLived
+        openGesture.reset(event.player)
+    }
+
+    // Paper pre-cancels air swings. Handle the explicit gesture before HIGHEST tool listeners
+    // so the same click cannot also edit a region or activate a claim panel.
+    @EventHandler(priority = EventPriority.HIGH)
+    fun onOpenGesture(event: PlayerInteractEvent) {
+        if (!openGesture.consume(event)) return
+        val player = event.player
+        if (!canUse(player) || BoardManager.isSigning(player.uniqueId) || slots.get(player)?.worn == null) return
+        openEquipped(player)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onHandUse(event: PlayerInteractEvent) {
         val player = event.player
-        // Air swings arrive pre-cancelled, so ignoreCancelled cannot arbitrate with the signing scene.
-        if (BoardManager.isSigning(player.uniqueId)) return
-        if (event.hand != EquipmentSlot.HAND || !canUse(player)) return
-        if (event.action == Action.LEFT_CLICK_AIR) {
-            if (event.acceptsWornBackpackOpen(dropTicks[player.uniqueId]) && slots.get(player)?.worn != null) {
-                openEquipped(player)
-            }
-            return
-        }
+        if (event.hand != EquipmentSlot.HAND || !canUse(player) || BoardManager.isSigning(player.uniqueId)) return
         if (event.action != Action.RIGHT_CLICK_AIR && event.action != Action.RIGHT_CLICK_BLOCK) return
         val stack = player.inventory.itemInMainHand
         val held = items.kind(stack) != null
@@ -667,6 +691,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onPlacedAttack(event: PrePlayerAttackEntityEvent) {
+        openGesture.reset(event.player)
         val owner = targets[event.attacked.entityId] ?: return
         // Paper supplies an already-cancelled event when the target cannot be damaged.
         if (event.isCancelled && event.willAttack()) return
@@ -761,7 +786,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
-        dropTicks.remove(event.player.uniqueId)
+        openGesture.reset(event.player)
         wornIdentity.remove(event.player.uniqueId)
         storage.close(event.player)
         removePlacement(event.player.uniqueId)
@@ -773,6 +798,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onDeath(event: PlayerDeathEvent) {
+        openGesture.reset(event.entity)
         wornIdentity.remove(event.entity.uniqueId)
         removePlacement(event.entity.uniqueId)
         automation.refresh(event.entity, null)
@@ -792,6 +818,7 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onModeChange(event: PlayerGameModeChangeEvent) {
+        openGesture.reset(event.player)
         storage.close(event.player)
         tasks.runLater(1L) { refreshEquipment(event.player) }
     }
@@ -838,7 +865,10 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         val kind = items.kind(worn)
         syncCharms(player, worn)
         automation.refresh(player, worn)
-        if (kind == null) wornIdentity.remove(player.uniqueId)
+        if (kind == null) {
+            wornIdentity.remove(player.uniqueId)
+            openGesture.reset(player)
+        }
         displays.wear(player, kind, if (kind == null) BackpackPosition.BACK else BackpackPosition.forPlayer(player))
     }
 
@@ -891,13 +921,6 @@ internal class BackpacksRuntime(private val plugin: ARC) : Listener {
         player.sendActionBar(Component.text(text, color))
     }
 }
-
-// An empty-hand right click in air need not reach Paper. A swing does, often pre-cancelled.
-internal fun PlayerInteractEvent.acceptsWornBackpackOpen(dropTick: Int?): Boolean =
-    hand == EquipmentSlot.HAND && action == Action.LEFT_CLICK_AIR && player.isSneaking &&
-        item?.isEmpty != false && player.inventory.itemInMainHand.isEmpty && player.gameMode != GameMode.SPECTATOR &&
-        !player.isInsideVehicle && !player.hasMetadata("arcbuilder-display-editor") &&
-        (dropTick == null || player.ticksLived - dropTick !in 0..1)
 
 internal fun PlayerInteractEvent.acceptsBackpackPlacement(fromWorn: Boolean): Boolean =
     hand == EquipmentSlot.HAND && action == Action.RIGHT_CLICK_BLOCK && player.isSneaking && blockFace == BlockFace.UP &&

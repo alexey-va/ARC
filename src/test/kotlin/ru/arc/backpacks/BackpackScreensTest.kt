@@ -98,6 +98,7 @@ class BackpackScreensTest {
             screens.open(player, BackpackSlots(worn = bag))
             body() shouldContain "Положение"
             body() shouldContain "На спине"
+            body() shouldContain "Shift ×2 → ЛКМ в воздухе —  открыть надетый рюкзак"
             body() shouldContain "Shift + ПКМ по верху блока"
             screens.open(player, occupied)
             body() shouldContain "Shift + ПКМ по рюкзаку"
@@ -636,13 +637,14 @@ class BackpackScreensTest {
                 for (line in listOf("Рюкзак в руке", "ПКМ в воздухе —  меню рюкзака", "Shift + ПКМ в воздухе",
                     "Shift + ПКМ по верху блока —  поставить на землю", "Рюкзак на земле", "ПКМ по рюкзаку —  открыть содержимое",
                     "ЛКМ по рюкзаку —  настройки", "Shift + ПКМ по рюкзаку —  надеть",
-                    "Надетый рюкзак", "пустая рука", "Shift + ЛКМ в воздухе")) {
+                    "Надетый рюкзак", "Shift ×2 → ЛКМ в воздухе —  открыть даже с вещью в руке")) {
                     body() shouldContain line
                 }
                 body().contains("снаряжение") shouldBe false
                 body().contains("в присяде") shouldBe false
                 body().substringBefore("Рюкзак на земле") shouldContain "Shift + ПКМ по верху блока"
-                body().substringAfter("Надетый рюкзак") shouldContain "Shift + ПКМ по верху блока"
+                body().substringAfter("Надетый рюкзак") shouldContain "Shift + ПКМ по верху блока —  поставить пустой рукой"
+                body().contains("Надетый рюкзак · пустая рука") shouldBe false
                 body().contains("Shift + ЛКМ по рюкзаку") shouldBe false
                 click("hotkey")
                 leaveEditor()
@@ -666,7 +668,9 @@ class BackpackScreensTest {
             "rmb", "shift", "rmb", "shift", "rmb", "rmb", "lmb", "shift", "rmb",
             "shift", "lmb", "shift", "rmb", "shift",
         )
-        PlainTextComponentSerializer.plainText().serialize(decorated) shouldContain " + 4"
+        val text = PlainTextComponentSerializer.plainText().serialize(decorated)
+        text shouldContain " ×2 → "
+        text shouldContain " + 4"
     }
 
     @Test
@@ -700,7 +704,7 @@ class BackpackScreensTest {
                 screens.open(player, BackpackSlots())
                 body().contains("Shift + 4") shouldBe false
                 body().contains("Прыжок + F") shouldBe false
-                body() shouldContain "Shift + ЛКМ в воздухе"
+                body() shouldContain "Shift ×2 → ЛКМ в воздухе"
             } finally {
                 HookRegistry.luckPermsHook = previous
             }

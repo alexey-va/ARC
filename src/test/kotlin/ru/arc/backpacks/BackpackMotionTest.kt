@@ -1,6 +1,7 @@
 package ru.arc.backpacks
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -64,6 +65,27 @@ class BackpackMotionTest : FunSpec({
         turn(7f, reverse).interpolationFrom(reverse) shouldBe 1
         first.copy(height = 1.5f, sneaking = true).interpolationFrom(first) shouldBe 1
         first.copy(height = .6f).interpolationFrom(first) shouldBe 0
+    }
+
+    test("strafe, retreat, blocking, swing and teleport use the torso instead of the camera") {
+        val torso = BackpackTorso()
+        var tick = 0
+        fun sample(x: Double, z: Double, head: Float = 0f, paper: Float = 0f, blocking: Boolean = false) =
+            torso.sample(Location(null, x, 0.0, z, head, 0f), paper, blocking, tick++)
+        sample(0.0, 0.0) shouldBe 0f
+        sample(0.0, -.2) shouldBe 0f
+        sample(.01, -.2) shouldBe 0f
+        sample(.21, -.2).toDouble() shouldBe (-27.0 plusOrMinus .001)
+        sample(.41, -.2).toDouble() shouldBe (-45.9 plusOrMinus .001)
+        sample(.61, -.2) shouldBe -50f
+        sample(.61, -.2, head = -10f) shouldBe -50f
+        sample(.61, -.2, blocking = true) shouldBe -15f
+        torso.swing(tick)
+        repeat(6) { sample(.61, -.2) }
+        (abs(sample(.61, -.2)) < 2f) shouldBe true
+        torso.reset()
+        sample(40.0, 90.0, head = 179f, paper = 179f) shouldBe 179f
+        (abs(sample(40.0, 89.8, head = -179f, paper = 179f)) > 178f) shouldBe true
     }
 
     test("turning a large pack keeps its private shape compact and its public size intact") {

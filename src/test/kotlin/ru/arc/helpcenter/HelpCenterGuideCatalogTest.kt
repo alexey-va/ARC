@@ -477,7 +477,7 @@ class HelpCenterGuideCatalogTest : StringSpec({
         }
     }
 
-    "backpack settings replace only unchanged 1.4.695 and 1.4.696 guide fields on disk" {
+    "backpack settings replace only unchanged guide fields on disk" {
         val root = Files.createTempDirectory("help-backpack-settings")
         try {
             ConfigManager.clear()
@@ -523,6 +523,28 @@ class HelpCenterGuideCatalogTest : StringSpec({
             }
 
             checkUpdate(previous, current)
+            val singleShift = current.copy(body = """
+                Сделайте рюкзак <color:#f4bd6a>I уровня</color> на верстаке.
+                <color:#85dfc4>/backpack</color> — надеть и улучшить рюкзак.
+                Там же можно бесплатно сменить облик и узнать мир и координаты рюкзака.
+
+                <color:#f4bd6a>В воздухе</color>
+                <color:#85dfc4>ПКМ</color> — меню рюкзака в руке.
+                <color:#85dfc4>Shift + ПКМ</color> — открыть рюкзак в руке.
+                <color:#85dfc4>Shift + ЛКМ</color> — пустой рукой открыть надетый.
+                <color:#b6cddd>Смена клавиш в «Настройках» → «Управление».</color>
+
+                <color:#f4bd6a>На земле</color>
+                <color:#85dfc4>Shift + ПКМ</color> — поставить на блок сверху.
+                <color:#b6cddd>Пустой рукой поставите надетый рюкзак.</color>
+                <color:#85dfc4>ПКМ</color> — открыть вещи.
+                <color:#85dfc4>ЛКМ</color> — открыть настройки.
+                <color:#85dfc4>Shift + ПКМ</color> — надеть рюкзак с земли.
+            """.trimIndent())
+            checkUpdate(singleShift, current)
+            checkUpdate(singleShift.copy(body = singleShift.body.replace("надеть рюкзак с земли", "забрать рюкзак с земли")), current)
+            val custom = singleShift.copy(body = singleShift.body + "\nМестная памятка.")
+            checkUpdate(custom, custom)
             val localBody = previous.body + "\nМестная памятка."
             checkUpdate(previous.copy(body = localBody), current.copy(body = localBody))
             val local = previous.copy(

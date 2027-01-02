@@ -31,6 +31,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.inventory.EquipmentSlot
 import ru.arc.ARC
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.gui.ArcMenus
 import ru.arc.lands.currentLands
@@ -271,6 +272,7 @@ internal class RegionTool(private val settings: LandsUiSettings, private val gat
     @EventHandler(priority = EventPriority.HIGHEST)
     fun interact(event: PlayerInteractEvent) {
         if (BoardManager.isSigning(event.player.uniqueId)) return
+        if (BackpacksModule.isStorageOpen(event.player)) return
         val player = event.player
         if (event.action == Action.PHYSICAL || !RegionToolItem.matches(player.inventory.itemInMainHand)) return
         event.isCancelled = true

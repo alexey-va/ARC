@@ -13,31 +13,54 @@ import org.bukkit.inventory.ItemStack
 import ru.arc.paper.testing.MockBukkitTestRuntime
 
 class BackpackPlacementGestureTest : FunSpec({
-    test("only a deliberate sneaking empty main-hand air swing opens the worn bag in survival and creative") {
+    test("two Shift presses arm one main-hand air swing with or without an item") {
         MockBukkitTestRuntime.open().use { paper ->
             val player = paper.addPlayer("Wearer")
+            val gesture = WornBackpackGesture()
             fun swing(action: Action = Action.LEFT_CLICK_AIR, hand: EquipmentSlot = EquipmentSlot.HAND) =
-                PlayerInteractEvent(player, action, null, null, BlockFace.SELF, hand).apply {
-                    setUseInteractedBlock(Event.Result.DENY)
-                }
+                gesture.consume(PlayerInteractEvent(player, action, player.inventory.itemInMainHand, null, BlockFace.SELF, hand)
+                    .apply { setUseInteractedBlock(Event.Result.DENY) })
+            fun pair(gap: Int = 4) {
+                gesture.press(player)
+                paper.performTicks(gap.toLong())
+                gesture.press(player)
+            }
             for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
                 player.gameMode = mode
-                player.isSneaking = true
-                swing().acceptsWornBackpackOpen(null) shouldBe true
-                swing().acceptsWornBackpackOpen(player.ticksLived) shouldBe false
-                swing().acceptsWornBackpackOpen(player.ticksLived - 1) shouldBe false
-                swing().acceptsWornBackpackOpen(player.ticksLived - 2) shouldBe true
-                swing(hand = EquipmentSlot.OFF_HAND).acceptsWornBackpackOpen(null) shouldBe false
-                swing(Action.RIGHT_CLICK_AIR).acceptsWornBackpackOpen(null) shouldBe false
-                player.inventory.setItemInMainHand(ItemStack(Material.PAPER))
-                swing().acceptsWornBackpackOpen(null) shouldBe false
-                player.inventory.setItemInMainHand(ItemStack.empty())
-                player.isSneaking = false
-                swing().acceptsWornBackpackOpen(null) shouldBe false
+                for (held in listOf(ItemStack.empty(), ItemStack(Material.DIAMOND_SWORD), ItemStack(Material.PAPER, 7))) {
+                    player.inventory.setItemInMainHand(held)
+                    player.isSneaking = true
+                    swing() shouldBe false
+                    gesture.press(player)
+                    swing() shouldBe false
+                    pair(10)
+                    paper.performTicks(12)
+                    swing() shouldBe true
+                    swing() shouldBe false
+                    pair()
+                    player.isSneaking = false
+                    swing(hand = EquipmentSlot.OFF_HAND) shouldBe false
+                    swing() shouldBe true
+                    player.inventory.itemInMainHand shouldBe held
+                }
+                pair(11)
+                swing() shouldBe false
+                pair()
+                paper.performTicks(13)
+                swing() shouldBe false
+                pair()
+                gesture.reset(player) // drop, death, disconnect or attack
+                swing() shouldBe false
+                pair()
+                swing(Action.RIGHT_CLICK_AIR) shouldBe false
+                swing() shouldBe false
+                pair()
+                swing(Action.LEFT_CLICK_BLOCK) shouldBe false
+                swing() shouldBe false
             }
             player.gameMode = GameMode.SPECTATOR
-            player.isSneaking = true
-            swing().acceptsWornBackpackOpen(null) shouldBe false
+            pair()
+            swing() shouldBe false
         }
     }
 

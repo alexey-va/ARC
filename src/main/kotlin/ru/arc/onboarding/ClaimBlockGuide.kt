@@ -22,6 +22,7 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.joml.Matrix4f
 import ru.arc.ARC
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.landsui.LandsUiModule
@@ -222,6 +223,7 @@ internal class ClaimBlockGuide(
     fun clickButton(event: PlayerInteractEvent) {
         val player = event.player
         if (LandsUiModule.hasClaimMenu(player)) return
+        if (BackpacksModule.isStorageOpen(player)) return
         // Only a Shift-click on a panel consumes placement; other right clicks still place blocks.
         if (RegionToolItem.matches(player.inventory.itemInMainHand)) return
         if (!claimGuideButtonGesture(event.action, event.hand, player.isSneaking)) return

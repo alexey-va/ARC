@@ -109,9 +109,19 @@ internal class BackpackDisplays(
                 interpolationDuration = 2
             } })
         } else null
-        val wearer = Worn(player, kind, position, display, ownerDisplay, trail)
+        // An appearance/position change replaces the displays, not the walking player.
+        val torso = previous?.torsoFor(player) ?: BackpackTorso()
+        val wearer = Worn(player, kind, position, display, ownerDisplay, trail, torso)
         worn[player.uniqueId] = wearer
         wearer.update()
+    }
+
+    fun resetMotion(player: Player) {
+        worn[player.uniqueId]?.resetMotion()
+    }
+
+    fun swing(player: Player) {
+        worn[player.uniqueId]?.torso?.swing(Bukkit.getCurrentTick())
     }
 
     fun showJaw(player: Player, placed: Placed?, open: Boolean) {
@@ -227,7 +237,8 @@ internal class BackpackDisplays(
     }
 
     private inner class Worn(val player: Player, var kind: BackpackKind, val position: BackpackPosition,
-                             val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?) {
+                             val display: PacketItemDisplay, val ownerDisplay: PacketItemDisplay?, val trail: Trail?,
+                             val torso: BackpackTorso) {
         private var previous: WornPose? = null
         private var previousWorld: UUID? = null
         private var previousVehicle: Int? = null
@@ -241,6 +252,13 @@ internal class BackpackDisplays(
             display.audienceGroup = group
             ownerDisplay?.audienceGroup = group
             trail?.rope?.forEach { it.audienceGroup = group }
+        }
+
+        fun torsoFor(wearer: Player) = torso.takeIf { player === wearer && previousWorld == wearer.world.uid }
+
+        fun resetMotion() {
+            previous = null
+            torso.reset()
         }
 
         fun setModel(model: ItemStack) {
@@ -258,7 +276,7 @@ internal class BackpackDisplays(
                 if (failure is CancellationException) throw failure
                 // A failed step would otherwise discard every later wearer in this budgeted frame.
                 // Withhold incomplete poses and retry from current state on the next normal sweep.
-                previous = null
+                resetMotion()
                 if (!failed) plugin.logger.log(Level.WARNING, "Could not update a worn backpack pose", failure)
                 failed = true
             }
@@ -267,7 +285,14 @@ internal class BackpackDisplays(
         private fun updatePose() {
             val scale = (player.getAttribute(Attribute.SCALE)?.value ?: 1.0).toFloat()
             val crouch = player.pose == Pose.SNEAKING
+            val world = player.world.uid
+            val vehicle = player.vehicle
+            val tick = Bukkit.getCurrentTick()
+            // Keep tracking the wearer even when a temporary head or trail model has its own rotation.
+            if (vehicle != null || (previousWorld != null && previousWorld != world)) torso.reset()
+            val walkingYaw = if (vehicle == null) torso.sample(player.location, player.bodyYaw, player.isBlocking, tick) else null
             if (trail != null) {
+                previousWorld = world
                 trail.update(player, kind, display, scale, crouch)
                 return
             }
@@ -275,15 +300,12 @@ internal class BackpackDisplays(
             val seat = seatViewFor(player)
             // The client uses the actual living vehicle for torso yaw. Only ARC seats shrink
             // the passenger for the player(s) carrying them.
-            val vehicle = if (position == BackpackPosition.HEAD) null else player.vehicle as? LivingEntity
             val vehicleId = vehicle?.entityId
-            val world = player.world.uid
             val before = previous.takeIf { previousWorld == world && previousVehicle == vehicleId }
-            val pose = wornPose(player, position, kind.tier, scale, crouch, vehicle, before)
+            val pose = wornPose(player, position, kind.tier, scale, crouch, vehicle as? LivingEntity, before, walkingYaw)
             val carriers = if (scale > SEATED_SCALE.toFloat()) seat?.carriersOf(player).orEmpty() else emptySet()
             // A stationary rider can acquire a new carrier without changing pose.
             val entering = updateCarriers(carriers)
-            val tick = Bukkit.getCurrentTick()
             val missedSample = tick - lastSampleTick !in 0..1
             lastSampleTick = tick
             if (pose == before && !entering) return
@@ -592,12 +614,12 @@ internal class WornBackpackAudience(private val wearer: Player, private val posi
 
 /** Both cameras see the torso turn with the body. Only a head mount follows an independent glance. */
 internal fun wornPose(player: Player, position: BackpackPosition, tier: BackpackTier, scale: Float,
-                      crouch: Boolean, carrier: LivingEntity?, previous: WornPose?): WornPose {
+                      crouch: Boolean, carrier: LivingEntity?, previous: WornPose?, walkingYaw: Float? = null): WornPose {
     val head = if (position == BackpackPosition.HEAD) player.location else null
     val target = when {
         head != null -> head.yaw
         carrier != null -> seatedBodyYaw(player.location.yaw, carrier.bodyYaw)
-        else -> player.bodyYaw
+        else -> walkingYaw ?: player.bodyYaw
     }
     val yaw = previous?.let {
         val delta = Location.normalizeYaw(target - it.yaw)

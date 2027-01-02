@@ -36,6 +36,7 @@ internal object BackpackControls {
             val space = if (width == null) Component.space() else DialogTextLayout.spacing.padding((actionOffset - width).coerceAtLeast(4))
             lines += label.append(space).append(Component.text("—  $action", TextColor.color(0xe8dfd2)))
         }
+        val openWorn = "Shift ×2 → ЛКМ в воздухе"
         if (detailed) {
             heading("Рюкзак в руке")
             row("ПКМ в воздухе", "меню рюкзака")
@@ -45,11 +46,11 @@ internal object BackpackControls {
             row("ПКМ по рюкзаку", "открыть содержимое")
             row("ЛКМ по рюкзаку", "настройки")
             row("Shift + ПКМ по рюкзаку", "надеть")
-            heading("Надетый рюкзак · пустая рука")
-            row("Shift + ЛКМ в воздухе", "открыть содержимое")
-            row("Shift + ПКМ по верху блока", "поставить на землю")
+            heading("Надетый рюкзак")
+            row(openWorn, "открыть даже с вещью в руке")
+            row("Shift + ПКМ по верху блока", "поставить пустой рукой")
         } else {
-            row("Shift + ЛКМ в воздухе", "открыть надетый пустой рукой")
+            row(openWorn, "открыть надетый рюкзак")
             row("Shift + ПКМ по верху блока", "поставить из руки или со спины")
             row("Shift + ПКМ по рюкзаку", "надеть")
         }

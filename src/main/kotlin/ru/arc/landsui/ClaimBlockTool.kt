@@ -35,6 +35,7 @@ import ru.arc.onboarding.ClaimBlockIdentity
 import ru.arc.onboarding.OnboardingModule
 import org.bukkit.entity.Player
 import ru.arc.ARC
+import ru.arc.backpacks.BackpacksModule
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.whenCompleteSync
 import ru.arc.util.Logging.error
@@ -136,6 +137,7 @@ internal class ClaimBlockTool(
         if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) return false
         val active = menu ?: return false
         val action = active.target(player) ?: return false
+        if (BackpacksModule.isStorageOpen(player)) return false
         if (ClaimBlockIdentity.heldRadius(player) == null || RegionToolItem.matches(player.inventory.itemInMainHand)) return false
         // A visible button may outlive its settlement or permissions by one tick. Swallow the
         // stale gesture, including the off-hand duplicate, before it can claim the block behind it.

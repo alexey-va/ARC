@@ -1,6 +1,7 @@
 package ru.arc.backpacks
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.doubles.plusOrMinus
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -15,6 +16,7 @@ import org.bukkit.entity.Pose
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import org.bukkit.util.Transformation
+import org.joml.Vector3f
 import ru.arc.core.BudgetedTaskQueue
 import ru.arc.core.LifecycleTaskScope
 import ru.arc.core.Tasks
@@ -29,18 +31,76 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.logging.Level
 import java.util.logging.Logger
+import kotlin.math.atan2
 
 class BackpackAttachmentTest : FunSpec({
+    test("both bears follow the walking torso and stay behind it during a glance despite stale Paper body yaw") {
+        withBackpacks {
+            // Purpur 26.3 walking trace, rounded to straight steps with Paper stuck at -40°.
+            val wearer = actor(1)
+            val feet = Location(world, .5, 60.0, .5, -90f, 0f)
+            every { wearer.location } answers { feet.clone() }
+            every { wearer.bodyYaw } returns -40f
+            wear(wearer)
+
+            fun tick() {
+                paper.performTicks(1)
+                clock.tick()
+            }
+
+            fun expectBehind(yaw: Double) {
+                for (model in models.takeLast(2)) {
+                    val transform = model.poses.last()
+                    // The bear's decorated side points along local +Z after the client item flip.
+                    val face = Vector3f(0f, 0f, 1f).rotate(transform.leftRotation)
+                    for (back in listOf(face, transform.translation)) {
+                        Math.toDegrees(atan2(back.x.toDouble(), -back.z.toDouble())) shouldBe (yaw plusOrMinus 3.0)
+                    }
+                }
+            }
+
+            feet.yaw = 0f
+            repeat(16) {
+                feet.z += .215
+                tick()
+            }
+            models.size shouldBe 2
+            expectBehind(0.0)
+            repeat(20) { tick() }
+            expectBehind(0.0)
+            feet.yaw = -90f
+            repeat(14) {
+                feet.x += .215
+                tick()
+            }
+            expectBehind(-90.0)
+            repeat(20) { tick() }
+            expectBehind(-90.0)
+            feet.yaw = -60f
+            repeat(10) { tick() }
+            expectBehind(-90.0)
+            wear(wearer, BackpackPosition.FRONT)
+            wear(wearer)
+            models.size shouldBe 6
+            expectBehind(-90.0)
+            wear(wearer, BackpackPosition.HEAD)
+            tick()
+            wear(wearer)
+            models.size shouldBe 9
+            expectBehind(-90.0)
+        }
+    }
+
     test("walking, a delayed turn, a world change and foreign mounts keep the same native attachments") {
         withBackpacks {
             val wearer = actor(1)
-            var x = 0.0
-            every { wearer.location } answers { Location(world, x, 60.0, 0.0) }
+            var z = 0.0
+            every { wearer.location } answers { Location(world, 0.0, 60.0, z) }
             wear(wearer)
             val (shared, own) = models
             verify { shared.handle.hideFrom(wearer); own.handle.showTo(wearer) }
             repeat(40) {
-                x += 1.0
+                z += 1.0
                 clock.tick()
             }
             for (model in models) model.durations shouldBe listOf(0)
@@ -172,10 +232,11 @@ private class BackpackScene(val paper: MockBukkitTestRuntime, val clock: TestTas
         every { player.getAttribute(Attribute.SCALE) } returns null
         every { player.isOnline } returns true
         every { player.isDead } returns false
+        every { player.isBlocking } returns false
         return player
     }
 
-    fun wear(player: Player) = displays.wear(player, kind, BackpackPosition.BACK)
+    fun wear(player: Player, position: BackpackPosition = BackpackPosition.BACK) = displays.wear(player, kind, position)
     override fun close() {
         displays.close().join()
         work.close()
