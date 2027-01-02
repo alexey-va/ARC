@@ -38,6 +38,7 @@ class MeteorSubCommandTest {
                 cmd.execute(remote, arrayOf("start"))
                 cmd.execute(admin, arrayOf("start"))
                 assertEquals(emptyList<String>(), cmd.tabComplete(admin, arrayOf("s")))
+                assertTrue(cmd.tabComplete(admin, arrayOf("start", "")).isEmpty())
                 every { admin.hasPermission("arc.admin") } returns true
                 every { MeteorModule.available() } returns false
                 assertTrue(cmd.tabComplete(admin, arrayOf("s")).isEmpty())

@@ -179,9 +179,10 @@ internal data class HelpCenterStaffGuide(
         ), "spawn")
         private val moderation = listOf(history, penalties, pillory, network)
         private val meteor = StaffSection("Метеор на Выживании", listOf(
-            StaffLine(AdminSubCommand.permission, "/arcmeteor status", "Узнать место падения и число стражей."),
-            StaffLine(AdminSubCommand.permission, "/arcmeteor start", "Начать настоящий бой с наградой рядом с собой в мире с биомами или в ванильном мире."),
-            StaffLine(AdminSubCommand.permission, "/arcmeteor stop", "Убрать метеор и охрану без выдачи шкатулки."),
+            StaffLine(AdminSubCommand.permission, "/arcmeteors status", "Узнать время до попытки, место падения или число стражей."),
+            StaffLine(AdminSubCommand.permission, "/arcmeteors types", "Посмотреть виды метеоров и состав добычи."),
+            StaffLine(AdminSubCommand.permission, "/arcmeteors start [ember|frost|void]", "Начать бой с наградой рядом с собой. Без типа метеор случайный."),
+            StaffLine(AdminSubCommand.permission, "/arcmeteors stop", "Убрать метеор и охрану без награды."),
         ), "survival")
         private val items = StaffSection("Предметы и награды", listOf(
             StaffLine("arc.items.catalog.give", "/arcitems catalog", "Открыть каталог предметов."),

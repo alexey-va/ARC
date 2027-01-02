@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test
 import ru.arc.commands.CommandDispatchTestBase
 import ru.arc.itemcatalog.*
 import ru.arc.meteor.MeteorModule
+import ru.arc.meteor.MeteorType
 
 class CatalogAndMeteorRootTest : CommandDispatchTestBase() {
     @Test
@@ -108,6 +109,7 @@ class CatalogAndMeteorRootTest : CommandDispatchTestBase() {
         val admin = server.addPlayer("Admin").apply { addAttachment(plugin, "arc.admin", true) }
         val visitor = server.addPlayer("Visitor")
         val command = requireNotNull(plugin.getCommand("arcmeteor"))
+        assertSame(command, server.commandMap.getCommand("arcmeteors"))
         fun run(line: String) = assertTrue(server.dispatchCommand(admin, line))
         mockkObject(MeteorModule) {
             every { MeteorModule.available() } returns false
@@ -118,17 +120,30 @@ class CatalogAndMeteorRootTest : CommandDispatchTestBase() {
             run("arcmeteor")
             run("arcmeteor admin")
             run("arcmeteor start extra")
+            run("arcmeteors types")
+            run("arcmeteors stArt unknown")
+            run("arcmeteors start void extra")
+            run("arcmeteors stop frost")
+            server.dispatchCommand(visitor, "arcmeteors start void")
+            assertEquals(setOf("ember", "frost", "void"), command.tabComplete(admin, "arcmeteors", arrayOf("start", "")).toSet())
+            assertEquals(listOf("frost"), command.tabComplete(admin, "arcmeteors", arrayOf("admin", "start", "F")))
             server.dispatchCommand(visitor, "arcmeteor start")
             assertEquals(setOf("status", "start", "stop"), command.tabComplete(admin, "arcmeteor", arrayOf("admin", "s")).toSet())
             verify(exactly = 0) {
                 MeteorModule.command("start", any())
                 MeteorModule.command("stop", any())
             }
+            verify(exactly = 0) { MeteorModule.command("start", any(), any()) }
+            every { MeteorModule.command("start", any(), any()) } returns "ok"
+            run("arcmeteors start VoId")
+            run("arc meteor start frost")
             run("arcmeteor ADMIN StArT")
             run("arcmeteor status")
             run("arc meteor status")
             server.dispatchCommand(server.consoleSender, "arcmeteor stop")
             verify(exactly = 1) {
+                MeteorModule.command("start", admin, MeteorType.VOID)
+                MeteorModule.command("start", admin, MeteorType.FROST)
                 MeteorModule.command("start", admin)
                 MeteorModule.command("stop", null)
             }

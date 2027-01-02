@@ -1,7 +1,7 @@
 package ru.arc.meteor
 
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextColor
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
@@ -44,23 +44,26 @@ internal class MeteorGuards(
     private val base: Location,
     private val clear: (Location) -> Boolean,
 ) : Listener, AutoCloseable {
-    private class Guard(val mob: Parched, val post: Location, var kill: EntityDeathEvent? = null)
+    private class Guard(val mob: Parched, val post: Location, val role: Role, var kill: EntityDeathEvent? = null)
 
     private val guards = mutableMapOf<UUID, Guard>()
+    private var type = MeteorType.EMBER
     private var started = false
     private var stopped = false
     val remaining: Int get() = guards.size
 
-    fun spawn(positions: List<Location>): Boolean {
+    fun spawn(positions: List<Location>, type: MeteorType = MeteorType.EMBER): Boolean {
         if (started || stopped) return false
         started = true
+        this.type = type
         val success = checked {
             if (positions.size != Role.entries.size || !positions.all(::inside)) return@checked false
             for ((index, post) in positions.withIndex()) {
+                val role = Role.entries[index]
                 // CUSTOM excludes natural-hunt rewards. PARCHED is also outside the EcoJobs slayer list.
                 val mob = base.world.spawn(post, Parched::class.java, SpawnReason.CUSTOM, false) {
-                    guards[it.uniqueId] = Guard(it, post.clone())
-                    Role.entries[index].equip(it)
+                    guards[it.uniqueId] = Guard(it, post.clone(), role)
+                    role.equip(it, type)
                 }
                 if (stopped || !mob.isValid || !mob.isInWorld || !inside(mob.location)) return@checked false
             }
@@ -73,12 +76,15 @@ internal class MeteorGuards(
     fun tick(): Boolean {
         if (!started || stopped) return false
         val valid = checked {
+            val before = remaining
+            var chiefFell = false
             val entries = guards.values.iterator()
             while (entries.hasNext()) {
                 val guard = entries.next()
                 val mob = guard.mob
                 // Paper can revive a mob after our death handler. Read the final cancellation state here.
                 if (guard.kill?.isCancelled == false && mob.isDead && mob.health <= 0.0) {
+                    if (guard.role == Role.CHIEF) chiefFell = true
                     entries.remove()
                     continue
                 }
@@ -90,6 +96,19 @@ internal class MeteorGuards(
                     mob.velocity = Vector()
                 } else if (mob.target?.let { !participant(it) } == true) {
                     mob.target = null
+                }
+            }
+            // Apply one change to each survivor even if several guards fell in the same tick.
+            if (!stopped && remaining < before) {
+                when (type) {
+                    MeteorType.EMBER -> Unit
+                    MeteorType.FROST -> if (chiefFell) for (guard in guards.values) {
+                        guard.mob.equipment.setItem(EquipmentSlot.LEGS, null, true)
+                        guard.mob.attribute(Attribute.KNOCKBACK_RESISTANCE, 0.0)
+                    }
+                    MeteorType.VOID -> for (guard in guards.values) {
+                        guard.role.combat(guard.mob, type, Role.entries.size - remaining)
+                    }
                 }
             }
             !stopped
@@ -230,29 +249,36 @@ internal class MeteorGuards(
     private enum class Role(
         val title: String, val hp: Double, val speed: Double, val weapon: Material, val chest: Material,
     ) {
-        SCOUT("Ловчий метеора", 24.0, 0.32, Material.COPPER_SWORD, Material.CHAINMAIL_CHESTPLATE),
-        SENTRY("Страж метеора", 32.0, 0.26, Material.IRON_SWORD, Material.COPPER_CHESTPLATE),
-        AXEMAN("Рубака метеора", 28.0, 0.24, Material.IRON_AXE, Material.IRON_CHESTPLATE),
-        CHIEF("Владыка метеора", 64.0, 0.27, Material.MACE, Material.NETHERITE_CHESTPLATE),
+        SCOUT("Ловчий", 24.0, 0.32, Material.COPPER_SWORD, Material.CHAINMAIL_CHESTPLATE),
+        SENTRY("Страж", 32.0, 0.26, Material.IRON_SWORD, Material.COPPER_CHESTPLATE),
+        AXEMAN("Рубака", 28.0, 0.24, Material.IRON_AXE, Material.IRON_CHESTPLATE),
+        CHIEF("Владыка", 64.0, 0.27, Material.MACE, Material.NETHERITE_CHESTPLATE),
         ;
 
-        fun equip(mob: Parched) {
-            val chief = this == CHIEF
-            mob.customName(Component.text(title, if (chief) NamedTextColor.GOLD else NamedTextColor.RED))
-            mob.isCustomNameVisible = chief
+        fun combat(mob: Parched, type: MeteorType, fallen: Int) {
+            val name = when (type) {
+                MeteorType.EMBER -> "$title метеора"
+                MeteorType.FROST -> "Ледяной ${title.lowercase()}"
+                MeteorType.VOID -> if (fallen == 0) "$title Бездны" else "$title Бездны · Ярость $fallen"
+            }
+            mob.customName(Component.text(name, TextColor.color(type.color)))
+            mob.isCustomNameVisible = this == CHIEF || fallen == entries.size - 1
+            val power = if (type == MeteorType.VOID) 1 + fallen else 0
+            mob.attribute(Attribute.MOVEMENT_SPEED, speed + 0.015 * power)
+            mob.attribute(Attribute.ATTACK_DAMAGE, (if (this == CHIEF) 6.0 else 3.0) + 0.5 * power)
+        }
+
+        fun equip(mob: Parched, type: MeteorType) {
             mob.removeWhenFarAway = false
             mob.isPersistent = false
             mob.canPickupItems = false
             mob.setShouldBurnInDay(false)
-            fun attribute(type: Attribute, value: Double) {
-                checkNotNull(mob.getAttribute(type)).baseValue = value
-            }
-            attribute(Attribute.MAX_HEALTH, hp)
-            mob.health = hp
-            attribute(Attribute.FOLLOW_RANGE, 16.0)
-            attribute(Attribute.MOVEMENT_SPEED, speed)
-            attribute(Attribute.ATTACK_DAMAGE, if (chief) 6.0 else 3.0)
-            if (chief) attribute(Attribute.SCALE, 1.2)
+            val health = if (type == MeteorType.VOID) hp * 1.25 else hp
+            mob.attribute(Attribute.MAX_HEALTH, health)
+            mob.health = health
+            mob.attribute(Attribute.FOLLOW_RANGE, 16.0)
+            if (this == CHIEF) mob.attribute(Attribute.SCALE, 1.2)
+            combat(mob, type, 0)
 
             val gear = mob.equipment
             gear.clear()
@@ -262,7 +288,22 @@ internal class MeteorGuards(
             }
             wear(EquipmentSlot.HAND, weapon)
             wear(EquipmentSlot.CHEST, chest)
-            if (chief) wear(EquipmentSlot.HEAD, Material.MAGMA_BLOCK)
+            if (type == MeteorType.FROST) {
+                wear(EquipmentSlot.LEGS, Material.DIAMOND_LEGGINGS)
+                mob.attribute(Attribute.KNOCKBACK_RESISTANCE, 0.65)
+            }
+            if (this == CHIEF) {
+                val crown = when (type) {
+                    MeteorType.EMBER -> Material.MAGMA_BLOCK
+                    MeteorType.FROST -> Material.BLUE_ICE
+                    MeteorType.VOID -> Material.CRYING_OBSIDIAN
+                }
+                wear(EquipmentSlot.HEAD, crown)
+            }
         }
     }
+}
+
+private fun Parched.attribute(type: Attribute, value: Double) {
+    checkNotNull(getAttribute(type)).baseValue = value
 }

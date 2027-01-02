@@ -26,17 +26,17 @@ internal object MeteorModule : PluginModule {
         }
     }
 
-    // The timer and an ongoing fight do not belong to a config generation.
+    // A reload must preserve the live fight and its one scheduled successor.
     override fun reload() {
         if (ARC.serverName.equals("survival", ignoreCase = true)) init() else shutdown()
     }
 
     fun available() = event != null
 
-    fun command(action: String, player: Player?): String {
+    fun command(action: String, player: Player?, type: MeteorType? = null): String {
         val owner = event ?: return "Метеор доступен на Выживании."
         return when (action) {
-            "start" -> owner.start(player)
+            "start" -> owner.start(player, type)
             "stop" -> owner.stop()
             else -> owner.status()
         }

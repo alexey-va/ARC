@@ -9,6 +9,7 @@ import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
+import org.bukkit.attribute.Attribute
 import org.bukkit.attribute.AttributeInstance
 import org.bukkit.damage.DamageSource
 import org.bukkit.damage.DamageType
@@ -63,6 +64,92 @@ class MeteorGuardsTest : StringSpec({
                 guards.tick() shouldBe true
                 guards.remaining shouldBe 3 - index
             }
+        }
+    }
+
+    "frost armour shatters only after a confirmed chief kill, leaving all survivors vulnerable" {
+        arena {
+            guards.spawn(posts, MeteorType.FROST) shouldBe true
+            mobs.forEach { mob ->
+                val gear = mob.equipment
+                val resistance = checkNotNull(mob.getAttribute(Attribute.KNOCKBACK_RESISTANCE))
+                verify {
+                    gear.setItem(EquipmentSlot.LEGS, match { it.type == Material.DIAMOND_LEGGINGS }, true)
+                    gear.setDropChance(EquipmentSlot.LEGS, 0f)
+                    resistance.baseValue = 0.65
+                }
+            }
+            val chief = mobs.last()
+            val chiefGear = chief.equipment
+            verify { chiefGear.setItem(EquipmentSlot.HEAD, match { it.type == Material.BLUE_ICE }, true) }
+            death(chief).isCancelled = true
+            kill(mobs.first())
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 3
+            val survivors = mobs.slice(1..2)
+            survivors.forEach { mob ->
+                val gear = mob.equipment
+                verify(exactly = 0) { gear.setItem(EquipmentSlot.LEGS, null, true) }
+            }
+            kill(chief)
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 2
+            guards.tick() shouldBe true
+            survivors.forEach { mob ->
+                val gear = mob.equipment
+                val resistance = checkNotNull(mob.getAttribute(Attribute.KNOCKBACK_RESISTANCE))
+                verify(exactly = 1) {
+                    gear.setItem(EquipmentSlot.LEGS, null, true)
+                    resistance.baseValue = 0.0
+                }
+                kill(mob)
+            }
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 0
+        }
+    }
+
+    "void survivors gain speed and damage per confirmed kill without healing or bypassing protection" {
+        arena {
+            guards.spawn(posts, MeteorType.VOID) shouldBe true
+            val chief = mobs.last()
+            val gear = chief.equipment
+            val speed = checkNotNull(chief.getAttribute(Attribute.MOVEMENT_SPEED))
+            val damage = checkNotNull(chief.getAttribute(Attribute.ATTACK_DAMAGE))
+            verify {
+                gear.setItem(EquipmentSlot.HEAD, match { it.type == Material.CRYING_OBSIDIAN }, true)
+                damage.baseValue = 6.5
+                chief.health = 80.0
+            }
+            death(mobs.first()).isCancelled = true
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 4
+            verify(exactly = 1) { damage.baseValue = any() }
+
+            kill(mobs.first())
+            kill(mobs[1])
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 2
+            verify {
+                damage.baseValue = 7.5
+                speed.baseValue = 0.315
+            }
+            kill(mobs[2])
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 1
+            guards.tick() shouldBe true
+            verify(exactly = 1) {
+                damage.baseValue = 8.0
+                speed.baseValue = 0.33
+                chief.health = any()
+            }
+            claimedX = playerAt.blockX
+            hit(chief, player).isCancelled shouldBe true
+            claimedX = null
+            hit(chief, player).isCancelled shouldBe false
+            kill(chief)
+            guards.tick() shouldBe true
+            guards.remaining shouldBe 0
         }
     }
 
@@ -239,7 +326,10 @@ private class MeteorArena(val paper: MockBukkitTestRuntime) {
         every { mob.killer } returns player
         every { mob.target } returns null
         every { mob.equipment } returns mockk<EntityEquipment>(relaxUnitFun = true)
-        every { mob.getAttribute(any()) } returns mockk<AttributeInstance>(relaxUnitFun = true)
+        val attributes = mutableMapOf<Attribute, AttributeInstance>()
+        every { mob.getAttribute(any()) } answers {
+            attributes.getOrPut(firstArg<Attribute>()) { mockk<AttributeInstance>(relaxUnitFun = true) }
+        }
         return mob
     }
 
@@ -258,6 +348,13 @@ private class MeteorArena(val paper: MockBukkitTestRuntime) {
 
     fun death(mob: Parched, source: DamageSource = melee): EntityDeathEvent =
         paper.callEvent(EntityDeathEvent(mob, source, mutableListOf(ItemStack.of(Material.BONE)), 7))
+
+    fun kill(mob: Parched) {
+        val event = death(mob)
+        event.drops.size shouldBe 0
+        event.droppedExp shouldBe 0
+        dead(mob)
+    }
 
     fun dead(mob: Parched) {
         every { mob.health } returns 0.0

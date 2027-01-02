@@ -30,11 +30,12 @@ import ru.arc.paper.testing.MockBukkitTestRuntime
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.logging.Logger
+import kotlin.random.Random
 
 class MeteorEventTest : StringSpec({
-    "only one round, scene falls after the warning, four deaths unlock a single shared item" {
+    "only one round, scene falls after the warning, four deaths unlock a single shared collection" {
         meteor {
-            event.start() shouldContain "45 с"
+            event.start(requested = MeteorType.FROST) shouldContain "45 с"
             event.start() shouldContain "45 с"
             held.size shouldBe 9
             lines.single() shouldContain "vanilla   X -19   Y 70   Z 34"
@@ -42,11 +43,11 @@ class MeteorEventTest : StringSpec({
             verify(exactly = 0) { scene.fall(any()) }
             scheduler.tick(121)
             verify(exactly = 1) {
-                scene.warning()
+                scene.warning(MeteorType.FROST)
                 scene.fall(0.0)
                 scene.fall(1.0)
                 scene.impact()
-                guards.spawn(site.spawns)
+                guards.spawn(site.spawns, MeteorType.FROST)
                 scene.guarding(4)
             }
             click()
@@ -57,7 +58,7 @@ class MeteorEventTest : StringSpec({
             verify(exactly = 0) { scene.unlock(any()) }
             remaining = 0
             scheduler.tick(10)
-            verify(exactly = 1) { scene.unlock(reward) }
+            verify(exactly = 1) { scene.unlock(rolled.items) }
             lines.last() shouldContain "3 минут"
             click(hand = EquipmentSlot.OFF_HAND)
             click(cancelled = true)
@@ -72,10 +73,12 @@ class MeteorEventTest : StringSpec({
             giving = { click(other) }
             click()
             click(other)
-            received shouldBe listOf(reward)
+            received shouldBe rolled.items
+            rolls shouldBe 1
             held.size shouldBe 0
             verify(exactly = 1) { target.remove(); scene.closeAsync() }
-            lines.last() shouldContain "забрал шкатулку"
+            lines[lines.lastIndex - 1] shouldContain "забрал добычу"
+            lines.last() shouldContain "Ваша добыча"
         }
     }
 
@@ -88,7 +91,7 @@ class MeteorEventTest : StringSpec({
             if (tick == 910L) click() else scheduler.tick(20)
             held.size shouldBe 0
             received.size shouldBe 0
-            if (tick == 899L) verify(exactly = 0) { guards.spawn(any()) }
+            if (tick == 899L) verify(exactly = 0) { guards.spawn(any(), any()) }
             if (tick < 910L) verify(exactly = 0) { scene.unlock(any()) }
         }
     }
@@ -126,7 +129,7 @@ class MeteorEventTest : StringSpec({
 
     "a missing guard or a cancelled spawn never unlocks the meteor" {
         for (spawned in listOf(false, true)) meteor {
-            every { guards.spawn(any()) } returns spawned
+            every { guards.spawn(any(), any()) } returns spawned
             every { guards.tick() } returns false
             remaining = 0
             event.start()
@@ -155,10 +158,63 @@ class MeteorEventTest : StringSpec({
         }
     }
 
+    "a restart preserves the next attempt and does not replay missed encounters" {
+        meteor {
+            event.status() shouldContain "100 мин."
+            event.closeAsync()
+            now += 98 * 60_000
+            event = freshEvent()
+            event.status() shouldContain "2 мин."
+            scheduler.tick(2 * 1200L - 1)
+            lines.size shouldBe 0
+            scheduler.tick(1)
+            lines.size shouldBe 1
+            event.closeAsync()
+            now += 7 * 24 * 60 * 60_000
+            event = freshEvent()
+            scheduler.tick(2)
+            lines.size shouldBe 2
+            rolls shouldBe 2
+        }
+    }
+
+    "all themes pass their own type through the fight and pay the displayed stacks once" {
+        for (type in MeteorType.entries) meteor {
+            event.start(player, type) shouldContain type.title
+            lines.single() shouldContain type.tactic
+            remaining = 0
+            scheduler.tick(910)
+            verify { scene.warning(type); guards.spawn(site.spawns, type); scene.unlock(rolled.items) }
+            click()
+            click(other)
+            received shouldBe rolled.items
+            (received.size in 5..6) shouldBe true
+            rolls shouldBe 1
+        }
+    }
+
+    "aftershock frames end after the initial impact and never cancel a fight on rendering failure" {
+        for (fail in listOf(false, true)) meteor {
+            if (fail) every { scene.afterImpact(4) } throws IllegalStateException("missing effect")
+            event.start()
+            scheduler.tick(900)
+            verify(exactly = 0) { scene.afterImpact(any()) }
+            scheduler.tick(40)
+            verify(exactly = if (fail) 3 else 15) { scene.afterImpact(any()) }
+            verify(exactly = 1) { scene.afterImpact(30) }
+            remaining = 0
+            scheduler.tick(10)
+            click()
+            received shouldBe rolled.items
+        }
+    }
+
     "automatic start retries a missing site without duplicate broadcasts or a lingering timer" {
         meteor {
             candidate = null
             scheduler.tick(120000)
+            event.status() shouldContain "5 мин."
+            event.status() shouldContain "нет безопасной"
             lines.size shouldBe 0
             candidate = site
             scheduler.tick(6000)
@@ -173,12 +229,12 @@ class MeteorEventTest : StringSpec({
 
 private fun meteor(check: MeteorFixture.() -> Unit) {
     MockBukkitTestRuntime.open().use {
-        val fixture = MeteorFixture()
+        val fixture = MeteorFixture(it.addSimpleWorld("schedule"))
         try { fixture.check() } finally { fixture.event.closeAsync().join() }
     }
 }
 
-private class MeteorFixture {
+private class MeteorFixture(private val primary: World) {
     val scheduler = TestTaskScheduler()
     val plugin = mockk<Plugin>()
     val server = mockk<Server>()
@@ -202,12 +258,17 @@ private class MeteorFixture {
     var giving: () -> Unit = {}
     val player = actor("Hunter")
     val other = actor("Other")
-    val event: MeteorEvent
+    var event: MeteorEvent
+    var rolls = 0
+    var now = 1_800_000_000_000L
+    lateinit var rolled: MeteorLoot
+    private val tickets: PaperChunkTicketRegistry
 
     init {
         every { plugin.server } returns server
         every { plugin.logger } returns Logger.getAnonymousLogger().apply { useParentHandlers = false }
         every { server.pluginManager } returns manager
+        every { server.worlds } returns listOf(primary)
         every { server.onlinePlayers } returns listOf(player)
         every { world.uid } returns UUID.randomUUID()
         every { world.name } returns "vanilla"
@@ -215,11 +276,11 @@ private class MeteorFixture {
         every { sites.choose(any()) } answers { candidate }
         every { sites.safe(any()) } answers { safe }
         every { scene.closeAsync() } returns CompletableFuture.completedFuture(null)
-        every { guards.spawn(any()) } returns true
+        every { guards.spawn(any(), any()) } returns true
         every { guards.tick() } returns true
         every { guards.remaining } answers { remaining }
         every { target.isValid } returns true
-        val tickets = PaperChunkTicketRegistry(object : PaperChunkTicketBackend {
+        tickets = PaperChunkTicketRegistry(object : PaperChunkTicketBackend {
             override fun add(key: PaperChunkKey): PaperChunkTicketAddResult {
                 if (held.size == failAt) return PaperChunkTicketAddResult.WORLD_UNAVAILABLE
                 held.add(key)
@@ -227,9 +288,16 @@ private class MeteorFixture {
             }
             override fun remove(key: PaperChunkKey) = held.remove(key)
         })
-        event = MeteorEvent(plugin, tickets, scheduler, sites, { _, _ -> scene }, { _, _ -> guards }, { prize }, { target })
-        event.enable()
+        event = freshEvent()
     }
+
+    fun freshEvent() = MeteorEvent(plugin, tickets, scheduler, sites, { _, _ -> scene }, { _, _ -> guards }, { type ->
+        rolls++
+        rolled = MeteorLoot.roll(type, Random(231), { prize }, {
+            if (type == MeteorType.EMBER) "ae_enchanted" else "ae_master"
+        })
+        rolled
+    }, { target }, { now }).also { it.enable() }
 
     private fun actor(name: String): Player {
         val actor = mockk<Player>(relaxUnitFun = true)
@@ -246,13 +314,14 @@ private class MeteorFixture {
         every { actor.sendMessage(any<Component>()) } answers {
             lines += PlainTextComponentSerializer.plainText().serialize(firstArg<Component>())
         }
-        every { bag.addItem(any<ItemStack>()) } answers {
-            val item = firstArg<Array<ItemStack>>().single()
+        var storage = arrayOfNulls<ItemStack>(36)
+        every { bag.storageContents } answers {
+            if (full) Array(36) { ItemStack(Material.STONE, 64) } else storage
+        }
+        every { bag.storageContents = any() } answers {
             giving()
-            if (full) hashMapOf(0 to item) else {
-                received += item
-                hashMapOf()
-            }
+            storage = firstArg<Array<ItemStack?>>()
+            received.addAll(storage.filterNotNull())
         }
         return actor
     }

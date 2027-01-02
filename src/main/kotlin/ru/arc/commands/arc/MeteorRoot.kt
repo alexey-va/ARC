@@ -7,16 +7,19 @@ import org.bukkit.entity.Player
 import ru.arc.ARC
 import ru.arc.commands.arc.subcommands.MeteorSubCommand
 import ru.arc.meteor.MeteorModule
+import ru.arc.meteor.MeteorType
 
 internal object MeteorRoot : OperatorActions {
     override fun allowed(player: Player) = player.hasSubcommandAccess(MeteorSubCommand)
 
     override fun admin(sender: CommandSender) {
         if (!MeteorModule.available()) return sender.operatorHeader("Метеор доступен на Выживании.")
-        sender.operatorHeader("Метеор · ${MeteorModule.command("status", null)}")
-        sender.operatorHint("/arcmeteor status", "состояние боя и место падения")
-        sender.operatorHint("/arcmeteor start", "начать бой с наградой")
-        sender.operatorHint("/arcmeteor stop", "завершить бой без награды")
+        sender.operatorHeader(MeteorModule.command("status", null))
+        sender.operatorHint("/arcmeteors status", "состояние боя и место падения")
+        sender.operatorHint("/arcmeteors types", "виды метеоров и добыча")
+        sender.operatorHint("/arcmeteors start", "случайный метеор с наградой")
+        MeteorType.entries.forEach { sender.operatorHint("/arcmeteors start ${it.id}", it.title) }
+        sender.operatorHint("/arcmeteors stop", "завершить бой без награды")
     }
 
     override fun debug(sender: ConsoleCommandSender) {
@@ -26,8 +29,8 @@ internal object MeteorRoot : OperatorActions {
 
     override fun execute(sender: CommandSender, args: Array<String>) {
         if (!MeteorModule.available()) return sender.operatorHeader("Метеор доступен на Выживании.")
-        if (args.size != 1 || args[0].lowercase() !in MeteorSubCommand.actions) {
-            return sender.sendMessage(CommandConfig.usage("/arcmeteor [status|start|stop]"))
+        if (!MeteorSubCommand.valid(args)) {
+            return sender.sendMessage(CommandConfig.usage("/arcmeteors status | types | start [ember|frost|void] | stop"))
         }
         sender.runOperatorAction(MeteorSubCommand, args)
     }

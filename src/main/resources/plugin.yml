@@ -109,6 +109,7 @@ commands:
     permission: arc.travelanchors.admin;arc.admin
     usage: /arcanchors admin
   arcmeteor:
+    aliases: [arcmeteors]
     description: Управление метеором на Выживании
     permission: arc.admin
     usage: /arcmeteor admin
