@@ -435,8 +435,10 @@ tasks {
         // Prefer the resolved Paper/MockBukkit modules, as the real Paper classloader does.
         classpath = files(classpath.filter { it.name.startsWith("adventure-") }, classpath)
         useJUnitPlatform()
-        // The Test worker otherwise defaults to 512 MiB, too small for the full 3,000+ case suite.
+        // MockBukkit and instrumented mocks outlive individual specs in the full 6,000-case suite.
+        // Recycle the test JVM in batches so late specs still fit the same heap budget.
         maxHeapSize = "2g"
+        forkEvery = 256
         systemProperty("arc.test.unit", "true")
         // Forward the deploy helper's catalogue inputs and track their contents.
         providers.systemProperty("arc.rewardCatalogPaths").orNull?.let { paths ->
