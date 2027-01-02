@@ -149,7 +149,7 @@ internal class TravelAnchorDialogs(
         routes: () -> Unit,
     ): PaperDialogScreen {
         val coordinates = anchor.coords()
-        val world = fit(anchor.location(), 210 - AdaptArt.width(coordinates))
+        val world = fitAnchorText(anchor.location(), 210 - AdaptArt.width(coordinates))
         val lines = listOf(
             text("overview-name", "%name%" to anchor.caption()) to AdaptArt.GOLD,
             AdaptArt.text("$world   $coordinates", AdaptArt.VIOLET) to AdaptArt.VIOLET,
@@ -223,8 +223,8 @@ internal class TravelAnchorDialogs(
                 val name = materialName(material)
                 val short = source.string("naming.dialog.material-short.${material.name}", name)
                 val key = if (active) "material-selected" else "material-unselected"
-                val label = text(key, "%material%" to fit(short, 124))
-                val caption = AdaptArt.text(fit(short, 104), if (active) AdaptArt.GREEN else AdaptArt.WHITE)
+                val label = text(key, "%material%" to fitAnchorText(short, 124))
+                val caption = AdaptArt.text(fitAnchorText(short, 104), if (active) AdaptArt.GREEN else AdaptArt.WHITE)
                 val face = face(caption, if (active) 0xF9060 else 0xE519, HALF, active, label)
                 add(button("anchor_material_${material.name.lowercase()}", face, tooltip = text(key, "%material%" to name)) {
                     if (active) refresh() else change(material)
@@ -294,13 +294,6 @@ internal class TravelAnchorDialogs(
     fun saving(screen: PaperDialogScreen) =
         screen.copy(body = listOf(panel(text("saving"))), inputs = emptyList(), buttons = emptyList())
 
-    private fun fit(value: String, width: Int): String {
-        if (DialogTextLayout.naturalWidth(Component.text(value)) != null) return AdaptArt.fit(value, width)
-        // Keep unknown glyphs readable in the native fallback, including surrogate pairs at the cut.
-        val limit = (width - 8) / 9
-        return if (value.codePointCount(0, value.length) <= limit) value else value.take(value.offsetByCodePoints(0, limit)) + "…"
-    }
-
     private fun tooltip(entry: TravelAnchorNetworkEntry) = text(
         "network-tooltip", "%server%" to entry.server, "%world%" to entry.location(),
         "%coords%" to entry.coords(), "%name%" to entry.caption(),
@@ -335,7 +328,7 @@ internal class TravelAnchorDialogs(
             body = listOf(panel(body)),
             buttons = buildList {
                 current.slice(entries).forEachIndexed { index, entry ->
-                    val label = AdaptArt.text(fit(entry.caption(), 104), AdaptArt.WHITE)
+                    val label = AdaptArt.text(fitAnchorText(entry.caption(), 104), AdaptArt.WHITE)
                     add(button("network_anchor_${current.pageIndex}_$index", face(label, 0x10A01D, HALF),
                         close = true, tooltip = tooltip(entry)) { teleport(entry) })
                 }
@@ -372,7 +365,7 @@ internal class TravelAnchorDialogs(
             else -> "routes-list"
         }
         val room = (252 - (DialogTextLayout.naturalWidth(state) ?: 100)).coerceAtLeast(32)
-        val name = text("overview-name", "%name%" to fit(source.caption(), room))
+        val name = text("overview-name", "%name%" to fitAnchorText(source.caption(), room))
         val summary = name.append(Component.text("   ")).append(state).appendNewline()
             .append(text(hint, "%count%" to missing.toString()))
         fun mode(key: String, active: Boolean, icon: Int): PaperDialogButton {
@@ -394,7 +387,7 @@ internal class TravelAnchorDialogs(
                 entries.subList(start, minOf(start + current.pageSize, entries.size)).forEachIndexed { index, entry ->
                     val active = selected?.contains(entry)
                     val mark = when (active) { true -> "✔ "; false -> "○ "; null -> "" }
-                    val label = AdaptArt.text(mark + fit(entry.caption(), if (active == null) 104 else 92),
+                    val label = AdaptArt.text(mark + fitAnchorText(entry.caption(), if (active == null) 104 else 92),
                         if (active == true) AdaptArt.GREEN else AdaptArt.WHITE)
                     val tip = tooltip(entry).appendNewline().append(text(when (active) {
                         true -> "remove-route"

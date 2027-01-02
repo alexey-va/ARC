@@ -276,7 +276,9 @@ class TravelAnchorTargetingTest : FunSpec({
     }
 
     test("selected anchor labels stay readable at near and proxy distances") {
-        travelAnchorLabelScale(distance = 6.0, minimumScale = 1.8f, maximumScale = 6.0f) shouldBe 1.8f
+        travelAnchorLabelScale(distance = 0.5, minimumScale = 1.8f, maximumScale = 6.0f) shouldBe 0.08f
+        travelAnchorLabelScale(distance = 6.0, minimumScale = 1.8f, maximumScale = 6.0f) shouldBe 0.96f
+        travelAnchorLabelScale(distance = 12.0, minimumScale = 1.8f, maximumScale = 6.0f) shouldBe 1.8f
         travelAnchorLabelScale(distance = 48.0, minimumScale = 1.8f, maximumScale = 6.0f) shouldBe 6.0f
     }
 

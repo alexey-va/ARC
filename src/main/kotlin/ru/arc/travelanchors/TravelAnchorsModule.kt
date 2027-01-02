@@ -5,8 +5,6 @@ import com.jeff_media.customblockdata.CustomBlockData
 import dev.lone.itemsadder.api.CustomStack
 import io.papermc.paper.event.player.PlayerPickBlockEvent
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.format.TextColor
-import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.Bukkit
 import org.bukkit.Color
 import org.bukkit.FluidCollisionMode
@@ -82,7 +80,6 @@ import ru.arc.util.Logging.info
 import ru.arc.util.Logging.warn
 import ru.arc.util.TextUtil
 import ru.arc.ui.ControlIcons
-import ru.arc.util.WorldNames
 import ru.arc.util.itemStack
 import ru.arc.originGateClosingScale
 import java.nio.file.Path
@@ -318,6 +315,7 @@ internal fun travelAnchorBelow(
 
 internal fun travelAnchorLabelScale(distance: Double, minimumScale: Float, maximumScale: Float): Float =
     (distance / 8.0).toFloat().coerceIn(minimumScale, maximumScale)
+        .coerceAtMost((distance * 0.16).toFloat())
 
 internal fun travelAnchorDisplayCenter(eye: Location, target: Location, distance: Double): Location =
     eye.clone().add(target.toVector().subtract(eye.toVector()).normalize().multiply(distance)).apply {
@@ -527,6 +525,13 @@ internal fun decodeTravelAnchorAccess(encoded: String): List<TravelAnchorAccessE
     }.toList()
 
 internal data class TravelAnchorPosition(val worldId: UUID, val x: Int, val y: Int, val z: Int) {
+    fun distanceFrom(eye: Location): Int {
+        val dx = x + 0.5 - eye.x
+        val dy = y + 0.5 - eye.y
+        val dz = z + 0.5 - eye.z
+        return sqrt(dx * dx + dy * dy + dz * dz).roundToInt()
+    }
+
     val chunkX: Int get() = x shr 4
     val chunkZ: Int get() = z shr 4
 
@@ -762,29 +767,8 @@ private data class TravelAnchorSettings(
         return text
     }
 
-    fun targetMessage(key: String, name: String, target: TravelAnchorRenderCandidate): Component {
-        val world = target.remoteWorld
-        val message = if (world == null) {
-            val distance = sqrt(target.distanceSquared).roundToInt().toString()
-            ControlIcons.render(TextUtil.mm(source.string("messages.$key", "").replace("%distance%", distance), true))
-        } else {
-            val alias = WorldNames.configured(world, worldNames)?.let { TextUtil.legacy(it) } ?: Component.text(world)
-            ControlIcons.render(TextUtil.mm(source.string("messages.$key-world", ""), true))
-                .replaceText { it.matchLiteral("%world%").replacement(alias) }
-        }
-        return message.replaceText { it.matchLiteral("%name%").replacement(Component.text(name)) }
-    }
-
-    fun markerLabel(name: String, foreignOwner: String?): Component {
-        val title = Component.text(name).color(TextColor.color(0xFFD166))
-        val ownerLine = foreignOwner?.let { owner ->
-            TextUtil.mm(source.string("visual.foreign-owner-line", "<#e8dfd2>Владелец: <#ffffff>%owner%"), true)
-                .replaceText { it.matchLiteral("%owner%").replacement(Component.text(owner)) }
-        }
-        return (ownerLine?.let { title.append(Component.newline()).append(it) } ?: title)
-            .decoration(TextDecoration.ITALIC, false)
-    }
-
+    val hud = TravelAnchorHud(source, worldNames)
+    val prompts = TravelAnchorPrompts()
     val dialogs = TravelAnchorDialogs(source, worldNames)
 
     fun defaultAnchorName(): String = source.string("naming.default-name", "Путевой якорь")
@@ -950,7 +934,8 @@ object TravelAnchorsModule : PluginModule, Listener {
     private val pendingAccessGrants = mutableSetOf<Pair<String, String>>()
     private var anchorGroups: List<List<TravelAnchorPosition>>? = null
     private val cooldowns = mutableMapOf<UUID, Long>()
-    private val pendingTeleports = mutableMapOf<UUID, Any>()
+    private class PendingTeleport(val name: String, val started: Long = System.currentTimeMillis())
+    private val pendingTeleports = mutableMapOf<UUID, PendingTeleport>()
 
     val isEnabled: Boolean get() = settings != null
 
@@ -1122,7 +1107,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         persistAnchorOwners(event.blockPlaced.world.uid)
         persistAnchorShared(event.blockPlaced.world.uid)
         publishNetworkSnapshot()
-        event.player.sendActionBar(settings?.message("placed") ?: Component.empty())
+        event.player.anchorNotice(settings?.message("placed") ?: Component.empty())
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -1192,7 +1177,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             (if (shared) settings?.sharedAnchorItem() else settings?.anchorItem(owner))
                 ?.let { event.block.world.dropItemNaturally(event.block.location.add(0.5, 0.5, 0.5), it) }
         }
-        event.player.sendActionBar(settings?.message("removed") ?: Component.empty())
+        event.player.anchorNotice(settings?.message("removed") ?: Component.empty())
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -1201,7 +1186,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         if (event.action == Action.RIGHT_CLICK_BLOCK && event.clickedBlock?.let(::isMuseumPad) == true) {
             event.isCancelled = true
             if (event.hand == EquipmentSlot.HAND) {
-                event.player.sendActionBar(ControlIcons.render("Встань на плиту, наведи прицел на вторую и нажми Shift"))
+                event.player.anchorNotice(ControlIcons.render("Встань на плиту, наведи прицел на вторую и нажми Shift"))
             }
             return
         }
@@ -1259,7 +1244,8 @@ object TravelAnchorsModule : PluginModule, Listener {
         val source = anchorBelow(player)
         val target = selectTarget(player, source)
         if (target == null) {
-            player.sendActionBar(settings?.message("no-target") ?: Component.empty())
+            val liftOnly = routes[source]?.active?.isEmpty() == true
+            player.anchorNotice(settings?.message(if (liftOnly) "lift-only" else "no-target") ?: Component.empty())
             return
         }
         teleport(player, target, source = source?.takeUnless { museumPeer(it) != null })
@@ -1275,7 +1261,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         // The exhibit has one destination. A miss must never open the personal picker or use a lift.
         if (museumPeer(source) != null) {
             if (aimed != null) teleport(player, aimed)
-            else player.sendActionBar(ControlIcons.render("Наведи прицел на вторую плиту и нажми Shift"))
+            else player.anchorNotice(ControlIcons.render("Наведи прицел на вторую плиту и нажми Shift"))
             return
         }
         val elevatorTarget = findVerticalTarget(player, source, upward = false)
@@ -1288,7 +1274,8 @@ object TravelAnchorsModule : PluginModule, Listener {
             }
             return
         }
-        teleport(player, target.target, target.enforceCooldown, source = source.takeIf { aimed != null })
+        teleport(player, target.target, source = source.takeIf { aimed != null },
+            liftDelta = (target.target.y - source.y).takeUnless { target.enforceCooldown })
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -1302,12 +1289,13 @@ object TravelAnchorsModule : PluginModule, Listener {
             denyBlockedVerticalTarget(player, source, upward = true)
             return
         }
-        teleport(player, target, enforceCooldown = false)
+        teleport(player, target, liftDelta = target.y - source.y)
     }
 
     @EventHandler
     fun onChangedWorld(event: PlayerChangedWorldEvent) {
         pendingTeleports.remove(event.player.uniqueId)
+        settings?.prompts?.leave(event.player.uniqueId, System.currentTimeMillis())?.let(event.player::sendActionBar)
         clearDisplays(event.player.uniqueId)
     }
 
@@ -1363,6 +1351,26 @@ object TravelAnchorsModule : PluginModule, Listener {
         if (event.blocks.any(::isProtectedAnchor)) event.isCancelled = true
     }
 
+    private fun Player.anchorNotice(message: Component) {
+        settings?.prompts?.notice(uniqueId, System.currentTimeMillis())
+        sendActionBar(message)
+    }
+
+    private fun hudName(position: TravelAnchorPosition, lift: Boolean = false): String {
+        anchorNames[position]?.let { return it }
+        val current = checkNotNull(settings)
+        if (museumPeer(position) != null) return current.defaultAnchorName()
+        return current.hud.unnamed(position, lift)
+    }
+
+    private fun beginPending(player: Player, name: String): PendingTeleport {
+        val request = PendingTeleport(name)
+        pendingTeleports[player.uniqueId] = request
+        clearDisplays(player)
+        settings?.prompts?.forget(player.uniqueId)
+        return request
+    }
+
     private fun refreshPlayers() {
         Bukkit.getOnlinePlayers().forEach(::refreshPlayer)
     }
@@ -1373,7 +1381,16 @@ object TravelAnchorsModule : PluginModule, Listener {
             clearDisplays(player)
             return
         }
+        val now = System.currentTimeMillis()
+        val id = player.uniqueId
         grantPublicAccessAtFeet(player)
+        pendingTeleports[id]?.let { pending ->
+            if (now - pending.started >= 300) {
+                current.prompts.prompt(id, now, pending, repeat = true) { current.hud.loading(pending.name) }
+                    ?.let(player::sendActionBar)
+            }
+            return
+        }
         val source = anchorBelow(player)
         val staff = player.inventory.itemInMainHand
         val staffHeld = staff.hasMarker(STAFF_ITEM_KEY) && itemOwnerAllows(staff, player)
@@ -1384,11 +1401,25 @@ object TravelAnchorsModule : PluginModule, Listener {
         val renderCandidates = visibleCandidates(player, source)
         val selected = current.chooseTarget(renderCandidates)
         render(player, renderCandidates, selected)
-        if (selected != null) {
-            val message = travelAnchorTargetMessage(source != null, staffHeld) ?: return
-            val targetName = anchorNames[selected.destination] ?: current.defaultAnchorName()
-            player.sendActionBar(current.targetMessage(message, targetName, selected))
+        val line = when {
+            selected != null -> {
+                val key = travelAnchorTargetMessage(source != null, staffHeld) ?: return
+                val otherWorld = selected.remoteWorld?.takeUnless { selected.destination.worldId == player.world.uid }
+                val distance = if (otherWorld == null) selected.destination.distanceFrom(player.eyeLocation) else 0
+                val aim = TravelAnchorAim(key, distance, otherWorld, hudName(selected.destination))
+                current.prompts.prompt(id, now, aim, repeat = true) { current.hud.aim(aim) }
+            }
+            source != null && museumPeer(source) == null -> current.prompts.prompt(id, now, source, repeat = false) {
+                val up = findVerticalTarget(player, source, upward = true) != null
+                val down = findVerticalTarget(player, source, upward = false) != null
+                val filter = routes[source]?.active
+                val picker = !down && filter?.isEmpty() != true && findVerticalTarget(source, upward = false) == null &&
+                    routeOptions(player, source, filter, groupLocal = true).isNotEmpty()
+                current.hud.idle(up, down, picker)
+            }
+            else -> current.prompts.leave(id, now)
         }
+        line?.let(player::sendActionBar)
     }
 
     private fun groups(): List<List<TravelAnchorPosition>> =
@@ -1579,7 +1610,9 @@ object TravelAnchorsModule : PluginModule, Listener {
                 display.glowColorOverride = if (candidate == selected) SELECTED_COLOR else VISIBLE_COLOR
             }
             if (candidate == selected) {
-                renderLabel(player, selected.destination, location, scale, candidate.displayDistance, ratio)
+                val labelLocation = travelAnchorLabelLocation(eye, location, scale, distance,
+                    candidate.members, candidate.center, shape.cameraFacing)
+                renderLabel(player, selected.destination, labelLocation, distance)
             }
         }
         if (selected == null) clearLabel(player)
@@ -1622,17 +1655,16 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun renderLabel(
-        player: Player, position: TravelAnchorPosition, marker: Location, scale: Float, distance: Double, ratio: Double,
+        player: Player, position: TravelAnchorPosition, location: Location, distance: Double,
     ) {
         val current = checkNotNull(settings)
-        val location = marker.clone().add(0.0, scale / 2.0 + 0.55 * ratio, 0.0)
         val label = labels[player.uniqueId]?.takeIf { it.isValid } ?: checkNotNull(packetDisplays)
             .spawnText(location, Component.empty()).also {
             it.isVisibleByDefault = false
             it.billboard = Display.Billboard.CENTER
             it.isSeeThrough = true
             it.isShadowed = true
-            it.backgroundColor = Color.fromARGB(0, 0, 0, 0)
+            it.backgroundColor = Color.fromARGB(134, 13, 23, 35)
             it.brightness = Display.Brightness(15, 15)
             it.alignment = TextDisplay.TextAlignment.CENTER
             it.lineWidth = 220
@@ -1642,12 +1674,12 @@ object TravelAnchorsModule : PluginModule, Listener {
             labels[player.uniqueId] = it
         }
         label.teleport(location)
-        val labelScale = travelAnchorLabelScale(distance, current.labelMinimumScale, current.labelMaximumScale) * ratio.toFloat()
+        val labelScale = travelAnchorLabelScale(distance, current.labelMinimumScale, current.labelMaximumScale)
         label.transformation = packetDisplayTransformation(labelScale, labelScale, labelScale)
         val owner = anchorOwners[position]
             ?.takeUnless { identityAllows(it, player) }
             ?.let(::displayName)
-        val text = current.markerLabel(anchorNames[position] ?: current.defaultAnchorName(), owner)
+        val text = current.hud.marker(hudName(position), owner)
         if (label.text() != text) label.text(text)
     }
 
@@ -1694,7 +1726,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             }
             val block = editableAnchor(player, position) ?: return@name
             setAnchorName(block, name)
-            player.sendActionBar(current.message("renamed"))
+            player.anchorNotice(current.message("renamed"))
             openAnchorMenu(player, position)
         })
     }
@@ -1708,7 +1740,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             val block = editableAnchor(player, position) ?: return@material
             if (material != (anchorMaterials[position] ?: current.displayMaterial)) {
                 setAnchorMaterial(block, material)
-                player.sendActionBar(current.message("material-changed", "%material%" to current.dialogs.materialName(material)))
+                player.anchorNotice(current.message("material-changed", "%material%" to current.dialogs.materialName(material)))
             }
             refresh()
         })
@@ -1734,7 +1766,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             if (local == null || network == null) return@access openAccessDialog(player, position)
             if (position in sharedAnchors || anchorOwners[position] != owner) return@access openAnchorMenu(player, position)
             if (guests.players(position, owner) != before || accessFor(owner) != beforeNetwork) {
-                player.sendActionBar(current.message("access-changed"))
+                player.anchorNotice(current.message("access-changed"))
                 return@access openAccessDialog(player, position)
             }
             val names = normalizeTravelAnchorAccessNames(local)?.mapTo(linkedSetOf(), String::lowercase)
@@ -1744,7 +1776,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             if (names == null || everyone == null) return@access openAccessDialog(player, position, local to network)
             // An uninvited visitor on an auto-granting anchor would immediately get the whole network.
             if (position in publicAnchors && (before + beforeNetwork).any { it !in names && it !in everyone }) {
-                player.sendActionBar(current.message("access-disable-auto"))
+                player.anchorNotice(current.message("access-disable-auto"))
                 return@access openAnchorMenu(player, position)
             }
 
@@ -1764,9 +1796,9 @@ object TravelAnchorsModule : PluginModule, Listener {
                             "TRAVEL_ANCHORS phase=REDIS reason=access-save-failed owner={} editor={}",
                             owner, player.name, failure,
                         )
-                        player.sendActionBar(current.message("network-unavailable"))
+                        player.anchorNotice(current.message("network-unavailable"))
                     } else {
-                        player.sendActionBar(current.message(if (synced) "access-saved" else "access-saved-local"))
+                        player.anchorNotice(current.message(if (synced) "access-saved" else "access-saved-local"))
                     }
                     if (visible) openAnchorMenu(player, position)
                 })
@@ -1789,7 +1821,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             }
             if ((position in publicAnchors) == isPublic) {
                 setAnchorPublic(block, !isPublic)
-                player.sendActionBar(current.message(if (isPublic) "made-private" else "made-public"))
+                player.anchorNotice(current.message(if (isPublic) "made-private" else "made-public"))
             }
             openPublicDialog(player, position)
         })
@@ -1819,10 +1851,10 @@ object TravelAnchorsModule : PluginModule, Listener {
                             "TRAVEL_ANCHORS phase=REDIS reason=portal-preference-save-failed owner={} editor={} enabled={}",
                             owner, player.name, !enabled, failure,
                         )
-                        player.sendActionBar(current.message("portals-save-failed"))
+                        player.anchorNotice(current.message("portals-save-failed"))
                     } else {
                         setPortalsEnabledLocal(owner, savedEnabled)
-                        player.sendActionBar(current.message(if (savedEnabled) "portals-turned-on" else "portals-turned-off"))
+                        player.anchorNotice(current.message(if (savedEnabled) "portals-turned-on" else "portals-turned-off"))
                     }
                     if (visible) openPortalsDialog(player, position)
                 })
@@ -1930,7 +1962,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             teleport = { entry ->
                 if (settings === current && sourceAvailable(player, source, atFeet) && entry in entries()) {
                     teleportNetwork(player, entry, source, atFeet)
-                } else player.sendActionBar(current.message("unavailable"))
+                } else player.anchorNotice(current.message("unavailable"))
             },
         )
         ArcMenus.openDialog(player, screen)
@@ -1946,7 +1978,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val block = position.block()?.takeIf(::isAnchor)
         if (block == null) {
             ArcMenus.closeDialog(player)
-            player.sendActionBar(current.message("unavailable"))
+            player.anchorNotice(current.message("unavailable"))
             return null
         }
         if (!ownsAnchor(player, position)) {
@@ -1997,7 +2029,7 @@ object TravelAnchorsModule : PluginModule, Listener {
             val world = Bukkit.getWorld(entry.world)
             val position = world?.let { TravelAnchorPosition.of(it.uid, entry.x, entry.y, entry.z) }
             if (position == null || position !in anchors) {
-                player.sendActionBar(current.message("unavailable"))
+                player.anchorNotice(current.message("unavailable"))
                 return
             }
             teleport(player, position, source = source, atFeet = atFeet)
@@ -2007,8 +2039,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         if (entry.shared || identityAllows(entry.owner, player)) return transfer(player, entry)
         // A remote catalog may still be showing a guest whose invitation has just been revoked.
         val store = networkStore ?: return
-        val request = Any()
-        pendingTeleports[player.uniqueId] = request
+        val request = beginPending(player, entry.name.ifBlank { current.defaultAnchorName() })
         val allowedNow = if (player.name.lowercase() in entry.guests.orEmpty()) store.allowsGuest(entry, player.name)
             else store.allowsNetworkGuest(entry.owner, player.name)
         allowedNow.orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).whenComplete { allowed, failure ->
@@ -2018,7 +2049,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                 if (!player.isOnline || settings !== current || networkStore !== store) return@Runnable
                 if (failure != null || allowed != true || !sourceAvailable(player, source, atFeet) ||
                     entry !in routeOptions(player, source, routes[source]?.active)) {
-                    player.sendActionBar(current.message("unavailable"))
+                    player.anchorNotice(current.message("unavailable"))
                     return@Runnable
                 }
                 transfer(player, entry)
@@ -2029,7 +2060,7 @@ object TravelAnchorsModule : PluginModule, Listener {
     private fun transfer(player: Player, entry: TravelAnchorNetworkEntry) {
         val current = settings ?: return
         if (player.isInsideVehicle) {
-            player.sendActionBar(current.message("leave-vehicle"))
+            player.anchorNotice(current.message("leave-vehicle"))
             return
         }
         val now = System.currentTimeMillis()
@@ -2045,24 +2076,25 @@ object TravelAnchorsModule : PluginModule, Listener {
         )
         // A walk-in portal would allow a second player to use the initiator's access.
         if (HookRegistry.huskHomesHook?.teleport(player, destination, viaPortal = false) != true) {
-            player.sendActionBar(current.message("cross-server-unavailable"))
+            player.anchorNotice(current.message("cross-server-unavailable"))
             return
         }
         cooldowns[player.uniqueId] = now + TELEPORT_COOLDOWN_MILLIS
         playEffectsSafely("cross-server-departure") { playDepartureEffects(player.location) }
-        player.sendActionBar(current.message("cross-server-started", "%server%" to entry.server))
+        player.anchorNotice(current.message("cross-server-started", "%server%" to entry.server))
     }
 
     private fun teleport(
-        player: Player, position: TravelAnchorPosition, enforceCooldown: Boolean = true,
-        source: TravelAnchorPosition? = null, atFeet: Boolean = true,
+        player: Player, position: TravelAnchorPosition,
+        source: TravelAnchorPosition? = null, atFeet: Boolean = true, liftDelta: Int? = null,
     ) {
         val current = settings ?: return
+        val enforceCooldown = liftDelta == null
         val world = Bukkit.getWorld(position.worldId)
         val allowed = routes[source]?.active
         if (world == null || (source != null && !sourceAvailable(player, source, atFeet)) ||
             (allowed != null && position.routeKey(world) !in allowed)) {
-            player.sendActionBar(current.message("unavailable"))
+            player.anchorNotice(current.message("unavailable"))
             return
         }
         if (!canAccess(player, position)) {
@@ -2072,12 +2104,11 @@ object TravelAnchorsModule : PluginModule, Listener {
         val now = System.currentTimeMillis()
         if ((enforceCooldown && now < cooldowns.getOrDefault(player.uniqueId, 0L)) || player.uniqueId in pendingTeleports) return
         if (player.isInsideVehicle) {
-            player.sendActionBar(current.message("leave-vehicle"))
+            player.anchorNotice(current.message("leave-vehicle"))
             return
         }
         if (!world.isChunkLoaded(position.chunkX, position.chunkZ)) {
-            val request = Any()
-            pendingTeleports[player.uniqueId] = request
+            val request = beginPending(player, hudName(position, liftDelta != null))
             world.getChunkAtAsync(position.chunkX, position.chunkZ, false).whenComplete { chunk, failure ->
                 if (!ARC.instance.isEnabled || settings !== current) return@whenComplete
                 Tasks.scheduler.runSync(Runnable {
@@ -2092,10 +2123,10 @@ object TravelAnchorsModule : PluginModule, Listener {
                             position.chunkZ,
                             failure,
                         )
-                        player.sendActionBar(current.message("unavailable"))
+                        player.anchorNotice(current.message("unavailable"))
                         return@Runnable
                     }
-                    teleport(player, position, enforceCooldown, source, atFeet)
+                    teleport(player, position, source, atFeet, liftDelta)
                 })
             }
             return
@@ -2106,12 +2137,12 @@ object TravelAnchorsModule : PluginModule, Listener {
             else isMuseumPad(it) && rawAnchorBelow(player.location) == sourcePad
         } ?: run {
             if (sourcePad == null) removeAnchor(position)
-            player.sendActionBar(current.message("unavailable"))
+            player.anchorNotice(current.message("unavailable"))
             return
         }
         if (sourcePad == null && ownsAnchor(player, position)) claimAnchor(block, player)
         if (!isSafeDestination(block)) {
-            player.sendActionBar(current.message("unsafe"))
+            player.anchorNotice(current.message("unsafe"))
             return
         }
         if (enforceCooldown) cooldowns[player.uniqueId] = now + TELEPORT_COOLDOWN_MILLIS
@@ -2120,7 +2151,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         playEffectsSafely("departure") { playDepartureEffects(from) }
         if (!player.teleport(destination, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.PLUGIN)) {
             if (enforceCooldown) cooldowns.remove(player.uniqueId)
-            player.sendActionBar(current.message("blocked"))
+            player.anchorNotice(current.message("blocked"))
             return
         }
         if (!enforceCooldown) player.velocity = player.velocity.setY(0.0)
@@ -2129,6 +2160,13 @@ object TravelAnchorsModule : PluginModule, Listener {
             if (owner == null || portalsEnabled(owner)) {
                 playEffectsSafely("teleport-portals") { playTeleportPortals(player, from, destination, portal) }
             }
+        }
+        // A plugin can redirect a successful teleport in PlayerTeleportEvent.
+        val arrived = player.location
+        if (arrived.world.uid == position.worldId && arrived.blockX == position.x &&
+            arrived.blockY == position.y + 1 && arrived.blockZ == position.z) {
+            val otherWorld = world.name.takeIf { from.world.uid != world.uid }
+            player.anchorNotice(current.hud.arrival(hudName(position, liftDelta != null), otherWorld, liftDelta))
         }
         refreshAfterTeleport(player)
         playEffectsSafely("arrival") { playArrivalEffects(player, destination) }
@@ -2384,7 +2422,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         val store = networkStore
         if (store == null) {
             pendingAccessGrants.remove(pendingKey)
-            player.sendActionBar(current.message("public-access-local", "%owner%" to displayName(owner)))
+            player.anchorNotice(current.message("public-access-local", "%owner%" to displayName(owner)))
             return
         }
         val networkOwner = networkPlayerName(owner)
@@ -2399,7 +2437,7 @@ object TravelAnchorsModule : PluginModule, Listener {
                 position.y,
                 position.z,
             )
-            player.sendActionBar(current.message("public-access-local", "%owner%" to displayName(owner)))
+            player.anchorNotice(current.message("public-access-local", "%owner%" to displayName(owner)))
             return
         }
         store.grantAccess(networkOwner, player.name).whenComplete { players, failure ->
@@ -2410,12 +2448,12 @@ object TravelAnchorsModule : PluginModule, Listener {
                 if (failure != null) {
                     warn("TRAVEL_ANCHORS phase=REDIS reason=public-access-grant-failed owner={} player={}", owner, player.name, failure)
                     if (player.isOnline) {
-                        player.sendActionBar(current.message("public-access-local", "%owner%" to displayName(owner)))
+                        player.anchorNotice(current.message("public-access-local", "%owner%" to displayName(owner)))
                     }
                     return@Runnable
                 }
                 setSharedAccessLocal(owner, players)
-                if (player.isOnline) player.sendActionBar(current.message("public-access-granted", "%owner%" to displayName(owner)))
+                if (player.isOnline) player.anchorNotice(current.message("public-access-granted", "%owner%" to displayName(owner)))
             })
         }
     }
@@ -2751,11 +2789,13 @@ object TravelAnchorsModule : PluginModule, Listener {
     }
 
     private fun clearDisplays(playerId: UUID) {
+        settings?.prompts?.forget(playerId)
         displays.remove(playerId)?.values?.forEach { if (it.isValid) it.remove() }
         clearLabel(playerId)
     }
 
     private fun clearDisplays(player: Player) {
+        settings?.prompts?.leave(player.uniqueId, System.currentTimeMillis())?.let(player::sendActionBar)
         displays.remove(player.uniqueId)?.values?.forEach {
             it.hideFrom(player)
             if (it.isValid) it.remove()
@@ -2791,7 +2831,7 @@ object TravelAnchorsModule : PluginModule, Listener {
         settings?.allowsWorld(player.world.name) == true
 
     private fun sendDenial(player: Player, messageKey: String, vararg replacements: Pair<String, String>) {
-        player.sendActionBar(
+        player.anchorNotice(
             settings?.message(messageKey, "%world%" to player.world.name, *replacements) ?: Component.empty(),
         )
     }

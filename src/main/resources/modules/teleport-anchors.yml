@@ -49,6 +49,8 @@ visual:
     view-range: 2.0
 
 naming:
+  unnamed-marker: 'Якорь  %coords%'
+  unnamed-floor: 'Высота %y%'
   default-name: 'Путевой якорь'
   dialog:
     title: '<#ffdd8a>Путевой якорь'
@@ -186,10 +188,19 @@ messages:
   portals-save-failed: '<#c42323>Не удалось сохранить настройку порталов для всей сети. Попробуйте ещё раз.'
   public-access-granted: '<#9bd48d>Получен доступ к сети игрока <#ffffff>%owner%<#9bd48d>.'
   public-access-local: '<#ffd166>Доступ к сети игрока <#ffffff>%owner%<#ffd166> получен только на этом сервере: Redis недоступен.'
-  target-anchor: '<#ffd166>%name% <#8c8c8c>· <#ffd166>Shift<#b8b8b8> — перейти · <#ffffff>%distance% м'
-  target-staff: '<#ffd166>%name% <#8c8c8c>· <#d7a8ff>ПКМ<#b8b8b8> — перейти · <#ffffff>%distance% м'
-  target-anchor-world: '<#ffd166>%name% <#8c8c8c>· <#ffd166>Shift<#b8b8b8> — перейти · <#ffffff>%world%'
-  target-staff-world: '<#ffd166>%name% <#8c8c8c>· <#d7a8ff>ПКМ<#b8b8b8> — перейти · <#ffffff>%world%'
+  target-anchor: '<#ffd166>Shift <#e8dfd2>— перейти   <#a6b7c7>·   <white>%distance% м'
+  target-staff: '<#d7a8ff>ПКМ <#e8dfd2>— перейти   <#a6b7c7>·   <white>%distance% м'
+  target-anchor-world: '<#ffd166>Shift <#e8dfd2>— перейти   <#a6b7c7>·   <#90e3ff>%world%'
+  target-staff-world: '<#d7a8ff>ПКМ <#e8dfd2>— перейти   <#a6b7c7>·   <#90e3ff>%world%'
+  hint-picker: '<#ffd166>Shift <#e8dfd2>— список якорей'
+  hint-up: '<#e8dfd2>Пробел — вверх'
+  hint-down: '<#ffd166>Shift <#e8dfd2>— вниз'
+  loading: '<#90e3ff>Переход   <#a6b7c7>·   <white>%name%…'
+  arrived: '<#97f1c3>На месте   <#a6b7c7>·   <white>%name%'
+  arrived-world: '<#97f1c3>На месте   <#a6b7c7>·   <white>%name%   <#a6b7c7>·   <#90e3ff>%world%'
+  lift-up: '<#97f1c3>↑ Вверх на %distance% м   <#a6b7c7>·   <white>%name%'
+  lift-down: '<#97f1c3>↓ Вниз на %distance% м   <#a6b7c7>·   <white>%name%'
+  lift-only: '<#e8dfd2>Здесь работает только лифт.'
   no-target: '<#b8b8b8>Наведитесь на подсвеченный якорь.'
   wrong-world: '<#c42323>Путевые якоря недоступны в мире <#ffffff>%world%<#c42323>.'
   unsafe: '<#c42323>Над якорем нет места для перехода.'
