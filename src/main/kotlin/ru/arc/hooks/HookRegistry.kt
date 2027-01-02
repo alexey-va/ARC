@@ -395,6 +395,8 @@ class HookRegistry(
             }
             cmiHook = hook
             val cmi = com.Zrips.CMI.CMI.getInstance()
+            registerListener(CmiStairExitListener({ cmi.animationManager }))
+            info("CMI stair exit listener installed")
             val visibility = IgnoreVisibility(ARC.instance, cmi, ARC.instance.ignoreMirror)
             val ignorePersistence = CmiIgnorePersistenceHook(cmi, visibility::changed, visibility::beforeEdit)
             try {
